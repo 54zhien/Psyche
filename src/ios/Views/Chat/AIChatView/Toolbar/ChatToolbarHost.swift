@@ -98,6 +98,7 @@ struct NavTitleKey: Equatable {
     let botIcon: String?
     let botName: String?
     let botSegmentIndex: Int?
+    let botSideThreadTitle: String?
     let modelName: String
     let isGroupBound: Bool
     /// [T-codex-fast-mode] Bolt badge before the model name while a faster tier
@@ -145,6 +146,7 @@ struct ChatToolbarKey: Equatable {
     let showUltrafast: Bool
     let showsNovaDrawer: Bool
     let showsNovaNewChat: Bool
+    let activeBotId: String?
     /// [T-always-on] Without it here the toolbar host never rebuilds and the
     /// menu's checkmark goes stale.
     let keepAwakeEnabled: Bool
@@ -188,6 +190,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 if l.botIcon != r.botIcon { diffs.append("botIcon") }
                 if l.botName != r.botName { diffs.append("botName") }
                 if l.botSegmentIndex != r.botSegmentIndex { diffs.append("botSegmentIndex") }
+                if l.botSideThreadTitle != r.botSideThreadTitle { diffs.append("botSideThreadTitle") }
                 if l.modelName != r.modelName { diffs.append("modelName") }
                 if l.isGroupBound != r.isGroupBound { diffs.append("isGroupBound") }
                 if l.resolvedText != r.resolvedText { diffs.append("resolvedText") }
@@ -215,6 +218,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
             if lhs.key.screenSaverNowEnabled != rhs.key.screenSaverNowEnabled { diffs.append("screenSaverNowEnabled") }
             if lhs.key.showsNovaDrawer != rhs.key.showsNovaDrawer { diffs.append("showsNovaDrawer") }
             if lhs.key.showsNovaNewChat != rhs.key.showsNovaNewChat { diffs.append("showsNovaNewChat") }
+            if lhs.key.activeBotId != rhs.key.activeBotId { diffs.append("activeBotId") }
             NavbarEvalStats.logger.info("[NavbarEval] host == FALSE diffs=[\(diffs.joined(separator: ","))]")
         }
         #endif
@@ -238,7 +242,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 ToolbarItem(placement: .principal) { title() }
                 if key.showsNovaNewChat {
                     ToolbarItem(placement: .topBarTrailing) {
-                        ChatNovaNewChatButton(fallback: onNewChat)
+                        ChatNovaNewChatButton(activeBotId: key.activeBotId, fallback: onNewChat)
                     }
                 }
                 if showsTrailing {
@@ -266,21 +270,33 @@ private struct ChatNovaDrawerButton: View {
 
 private struct ChatNovaNewChatButton: View {
     @Environment(\.novaNewChatAction) private var novaNewChatAction
+    let activeBotId: String?
     let fallback: () -> Void
 
     var body: some View {
         Button {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            if let novaNewChatAction {
+            if let botId = activeBotId {
+                NotificationCenter.default.post(
+                    name: .openBotThreadsSheet,
+                    object: nil,
+                    userInfo: ["botId": botId]
+                )
+            } else if let novaNewChatAction {
                 novaNewChatAction()
             } else {
                 fallback()
             }
         } label: {
-            PsycheIconView(.chatAdd, size: 23)
-                .foregroundStyle(PsycheColors.iconPrimary)
+            if activeBotId != nil {
+                PsycheIconView(systemName: "bubble.left.and.bubble.right", size: 20)
+                    .foregroundStyle(PsycheColors.iconPrimary)
+            } else {
+                PsycheIconView(.chatAdd, size: 23)
+                    .foregroundStyle(PsycheColors.iconPrimary)
+            }
         }
-        .accessibilityLabel(Text("New Chat"))
+        .accessibilityLabel(activeBotId != nil ? Text("Side Threads") : Text("New Chat"))
     }
 }
 
@@ -330,6 +346,7 @@ private struct ChatTrailingMenu: View, Equatable {
     let keepAwakeEnabled: Bool
     /// [T-always-on-now] "Use Screen Saver" is on for this chat.
     let screenSaverNowEnabled: Bool
+    let isBotSession: Bool
 
     let onNewChat: () -> Void
     let onCompact: () -> Void
@@ -365,6 +382,7 @@ private struct ChatTrailingMenu: View, Equatable {
             && lhs.showUltrafast == rhs.showUltrafast
             && lhs.keepAwakeEnabled == rhs.keepAwakeEnabled
             && lhs.screenSaverNowEnabled == rhs.screenSaverNowEnabled
+            && lhs.isBotSession == rhs.isBotSession
     }
 
     var body: some View {
@@ -376,7 +394,7 @@ private struct ChatTrailingMenu: View, Equatable {
         #endif
         return Menu {
             Button { onNewChat() } label: {
-                Label(AppLocalized("New Chat"), image: "psyche_chat_add")
+                Label(isBotSession ? AppLocalized("New Side Thread") : AppLocalized("New Chat"), image: "psyche_chat_add")
             }
 
             Divider()
@@ -576,6 +594,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     let keepAwakeEnabled: Bool
     /// [T-always-on-now] "Use Screen Saver" is on for this chat.
     let screenSaverNowEnabled: Bool
+    let isBotSession: Bool
 
     let onNewChat: () -> Void
     let onCompact: () -> Void
@@ -617,6 +636,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         let showUltrafast: Bool
         let keepAwakeEnabled: Bool
         let screenSaverNowEnabled: Bool
+        let isBotSession: Bool
     }
 
     fileprivate var key: Key {
@@ -629,7 +649,8 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             speedTier: speedTier,
             showUltrafast: showUltrafast,
             keepAwakeEnabled: keepAwakeEnabled,
-            screenSaverNowEnabled: screenSaverNowEnabled)
+            screenSaverNowEnabled: screenSaverNowEnabled,
+            isBotSession: isBotSession)
     }
 
     final class Coordinator {
@@ -706,7 +727,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         var groups: [UIMenuElement] = []
 
         groups.append(UIMenu(options: .displayInline, children: [
-            UIAction(title: AppLocalized("New Chat"),
+            UIAction(title: key.isBotSession ? AppLocalized("New Side Thread") : AppLocalized("New Chat"),
                      image: PsycheIcon.chatAdd.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onNewChat() },
             UIAction(title: AppLocalized("Share Chat…"),
                      image: PsycheIcon.uiImage(for: "square.and.arrow.up", pointSize: menuIconPointSize),

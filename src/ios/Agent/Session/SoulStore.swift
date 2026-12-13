@@ -1132,7 +1132,7 @@ enum SystemPromptBuilder {
     /// We never substitute a default body into the prompt — the identity
     /// sentence alone is the safe fallback when SOUL.md is missing or
     /// empty, matching pre-SOUL behavior.
-    static func identitySection(bot: BotProfile? = nil) -> String {
+    static func identitySection(bot: BotProfile? = nil, segmentIndex: Int? = nil) -> String {
         let file: SoulFile?
         if let bot {
             file = SoulStore.load(botId: bot.id)
@@ -1149,15 +1149,6 @@ enum SystemPromptBuilder {
         }()
         let style: String = (file?.metadata.style ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        var identity = identityTemplate.replacingOccurrences(of: "{name}", with: name)
-        if let bot {
-            let role = bot.roleSummary.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !role.isEmpty {
-                identity += "\n\nRole: \(role)"
-            }
-        }
-        let identityTrimmed = identity.trimmingCharacters(in: .whitespaces)
 
         // [T-soul-hint] Fixed hint telling the model how SOUL fields can be
         // changed. Always appended (with or without a personality body) so
@@ -1198,6 +1189,42 @@ enum SystemPromptBuilder {
             // a reply language is a more specific user preference and wins.
             return "\n\nResponse style (from SOUL.md `style` — apply to every reply unless the user explicitly asks otherwise; if it prescribes a reply language, it overrides the default match-the-user's-language rule):\n\(s)"
         }
+
+        // Bot sessions route through BotPromptBuilder for layered persona +
+        // guarded SOUL.md standing instructions; legacy non-Bot sessions keep
+        // their exact byte-identical identity output.
+        if let bot {
+            let persona = BotPromptBuilder.botPersona(
+                name: name,
+                roleSummary: bot.roleSummary,
+                isMain: bot.isMain,
+                isPrivate: bot.isPrivate,
+                partIndex: segmentIndex ?? 1
+            )
+            let soulBody: String = {
+                guard let body = file?.body else { return "" }
+                let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return "" }
+                let check = SoulStore.isOverLimit(trimmed)
+                guard !check.isOverLimit else {
+                    Self.logger.warning("[Soul] personality body is over the language-aware limit (\(check)) — falling back to identity-only system prompt.")
+                    return ""
+                }
+                return scrubInjections(trimmed)
+            }()
+            let parts: [BotPromptPart] = [
+                BotPromptPart(id: "soul-style", label: "Response style", text: styleBlock(style)),
+                BotPromptPart(id: "soul-edit-hint", label: "Editing SOUL.md", text: "\n\n" + soulEditHint + "\n\n"),
+            ]
+            return BotPromptBuilder.buildSystemPrompt(
+                persona: persona,
+                soul: soulBody,
+                parts: parts
+            ).text
+        }
+
+        let identity = identityTemplate.replacingOccurrences(of: "{name}", with: name)
+        let identityTrimmed = identity.trimmingCharacters(in: .whitespaces)
 
         guard let body = file?.body else {
             return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"

@@ -268,6 +268,15 @@ extension RawMessage {
                 case "memory_write", "memory_get":
                     kind = .memoryTool(action: tu.name)
                     content = tu.name == "memory_write" ? "Writing memory..." : "Reading memory..."
+                case AIChatViewModel.startThreadToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Starting side thread..."
+                case AIChatViewModel.listThreadsToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Listing threads..."
+                case AIChatViewModel.closeThreadToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Closing side thread..."
                 case SubAgentDefinition.toolName:
                     kind = .delegateTool(title: tu.description ?? "")
                     content = "Delegating..."

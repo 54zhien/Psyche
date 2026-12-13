@@ -375,72 +375,81 @@ extension ContentView {
             let _ = SidebarIdentityTracer.note(groups, site: "sidebar")
             #endif
             let showPinnedSection = !isSelecting && !isSearching
-            if showPinnedSection { novaPinnedSections(groups, scrollProxy: scrollProxy) }
-            let chatGroups = showPinnedSection ? groups.filter { group in
-                !group.isFolderPinned && (group.folderId != nil || group.label != "Pinned")
-            } : groups
-            if !isSelecting {
-                if isSearching {
-                    novaHistoryHeader("Search Results", topPadding: 4)
-                } else if !chatGroups.isEmpty || !remoteDeviceSessions.isEmpty {
-                    let hasPinned = showPinnedSection && (
-                        groups.contains(where: \.isFolderPinned)
-                        || !sidebarGroupsMemo.sessionProjection(for: sessions).pinned.isEmpty
-                    )
-                    novaHistoryHeader("Chats", topPadding: hasPinned ? 10 : 0)
+            let legacyCount = filteredSessions.count
+            let showLegacySection = !isSelecting && !isSearching
+            if showLegacySection {
+                if legacyCount > 0 {
+                    legacyChatsToggleRow(count: legacyCount, inDrawer: true)
                 }
             }
-            ForEach(Array(chatGroups.enumerated()), id: \.element.id) { index, group in
-                Section {
-                    if group.folderId != nil, !isSelecting {
-                        erasedFolderSectionHeader(group, scrollProxy: scrollProxy)
-                    } else if !isSelecting, !isSearching, !group.ids.isEmpty {
-                        novaDateSubheaderRow(group.label, topPadding: index == 0 ? 2 : 6)
+            if !showLegacySection || (legacyCount > 0 && showLegacyChats) {
+                if showPinnedSection { novaPinnedSections(groups, scrollProxy: scrollProxy) }
+                let chatGroups = showPinnedSection ? groups.filter { group in
+                    !group.isFolderPinned && (group.folderId != nil || group.label != "Pinned")
+                } : groups
+                if !isSelecting {
+                    if isSearching {
+                        novaHistoryHeader("Search Results", topPadding: 4)
+                    } else if !chatGroups.isEmpty || !remoteDeviceSessions.isEmpty {
+                        let hasPinned = showPinnedSection && (
+                            groups.contains(where: \.isFolderPinned)
+                            || !sidebarGroupsMemo.sessionProjection(for: sessions).pinned.isEmpty
+                        )
+                        novaHistoryHeader("Legacy Chats", topPadding: hasPinned ? 10 : 0)
                     }
-                    // [T-home-list-lazy-rows] Every element is exactly ONE view of a
-                    // fixed type, so List counts rows from `group.ids` and builds
-                    // only the visible ones - see SessionListRows.swift. The mode
-                    // is chosen once per section, not inside each row.
-                    // [T-ios-session-list-equatable-jank] Rows resolve via the
-                    // @State cache (sessionForRow), NOT a captured
-                    // [String:ChatSession] — see sessionsByIdCache.
-                    if isSelecting {
-                        ForEach(Array(group.ids.enumerated()), id: \.element) { rowIdx, sessionId in
-                            selectableRow(sessionForRow(sessionId) ?? .missingRowPlaceholder(sessionId))
-                                .id("select-\(sessionId)")
+                }
+                ForEach(Array(chatGroups.enumerated()), id: \.element.id) { index, group in
+                    Section {
+                        if group.folderId != nil, !isSelecting {
+                            erasedFolderSectionHeader(group, scrollProxy: scrollProxy)
+                        } else if !isSelecting, !isSearching, !group.ids.isEmpty {
+                            novaDateSubheaderRow(group.label, topPadding: index == 0 ? 2 : 6)
+                        }
+                        // [T-home-list-lazy-rows] Every element is exactly ONE view of a
+                        // fixed type, so List counts rows from `group.ids` and builds
+                        // only the visible ones - see SessionListRows.swift. The mode
+                        // is chosen once per section, not inside each row.
+                        // [T-ios-session-list-equatable-jank] Rows resolve via the
+                        // @State cache (sessionForRow), NOT a captured
+                        // [String:ChatSession] — see sessionsByIdCache.
+                        if isSelecting {
+                            ForEach(Array(group.ids.enumerated()), id: \.element) { rowIdx, sessionId in
+                                selectableRow(sessionForRow(sessionId) ?? .missingRowPlaceholder(sessionId))
+                                    .id("select-\(sessionId)")
+                                    .listRowInsets(EdgeInsets())
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(
+                                        DrawerGlassRowBackground(kind: Self.drawerSegmentKind(index: rowIdx, total: group.ids.count))
+                                    )
+                            }
+                        } else {
+                            ForEach(Array(group.ids.enumerated()), id: \.element) { rowIdx, sessionId in
+                                let isLastInFolder = (rowIdx == group.ids.count - 1) && group.hiddenMatchCount == 0
+                                let segmentKind: DrawerCardSegmentKind = group.folderId != nil
+                                    ? (isLastInFolder ? .bottom : .middle)
+                                    : Self.drawerSegmentKind(index: rowIdx, total: group.ids.count)
+                                stackRow(sessionId, group: group, segmentKind: segmentKind)
+                            }
+                        }
+                        if group.hiddenMatchCount > 0, !isSelecting {
+                            searchFolderShowMoreRow(group)
+                        }
+                        if !isSelecting, (group.folderId != nil || !group.ids.isEmpty) {
+                            Color.clear
+                                .frame(height: 8)
                                 .listRowInsets(EdgeInsets())
                                 .listRowSeparator(.hidden)
-                                .listRowBackground(
-                                    DrawerGlassRowBackground(kind: Self.drawerSegmentKind(index: rowIdx, total: group.ids.count))
-                                )
+                                .listRowBackground(Color.clear)
+                                .modifier(SelectionDisabledIfAvailable())
                         }
-                    } else {
-                        ForEach(Array(group.ids.enumerated()), id: \.element) { rowIdx, sessionId in
-                            let isLastInFolder = (rowIdx == group.ids.count - 1) && group.hiddenMatchCount == 0
-                            let segmentKind: DrawerCardSegmentKind = group.folderId != nil
-                                ? (isLastInFolder ? .bottom : .middle)
-                                : Self.drawerSegmentKind(index: rowIdx, total: group.ids.count)
-                            stackRow(sessionId, group: group, segmentKind: segmentKind)
+                    } header: {
+                        // Folder groups render their card as the section's first
+                        // ROW (above); the header slot serves the date buckets,
+                        // the select-mode select-all, and — on the first folder
+                        // group only — the "Groups" divider label.
+                        if isSelecting {
+                            sectionHeader(index: index, group: group)
                         }
-                    }
-                    if group.hiddenMatchCount > 0, !isSelecting {
-                        searchFolderShowMoreRow(group)
-                    }
-                    if !isSelecting, (group.folderId != nil || !group.ids.isEmpty) {
-                        Color.clear
-                            .frame(height: 8)
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .modifier(SelectionDisabledIfAvailable())
-                    }
-                } header: {
-                    // Folder groups render their card as the section's first
-                    // ROW (above); the header slot serves the date buckets,
-                    // the select-mode select-all, and — on the first folder
-                    // group only — the "Groups" divider label.
-                    if isSelecting {
-                        sectionHeader(index: index, group: group)
                     }
                 }
             }
@@ -504,45 +513,54 @@ extension ContentView {
             #if DEBUG
             let _ = SidebarIdentityTracer.note(groups, site: "selection")
             #endif
-            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                Section {
-                    // Folder card as first row — see the sidebar list's
-                    // comment: plain-List headers carry platform-specific
-                    // chrome and detached the card from its members on
-                    // iPad/macOS; row adjacency welds on every platform.
-                    if group.folderId != nil, !isSelecting {
-                        folderSectionHeader(group, scrollProxy: scrollProxy)
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .modifier(SelectionDisabledIfAvailable())
-                    }
-                    // [T-home-list-lazy-rows] One fixed-type view per id - see the
-                    // sidebar list above and SessionListRows.swift.
-                    if isSelecting {
-                        ForEach(group.ids, id: \.self) { sessionId in
-                            selectableRow(sessionForRow(sessionId) ?? .missingRowPlaceholder(sessionId))
-                                .id("select-\(sessionId)")
+            let splitLegacyCount = displaySessions.count
+            let showSplitLegacySection = !isSelecting && !isSearching
+            if showSplitLegacySection {
+                if splitLegacyCount > 0 {
+                    legacyChatsToggleRow(count: splitLegacyCount, inDrawer: false)
+                }
+            }
+            if !showSplitLegacySection || (splitLegacyCount > 0 && showLegacyChats) {
+                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                    Section {
+                        // Folder card as first row — see the sidebar list's
+                        // comment: plain-List headers carry platform-specific
+                        // chrome and detached the card from its members on
+                        // iPad/macOS; row adjacency welds on every platform.
+                        if group.folderId != nil, !isSelecting {
+                            folderSectionHeader(group, scrollProxy: scrollProxy)
                                 .listRowInsets(EdgeInsets())
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .modifier(SelectionDisabledIfAvailable())
                         }
-                    } else {
-                        ForEach(group.ids, id: \.self) { sessionId in
-                            splitRow(sessionId, group: group)
+                        // [T-home-list-lazy-rows] One fixed-type view per id - see the
+                        // sidebar list above and SessionListRows.swift.
+                        if isSelecting {
+                            ForEach(group.ids, id: \.self) { sessionId in
+                                selectableRow(sessionForRow(sessionId) ?? .missingRowPlaceholder(sessionId))
+                                    .id("select-\(sessionId)")
+                                    .listRowInsets(EdgeInsets())
+                            }
+                        } else {
+                            ForEach(group.ids, id: \.self) { sessionId in
+                                splitRow(sessionId, group: group)
+                            }
                         }
-                    }
-                    if group.hiddenMatchCount > 0, !isSelecting {
-                        searchFolderShowMoreRow(group)
-                    }
-                } header: {
-                    // Folder groups render their card as the section's first
-                    // ROW (above); the header slot serves the date buckets,
-                    // the select-mode select-all, and — on the first folder
-                    // group only — the "Groups" divider label.
-                    if group.folderId == nil || isSelecting {
-                        sectionHeader(index: index, group: group)
-                    } else if group.showsGroupsHeader {
-                        Text("Groups")
-                            .modifier(SidebarSectionHeaderStyle())
+                        if group.hiddenMatchCount > 0, !isSelecting {
+                            searchFolderShowMoreRow(group)
+                        }
+                    } header: {
+                        // Folder groups render their card as the section's first
+                        // ROW (above); the header slot serves the date buckets,
+                        // the select-mode select-all, and — on the first folder
+                        // group only — the "Groups" divider label.
+                        if group.folderId == nil || isSelecting {
+                            sectionHeader(index: index, group: group)
+                        } else if group.showsGroupsHeader {
+                            Text("Groups")
+                                .modifier(SidebarSectionHeaderStyle())
+                        }
                     }
                 }
             }
@@ -571,6 +589,46 @@ extension ContentView {
         .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { sidebarToolbarContent }
+        }
+    }
+
+    /// Compact collapsible disclosure row that hides non-Bot legacy sessions
+    /// behind a single row at the bottom of the Pure Bot-First sidebar.
+    @ViewBuilder
+    private func legacyChatsToggleRow(count: Int, inDrawer: Bool) -> some View {
+        let row = Button {
+            withAnimation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)) {
+                showLegacyChats.toggle()
+            }
+        } label: {
+            HStack(spacing: PsycheSpacing.sm) {
+                PsycheIconView(systemName: "archivebox", size: 12.5, fallbackWeight: .semibold)
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .accessibilityHidden(true)
+
+                Text("Legacy Chats (\(count))")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(PsycheColors.textSecondary)
+
+                Spacer(minLength: 0)
+
+                PsycheIconView(showLegacyChats ? .chevronUp : .chevronDown, size: 12)
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, inDrawer ? PsycheMetrics.Sidebar.drawerCardRowPaddingH : PsycheMetrics.Sidebar.rowPaddingH)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .modifier(SelectionDisabledIfAvailable())
+
+        if inDrawer {
+            row.listRowBackground(DrawerGlassRowBackground(kind: .lone))
+        } else {
+            row.listRowBackground(Color.clear)
         }
     }
 }

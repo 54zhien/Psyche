@@ -69,6 +69,49 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-phase1-checks"
           "$RUNNER_TEMP/psyche-bot-phase1-checks"
 
+      - name: Verify Bot MCP command guard
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotMCPCommandGuard.swift \
+            src/ios/PsycheTests/Standalone/BotMCPCommandGuardChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-mcp-guard-checks"
+          "$RUNNER_TEMP/psyche-bot-mcp-guard-checks"
+
+      - name: Verify BackupBotRecord wire format
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotModels.swift \
+            src/ios/Agent/Backup/BackupBotRecord.swift \
+            src/ios/PsycheTests/Standalone/BackupBotRecordChecks.swift \
+            -o "$RUNNER_TEMP/psyche-backup-bot-record-checks"
+          "$RUNNER_TEMP/psyche-backup-bot-record-checks"
+
+      - name: Verify BotPromptBuilder (WP-6A)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPromptBuilder.swift \
+            src/ios/PsycheTests/Standalone/BotPromptBuilderChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-prompt-builder-checks"
+          "$RUNNER_TEMP/psyche-bot-prompt-builder-checks"
+
+      - name: Verify BotMainThread (WP-6B)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotMainThread.swift \
+            src/ios/PsycheTests/Standalone/BotMainThreadChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-main-thread-checks"
+          "$RUNNER_TEMP/psyche-bot-main-thread-checks"
+
+      - name: Verify Bot compaction & replay (WP-6C)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotContextRebuild.swift \
+            src/ios/Agent/Bots/BotCompactionSummary.swift \
+            src/ios/Agent/Bots/BotSummaryCache.swift \
+            src/ios/PsycheTests/Standalone/BotCompactionChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-compaction-checks"
+          "$RUNNER_TEMP/psyche-bot-compaction-checks"
+
       - name: Ensure Metal Toolchain
         run: |
           set -euo pipefail
@@ -88,7 +131,7 @@ jobs:
         id: ish_sha
         run: |
           set -euo pipefail
-          SHA=$(git ls-remote https://github.com/OpenMinis/ish-arm64.git HEAD | awk '{print $1}')
+          SHA=$(git ls-remote https://github.com/54zhien/ish-arm64.git HEAD | awk '{print $1}')
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "ish-arm64 HEAD: $SHA"
 
@@ -116,7 +159,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf deps/ish
-          git clone --depth 1 --recursive --branch master https://github.com/OpenMinis/ish-arm64.git deps/ish
+          git clone --depth 1 --recursive --branch master https://github.com/54zhien/ish-arm64.git deps/ish
 
       - name: Build LAME & FFmpeg (on cache miss)
         if: steps.deps-cache.outputs.cache-hit != 'true'

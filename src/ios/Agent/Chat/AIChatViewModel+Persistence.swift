@@ -1280,6 +1280,9 @@ extension AIChatViewModel {
     /// or SessionInferenceConfig always wins over the Bot's defaults.
     func hydrateBotContext(for sessionId: String) async {
         let session = await ChatStore.shared.getSession(sessionId)
+        if let source = session?.source {
+            sessionSource = source
+        }
         guard let botId = session?.botId else {
             // Legacy standalone session: clear any Bot state inherited from a
             // previous load of this VM and restore the default filesystem

@@ -7,7 +7,7 @@ import UserNotifications
 //   Sub Agents   (`subagent_task` + `agent_status`) — Settings › Sub Agents, default ON.
 //
 // They are independent: browser_use is a mature capability and was wrongly
-// bundled under the one-round "CyberAgent" master switch (cdbfd4f75).
+// bundled under the one-round "Psyche tools" master switch (cdbfd4f75).
 // agent_status rides with subagent_task (same `if`, appear and vanish
 // together) — a status/cancel tool is meaningless without delegation.
 //

@@ -209,6 +209,7 @@ struct ContentView: View {
     @State var editingBot: BotProfile? = nil
     @State var segmentsSheetBot: BotProfile? = nil
     @State var deletingBot: BotProfile? = nil
+    @State var showLegacyChats = false
     /// Collapsed folder sections. Pure UI view-state: persisted locally, never
     /// synced (like SessionBadgeStore's .unread — cross-device expand state is
     /// noise, not signal).
@@ -1128,15 +1129,19 @@ struct ContentView: View {
                         var tx = Transaction()
                         tx.disablesAnimations = true
                         withTransaction(tx) { openSession(latest.id) }
+                    } else {
+                        await openMainBotLaunchSession()
                     }
                 case 2:
                     if isWideLayout { openSession(Self.makeNewSessionId()) }
                 case 3:
                     if !isWideLayout { openNovaDrawer() }
                 default:
-                    if isWideLayout, !sessions.isEmpty,
-                       let latest = sessions.first,
-                       Date().timeIntervalSince(latest.updatedAt) > 15 * 60 {
+                    if await openMainBotLaunchSession() {
+                        // Cold launch lands directly in the Main Bot's main thread.
+                    } else if isWideLayout, !sessions.isEmpty,
+                              let latest = sessions.first,
+                              Date().timeIntervalSince(latest.updatedAt) > 15 * 60 {
                         var tx = Transaction()
                         tx.disablesAnimations = true
                         withTransaction(tx) { openSession(Self.makeNewSessionId()) }
@@ -1417,6 +1422,20 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    @discardableResult
+    private func openMainBotLaunchSession() async -> Bool {
+        guard let mainBot = botStore.mainBot,
+              let mainSession = await botStore.openOrCreateActiveSession(for: mainBot.id) else {
+            return false
+        }
+        sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+        ViewModelCache.noteSessionsLoaded(sessions)
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) { switchToSession(mainSession.id, animated: false) }
+        return true
     }
 
     // MARK: Stored state used by the extension files

@@ -163,8 +163,9 @@ check("the animation decision is the tested rule, fed the live stack / deferral 
       switchBody.contains("pathIsEmpty: navigationPath.isEmpty")
       && switchBody.contains("hasPendingBackgroundNavigation: pendingBackgroundNavigation != nil")
       && switchBody.contains("appIsActive: UIApplication.shared.applicationState == .active"))
-check("home-list new chats still replace, without animation (FAB, group FAB, folder, empty state)",
-      menu.contains("if !fabDidDrag { switchToSession(Self.makeNewSessionId()) }")
+check("home-list new chats still replace without animation (or open New Bot in Pure Bot-First mode)",
+      (menu.contains("if !fabDidDrag { switchToSession(Self.makeNewSessionId()) }")
+       || menu.contains("showBotEditor = true"))
       && menu.contains("switchToSession(Self.makeNewSessionId(groupId: groupId))")
       && headers.contains("switchToSession(draftId)")
       && empty.contains("switchToSession(Self.makeNewSessionId())"))

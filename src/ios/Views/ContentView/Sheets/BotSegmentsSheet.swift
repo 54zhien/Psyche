@@ -2,21 +2,42 @@
 //  BotSegmentsSheet.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  History of a Bot's continuous conversation segments (Part 1, Part 2, …).
-//  The active segment is the one new messages land in; every older segment
-//  is archived but still openable. "New Part" starts the next segment.
+//  Main Thread + Side Threads panel for a Bot. Main Thread stays open and
+//  protected; Side Threads run in parallel with independent conversation
+//  histories and can be archived when done.
 //
 
 import SwiftUI
 
+typealias BotThreadsSheet = BotSegmentsSheet
+
 struct BotSegmentsSheet: View {
     let bot: BotProfile
     let onOpenSegment: (ChatSession) -> Void
-    let onStartNewPart: () -> Void
+    let onCreateSideThread: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var segments: [ChatSession] = []
+    @ObservedObject private var activityTracker = SessionActivityTracker.shared
+    @State private var threads: [ChatSession] = []
     @State private var hasLoaded = false
+    @State private var showArchived = false
+
+    private var mainThreadId: String? {
+        BotStore.shared.resolvedMainThreadId(for: bot.id, segments: threads)
+    }
+
+    private var mainThread: ChatSession? {
+        guard let mainThreadId else { return nil }
+        return threads.first(where: { $0.id == mainThreadId })
+    }
+
+    private var openSideThreads: [ChatSession] {
+        threads.filter { !$0.isArchivedBotSegment && $0.id != mainThreadId }
+    }
+
+    private var archivedThreads: [ChatSession] {
+        threads.filter { $0.isArchivedBotSegment && $0.id != mainThreadId }
+    }
 
     var body: some View {
         NavigationStack {
@@ -28,66 +49,150 @@ struct BotSegmentsSheet: View {
                         Spacer(minLength: 0)
                     }
                     .listRowSeparator(.hidden)
-                } else if segments.isEmpty {
-                    Text("No conversation parts yet")
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .listRowSeparator(.hidden)
                 } else {
-                    ForEach(segments) { segment in
-                        segmentRow(segment)
+                    Section("Main Thread") {
+                        if let mainThread {
+                            mainThreadRow(mainThread)
+                        } else {
+                            Text("No Main thread yet")
+                                .foregroundStyle(PsycheColors.textSecondary)
+                        }
+                    }
+
+                    Section("Side Threads") {
+                        if openSideThreads.isEmpty {
+                            Text("Open a side thread to run a separate topic or parallel task while keeping Main clean.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(PsycheColors.textSecondary)
+                        } else {
+                            ForEach(openSideThreads) { thread in
+                                sideThreadRow(thread, isArchived: false)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            archive(thread)
+                                        } label: {
+                                            Label("Archive", systemImage: "archivebox")
+                                        }
+                                    }
+                            }
+                        }
+                    }
+
+                    if !archivedThreads.isEmpty {
+                        Section {
+                            Button {
+                                withAnimation { showArchived.toggle() }
+                            } label: {
+                                HStack {
+                                    Text("Archived (\(archivedThreads.count))")
+                                        .font(PsycheTypography.labelLarge)
+                                        .foregroundStyle(PsycheColors.textSecondary)
+                                    Spacer(minLength: 0)
+                                    PsycheIconView(showArchived ? .chevronUp : .chevronDown, size: 12)
+                                        .foregroundStyle(PsycheColors.textTertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if showArchived {
+                                ForEach(archivedThreads) { thread in
+                                    sideThreadRow(thread, isArchived: true)
+                                }
+                            }
+                        }
                     }
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle(bot.name)
+            .navigationTitle("\(bot.name) · Threads")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("New Part") {
-                        onStartNewPart()
+                    Button("+ New Side Thread") {
+                        onCreateSideThread()
                         dismiss()
                     }
                     .fontWeight(.semibold)
                 }
             }
             .task {
-                segments = await BotStore.shared.listSegments(for: bot.id)
-                hasLoaded = true
+                await reloadThreads()
             }
         }
     }
 
-    private func segmentRow(_ segment: ChatSession) -> some View {
-        let isActive = !segment.isArchivedBotSegment
+    private func reloadThreads() async {
+        threads = await BotStore.shared.listThreads(for: bot.id, includeArchived: true)
+        hasLoaded = true
+    }
+
+    private func archive(_ thread: ChatSession) {
+        Task { @MainActor in
+            if await BotStore.shared.archiveThread(sessionId: thread.id, botId: bot.id) {
+                await reloadThreads()
+            }
+        }
+    }
+
+    private func mainDisplayTitle(_ thread: ChatSession) -> String {
+        let trimmed = thread.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty
+            || trimmed == bot.name
+            || trimmed == BotMainThread.untitledThread
+            || trimmed == BotMainThread.untitledTask {
+            return BotMainThread.mainThreadTitle
+        }
+        return trimmed
+    }
+
+    private func sideDisplayTitle(_ thread: ChatSession) -> String {
+        let trimmed = thread.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty { return trimmed }
+        if thread.effectiveSegmentIndex > 1 {
+            return "Side Thread · Part \(thread.effectiveSegmentIndex)"
+        }
+        return "Side Thread"
+    }
+
+    private func isRunning(_ thread: ChatSession) -> Bool {
+        LocalSwiftBotRuntime.shared.isRunning(sessionId: thread.id)
+            || activityTracker.isActive(thread.id)
+    }
+
+    private func mainThreadRow(_ thread: ChatSession) -> some View {
+        let running = isRunning(thread)
+        let title = mainDisplayTitle(thread)
         return Button {
-            onOpenSegment(segment)
+            onOpenSegment(thread)
             dismiss()
         } label: {
             HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
                 VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                     HStack(spacing: PsycheSpacing.xsPlus) {
-                        Text(verbatim: "Part \(segment.effectiveSegmentIndex)")
+                        Text(verbatim: title)
                             .font(PsycheTypography.labelLarge)
                             .foregroundStyle(PsycheColors.textPrimary)
 
-                        Text(isActive ? "Active" : "Archived")
+                        Text("Active")
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(isActive ? PsycheColors.statusSuccessText : PsycheColors.textTertiary)
+                            .foregroundStyle(PsycheColors.statusSuccessText)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(
-                                Capsule().fill(
-                                    isActive
-                                        ? PsycheColors.statusSuccessText.opacity(0.13)
-                                        : PsycheColors.bgTertiary
-                                )
-                            )
+                            .background(Capsule().fill(PsycheColors.statusSuccessText.opacity(0.13)))
+
+                        if running {
+                            Circle()
+                                .fill(PsycheColors.statusSuccessText)
+                                .frame(width: 7, height: 7)
+                                .accessibilityLabel(Text("Running"))
+                        }
                     }
 
-                    Text(verbatim: segment.lastMessage ?? "No messages yet")
+                    Text(verbatim: thread.lastMessage ?? "No messages yet")
                         .font(.system(size: 13))
                         .foregroundStyle(PsycheColors.textSecondary)
                         .lineLimit(2)
@@ -95,7 +200,7 @@ struct BotSegmentsSheet: View {
 
                 Spacer(minLength: 0)
 
-                Text(verbatim: SessionRow.relativeDateImpl(segment.updatedAt))
+                Text(verbatim: SessionRow.relativeDateImpl(thread.updatedAt))
                     .font(.system(size: 11.5))
                     .foregroundStyle(PsycheColors.textTertiary)
                     .lineLimit(1)
@@ -105,7 +210,70 @@ struct BotSegmentsSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "Part \(segment.effectiveSegmentIndex)"))
-        .accessibilityValue(Text(verbatim: isActive ? "Active" : "Archived"))
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: running ? "Active, Running" : "Active"))
+    }
+
+    private func sideThreadRow(_ thread: ChatSession, isArchived: Bool) -> some View {
+        let running = isRunning(thread)
+        let title = sideDisplayTitle(thread)
+        return Button {
+            onOpenSegment(thread)
+            dismiss()
+        } label: {
+            HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    HStack(spacing: PsycheSpacing.xsPlus) {
+                        Text(verbatim: title)
+                            .font(PsycheTypography.labelLarge)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                            .lineLimit(1)
+
+                        if thread.source == "bot-self-thread" {
+                            Text("Bot")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(PsycheColors.textAccent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(PsycheColors.textAccent.opacity(0.14)))
+                        }
+
+                        if isArchived {
+                            Text("Archived")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(PsycheColors.textTertiary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(PsycheColors.bgTertiary))
+                        }
+
+                        if running {
+                            Circle()
+                                .fill(PsycheColors.statusSuccessText)
+                                .frame(width: 7, height: 7)
+                                .accessibilityLabel(Text("Running"))
+                        }
+                    }
+
+                    Text(verbatim: thread.lastMessage ?? "No messages yet")
+                        .font(.system(size: 13))
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 0)
+
+                Text(verbatim: SessionRow.relativeDateImpl(thread.updatedAt))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: isArchived ? "Archived" : (running ? "Running" : "Open")))
     }
 }

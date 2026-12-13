@@ -269,12 +269,14 @@ extension ContentView {
             Button {
                 searchFocused = false
                 dismissNovaKeyboard()
-                startNewNovaChat()
+                editingBot = nil
+                showBotEditor = true
             } label: {
                 HStack(spacing: 10) {
-                    PsycheIconView(.chatAdd, size: 26)
+                    Image(systemName: "plus")
+                        .font(.system(size: 20, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text("New Chat")
+                    Text("New Bot")
                         .font(.system(size: 19, weight: .semibold))
                 }
                 .foregroundStyle(.white)

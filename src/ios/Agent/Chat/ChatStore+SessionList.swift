@@ -709,6 +709,14 @@ extension ChatStore {
                 if !joined.isEmpty { return cap("memory_get: " + joined) }
             }
             if let kw = str("keywords") { return cap("memory_get: " + kw) }
+        case "start_thread":
+            if let title = str("title") { return cap("start_thread: " + title) }
+            return "start_thread"
+        case "list_threads":
+            return "list_threads"
+        case "close_thread":
+            if let tid = str("thread_id") { return cap("close_thread: " + tid) }
+            return "close_thread"
         default:
             break
         }

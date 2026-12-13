@@ -82,7 +82,7 @@ extension AIChatViewModel {
             + "NEVER end a turn with a promise of future action: 'I'll keep monitoring', 'will sync the result later', and ending right after a single still-running status check with 'let's keep waiting' are all the same violation — once your turn ends, NOTHING runs until the user's next message. "
             + "If polling to completion is genuinely not worth blocking the turn, close honestly instead: either register a `psyche-scheduled` follow-up (say so, with its id) or state that you will only learn the outcome when the user next messages; for anything that must fire even if the app is killed, point them to an Apple Shortcuts automation per 'Scheduled tasks' later in this prompt.\n"
         }()
-        return (helperConfig != nil ? helperIdentitySection : SystemPromptBuilder.identitySection(bot: activeBotProfile))
+        return (helperConfig != nil ? helperIdentitySection : SystemPromptBuilder.identitySection(bot: activeBotProfile, segmentIndex: activeBotSegmentIndex))
             + shellIntro
             + "Available tools:\n"
             + shellBullet
@@ -106,6 +106,9 @@ extension AIChatViewModel {
             + (effectiveMemoryEnabled
                ? "- memory_write: Save a memory entry to today's daily log (YYYY-MM-DD.md). Use proactively to note user preferences, project patterns, and important context.\n"
                    + "- memory_get: Recall memories with keyword search. Check memory at the start of new topics to leverage past knowledge.\n"
+               : "")
+            + (activeBotId != nil && !isHelper
+               ? "- start_thread / list_threads / close_thread: " + BotPromptBuilder.threadsPrompt + "\n"
                : "")
             // [T-user-ask-prompt-consolidated] The only user_ask text in the
             // system prompt, and only when the tool is in this run (switch on,
@@ -251,7 +254,7 @@ extension AIChatViewModel {
             + "[Set ENV_NAME](psyche://settings/environments?create_key=ENV_NAME&create_value=&create_note=Used%20by%20XYZ) — "
             + "the user can tap it to open the Environment Variables page with the key and optional note pre-filled. "
             + "create_note is optional; fill it with a brief description of what the variable is used for (e.g. 'API key for OpenAI', 'Used by XYZ skill'); URL-encode it.\n"
-            + "- Settings deep links: when you tell the user \"go to Settings → X\" or want to point them at a specific setting, prefer a Markdown link `[Label](psyche://settings/<path>)` over plain prose. Available paths: providers (list), providers/<instanceId> (one provider), model-groups (incl. Agent Loop), model-groups/<groupId>, usage (token usage), tools (CyberAgent tools: browser + agents switch), skills, memory, storage, shared-folders (Shared Folders: /var/psyche/{shared,skills,memory}), mount-external (Mount External Folders), logs, appearance, background, about, permissions, environments[?create_key=K&create_value=V[&create_note=N]], rootfs (also reachable as mirrors). Unknown paths fall back to Settings home, but prefer the exact path so users land where they want. These settings/action links are app deep links — render them as Markdown links in chat"
+            + "- Settings deep links: when you tell the user \"go to Settings → X\" or want to point them at a specific setting, prefer a Markdown link `[Label](psyche://settings/<path>)` over plain prose. Available paths: providers (list), providers/<instanceId> (one provider), model-groups (incl. Agent Loop), model-groups/<groupId>, usage (token usage), tools (Psyche tools: browser + agents switch), skills, memory, storage, shared-folders (Shared Folders: /var/psyche/{shared,skills,memory}), mount-external (Mount External Folders), logs, appearance, background, about, permissions, environments[?create_key=K&create_value=V[&create_note=N]], rootfs (also reachable as mirrors). Unknown paths fall back to Settings home, but prefer the exact path so users land where they want. These settings/action links are app deep links — render them as Markdown links in chat"
             + (effectiveBrowserToolEnabled ? " (same action-vs-resource rule as the psyche:// section above: only /var/psyche resource URLs may go to browser_use)" : "")
             + ".\n"
             + "- To check if a variable is set, use `[ -n \"$VAR\" ] && echo 'set' || echo 'not set'`. "
@@ -283,7 +286,14 @@ extension AIChatViewModel {
     /// model knows the tools won't be registered, the memory files won't
     /// be injected, and what to tell the user if they ask about memory.
     var memoryStatusFragment: String {
-        if memoryEnabled {
+        if effectiveMemoryEnabled {
+            if let bot = activeBotProfile {
+                if bot.isPrivate {
+                    return "\n\nMemory status: ENABLED for this Private Bot. This Bot's private BOT_MEMORY.md and recent daily logs have been injected above (if non-empty), and memory_get / memory_write are available in the tool list. GLOBAL.md is isolated and not accessible."
+                } else {
+                    return "\n\nMemory status: ENABLED for this Bot. BOT_MEMORY.md, GLOBAL.md, and recent daily logs have been injected above (if non-empty), and memory_get / memory_write are available in the tool list."
+                }
+            }
             return "\n\nMemory status: ENABLED for this session. GLOBAL.md and recent daily logs have been injected above (if non-empty), and memory_get / memory_write are available in the tool list."
         } else {
             return "\n\nMemory status: DISABLED for this session. "
@@ -295,5 +305,41 @@ extension AIChatViewModel {
                 + "- This toggle is per-session. Other sessions may still have memory enabled.\n"
                 + "- SOUL.md (your persona / identity) is unaffected and remains active above."
         }
+    }
+
+    /// [WP-6A] Assemble a Bot's full system prompt through `BotPromptBuilder`
+    /// with strict stable-first ordering (`cacheOrderedText = stable + volatile`)
+    /// so provider prompt caches stay warm across turns while per-turn volatile
+    /// sections (skills, MCP servers, memory, status) trail at the end.
+    func assembleBotSystemPrompt(base: String, model: LLMModel, bot: BotProfile) -> String {
+        var parts: [BotPromptPart] = [
+            BotPromptPart(id: "base-system", label: "Base system prompt", text: base)
+        ]
+        if let capFragment = model.capabilityPromptFragment {
+            parts.append(BotPromptPart(id: "model-capabilities", label: "Model capabilities", text: "\n\n" + capFragment))
+        }
+        if let behaviorFragment = model.agentBehaviorPromptFragment {
+            parts.append(BotPromptPart(id: "model-behavior", label: "Model behavior", text: "\n\n" + behaviorFragment))
+        }
+        let allowedSkills = policyBotProfile?.toolPolicy.allowedSkillIds.map { Set($0) }
+        if let sid = helperConfig?.parentSessionId ?? sessionId,
+           let skillFragment = SkillStore.shared.skillPromptFragment(for: sid, allowedSkillIds: allowedSkills) {
+            parts.append(BotPromptPart(id: "skill-instructions", label: "Skill instructions", text: "\n\n" + skillFragment))
+        }
+        let allowedMCPs = policyBotProfile?.toolPolicy.allowedMCPServerIds.map { Set($0) }
+        if let sid = helperConfig?.parentSessionId ?? sessionId,
+           let mcpFragment = MCPStore.shared.systemPromptSnippet(for: sid, allowedServerIds: allowedMCPs) {
+            parts.append(BotPromptPart(id: "mcp-servers", label: "MCP servers", text: "\n\n" + mcpFragment))
+        }
+        if effectiveMemoryEnabled {
+            if let memoryFragment = Self.loadBotMemoryFragment(botId: bot.id, isPrivate: bot.isPrivate) {
+                parts.append(BotPromptPart(id: "memory", label: "Bot memory", text: "\n\n" + memoryFragment))
+            }
+            if let dailyFragment = Self.loadRecentDailyMemoryFragment(botId: bot.id) {
+                parts.append(BotPromptPart(id: "memory", label: "Daily memory", text: "\n\n" + dailyFragment))
+            }
+        }
+        parts.append(BotPromptPart(id: "memory-status", label: "Memory status", text: memoryStatusFragment))
+        return BotPromptBuilder.buildSystemPrompt(persona: "", soul: "", parts: parts).cacheOrderedText
     }
 }

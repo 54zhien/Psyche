@@ -21,13 +21,16 @@ struct BotDrawerRow: View {
     let isActive: Bool
     let isHighlighted: Bool
     let previewText: String?
+    let sideThreadCount: Int
     let segmentKind: DrawerCardSegmentKind
     let onOpen: () -> Void
     let onEdit: () -> Void
-    let onNewPart: () -> Void
-    let onShowSegments: () -> Void
+    let onNewSideThread: () -> Void
+    let onShowThreads: () -> Void
     let onTogglePin: () -> Void
     let onDelete: () -> Void
+
+    @ObservedObject private var fontSettings = FontSettings.shared
 
     private var subtitleText: String {
         if let previewText, !previewText.isEmpty { return previewText }
@@ -59,7 +62,7 @@ struct BotDrawerRow: View {
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 HStack(spacing: 5) {
                     Text(verbatim: bot.name)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: fontSettings.scaledApp(15), weight: .semibold))
                         .foregroundStyle(PsycheColors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -79,12 +82,26 @@ struct BotDrawerRow: View {
                 }
 
                 Text(verbatim: subtitleText)
-                    .font(.system(size: 13))
+                    .font(.system(size: fontSettings.scaledApp(13)))
                     .foregroundStyle(PsycheColors.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if sideThreadCount > 0 {
+                HStack(spacing: 3) {
+                    PsycheIconView(systemName: "bubble.left.and.bubble.right", size: 10.5)
+                    Text(verbatim: "\(sideThreadCount)")
+                        .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
+                }
+                .foregroundStyle(PsycheColors.textSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(PsycheColors.bgTertiary))
+                .fixedSize()
+                .accessibilityHidden(true)
+            }
 
             if !bot.executionTarget.isLocal {
                 // Phase 3 slot: a Bot running on a remote Windows/macOS host.
@@ -135,11 +152,11 @@ struct BotDrawerRow: View {
         Button { onEdit() } label: {
             Label("Edit Bot", systemImage: "pencil")
         }
-        Button { onNewPart() } label: {
-            Label("Start New Part", systemImage: "rectangle.stack.badge.plus")
+        Button { onNewSideThread() } label: {
+            Label("New Side Thread", systemImage: "plus.bubble")
         }
-        Button { onShowSegments() } label: {
-            Label("History Parts", systemImage: "clock.arrow.circlepath")
+        Button { onShowThreads() } label: {
+            Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
         }
         Button { onTogglePin() } label: {
             Label(bot.isPinned ? "Unpin" : "Pin",
@@ -249,14 +266,15 @@ extension ContentView {
             isActive: botIsRunning(bot),
             isHighlighted: botIsHighlighted(bot),
             previewText: botPreviewText(bot),
+            sideThreadCount: botSideThreadCount(bot),
             segmentKind: segmentKind,
             onOpen: { openBot(bot) },
             onEdit: {
                 editingBot = bot
                 showBotEditor = true
             },
-            onNewPart: { startNewBotPart(bot) },
-            onShowSegments: { segmentsSheetBot = bot },
+            onNewSideThread: { startNewBotSideThread(bot) },
+            onShowThreads: { segmentsSheetBot = bot },
             onTogglePin: {
                 Task { @MainActor in
                     await botStore.togglePin(botId: bot.id)
@@ -267,14 +285,34 @@ extension ContentView {
     }
 
     private func botIsRunning(_ bot: BotProfile) -> Bool {
-        guard let sessionId = bot.activeSessionId else { return false }
-        return sessionIsRunning(sessionId)
+        if let sessionId = bot.activeSessionId, sessionIsRunning(sessionId) {
+            return true
+        }
+        return sessions.contains {
+            $0.botId == bot.id && !$0.isArchivedBotSegment && sessionIsRunning($0.id)
+        }
     }
 
     private func botIsHighlighted(_ bot: BotProfile) -> Bool {
-        guard novaDestination == .home, let sessionId = bot.activeSessionId else { return false }
-        if selectedSessionId == sessionId { return true }
-        return !isWideLayout && navigationPath.isEmpty && currentStackSessionId == sessionId
+        guard novaDestination == .home else { return false }
+        let activeRoute: String? = isWideLayout
+            ? selectedSessionId
+            : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+        guard let activeId = activeRoute.flatMap({ persistedSessionId(for: $0) }) else {
+            return false
+        }
+        if sessionsByIdCache[activeId]?.botId == bot.id {
+            return true
+        }
+        return bot.activeSessionId == activeId
+    }
+
+    private func botSideThreadCount(_ bot: BotProfile) -> Int {
+        let openSessions = sessions.filter {
+            $0.botId == bot.id && !$0.isArchivedBotSegment && $0.source != "scheduled"
+        }
+        let mainId = botStore.resolvedMainThreadId(for: bot.id, segments: openSessions) ?? bot.activeSessionId
+        return openSessions.filter { $0.id != mainId }.count
     }
 
     private func botPreviewText(_ bot: BotProfile) -> String? {
@@ -305,6 +343,16 @@ extension ContentView {
     func startNewBotPart(_ bot: BotProfile) {
         Task { @MainActor in
             guard let session = await botStore.startNewSegment(for: bot.id) else { return }
+            refreshSessionList()
+            switchToSession(session.id, animated: false)
+            closeNovaDrawer()
+        }
+    }
+
+    /// Open a new parallel side thread under `bot` without archiving Main.
+    func startNewBotSideThread(_ bot: BotProfile) {
+        Task { @MainActor in
+            guard let session = await botStore.createSideThread(for: bot.id) else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
             closeNovaDrawer()

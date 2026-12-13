@@ -394,6 +394,22 @@ extension ContentView {
     }
 
     func startNewNovaChat() {
+        let activeRoute = isWideLayout
+            ? selectedSessionId
+            : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+        let activeSid = activeRoute.flatMap { persistedSessionId(for: $0) }
+        let activeBotId = activeSid
+            .flatMap { sid in sessionsByIdCache[sid]?.botId ?? sessions.first(where: { $0.id == sid })?.botId }
+            ?? botStore.mainBot?.id
+        if let botId = activeBotId {
+            Task { @MainActor in
+                guard let session = await botStore.createSideThread(for: botId) else { return }
+                refreshSessionList()
+                switchToSession(session.id, animated: false)
+                closeNovaDrawer()
+            }
+            return
+        }
         handleNewChatRequest()
     }
 

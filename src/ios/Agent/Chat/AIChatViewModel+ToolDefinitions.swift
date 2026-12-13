@@ -262,6 +262,10 @@ extension AIChatViewModel {
             tools.append(Self.userAskToolDefinition)
         }
 
+        if activeBotId != nil && !isHelper {
+            tools.append(contentsOf: Self.botThreadToolDefinitions)
+        }
+
         return tools
     }
 

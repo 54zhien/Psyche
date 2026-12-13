@@ -422,6 +422,41 @@ extension AIChatViewModel {
             )
         }
 
+        // [WP-4] Bot tool policy, enforced at execution. The schema already
+        // hides a revoked tool, but the model can still name one (stale
+        // history, hallucination, injected text), and a helper must not
+        // regain what its parent Bot gave up.
+        if let denial = botPolicyDenial(forTool: tu.name, args: toolArgs) {
+            ctLogger.warning("[BotPolicy] REFUSED tool=\(tu.name) id=\(tu.id) reason=\(denial)")
+            let uiMessage = AppLocalized("Blocked by Bot tool policy")
+            // The sub-agent block renders its own result dialect; a plain
+            // string would leave it on the "starting" spinner.
+            let modelMessage: String = tu.name == SubAgentDefinition.toolName
+                ? Self.jsonString(["ok": false, "status": "rejected", "reason": "bot_policy",
+                                   "detail": "Not executed: \(denial)."])
+                : "Error: This call was NOT executed: \(denial). Do not retry it; use a different approach or tell the user the capability is unavailable."
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = tu.name == SubAgentDefinition.toolName ? modelMessage : uiMessage
+                messages[msgIdx].blocks[blockIdx].toolStatus = .failed(message: uiMessage)
+            }
+            toolLoopDetector.record(
+                toolName: tu.name, params: tu.args,
+                result: nil, errorMessage: modelMessage, toolCallId: tu.id
+            )
+            let deniedSnap = ToolSnapshot(type: .text, text: modelMessage, mediaRef: nil, duration: nil)
+            let item = ToolSnapshotItem(
+                id: tu.id, toolName: tu.name, snapshot: deniedSnap,
+                mediaResolver: await ChatStore.shared.mediaFileURLResolver()
+            )
+            return ToolExecOutcome(
+                toolId: tu.id, toolName: tu.name,
+                resultPart: .toolResult(id: tu.id, name: tu.name, content: modelMessage, isError: true),
+                snapshotEntry: (toolName: tu.name, snapshot: deniedSnap),
+                snapshotItem: item,
+                cancelled: false
+            )
+        }
+
         let argsJson: String = {
             if let data = try? JSONSerialization.data(withJSONObject: toolArgs),
                let str = String(data: data, encoding: .utf8) {
@@ -982,6 +1017,30 @@ extension AIChatViewModel {
             }
             toolOutput = memResult.output
             toolSuccess = memResult.success
+
+        case Self.startThreadToolName:
+            let threadResult = await executeStartThread(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = threadResult.output
+            }
+            toolOutput = threadResult.output
+            toolSuccess = threadResult.success
+
+        case Self.listThreadsToolName:
+            let threadResult = await executeListThreads(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = threadResult.output
+            }
+            toolOutput = threadResult.output
+            toolSuccess = threadResult.success
+
+        case Self.closeThreadToolName:
+            let threadResult = await executeCloseThread(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = threadResult.output
+            }
+            toolOutput = threadResult.output
+            toolSuccess = threadResult.success
 
         case UserAskTool.name:
             // [T-user-ask] Waits for the user: card in the chat, a notification

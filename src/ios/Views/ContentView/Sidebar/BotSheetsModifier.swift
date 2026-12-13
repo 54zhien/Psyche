@@ -15,6 +15,10 @@ extension Notification.Name {
     /// `["sessionId": <new ChatSession id>]`. ContentView listens here so the
     /// swap happens on iPhone and iPad alike.
     static let openBotSegmentSession = Notification.Name("PsycheOpenBotSegmentSession")
+    /// Open the Main + Side Threads panel for a Bot (`userInfo: ["botId": botId]`).
+    static let openBotThreadsSheet = Notification.Name("PsycheOpenBotThreadsSheet")
+    /// Create and open a new parallel side thread for a Bot (`userInfo: ["botId": botId]`).
+    static let createBotSideThread = Notification.Name("PsycheCreateBotSideThread")
 }
 
 struct BotSheetsModifier: ViewModifier {
@@ -24,11 +28,7 @@ struct BotSheetsModifier: ViewModifier {
     @Binding var deletingBot: BotProfile?
     let onOpenSession: (String) -> Void
     var onSessionsChanged: () -> Void = {}
-
-    private var deleteTitle: String {
-        guard let bot = deletingBot else { return AppLocalized("Delete Bot?") }
-        return AppLocalized("Delete \(bot.name)?")
-    }
+    var onBotDeleted: (BotProfile, Bool) -> Void = { _, _ in }
 
     func body(content: Content) -> some View {
         content
@@ -46,10 +46,10 @@ struct BotSheetsModifier: ViewModifier {
                         segmentsSheetBot = nil
                         onOpenSession(segment.id)
                     },
-                    onStartNewPart: {
+                    onCreateSideThread: {
                         segmentsSheetBot = nil
                         Task { @MainActor in
-                            guard let session = await BotStore.shared.startNewSegment(for: bot.id) else {
+                            guard let session = await BotStore.shared.createSideThread(for: bot.id) else {
                                 return
                             }
                             onSessionsChanged()
@@ -59,27 +59,45 @@ struct BotSheetsModifier: ViewModifier {
                 )
             }
             .confirmationDialog(
-                deleteTitle,
+                "Delete Bot?",
                 isPresented: Binding(
                     get: { deletingBot != nil },
                     set: { if !$0 { deletingBot = nil } }
                 ),
-                titleVisibility: .visible,
-                presenting: deletingBot
-            ) { bot in
-                Button("Delete Bot and Chats", role: .destructive) {
-                    delete(bot, deleteSessions: true)
-                }
-                Button("Remove Bot Only") {
-                    delete(bot, deleteSessions: false)
+                titleVisibility: .visible
+            ) {
+                if let bot = deletingBot {
+                    Button("Delete Bot and Chats", role: .destructive) {
+                        delete(bot, deleteSessions: true)
+                    }
+                    Button("Remove Bot Only") {
+                        delete(bot, deleteSessions: false)
+                    }
                 }
                 Button("Cancel", role: .cancel) { deletingBot = nil }
-            } message: { bot in
-                Text("Deleting \(bot.name) also deletes its conversation parts. Removing it keeps those sessions in Chats.")
+            } message: {
+                if let bot = deletingBot {
+                    Text("Deleting \(bot.name) also deletes its conversation parts. Removing it keeps those sessions in Chats.")
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openBotSegmentSession)) { note in
                 guard let sessionId = note.userInfo?["sessionId"] as? String else { return }
                 onOpenSession(sessionId)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openBotThreadsSheet)) { note in
+                guard let botId = note.userInfo?["botId"] as? String,
+                      let bot = BotStore.shared.bot(id: botId) else { return }
+                segmentsSheetBot = bot
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .createBotSideThread)) { note in
+                guard let botId = note.userInfo?["botId"] as? String else { return }
+                Task { @MainActor in
+                    guard let session = await BotStore.shared.createSideThread(for: botId) else {
+                        return
+                    }
+                    onSessionsChanged()
+                    onOpenSession(session.id)
+                }
             }
     }
 
@@ -88,6 +106,7 @@ struct BotSheetsModifier: ViewModifier {
         Task { @MainActor in
             await BotStore.shared.deleteBot(id: bot.id, deleteSessions: deleteSessions)
             onSessionsChanged()
+            onBotDeleted(bot, deleteSessions)
         }
     }
 }
@@ -107,6 +126,18 @@ extension ContentView {
             },
             onSessionsChanged: {
                 refreshSessionList()
+            },
+            onBotDeleted: { deletedBot, deleteSessions in
+                guard deleteSessions else { return }
+                let activeRoute = isWideLayout
+                    ? selectedSessionId
+                    : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+                let activeSid = activeRoute.flatMap { persistedSessionId(for: $0) }
+                let wasViewingDeletedBot = activeSid == deletedBot.activeSessionId
+                    || (activeSid.flatMap { sessionsByIdCache[$0]?.botId } == deletedBot.id)
+                if wasViewingDeletedBot, let mainBot = botStore.mainBot {
+                    openBot(mainBot)
+                }
             }
         )
     }

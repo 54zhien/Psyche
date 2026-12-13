@@ -119,11 +119,14 @@ extension AIChatViewModel {
             case .ok:
                 break
             case .needsCompact:
-                if sessionSource == "shortcut" || autoCompactEnabled {
+                if sessionSource == "shortcut" || autoCompactEnabled || (!isHelper && activeBotId != nil) {
                     // Shortcut sessions can't show UI prompts; auto-compact
-                    // opt-in [T-chat-auto-compact-opt-in] rides the same
-                    // no-prompt path — compact and send without asking.
-                    logger.info("[Context] Near capacity — auto-compacting (\(sessionSource == "shortcut" ? "shortcut session" : "autoCompactEnabled"))")
+                    // opt-in [T-chat-auto-compact-opt-in] and Bot sessions [WP-6C]
+                    // ride the same no-prompt path — compact and send without asking.
+                    let reason = sessionSource == "shortcut"
+                        ? "shortcut session"
+                        : (autoCompactEnabled ? "autoCompactEnabled" : "bot infinite-chat")
+                    logger.info("[Context] Near capacity — auto-compacting (\(reason))")
                     pendingSendText = text
                     pendingSendAttachments = pendingAttachments
                     pendingSendIsFromComposer = usingComposer
@@ -147,6 +150,24 @@ extension AIChatViewModel {
                     let errMsg = ChatMessage(role: .assistant, content: "", blocks: [])
                     errMsg.error = AppLocalized("Context full. Start a new session to continue.")
                     messages.append(errMsg)
+                    return
+                }
+                if !isHelper, let botId = activeBotId {
+                    pendingSendText = text
+                    pendingSendAttachments = pendingAttachments
+                    pendingSendIsFromComposer = usingComposer
+                    if usingComposer { inputText = "" }
+                    attachments = []
+                    let hasCompactableTurns = messages.filter {
+                        $0.role != .compactDivider && $0.role != .systemInfo && !$0.isCompactedHistory && !$0.isQueued
+                    }.count > 1
+                    if hasCompactableTurns {
+                        logger.info("[Context] Exhausted on Bot session — auto-compacting in-thread before send")
+                        compactAndSend()
+                    } else {
+                        logger.info("[Context] Exhausted on Bot session with no compactable turns — rolling over to next segment")
+                        rolloverBotSegmentOnExhaustedAndSend(botId: botId)
+                    }
                     return
                 }
                 pendingSendText = text
@@ -1197,6 +1218,65 @@ extension AIChatViewModel {
             self.isProcessing = false
             self.endBackgroundProcessing()
             return nil
+        }
+    }
+
+    /// [WP-6C] Roll over a Bot session when `.exhausted` fires with no compactable
+    /// turns in-thread, seeding the next segment with a deterministic handoff summary.
+    private func rolloverBotSegmentOnExhaustedAndSend(botId: String) {
+        let text = pendingSendText ?? ""
+        let atts = pendingSendAttachments
+        let fromComposer = pendingSendIsFromComposer
+        pendingSendText = nil
+        pendingSendAttachments = []
+        pendingSendIsFromComposer = false
+
+        let entries = botReplayEntries(from: agentHistory, previousSummary: cachedLatestMarker?.summary)
+        let handoffSummary = (try? BotCompactionSummary.deterministicSummary(entries)) ?? ""
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let newSession = await BotStore.shared.startNewSegment(for: botId) else {
+                if fromComposer {
+                    self.inputText = text
+                    self.attachments = atts
+                }
+                self.showContextExhaustedPrompt = true
+                return
+            }
+
+            let (newVM, isNew) = ViewModelCache.shared.getOrCreate(for: newSession.id)
+            if isNew {
+                await newVM.loadSession()
+            }
+            if !handoffSummary.isEmpty {
+                newVM.appendSystemInfo(
+                    "Continued from previous part with deterministic context summary.",
+                    icon: "arrow.down.right.and.arrow.up.left"
+                )
+                newVM.agentHistory.append(AgentMessage(
+                    role: .user,
+                    parts: [.text(Self.compactSummaryWrappedText(handoffSummary))]
+                ))
+                newVM.agentHistory.append(AgentMessage(
+                    role: .assistant,
+                    parts: [.text("Continuing from the previous part summary.")]
+                ))
+            }
+            newVM.attachments = atts
+            newVM.skipCompactCheck = true
+            if fromComposer {
+                newVM.inputText = text
+                newVM.send()
+            } else {
+                newVM.send(overrideText: text)
+            }
+            self.botSegmentSwitchedSignal.send(newSession)
+            NotificationCenter.default.post(
+                name: .openBotSegmentSession,
+                object: nil,
+                userInfo: ["sessionId": newSession.id]
+            )
         }
     }
 }

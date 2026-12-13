@@ -1300,38 +1300,54 @@ extension AIChatViewModel {
         let summary: String
         do {
             try Task.checkCancellation()
-            summary = try await generateCompactSummaryWithSplitting(
+            let generated = try await generateCompactSummaryWithSplitting(
                 messages: toCompact,
                 statusMsg: statusMsg,
                 previousSummary: previousSummaryText
             )
             try Task.checkCancellation()
+            if activeBotId != nil,
+               generated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let entries = botReplayEntries(from: toCompact, previousSummary: previousSummaryText)
+                summary = (try? BotCompactionSummary.deterministicSummary(entries))
+                    ?? BotCompactionSummary.excerptSummaryHeader
+                logger.warning("[Compact] Bot summary came back empty — falling back to deterministicSummary (\(summary.utf8.count)B)")
+            } else {
+                summary = generated
+            }
         } catch is CancellationError {
             logger.info("[Compact] Cancelled by user")
             statusMsg.content = "Compaction cancelled."
             statusMsg.isCompactLoading = false
             return
         } catch {
-            // [T-compact-segment-retry-any-error] Reaching here means the
-            // segment retry is EXHAUSTED, not that the first attempt failed:
-            // `generateCompactSummaryWithSplitting` only rethrows once it can no
-            // longer split (a single indivisible message, or depth 3 / 8 leaf
-            // segments), or when the error is one splitting cannot fix
-            // (cancelled / offline — see `isSegmentRetryableError`). So this is
-            // the point where showing the server's own words is genuinely
-            // useful rather than premature.
-            // Distinguish the two ways we get here, so the message never claims
-            // a retry that did not happen. Device testing surfaced this: pulling
-            // the mock server's plug produced "failed after retrying in
-            // segments" for an NSURLErrorDomain -1004 that was (correctly) never
-            // retried at all.
-            let didSegment = Self.isSegmentRetryableError(error)
-            logger.error("[Compact] Summary generation failed (segmented=\(didSegment)): \(error)")
-            statusMsg.content = didSegment
-                ? "Compaction failed after retrying in segments: \(error.localizedDescription)"
-                : "Compaction failed: \(error.localizedDescription)"
-            statusMsg.isCompactLoading = false
-            return
+            if activeBotId != nil {
+                let entries = botReplayEntries(from: toCompact, previousSummary: previousSummaryText)
+                summary = (try? BotCompactionSummary.deterministicSummary(entries))
+                    ?? BotCompactionSummary.excerptSummaryHeader
+                logger.warning("[Compact] Bot LLM summary failed (\(error.localizedDescription)) — falling back to deterministicSummary (\(summary.utf8.count)B)")
+            } else {
+                // [T-compact-segment-retry-any-error] Reaching here means the
+                // segment retry is EXHAUSTED, not that the first attempt failed:
+                // `generateCompactSummaryWithSplitting` only rethrows once it can no
+                // longer split (a single indivisible message, or depth 3 / 8 leaf
+                // segments), or when the error is one splitting cannot fix
+                // (cancelled / offline — see `isSegmentRetryableError`). So this is
+                // the point where showing the server's own words is genuinely
+                // useful rather than premature.
+                // Distinguish the two ways we get here, so the message never claims
+                // a retry that did not happen. Device testing surfaced this: pulling
+                // the mock server's plug produced "failed after retrying in
+                // segments" for an NSURLErrorDomain -1004 that was (correctly) never
+                // retried at all.
+                let didSegment = Self.isSegmentRetryableError(error)
+                logger.error("[Compact] Summary generation failed (segmented=\(didSegment)): \(error)")
+                statusMsg.content = didSegment
+                    ? "Compaction failed after retrying in segments: \(error.localizedDescription)"
+                    : "Compaction failed: \(error.localizedDescription)"
+                statusMsg.isCompactLoading = false
+                return
+            }
         }
 
         // ───── Compute marker fields (v2) ─────
@@ -1525,6 +1541,49 @@ extension AIChatViewModel {
         if !wasProcessingOnEntry {
             schedulePostCompactDrain()
         }
+    }
+
+    /// [WP-6C] Convert `AgentMessage`s (plus any prior marker summary) into
+    /// `BotReplayEntry` items for `BotCompactionSummary.deterministicSummary`.
+    func botReplayEntries(from messages: [AgentMessage], previousSummary: String? = nil) -> [BotReplayEntry] {
+        var entries: [BotReplayEntry] = []
+        if let prev = previousSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !prev.isEmpty {
+            entries.append(BotReplayEntry(
+                id: "prior-summary",
+                role: .assistant,
+                text: prev,
+                priorSummary: prev
+            ))
+        }
+        for (idx, msg) in messages.enumerated() {
+            let role: BotReplayRole = msg.role == .user ? .user : .assistant
+            let text = Self.extractReplayText(from: msg).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            entries.append(BotReplayEntry(
+                id: msg.dbMessageId ?? "msg-\(idx)",
+                role: role,
+                text: text
+            ))
+        }
+        return entries
+    }
+
+    private static func extractReplayText(from msg: AgentMessage) -> String {
+        var chunks: [String] = []
+        for part in msg.parts {
+            switch part {
+            case .text(let t):
+                if !t.isEmpty { chunks.append(t) }
+            case .toolUse(_, let name, _, _):
+                chunks.append("[Tool \(name)]")
+            case .toolResult(_, let name, let content, let isError, _, _, _, _, _):
+                let preview = String(content.prefix(400))
+                chunks.append("[Result\(isError ? " ERROR" : "") \(name): \(preview)]")
+            case .imageData:
+                chunks.append("[Image]")
+            }
+        }
+        return chunks.joined(separator: "\n")
     }
 
     /// Build a text representation of messages for summarization.

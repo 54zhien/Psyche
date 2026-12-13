@@ -59,6 +59,7 @@ extension AIChatView {
             showUltrafast: activeModelSupportsUltrafast,
             keepAwakeEnabled: keepAwakeThisChat,
             screenSaverNowEnabled: screenSaverNowThisChat,
+            isBotSession: vm.activeBotId != nil,
             onNewChat: { requestNewChatFromMenu() },
             // [T-chat-menu-compact-entry] Same effect as the /compact slash
             // command (AIChatViewModel+SlashCommands case "compact").
@@ -180,6 +181,14 @@ extension AIChatView {
     /// message, so leaving an empty/draft session this way leaves no residue,
     /// and a double-tap just re-mints the draft instead of creating two rows.
     func requestNewChatFromMenu() {
+        if let botId = vm.activeBotId {
+            NotificationCenter.default.post(
+                name: .createBotSideThread,
+                object: nil,
+                userInfo: ["botId": botId]
+            )
+            return
+        }
         if vm.isProcessing {
             showNewChatStopConfirm = true
         } else {
