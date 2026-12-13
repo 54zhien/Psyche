@@ -53,7 +53,7 @@ struct PsycheSettingsScrollPage<Content: View>: View {
 
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
             scroll
-                .scrollEdgeEffectStyle(.hard, for: .top)
+                .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
         } else {
             scroll
         }

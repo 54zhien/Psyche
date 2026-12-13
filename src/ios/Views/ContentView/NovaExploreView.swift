@@ -37,7 +37,7 @@ struct NovaExploreView: View {
         Group {
             if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
                 exploreScrollContent
-                    .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheControlHeight.standard))
+                    .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
                     .scrollEdgeEffectStyle(.soft, for: .bottom)
                     .safeAreaBar(edge: .top, spacing: 0) {
                         header

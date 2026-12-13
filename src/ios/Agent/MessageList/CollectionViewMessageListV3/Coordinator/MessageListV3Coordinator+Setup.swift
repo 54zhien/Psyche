@@ -34,7 +34,7 @@ extension CollectionViewMessageListV3.Coordinator {
             vc.loadViewIfNeeded()
             guard let collectionView = vc.collectionView else { return }
             if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-                collectionView.topEdgeEffect.style = .hard
+                collectionView.topEdgeEffect.style = .soft
                 collectionView.bottomEdgeEffect.style = .soft
                 collectionView.bottomEdgeEffect.isHidden = vc.composerBlurHeight != nil
                 vc.setContentScrollView(collectionView, for: .top)

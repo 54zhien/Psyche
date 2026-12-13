@@ -1193,12 +1193,12 @@ final class MessageListViewController: UIViewController {
         blur.isHidden = height <= 0
     }
 
-    /// Configures Apple's native iOS 26 `.hard` top and `.soft` bottom
+    /// Configures Apple's native iOS 26 `.soft` top and `.soft` bottom
     /// scroll-edge effects, plus pass-through `UIScrollEdgeElementContainerInteraction`
-    /// hosts when extra banner/composer bands extend beyond the bars.
+    /// hosts extending generously below top navigation controls and above the composer.
     private func installTopScrollEdgeHostIfAvailable() {
         guard #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive else { return }
-        collectionView.topEdgeEffect.style = .hard
+        collectionView.topEdgeEffect.style = .soft
         collectionView.bottomEdgeEffect.style = .soft
         collectionView.bottomEdgeEffect.isHidden = composerBlurHeight != nil
         setContentScrollView(collectionView, for: .top)
@@ -1258,14 +1258,14 @@ final class MessageListViewController: UIViewController {
             collectionView.topEdgeEffect.isHidden = !shouldShow
         }
         if let host = topScrollEdgeHostView {
-            let extra = max(0, topScrollEdgeExtensionHeight)
+            let extra = max(PsycheMetrics.Conversation.topFadeExtraHeight, topScrollEdgeExtensionHeight)
             host.isHidden = !shouldShow || extra <= 0.5 || host.frame.isEmpty
         }
     }
 
     private func updateTopScrollEdgeHostFrame() {
         guard let host = topScrollEdgeHostView else { return }
-        let extra = max(0, topScrollEdgeExtensionHeight)
+        let extra = max(PsycheMetrics.Conversation.topFadeExtraHeight, topScrollEdgeExtensionHeight)
         guard extra > 0.5 else {
             host.isHidden = true
             return

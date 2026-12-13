@@ -646,7 +646,7 @@ struct SettingsNovaDisclosure: View {
 private struct SettingsNavBarChromeModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            // Native transparent bar so `.scrollEdgeEffectStyle(.hard, for: .top)` and circular
+            // Native transparent bar so `.scrollEdgeEffectStyle(.soft, for: .top)` and circular
             // Liquid Glass toolbar items render without an opaque background box.
             content
         } else {

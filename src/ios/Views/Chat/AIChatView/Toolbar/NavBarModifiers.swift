@@ -72,11 +72,10 @@ struct NavBarStyleModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             // The transcript extends behind the bar so UIKit can apply Apple's
-            // hard scroll-edge effect. Automatic content insets keep the first
-            // row below the bar.
+            // official `.soft` top scroll-edge effect underneath the navigation bar.
             content
                 .ignoresSafeArea(.container, edges: .top)
-                .scrollEdgeEffectStyle(.hard, for: .top)
+                .scrollEdgeEffectStyle(.soft, for: .top)
                 .modifier(MacOS27OpaqueNavigationBar(background: ChatColors.background))
         } else {
             // iOS 16–18: opaque navbar background

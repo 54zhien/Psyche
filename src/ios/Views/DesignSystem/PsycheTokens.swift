@@ -82,7 +82,9 @@ enum PsycheMetrics {
         static let jumpToLatestDistance: CGFloat = 32
         static let loadOlderDistance: CGFloat = 240
         static let bottomFadeHeight = PsycheSpacing.s44
-        static let topFadeExtraHeight = PsycheSpacing.s56
+        /// Generous extra top host height so Apple's native iOS 26 `.soft` top scroll-edge
+        /// effect extends smoothly underneath navigation bar controls on every scrollable screen.
+        static let topFadeExtraHeight: CGFloat = 88
     }
 
     enum Composer {

@@ -328,7 +328,13 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
     }
 
     private func updateHostFrame() {
-        let height = max(0, safeAreaInsets.top + extraHeight)
+        // When overlaid with `.ignoresSafeArea(.container, edges: .top)`, `safeAreaInsets.top`
+        // can omit the navigation bar height. Combine with `boundScrollView.adjustedContentInset.top`
+        // (capped to avoid oversized custom insets) plus `extraHeight` so the `.soft` fade always
+        // extends cleanly beneath the top navigation controls.
+        let scrollTop = boundScrollView?.adjustedContentInset.top ?? 0
+        let baseTop = max(safeAreaInsets.top, min(scrollTop, safeAreaInsets.top + 64))
+        let height = max(0, baseTop + extraHeight)
         let frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, height))
         if topHost.frame != frame {
             topHost.frame = frame
@@ -347,6 +353,7 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
         scrollView.topEdgeEffect.style = .soft
         scrollView.topEdgeEffect.isHidden = false
         interaction.scrollView = scrollView
+        updateHostFrame()
     }
 
     private func findHostingRootView() -> UIView? {

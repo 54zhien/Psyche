@@ -117,10 +117,12 @@ enum BotRoomEngineChecks {
         )
 
         // ignoreQuoted option.
+        // Note: backtick (`) is intentionally not an opening boundary scalar (mention-boundary.ts),
+        // so `@Reviewer` inside inline backticks does not match; `> @Reviewer` matches after `@René`.
         let quotedText = "@Ada check `@Reviewer` and \"@Reviewer 2\" and\n```\n@René\n```\n> @Reviewer"
         expect(
             BotMentionBoundary.extractMentionedBots(in: quotedText, members: members, ignoreQuoted: false).map(\.id)
-                == ["ada", "rev", "rev2", "rene"],
+                == ["ada", "rev2", "rene", "rev"],
             "ignoreQuoted=false matches mentions inside quotes/code"
         )
         expect(
