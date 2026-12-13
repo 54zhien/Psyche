@@ -129,6 +129,16 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-handoff-ledger-checks"
           "$RUNNER_TEMP/psyche-bot-handoff-ledger-checks"
 
+      - name: Verify BotRoomEngine (P2-3)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
+            src/ios/Agent/Bots/BotRoomEngine.swift \
+            src/ios/Agent/Bots/BotRoomContext.swift \
+            src/ios/PsycheTests/Standalone/BotRoomEngineChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-room-engine-checks"
+          "$RUNNER_TEMP/psyche-bot-room-engine-checks"
+
       - name: Ensure Metal Toolchain
         run: |
           set -euo pipefail
