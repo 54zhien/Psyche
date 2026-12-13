@@ -168,7 +168,7 @@ struct BotDrawerRow: View {
             Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
         }
         Button { onTogglePin() } label: {
-            Label(bot.isPinned ? "Unpin" : "Pin",
+            Label(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"),
                   systemImage: bot.isPinned ? "pin.slash" : "pin")
         }
         if !bot.isMain && bot.id != BotProfile.defaultMainId {

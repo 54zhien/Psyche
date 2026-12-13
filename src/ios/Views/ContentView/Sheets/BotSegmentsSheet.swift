@@ -192,7 +192,7 @@ struct BotSegmentsSheet: View {
                         }
                     }
 
-                    Text(verbatim: thread.lastMessage ?? "No messages yet")
+                    Text(verbatim: thread.lastMessage ?? AppLocalized("No messages yet"))
                         .font(.system(size: 13))
                         .foregroundStyle(PsycheColors.textSecondary)
                         .lineLimit(2)
@@ -211,7 +211,7 @@ struct BotSegmentsSheet: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(Text(verbatim: running ? "Active, Running" : "Active"))
+        .accessibilityValue(Text(verbatim: running ? AppLocalized("Active, Running") : AppLocalized("Active")))
     }
 
     private func sideThreadRow(_ thread: ChatSession, isArchived: Bool) -> some View {
@@ -255,7 +255,7 @@ struct BotSegmentsSheet: View {
                         }
                     }
 
-                    Text(verbatim: thread.lastMessage ?? "No messages yet")
+                    Text(verbatim: thread.lastMessage ?? AppLocalized("No messages yet"))
                         .font(.system(size: 13))
                         .foregroundStyle(PsycheColors.textSecondary)
                         .lineLimit(2)
@@ -274,6 +274,6 @@ struct BotSegmentsSheet: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(Text(verbatim: isArchived ? "Archived" : (running ? "Running" : "Open")))
+        .accessibilityValue(Text(verbatim: isArchived ? AppLocalized("Archived") : (running ? AppLocalized("Running") : AppLocalized("Open"))))
     }
 }

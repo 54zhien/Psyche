@@ -28,13 +28,13 @@ struct BotHandoffBanner: View {
 
     private var bannerLabel: String {
         if !needsInputHandoffs.isEmpty {
-            return "Waiting for input · \(needsInputHandoffs.count)"
+            return AppLocalized("Waiting for input · \(needsInputHandoffs.count)")
         }
         if activeHandoffs.count == 1, let first = activeHandoffs.first {
             let name = botStore.bot(id: first.assigneeBotId)?.name ?? first.assigneeBotId
-            return "Coordinating with @\(name)…"
+            return AppLocalized("Coordinating with @\(name)…")
         }
-        return "Coordinating · \(activeHandoffs.count) active"
+        return AppLocalized("Coordinating · \(activeHandoffs.count) active")
     }
 
     private var dotColor: Color {
@@ -203,21 +203,21 @@ private struct BotHandoffRowCard: View {
     private var statusDisplay: (label: String, fg: Color, bg: Color) {
         switch record.status {
         case .queued:
-            return ("Queued", PsycheColors.textSecondary, PsycheColors.bgTertiary)
+            return (AppLocalized("Queued"), PsycheColors.textSecondary, PsycheColors.bgTertiary)
         case .running:
-            return ("Running", handoffPsycheViolet, handoffPsycheViolet.opacity(0.14))
+            return (AppLocalized("Running"), handoffPsycheViolet, handoffPsycheViolet.opacity(0.14))
         case .waiting:
-            return ("Waiting", PsycheColors.textSecondary, PsycheColors.bgTertiary)
+            return (AppLocalized("Waiting"), PsycheColors.textSecondary, PsycheColors.bgTertiary)
         case .needsInput:
-            return ("Needs Input", PsycheColors.statusWarningText, PsycheColors.statusWarningBg)
+            return (AppLocalized("Needs Input"), PsycheColors.statusWarningText, PsycheColors.statusWarningBg)
         case .resume:
-            return ("Resuming", handoffPsycheViolet, handoffPsycheViolet.opacity(0.14))
+            return (AppLocalized("Resuming"), handoffPsycheViolet, handoffPsycheViolet.opacity(0.14))
         case .completed:
-            return ("Completed", PsycheColors.statusSuccessText, PsycheColors.statusSuccessBg)
+            return (AppLocalized("Completed"), PsycheColors.statusSuccessText, PsycheColors.statusSuccessBg)
         case .failed:
-            return ("Failed", PsycheColors.statusErrorText, PsycheColors.statusErrorBg)
+            return (AppLocalized("Failed"), PsycheColors.statusErrorText, PsycheColors.statusErrorBg)
         case .cancelled:
-            return ("Cancelled", PsycheColors.textSecondary, PsycheColors.bgTertiary)
+            return (AppLocalized("Cancelled"), PsycheColors.textSecondary, PsycheColors.bgTertiary)
         }
     }
 

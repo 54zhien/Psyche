@@ -86,7 +86,7 @@ struct BotEditorSheet: View {
                 capabilitiesSection
                 executionSection
             }
-            .navigationTitle(existingBot == nil ? "New Bot" : "Edit Bot")
+            .navigationTitle(Text(LocalizedStringKey(existingBot == nil ? "New Bot" : "Edit Bot")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

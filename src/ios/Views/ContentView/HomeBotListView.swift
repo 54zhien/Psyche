@@ -977,7 +977,7 @@ private struct HomeBotListRow: View {
                 Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
             }
             Button(action: onTogglePin) {
-                Label(bot.isPinned ? "Unpin" : "Pin", systemImage: bot.isPinned ? "pin.slash" : "pin")
+                Label(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), systemImage: bot.isPinned ? "pin.slash" : "pin")
             }
             if !bot.isMain && bot.id != BotProfile.defaultMainId {
                 Divider()
@@ -988,7 +988,7 @@ private struct HomeBotListRow: View {
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button(action: onTogglePin) {
-                Label(bot.isPinned ? "Unpin" : "Pin", systemImage: bot.isPinned ? "pin.slash" : "pin")
+                Label(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), systemImage: bot.isPinned ? "pin.slash" : "pin")
             }
             .tint(.orange)
             Button(action: onNewSideThread) {

@@ -42,14 +42,14 @@ final class BotRoomStore: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .emptyName:
-                return "Room name must be non-empty and at most \(BotRoomValidator.maxRoomNameLength) characters."
+                return AppLocalized("Room name must be non-empty and at most \(BotRoomValidator.maxRoomNameLength) characters.")
             case .privateBotForbidden(let names):
                 let joined = names.joined(separator: ", ")
-                return "Private Bots cannot join group rooms (\(joined)). Private Bots are strictly isolated from peer communication and rooms."
+                return AppLocalized("Private Bots cannot join group rooms (\(joined)). Private Bots are strictly isolated from peer communication and rooms.")
             case .noValidMembers:
-                return "A group room requires at least one valid non-Private Bot member."
+                return AppLocalized("A group room requires at least one valid non-Private Bot member.")
             case .roomNotFound:
-                return "Group room was not found."
+                return AppLocalized("Group room was not found.")
             }
         }
     }

@@ -47,10 +47,10 @@ struct BotRoomChatView: View {
     private var memberSubtitle: String {
         guard let room else { return "" }
         let count = room.memberBotIds.count
-        let base = count == 1 ? "1 bot" : "\(count) bots"
+        let base = count == 1 ? AppLocalized("1 bot") : AppLocalized("\(count) bots")
         if !room.holds.isEmpty {
             let paused = max(activePausedCount, room.holds.count)
-            return "\(base) · \(paused) paused"
+            return AppLocalized("\(base) · \(paused) paused")
         }
         return base
     }
@@ -255,11 +255,11 @@ struct BotRoomChatView: View {
                 if let firstBot = memberBots.first {
                     HStack(spacing: PsycheSpacing.sm) {
                         quickStarterButton(
-                            title: "Introduce yourselves",
-                            prompt: "@everyone Please briefly introduce yourselves and your roles."
+                            title: AppLocalized("Introduce yourselves"),
+                            prompt: AppLocalized("@everyone Please briefly introduce yourselves and your roles.")
                         )
                         quickStarterButton(
-                            title: "Ask @\(firstBot.name)",
+                            title: AppLocalized("Ask @\(firstBot.name)"),
                             draftPrefix: "@\(firstBot.name) "
                         )
                     }
@@ -354,7 +354,7 @@ struct BotRoomChatView: View {
                 .controlSize(.small)
                 .tint(roomPsycheViolet)
 
-            Text(verbatim: "\(activeSpeakerName) is replying…")
+            Text("\(activeSpeakerName) is replying…")
                 .font(PsycheTypography.labelMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .lineLimit(1)
@@ -730,7 +730,7 @@ struct BotRoomSettingsSheet: View {
                                     toggleHold(botId: bot.id)
                                 } label: {
                                     Label(
-                                        isHeld ? "Paused" : "Pause",
+                                        LocalizedStringKey(isHeld ? "Paused" : "Pause"),
                                         systemImage: isHeld ? "pause.circle.fill" : "pause.circle"
                                     )
                                     .font(.caption.weight(.semibold))
@@ -743,7 +743,7 @@ struct BotRoomSettingsSheet: View {
                                     )
                                 }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel(Text(isHeld ? "Resume \(bot.name)" : "Pause \(bot.name)"))
+                                .accessibilityLabel(isHeld ? Text("Resume \(bot.name)") : Text("Pause \(bot.name)"))
                             }
                         }
                     }
