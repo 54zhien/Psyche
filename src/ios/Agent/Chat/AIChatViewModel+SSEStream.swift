@@ -566,7 +566,10 @@ extension AIChatViewModel {
                     case "memory_write", "memory_get",
                          AIChatViewModel.startThreadToolName,
                          AIChatViewModel.listThreadsToolName,
-                         AIChatViewModel.closeThreadToolName:
+                         AIChatViewModel.closeThreadToolName,
+                         AIChatViewModel.listBotsToolName,
+                         AIChatViewModel.createBotToolName,
+                         AIChatViewModel.updateBotProfileToolName:
                         .memoryTool(action: name)
                     case SubAgentDefinition.toolName: .delegateTool(title: "")
                     case UserAskTool.name: .userAskTool  // [T-user-ask]

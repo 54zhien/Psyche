@@ -717,6 +717,16 @@ extension ChatStore {
         case "close_thread":
             if let tid = str("thread_id") { return cap("close_thread: " + tid) }
             return "close_thread"
+        case AIChatViewModel.listBotsToolName:
+            return "list_bots"
+        case AIChatViewModel.createBotToolName:
+            if let name = str("name") { return cap("create_bot: " + name) }
+            return "create_bot"
+        case AIChatViewModel.updateBotProfileToolName:
+            if let target = str("bot_id") ?? str("name") {
+                return cap("update_bot_profile: " + target)
+            }
+            return "update_bot_profile"
         default:
             break
         }

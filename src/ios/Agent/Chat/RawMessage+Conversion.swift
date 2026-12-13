@@ -277,6 +277,15 @@ extension RawMessage {
                 case AIChatViewModel.closeThreadToolName:
                     kind = .memoryTool(action: tu.name)
                     content = "Closing side thread..."
+                case AIChatViewModel.listBotsToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Listing bots..."
+                case AIChatViewModel.createBotToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Creating bot..."
+                case AIChatViewModel.updateBotProfileToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Updating bot profile..."
                 case SubAgentDefinition.toolName:
                     kind = .delegateTool(title: tu.description ?? "")
                     content = "Delegating..."

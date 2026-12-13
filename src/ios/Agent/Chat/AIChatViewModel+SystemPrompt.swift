@@ -110,6 +110,7 @@ extension AIChatViewModel {
             + (activeBotId != nil && !isHelper
                ? "- start_thread / list_threads / close_thread: " + BotPromptBuilder.threadsPrompt + "\n"
                : "")
+            + botManagementPromptBullets
             // [T-user-ask-prompt-consolidated] The only user_ask text in the
             // system prompt, and only when the tool is in this run (switch on,
             // not a sub agent). Everything else travels with the tool itself.
@@ -321,6 +322,21 @@ extension AIChatViewModel {
         if let behaviorFragment = model.agentBehaviorPromptFragment {
             parts.append(BotPromptPart(id: "model-behavior", label: "Model behavior", text: "\n\n" + behaviorFragment))
         }
+        var availabilityFragment: String? = nil
+        if !bot.isPrivate {
+            let members = currentRosterMembers()
+            let selfMember = members.first(where: { $0.id == bot.id }) ?? Self.rosterMember(for: bot)
+            let team = BotPeerRoster.reachablePeers(members, from: selfMember)
+            let teamPrompt = bot.isMain
+                ? BotPeerRoster.chiefOfStaffPrompt(chiefId: bot.id, bots: members, canDelegate: true)
+                : BotPeerRoster.peerRosterPrompt(team)
+            parts.append(BotPromptPart(id: "team-rules", label: "Team rules", text: "\n\n" + teamPrompt.rules))
+            parts.append(BotPromptPart(id: "roster", label: "Team roster", text: "\n\n" + teamPrompt.roster))
+            let availability = BotPeerRoster.teammateAvailabilityPrompt(team)
+            if !availability.isEmpty {
+                availabilityFragment = "\n\n" + availability
+            }
+        }
         let allowedSkills = policyBotProfile?.toolPolicy.allowedSkillIds.map { Set($0) }
         if let sid = helperConfig?.parentSessionId ?? sessionId,
            let skillFragment = SkillStore.shared.skillPromptFragment(for: sid, allowedSkillIds: allowedSkills) {
@@ -339,7 +355,17 @@ extension AIChatViewModel {
                 parts.append(BotPromptPart(id: "memory", label: "Daily memory", text: "\n\n" + dailyFragment))
             }
         }
+        if let availabilityFragment {
+            parts.append(BotPromptPart(id: "availability", label: "Team availability", text: availabilityFragment))
+        }
         parts.append(BotPromptPart(id: "memory-status", label: "Memory status", text: memoryStatusFragment))
         return BotPromptBuilder.buildSystemPrompt(persona: "", soul: "", parts: parts).cacheOrderedText
+    }
+
+    private var botManagementPromptBullets: String {
+        guard let bot = activeBotProfile, !isHelper else { return "" }
+        let defs = Self.botManagementToolDefinitions(for: bot)
+        guard !defs.isEmpty else { return "" }
+        return defs.map { "- \($0.name): \($0.description)\n" }.joined()
     }
 }

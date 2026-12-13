@@ -1042,6 +1042,30 @@ extension AIChatViewModel {
             toolOutput = threadResult.output
             toolSuccess = threadResult.success
 
+        case Self.listBotsToolName:
+            let botResult = await executeListBots(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = botResult.output
+            }
+            toolOutput = botResult.output
+            toolSuccess = botResult.success
+
+        case Self.createBotToolName:
+            let botResult = await executeCreateBot(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = botResult.output
+            }
+            toolOutput = botResult.output
+            toolSuccess = botResult.success
+
+        case Self.updateBotProfileToolName:
+            let botResult = await executeUpdateBotProfile(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = botResult.output
+            }
+            toolOutput = botResult.output
+            toolSuccess = botResult.success
+
         case UserAskTool.name:
             // [T-user-ask] Waits for the user: card in the chat, a notification
             // with answer actions when backgrounded, wall-clock timeout. A run

@@ -112,6 +112,14 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-compaction-checks"
           "$RUNNER_TEMP/psyche-bot-compaction-checks"
 
+      - name: Verify BotPeerRoster (P2-1)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
+            src/ios/PsycheTests/Standalone/BotPeerRosterChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-peer-roster-checks"
+          "$RUNNER_TEMP/psyche-bot-peer-roster-checks"
+
       - name: Ensure Metal Toolchain
         run: |
           set -euo pipefail
