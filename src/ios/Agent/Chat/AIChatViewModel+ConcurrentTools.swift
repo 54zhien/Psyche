@@ -1066,6 +1066,22 @@ extension AIChatViewModel {
             toolOutput = botResult.output
             toolSuccess = botResult.success
 
+        case Self.coordinateBotsToolName:
+            let coordResult = await executeCoordinateBots(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = coordResult.output
+            }
+            toolOutput = coordResult.output
+            toolSuccess = coordResult.success
+
+        case Self.handoffStatusToolName:
+            let statusResult = await executeHandoffStatus(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = statusResult.output
+            }
+            toolOutput = statusResult.output
+            toolSuccess = statusResult.success
+
         case UserAskTool.name:
             // [T-user-ask] Waits for the user: card in the chat, a notification
             // with answer actions when backgrounded, wall-clock timeout. A run

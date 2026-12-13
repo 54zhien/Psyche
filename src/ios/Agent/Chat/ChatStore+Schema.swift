@@ -358,6 +358,47 @@ extension ChatStore {
             )
         """)
         exec("CREATE INDEX IF NOT EXISTS idx_bots_updated_at ON bots(updated_at DESC)")
+        // P2-2: Bot-to-Bot Call & Return Handoff Ledger.
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_handoffs (
+                id                  TEXT PRIMARY KEY,
+                root_id             TEXT NOT NULL,
+                parent_id           TEXT,
+                depth               INTEGER NOT NULL DEFAULT 0,
+                origin_kind         TEXT NOT NULL DEFAULT 'person',
+                origin_quote        TEXT,
+                requester_bot_id    TEXT NOT NULL,
+                requester_thread_id TEXT NOT NULL,
+                requester_is_chief  INTEGER NOT NULL DEFAULT 0,
+                assignee_bot_id     TEXT NOT NULL,
+                assignee_thread_id  TEXT NOT NULL,
+                destination_kind    TEXT NOT NULL DEFAULT 'work_thread',
+                room_id             TEXT,
+                mode                TEXT NOT NULL DEFAULT 'work',
+                reply               TEXT NOT NULL DEFAULT 'resume',
+                brief               TEXT NOT NULL DEFAULT '',
+                done_when           TEXT,
+                rework              INTEGER NOT NULL DEFAULT 0,
+                fan_out             TEXT,
+                status              TEXT NOT NULL DEFAULT 'queued',
+                outcome             TEXT,
+                outcome_detail      TEXT,
+                result              TEXT NOT NULL DEFAULT '',
+                question            TEXT,
+                answer              TEXT,
+                answered_by_bot_id  TEXT,
+                executions          INTEGER NOT NULL DEFAULT 0,
+                created_at          REAL NOT NULL,
+                started_at          REAL,
+                last_activity_at    REAL NOT NULL,
+                finished_at         REAL,
+                reported_at         REAL
+            )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_root ON bot_handoffs(root_id, created_at)")
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_parent ON bot_handoffs(parent_id, created_at)")
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_assignee_thread ON bot_handoffs(assignee_thread_id, status)")
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_status ON bot_handoffs(status, created_at)")
         exec("""
             CREATE TABLE IF NOT EXISTS sync_devices (
                 device_id   TEXT PRIMARY KEY,

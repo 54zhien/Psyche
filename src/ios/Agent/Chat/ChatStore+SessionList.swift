@@ -727,6 +727,17 @@ extension ChatStore {
                 return cap("update_bot_profile: " + target)
             }
             return "update_bot_profile"
+        case AIChatViewModel.coordinateBotsToolName:
+            if let bots = input["bot_ids"] as? [Any] {
+                let names = bots.compactMap { $0 as? String }.joined(separator: ", ")
+                if !names.isEmpty { return cap("coordinate_bots: " + names) }
+            }
+            return "coordinate_bots"
+        case AIChatViewModel.handoffStatusToolName:
+            if let hid = str("handoff_id") {
+                return cap("handoff_status: " + hid)
+            }
+            return "handoff_status"
         default:
             break
         }

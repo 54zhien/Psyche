@@ -365,6 +365,7 @@ extension AIChatViewModel {
     private var botManagementPromptBullets: String {
         guard let bot = activeBotProfile, !isHelper else { return "" }
         let defs = Self.botManagementToolDefinitions(for: bot)
+            + Self.botCoordinationToolDefinitions(for: bot)
         guard !defs.isEmpty else { return "" }
         return defs.map { "- \($0.name): \($0.description)\n" }.joined()
     }

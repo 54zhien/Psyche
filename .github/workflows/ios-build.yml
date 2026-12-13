@@ -120,6 +120,15 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-peer-roster-checks"
           "$RUNNER_TEMP/psyche-bot-peer-roster-checks"
 
+      - name: Verify BotHandoffLedger (P2-2)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
+            src/ios/Agent/Bots/BotHandoffLedger.swift \
+            src/ios/PsycheTests/Standalone/BotHandoffLedgerChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-handoff-ledger-checks"
+          "$RUNNER_TEMP/psyche-bot-handoff-ledger-checks"
+
       - name: Ensure Metal Toolchain
         run: |
           set -euo pipefail
