@@ -121,9 +121,9 @@ final class BotCompactionSummaryTests: XCTestCase {
         let det = try BotCompactionSummary.deterministicSummary(history)
         XCTAssertEqual(det.split(separator: "\n").first.map(String.init), BotCompactionSummary.excerptSummaryHeader)
 
-        let written = try await BotCompactionSummary.draftSummary(history) { _ in
+        let written = try await BotCompactionSummary.draftSummary(history, generateText: { _ in
             "The person cancelled the deployment."
-        }
+        })
         XCTAssertFalse(written.hasPrefix(BotCompactionSummary.excerptSummaryHeader))
     }
 
@@ -222,7 +222,7 @@ final class BotCompactionSummaryTests: XCTestCase {
 
     func testDraftSummaryTimeoutFallsBackAndCancelsHelper() async throws {
         let wasCancelled = TestLockedStates()
-        let result = try await BotCompactionSummary.draftSummary(history, timeoutSeconds: 0.02) { _ in
+        let result = try await BotCompactionSummary.draftSummary(history, timeoutSeconds: 0.02, generateText: { _ in
             do {
                 try await Task.sleep(nanoseconds: 2_000_000_000)
                 return "late"
@@ -230,7 +230,7 @@ final class BotCompactionSummaryTests: XCTestCase {
                 wasCancelled.append(true)
                 throw error
             }
-        }
+        })
         XCTAssertEqual(result, try BotCompactionSummary.deterministicSummary(history))
         try await Task.sleep(nanoseconds: 20_000_000)
         XCTAssertEqual(wasCancelled.all(), [true])
@@ -266,9 +266,9 @@ final class BotCompactionSummaryTests: XCTestCase {
     }
 
     func testDraftSummaryBoundsModelOutputWithoutLosingLatestSourceCorrection() async throws {
-        let result = try await BotCompactionSummary.draftSummary(history) { _ in
+        let result = try await BotCompactionSummary.draftSummary(history, generateText: { _ in
             String(repeating: "model text ", count: 10_000)
-        }
+        })
         XCTAssertLessThanOrEqual(result.utf8.count, BotContextRebuild.maxSummaryBytes)
         XCTAssertTrue(result.contains("may be incomplete"))
         XCTAssertTrue(result.contains("Cancel deployment"))

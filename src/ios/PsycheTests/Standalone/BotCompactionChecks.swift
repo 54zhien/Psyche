@@ -193,9 +193,9 @@ enum BotCompactionChecks {
             det.split(separator: "\n").first.map(String.init) == BotCompactionSummary.excerptSummaryHeader,
             "deterministicSummary opens with excerptSummaryHeader"
         )
-        let written = try await BotCompactionSummary.draftSummary(sampleHistory) { _ in
+        let written = try await BotCompactionSummary.draftSummary(sampleHistory, generateText: { _ in
             "The person cancelled the deployment."
-        }
+        })
         expect(!written.hasPrefix(BotCompactionSummary.excerptSummaryHeader), "model summary does not start with excerpt header")
     }
 
@@ -349,13 +349,13 @@ enum BotCompactionChecks {
         expect(validReplay.inline.contains(where: { $0.text == "[ran: ls — ok]" }), "inline replay includes tool line")
         expect(!validReplay.transcript.contains(where: { $0.text == "[ran: ls — ok]" }), "transcript excludes inline-only tool line")
 
-        // stableCut grid stability across growing turns
-        let baseEntries = (1...12).map { i in
+        // stableCut grid stability across growing turns (10 -> 11 stays within messageStep=3 grid at cut 6)
+        let baseEntries = (1...10).map { i in
             BotReplayEntry(id: "e\(i)", role: i % 2 == 1 ? .user : .assistant, text: "msg \(i) " + String(repeating: "x", count: 80))
         }
         let cutA = BotContextRebuild.stableCut(baseEntries, bytes: 1_200, messages: 6)
         let cutB = BotContextRebuild.stableCut(
-            baseEntries + [BotReplayEntry(id: "e13", role: .user, text: "tiny")],
+            baseEntries + [BotReplayEntry(id: "e11", role: .user, text: "tiny")],
             bytes: 1_200,
             messages: 6
         )
@@ -371,8 +371,8 @@ enum BotCompactionChecks {
         let wasCancelled = LockedFlag()
         let timedOut = try await BotCompactionSummary.draftSummary(
             sampleHistory,
-            timeoutSeconds: 0.02
-        ) { _ in
+            timeoutSeconds: 0.02,
+            generateText: { _ in
             do {
                 try await Task.sleep(nanoseconds: 2_000_000_000)
                 return "too late"
@@ -380,7 +380,7 @@ enum BotCompactionChecks {
                 wasCancelled.set(true)
                 throw error
             }
-        }
+        })
         expect(timedOut == (try BotCompactionSummary.deterministicSummary(sampleHistory)), "timed-out draftSummary falls back to deterministicSummary")
         try await Task.sleep(nanoseconds: 20_000_000)
         expect(wasCancelled.get(), "timed-out helper task is cancelled")
@@ -411,9 +411,9 @@ enum BotCompactionChecks {
         expect(states.snapshot() == [true, false], "onSummarizing toggles true then false on Stop")
 
         // 4. Bounds oversized model output without losing latest source correction
-        let huge = try await BotCompactionSummary.draftSummary(sampleHistory) { _ in
+        let huge = try await BotCompactionSummary.draftSummary(sampleHistory, generateText: { _ in
             String(repeating: "model text ", count: 5_000)
-        }
+        })
         expect(huge.utf8.count <= BotContextRebuild.maxSummaryBytes, "draftSummary bounds oversized model output to 6000 bytes")
         expect(huge.contains("may be incomplete"), "draftSummary labels model-written header")
         expect(huge.contains("Cancel deployment"), "draftSummary retains latest deterministic source correction")
