@@ -1936,16 +1936,61 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// policy, read by the system prompt, tool schema and prompt fragments so
     /// all three always agree. A legacy session (no Bot) keeps global behaviour.
     var effectiveShellToolEnabled: Bool {
-        activeBotProfile?.toolPolicy.shellEnabled ?? true
+        policyBotProfile?.toolPolicy.shellEnabled ?? true
     }
     var effectiveBrowserToolEnabled: Bool {
-        Self.toolEnabled(.browser) && (activeBotProfile?.toolPolicy.browserEnabled ?? true)
+        Self.toolEnabled(.browser) && (policyBotProfile?.toolPolicy.browserEnabled ?? true)
     }
     var effectiveSubAgentsToolEnabled: Bool {
-        Self.toolEnabled(.agents) && (activeBotProfile?.toolPolicy.subAgentsEnabled ?? true)
+        Self.toolEnabled(.agents) && (policyBotProfile?.toolPolicy.subAgentsEnabled ?? true)
     }
     var effectiveMemoryEnabled: Bool {
-        memoryEnabled && (activeBotProfile?.toolPolicy.memoryEnabled ?? true)
+        memoryEnabled && (policyBotProfile?.toolPolicy.memoryEnabled ?? true)
+    }
+
+    /// The Bot whose tool policy governs this VM. A helper (sub agent or
+    /// scheduled child) runs in its own hidden session that has no Bot, so it
+    /// inherits the policy of the parent session that spawned it — otherwise a
+    /// Bot with shell/browser revoked could simply delegate to a child that
+    /// still has them.
+    var policyBotProfile: BotProfile? {
+        if let own = activeBotProfile { return own }
+        guard let parentSid = helperConfig?.parentSessionId,
+              let parent = ViewModelCache.shared.get(for: parentSid),
+              parent !== self else { return nil }
+        return parent.activeBotProfile
+    }
+
+    /// Execution-time counterpart of the schema gates above, for the owning
+    /// Bot's policy only (legacy sessions and the global Tools switches keep
+    /// their existing behaviour). The model can still emit a tool name that is
+    /// no longer offered (stale history, a hallucinated call, prompt
+    /// injection), so the dispatcher must refuse it here rather than rely on
+    /// the tool list alone. Returns a reason when `toolName` is blocked.
+    func botPolicyDenial(forTool toolName: String, args: [String: Any] = [:]) -> String? {
+        guard let policy = policyBotProfile?.toolPolicy else { return nil }
+        switch toolName {
+        case "shell_execute" where !policy.shellEnabled:
+            return "shell access is disabled for this Bot"
+        case "shell_execute":
+            // Best-effort: an MCP server outside the Bot's allowlist is
+            // refused when the command names it (see BotMCPCommandGuard).
+            if let command = args["command"] as? String,
+               let server = BotMCPCommandGuard.firstDisallowedServer(
+                   inShellCommand: command, allowed: policy.allowedMCPServerIds.map { Set($0) }) {
+                return "MCP server '\(server)' is not enabled for this Bot"
+            }
+            return nil
+        case "browser_use" where !policy.browserEnabled:
+            return "the browser is disabled for this Bot"
+        case "memory_write" where !policy.memoryEnabled,
+             "memory_get" where !policy.memoryEnabled:
+            return "memory is disabled for this Bot"
+        case SubAgentDefinition.toolName where !policy.subAgentsEnabled:
+            return "sub-agents are disabled for this Bot"
+        default:
+            return nil
+        }
     }
 
     /// In-memory thinking level for sessions not yet persisted (no sessionId yet).

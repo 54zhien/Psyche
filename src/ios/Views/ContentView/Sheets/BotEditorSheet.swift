@@ -74,6 +74,7 @@ struct BotEditorSheet: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isOverTokenLimit
             && !isSaving
+            && (existingBot == nil || didLoadSoul)
     }
 
     var body: some View {

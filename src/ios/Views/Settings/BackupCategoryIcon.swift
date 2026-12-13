@@ -54,6 +54,7 @@ struct BackupCategoryIcon: View {
         case .sharedFiles: return "doc.fill"
         case .skills: return "puzzlepiece.fill"
         case .memory: return "brain.head.profile"
+        case .bots: return "sparkles"
         case .providers: return "link"
         case .mcpServers: return "square.stack.3d.up.fill"
         case .voiceCorrections: return "waveform"
@@ -67,6 +68,7 @@ struct BackupCategoryIcon: View {
         case .sharedFiles: return .indigo
         case .skills: return .orange
         case .memory: return .pink
+        case .bots: return .mint
         case .providers: return .teal
         case .mcpServers: return .cyan
         case .voiceCorrections: return .purple

@@ -93,6 +93,7 @@
 		BKP000142 /* BackupZipWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000242 /* BackupZipWriter.swift */; };
 		BKP000143 /* BackupTransferStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000243 /* BackupTransferStatus.swift */; };
 		BKP000144 /* BackupSkippedFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000244 /* BackupSkippedFilesView.swift */; };
+		BKP000145 /* BackupBotRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000245 /* BackupBotRecord.swift */; };
 		C0B1AF9A75C90C3C178A8804 /* VoiceTextSanitizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7656F4130247E4002A3AC0C /* VoiceTextSanitizer.swift */; };
 		C39F1823882535F6FCC47D18 /* UserAskCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A85BF57B9450AF0807ACDDE /* UserAskCenter.swift */; };
 		E51000001 /* PsycheApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51000011 /* PsycheApp.swift */; };
@@ -867,6 +868,7 @@
 		BKP000242 /* BackupZipWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupZipWriter.swift; sourceTree = "<group>"; };
 		BKP000243 /* BackupTransferStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupTransferStatus.swift; sourceTree = "<group>"; };
 		BKP000244 /* BackupSkippedFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSkippedFilesView.swift; sourceTree = "<group>"; };
+		BKP000245 /* BackupBotRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupBotRecord.swift; sourceTree = "<group>"; };
 		D7656F4130247E4002A3AC0C /* VoiceTextSanitizer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceTextSanitizer.swift; sourceTree = "<group>"; };
 		D7F4078E062F701034D36265 /* UserAskSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAskSettings.swift; sourceTree = "<group>"; };
 		DE154CF628D8699BD99CF9CB /* AudioSessionCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioSessionCoordinator.swift; sourceTree = "<group>"; };
@@ -1683,6 +1685,7 @@
 				BKP000205 /* BackupExporter.swift */,
 				BKP000202 /* BackupBlobStore.swift */,
 				BKP000203 /* BackupJSONLWriter.swift */,
+				BKP000245 /* BackupBotRecord.swift */,
 			);
 			path = Backup;
 			sourceTree = "<group>";
@@ -3614,6 +3617,7 @@
 				BKP000105 /* BackupExporter.swift in Sources */,
 				BKP000102 /* BackupBlobStore.swift in Sources */,
 				BKP000103 /* BackupJSONLWriter.swift in Sources */,
+				BKP000145 /* BackupBotRecord.swift in Sources */,
 				E5W000002 /* Syncable.swift in Sources */,
 				E5W000003 /* SyncableTypeRegistry.swift in Sources */,
 				E5W000004 /* SyncTransport.swift in Sources */,

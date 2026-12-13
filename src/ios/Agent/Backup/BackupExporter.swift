@@ -326,6 +326,9 @@ actor BackupExporter {
         try await run(.memory, AppLocalized("Exporting memory…")) {
             try exportMemory(dataDir: dataDir)
         }
+        try await run(.bots, AppLocalized("Exporting bots…")) {
+            try await exportBots(dataDir: dataDir, trees: trees)
+        }
         try await run(.providers, AppLocalized("Exporting providers…")) {
             try await exportProviders(dataDir: dataDir, staging: staging,
                                       includeCredentials: options.includeCredentials)
@@ -737,6 +740,52 @@ actor BackupExporter {
             bytes += (try? fm.attributesOfItem(atPath: from.path)[.size] as? Int64) ?? 0
         }
         return BackupManifest.CategoryStat(entries: count, bytes: bytes, encrypted: false)
+    }
+
+    // MARK: - Bots
+
+    /// Every Bot profile plus its whole `bots/<id>/` directory.
+    ///
+    /// Deliberately NOT cut at the snapshot instant: a Bot row's `updated_at`
+    /// moves with every conversation turn, so a snapshot filter would drop a
+    /// Bot the user created long ago just because they chatted with it while
+    /// the backup ran. Profiles are tiny, and the file trees already apply the
+    /// snapshot rule per file. A Bot's `activeSessionId` may therefore name a
+    /// session newer than the snapshot; restore repairs a dangling pointer.
+    private func exportBots(dataDir: URL, trees: BackupFileTreeExporter) async throws
+        -> BackupManifest.CategoryStat {
+        let bots = await ChatStore.shared.listBots()
+        let writer = BackupJSONLWriter(directory: dataDir, baseName: "bots")
+        defer { try? writer.close() }
+
+        var exported: [BotProfile] = []
+        for bot in bots {
+            // The id becomes a path component on restore; one that could not
+            // be a directory name is not exportable (and could not have been
+            // created through BotStore in the first place).
+            guard BotDirectoryLayout.isValidBotId(bot.id) else {
+                logger.warning("[Backup] skipping Bot with unsafe id: \(bot.id)")
+                continue
+            }
+            try writer.write(BackupRecordEnvelope(t: "BotV1", d: BackupBotRecord(bot)))
+            exported.append(bot)
+        }
+        try writer.close()
+
+        var fileBytes: Int64 = 0
+        var fileCount = 0
+        for bot in exported {
+            let r = try trees.export(root: BotDirectoryLayout.botRoot(for: bot.id),
+                                     logicalPrefix: "bots/\(bot.id)",
+                                     category: .bots)
+            fileBytes += r.bytesIncluded
+            fileCount += r.filesIncluded
+        }
+        // `entries` is Bots, `files` the files inside them — the same reading
+        // as Skills.
+        return BackupManifest.CategoryStat(
+            entries: exported.count, bytes: writer.totalBytes + fileBytes, encrypted: false,
+            files: fileCount)
     }
 
     // MARK: - Providers

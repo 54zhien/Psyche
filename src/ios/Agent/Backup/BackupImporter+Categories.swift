@@ -49,6 +49,9 @@ extension BackupImporter {
         switch category {
         case .sharedFiles: liveDirs = [AIChatViewModel.psycheSharedPersistentDir]
         case .memory: liveDirs = [AIChatViewModel.psycheMemoryPersistentDir]
+        // Whole `bots/` tree, like Shared Files: a restore overwrites files
+        // inside it, and the DB half (Bot rows) is idempotent LWW.
+        case .bots: liveDirs = [BotDirectoryLayout.botsRootURL]
         case .mcpServers: liveDirs = [MCPStore.syncFileURL.deletingLastPathComponent()]
         // [review B3] Providers had NO rollback at all. It is a single JSON
         // file rather than a directory, so it is snapshotted via a dedicated
@@ -129,6 +132,7 @@ extension BackupImporter {
         case .sharedFiles: return try importSharedFiles(root: root, fileIndex: fileIndex)
         case .skills: return try await importSkills(root: root, fileIndex: fileIndex)
         case .memory: return try await importMemory(root: root)
+        case .bots: return try await importBots(root: root, fileIndex: fileIndex)
         case .providers: return try await importProviders(root: root)
         case .mcpServers: return try await importMCPServers(root: root)
         case .voiceCorrections: return try await importVoiceCorrections(root: root)
@@ -159,7 +163,18 @@ extension BackupImporter {
             let modelBinding: String?
         }
         for rec in readJSONL(dataDir, base: "sessions", as: SessionRecord.self) {
-            let sid = rec.session.id
+            var session = rec.session
+            let sid = session.id
+            // A Bot conversation segment only makes sense next to its Bot. When
+            // that Bot is not on this device (the `bots` category was not
+            // selected, or not in the package) restoring the bot fields would
+            // leave an orphan segment that no Bot row ever shows — so it comes
+            // back as an ordinary chat instead of vanishing.
+            if let botId = session.botId, await store.getBot(botId) == nil {
+                session.botId = nil
+                session.segmentIndex = nil
+                session.isArchivedSegment = nil
+            }
             // Refuse rather than silently skip: a running agent loop owns its
             // message list, and writing under it would scramble sort_order.
             if await store.isSessionRunning(sid) {
@@ -167,7 +182,7 @@ extension BackupImporter {
                 continue
             }
             await store.clearRestoreTombstone(sessionId: sid)
-            let outcome = await store.restoreSession(rec.session,
+            let outcome = await store.restoreSession(session,
                                                      memoryEnabled: rec.memoryEnabled,
                                                      modelBinding: rec.modelBinding)
             switch outcome {
@@ -230,6 +245,94 @@ extension BackupImporter {
         // inbound sync state, and nothing here writes sync_pushed_records.
         for sid in restoredSessionIds {
             await store.markDirty(recordType: "Session", recordId: sid)
+        }
+        return report
+    }
+
+    // MARK: - Bots
+
+    /// Merge Bot profiles (last-writer-wins on `updated_at`) and rebuild each
+    /// restored Bot's `bots/<id>/` directory.
+    ///
+    /// Runs BEFORE chats (see `orderedCategories`) so the conversation
+    /// segments that follow find their Bot.
+    private func importBots(root: URL, fileIndex: [BackupFileIndexEntry]) async throws
+        -> CategoryReport {
+        var report = CategoryReport(category: BackupCategory.bots.rawValue)
+        let store = ChatStore.shared
+        let dataDir = root.appendingPathComponent("data", isDirectory: true)
+
+        var restoredIds = Set<String>()
+        for rec in readJSONL(dataDir, base: "bots", as: BackupBotRecord.self) {
+            // The id becomes a path component below; anything that could
+            // escape `bots/` is refused, exactly like the live code paths.
+            guard BotDirectoryLayout.isValidBotId(rec.id) else {
+                logger.error("[Restore] REJECTED Bot with unsafe id in package")
+                report.unreadable += 1
+                continue
+            }
+            let incoming = rec.makeProfile()
+
+            if let local = await store.getBot(rec.id) {
+                // Same refusal as a running chat: files are about to be
+                // rewritten under an agent loop that owns them.
+                if let active = local.activeSessionId, await store.isSessionRunning(active) {
+                    report.skipped += 1
+                    continue
+                }
+                // A Bot this device created on first launch and never touched is
+                // a placeholder, not user data: its timestamp is the install
+                // time, which is always newer than the backup, so plain LWW
+                // would refuse to restore the user's real Main Bot onto a fresh
+                // device.
+                let isPlaceholder = local.activeSessionId == nil
+                    && abs(local.updatedAt.timeIntervalSince(local.createdAt)) < 1
+                guard isPlaceholder || incoming.updatedAt > local.updatedAt else {
+                    report.skipped += 1
+                    continue
+                }
+                await store.upsertBot(incoming)
+                report.updated += 1
+            } else {
+                await store.upsertBot(incoming)
+                report.imported += 1
+            }
+            restoredIds.insert(rec.id)
+        }
+
+        // Only Bots that actually won above get their files rewritten: a Bot
+        // kept because the local copy is newer must keep its local files too.
+        let wanted = restoredIds
+        let files = try restoreFileTree(
+            root: root, fileIndex: fileIndex, category: .bots,
+            destinationFor: { path in
+                // "bots/<id>/<rel…>" → <botsRoot>/<id>/<rel…>
+                let parts = path.split(separator: "/", maxSplits: 2,
+                                       omittingEmptySubsequences: false).map(String.init)
+                guard parts.count == 3, parts[0] == "bots",
+                      !parts[2].isEmpty,
+                      wanted.contains(parts[1]),
+                      BotDirectoryLayout.isValidBotId(parts[1]) else { return nil }
+                // The containment check only bounds the whole `bots/` root; a
+                // `..` here could still land in a DIFFERENT Bot's directory.
+                guard !parts[2].split(separator: "/").contains("..") else { return nil }
+                return BotDirectoryLayout.botRoot(for: parts[1])
+                    .appendingPathComponent(parts[2])
+            })
+        report.filesWritten = files.written
+        report.bytesWritten = files.bytes
+        report.missingBlobs = files.missingBlobs
+
+        // Empty directories are not always in the index, and a package from a
+        // Bot with no files still needs its skeleton and a SOUL.md.
+        for id in restoredIds {
+            BotDirectoryLayout.ensureDirectories(for: id)
+            if let bot = await store.getBot(id) {
+                await MainActor.run {
+                    SoulStore.ensureExists(for: bot.id, defaultName: bot.name, icon: bot.icon,
+                                           style: "", lang: "auto", body: "")
+                }
+            }
         }
         return report
     }
@@ -859,6 +962,7 @@ extension BackupImporter {
         case .sharedFiles: return AIChatViewModel.psycheSharedPersistentDir
         case .skills: return AIChatViewModel.psycheSkillsPersistentDir
         case .memory: return AIChatViewModel.psycheMemoryPersistentDir
+        case .bots: return BotDirectoryLayout.botsRootURL
         case .providers, .mcpServers, .voiceCorrections, .environmentVariables:
             // These write single known files, not index-driven trees; give them
             // the app-group root so the check is still meaningful if one ever
@@ -1050,6 +1154,9 @@ extension BackupImporter {
     func reloadStores(for categories: Set<BackupCategory>) async {
         if categories.contains(.skills) {
             await MainActor.run { SkillStore.shared.reload() }
+        }
+        if categories.contains(.bots) {
+            await BotStore.shared.reload()
         }
         if categories.contains(.chats) {
             // One batch signal is enough to refresh everything chat-related.

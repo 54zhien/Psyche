@@ -434,7 +434,7 @@ actor BackupImporter {
     }
 
     private func orderedCategories(_ wanted: Set<BackupCategory>) -> [BackupCategory] {
-        // Deterministic order; chats first so its (larger) work fails fast if
+        // Deterministic order; chats early so its (larger) work fails fast if
         // it is going to fail at all.
         // Environment variables come AFTER providers on purpose: providers is
         // where secrets.json is applied, and that is what puts env-var values
@@ -443,7 +443,12 @@ actor BackupImporter {
         //
         // A category missing from this list is silently skipped, which is how
         // this one would have failed had it simply been appended to the enum.
-        let order: [BackupCategory] = [.chats, .sharedFiles, .skills, .memory,
+        //
+        // Bots run before chats: a Bot's conversation segments are restored
+        // with `.chats` and only keep their Bot link when the Bot row already
+        // exists. Bot rows and files are small, so this costs the chats
+        // fail-fast property nothing worth keeping.
+        let order: [BackupCategory] = [.bots, .chats, .sharedFiles, .skills, .memory,
                                        .providers, .environmentVariables,
                                        .mcpServers, .voiceCorrections]
         return order.filter { wanted.contains($0) }

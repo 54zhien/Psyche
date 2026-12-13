@@ -381,6 +381,7 @@ struct BackupHistoryDetailView: View {
         case .sharedFiles: return AppLocalized("Shared Files")
         case .skills: return AppLocalized("Skills")
         case .memory: return AppLocalized("Memory & Soul")
+        case .bots: return AppLocalized("Bots")
         case .providers: return AppLocalized("Providers")
         case .mcpServers: return AppLocalized("MCP Servers")
         case .voiceCorrections: return AppLocalized("Voice Corrections")

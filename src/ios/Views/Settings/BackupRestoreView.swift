@@ -818,6 +818,17 @@ struct BackupRestoreView: View {
                 return "\(skills) · \(f) · \(size)"
             }
             return "\(skills) · \(size)"
+        case .bots:
+            let bots = countLabel(stat.entries,
+                                  one: AppLocalized("1 bot"),
+                                  many: AppLocalized("%d bots"))
+            if let files = stat.files {
+                let f = countLabel(files,
+                                   one: AppLocalized("1 file"),
+                                   many: AppLocalized("%d files"))
+                return "\(bots) · \(f) · \(size)"
+            }
+            return "\(bots) · \(size)"
         case .mcpServers:
             let servers = countLabel(stat.entries,
                                      one: AppLocalized("1 server"),

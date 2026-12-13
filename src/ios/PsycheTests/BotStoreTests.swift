@@ -300,4 +300,41 @@ final class BotStoreTests: XCTestCase {
         _ = router.context(for: legacySid)
         XCTAssertEqual(router.guestPath(forHostPath: expectedLegacy), legacyGuest)
     }
+
+    // MARK: - Backup restore of Bot segments
+
+    func testRestoreSessionPreservesBotSegmentFields() async {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        var session = ChatSession(
+            id: "restored-bot-seg",
+            title: "Part 2",
+            category: nil,
+            modelId: "model",
+            createdAt: t0,
+            updatedAt: t0,
+            source: "bot"
+        )
+        session.botId = "bot-1"
+        session.segmentIndex = 2
+        session.isArchivedSegment = false
+
+        let inserted = await store.restoreSession(session, memoryEnabled: true, modelBinding: nil)
+        XCTAssertEqual(inserted, .inserted)
+
+        let loaded = await store.getSession(session.id)
+        XCTAssertEqual(loaded?.source, "bot")
+        XCTAssertEqual(loaded?.botId, "bot-1")
+        XCTAssertEqual(loaded?.effectiveSegmentIndex, 2)
+        XCTAssertEqual(loaded?.isArchivedBotSegment, false)
+
+        // Newer backup copy marks the segment archived; LWW updates it.
+        session.isArchivedSegment = true
+        session.updatedAt = t0.addingTimeInterval(30)
+        let updated = await store.restoreSession(session, memoryEnabled: true, modelBinding: nil)
+        XCTAssertEqual(updated, .updated)
+
+        let reloaded = await store.getSession(session.id)
+        XCTAssertEqual(reloaded?.isArchivedBotSegment, true)
+        XCTAssertEqual(reloaded?.effectiveSegmentIndex, 2)
+    }
 }

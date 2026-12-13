@@ -83,7 +83,8 @@ extension ChatStore {
             let sql = """
                 UPDATE sessions SET title = ?, category = ?, model_id = ?, updated_at = ?,
                                     memory_enabled = ?, model_binding = ?, pinned_at = ?, folder_id = ?,
-                                    parent_session_id = ?, parent_tool_use_id = ?
+                                    parent_session_id = ?, parent_tool_use_id = ?, source = ?,
+                                    bot_id = ?, segment_index = ?, is_archived_segment = ?
                 WHERE id = ?
                 """
             var up: OpaquePointer?
@@ -99,7 +100,11 @@ extension ChatStore {
                 bindText(up, 8, session.folderId)
                 bindText(up, 9, session.parentSessionId)
                 bindText(up, 10, session.parentToolUseId)
-                sqlite3_bind_text(up, 11, (session.id as NSString).utf8String, -1, nil)
+                bindText(up, 11, session.source)
+                bindText(up, 12, session.botId)
+                sqlite3_bind_int(up, 13, Int32(max(1, session.segmentIndex ?? 1)))
+                sqlite3_bind_int(up, 14, (session.isArchivedSegment ?? false) ? 1 : 0)
+                sqlite3_bind_text(up, 15, (session.id as NSString).utf8String, -1, nil)
                 sqlite3_step(up)
             }
             sqlite3_finalize(up)
@@ -111,8 +116,9 @@ extension ChatStore {
         let sql = """
             INSERT INTO sessions (id, title, category, model_id, created_at, updated_at,
                                   memory_enabled, model_binding, pinned_at, folder_id,
-                                  parent_session_id, parent_tool_use_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  parent_session_id, parent_tool_use_id, source,
+                                  bot_id, segment_index, is_archived_segment)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
         var ins: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &ins, nil) == SQLITE_OK {
@@ -129,6 +135,10 @@ extension ChatStore {
             bindText(ins, 10, session.folderId)
             bindText(ins, 11, session.parentSessionId)
             bindText(ins, 12, session.parentToolUseId)
+            bindText(ins, 13, session.source)
+            bindText(ins, 14, session.botId)
+            sqlite3_bind_int(ins, 15, Int32(max(1, session.segmentIndex ?? 1)))
+            sqlite3_bind_int(ins, 16, (session.isArchivedSegment ?? false) ? 1 : 0)
             sqlite3_step(ins)
         }
         sqlite3_finalize(ins)

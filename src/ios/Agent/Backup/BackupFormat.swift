@@ -37,6 +37,11 @@ enum BackupCategory: String, Codable, CaseIterable, Sendable {
     case sharedFiles = "shared_files"
     case skills
     case memory
+    /// First-class Bots: each profile (`data/bots.jsonl`) plus its whole
+    /// `bots/<id>/` directory (SOUL.md, workspace, memory, browser,
+    /// private_shared). A Bot's conversation segments travel with `.chats`;
+    /// they only rejoin their Bot when this category is restored too.
+    case bots
     case providers
     case mcpServers = "mcp_servers"
     case voiceCorrections = "voice_corrections"
@@ -70,7 +75,7 @@ enum BackupCategory: String, Codable, CaseIterable, Sendable {
     /// the §3.4 size cap applies to.
     var carriesFileTree: Bool {
         switch self {
-        case .chats, .sharedFiles, .skills: return true
+        case .chats, .sharedFiles, .skills, .bots: return true
         case .memory, .providers, .mcpServers, .voiceCorrections,
              .environmentVariables: return false
         }
@@ -87,6 +92,7 @@ extension BackupCategory {
         case .sharedFiles: return AppLocalized("Shared Files")
         case .skills: return AppLocalized("Skills")
         case .memory: return AppLocalized("Memory & Soul")
+        case .bots: return AppLocalized("Bots")
         case .providers: return AppLocalized("Providers")
         case .mcpServers: return AppLocalized("MCP Servers")
         case .voiceCorrections: return AppLocalized("Voice Corrections")
