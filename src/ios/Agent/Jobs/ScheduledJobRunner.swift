@@ -320,9 +320,15 @@ enum ScheduledJobRunner {
                 registry.recordFire(job.id, sessionId: nil, ok: false)
                 return nil
             }
+            let creatorBotId: String? = if let creatorSid = job.creatorSessionId {
+                await ChatStore.shared.getSession(creatorSid)?.botId
+                    ?? ViewModelCache.shared.get(for: creatorSid)?.activeBotId
+            } else { nil }
+            let targetBotId = creatorBotId ?? BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
             let session = await ChatStore.shared.createSession(modelId: entry.model.id,
                                                                title: job.label.map { "Scheduled · \($0)" },
-                                                               source: sourceTag)
+                                                               source: sourceTag,
+                                                               botId: targetBotId)
             if let override = job.modelEntryId, ProviderConfigStore.shared.entry(for: override) != nil {
                 ProviderConfigStore.shared.setBinding(
                     SessionModelBinding(sessionId: session.id, primarySource: .directEntry(modelEntryId: override)),
@@ -394,11 +400,16 @@ enum ScheduledJobRunner {
                 return nil
             }
             let title = job.label ?? job.title
+            let targetBotId = parentVM.activeBotId
+                ?? (await ChatStore.shared.getSession(parentSid))?.botId
+                ?? BotStore.shared.mainBot?.id
+                ?? BotProfile.defaultMainId
             let session = await ChatStore.shared.createSession(modelId: resolution.entry.model.id,
                                                                title: AgentJobRegistry.childSessionTitle(title),
                                                                source: sourceTag,
                                                                parentSessionId: parentSid,
-                                                               parentToolUseId: nil)
+                                                               parentToolUseId: nil,
+                                                               botId: targetBotId)
             ProviderConfigStore.shared.setBinding(
                 SessionModelBinding(sessionId: session.id, primarySource: resolution.source), for: session.id)
             applyThinkingLevel(job, sessionId: session.id, entry: resolution.entry)

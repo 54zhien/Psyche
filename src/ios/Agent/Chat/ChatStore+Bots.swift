@@ -406,6 +406,34 @@ extension ChatStore {
         return createBotSegment(botId: botId, modelId: defaultModelId, title: title)
     }
 
+    /// Adopt any legacy non-child sessions (`bot_id IS NULL OR bot_id = ''`) into
+    /// the Main Bot's archive so zero orphan sessions exist while preserving all
+    /// user conversation history.
+    @discardableResult
+    func adoptOrphanSessionsIntoMainBot(mainBotId: String = BotProfile.defaultMainId) -> Int {
+        let sql = """
+            UPDATE sessions
+            SET bot_id = ?,
+                is_archived_segment = 1,
+                source = COALESCE(NULLIF(source, ''), 'bot-side')
+            WHERE parent_session_id IS NULL
+              AND (bot_id IS NULL OR bot_id = '')
+            """
+        var stmt: OpaquePointer?
+        var changes: Int32 = 0
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            sqlite3_bind_text(stmt, 1, (mainBotId as NSString).utf8String, -1, nil)
+            if sqlite3_step(stmt) == SQLITE_DONE {
+                changes = sqlite3_changes(db)
+            }
+        }
+        sqlite3_finalize(stmt)
+        if changes > 0 {
+            invalidateSessionListCache()
+        }
+        return Int(changes)
+    }
+
     // MARK: - Bot private helpers
 
     private func botIsMain(_ botId: String) -> Bool {

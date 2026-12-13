@@ -119,21 +119,17 @@ extension ContentView {
     var novaDrawer: some View {
         let inset = novaDrawerHorizontalInset
         return NovaDrawerView(
-            showsActions: !isSelecting,
-            showsPinnedHeader: isSelecting || showSearchBar
+            showsActions: true,
+            showsPinnedHeader: showSearchBar
         ) {
-            Group {
-                if isSelecting {
-                    novaSelectionHeader
-                } else if showSearchBar {
-                    novaSearchHeader
-                }
+            if showSearchBar {
+                novaSearchHeader
+                    .padding(.horizontal, PsycheSpacing.lg)
+                    .padding(.top, PsycheSpacing.lg)
+                    .padding(.bottom, PsycheSpacing.sm)
             }
-            .padding(.horizontal, PsycheSpacing.lg)
-            .padding(.top, PsycheSpacing.lg)
-            .padding(.bottom, PsycheSpacing.sm)
         } content: {
-            // Whole drawer scrolls as one unified sheet (top nav + Pinned + Chats).
+            // Whole drawer scrolls as one unified Pure Bot sheet (top nav + Bots + Active Side Threads).
             sessionList(useNavigationLinks: true)
                 .padding(.horizontal, inset)
         } actions: {
@@ -176,7 +172,7 @@ extension ContentView {
                 PsycheIconView(.search, size: 22)
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .accessibilityHidden(true)
-                TextField("Search chats", text: $searchText)
+                TextField("Search bots & threads", text: $searchText)
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .submitLabel(.search)
@@ -299,11 +295,12 @@ extension ContentView {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PsychePressableButtonStyle())
-                .accessibilityLabel(Text("Search chats"))
+                .accessibilityLabel(Text("Search bots & threads"))
                 .accessibilityAddTraits(showSearchBar ? .isSelected : [])
 
                 Button { openNovaToolSheet(.settings) } label: {
-                    SoulIconView(icon: SoulStore.cachedMetadata.icon, size: 24)
+                    let mainBotIcon = botStore.mainBot?.displayIcon ?? SoulStore.cachedMetadata.icon
+                    SoulIconView(icon: mainBotIcon, size: 24)
                         .frame(width: avatarSize, height: avatarSize)
                         .background(PsycheColors.statusSuccessBg, in: Circle())
                         .clipShape(Circle())
@@ -313,7 +310,7 @@ extension ContentView {
                 .padding(.trailing, max(0, avatarEdgeInset - 4))
                 .buttonStyle(PsychePressableButtonStyle())
                 .accessibilityLabel("Settings")
-                .accessibilityValue(Text(verbatim: soulName))
+                .accessibilityValue(Text(verbatim: (botStore.mainBot?.name.isEmpty == false ? botStore.mainBot?.name : nil) ?? soulName))
                 .contextMenu { novaProfileMenu }
             }
             .frame(height: pillHeight)

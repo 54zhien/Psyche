@@ -69,16 +69,10 @@ extension ContentView {
             // chat is the ONLY page the stack should hold: replace the path
             // rather than append to it, so nothing left on it can end up
             // underneath the new chat.
-            case .newChat:
+            case .newChat, .newChatInGroup, .newChatGroupMenu:
                 if !fabDidDrag {
                     editingBot = nil
                     showBotEditor = true
-                }
-            case .newChatInGroup(let groupId):
-                switchToSession(Self.makeNewSessionId(groupId: groupId))
-            case .newChatGroupMenu:
-                if !fabDidDrag, !ProviderConfigStore.shared.config.modelGroups.isEmpty {
-                    showNewChatGroupDialog = true
                 }
             case .openSearch:
                 if !searchDidDrag {

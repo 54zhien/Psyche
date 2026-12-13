@@ -1205,8 +1205,21 @@ extension AIChatViewModel {
             return sid
         }
         let model = selectedModel
-        let session = await ChatStore.shared.createSession(modelId: model.id, source: sessionSource)
+        let resolvedBotId = activeBotId ?? BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
+        let resolvedSource = sessionSource ?? "bot-side"
+        let session = await ChatStore.shared.createSession(
+            modelId: model.id,
+            source: resolvedSource,
+            botId: resolvedBotId
+        )
         sessionId = session.id
+        if activeBotId == nil {
+            activeBotId = resolvedBotId
+        }
+        let resolvedBot = activeBotProfile ?? BotStore.shared.bot(id: resolvedBotId)
+        if activeBotProfile == nil {
+            activeBotProfile = resolvedBot
+        }
         // [T-psycheurl-wrong-active-session] No Self.activeSessionId write:
         // drafts are also created by non-UI flows (chat.prompt RPC, share
         // extension, App Intents), and stealing the frontmost pointer from
@@ -1256,6 +1269,11 @@ extension AIChatViewModel {
         // Cache this draft VM now that it has a session ID
         ViewModelCache.shared.cacheDraft(self, sessionId: session.id)
         logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] ensureSession CREATED sessionId=\(session.id) draftId=\(self.draftId ?? "nil")")
+        PsycheFsRouter.shared.registerBotBinding(
+            sessionId: session.id,
+            botId: resolvedBotId,
+            isPrivate: BotStore.shared.bot(id: resolvedBotId)?.isPrivate ?? false
+        )
         mountPsyche(for: session.id)
 
         // Create initial session binding from default group → last-used → latest

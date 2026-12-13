@@ -70,16 +70,6 @@ extension ContentView {
         PsycheLiquidGlassContainer(spacing: showSearchBar ? 6 : 36) {
             fabRowContent
         }
-        .confirmationDialog("New Chat with Group", isPresented: $showNewChatGroupDialog, titleVisibility: .visible) {
-            let groups = Array(ProviderConfigStore.shared.config.modelGroups.prefix(10))
-            ForEach(groups) { group in
-                Button { [fabActions] in
-                    fabActions.send(.newChatInGroup(group.id))
-                } label: {
-                    Text(group.name)
-                }
-            }
-        }
     }
 
     var sidebarFABInset: some View {
@@ -102,7 +92,7 @@ extension ContentView {
         let searchGlassNamespace = fabGlassNamespace
         let searchAnchor: UnitPoint = fabOnLeft ? .leading : .trailing
         ZStack {
-            // New chat FAB (draggable)
+            // New Bot FAB (draggable)
             DraggableFAB(
                 fabOnLeft: $fabOnLeft,
                 dragOffset: $fabDragOffset,
@@ -114,22 +104,16 @@ extension ContentView {
                 fabActions.send(.newChat)
             } label: {
                 Self.fabCircleSurface(isPrimary: true) {
-                    PsycheIconView(.chatAdd, size: 22)
+                    Image(systemName: "plus")
+                        .font(.system(size: 20, weight: .semibold))
                 }
-                    .accessibilityLabel(Text("New Chat"))
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.45)
-                            .onEnded { [fabActions] _ in
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                fabActions.send(.newChatGroupMenu)
-                            }
-                    )
+                    .accessibilityLabel(Text("New Bot"))
             }
 
-            // Search FAB or inline search bar (hidden when no sessions)
-            if !sessions.isEmpty {
+            // Search FAB or inline search bar
+            if !botStore.bots.isEmpty || !sessions.isEmpty {
                 if showSearchBar {
-                    // Inline search bar — fills space between edges, leaving room for New Chat
+                    // Inline search bar — fills space between edges, leaving room for New Bot
                     GeometryReader { geo in
                         let fabSize = PsycheSpacing.s56
                         let edgePad = PsycheSpacing.lg
@@ -144,7 +128,7 @@ extension ContentView {
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(PsycheColors.textSecondary)
                                 .accessibilityHidden(true)
-                            TextField("Search chats...", text: $searchText)
+                            TextField("Search bots & threads...", text: $searchText)
                                 .textFieldStyle(.plain)
                                 .foregroundStyle(PsycheColors.textPrimary)
                                 .autocorrectionDisabled()
@@ -195,7 +179,7 @@ extension ContentView {
                             PsycheIconView(systemName: "magnifyingglass")
                                 .font(.system(size: 22, weight: .semibold))
                         }
-                            .accessibilityLabel(Text("Search chats..."))
+                            .accessibilityLabel(Text("Search bots & threads..."))
                             .modifier(FABGlassMorphID(namespace: searchGlassNamespace))
                     }
                     .modifier(FABSearchTransition(anchor: searchAnchor))

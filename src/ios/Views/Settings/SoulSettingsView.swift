@@ -4,6 +4,12 @@ import PhotosUI
 /// Settings page for SOUL.md — Psyche's persistent personality file.
 /// Opened by the identity card in Settings.
 struct SoulSettingsView: View {
+    let botId: String?
+
+    init(botId: String? = BotProfile.defaultMainId) {
+        self.botId = botId
+    }
+
     @State private var name: String = SoulMetadata.default.name
     /// Raw emoji value loaded from SOUL.md. Not user-editable; preserved
     /// verbatim on save so we don't rewrite a value the user (or another
@@ -297,7 +303,7 @@ struct SoulSettingsView: View {
     }
 
     private func reload() {
-        let file = SoulStore.load() ?? SoulFile(metadata: .default, body: "")
+        let file = SoulStore.load(botId: botId) ?? SoulStore.load() ?? SoulFile(metadata: .default, body: "")
         name = file.metadata.name
         rawEmoji = file.metadata.emoji
         icon = file.metadata.icon
@@ -311,7 +317,15 @@ struct SoulSettingsView: View {
     private func save() {
         do {
             let f = currentFile
-            try SoulStore.save(f)
+            try SoulStore.save(f, botId: botId)
+            if let botId, var bot = BotStore.shared.bot(id: botId) {
+                let trimmed = f.metadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { bot.name = trimmed }
+                bot.icon = f.metadata.icon
+                Task { @MainActor in
+                    await BotStore.shared.updateBot(bot, soulFile: f)
+                }
+            }
             loadedRef.value = f
             saveError = nil
             withAnimation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)) { didJustSave = true }

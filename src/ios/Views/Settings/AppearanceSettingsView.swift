@@ -202,7 +202,6 @@ struct AppearanceSettingsView: View {
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("appIconMode") private var appIconMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
-    @AppStorage("launchScreen") private var launchScreen: Int = 0  // 0=Auto, 1=Last Session, 2=New Chat, 3=Home
     @AppStorage("toolPreviewEnabled") private var toolPreviewEnabled: Bool = true
     /// 0 = Return inserts a newline (default), 1 = Return sends the message.
     @AppStorage("returnKeyBehavior") private var returnKeyBehavior: Int = 0
@@ -237,7 +236,6 @@ struct AppearanceSettingsView: View {
             themeSection
             displaySection
             fontSection
-            launchSection
             chatSections
             SettingsKeepAwakeSection()
         }
@@ -379,44 +377,8 @@ struct AppearanceSettingsView: View {
         }
     }
 
-    private var launchSection: some View {
-        PsycheSettingsNovaSection(
-            footer: "Choose what to show when the app starts. \"Auto\" opens a new chat if the last session is older than 15 minutes."
-        ) {
-            Menu {
-                Picker("Launch Session", selection: $launchScreen) {
-                    Text("Auto").tag(0)
-                    Text("Last Session").tag(1)
-                    Text("New Chat").tag(2)
-                    Text("Home").tag(3)
-                }
-            } label: {
-                SettingsNovaPickerLabel(title: "Launch Session", value: Text(launchScreenLabel))
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-        }
-    }
-
-    private var launchScreenLabel: LocalizedStringKey {
-        switch launchScreen {
-        case 1: "Last Session"
-        case 2: "New Chat"
-        case 3: "Home"
-        default: "Auto"
-        }
-    }
-
     @ViewBuilder
     private var chatSections: some View {
-        PsycheSettingsNovaSection(
-            "Grouping",
-            footer: "When a chat's title is first generated, also file it into a matching existing group. Runs once per chat, only uses groups you already created, and leaves the chat ungrouped when nothing matches."
-        ) {
-            Toggle("Auto-Grouping", isOn: autoGroupingBinding)
-                .tint(.green)
-                .settingsNovaControlRow()
-        }
-
         PsycheSettingsNovaSection(
             "Return Key",
             footer: "Choose whether the Return key in the chat input inserts a newline or sends the message. Hardware Shift+Return always inserts a newline."

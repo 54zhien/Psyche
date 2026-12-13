@@ -112,6 +112,8 @@ final class BotStore: ObservableObject {
             }
         }
 
+        _ = await ChatStore.shared.adoptOrphanSessionsIntoMainBot(mainBotId: BotProfile.defaultMainId)
+
         bots = await ChatStore.shared.listBots()
         hasBootstrapped = true
         NotificationCenter.default.post(name: .botsDidChange, object: self)

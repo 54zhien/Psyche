@@ -244,135 +244,53 @@ extension ContentView {
     @ToolbarContentBuilder
     var sidebarToolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            if isSelecting {
-                // [T-ios-ipad-sidebar-title-offcentre] Same width claim as the
-                // idle title below — this label is LONGER ("Select Sessions"
-                // vs a short SOUL name) and shares the bar with Cancel and
-                // Select All, so the narrow sidebar column squeezes it harder.
-                Text(selectedIds.isEmpty ? "Select Sessions" : "\(selectedIds.count) Selected")
-                    .font(.headline)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            } else {
-                let canOpenSync: Bool = {
-                    if #available(iOS 17.0, *) { return SyncV2Bootstrap.isEnabled }
-                    return false
-                }()
-                // Title text comes from SOUL.md (falls back to "Psyche"). The
-                // leading sync indicator floats as an overlay so it doesn't
-                // take layout space — title stays perfectly centered in the
-                // navigation bar regardless of whether the indicator is visible.
-                // When iCloud sync isn't enabled the title is a plain Text;
-                // wrapping it in a `.disabled` Button would drain SwiftUI's
-                // default disabled-button tint into the label and render the
-                // SOUL name grey, which read as a styling bug rather than the
-                // intended "no sync detail to open" state.
-                // [T-ios-soul-name-sidebar-stale] The `.onReceive(soulMdChanged)`
-                // that refreshes `soulName` used to live HERE. It was moved to the
-                // stable `sessionList(useNavigationLinks:)` body for the SAME reason
-                // the migration timer was (see the T-ios-migration-timer note below):
-                // this toolbar principal item rebuilds on every canOpenSync /
-                // soulName / migrationSubtitle / isSelecting change, so a sink
-                // attached here gets torn down and re-created constantly and can
-                // drop a .soulMdChanged notification that arrives during the gap.
-                // This Text now only READS `soulName`.
-                let titleLabel = Text(soulName)
-                    .font(.system(size: 18.5, weight: .semibold))
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    // A custom SOUL name can be long, and the width claim below
-                    // hands this label the whole column — without a limit a long
-                    // name would wrap to two lines inside an inline bar or push
-                    // under the buttons. One line, shrink a little, then ellipse.
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .overlay(alignment: .leading) {
-                        if canOpenSync {
-                            Button {
-                                activeToolSheet = .syncMigrationDetail
-                            } label: {
-                                titleSyncIndicator(for: migrationSubtitle)
-                                    .contentShape(Rectangle())
-                                    .padding(4)
-                            }
-                            .buttonStyle(.plain)
-                            .offset(x: -27)
-                        }
-                    }
-                // [T-ios-migration-timer-toolbar-uaf-crash] The migration-subtitle
-                // refresh driver used to live HERE, on this `titleLabel` Text inside
-                // the churny toolbar principal item. That item rebuilds whenever
-                // canOpenSync / soulName / migrationSubtitle / isSelecting change, so
-                // AttributeGraph repeatedly tore down the driver's sink — a
-                // use-after-free release in the setBody transaction (EXC_BAD_ACCESS,
-                // build 309). The driver now lives on the stable
-                // `sessionList(useNavigationLinks:)` body (identity-stable across the
-                // sidebar lifetime) as a `.task` async loop, not a Combine timer sink
-                // (see migrationSubtitleLoop, T-ios-migration-timer-sessionlist-uaf-crash);
-                // this Text only READS the `migrationSubtitle` @State.
-
-                // [T-ios-ipad-sidebar-title-offcentre] Claim the width the bar
-                // will give us and centre inside it, instead of letting the
-                // item collapse to the title's intrinsic size.
-                //
-                // Why this is needed on iPad mini portrait specifically: at
-                // 744pt the window clears `compactThreshold` (700), so the app
-                // uses `splitLayout`. A NavigationSplitView lays each column's
-                // bar out independently, so the principal item is centred
-                // within the SIDEBAR column — 340pt at its minimum — not the
-                // window. That column also carries the gear (leading) plus the
-                // alarm and terminal-menu buttons (trailing), roughly 150pt of
-                // chrome once margins are counted. UIKit resolves the squeeze
-                // by yielding the centre and pinning the shrunken principal
-                // item toward the leading side, which is the "title pushed to
-                // the left" the report describes.
-                //
-                // `maxWidth: .infinity` makes the item take the space the bar
-                // offers rather than only its text width, so `.center` then has
-                // something to centre within; the title sits mid-column and the
-                // sync dot keeps riding it as a zero-layout overlay. On wider
-                // columns (iPad landscape, larger iPads) this is a no-op — the
-                // item was already getting its full width there.
-                Group {
+            let canOpenSync: Bool = {
+                if #available(iOS 17.0, *) { return SyncV2Bootstrap.isEnabled }
+                return false
+            }()
+            let sidebarTitle = (botStore.mainBot?.name.isEmpty == false ? botStore.mainBot?.name : nil) ?? soulName
+            let titleLabel = Text(sidebarTitle)
+                .font(.system(size: 18.5, weight: .semibold))
+                .foregroundStyle(PsycheColors.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .overlay(alignment: .leading) {
                     if canOpenSync {
                         Button {
                             activeToolSheet = .syncMigrationDetail
                         } label: {
-                            titleLabel
+                            titleSyncIndicator(for: migrationSubtitle)
+                                .contentShape(Rectangle())
+                                .padding(4)
                         }
                         .buttonStyle(.plain)
-                    } else {
-                        titleLabel
+                        .offset(x: -27)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
+
+            Group {
+                if canOpenSync {
+                    Button {
+                        activeToolSheet = .syncMigrationDetail
+                    } label: {
+                        titleLabel
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    titleLabel
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         ToolbarItem(placement: .topBarLeading) {
-            if isSelecting {
-                Button("Cancel") {
-                    isSelecting = false
-                    selectedIds.removeAll()
-                }
-            } else {
-                Button {
-                    activeToolSheet = .settings
-                } label: {
-                    PsycheIconView(systemName: "gear")
-                }
+            Button {
+                activeToolSheet = .settings
+            } label: {
+                PsycheIconView(systemName: "gear")
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            if isSelecting {
-                Button(selectedIds.count == sessions.count ? "Deselect All" : "Select All") {
-                    if selectedIds.count == sessions.count {
-                        selectedIds.removeAll()
-                    } else {
-                        selectedIds = Set(sessions.map(\.id))
-                    }
-                }
-            } else if hasAlarms {
+            if hasAlarms {
                 Button {
                     showAlarmList = true
                 } label: {
@@ -382,54 +300,36 @@ extension ContentView {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            if !isSelecting {
-                Menu {
-                    Button {
-                        showTerminal = true
-                    } label: {
-                        Label("Shell Terminal", image: "psyche_nav_terminal")
-                    }
-                    Button {
-                        activeToolSheet = .rootfsManagement
-                    } label: {
-                        Label("Rootfs Management", image: "psyche_nav_storage")
-                    }
-                    Divider()
-                    Button {
-                        activeToolSheet = .browser
-                    } label: {
-                        Label("Open Browser", image: PsycheIcon.navBrowser.rawValue)
-                    }
-                    Button {
-                        activeToolSheet = .browserManagement
-                    } label: {
-                        Label("Browser Settings", image: "psyche_nav_browser")
-                    }
-                    #if DEBUG
-                    Divider()
-                    // [debug] Keep Screen Awake — disables auto-lock while the app
-                    // is foregrounded. Tap toggles; a checkmark shows the current
-                    // state. Memory-only (not persisted). DEBUG builds only.
-                    Button(action: toggleDebugScreenAwake) {
-                        Label("Keep Screen Awake", image: (keepScreenAwake ? PsycheIcon.checkCircleFilled : .sun).rawValue)
-                    }
-                    #endif
+            Menu {
+                Button {
+                    showTerminal = true
                 } label: {
-                    // [T-ios-mac-toolbar-image-intrinsic] TerminalCircle is a
-                    // 200x200 bitmap. SwiftUI's `.frame` only constrains the
-                    // SwiftUI view; when this label is bridged to a
-                    // UIBarButtonItem (Mac / iPad navigation bar) UIKit builds
-                    // the button from the IMAGE's intrinsic size, so it came out
-                    // 200pt wide and squeezed the `.principal` title down to
-                    // 60pt (measured on a 416pt sidebar navbar: gear 44 + this
-                    // item 212 + sidebar toggle 44, leaving 60 for the title,
-                    // which truncated the SOUL name to "Minif..."). Every other
-                    // toolbar item uses an SF Symbol, whose intrinsic size is
-                    // already correct — which is why only this one broke.
-                    // A pre-scaled UIImage makes the intrinsic size 24pt at the
-                    // source, independent of SwiftUI layout.
-                    Image(uiImage: Self.terminalCircleIcon)
+                    Label("Shell Terminal", image: "psyche_nav_terminal")
                 }
+                Button {
+                    activeToolSheet = .rootfsManagement
+                } label: {
+                    Label("Rootfs Management", image: "psyche_nav_storage")
+                }
+                Divider()
+                Button {
+                    activeToolSheet = .browser
+                } label: {
+                    Label("Open Browser", image: PsycheIcon.navBrowser.rawValue)
+                }
+                Button {
+                    activeToolSheet = .browserManagement
+                } label: {
+                    Label("Browser Settings", image: "psyche_nav_browser")
+                }
+                #if DEBUG
+                Divider()
+                Button(action: toggleDebugScreenAwake) {
+                    Label("Keep Screen Awake", image: (keepScreenAwake ? PsycheIcon.checkCircleFilled : .sun).rawValue)
+                }
+                #endif
+            } label: {
+                Image(uiImage: Self.terminalCircleIcon)
             }
         }
     }

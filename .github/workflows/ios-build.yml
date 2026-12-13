@@ -139,6 +139,13 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-room-engine-checks"
           "$RUNNER_TEMP/psyche-bot-room-engine-checks"
 
+      - name: Verify Pure Bot Mode
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/PsycheTests/Standalone/PureBotModeChecks.swift \
+            -o "$RUNNER_TEMP/psyche-pure-bot-mode-checks"
+          "$RUNNER_TEMP/psyche-pure-bot-mode-checks"
+
       - name: Ensure Metal Toolchain
         run: |
           set -euo pipefail

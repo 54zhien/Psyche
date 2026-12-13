@@ -30,7 +30,13 @@ final class SessionForkManager {
 
         // Create new local session
         let forkTitle = (remoteSession.title ?? "Untitled") + " (Fork)"
-        let newSession = await store.createSession(modelId: remoteSession.modelId, title: forkTitle)
+        let targetBotId = remoteSession.botId ?? BotProfile.defaultMainId
+        let newSession = await store.createSession(
+            modelId: remoteSession.modelId,
+            title: forkTitle,
+            source: "bot-side",
+            botId: targetBotId
+        )
 
         // Update category if present
         if let category = remoteSession.category {
@@ -82,7 +88,13 @@ final class SessionForkManager {
             knownSuffixWords: Self.allCopySuffixWords,
             untitledTitle: AppLocalized("Untitled"))
         reservedDuplicateTitles.insert(dupTitle)
-        let newSession = await store.createSession(modelId: session.modelId, title: dupTitle)
+        let targetBotId = session.botId ?? BotProfile.defaultMainId
+        let newSession = await store.createSession(
+            modelId: session.modelId,
+            title: dupTitle,
+            source: "bot-side",
+            botId: targetBotId
+        )
         // createSession invalidates the session-list cache, so the title is
         // visible to the next duplicate from here on.
         reservedDuplicateTitles.remove(dupTitle)

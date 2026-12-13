@@ -39,20 +39,49 @@ struct BotDrawerRow: View {
     }
 
     var body: some View {
-        Button(action: onOpen) {
-            rowContent
+        HStack(spacing: PsycheSpacing.xs) {
+            Button(action: onOpen) {
+                rowContent
+            }
+            .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: bot.name))
+            .accessibilityValue(Text(verbatim: subtitleText))
+            .accessibilityAddTraits(isHighlighted ? [.isButton, .isSelected] : [.isButton])
+
+            if sideThreadCount > 0 {
+                Button(action: onShowThreads) {
+                    HStack(spacing: 3) {
+                        PsycheIconView(systemName: "bubble.left.and.bubble.right", size: 10.5)
+                        Text(verbatim: "\(sideThreadCount)")
+                            .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
+                    }
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(PsycheColors.bgTertiary))
+                    .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, bot.executionTarget.isLocal ? PsycheMetrics.Sidebar.drawerCardRowPaddingH : 0)
+                .accessibilityLabel(Text("Side Threads (\(sideThreadCount))"))
+            }
+
+            if !bot.executionTarget.isLocal {
+                // Phase 3 slot: a Bot running on a remote Windows/macOS host.
+                PsycheIconView(systemName: "desktopcomputer", size: 12)
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .padding(.trailing, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
+                    .accessibilityHidden(true)
+            }
         }
-        .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
         .contextMenu { contextMenu }
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(
             DrawerGlassRowBackground(kind: segmentKind, isHighlighted: isHighlighted)
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: bot.name))
-        .accessibilityValue(Text(verbatim: subtitleText))
-        .accessibilityAddTraits(isHighlighted ? [.isButton, .isSelected] : [.isButton])
     }
 
     private var rowContent: some View {
@@ -88,29 +117,9 @@ struct BotDrawerRow: View {
                     .truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            if sideThreadCount > 0 {
-                HStack(spacing: 3) {
-                    PsycheIconView(systemName: "bubble.left.and.bubble.right", size: 10.5)
-                    Text(verbatim: "\(sideThreadCount)")
-                        .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
-                }
-                .foregroundStyle(PsycheColors.textSecondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(PsycheColors.bgTertiary))
-                .fixedSize()
-                .accessibilityHidden(true)
-            }
-
-            if !bot.executionTarget.isLocal {
-                // Phase 3 slot: a Bot running on a remote Windows/macOS host.
-                PsycheIconView(systemName: "desktopcomputer", size: 12)
-                    .foregroundStyle(PsycheColors.textTertiary)
-                    .accessibilityHidden(true)
-            }
         }
-        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
+        .padding(.leading, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
+        .padding(.trailing, (sideThreadCount > 0 || !bot.executionTarget.isLocal) ? 4 : PsycheMetrics.Sidebar.drawerCardRowPaddingH)
         .padding(.vertical, 6)
         .frame(minHeight: PsycheMetrics.Sidebar.drawerRowMinHeight)
         .contentShape(Rectangle())
@@ -198,10 +207,163 @@ private struct BotRunningDot: View {
     }
 }
 
+/// Compact row for an open Side Thread or a matching Bot thread in search.
+struct BotThreadDrawerRow: View {
+    let bot: BotProfile?
+    let session: ChatSession
+    let isMainThread: Bool
+    let isActive: Bool
+    let isHighlighted: Bool
+    let highlightQuery: String?
+    let matchSnippet: String?
+    let segmentKind: DrawerCardSegmentKind
+    let onOpen: () -> Void
+    let onShowAllThreads: (() -> Void)?
+    let onArchive: (() -> Void)?
+
+    @ObservedObject private var fontSettings = FontSettings.shared
+
+    private var threadTitle: String {
+        let trimmed = session.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if isMainThread {
+            if trimmed.isEmpty
+                || trimmed == bot?.name
+                || trimmed == BotMainThread.untitledThread
+                || trimmed == BotMainThread.untitledTask {
+                return BotMainThread.mainThreadTitle
+            }
+            return trimmed
+        }
+        if !trimmed.isEmpty { return trimmed }
+        if session.effectiveSegmentIndex > 1 {
+            return "Side Thread · Part \(session.effectiveSegmentIndex)"
+        }
+        return "Side Thread"
+    }
+
+    private var subtitleText: String {
+        if let matchSnippet, !matchSnippet.isEmpty { return matchSnippet }
+        if let last = session.lastMessage, !last.isEmpty { return last }
+        return AppLocalized("No messages yet")
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: PsycheMetrics.Sidebar.itemSpacing) {
+                ZStack(alignment: .bottomTrailing) {
+                    SoulIconView(icon: bot?.displayIcon ?? "", size: 20)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
+                                .fill(PsycheColors.bgListIcon)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
+                                .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
+                                .allowsHitTesting(false)
+                        }
+                    if isActive {
+                        BotRunningDot()
+                            .offset(x: 2, y: 2)
+                    }
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    HStack(spacing: 5) {
+                        highlightedTitle
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        if let botName = bot?.name, !botName.isEmpty {
+                            Text(verbatim: botName)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(PsycheColors.textAccent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(PsycheColors.textAccent.opacity(0.12)))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+
+                    highlightedSubtitle
+                        .lineLimit(matchSnippet != nil ? 2 : 1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(verbatim: SessionRow.relativeDateImpl(session.updatedAt))
+                    .font(.system(size: fontSettings.scaledApp(11.5)))
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
+            .padding(.vertical, 6)
+            .frame(minHeight: PsycheMetrics.Sidebar.drawerRowMinHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
+        .contextMenu {
+            Button(action: onOpen) {
+                Label("Open", systemImage: "arrow.up.forward.app")
+            }
+            if let onShowAllThreads {
+                Button(action: onShowAllThreads) {
+                    Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
+                }
+            }
+            if let onArchive {
+                Divider()
+                Button(role: .destructive, action: onArchive) {
+                    Label("Archive Thread", systemImage: "archivebox")
+                }
+            }
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(
+            DrawerGlassRowBackground(kind: segmentKind, isHighlighted: isHighlighted)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: threadTitle))
+        .accessibilityValue(Text(verbatim: subtitleText))
+        .accessibilityAddTraits(isHighlighted ? [.isButton, .isSelected] : [.isButton])
+    }
+
+    @ViewBuilder
+    private var highlightedTitle: some View {
+        let font = Font.system(size: fontSettings.scaledApp(14.5), weight: .semibold)
+        if let query = highlightQuery, !query.isEmpty,
+           SearchKeywords.firstHit(in: threadTitle, terms: SearchKeywords.terms(query)) != nil {
+            Text(SessionRow.highlightedAttributedString(text: threadTitle, query: query, baseColor: PsycheColors.textPrimary))
+                .font(font)
+        } else {
+            Text(verbatim: threadTitle)
+                .font(font)
+                .foregroundStyle(PsycheColors.textPrimary)
+        }
+    }
+
+    @ViewBuilder
+    private var highlightedSubtitle: some View {
+        let font = Font.system(size: fontSettings.scaledApp(12.5))
+        if let query = highlightQuery, !query.isEmpty, let snippet = matchSnippet, !snippet.isEmpty,
+           SearchKeywords.firstHit(in: snippet, terms: SearchKeywords.terms(query)) != nil {
+            Text(SessionRow.highlightedAttributedString(text: snippet, query: query, baseColor: PsycheColors.textSecondary))
+                .font(font)
+        } else {
+            Text(verbatim: subtitleText)
+                .font(font)
+                .foregroundStyle(PsycheColors.textSecondary)
+        }
+    }
+}
+
 extension ContentView {
-    /// "Bots" — the compact roster that sits between the Nova navigation
-    /// island and Pinned. Rendered by both list layouts; hidden while
-    /// selecting or searching so the result list stays a chat list.
+    /// "Bots" — the Pure Bot Mode roster rendered by both list layouts, plus
+    /// an inline "Active Side Threads" subsection for jumping directly into any
+    /// Bot's open Side Threads.
     @ViewBuilder
     var novaBotsSection: some View {
         if botStore.hasBootstrapped {
@@ -218,7 +380,119 @@ extension ContentView {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
                 .modifier(SelectionDisabledIfAvailable())
+
+            let activeSideThreads = activeBotSideThreads
+            if !activeSideThreads.isEmpty {
+                botSectionSubheader("Active Side Threads", systemImage: "bubble.left.and.bubble.right")
+
+                ForEach(Array(activeSideThreads.enumerated()), id: \.element.session.id) { index, item in
+                    botThreadDrawerRow(
+                        item.session,
+                        bot: item.bot,
+                        isMainThread: false,
+                        highlightQuery: nil,
+                        matchSnippet: nil,
+                        segmentKind: botSegmentKind(index: index, total: activeSideThreads.count)
+                    )
+                }
+
+                Color.clear
+                    .frame(height: 8)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .modifier(SelectionDisabledIfAvailable())
+            }
         }
+    }
+
+    private var matchedSearchBots: [BotProfile] {
+        let terms = SearchKeywords.terms(searchQuery)
+        guard !terms.isEmpty else { return [] }
+        return botStore.bots.filter { bot in
+            SearchKeywords.firstHit(in: bot.name, terms: terms) != nil
+                || SearchKeywords.firstHit(in: bot.roleSummary, terms: terms) != nil
+        }
+    }
+
+    private var matchedSearchThreads: [ChatSession] {
+        guard let matchedIds = searchMatchedIds else { return [] }
+        return sessions.filter {
+            $0.botId != nil && !$0.isArchivedBotSegment && matchedIds.contains($0.id)
+        }
+    }
+
+    var hasBotSearchMatches: Bool {
+        !matchedSearchBots.isEmpty || !matchedSearchThreads.isEmpty
+    }
+
+    /// Pure Bot Mode search results: matching Bots + non-archived matching Bot threads.
+    @ViewBuilder
+    var novaBotSearchResultsSection: some View {
+        let bots = matchedSearchBots
+        let threads = matchedSearchThreads
+
+        if !bots.isEmpty {
+            botSectionSubheader("Bots")
+            ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
+                botDrawerRow(bot, segmentKind: botSegmentKind(index: index, total: bots.count))
+            }
+            Color.clear
+                .frame(height: 8)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .modifier(SelectionDisabledIfAvailable())
+        }
+
+        if !threads.isEmpty {
+            botSectionSubheader("Threads")
+            ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
+                let ownerBot = thread.botId.flatMap { botStore.bot(id: $0) }
+                let mainId = ownerBot.flatMap { bot in
+                    botStore.resolvedMainThreadId(
+                        for: bot.id,
+                        segments: sessions.filter { $0.botId == bot.id }
+                    ) ?? bot.activeSessionId
+                }
+                botThreadDrawerRow(
+                    thread,
+                    bot: ownerBot,
+                    isMainThread: thread.id == mainId,
+                    highlightQuery: searchQuery,
+                    matchSnippet: searchMatchSnippets[thread.id],
+                    segmentKind: botSegmentKind(index: index, total: threads.count)
+                )
+            }
+            Color.clear
+                .frame(height: 8)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .modifier(SelectionDisabledIfAvailable())
+        }
+    }
+
+    private func botSectionSubheader(_ title: LocalizedStringKey, systemImage: String? = nil) -> some View {
+        HStack(spacing: 5) {
+            if let systemImage {
+                PsycheIconView(systemName: systemImage, size: 10.5, fallbackWeight: .semibold)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+        }
+        .foregroundStyle(PsycheColors.textSecondary)
+        .modifier(DrawerSectionLabelBadge())
+        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .modifier(SelectionDisabledIfAvailable())
     }
 
     private var botSectionHeaderRow: some View {
@@ -307,12 +581,55 @@ extension ContentView {
         return bot.activeSessionId == activeId
     }
 
-    private func botSideThreadCount(_ bot: BotProfile) -> Int {
+    private var activeBotSideThreads: [(bot: BotProfile, session: ChatSession)] {
+        botStore.bots.flatMap { bot in
+            botOpenSideThreads(bot).map { (bot: bot, session: $0) }
+        }
+    }
+
+    private func botOpenSideThreads(_ bot: BotProfile) -> [ChatSession] {
         let openSessions = sessions.filter {
             $0.botId == bot.id && !$0.isArchivedBotSegment && $0.source != "scheduled"
         }
         let mainId = botStore.resolvedMainThreadId(for: bot.id, segments: openSessions) ?? bot.activeSessionId
-        return openSessions.filter { $0.id != mainId }.count
+        return openSessions.filter { $0.id != mainId }
+    }
+
+    private func botSideThreadCount(_ bot: BotProfile) -> Int {
+        botOpenSideThreads(bot).count
+    }
+
+    private func botThreadDrawerRow(
+        _ session: ChatSession,
+        bot: BotProfile?,
+        isMainThread: Bool,
+        highlightQuery: String?,
+        matchSnippet: String?,
+        segmentKind: DrawerCardSegmentKind
+    ) -> BotThreadDrawerRow {
+        BotThreadDrawerRow(
+            bot: bot,
+            session: session,
+            isMainThread: isMainThread,
+            isActive: sessionIsRunning(session.id),
+            isHighlighted: novaDestination == .home && isSessionHighlighted(session.id),
+            highlightQuery: highlightQuery,
+            matchSnippet: matchSnippet,
+            segmentKind: segmentKind,
+            onOpen: {
+                switchToSession(session.id, animated: true)
+                closeNovaDrawer()
+            },
+            onShowAllThreads: bot.map { owner in { segmentsSheetBot = owner } },
+            onArchive: (!isMainThread && bot != nil) ? {
+                let botId = bot!.id
+                Task { @MainActor in
+                    if await botStore.archiveThread(sessionId: session.id, botId: botId) {
+                        refreshSessionList()
+                    }
+                }
+            } : nil
+        )
     }
 
     private func botPreviewText(_ bot: BotProfile) -> String? {

@@ -147,7 +147,7 @@ extension ContentView {
         case .mcp: MCPIntegrationsView()
         case .agentTools: ToolsSettingsView()
         case .subAgents: HelperSettingsView(showsRunActivity: true)
-        case .soul: SoulSettingsView()
+        case .soul: SoulSettingsView(botId: botStore.mainBot?.id ?? BotProfile.defaultMainId)
         case .memory: MemoryManagementView()
         case .providers: ProviderInstancesView()
         case .usage: UsageStatsView()
@@ -183,10 +183,10 @@ extension ContentView {
         } else {
             VStack(spacing: PsycheSpacing.md) {
                 PsycheListIconBadge(systemImage: "bubble.left.and.bubble.right", tint: .neutral)
-                Text("No Conversation Selected")
+                Text("No Bot Selected")
                     .font(PsycheTypography.titleLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
-                Text("Select a conversation or start a new one")
+                Text("Select a Bot or create a new one")
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
             }

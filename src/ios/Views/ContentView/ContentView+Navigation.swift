@@ -160,10 +160,20 @@ extension ContentView {
 
     // MARK: - Navigation Helper
 
-    /// Open a fresh draft, or let the shortcut workflow first unwind any
-    /// pushed destination before dispatching to its own draft.
+    private func resolvedTargetBotId() -> String {
+        let activeRoute = isWideLayout
+            ? selectedSessionId
+            : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+        let activeSid = activeRoute.flatMap { persistedSessionId(for: $0) }
+        return activeSid
+            .flatMap { sid in sessionsByIdCache[sid]?.botId ?? sessions.first(where: { $0.id == sid })?.botId }
+            ?? botStore.mainBot?.id
+            ?? BotProfile.defaultMainId
+    }
+
+    /// Open a fresh Side Thread on the active/Main Bot, or let the shortcut
+    /// workflow first unwind any pushed destination before dispatching.
     func handleNewChatRequest() {
-        let newId = Self.makeNewSessionId()
         // Clear any stale flags left over from a prior quick-action
         // request that didn't run to completion (user backgrounded the
         // app, the pop-then-push dance got interrupted, etc).
@@ -172,8 +182,7 @@ extension ContentView {
         // If a workflow is mid-flight in ensuringHome, ContentView's
         // observers (`onChange(navigationPath)` / `onChange(selectedSessionId)`)
         // drive the home-then-open sequence. Otherwise this call came
-        // from a non-quick-action source (in-app menu "New Chat") and
-        // we just open directly.
+        // from a non-quick-action source and we create a Bot Side Thread directly.
         let workflowEnsuringHome: Bool = {
             if case .ensuringHome = QuickActionWorkflow.shared.state { return true }
             return false
@@ -182,10 +191,21 @@ extension ContentView {
             popToHomeForQuickAction()
             return
         }
-        if isWideLayout {
-            openSession(newId)
-        } else {
-            commitNavigationPath(NavigationPath([newId]))
+        let targetBotId = resolvedTargetBotId()
+        Task { @MainActor in
+            let session: ChatSession?
+            if let side = await botStore.createSideThread(for: targetBotId) {
+                session = side
+            } else {
+                session = await botStore.openOrCreateActiveSession(for: targetBotId)
+            }
+            guard let session else { return }
+            refreshSessionList()
+            switchToSession(session.id, animated: false)
+            closeNovaDrawer()
+            if case .pendingDispatch = QuickActionWorkflow.shared.state {
+                QuickActionWorkflow.shared.attachTargetSession(session.id)
+            }
         }
     }
 
@@ -227,18 +247,26 @@ extension ContentView {
     }
 
     /// React to workflow state advancing past ensuringHome. When the
-    /// workflow says it's ready for a session, mint a fresh draft id
-    /// and open it; attach to the workflow so AIChatView's modifier
-    /// can match.
+    /// workflow says it's ready for a session, create a Side Thread on the
+    /// active/Main Bot and attach it to the workflow.
     func openSessionForPendingQuickAction() {
         guard case .pendingDispatch = QuickActionWorkflow.shared.state else { return }
-        let newId = Self.makeNewSessionId()
-        if isWideLayout {
-            openSession(newId)
-        } else {
-            commitNavigationPath(NavigationPath([newId]))
+        let targetBotId = resolvedTargetBotId()
+        Task { @MainActor in
+            let session: ChatSession?
+            if let side = await botStore.createSideThread(for: targetBotId) {
+                session = side
+            } else {
+                session = await botStore.openOrCreateActiveSession(for: targetBotId)
+            }
+            guard let session else { return }
+            refreshSessionList()
+            switchToSession(session.id, animated: false)
+            closeNovaDrawer()
+            if case .pendingDispatch = QuickActionWorkflow.shared.state {
+                QuickActionWorkflow.shared.attachTargetSession(session.id)
+            }
         }
-        QuickActionWorkflow.shared.attachTargetSession(newId)
     }
 
     /// [T-ios-bg-nav-push-watchdog] Coalesce compact route requests during
@@ -394,23 +422,19 @@ extension ContentView {
     }
 
     func startNewNovaChat() {
-        let activeRoute = isWideLayout
-            ? selectedSessionId
-            : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
-        let activeSid = activeRoute.flatMap { persistedSessionId(for: $0) }
-        let activeBotId = activeSid
-            .flatMap { sid in sessionsByIdCache[sid]?.botId ?? sessions.first(where: { $0.id == sid })?.botId }
-            ?? botStore.mainBot?.id
-        if let botId = activeBotId {
-            Task { @MainActor in
-                guard let session = await botStore.createSideThread(for: botId) else { return }
-                refreshSessionList()
-                switchToSession(session.id, animated: false)
-                closeNovaDrawer()
+        let botId = resolvedTargetBotId()
+        Task { @MainActor in
+            let session: ChatSession?
+            if let side = await botStore.createSideThread(for: botId) {
+                session = side
+            } else {
+                session = await botStore.openOrCreateActiveSession(for: botId)
             }
-            return
+            guard let session else { return }
+            refreshSessionList()
+            switchToSession(session.id, animated: false)
+            closeNovaDrawer()
         }
-        handleNewChatRequest()
     }
 
     func selectNovaDestination(_ destination: PsycheNovaDestination) {
@@ -450,7 +474,7 @@ extension ContentView {
             selectedSessionId = navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId
             if selectedSessionId != activeDraftId { clearDraftTracking() }
         } else {
-            novaActiveSessionId = selectedSessionId ?? Self.makeNewSessionId()
+            novaActiveSessionId = selectedSessionId ?? botStore.mainBot?.activeSessionId ?? novaActiveSessionId
             currentStackSessionId = novaActiveSessionId
             selectedSessionId = novaActiveSessionId
         }

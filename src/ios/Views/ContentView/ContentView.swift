@@ -209,7 +209,6 @@ struct ContentView: View {
     @State var editingBot: BotProfile? = nil
     @State var segmentsSheetBot: BotProfile? = nil
     @State var deletingBot: BotProfile? = nil
-    @State var showLegacyChats = false
     /// Collapsed folder sections. Pure UI view-state: persisted locally, never
     /// synced (like SessionBadgeStore's .unread — cross-device expand state is
     /// noise, not signal).
@@ -377,8 +376,6 @@ struct ContentView: View {
     /// Controls sidebar visibility on iPad (automatic handles iPhone collapse).
     @State var columnVisibility: NavigationSplitViewVisibility = .automatic
 
-    /// Launch screen preference: 0=Auto, 1=Last Session, 2=New Chat.
-    @AppStorage("launchScreen") private var launchScreen: Int = 0
     /// FAB position preference: false = right (default), true = left.
     @AppStorage("fabOnLeft") var fabOnLeft = false
     /// Mirror of `SyncV2Bootstrap.isEnabled` so SwiftUI re-evaluates
@@ -431,7 +428,6 @@ struct ContentView: View {
 
     // [T-ios-crash-objectdestroy-fab-uaf] Same, for the draggable FABs.
     @State var fabActions = FABActionChannel()
-    @State var showNewChatGroupDialog = false
 
     // Search
     @State var showSearchBar = false
@@ -646,10 +642,6 @@ struct ContentView: View {
                 }
             }
         }
-        .onReceive(
-            NotificationCenter.default.publisher(for: .sessionDidCreate),
-            perform: handleSessionCreatedForPendingFolder
-        )
         .onReceive(NotificationCenter.default.publisher(for: .newChatRequested)) { _ in
             handleNewChatRequest()
         }
@@ -1060,7 +1052,7 @@ struct ContentView: View {
                 return true
             }()
             let quickActionPending = quickActionRouter.newChatTrigger != consumedQuickActionTrigger || workflowActive
-            shareLog.info("[Share] .task: hasPendingShare=\(shareCoordinator.hasPendingShare) launchScreen=\(launchScreen) sessions=\(sessions.count) bufferVersion=\(shareCoordinator.bufferVersion) shareAlreadyHandled=\(shareAlreadyHandled) quickActionPending=\(quickActionPending) workflowActive=\(workflowActive)")
+            shareLog.info("[Share] .task: hasPendingShare=\(shareCoordinator.hasPendingShare) sessions=\(sessions.count) bufferVersion=\(shareCoordinator.bufferVersion) shareAlreadyHandled=\(shareAlreadyHandled) quickActionPending=\(quickActionPending) workflowActive=\(workflowActive)")
 
             // [T-notification-tap-vs-launch-session] A notification tap's
             // explicit target session outranks every launch-screen default.
@@ -1071,7 +1063,7 @@ struct ContentView: View {
             // .onReceive already navigated — handledRecently suppresses the
             // launch-screen default so it can't clobber that navigation.
             if let notificationTarget = NotificationNavigationStore.shared.takePending() {
-                shareLog.info("[Share] .task: notification tap target=\(notificationTarget.prefix(8)) — overriding launchScreen logic")
+                shareLog.info("[Share] .task: notification tap target=\(notificationTarget.prefix(8)) — overriding launch default")
                 var tx = Transaction()
                 tx.disablesAnimations = true
                 withTransaction(tx) { openSession(notificationTarget) }
@@ -1079,34 +1071,30 @@ struct ContentView: View {
                 openSession(sid)
                 deepLink.pendingSessionId = nil
             } else if NotificationNavigationStore.shared.handledRecently {
-                shareLog.info("[Share] .task: notification navigation just handled — skipping launchScreen logic")
+                shareLog.info("[Share] .task: notification navigation just handled — skipping launch default")
             } else if quickActionPending {
-                shareLog.info("[Share] .task: quick action pending — deferring launchScreen logic to QuickActionRouter")
+                shareLog.info("[Share] .task: quick action pending — deferring launch to QuickActionRouter")
             } else if shareAlreadyHandled {
                 // onChange(hasPendingShare) already processed the share and
-                // opened a new session before .task ran. Skip normal launch
-                // screen logic so we don't clobber it with a different session.
-                shareLog.info("[Share] .task: share already handled by onChange — skipping launchScreen logic")
+                // opened a Bot session before .task ran. Skip normal launch
+                // logic so we don't clobber it with a different session.
+                shareLog.info("[Share] .task: share already handled by onChange — skipping launch default")
             } else if shareCoordinator.hasPendingShare {
                 // onChange hasn't fired yet (e.g. onOpenURL arrived during await).
-                // Process share here and open a new session for it.
+                // Process share here and route into the Main Bot's active session.
                 shareLog.info("[Share] .task: processing pending share")
                 processPendingShare()
                 shareLog.info("[Share] .task: buffer stored, bufferVersion=\(shareCoordinator.bufferVersion) buffer=\(shareCoordinator.pendingShareBuffer != nil)")
-                // [T-share-routes-to-background-session] Cold launch: nothing is
-                // on screen yet (this branch runs before any launch-screen
-                // navigation), so the "foreground session" the warm path looks
-                // for does not exist and a new session IS the right
-                // destination. It is still stamped onto the buffer, which is
-                // what stops a session restored moments later — e.g. the
-                // Launch-Session default, or a chat resuming an agent loop —
-                // from mounting first and swallowing the share.
-                let target = Self.makeNewSessionId()
-                shareCoordinator.setBufferTarget(target)
-                shareLog.info("[Share] .task: cold launch — opening new session \(target.prefix(16)) for share")
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) { openSession(target) }
+                let mainBotId = botStore.mainBot?.id ?? BotProfile.defaultMainId
+                if let targetSession = await botStore.openOrCreateActiveSession(for: mainBotId) {
+                    sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+                    ViewModelCache.noteSessionsLoaded(sessions)
+                    shareCoordinator.setBufferTarget(targetSession.id)
+                    shareLog.info("[Share] .task: cold launch — opening Main Bot session \(targetSession.id.prefix(16)) for share")
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) { openSession(targetSession.id) }
+                }
             } else if CrashReporter.shared.shouldBypassSessionRestore {
                 // [T-ios-session-crash-loop] The last two launches both died in
                 // the foreground within a minute of each other — the signature
@@ -1122,45 +1110,8 @@ struct ContentView: View {
                 CrashReporter.shared.clearCrashLoopFlag()
                 shareLog.warning("[Share] .task: crash-loop detected — skipping session restore, keeping the initial content")
             } else if isWideLayout || (novaActiveSessionId == initialNovaSession && novaDestination == .home && !isNovaDrawerOpen) {
-                // No share — normal launch screen behavior
-                switch launchScreen {
-                case 1:
-                    if let latest = sessions.first {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(latest.id) }
-                    } else {
-                        await openMainBotLaunchSession()
-                    }
-                case 2:
-                    if isWideLayout { openSession(Self.makeNewSessionId()) }
-                case 3:
-                    if !isWideLayout { openNovaDrawer() }
-                default:
-                    if await openMainBotLaunchSession() {
-                        // Cold launch lands directly in the Main Bot's main thread.
-                    } else if isWideLayout, !sessions.isEmpty,
-                              let latest = sessions.first,
-                              Date().timeIntervalSince(latest.updatedAt) > 15 * 60 {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(Self.makeNewSessionId()) }
-                    } else if isWideLayout, let latest = sessions.first {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(latest.id) }
-                    }
-                }
-            }
-            // iPad split launch: every launchScreen branch above has resolved
-            // by now, so if the restored selection lives inside a collapsed
-            // folder, expand that folder (accordion — closes the others) so
-            // the selected row is actually visible in the sidebar instead of
-            // hidden behind a collapsed card.
-            if isWideLayout, let sid = selectedSessionId,
-               let fid = sessions.first(where: { $0.id == sid })?.folderId,
-               collapsedFolderIds.contains(fid) {
-                toggleFolderCollapsed(fid)
+                // Pure Bot Mode: cold launch ALWAYS lands in the Main Bot's Main Thread.
+                _ = await openMainBotLaunchSession()
             }
             didInitialLoad = true
             fetchAlarmsIfNeeded()
@@ -1313,19 +1264,24 @@ struct ContentView: View {
                 // [T-share-routes-to-background-session] Address the buffer
                 // to the visible local chat, or to a fresh draft from other tabs.
                 if hadRecord {
-                    let foreground = foregroundShareSessionId
-                    if let foreground {
+                    if let foreground = foregroundShareSessionId, !Self.isNewSessionId(foreground) {
                         // Already on screen — stamp it and navigate nowhere.
                         shareCoordinator.setBufferTarget(foreground)
                         if !isWideLayout { closeNovaDrawer() }
                         shareLog.info("[Share] onChange: routing share into the foreground session \(foreground.prefix(16)) (no navigation needed)")
                     } else {
-                        let target = Self.makeNewSessionId()
-                        shareCoordinator.setBufferTarget(target)
-                        shareLog.info("[Share] onChange: no session on screen — opening new session \(target.prefix(16)) for share")
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(target) }
+                        let mainBotId = botStore.mainBot?.id ?? BotProfile.defaultMainId
+                        Task { @MainActor in
+                            if let targetSession = await botStore.openOrCreateActiveSession(for: mainBotId) {
+                                sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+                                ViewModelCache.noteSessionsLoaded(sessions)
+                                shareCoordinator.setBufferTarget(targetSession.id)
+                                shareLog.info("[Share] onChange: no real Bot session on screen — opening Main Bot session \(targetSession.id.prefix(16)) for share")
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) { openSession(targetSession.id) }
+                            }
+                        }
                     }
                 }
             }
