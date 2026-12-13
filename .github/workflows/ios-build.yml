@@ -152,7 +152,7 @@ jobs:
       - name: Verify Pure Bot Mode
         run: |
           set -euo pipefail
-          xcrun swiftc src/ios/PsycheTests/Standalone/PureBotModeChecks.swift \
+          xcrun swiftc -parse-as-library src/ios/PsycheTests/Standalone/PureBotModeChecks.swift \
             -o "$RUNNER_TEMP/psyche-pure-bot-mode-checks"
           "$RUNNER_TEMP/psyche-pure-bot-mode-checks"
 
