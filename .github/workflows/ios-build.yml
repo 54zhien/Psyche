@@ -139,6 +139,16 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-room-engine-checks"
           "$RUNNER_TEMP/psyche-bot-room-engine-checks"
 
+      - name: Verify BotRoomModels (P2-4)
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
+            src/ios/Agent/Bots/BotRoomEngine.swift \
+            src/ios/Agent/Bots/BotRoomModels.swift \
+            src/ios/PsycheTests/Standalone/BotRoomModelsChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-room-models-checks"
+          "$RUNNER_TEMP/psyche-bot-room-models-checks"
+
       - name: Verify Pure Bot Mode
         run: |
           set -euo pipefail

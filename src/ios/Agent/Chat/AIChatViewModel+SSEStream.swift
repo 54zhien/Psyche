@@ -571,7 +571,10 @@ extension AIChatViewModel {
                          AIChatViewModel.createBotToolName,
                          AIChatViewModel.updateBotProfileToolName,
                          AIChatViewModel.coordinateBotsToolName,
-                         AIChatViewModel.handoffStatusToolName:
+                         AIChatViewModel.handoffStatusToolName,
+                         AIChatViewModel.listRoomsToolName,
+                         AIChatViewModel.postToRoomToolName,
+                         AIChatViewModel.createRoomToolName:
                         .memoryTool(action: name)
                     case SubAgentDefinition.toolName: .delegateTool(title: "")
                     case UserAskTool.name: .userAskTool  // [T-user-ask]

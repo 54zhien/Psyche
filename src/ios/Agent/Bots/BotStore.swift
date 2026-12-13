@@ -200,6 +200,10 @@ final class BotStore: ObservableObject {
                 isPrivate: updated.isPrivate
             )
         }
+        if updated.isPrivate {
+            await ChatStore.shared.removeBotFromAllRooms(updated.id)
+            await BotRoomStore.shared.reload()
+        }
         await reload()
     }
 
@@ -223,6 +227,8 @@ final class BotStore: ObservableObject {
         }
 
         await ChatStore.shared.deleteBot(id, deleteSessions: deleteSessions)
+        await ChatStore.shared.removeBotFromAllRooms(id)
+        await BotRoomStore.shared.reload()
         if deleteSessions {
             BotDirectoryLayout.removeDirectories(for: id)
         }
@@ -267,7 +273,7 @@ final class BotStore: ObservableObject {
                 threadId: s.id,
                 createdAt: s.createdAt.timeIntervalSince1970,
                 archivedAt: s.isArchivedBotSegment ? s.updatedAt.timeIntervalSince1970 : nil,
-                routineRunId: s.source == "scheduled" ? s.id : nil,
+                routineRunId: (s.source == "scheduled" || s.source == "room") ? s.id : nil,
                 askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil,
                 openedByBot: s.source == "bot-self-thread"
             )

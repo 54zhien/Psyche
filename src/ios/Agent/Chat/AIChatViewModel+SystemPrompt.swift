@@ -366,6 +366,7 @@ extension AIChatViewModel {
         guard let bot = activeBotProfile, !isHelper else { return "" }
         let defs = Self.botManagementToolDefinitions(for: bot)
             + Self.botCoordinationToolDefinitions(for: bot)
+            + Self.botRoomToolDefinitions(for: bot)
         guard !defs.isEmpty else { return "" }
         return defs.map { "- \($0.name): \($0.description)\n" }.joined()
     }

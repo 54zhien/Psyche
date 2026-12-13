@@ -399,6 +399,47 @@ extension ChatStore {
         exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_parent ON bot_handoffs(parent_id, created_at)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_assignee_thread ON bot_handoffs(assignee_thread_id, status)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_status ON bot_handoffs(status, created_at)")
+        // P2-4: Multi-Bot Group Rooms, Membership & Transcripts.
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_rooms (
+                id                      TEXT PRIMARY KEY,
+                name                    TEXT NOT NULL,
+                topic                   TEXT NOT NULL DEFAULT '',
+                icon                    TEXT NOT NULL DEFAULT '',
+                default_responder_json  TEXT NOT NULL,
+                turns_per_member        INTEGER NOT NULL DEFAULT 1,
+                holds_json              TEXT NOT NULL DEFAULT '{}',
+                post_budget_json        TEXT NOT NULL DEFAULT '{}',
+                pinned_at               REAL,
+                created_at              REAL NOT NULL,
+                updated_at              REAL NOT NULL
+            )
+        """)
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_members (
+                room_id     TEXT NOT NULL,
+                bot_id      TEXT NOT NULL,
+                sort_order  INTEGER NOT NULL DEFAULT 0,
+                joined_at   REAL NOT NULL,
+                PRIMARY KEY (room_id, bot_id)
+            )
+        """)
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_messages (
+                id                      TEXT PRIMARY KEY,
+                room_id                 TEXT NOT NULL,
+                sender_kind             TEXT NOT NULL,
+                sender_id               TEXT NOT NULL,
+                sender_name             TEXT NOT NULL,
+                text                    TEXT NOT NULL,
+                mentioned_bot_ids_json  TEXT NOT NULL DEFAULT '[]',
+                pass_index              INTEGER NOT NULL DEFAULT 1,
+                created_at              REAL NOT NULL
+            )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_rooms_updated ON bot_rooms(pinned_at DESC, updated_at DESC)")
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_room_members_bot ON bot_room_members(bot_id, room_id)")
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_room_messages_room ON bot_room_messages(room_id, created_at ASC)")
         exec("""
             CREATE TABLE IF NOT EXISTS sync_devices (
                 device_id   TEXT PRIMARY KEY,

@@ -589,7 +589,10 @@ extension ContentView {
 
     private func botOpenSideThreads(_ bot: BotProfile) -> [ChatSession] {
         let openSessions = sessions.filter {
-            $0.botId == bot.id && !$0.isArchivedBotSegment && $0.source != "scheduled"
+            $0.botId == bot.id
+                && !$0.isArchivedBotSegment
+                && $0.source != "scheduled"
+                && $0.source != "room"
         }
         let mainId = botStore.resolvedMainThreadId(for: bot.id, segments: openSessions) ?? bot.activeSessionId
         return openSessions.filter { $0.id != mainId }

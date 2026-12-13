@@ -292,6 +292,15 @@ extension RawMessage {
                 case AIChatViewModel.handoffStatusToolName:
                     kind = .memoryTool(action: tu.name)
                     content = "Checking handoff status..."
+                case AIChatViewModel.listRoomsToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Listing group rooms..."
+                case AIChatViewModel.postToRoomToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Posting to group room..."
+                case AIChatViewModel.createRoomToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Creating group room..."
                 case SubAgentDefinition.toolName:
                     kind = .delegateTool(title: tu.description ?? "")
                     content = "Delegating..."

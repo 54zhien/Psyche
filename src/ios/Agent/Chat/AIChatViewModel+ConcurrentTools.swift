@@ -1082,6 +1082,30 @@ extension AIChatViewModel {
             toolOutput = statusResult.output
             toolSuccess = statusResult.success
 
+        case Self.listRoomsToolName:
+            let roomResult = await executeListRooms(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = roomResult.output
+            }
+            toolOutput = roomResult.output
+            toolSuccess = roomResult.success
+
+        case Self.postToRoomToolName:
+            let roomResult = await executePostToRoom(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = roomResult.output
+            }
+            toolOutput = roomResult.output
+            toolSuccess = roomResult.success
+
+        case Self.createRoomToolName:
+            let roomResult = await executeCreateRoom(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = roomResult.output
+            }
+            toolOutput = roomResult.output
+            toolSuccess = roomResult.success
+
         case UserAskTool.name:
             // [T-user-ask] Waits for the user: card in the chat, a notification
             // with answer actions when backgrounded, wall-clock timeout. A run

@@ -361,7 +361,7 @@ extension ChatStore {
                 threadId: s.id,
                 createdAt: s.createdAt.timeIntervalSince1970,
                 archivedAt: s.isArchivedBotSegment ? s.updatedAt.timeIntervalSince1970 : nil,
-                routineRunId: s.source == "scheduled" ? s.id : nil,
+                routineRunId: (s.source == "scheduled" || s.source == "room") ? s.id : nil,
                 askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil,
                 openedByBot: s.source == "bot-self-thread"
             )

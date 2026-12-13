@@ -268,6 +268,7 @@ extension AIChatViewModel {
         if let bot = activeBotProfile, !isHelper {
             tools.append(contentsOf: Self.botManagementToolDefinitions(for: bot))
             tools.append(contentsOf: Self.botCoordinationToolDefinitions(for: bot))
+            tools.append(contentsOf: Self.botRoomToolDefinitions(for: bot))
         }
 
         return tools

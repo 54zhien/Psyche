@@ -738,6 +738,18 @@ extension ChatStore {
                 return cap("handoff_status: " + hid)
             }
             return "handoff_status"
+        case AIChatViewModel.listRoomsToolName:
+            return "list_rooms"
+        case AIChatViewModel.postToRoomToolName:
+            if let rid = str("room_id") {
+                return cap("post_to_room: " + rid)
+            }
+            return "post_to_room"
+        case AIChatViewModel.createRoomToolName:
+            if let name = str("name") {
+                return cap("create_room: " + name)
+            }
+            return "create_room"
         default:
             break
         }
