@@ -1,0 +1,855 @@
+//
+//  BotRoomChatView.swift
+//  Psyche - Multi-Bot Group Room Chat & Settings UI
+//
+
+import SwiftUI
+
+private let roomPsycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
+
+struct BotRoomChatView: View {
+    let roomId: String
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ObservedObject private var botRoomStore = BotRoomStore.shared
+    @ObservedObject private var botStore = BotStore.shared
+    @ObservedObject private var orchestrator = BotRoomOrchestrator.shared
+
+    @State private var messages: [BotRoomMessage] = []
+    @State private var hasLoadedMessages = false
+    @State private var draftText = ""
+    @State private var showSettingsSheet = false
+    @FocusState private var isComposerFocused: Bool
+
+    private var room: BotRoom? {
+        botRoomStore.room(id: roomId)
+    }
+
+    private var memberBots: [BotProfile] {
+        guard let room else { return [] }
+        return room.memberBotIds.compactMap { id in
+            guard let bot = botStore.bot(id: id), !bot.isPrivate else { return nil }
+            return bot
+        }
+    }
+
+    private var heldBotIds: Set<String> {
+        room.map { Set($0.holds.keys) } ?? []
+    }
+
+    private var activePausedCount: Int {
+        guard let room else { return 0 }
+        return room.memberBotIds.filter { room.holds[$0] != nil }.count
+    }
+
+    private var memberSubtitle: String {
+        guard let room else { return "" }
+        let count = room.memberBotIds.count
+        let base = count == 1 ? "1 bot" : "\(count) bots"
+        if !room.holds.isEmpty {
+            let paused = max(activePausedCount, room.holds.count)
+            return "\(base) · \(paused) paused"
+        }
+        return base
+    }
+
+    private var isRoundActive: Bool {
+        orchestrator.activeRoundRoomIds.contains(roomId)
+    }
+
+    private var activeSpeakerBot: BotProfile? {
+        guard let speakerId = orchestrator.activeSpeakerByRoom[roomId] else { return nil }
+        return botStore.bot(id: speakerId)
+    }
+
+    private var activeSpeakerName: String {
+        if let speakerBot = activeSpeakerBot {
+            return speakerBot.name
+        }
+        if let speakerId = orchestrator.activeSpeakerByRoom[roomId], !speakerId.isEmpty {
+            return speakerId
+        }
+        return "Bot"
+    }
+
+    private var activeMentionMatch: (range: Range<String.Index>, query: String)? {
+        guard let atIndex = draftText.lastIndex(of: "@") else { return nil }
+        if atIndex > draftText.startIndex {
+            let before = draftText[draftText.index(before: atIndex)]
+            guard before.isWhitespace else { return nil }
+        }
+        let afterAt = draftText.index(after: atIndex)
+        let query = String(draftText[afterAt...])
+        guard !query.contains(where: { $0.isWhitespace }) else { return nil }
+        return (atIndex..<draftText.endIndex, query)
+    }
+
+    private var showEveryoneMentionChip: Bool {
+        guard let match = activeMentionMatch else { return false }
+        let q = match.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return true }
+        return "everyone".localizedCaseInsensitiveContains(q)
+            || "all".localizedCaseInsensitiveContains(q)
+    }
+
+    private var matchingMentionBots: [BotProfile] {
+        guard let match = activeMentionMatch else { return [] }
+        let q = match.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return memberBots }
+        return memberBots.filter { $0.name.localizedCaseInsensitiveContains(q) }
+    }
+
+    private var trimmedDraft: String {
+        draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                if let room {
+                    if hasLoadedMessages && messages.isEmpty {
+                        emptyRoomState(room: room)
+                    } else {
+                        LazyVStack(spacing: PsycheSpacing.md) {
+                            ForEach(messages) { message in
+                                BotRoomMessageRow(
+                                    message: message,
+                                    bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil
+                                )
+                                .id(message.id)
+                            }
+                        }
+                        .padding(.horizontal, PsycheSpacing.lg)
+                        .padding(.vertical, PsycheSpacing.md)
+                    }
+                } else {
+                    Text("Room not found")
+                        .font(PsycheTypography.bodyMedium)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, PsycheSpacing.xxxl)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(PsycheColors.bgCanvas.ignoresSafeArea())
+            .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomOverlayStack
+            }
+            .onChange(of: messages.last?.id) { lastId in
+                scrollToBottom(proxy: proxy, targetId: lastId)
+            }
+            .onChange(of: messages.count) { _ in
+                scrollToBottom(proxy: proxy, targetId: messages.last?.id)
+            }
+            .onAppear {
+                scrollToBottom(proxy: proxy, targetId: messages.last?.id, animated: false)
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Button {
+                    isComposerFocused = false
+                    showSettingsSheet = true
+                } label: {
+                    VStack(spacing: 1) {
+                        Text(verbatim: room?.name ?? AppLocalized("Room"))
+                            .font(PsycheTypography.titleSmall)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                            .lineLimit(1)
+                        if !memberSubtitle.isEmpty {
+                            Text(verbatim: memberSubtitle)
+                                .font(.caption2)
+                                .foregroundStyle(PsycheColors.textSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(room == nil)
+                .accessibilityLabel(Text(room?.name ?? "Room"))
+                .accessibilityHint(Text("Opens room settings"))
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isComposerFocused = false
+                    showSettingsSheet = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(PsycheColors.iconPrimary)
+                }
+                .disabled(room == nil)
+                .accessibilityLabel(Text("Room Settings"))
+            }
+        }
+        .sheet(isPresented: $showSettingsSheet) {
+            if let room {
+                BotRoomSettingsSheet(room: room) {
+                    showSettingsSheet = false
+                    dismiss()
+                }
+            }
+        }
+        .task(id: roomId) {
+            await reloadMessages()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .botRoomsDidChange)) { _ in
+            Task { await reloadMessages() }
+        }
+        .onChange(of: orchestrator.activeSpeakerByRoom[roomId]) { _ in
+            Task { await reloadMessages() }
+        }
+    }
+
+    // MARK: - Empty Room State
+
+    private func emptyRoomState(room: BotRoom) -> some View {
+        VStack(spacing: PsycheSpacing.lg) {
+            Spacer(minLength: PsycheSpacing.xxxl)
+
+            stackedMemberAvatars(room: room)
+
+            VStack(spacing: PsycheSpacing.xs) {
+                Text(verbatim: room.name)
+                    .font(PsycheTypography.titleLarge)
+                    .foregroundStyle(PsycheColors.textPrimary)
+                    .multilineTextAlignment(.center)
+
+                if !room.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(verbatim: room.topic)
+                        .font(PsycheTypography.bodyMedium)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text("Mention @everyone or a specific Bot to start the conversation.")
+                        .font(PsycheTypography.bodyMedium)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, PsycheSpacing.xl)
+
+            VStack(spacing: PsycheSpacing.sm) {
+                Button {
+                    draftText = "@everyone "
+                    isComposerFocused = true
+                } label: {
+                    HStack(spacing: PsycheSpacing.xsPlus) {
+                        Image(systemName: "at")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("Ask @everyone")
+                            .font(PsycheTypography.labelLarge)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, PsycheSpacing.lg)
+                    .padding(.vertical, PsycheSpacing.smPlus)
+                    .background(roomPsycheViolet, in: Capsule())
+                }
+                .buttonStyle(PsychePressableButtonStyle())
+
+                if let firstBot = memberBots.first {
+                    HStack(spacing: PsycheSpacing.sm) {
+                        quickStarterButton(
+                            title: "Introduce yourselves",
+                            prompt: "@everyone Please briefly introduce yourselves and your roles."
+                        )
+                        quickStarterButton(
+                            title: "Ask @\(firstBot.name)",
+                            draftPrefix: "@\(firstBot.name) "
+                        )
+                    }
+                }
+            }
+
+            Spacer(minLength: PsycheSpacing.xxl)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, PsycheSpacing.lg)
+    }
+
+    private func quickStarterButton(title: String, prompt: String? = nil, draftPrefix: String? = nil) -> some View {
+        Button {
+            if let prompt {
+                submitText(prompt)
+            } else if let draftPrefix {
+                draftText = draftPrefix
+                isComposerFocused = true
+            }
+        } label: {
+            Text(verbatim: title)
+                .font(PsycheTypography.labelMedium)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .padding(.horizontal, PsycheSpacing.md)
+                .padding(.vertical, PsycheSpacing.sm)
+                .background(PsycheColors.bgElevatedPrimary, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
+                        .allowsHitTesting(false)
+                }
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+    }
+
+    private func stackedMemberAvatars(room: BotRoom) -> some View {
+        let displayed = Array(memberBots.prefix(4))
+        return HStack(spacing: -10) {
+            if displayed.isEmpty {
+                SoulIconView(icon: room.icon.isEmpty ? "💬" : room.icon, size: 36)
+                    .frame(width: 54, height: 54)
+                    .background(PsycheColors.bgListIcon, in: Circle())
+            } else {
+                ForEach(displayed) { bot in
+                    SoulIconView(icon: bot.displayIcon, size: 30)
+                        .frame(width: 44, height: 44)
+                        .background(PsycheColors.bgElevatedPrimary, in: Circle())
+                        .clipShape(Circle())
+                        .overlay {
+                            Circle()
+                                .strokeBorder(PsycheColors.bgCanvas, lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Bottom Overlay (Live Speaker, @Mention Strip, Composer)
+
+    private var bottomOverlayStack: some View {
+        VStack(spacing: PsycheSpacing.sm) {
+            if isRoundActive {
+                liveSpeakerBanner
+                    .padding(.horizontal, PsycheSpacing.lg)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if activeMentionMatch != nil, showEveryoneMentionChip || !matchingMentionBots.isEmpty {
+                mentionAutocompleteStrip
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            composerBar
+                .padding(.horizontal, PsycheSpacing.mdPlus)
+                .padding(.bottom, PsycheSpacing.sm)
+        }
+        .padding(.top, PsycheSpacing.xs)
+        .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isRoundActive)
+        .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: activeMentionMatch?.query)
+    }
+
+    private var liveSpeakerBanner: some View {
+        HStack(spacing: PsycheSpacing.sm) {
+            if let speakerBot = activeSpeakerBot {
+                SoulIconView(icon: speakerBot.displayIcon, size: 22)
+                    .frame(width: 24, height: 24)
+            }
+            ProgressView()
+                .controlSize(.small)
+                .tint(roomPsycheViolet)
+
+            Text(verbatim: "\(activeSpeakerName) is replying…")
+                .font(PsycheTypography.labelMedium)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .lineLimit(1)
+
+            Spacer(minLength: PsycheSpacing.xs)
+
+            Button {
+                orchestrator.stopRound(roomId: roomId)
+            } label: {
+                Text("Stop")
+                    .font(PsycheTypography.labelMedium)
+                    .foregroundStyle(PsycheColors.statusErrorText)
+                    .padding(.horizontal, PsycheSpacing.smPlus)
+                    .padding(.vertical, PsycheSpacing.xs)
+                    .background(PsycheColors.statusErrorBg.opacity(0.85), in: Capsule())
+            }
+            .buttonStyle(PsychePressableButtonStyle())
+        }
+        .padding(.horizontal, PsycheSpacing.md)
+        .padding(.vertical, PsycheSpacing.sm)
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+    }
+
+    private var mentionAutocompleteStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PsycheSpacing.sm) {
+                if showEveryoneMentionChip {
+                    Button {
+                        applyMentionCompletion("everyone")
+                    } label: {
+                        HStack(spacing: PsycheSpacing.xs) {
+                            Image(systemName: "person.2.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("@everyone")
+                                .font(PsycheTypography.labelMedium)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, PsycheSpacing.md)
+                        .padding(.vertical, PsycheSpacing.xsPlus)
+                        .background(roomPsycheViolet, in: Capsule())
+                    }
+                    .buttonStyle(PsychePressableButtonStyle())
+                }
+
+                ForEach(matchingMentionBots) { bot in
+                    let isHeld = heldBotIds.contains(bot.id)
+                    Button {
+                        applyMentionCompletion(bot.name)
+                    } label: {
+                        HStack(spacing: PsycheSpacing.xsPlus) {
+                            SoulIconView(icon: bot.displayIcon, size: 18)
+                            Text(verbatim: "@\(bot.name)")
+                                .font(PsycheTypography.labelMedium)
+                                .foregroundStyle(PsycheColors.textPrimary)
+                            if isHeld {
+                                Image(systemName: "pause.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(PsycheColors.textTertiary)
+                            }
+                        }
+                        .opacity(isHeld ? 0.6 : 1.0)
+                        .padding(.horizontal, PsycheSpacing.smPlus)
+                        .padding(.vertical, PsycheSpacing.xsPlus)
+                        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+                    }
+                    .buttonStyle(PsychePressableButtonStyle())
+                }
+            }
+            .padding(.horizontal, PsycheSpacing.mdPlus)
+            .padding(.vertical, 2)
+        }
+    }
+
+    private var composerBar: some View {
+        HStack(alignment: .bottom, spacing: PsycheSpacing.sm) {
+            TextField("Message room…", text: $draftText, axis: .vertical)
+                .font(PsycheTypography.bodyLarge)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .lineLimit(1...5)
+                .focused($isComposerFocused)
+                .padding(.vertical, PsycheSpacing.sm)
+                .padding(.leading, PsycheSpacing.smPlus)
+
+            if isRoundActive && trimmedDraft.isEmpty {
+                Button {
+                    orchestrator.stopRound(roomId: roomId)
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(PsycheColors.statusErrorText, in: Circle())
+                }
+                .buttonStyle(PsychePressableButtonStyle())
+                .accessibilityLabel(Text("Stop Round"))
+            } else {
+                Button {
+                    sendDraft()
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            trimmedDraft.isEmpty ? PsycheColors.interactiveControlDefault : roomPsycheViolet,
+                            in: Circle()
+                        )
+                }
+                .buttonStyle(PsychePressableButtonStyle())
+                .disabled(trimmedDraft.isEmpty)
+                .accessibilityLabel(Text("Send Message"))
+            }
+        }
+        .padding(.horizontal, PsycheSpacing.sm)
+        .padding(.vertical, PsycheSpacing.xsPlus)
+        .modifier(PsycheFloatingGlassSurface(
+            shape: RoundedRectangle(cornerRadius: PsycheMetrics.Composer.cornerRadius, style: .continuous),
+            interactive: true
+        ))
+    }
+
+    // MARK: - Actions & Helpers
+
+    private func applyMentionCompletion(_ name: String) {
+        guard let match = activeMentionMatch else { return }
+        draftText.replaceSubrange(match.range, with: "@\(name) ")
+        isComposerFocused = true
+    }
+
+    private func sendDraft() {
+        let text = trimmedDraft
+        guard !text.isEmpty else { return }
+        draftText = ""
+        submitText(text)
+    }
+
+    private func submitText(_ text: String) {
+        Task {
+            _ = await orchestrator.sendHumanMessage(roomId: roomId, text: text)
+        }
+    }
+
+    private func reloadMessages() async {
+        messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
+        hasLoadedMessages = true
+    }
+
+    private func scrollToBottom(proxy: ScrollViewProxy, targetId: String?, animated: Bool = true) {
+        guard let targetId else { return }
+        if animated && !reduceMotion {
+            withAnimation(.easeOut(duration: 0.22)) {
+                proxy.scrollTo(targetId, anchor: .bottom)
+            }
+        } else {
+            proxy.scrollTo(targetId, anchor: .bottom)
+        }
+    }
+}
+
+// MARK: - Message Row
+
+private struct BotRoomMessageRow: View {
+    let message: BotRoomMessage
+    let bot: BotProfile?
+
+    var body: some View {
+        switch message.senderKind {
+        case .person:
+            humanBubble
+        case .bot:
+            botBubble
+        case .system:
+            systemNote
+        }
+    }
+
+    private var humanBubble: some View {
+        HStack {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: PsycheSpacing.xs) {
+                Text(verbatim: message.text)
+                    .font(PsycheTypography.bodyLarge)
+                    .foregroundStyle(PsycheColors.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, PsycheSpacing.mdPlus)
+                    .padding(.vertical, PsycheSpacing.smPlus)
+                    .background(
+                        PsycheColors.bgUserBubble,
+                        in: RoundedRectangle(cornerRadius: PsycheRadius.bubble, style: .continuous)
+                    )
+
+                Text(verbatim: SessionRow.relativeDateImpl(message.createdAt))
+                    .font(PsycheTypography.labelSmall)
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .padding(.trailing, PsycheSpacing.xs)
+            }
+        }
+    }
+
+    private var botBubble: some View {
+        HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
+            SoulIconView(icon: bot?.displayIcon ?? "🤖", size: 30)
+                .frame(width: 30, height: 30)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+                HStack(spacing: PsycheSpacing.xsPlus) {
+                    Text(verbatim: bot?.name ?? message.senderName)
+                        .font(PsycheTypography.labelLarge)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                    Text(verbatim: SessionRow.relativeDateImpl(message.createdAt))
+                        .font(PsycheTypography.labelSmall)
+                        .foregroundStyle(PsycheColors.textTertiary)
+                }
+
+                markdownBody(message.text)
+                    .font(PsycheTypography.bodyLarge)
+                    .foregroundStyle(PsycheColors.textPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var systemNote: some View {
+        Text(verbatim: message.text)
+            .font(PsycheTypography.bodySmall)
+            .foregroundStyle(PsycheColors.textSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, PsycheSpacing.md)
+            .padding(.vertical, PsycheSpacing.xsPlus)
+            .background(PsycheColors.bgSecondary.opacity(0.65), in: Capsule())
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, PsycheSpacing.xxs)
+    }
+
+    private func markdownBody(_ raw: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
+        if let attributed = try? AttributedString(markdown: raw, options: options) {
+            return Text(attributed)
+        }
+        return Text(verbatim: raw)
+    }
+}
+
+// MARK: - Room Settings Sheet
+
+struct BotRoomSettingsSheet: View {
+    let room: BotRoom
+    let onDeleted: () -> Void
+
+    private enum DefaultResponderChoice: Hashable {
+        case auto
+        case everyone
+        case mentionOnly
+        case member(String)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var botStore = BotStore.shared
+    @ObservedObject private var botRoomStore = BotRoomStore.shared
+
+    @State private var name: String
+    @State private var topic: String
+    @State private var selectedBotIds: Set<String>
+    @State private var holds: [String: BotRoomHold]
+    @State private var responderChoice: DefaultResponderChoice
+    @State private var turnsPerMember: Int
+    @State private var initialAutoFallbackId: String?
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+    @State private var showDeleteConfirm = false
+
+    init(room: BotRoom, onDeleted: @escaping () -> Void) {
+        self.room = room
+        self.onDeleted = onDeleted
+        _name = State(initialValue: room.name)
+        _topic = State(initialValue: room.topic)
+        _selectedBotIds = State(initialValue: Set(room.memberBotIds))
+        _holds = State(initialValue: room.holds)
+        _turnsPerMember = State(initialValue: min(max(room.turnsPerMember, 1), 4))
+
+        switch room.defaultResponder {
+        case .auto(let fallbackBotId):
+            _responderChoice = State(initialValue: .auto)
+            _initialAutoFallbackId = State(initialValue: fallbackBotId)
+        case .all:
+            _responderChoice = State(initialValue: .everyone)
+            _initialAutoFallbackId = State(initialValue: nil)
+        case .none:
+            _responderChoice = State(initialValue: .mentionOnly)
+            _initialAutoFallbackId = State(initialValue: nil)
+        case .member(let botId):
+            _responderChoice = State(initialValue: room.memberBotIds.contains(botId) ? .member(botId) : .auto)
+            _initialAutoFallbackId = State(initialValue: nil)
+        }
+    }
+
+    private var eligibleBots: [BotProfile] {
+        botStore.bots.filter { !$0.isPrivate }
+    }
+
+    private var orderedSelectedIds: [String] {
+        let existingOrder = room.memberBotIds.filter { selectedBotIds.contains($0) }
+        let existingSet = Set(existingOrder)
+        let added = eligibleBots.map(\.id).filter { selectedBotIds.contains($0) && !existingSet.contains($0) }
+        return existingOrder + added
+    }
+
+    private var selectedMemberBots: [BotProfile] {
+        let byId = Dictionary(eligibleBots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return orderedSelectedIds.compactMap { byId[$0] }
+    }
+
+    private var resolvedDefaultResponder: BotRoomDefaultResponder {
+        switch responderChoice {
+        case .auto:
+            if let fallback = initialAutoFallbackId, selectedBotIds.contains(fallback) {
+                return .auto(fallbackBotId: fallback)
+            }
+            return .auto(fallbackBotId: nil)
+        case .everyone:
+            return .all
+        case .mentionOnly:
+            return .none
+        case .member(let botId):
+            return selectedBotIds.contains(botId) ? .member(botId: botId) : .auto(fallbackBotId: nil)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Room Details") {
+                    TextField("Room name", text: $name)
+                    TextField("Topic (optional)", text: $topic, axis: .vertical)
+                        .lineLimit(1...4)
+                }
+
+                Section {
+                    ForEach(eligibleBots) { bot in
+                        let isMember = selectedBotIds.contains(bot.id)
+                        let isHeld = holds[bot.id] != nil
+                        HStack(spacing: PsycheSpacing.smPlus) {
+                            Button {
+                                toggleMembership(botId: bot.id)
+                            } label: {
+                                HStack(spacing: PsycheSpacing.smPlus) {
+                                    SoulIconView(icon: bot.displayIcon, size: 24)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: bot.name)
+                                            .foregroundStyle(PsycheColors.textPrimary)
+                                        if !bot.roleSummary.isEmpty {
+                                            Text(verbatim: bot.roleSummary)
+                                                .font(.caption)
+                                                .foregroundStyle(PsycheColors.textSecondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: isMember ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(isMember ? roomPsycheViolet : PsycheColors.textTertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if isMember {
+                                Button {
+                                    toggleHold(botId: bot.id)
+                                } label: {
+                                    Label(
+                                        isHeld ? "Paused" : "Pause",
+                                        systemImage: isHeld ? "pause.circle.fill" : "pause.circle"
+                                    )
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(isHeld ? PsycheColors.statusWarningText : PsycheColors.textSecondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        (isHeld ? PsycheColors.statusWarningBg : PsycheColors.bgTertiary),
+                                        in: Capsule()
+                                    )
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(Text(isHeld ? "Resume \(bot.name)" : "Pause \(bot.name)"))
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Members")
+                } footer: {
+                    Text("Private Bots are excluded because they remain isolated from group rooms.")
+                }
+
+                Section("Conversation Behavior") {
+                    Picker("Default Responder", selection: $responderChoice) {
+                        Text("Auto").tag(DefaultResponderChoice.auto)
+                        Text("Everyone").tag(DefaultResponderChoice.everyone)
+                        Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
+                        ForEach(selectedMemberBots) { bot in
+                            Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
+                        }
+                    }
+
+                    Stepper("Turns per Member: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(verbatim: errorMessage)
+                            .foregroundStyle(PsycheColors.statusErrorText)
+                            .font(.footnote)
+                    }
+                }
+
+                Section {
+                    Button("Delete Room", role: .destructive) {
+                        showDeleteConfirm = true
+                    }
+                }
+            }
+            .navigationTitle("Room Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        Task { await saveRoom() }
+                    }
+                    .disabled(isSaving)
+                }
+            }
+            .alert("Delete Room?", isPresented: $showDeleteConfirm) {
+                Button("Delete", role: .destructive) {
+                    Task {
+                        BotRoomOrchestrator.shared.stopRound(roomId: room.id)
+                        await botRoomStore.deleteRoom(id: room.id)
+                        dismiss()
+                        onDeleted()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently deletes \"\(room.name)\" and its room messages.")
+            }
+        }
+    }
+
+    private func toggleMembership(botId: String) {
+        errorMessage = nil
+        if selectedBotIds.contains(botId) {
+            selectedBotIds.remove(botId)
+            holds.removeValue(forKey: botId)
+            if case .member(let selectedId) = responderChoice, selectedId == botId {
+                responderChoice = .auto
+            }
+        } else {
+            selectedBotIds.insert(botId)
+        }
+    }
+
+    private func toggleHold(botId: String) {
+        if holds[botId] != nil {
+            holds.removeValue(forKey: botId)
+        } else {
+            holds[botId] = BotRoomHold(at: Date().timeIntervalSince1970)
+        }
+    }
+
+    private func saveRoom() async {
+        guard !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+        errorMessage = nil
+
+        var updated = botRoomStore.room(id: room.id) ?? room
+        updated.name = name
+        updated.topic = topic
+        updated.memberBotIds = orderedSelectedIds
+        updated.defaultResponder = resolvedDefaultResponder
+        updated.turnsPerMember = turnsPerMember
+        updated.holds = holds.filter { selectedBotIds.contains($0.key) }
+
+        let result = await botRoomStore.updateRoom(updated)
+        switch result {
+        case .success:
+            dismiss()
+        case .failure(let err):
+            errorMessage = err.localizedDescription
+        }
+    }
+}

@@ -78,6 +78,14 @@ enum PureBotModeChecks {
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
         expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
 
+        expect(fileExists("src/ios/Views/ContentView/BotRoomChatView.swift"), "BotRoomChatView.swift exists")
+        expect(fileExists("src/ios/Views/Chat/AIChatView/Overlays/BotHandoffBanner.swift"), "BotHandoffBanner.swift exists")
+        expect(layout.contains("BotRoomChatView"), "ContentView+Layout uses BotRoomChatView")
+        expect(!layout.contains("BotRoomPlaceholderView"), "ContentView+Layout has no BotRoomPlaceholderView")
+        let botRoomChat = readRepoFile("src/ios/Views/ContentView/BotRoomChatView.swift")
+        expect(botRoomChat.contains("PsycheTopScrollEdgeHostModifier"), "BotRoomChatView uses PsycheTopScrollEdgeHostModifier")
+        expect(!botRoomChat.contains(".scrollEdgeEffectStyle(.hard"), "BotRoomChatView has no .scrollEdgeEffectStyle(.hard")
+
         expect(!navBarModifiers.contains(".scrollEdgeEffectStyle(.hard"), "NavBarModifiers has no .scrollEdgeEffectStyle(.hard")
         expect(!settingsNova.contains(".scrollEdgeEffectStyle(.hard"), "PsycheSettingsNovaComponents has no .scrollEdgeEffectStyle(.hard")
         expect(!msgInfra.contains("topEdgeEffect.style = .hard"), "MessageListInfrastructure has no topEdgeEffect.style = .hard")

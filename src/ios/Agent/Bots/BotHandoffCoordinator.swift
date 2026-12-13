@@ -10,9 +10,15 @@
 import Combine
 import Foundation
 
+extension Notification.Name {
+    static let botHandoffsDidChange = Notification.Name("PsycheBotHandoffsDidChange")
+}
+
 @MainActor
 final class BotHandoffCoordinator: ObservableObject {
     static let shared = BotHandoffCoordinator()
+
+    @Published private(set) var changeRevision: Int = 0
 
     /// Tracks the currently running handoff ID per Bot session ID so multi-hop
     /// `coordinate_bots` calls link onto the active parent assignment.
@@ -20,6 +26,16 @@ final class BotHandoffCoordinator: ObservableObject {
     private var runningTasks: [String: Task<Void, Never>] = [:]
 
     private init() {}
+
+    private func notifyHandoffsChanged() {
+        changeRevision &+= 1
+        NotificationCenter.default.post(name: .botHandoffsDidChange, object: self)
+    }
+
+    private func persistHandoff(_ record: BotHandoffRecord) async {
+        await ChatStore.shared.upsertHandoff(record)
+        notifyHandoffsChanged()
+    }
 
     // MARK: - Request & Receipt Types
 
@@ -189,7 +205,7 @@ final class BotHandoffCoordinator: ObservableObject {
                 originKind: req.originKind,
                 now: now
             )
-            await ChatStore.shared.upsertHandoff(root)
+            await persistHandoff(root)
             activeHandoffIdBySession[req.requesterThreadId] = root.id
             parentRecord = root
         }
@@ -328,7 +344,7 @@ final class BotHandoffCoordinator: ObservableObject {
                     rec.destinationKind = .workThread
                 }
 
-                await ChatStore.shared.upsertHandoff(rec)
+                await persistHandoff(rec)
                 if rec.reply == .resume {
                     anyAwaited = true
                 }
@@ -349,7 +365,7 @@ final class BotHandoffCoordinator: ObservableObject {
         if anyAwaited {
             parentRecord.status = .waiting
             parentRecord.lastActivityAt = now
-            await ChatStore.shared.upsertHandoff(parentRecord)
+            await persistHandoff(parentRecord)
         }
 
         for entry in toDispatch {
@@ -384,7 +400,7 @@ final class BotHandoffCoordinator: ObservableObject {
         current.executions += 1
         current.startedAt = current.startedAt ?? startNow
         current.lastActivityAt = startNow
-        await ChatStore.shared.upsertHandoff(current)
+        await persistHandoff(current)
 
         activeHandoffIdBySession[current.assigneeThreadId] = current.id
         defer {
@@ -464,7 +480,7 @@ final class BotHandoffCoordinator: ObservableObject {
             }
         }
 
-        await ChatStore.shared.upsertHandoff(current)
+        await persistHandoff(current)
         await maybeResumeParent(after: current)
     }
 
@@ -498,7 +514,7 @@ final class BotHandoffCoordinator: ObservableObject {
         var reportPairs: [(record: BotHandoffRecord, assigneeName: String)] = []
         for var finished in unreportedTerminal {
             finished.reportedAt = now
-            await ChatStore.shared.upsertHandoff(finished)
+            await persistHandoff(finished)
             let name = BotStore.shared.bot(id: finished.assigneeBotId)?.name
                 ?? (await ChatStore.shared.getBot(finished.assigneeBotId)?.name)
                 ?? finished.assigneeBotId
@@ -521,7 +537,7 @@ final class BotHandoffCoordinator: ObservableObject {
         parent.status = .running
         parent.executions += 1
         parent.lastActivityAt = now
-        await ChatStore.shared.upsertHandoff(parent)
+        await persistHandoff(parent)
 
         let resumePrompt = BotHandoffLedger.composeResume(
             parent: parent,
@@ -573,7 +589,7 @@ final class BotHandoffCoordinator: ObservableObject {
         if !BotHandoffLedger.allAwaitedChildrenSettled(of: parent.id, in: latestChildren) {
             parent.status = .waiting
             parent.lastActivityAt = Date().timeIntervalSince1970
-            await ChatStore.shared.upsertHandoff(parent)
+            await persistHandoff(parent)
             return
         }
 
@@ -605,7 +621,7 @@ final class BotHandoffCoordinator: ObservableObject {
             }
         }
 
-        await ChatStore.shared.upsertHandoff(parent)
+        await persistHandoff(parent)
         if parent.parentId != nil {
             await maybeResumeParent(after: parent)
         }
@@ -641,7 +657,7 @@ final class BotHandoffCoordinator: ObservableObject {
         record.status = .queued
         record.outcome = nil
         record.lastActivityAt = now
-        await ChatStore.shared.upsertHandoff(record)
+        await persistHandoff(record)
 
         let task = Task { @MainActor in
             await self.dispatchHandoff(record, targetBot: targetBot, requesterBot: requesterBot)
@@ -686,7 +702,7 @@ final class BotHandoffCoordinator: ObservableObject {
         record.outcomeDetail = BotHandoffLedger.clipText(reason, max: BotHandoffLimits.defaultLimits.detailMax)
         record.lastActivityAt = now
         record.finishedAt = now
-        await ChatStore.shared.upsertHandoff(record)
+        await persistHandoff(record)
 
         let children = await ChatStore.shared.listChildHandoffs(parentId: id)
         for child in children where !child.status.isTerminal {

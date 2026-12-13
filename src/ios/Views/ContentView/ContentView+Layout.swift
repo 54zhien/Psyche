@@ -73,7 +73,7 @@ extension ContentView {
                 novaTool(tool, isWide: isWideLayout)
             }
         case .room(let roomId):
-            BotRoomPlaceholderView(roomId: roomId)
+            BotRoomChatView(roomId: roomId)
         }
     }
 
@@ -136,81 +136,5 @@ struct NovaBottomScrollEdgeHost: ViewModifier {
         content
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
             .modifier(PsycheBottomScrollEdgeHost(clearance: clearance))
-    }
-}
-
-/// Temporary placeholder for Multi-Bot Room Chat (replaced in Step 4 by full BotRoomChatView).
-struct BotRoomPlaceholderView: View {
-    let roomId: String
-
-    @ObservedObject private var botRoomStore = BotRoomStore.shared
-    @ObservedObject private var botStore = BotStore.shared
-
-    private var room: BotRoom? {
-        botRoomStore.room(id: roomId)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PsycheSpacing.lg) {
-                if let room {
-                    VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                        HStack(spacing: PsycheSpacing.sm) {
-                            if !room.icon.isEmpty {
-                                SoulIconView(icon: room.icon, size: 32)
-                            }
-                            Text(verbatim: room.name)
-                                .font(PsycheTypography.headlineSmall)
-                                .foregroundStyle(PsycheColors.textPrimary)
-                        }
-
-                        if !room.topic.isEmpty {
-                            Text(verbatim: room.topic)
-                                .font(PsycheTypography.bodyMedium)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-                        Text("Members (\(room.memberBotIds.count))")
-                            .font(PsycheTypography.labelLarge)
-                            .foregroundStyle(PsycheColors.textSecondary)
-
-                        ForEach(room.memberBotIds, id: \.self) { botId in
-                            let member = botStore.bot(id: botId)
-                            HStack(spacing: PsycheSpacing.smPlus) {
-                                SoulIconView(icon: member?.displayIcon ?? "🤖", size: 28)
-                                    .frame(width: 34, height: 34)
-                                    .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: member?.name ?? botId)
-                                        .font(PsycheTypography.titleSmall)
-                                        .foregroundStyle(PsycheColors.textPrimary)
-                                    if let role = member?.roleSummary, !role.isEmpty {
-                                        Text(verbatim: role)
-                                            .font(PsycheTypography.bodySmall)
-                                            .foregroundStyle(PsycheColors.textSecondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(PsycheSpacing.md)
-                            .modifier(PsycheSurfaceModifier(radius: PsycheRadius.surface))
-                        }
-                    }
-                } else {
-                    Text("Room not found")
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                }
-            }
-            .padding(PsycheSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
-        .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
-        .navigationTitle(room?.name ?? AppLocalized("Room"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
