@@ -19,8 +19,19 @@ final class BotRoomStore: ObservableObject {
     static let shared = BotRoomStore()
 
     @Published private(set) var rooms: [BotRoom] = []
+    @Published private(set) var hasBootstrapped: Bool = false
+
+    private var isBootstrapping = false
 
     private init() {}
+
+    func bootstrapIfNeeded() async {
+        guard !hasBootstrapped, !isBootstrapping else { return }
+        isBootstrapping = true
+        defer { isBootstrapping = false }
+        await reload()
+        hasBootstrapped = true
+    }
 
     enum RoomStoreError: LocalizedError, Equatable, Sendable {
         case emptyName

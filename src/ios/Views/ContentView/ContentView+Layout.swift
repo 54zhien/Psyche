@@ -1,89 +1,49 @@
 import SwiftUI
 
+enum HomeNavRoute: Hashable {
+    case explore
+    case tool(PsycheNovaPinnedTool)
+    case room(String)
+}
+
+enum HomeFilterTab: String, CaseIterable, Identifiable {
+    case all, bots, rooms
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .all: "All"
+        case .bots: "Bots"
+        case .rooms: "Rooms"
+        }
+    }
+}
+
 private let shareLog = AppLogger(category: "Share")
 private let draftLog = AppLogger(category: "DraftSession")
 
 extension ContentView {
-    // Apply app font scaling inside each column's hosting boundary.
-    var splitLayout: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sessionList(useNavigationLinks: false)
-                .appFontScale()
-        } detail: {
-            novaPageHost { destination in
-                switch destination {
-                case .home: detailView
-                case .more: novaExploreNavigation(isWide: true)
-                case .tool(let tool): novaTool(tool, isWide: true)
+    // Apply app font scaling inside the unified NavigationStack hosting boundary.
+    var homeNavigationLayout: some View {
+        NavigationStack(path: $navigationPath) {
+            homeListHost
+                .navigationDestination(for: String.self) { id in
+                    pushedSessionChat(id)
+                        .id(id)
                 }
-            }
-            .appFontScale()
+                .navigationDestination(for: HomeNavRoute.self) { route in
+                    homeNavDestination(route)
+                }
         }
+        .appFontScale()
     }
 
-    private var novaToolScrollEdgeClearance: CGFloat {
-        // Preserve the existing tool-page scroll-edge layout independently of chat.
-        !novaKeyboard.isVisible && !isSelecting && navigationPath.isEmpty
-            ? PsycheNovaTabBar.totalClearance : 0
-    }
-
-    private var novaSidebarHasUnread: Bool {
-        let visibleRoute = isWideLayout ? selectedSessionId : currentStackSessionId
-        let activeId = novaDestination == .home ? visibleRoute.flatMap { persistedSessionId(for: $0) } : nil
-        return sidebarBadgeStore.unreadSessionIds.contains { $0 != activeId }
-    }
-
-    var stackLayout: some View {
-        PsycheSidebarDrawer(
-            isOpen: $isNovaDrawerOpen,
-            edgeDragEnabled: !isSelecting && navigationPath.isEmpty
-                && (novaDestination != .more || novaExplorePath.isEmpty),
-            canStartEdgeDrag: { true }
-        ) {
-            novaPageHost { destination in
-                novaDestinationContent(destination)
-                    .accessibilityHidden(isNovaDrawerOpen)
-            }
-        } drawer: {
-            novaDrawer
-        }
-    }
-
-    private func novaPageHost<Content: View>(
-        @ViewBuilder content: @escaping (PsycheNovaDestination) -> Content
-    ) -> some View {
-        PsycheNovaRouteHost(destination: $novaDestination) { destination in
-            content(destination)
-                .environment(\.novaSidebarHasUnread, novaSidebarHasUnread)
-        }
-    }
-
-    @ViewBuilder
-    private func novaDestinationContent(_ destination: PsycheNovaDestination) -> some View {
-        switch destination {
-        case .home:
-            NavigationStack(path: $navigationPath) {
-                novaHostedChat(novaActiveSessionId)
-                    .id(novaActiveSessionId)
-                    .navigationDestination(for: String.self) { id in
-                        novaHostedChat(id, isPushed: true)
-                            .id(id)
-                    }
-            }
-        case .more:
-            novaExploreNavigation(isWide: false)
-        case .tool(let tool):
-            NavigationStack { novaTool(tool, isWide: false) }
-        }
-    }
-
-    private func novaHostedChat(_ id: String, isPushed: Bool = false) -> some View {
+    private func pushedSessionChat(_ id: String) -> some View {
         sessionChat(id)
-            .environment(\.isNovaHostedChat, !isPushed)
-            .environment(\.openNovaDrawer, isPushed ? nil : { openNovaDrawer() })
             .environment(\.novaNewChatAction, { startNewNovaChat() })
             .onAppear {
-                novaChatAppeared(id, isPushed: isPushed)
+                novaChatAppeared(id, isPushed: true)
                 shareLog.info("🔄SESSION stackNav APPEAR id=\(id)")
                 HangDetector.mark("chat appear")
             }
@@ -93,51 +53,39 @@ extension ContentView {
             }
     }
 
-    private func novaExploreNavigation(isWide: Bool) -> some View {
-        NavigationStack(path: $novaExplorePath) {
+    @ViewBuilder
+    private func homeNavDestination(_ route: HomeNavRoute) -> some View {
+        switch route {
+        case .explore:
             NovaExploreView(
                 tabStore: novaTabStore,
-                bottomClearance: novaToolScrollEdgeClearance,
-                isWide: isWide,
+                bottomClearance: 0,
+                isWide: isWideLayout,
                 transitionNamespace: novaExploreTransition,
-                onOpenDrawer: isWide ? { columnVisibility = .all } : openNovaDrawer,
                 onSelectTool: openExploreTool,
                 onOpenSettings: { activeToolSheet = .settings }
             )
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: PsycheNovaPinnedTool.self) { tool in
-                if #available(iOS 18.0, *), !reduceMotion {
-                    novaTool(tool, isWide: isWide)
-                        .navigationTransition(.zoom(sourceID: tool.rawValue, in: novaExploreTransition))
-                } else {
-                    novaTool(tool, isWide: isWide)
-                }
+        case .tool(let tool):
+            if #available(iOS 18.0, *), !reduceMotion {
+                novaTool(tool, isWide: isWideLayout)
+                    .navigationTransition(.zoom(sourceID: tool.rawValue, in: novaExploreTransition))
+            } else {
+                novaTool(tool, isWide: isWideLayout)
             }
-        }
-    }
-
-    private func openExploreTool(_ tool: PsycheNovaPinnedTool) {
-        switch tool {
-        case .terminal, .browser:
-            selectNovaDestination(.tool(tool))
-        case .alarms where alarmkit_is_usable():
-            selectNovaDestination(.tool(tool))
-        default:
-            novaExplorePath.append(tool)
+        case .room(let roomId):
+            BotRoomPlaceholderView(roomId: roomId)
         }
     }
 
     private func novaTool(_ tool: PsycheNovaPinnedTool, isWide: Bool) -> some View {
-        let clearance = novaToolScrollEdgeClearance
-        return Group {
+        Group {
             if tool == .files {
-                NovaFilesTabView(bottomClearance: clearance)
+                NovaFilesTabView(bottomClearance: 0)
             } else {
                 novaToolContent(tool)
-                    .modifier(NovaBottomScrollEdgeHost(clearance: clearance))
+                    .modifier(NovaBottomScrollEdgeHost(clearance: 0))
             }
         }
-        .modifier(NovaDestinationToolbar(onOpenDrawer: isWide ? nil : openNovaDrawer))
     }
 
     @ViewBuilder
@@ -166,38 +114,6 @@ extension ContentView {
     }
 
     @ViewBuilder
-    private var detailView: some View {
-        if let id = selectedSessionId {
-            sessionChat(id)
-                .id(id)
-                .onAppear {
-                    let localId = Self.remoteSessionRoute(id) == nil ? persistedSessionId(for: id) : nil
-                    AIChatViewModel.activeSessionId = localId
-                    if let localId { SessionBadgeStore.shared.remove(.unread, for: localId) }
-                    AlwaysOnController.shared.chatSelectionChanged(to: id)
-                    draftLog.info("🔑DRAFT detailView APPEAR id=\(id) effectiveId=\(localId ?? "nil") isDraft=\(Self.isNewSessionId(id))")
-                }
-                .onDisappear {
-                    draftLog.info("🔑DRAFT detailView DISAPPEAR id=\(id)")
-                }
-        } else {
-            VStack(spacing: PsycheSpacing.md) {
-                PsycheListIconBadge(systemImage: "bubble.left.and.bubble.right", tint: .neutral)
-                Text("No Bot Selected")
-                    .font(PsycheTypography.titleLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                Text("Select a Bot or create a new one")
-                    .font(PsycheTypography.bodyMedium)
-                    .foregroundStyle(PsycheColors.textSecondary)
-            }
-            .multilineTextAlignment(.center)
-            .padding(PsycheSpacing.xxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(PsycheColors.bgCanvas)
-        }
-    }
-
-    @ViewBuilder
     private func sessionChat(_ id: String) -> some View {
         if let remote = Self.remoteSessionRoute(id) {
             AIChatView(sessionId: remote.sessionId, remoteDeviceId: remote.deviceId)
@@ -212,32 +128,6 @@ extension ContentView {
     }
 }
 
-private struct PsycheNovaRouteHost<Page: View>: View {
-    @Binding var destination: PsycheNovaDestination
-    @ViewBuilder let page: (PsycheNovaDestination) -> Page
-
-    var body: some View {
-        page(destination).id(destination)
-    }
-}
-
-private struct NovaDestinationToolbar: ViewModifier {
-    let onOpenDrawer: (() -> Void)?
-
-    func body(content: Content) -> some View {
-        content.toolbar {
-            if let onOpenDrawer {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onOpenDrawer) {
-                        PsycheDrawerGlyph(size: 23)
-                    }
-                    .modifier(PsycheDrawerAccessibility())
-                }
-            }
-        }
-    }
-}
-
 /// Adds top and bottom scroll-edge effects to Nova tool destinations.
 struct NovaBottomScrollEdgeHost: ViewModifier {
     let clearance: CGFloat
@@ -246,5 +136,81 @@ struct NovaBottomScrollEdgeHost: ViewModifier {
         content
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
             .modifier(PsycheBottomScrollEdgeHost(clearance: clearance))
+    }
+}
+
+/// Temporary placeholder for Multi-Bot Room Chat (replaced in Step 4 by full BotRoomChatView).
+struct BotRoomPlaceholderView: View {
+    let roomId: String
+
+    @ObservedObject private var botRoomStore = BotRoomStore.shared
+    @ObservedObject private var botStore = BotStore.shared
+
+    private var room: BotRoom? {
+        botRoomStore.room(id: roomId)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PsycheSpacing.lg) {
+                if let room {
+                    VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+                        HStack(spacing: PsycheSpacing.sm) {
+                            if !room.icon.isEmpty {
+                                SoulIconView(icon: room.icon, size: 32)
+                            }
+                            Text(verbatim: room.name)
+                                .font(PsycheTypography.headlineSmall)
+                                .foregroundStyle(PsycheColors.textPrimary)
+                        }
+
+                        if !room.topic.isEmpty {
+                            Text(verbatim: room.topic)
+                                .font(PsycheTypography.bodyMedium)
+                                .foregroundStyle(PsycheColors.textSecondary)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
+                        Text("Members (\(room.memberBotIds.count))")
+                            .font(PsycheTypography.labelLarge)
+                            .foregroundStyle(PsycheColors.textSecondary)
+
+                        ForEach(room.memberBotIds, id: \.self) { botId in
+                            let member = botStore.bot(id: botId)
+                            HStack(spacing: PsycheSpacing.smPlus) {
+                                SoulIconView(icon: member?.displayIcon ?? "🤖", size: 28)
+                                    .frame(width: 34, height: 34)
+                                    .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: member?.name ?? botId)
+                                        .font(PsycheTypography.titleSmall)
+                                        .foregroundStyle(PsycheColors.textPrimary)
+                                    if let role = member?.roleSummary, !role.isEmpty {
+                                        Text(verbatim: role)
+                                            .font(PsycheTypography.bodySmall)
+                                            .foregroundStyle(PsycheColors.textSecondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(PsycheSpacing.md)
+                            .modifier(PsycheSurfaceModifier(radius: PsycheRadius.surface))
+                        }
+                    }
+                } else {
+                    Text("Room not found")
+                        .font(PsycheTypography.bodyMedium)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                }
+            }
+            .padding(PsycheSpacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
+        .navigationTitle(room?.name ?? AppLocalized("Room"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

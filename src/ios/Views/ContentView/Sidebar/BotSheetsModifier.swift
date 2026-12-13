@@ -121,7 +121,6 @@ extension ContentView {
             deletingBot: $deletingBot,
             onOpenSession: { sessionId in
                 switchToSession(sessionId, animated: false)
-                closeNovaDrawer()
                 refreshSessionList()
             },
             onSessionsChanged: {
@@ -129,14 +128,12 @@ extension ContentView {
             },
             onBotDeleted: { deletedBot, deleteSessions in
                 guard deleteSessions else { return }
-                let activeRoute = isWideLayout
-                    ? selectedSessionId
-                    : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+                let activeRoute = navigationPath.isEmpty ? nil : currentStackSessionId
                 let activeSid = activeRoute.flatMap { persistedSessionId(for: $0) }
                 let wasViewingDeletedBot = activeSid == deletedBot.activeSessionId
                     || (activeSid.flatMap { sessionsByIdCache[$0]?.botId } == deletedBot.id)
-                if wasViewingDeletedBot, let mainBot = botStore.mainBot {
-                    openBot(mainBot)
+                if wasViewingDeletedBot, !navigationPath.isEmpty {
+                    navigationPath = NavigationPath()
                 }
             }
         )

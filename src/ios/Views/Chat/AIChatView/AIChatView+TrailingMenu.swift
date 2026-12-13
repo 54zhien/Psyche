@@ -190,7 +190,7 @@ extension AIChatView {
     }
 
     func openNewChat() {
-        if isNovaHostedChat, let novaNewChatAction {
+        if let novaNewChatAction {
             novaNewChatAction()
         } else {
             NotificationCenter.default.post(name: .newChatRequested, object: nil)

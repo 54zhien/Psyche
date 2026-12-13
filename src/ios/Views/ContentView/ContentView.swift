@@ -136,8 +136,9 @@ struct ContentView: View {
     // refresh the rows, not the header pass.
     @ObservedObject var sidebarBadgeStore = SessionBadgeStore.shared
     @ObservedObject var sidebarConcurrencyManager = SessionConcurrencyManager.shared
-    /// WP-5: the Bot roster shown between the Nova island and Pinned.
+    /// WP-5: the Bot roster and multi-Bot rooms shown on Home.
     @ObservedObject var botStore = BotStore.shared
+    @ObservedObject var botRoomStore = BotRoomStore.shared
     /// [T-sidebar-subagent-running] Is this conversation busy, by the same
     /// rule the composer uses (`AIChatView.isBusy`)?
     ///
@@ -209,6 +210,10 @@ struct ContentView: View {
     @State var editingBot: BotProfile? = nil
     @State var segmentsSheetBot: BotProfile? = nil
     @State var deletingBot: BotProfile? = nil
+    @State var homeFilterTab: HomeFilterTab = .all
+    @State var showNewRoomSheet: Bool = false
+    @State var sideThreadsExpanded: Bool = true
+    @State var roomLastMessagePreviews: [String: String] = [:]
     /// Collapsed folder sections. Pure UI view-state: persisted locally, never
     /// synced (like SessionBadgeStore's .unread — cross-device expand state is
     /// noise, not signal).
@@ -371,10 +376,8 @@ struct ContentView: View {
     /// [T-ios-crash-contextmenu-uaf]). `.task` is owned by the view graph
     /// and cancelled with it.
     @State var sessionRefreshCooldownDeadline: Date?
-    /// Whether the initial session load has completed (prevents showing the list before we decide to auto-navigate).
+    /// Whether the initial session load has completed.
     @State var didInitialLoad = false
-    /// Controls sidebar visibility on iPad (automatic handles iPhone collapse).
-    @State var columnVisibility: NavigationSplitViewVisibility = .automatic
 
     /// FAB position preference: false = right (default), true = left.
     @AppStorage("fabOnLeft") var fabOnLeft = false
@@ -431,7 +434,7 @@ struct ContentView: View {
 
     // Search
     @State var showSearchBar = false
-    var isSearching: Bool { (showSearchBar || !isWideLayout) && !searchText.isEmpty }
+    var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     @State var searchText = ""
     /// Session IDs that matched the current search query (nil = no active filter).
     @State var searchMatchedIds: Set<String>?
@@ -463,15 +466,10 @@ struct ContentView: View {
     private let compactThreshold: CGFloat = 700
     /// Whether the device is an iPad (iPhones always use stack layout regardless of width).
     private let isIPad = UIDevice.current.userInterfaceIdiom == .pad
-    /// Whether the current window is wide enough for two-column layout.
+    /// Whether the current window is wide enough for multi-column grids (e.g. Explore).
     @State var isWideLayout = false
-    @State var novaDestination: PsycheNovaDestination = .home
-    @State var novaExplorePath: [PsycheNovaPinnedTool] = []
     @Namespace var novaExploreTransition
     @StateObject var novaTabStore = PsycheNovaTabStore()
-    @State var showsAllNovaPins = false
-    @State var isNovaDrawerOpen: Bool = false
-    @State var novaActiveSessionId: String = ContentView.makeNewSessionId()
     @StateObject var novaKeyboard = PsycheKeyboardObserver()
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
@@ -593,13 +591,7 @@ struct ContentView: View {
     private var contentWithToolPresentations: some View {
         GeometryReader { geo in
             let wide = isIPad && geo.size.width >= compactThreshold
-            Group {
-                if wide {
-                    splitLayout
-                } else {
-                    stackLayout
-                }
-            }
+            homeNavigationLayout
             .environmentObject(sessionPreview)
             .overlay {
                 SessionPreviewOverlay(controller: sessionPreview)
@@ -613,7 +605,7 @@ struct ContentView: View {
             }
             .animation(.easeInOut(duration: 0.25), value: forceSyncToast)
             .onChange(of: wide) { newWide in
-                updateNovaLayout(wide: newWide)
+                isWideLayout = newWide
             }
             .onAppear {
                 isWideLayout = wide
@@ -625,22 +617,6 @@ struct ContentView: View {
             // of them, as deleting from the sidebar does. Settings is a sheet, so
             // on iPhone that conversation can be open underneath it.
             .onReceive(NotificationCenter.default.publisher(for: .sessionsDeletedElsewhere), perform: handleSessionsDeletedElsewhere)
-        }
-        .onChange(of: novaDestination, perform: novaDestinationChanged)
-        .onChange(of: isNovaDrawerOpen) { isOpen in
-            if isOpen {
-                dismissNovaKeyboard()
-                if didInitialLoad, sessions.isEmpty {
-                    refreshSessionList()
-                }
-            } else {
-                sessionPreview.dismiss()
-                searchFocused = false
-                if isSelecting {
-                    isSelecting = false
-                    selectedIds.removeAll()
-                }
-            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .newChatRequested)) { _ in
             handleNewChatRequest()
@@ -758,39 +734,14 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .moveInputToSession)) { note in
             guard let targetId = (note.userInfo as? [String: String])?["targetId"] else { return }
-            // Skip navigation if the target session is already visible
-            if isWideLayout {
-                guard selectedSessionId != targetId && newSessionRealId != targetId else { return }
-                // Wide layout replaces selection — no stack to worry about
-                openSession(targetId)
-            } else {
-                // [T-ios-moveto-transfer-race] No early-return when the target
-                // already reads as current: a swallowed push leaves
-                // `currentStackSessionId` set to a target that never appeared,
-                // and bailing here is exactly what made a retry do nothing.
-                // switchToSession is idempotent, so re-running it for a target
-                // that genuinely is on screen is harmless.
-                switchToSession(targetId)
-            }
+            guard selectedSessionId != targetId && newSessionRealId != targetId else { return }
+            switchToSession(targetId)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSessionFromIntent)) { note in
             guard let sessionId = (note.userInfo as? [String: String])?["sessionId"] else { return }
-            // [T-notification-tap-vs-launch-session] Warm path owns this
-            // navigation: drop the cold-launch buffer copy and stamp the
-            // handling time so an in-flight launch `.task` (the post can land
-            // during its `await listSessions()`) doesn't clobber the target
-            // session with the Launch Session default afterwards.
             NotificationNavigationStore.shared.markHandled()
-            // Skip navigation if the target session is already visible
-            if isWideLayout {
-                guard selectedSessionId != sessionId && newSessionRealId != sessionId else { return }
-                openSession(sessionId)
-            } else {
-                // [T-ios-moveto-transfer-race] Same atomic replacement as the
-                // move path — the old animated-pop-then-delayed-push had the
-                // same swallowed-push failure mode here.
-                switchToSession(sessionId)
-            }
+            guard selectedSessionId != sessionId && newSessionRealId != sessionId else { return }
+            switchToSession(sessionId)
         }
         .fullScreenCover(isPresented: $showTerminal) {
             NavigationStack {
@@ -977,6 +928,11 @@ struct ContentView: View {
             }
         ))
         .modifier(botSheetsModifier)
+        .sheet(isPresented: $showNewRoomSheet) {
+            QuickNewRoomSheet { createdRoom in
+                openRoom(createdRoom.id)
+            }
+        }
         .overlay {
             if isExporting {
                 ZStack {
@@ -1014,39 +970,15 @@ struct ContentView: View {
             }
         }
         .task {
-            // WP-5: seed / load the Bot roster before the first drawer paint,
-            // so "Bots" and its default Main Bot are present with the sessions.
+            // Seed / load the Bot roster and multi-Bot rooms before painting Home.
             await botStore.bootstrapIfNeeded()
-            let initialNovaSession = novaActiveSessionId
-            // [T-p1-delegate-task] Hidden child sessions never reach the
-            // sidebar; they are entered from their parent's helper block.
+            await botRoomStore.bootstrapIfNeeded()
+            // [T-p1-delegate-task] Hidden child sessions never reach Home;
+            // they are entered from their parent's helper block.
             sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-            // [T-ios-moveto-seed] Hand the sidebar's freshly-loaded list to the
-            // Move-to sheet's seed, so opening the picker paints populated
-            // instead of waiting on the ChatStore actor.
             ViewModelCache.noteSessionsLoaded(sessions)
-            // Folders must load WITH the first session batch: groupedSessionIDs
-            // treats a folder_id whose folder isn't loaded as an orphan and
-            // renders the session ungrouped, so a first paint with sessions
-            // but no folders shows a flat list and the folder cards only
-            // "appear after a while" (whenever refreshSessionList next ran —
-            // the exact symptom reported from the Mac build).
             folders = await ChatStore.shared.listFolders()
             let shareAlreadyHandled = shareCoordinator.bufferVersion > 0
-            // A Home Screen Quick Action that fired during launch will
-            // open the right session itself via `quickActionRouter.newChatTrigger`.
-            // Skip the Launch Session logic so we don't open a second,
-            // conflicting session (the "last session" / "new chat"
-            // launchScreen branch races the shortcut and the user ends
-            // up watching one view replaced by the other).
-            // Two signals indicate a quick-action launch is in flight:
-            //   1. Router bumped newChatTrigger but ContentView hasn't
-            //      consumed it yet (race: .task runs before .onAppear).
-            //   2. QuickActionWorkflow is past .idle — router already
-            //      called start(), workflow owns the next session to
-            //      open. Even if (1) flipped because .onAppear already
-            //      ran and consumed the trigger, the workflow is still
-            //      mid-flight and the launch session would clobber it.
             let workflowActive: Bool = {
                 if case .idle = QuickActionWorkflow.shared.state { return false }
                 return true
@@ -1054,14 +986,6 @@ struct ContentView: View {
             let quickActionPending = quickActionRouter.newChatTrigger != consumedQuickActionTrigger || workflowActive
             shareLog.info("[Share] .task: hasPendingShare=\(shareCoordinator.hasPendingShare) sessions=\(sessions.count) bufferVersion=\(shareCoordinator.bufferVersion) shareAlreadyHandled=\(shareAlreadyHandled) quickActionPending=\(quickActionPending) workflowActive=\(workflowActive)")
 
-            // [T-notification-tap-vs-launch-session] A notification tap's
-            // explicit target session outranks every launch-screen default.
-            // Cold launch: didReceive fired before our .onReceive subscriber
-            // existed, so the post was lost — the buffered copy is the only
-            // surviving signal. Consume it and navigate. Warm-ish overlap: the
-            // post arrived while this .task was awaiting listSessions() and
-            // .onReceive already navigated — handledRecently suppresses the
-            // launch-screen default so it can't clobber that navigation.
             if let notificationTarget = NotificationNavigationStore.shared.takePending() {
                 shareLog.info("[Share] .task: notification tap target=\(notificationTarget.prefix(8)) — overriding launch default")
                 var tx = Transaction()
@@ -1075,13 +999,8 @@ struct ContentView: View {
             } else if quickActionPending {
                 shareLog.info("[Share] .task: quick action pending — deferring launch to QuickActionRouter")
             } else if shareAlreadyHandled {
-                // onChange(hasPendingShare) already processed the share and
-                // opened a Bot session before .task ran. Skip normal launch
-                // logic so we don't clobber it with a different session.
                 shareLog.info("[Share] .task: share already handled by onChange — skipping launch default")
             } else if shareCoordinator.hasPendingShare {
-                // onChange hasn't fired yet (e.g. onOpenURL arrived during await).
-                // Process share here and route into the Main Bot's active session.
                 shareLog.info("[Share] .task: processing pending share")
                 processPendingShare()
                 shareLog.info("[Share] .task: buffer stored, bufferVersion=\(shareCoordinator.bufferVersion) buffer=\(shareCoordinator.pendingShareBuffer != nil)")
@@ -1096,23 +1015,10 @@ struct ContentView: View {
                     withTransaction(tx) { openSession(targetSession.id) }
                 }
             } else if CrashReporter.shared.shouldBypassSessionRestore {
-                // [T-ios-session-crash-loop] The last two launches both died in
-                // the foreground within a minute of each other — the signature
-                // of a session that faults while loading and is then re-opened
-                // automatically on the next launch, which the user cannot
-                // escape from inside the app (they can reach neither Settings
-                // to change the launch screen nor the list to delete it).
-                //
-                // Open nothing: fall through to the session list so the app is
-                // usable again. Deliberately placed AFTER the notification-tap
-                // and share branches — those are explicit, just-expressed user
-                // intent, and a stale crash flag must not swallow them.
                 CrashReporter.shared.clearCrashLoopFlag()
-                shareLog.warning("[Share] .task: crash-loop detected — skipping session restore, keeping the initial content")
-            } else if isWideLayout || (novaActiveSessionId == initialNovaSession && novaDestination == .home && !isNovaDrawerOpen) {
-                // Pure Bot Mode: cold launch ALWAYS lands in the Main Bot's Main Thread.
-                _ = await openMainBotLaunchSession()
+                shareLog.warning("[Share] .task: crash-loop detected — skipping session restore, staying on Home")
             }
+            // Stay on the Home Bot List on normal cold launch.
             didInitialLoad = true
             fetchAlarmsIfNeeded()
             await refreshRemoteDeviceSessions()
@@ -1135,96 +1041,14 @@ struct ContentView: View {
             rebuildSessionsByIdCache()
         }
         .onChange(of: selectedSessionId) { newValue in
-            guard isWideLayout else { return }
-            // [T-home-list-perf-diag] iPad / wide navigation marker.
-            if isWideLayout { HomeListPerf.nav("selection \(newValue == nil ? "home" : "chat")") }
-            // [T-crash-breadcrumbs] Split-layout selection, hashed.
             CrashBreadcrumbs.record("nav.select", detail: newValue.map { CrashBreadcrumbs.hash8($0) } ?? "none")
-            // [T-ios-session-switch-attributegraph-race] Hosting-view race
-            // mitigation: when the user switches between two sessions while
-            // both vms are mid-stream, the outgoing AIChatView's UIHostingView
-            // subgraph is being torn down at the same instant the new
-            // session's hosting views are mounting. A concurrent mutation on
-            // the outgoing vm (any @Published delta, scroll signal, etc.)
-            // races with `AG::Subgraph::NodeCache::~NodeCache` on the same
-            // AsyncRenderer thread → EXC_BAD_ACCESS (build-48 crash
-            // Psyche-2026-06-01-134710.ips). Suspend the outgoing vm here,
-            // then schedule a resume on a short delay so when the user comes
-            // back to that session everything catches up. Run before the
-            // redirect/tracking-clear logic so we always pin the right id.
-            // [T-ios-session-coldload-listsessions-block] Were we leaving a real
-            // (persisted, non-new) session? Only then can its list-row preview
-            // have drifted and need a navigation-time refresh. Captured before
-            // previousSelectedSessionId is overwritten below.
-            let hadOutgoingRealSession: Bool = {
-                guard let outgoing = previousSelectedSessionId, outgoing != newValue else { return false }
-                return !Self.isNewSessionId(outgoing)
-            }()
-            if let outgoingId = previousSelectedSessionId, outgoingId != newValue {
-                if let outgoingVm = ViewModelCache.shared.get(for: outgoingId) {
-                    outgoingVm.setSuspendedForTransition(true)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak outgoingVm] in
-                        outgoingVm?.setSuspendedForTransition(false)
-                    }
-                }
-            }
             previousSelectedSessionId = newValue
-            if let sid = newValue {
-                SessionBadgeStore.shared.remove(.unread, for: sid)
-                AIChatViewModel.activeSessionId = sid
-            } else {
-                AIChatViewModel.activeSessionId = nil
-            }
-            // [T-always-on-now] Leaving a chat ends its "Use Screen Saver"
-            // choice. Its "Keep Screen On" choice is kept
-            // ([T-keep-awake-sticky-off]).
             AlwaysOnController.shared.chatSelectionChanged(to: newValue)
-            draftLog.info("🔑DRAFT onChange(selectedSessionId) newValue=\(newValue ?? "nil") realId=\(newSessionRealId ?? "nil") draftId=\(activeDraftId ?? "nil")")
-            // If user taps the real session row that was created from a draft,
-            // redirect back to the draft ID to preserve the AIChatView instance.
-            if let realId = newSessionRealId, newValue == realId,
-               let draftId = activeDraftId {
-                draftLog.info("🔑DRAFT onChange REDIRECT to draftId=\(draftId)")
-                selectedSessionId = draftId
-                return
-            }
-            // Clear new-session tracking when navigating to a different session
-            if !Self.isNewSessionId(newValue) {
-                draftLog.info("🔑DRAFT onChange CLEAR tracking (non-draft)")
-                newSessionRealId = nil
-                activeDraftId = nil
-            }
-            // iPad: detail cleared (newValue == nil) — if a quick-action
-            // workflow is ensuring-home, advance it now.
-            if newValue == nil, case .ensuringHome = QuickActionWorkflow.shared.state {
-                QuickActionWorkflow.shared.markHome()
-            }
-            // [T-ios-search-focus-sticky] iPad split: selecting a session (or
-            // new chat) with an empty search drops the sticky search bar.
-            if newValue != nil {
-                dismissSearchIfEmptyOnNavigate()
-            }
-            // [T-ios-session-coldload-listsessions-block] Only refresh the list
-            // when LEAVING a real session — that outgoing session's preview may
-            // have changed while the user was inside it. Entering never changes
-            // existing rows. Even so, this listSessions() is a ~1.4s full scan
-            // on a large DB and, on the serialized ChatStore actor, is
-            // non-preemptible — if it starts before the incoming session's
-            // loadSession() reaches its 2nd actor hop (getMemoryEnabled →
-            // loadMessages), that hop waits the whole scan out and the spinner
-            // hangs ~1.5s. So DELAY the outgoing-preview refresh well past the
-            // incoming load (which completes in ~50-150ms) instead of racing it
-            // onto the actor. Content changes are already covered by
-            // .sessionDidUpdate / .sessionDidCreate / .cloudSyncDidFetchChanges
-            // / pin / delete / edit, so this delayed refresh is belt-and-braces.
-            if hadOutgoingRealSession {
-                scheduleOutgoingPreviewRefresh()
-            }
         }
         .onChange(of: navigationPath) { _ in
-            // [T-crash-breadcrumbs] Record the depth above the Nova chat root.
+            // [T-crash-breadcrumbs] Record the depth above the Home root.
             CrashBreadcrumbs.record("nav", detail: "depth=\(navigationPath.count)")
-            // [T-home-list-perf-diag] iPhone push / pop marker.
+            // [T-home-list-perf-diag] Push / pop marker.
             HomeListPerf.nav("depth=\(navigationPath.count)")
             // [T-nav-stack-diag] Every change, with the running sessions and
             // whether the app itself wrote this path (see NavDiag).
@@ -1236,18 +1060,21 @@ struct ContentView: View {
                     .map { String(decoding: $0, as: UTF8.self) } ?? "?"
                 shareLog.warning("[NavStack] depth=\(navigationPath.count) top=\(currentStackSessionId ?? "nil") path=\(ids)")
             }
-            guard !isWideLayout else { return }
             let top = NavDiag.ids(navigationPath)?.last
-            let incoming = top ?? novaActiveSessionId
-            let outgoing = previousStackSessionId ?? novaActiveSessionId
+            let outgoing = previousStackSessionId
             previousStackSessionId = top
             // [T-ios-stacknav-transition-attributegraph-race] Pause the
             // outgoing publisher while its hosting view is being removed.
-            if outgoing != incoming {
+            if let outgoing, outgoing != top {
                 suspendNovaSessionForTransition(persistedSessionId(for: outgoing))
             }
-            novaChatAppeared(incoming, isPushed: top != nil)
-            if navigationPath.isEmpty {
+            if let top {
+                novaChatAppeared(top, isPushed: true)
+            } else if navigationPath.isEmpty {
+                AIChatViewModel.activeSessionId = nil
+                AlwaysOnController.shared.chatSelectionChanged(to: nil)
+                currentStackSessionId = nil
+                selectedSessionId = nil
                 dismissNovaKeyboard()
                 scheduleOutgoingPreviewRefresh()
                 if case .ensuringHome = QuickActionWorkflow.shared.state {
@@ -1260,14 +1087,9 @@ struct ContentView: View {
             if hasPending {
                 let hadRecord = SharedContainerStore.loadPendingShare() != nil
                 processPendingShare()
-                // [T-share-double-raise] Only route an actual new payload.
-                // [T-share-routes-to-background-session] Address the buffer
-                // to the visible local chat, or to a fresh draft from other tabs.
                 if hadRecord {
                     if let foreground = foregroundShareSessionId, !Self.isNewSessionId(foreground) {
-                        // Already on screen — stamp it and navigate nowhere.
                         shareCoordinator.setBufferTarget(foreground)
-                        if !isWideLayout { closeNovaDrawer() }
                         shareLog.info("[Share] onChange: routing share into the foreground session \(foreground.prefix(16)) (no navigation needed)")
                     } else {
                         let mainBotId = botStore.mainBot?.id ?? BotProfile.defaultMainId
@@ -1378,20 +1200,6 @@ struct ContentView: View {
                 }
             }
         }
-    }
-
-    @discardableResult
-    private func openMainBotLaunchSession() async -> Bool {
-        guard let mainBot = botStore.mainBot,
-              let mainSession = await botStore.openOrCreateActiveSession(for: mainBot.id) else {
-            return false
-        }
-        sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-        ViewModelCache.noteSessionsLoaded(sessions)
-        var tx = Transaction()
-        tx.disablesAnimations = true
-        withTransaction(tx) { switchToSession(mainSession.id, animated: false) }
-        return true
     }
 
     // MARK: Stored state used by the extension files

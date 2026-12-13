@@ -5,7 +5,6 @@ struct NovaExploreView: View {
     let bottomClearance: CGFloat
     let isWide: Bool
     let transitionNamespace: Namespace.ID
-    let onOpenDrawer: () -> Void
     let onSelectTool: (PsycheNovaPinnedTool) -> Void
     let onOpenSettings: () -> Void
 
@@ -39,18 +38,12 @@ struct NovaExploreView: View {
                 exploreScrollContent
                     .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
                     .scrollEdgeEffectStyle(.soft, for: .bottom)
-                    .safeAreaBar(edge: .top, spacing: 0) {
-                        header
-                    }
                     .safeAreaBar(edge: .bottom, spacing: 0) {
                         footer
                             .padding(.bottom, bottomClearance)
                     }
             } else {
                 exploreScrollContent
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        header
-                    }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         footer
                             .padding(.bottom, bottomClearance)
@@ -67,6 +60,20 @@ struct NovaExploreView: View {
             }
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .navigationTitle("Explore")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    searchFocused = false
+                    onOpenSettings()
+                } label: {
+                    PsycheIconView(.settings, size: 22)
+                        .foregroundStyle(PsycheColors.iconPrimary)
+                }
+                .accessibilityLabel(Text("Settings"))
+            }
+        }
     }
 
     private var exploreScrollContent: some View {
@@ -106,41 +113,6 @@ struct NovaExploreView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isSearching)
-    }
-
-    private var header: some View {
-        HStack {
-            headerButton("Open sidebar", action: onOpenDrawer) {
-                PsycheDrawerGlyph(size: 24)
-            }
-            .modifier(PsycheDrawerAccessibility())
-            Spacer()
-            headerButton("Settings", action: onOpenSettings) {
-                PsycheIconView(.settings, size: 25)
-                    .foregroundStyle(PsycheColors.iconPrimary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, PsycheSpacing.xsPlus)
-    }
-
-    /// Apple HIG standard 44×44pt circular Liquid Glass control button (iOS 26+),
-    /// with elevated hairline-bordered circle fallback on earlier systems.
-    private func headerButton<Glyph: View>(
-        _ title: LocalizedStringKey,
-        action: @escaping () -> Void,
-        @ViewBuilder glyph: () -> Glyph
-    ) -> some View {
-        Button {
-            searchFocused = false
-            action()
-        } label: {
-            glyph()
-                .frame(width: PsycheControlHeight.standard, height: PsycheControlHeight.standard)
-                .modifier(NovaExploreGlassCircle(reduceTransparency: reduceTransparency))
-        }
-        .buttonStyle(PsychePressableButtonStyle())
-        .accessibilityLabel(Text(title))
     }
 
     private func toolCard(_ tool: PsycheNovaPinnedTool) -> some View {
@@ -239,27 +211,6 @@ struct NovaExploreCardBody: View {
                 .allowsHitTesting(false)
         }
         .contentShape(shape)
-    }
-}
-
-private struct NovaExploreGlassCircle: ViewModifier {
-    let reduceTransparency: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            content
-                .glassEffect(.regular.interactive(), in: .circle)
-                .contentShape(Circle())
-        } else {
-            content
-                .background(PsycheSettingsHairline.cardFill, in: Circle())
-                .overlay {
-                    Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Circle())
-        }
     }
 }
 

@@ -161,9 +161,7 @@ extension ContentView {
     // MARK: - Navigation Helper
 
     private func resolvedTargetBotId() -> String {
-        let activeRoute = isWideLayout
-            ? selectedSessionId
-            : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+        let activeRoute = navigationPath.isEmpty ? nil : currentStackSessionId
         let activeSid = activeRoute.flatMap { persistedSessionId(for: $0) }
         return activeSid
             .flatMap { sid in sessionsByIdCache[sid]?.botId ?? sessions.first(where: { $0.id == sid })?.botId }
@@ -180,9 +178,9 @@ extension ContentView {
         pendingNewChatAfterPop = false
         pendingNewChatTargetId = nil
         // If a workflow is mid-flight in ensuringHome, ContentView's
-        // observers (`onChange(navigationPath)` / `onChange(selectedSessionId)`)
-        // drive the home-then-open sequence. Otherwise this call came
-        // from a non-quick-action source and we create a Bot Side Thread directly.
+        // observer (`onChange(navigationPath)`) drives the home-then-open
+        // sequence. Otherwise this call came from a non-quick-action source
+        // and we create a Bot Side Thread directly.
         let workflowEnsuringHome: Bool = {
             if case .ensuringHome = QuickActionWorkflow.shared.state { return true }
             return false
@@ -202,7 +200,6 @@ extension ContentView {
             guard let session else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
-            closeNovaDrawer()
             if case .pendingDispatch = QuickActionWorkflow.shared.state {
                 QuickActionWorkflow.shared.attachTargetSession(session.id)
             }
@@ -226,7 +223,7 @@ extension ContentView {
         // machine advances from the `onChange(of: navigationPath)` observer
         // this write triggers — holding it back would stall `markHome`.
         pendingBackgroundNavigation = nil
-        let alreadyHome = isWideLayout ? (selectedSessionId == nil) : navigationPath.isEmpty
+        let alreadyHome = navigationPath.isEmpty
         if alreadyHome {
             // Same-runloop advance — no SwiftUI commit needed.
             QuickActionWorkflow.shared.markHome()
@@ -235,15 +232,10 @@ extension ContentView {
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) {
-            if isWideLayout {
-                selectedSessionId = nil
-            } else {
-                navigationPath = NavigationPath()
-            }
+            navigationPath = NavigationPath()
         }
-        // `onChange(navigationPath)` / `onChange(selectedSessionId)`
-        // will fire next runloop with the empty state and call
-        // `markHome` from there.
+        // `onChange(navigationPath)` will fire next runloop with the empty
+        // state and call `markHome` from there.
     }
 
     /// React to workflow state advancing past ensuringHome. When the
@@ -262,7 +254,6 @@ extension ContentView {
             guard let session else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
-            closeNovaDrawer()
             if case .pendingDispatch = QuickActionWorkflow.shared.state {
                 QuickActionWorkflow.shared.attachTargetSession(session.id)
             }
@@ -275,26 +266,8 @@ extension ContentView {
                                       target: String? = nil,
                                       file: String = #fileID, line: Int = #line) {
         let caller = "\((file as NSString).lastPathComponent):\(line)"
-        // [T-share-first-tap-no-response] `.inactive` is NOT the state this
-        // gate was built for. The watchdog kills it prevents come from a push
-        // running AIChatView's whole first layout while the app is genuinely
-        // BACKGROUNDED (T-ios-bg-nav-push-watchdog); `.inactive` means the app
-        // is on its way to the foreground — the system is about to give it a
-        // full frame budget — and iOS delivers `openURL` in exactly that state.
-        //
-        // Device log 2026-08-18 23:55:31: the share URL arrived at .478 with
-        // the app `.inactive`, the navigation was deferred, and `.active` only
-        // landed 31ms later. The user saw the app open on the home screen with
-        // nothing happening and tapped Share a second time — the reported
-        // "first tap does nothing". Deferring here bought no safety: the flush
-        // performs the identical push moments later, just after the user has
-        // already given up on it.
         let appState = UIApplication.shared.applicationState
         if appState == .background {
-            // Coalesce: only the newest requested destination matters. An
-            // earlier pending push that never became visible has nothing to
-            // preserve. Overwriting also restarts the TTL, which is correct —
-            // the newest request is the one whose freshness we care about.
             pendingBackgroundNavigation = (newPath, Date())
             shareLog.info("🔄SESSION deferring nav commit — app backgrounded (count=\(newPath.count))")
             NavDiag.write(event: "commit", target: target, before: navigationPath, after: newPath,
@@ -302,13 +275,9 @@ extension ContentView {
             return
         }
         pendingBackgroundNavigation = nil
-        // The last string in a compact route request selects the Nova root.
-        // Only destinations pushed inside that root occupy the live stack.
         let target = target ?? NavDiag.ids(newPath)?.last
-        let newPath = target == nil ? newPath : NavigationPath()
         NavDiag.write(event: "commit", target: target, before: navigationPath, after: newPath,
                       animated: animated, outcome: "committed", caller: caller)
-        if target != nil { closeNovaDrawer() }
         if animated {
             navigationPath = newPath
             if let target { activateNovaSession(target) }
@@ -374,30 +343,20 @@ extension ContentView {
         }
         shareLog.info("🔄SESSION flushing deferred nav commit (count=\(pending.path.count) age=\(Int(age))s)")
         let target = NavDiag.ids(pending.path)?.last
-        let path = target == nil ? pending.path : NavigationPath()
+        let path = pending.path
         NavDiag.write(event: "flush", target: target, before: navigationPath, after: path,
                       animated: false, outcome: "flushed", caller: "flushPendingBackgroundNavigation")
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) {
-            if isWideLayout, let target {
-                openSession(target)
-            } else {
-                navigationPath = path
-                if let target { activateNovaSession(target) }
-            }
+            navigationPath = path
+            if let target { activateNovaSession(target) }
         }
-        closeNovaDrawer()
     }
 
-    /// Replace the displayed conversation in one transaction for a sidebar
-    /// tap, move-to transfer, or external route.
+    /// Push or replace the displayed conversation onto the unified NavigationStack.
     func switchToSession(_ id: String, animated: Bool = false,
                          file: String = #fileID, line: Int = #line) {
-        if isWideLayout {
-            openSession(id)
-            return
-        }
         searchFocused = false
         let animate = Self.shouldAnimateSessionPush(
             requested: animated,
@@ -407,14 +366,27 @@ extension ContentView {
         commitNavigationPath(NavigationPath([id]), animated: animate, target: id, file: file, line: line)
     }
 
-    func openNovaDrawer() {
-        dismissNovaKeyboard()
-        isNovaDrawerOpen = true
+    func openRoom(_ roomId: String) {
+        searchFocused = false
+        navigationPath.append(HomeNavRoute.room(roomId))
     }
 
-    func closeNovaDrawer() {
+    func openExploreTool(_ tool: PsycheNovaPinnedTool) {
         searchFocused = false
-        isNovaDrawerOpen = false
+        switch tool {
+        case .terminal:
+            showTerminal = true
+        case .browser:
+            activeToolSheet = .browser
+        case .alarms:
+            if #available(iOS 26.0, *), alarmkit_is_usable() {
+                showAlarmList = true
+            } else {
+                navigationPath.append(HomeNavRoute.tool(tool))
+            }
+        default:
+            navigationPath.append(HomeNavRoute.tool(tool))
+        }
     }
 
     func dismissNovaKeyboard() {
@@ -433,75 +405,19 @@ extension ContentView {
             guard let session else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
-            closeNovaDrawer()
         }
-    }
-
-    func selectNovaDestination(_ destination: PsycheNovaDestination) {
-        dismissSearchIfEmptyOnNavigate()
-        closeNovaDrawer()
-        switch destination {
-        case .tool(.terminal):
-            showTerminal = true
-        case .tool(.browser):
-            activeToolSheet = .browser
-        case .tool(.alarms):
-            if #available(iOS 26.0, *), alarmkit_is_usable() {
-                showAlarmList = true
-            } else {
-                novaDestination = destination
-            }
-        default:
-            withTransaction(Transaction(animation: nil)) {
-                novaDestination = destination
-            }
-        }
-    }
-
-    func novaDestinationChanged(_ destination: PsycheNovaDestination) {
-        if destination != .home {
-            let leaving = isWideLayout ? selectedSessionId : currentStackSessionId
-            suspendNovaSessionForTransition(leaving.flatMap { persistedSessionId(for: $0) })
-            AIChatViewModel.activeSessionId = nil
-            AlwaysOnController.shared.chatSelectionChanged(to: nil)
-        }
-    }
-
-    func updateNovaLayout(wide: Bool) {
-        if wide {
-            closeNovaDrawer()
-            if !searchText.isEmpty { showSearchBar = true }
-            selectedSessionId = navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId
-            if selectedSessionId != activeDraftId { clearDraftTracking() }
-        } else {
-            novaActiveSessionId = selectedSessionId ?? botStore.mainBot?.activeSessionId ?? novaActiveSessionId
-            currentStackSessionId = novaActiveSessionId
-            selectedSessionId = novaActiveSessionId
-        }
-        navigationPath = NavigationPath()
-        previousStackSessionId = nil
-        isWideLayout = wide
-    }
-
-    var splitSessionSelection: Binding<String?> {
-        Binding(get: { novaDestination == .home ? selectedSessionId : nil }, set: { id in
-            if let id { openSession(id) }
-            else { selectedSessionId = nil }
-        })
     }
 
     private func activateNovaSession(_ id: String) {
         let route = draftRoute(for: id)
-        if route != novaActiveSessionId {
-            let outgoing = persistedSessionId(for: novaActiveSessionId)
-            suspendNovaSessionForTransition(outgoing)
-            if outgoing != nil { scheduleOutgoingPreviewRefresh() }
+        if let outgoing = currentStackSessionId, outgoing != route {
+            let outgoingPersisted = persistedSessionId(for: outgoing)
+            suspendNovaSessionForTransition(outgoingPersisted)
+            if outgoingPersisted != nil { scheduleOutgoingPreviewRefresh() }
             clearDraftTracking()
-            novaActiveSessionId = route
         }
         currentStackSessionId = route
         selectedSessionId = route
-        novaDestination = .home
         clearNovaUnread(route)
     }
 
@@ -522,20 +438,18 @@ extension ContentView {
     }
 
     func handlePersistedDraft(_ sessionId: String, draftId: String?) {
-        let route = isWideLayout ? selectedSessionId : novaActiveSessionId
+        let route = currentStackSessionId ?? selectedSessionId
         if let draftId, Self.isNewSessionId(draftId), draftId == route {
             newSessionRealId = sessionId
             activeDraftId = draftId
-            if novaDestination == .home, isWideLayout || navigationPath.isEmpty {
-                SessionBadgeStore.shared.remove(.unread, for: sessionId)
-            }
+            SessionBadgeStore.shared.remove(.unread, for: sessionId)
             draftLog.info("🔑DRAFT sessionDidCreate ACCEPTED newSessionRealId=\(sessionId) activeDraftId=\(draftId)")
         }
         refreshSessionList()
     }
 
     func novaChatAppeared(_ id: String, isPushed: Bool = false) {
-        guard !isWideLayout, novaDestination == .home, isPushed || navigationPath.isEmpty else { return }
+        guard isPushed || !navigationPath.isEmpty else { return }
         currentStackSessionId = id
         selectedSessionId = id
         clearNovaUnread(id)
@@ -563,22 +477,10 @@ extension ContentView {
         return (String(parts[1]), String(parts[2]))
     }
 
-    /// Opens a session in the appropriate layout mode.
+    /// Opens a session onto the unified NavigationStack.
     func openSession(_ id: String, file: String = #fileID, line: Int = #line) {
-        draftLog.info("🔑DRAFT openSession id=\(id) isWide=\(isWideLayout) prevSel=\(selectedSessionId ?? "nil") prevReal=\(newSessionRealId ?? "nil") prevDraft=\(activeDraftId ?? "nil")")
-        // Dismiss keyboard when navigating to a session
+        draftLog.info("🔑DRAFT openSession id=\(id) prevSel=\(selectedSessionId ?? "nil") prevReal=\(newSessionRealId ?? "nil") prevDraft=\(activeDraftId ?? "nil")")
         searchFocused = false
-        if isWideLayout {
-            let route = draftRoute(for: id)
-            if route != selectedSessionId { clearDraftTracking() }
-            novaDestination = .home
-            selectedSessionId = route
-            draftLog.info("🔑DRAFT openSession DONE selectedSessionId=\(id)")
-        } else {
-            // Preserve the latest route even if another request is deferred.
-            var next = pendingBackgroundNavigation?.path ?? navigationPath
-            next.append(id)
-            commitNavigationPath(next, target: id, file: file, line: line)
-        }
+        commitNavigationPath(NavigationPath([id]), target: id, file: file, line: line)
     }
 }

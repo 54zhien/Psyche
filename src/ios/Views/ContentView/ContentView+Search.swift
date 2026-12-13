@@ -78,7 +78,7 @@ extension ContentView {
     /// search state intact so the user returns to their results. Whitespace-only
     /// text counts as empty. No-op when the search bar isn't shown.
     func dismissSearchIfEmptyOnNavigate() {
-        guard showSearchBar else { return }
+        guard showSearchBar || searchFocused else { return }
         guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         dismissSearch()
     }

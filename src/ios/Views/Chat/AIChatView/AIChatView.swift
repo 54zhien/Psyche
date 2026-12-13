@@ -222,8 +222,6 @@ struct AIChatView: View {
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) var reduceTransparencyForComposerBlur
-    @Environment(\.isNovaHostedChat) var isNovaHostedChat
-    @Environment(\.openNovaDrawer) var openNovaDrawer
     @Environment(\.novaNewChatAction) var novaNewChatAction
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.dynamicTypeSize) var chatDynamicTypeSize
@@ -1311,7 +1309,7 @@ struct AIChatView: View {
                     let totalElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
                     psycheLogger.info("[SessionLoad] \(sessionId) — REUSE: \(String(format: "%.1f", totalElapsed))ms [mount: \(String(format: "%.1f", mountElapsed)) | msgs: \(vm.messages.count)]")
                 }
-            } else if !isNovaHostedChat {
+            } else {
                 psycheLogger.info("🔄SESSION AIChatView.onAppear nil sessionId — draft mode")
                 // Draft session — auto-focus input for immediate typing
                 let focusRevision = composerFocusLossRevision

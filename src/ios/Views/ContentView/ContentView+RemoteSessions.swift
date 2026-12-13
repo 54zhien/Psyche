@@ -47,7 +47,7 @@ extension ContentView {
                 ForEach(Array(entry.ids.enumerated()), id: \.element) { idx, sessionId in
                     if let session = byId["\(entry.deviceId):\(sessionId)"] {
                         let route = "remote:\(entry.deviceId):\(session.id)"
-                        let isHighlighted = novaDestination == .home && isSessionHighlighted(route)
+                        let isHighlighted = isSessionHighlighted(route)
                         let segmentKind: DrawerCardSegmentKind = {
                             if entry.ids.count <= 1 { return .lone }
                             if idx == 0 { return .top }
@@ -60,31 +60,21 @@ extension ContentView {
                             RemoteSessionRow(
                                 session: session,
                                 isHighlighted: isHighlighted,
-                                isFrameless: !isWideLayout
+                                isFrameless: true
                             )
                         }
                         .buttonStyle(SessionRowPressStyle(
-                            horizontalInset: isWideLayout ? PsycheSpacing.xsPlus : PsycheMetrics.Sidebar.drawerCardMarginH
+                            horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH
                         ))
                         .accessibilityAddTraits(isSessionHighlighted(route) ? .isSelected : [])
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(
-                            Group {
-                                if isWideLayout {
-                                    RoundedRectangle(cornerRadius: PsycheRadius.control)
-                                        .fill(isHighlighted ? PsycheColors.interactiveSecondaryBg : .clear)
-                                        .padding(.horizontal, PsycheSpacing.xsPlus)
-                                } else {
-                                    DrawerGlassRowBackground(kind: segmentKind, isHighlighted: isHighlighted)
-                                }
-                            }
+                            DrawerGlassRowBackground(kind: segmentKind, isHighlighted: isHighlighted)
                         )
                         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PsycheRadius.control))
                         .contextMenu {
                             Button {
-                                // [T-ios-state-publish-offmain-crash] @MainActor
-                                // so the @State write stays on the main thread.
                                 let sid = session.id
                                 let deviceId = entry.deviceId
                                 Task { @MainActor in
@@ -98,26 +88,17 @@ extension ContentView {
                             } label: {
                                 Label("Fork Session", image: "psyche_route_split")
                             }
-                        } preview: {
-                            if isWideLayout {
-                                SessionMenuPreview(session: session, remoteDeviceID: entry.deviceId)
-                            }
                         }
                     }
                 }
             } header: {
-                if isWideLayout {
-                    Label(entry.name, image: "psyche_phone")
-                        .modifier(SidebarSectionHeaderStyle())
-                } else {
-                    Label(entry.name, image: "psyche_phone")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .modifier(DrawerSectionLabelBadge())
-                        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-                        .padding(.bottom, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                Label(entry.name, image: "psyche_phone")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .modifier(DrawerSectionLabelBadge())
+                    .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

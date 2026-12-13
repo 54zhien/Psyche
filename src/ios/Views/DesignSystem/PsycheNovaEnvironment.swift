@@ -461,76 +461,14 @@ enum PsycheDisplayGeometry {
     }
 }
 
-/// Iconic two-bar unequal sidebar drawer glyph backed by our self-drawn vector SVG asset,
-/// with an optional 8×8pt unread badge dot (matching `SideMenuBadgedIcon`).
-struct PsycheDrawerGlyph: View {
-    var color: Color = PsycheColors.iconPrimary
-    var size: CGFloat = 24
-    var showsUnreadBadge: Bool = true
-    @Environment(\.novaSidebarHasUnread) private var hasUnread
-
-    var body: some View {
-        PsycheIconView(.drawer, size: size)
-            .foregroundStyle(color)
-            .overlay(alignment: .topTrailing) {
-                if showsUnreadBadge && hasUnread {
-                    Circle()
-                        .fill(PsycheColors.statusErrorText)
-                        .frame(width: 8, height: 8)
-                        .offset(x: 3, y: -3)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .accessibilityHidden(true)
-    }
-}
-
-struct PsycheDrawerAccessibility: ViewModifier {
-    @Environment(\.novaSidebarHasUnread) private var hasUnread
-
-    func body(content: Content) -> some View {
-        content
-            .accessibilityLabel(Text("Open sidebar"))
-            .accessibilityValue(hasUnread ? Text("Unread messages") : Text(""))
-    }
-}
-
-private struct NovaSidebarHasUnreadKey: EnvironmentKey {
-    static let defaultValue: Bool = false
-}
-
-private struct OpenNovaDrawerKey: EnvironmentKey {
-    static let defaultValue: (() -> Void)? = nil
-}
-
 private struct NovaNewChatActionKey: EnvironmentKey {
     static let defaultValue: (() -> Void)? = nil
 }
 
-private struct NovaHostedChatKey: EnvironmentKey {
-    static let defaultValue: Bool = false
-}
-
 extension EnvironmentValues {
-    var openNovaDrawer: (() -> Void)? {
-        get { self[OpenNovaDrawerKey.self] }
-        set { self[OpenNovaDrawerKey.self] = newValue }
-    }
-
     var novaNewChatAction: (() -> Void)? {
         get { self[NovaNewChatActionKey.self] }
         set { self[NovaNewChatActionKey.self] = newValue }
-    }
-
-    var isNovaHostedChat: Bool {
-        get { self[NovaHostedChatKey.self] }
-        set { self[NovaHostedChatKey.self] = newValue }
-    }
-
-    var novaSidebarHasUnread: Bool {
-        get { self[NovaSidebarHasUnreadKey.self] }
-        set { self[NovaSidebarHasUnreadKey.self] = newValue }
     }
 }
 

@@ -107,12 +107,14 @@ extension ContentView {
            ids.contains(target) {
             pendingBackgroundNavigation = nil
         }
-        if !isWideLayout, let current = currentStackSessionId, ids.contains(current) {
-            if pendingBackgroundNavigation == nil { startNewNovaChat() }
-        } else if isWideLayout {
-            if ids.contains(where: { isSessionHighlighted($0) }) { selectedSessionId = nil }
-        } else if ids.contains(where: { isSessionHighlighted($0) || $0 == persistedSessionId(for: novaActiveSessionId) }) {
-            if pendingBackgroundNavigation == nil { startNewNovaChat() }
+        if let current = currentStackSessionId, ids.contains(current) {
+            if pendingBackgroundNavigation == nil, !navigationPath.isEmpty {
+                navigationPath = NavigationPath()
+            }
+        } else if ids.contains(where: { isSessionHighlighted($0) }) {
+            if pendingBackgroundNavigation == nil, !navigationPath.isEmpty {
+                navigationPath = NavigationPath()
+            }
         }
     }
 

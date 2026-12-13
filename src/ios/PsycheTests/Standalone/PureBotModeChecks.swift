@@ -32,15 +32,27 @@ enum PureBotModeChecks {
         return text
     }
 
+    static func fileExists(_ relativePath: String) -> Bool {
+        let fm = FileManager.default
+        let url = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(relativePath)
+        return fm.fileExists(atPath: url.path)
+    }
+
     static func main() {
         let sessionList = readRepoFile("src/ios/Views/ContentView/ContentView+SessionList.swift")
         let fab = readRepoFile("src/ios/Views/ContentView/ContentView+FAB.swift")
         let appearance = readRepoFile("src/ios/Views/Settings/AppearanceSettingsView.swift")
         let contentView = readRepoFile("src/ios/Views/ContentView/ContentView.swift")
+        let layout = readRepoFile("src/ios/Views/ContentView/ContentView+Layout.swift")
+        let homeBotList = readRepoFile("src/ios/Views/ContentView/HomeBotListView.swift")
         let persistence = readRepoFile("src/ios/Agent/Chat/AIChatViewModel+Persistence.swift")
         let chatStoreBots = readRepoFile("src/ios/Agent/Chat/ChatStore+Bots.swift")
         let botStore = readRepoFile("src/ios/Agent/Bots/BotStore.swift")
         let trailingMenu = readRepoFile("src/ios/Views/Chat/AIChatView/AIChatView+TrailingMenu.swift")
+        let navBarModifiers = readRepoFile("src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift")
+        let settingsNova = readRepoFile("src/ios/Views/DesignSystem/PsycheSettingsNovaComponents.swift")
+        let msgInfra = readRepoFile("src/ios/Agent/MessageList/MessageListInfrastructure.swift")
+        let msgSetup = readRepoFile("src/ios/Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Setup.swift")
 
         expect(!sessionList.contains("Legacy Chats"), "ContentView+SessionList has no Legacy Chats section")
         expect(!sessionList.contains("legacyChatsToggleRow"), "ContentView+SessionList has no legacyChatsToggleRow")
@@ -54,7 +66,22 @@ enum PureBotModeChecks {
 
         expect(!contentView.contains("showLegacyChats"), "ContentView has no showLegacyChats state")
         expect(!contentView.contains("@AppStorage(\"launchScreen\")"), "ContentView has no launchScreen storage")
-        expect(contentView.contains("openMainBotLaunchSession()"), "ContentView cold launch opens Main Bot")
+        expect(contentView.contains("botStore.bootstrapIfNeeded()"), "ContentView calls botStore.bootstrapIfNeeded() on launch")
+        expect(!contentView.contains("openMainBotLaunchSession()"), "ContentView does not auto-open Main Bot on cold launch")
+
+        expect(!fileExists("src/ios/Views/DesignSystem/PsycheSidebarDrawer.swift"), "PsycheSidebarDrawer.swift has been deleted")
+        expect(!fileExists("src/ios/Views/ContentView/NovaDrawerView.swift"), "NovaDrawerView.swift has been deleted")
+        expect(!layout.contains("NavigationSplitView"), "ContentView+Layout has no NavigationSplitView")
+        expect(!layout.contains("PsycheSidebarDrawer"), "ContentView+Layout has no PsycheSidebarDrawer")
+
+        expect(fileExists("src/ios/Views/ContentView/HomeBotListView.swift"), "HomeBotListView.swift exists")
+        expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
+        expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
+
+        expect(!navBarModifiers.contains(".scrollEdgeEffectStyle(.hard"), "NavBarModifiers has no .scrollEdgeEffectStyle(.hard")
+        expect(!settingsNova.contains(".scrollEdgeEffectStyle(.hard"), "PsycheSettingsNovaComponents has no .scrollEdgeEffectStyle(.hard")
+        expect(!msgInfra.contains("topEdgeEffect.style = .hard"), "MessageListInfrastructure has no topEdgeEffect.style = .hard")
+        expect(!msgSetup.contains("topEdgeEffect.style = .hard"), "MessageListV3Coordinator+Setup has no topEdgeEffect.style = .hard")
 
         expect(persistence.contains("botId: resolvedBotId"), "ensureSessionReturningId always binds a botId")
         expect(chatStoreBots.contains("func adoptOrphanSessionsIntoMainBot"), "ChatStore+Bots defines adoptOrphanSessionsIntoMainBot")

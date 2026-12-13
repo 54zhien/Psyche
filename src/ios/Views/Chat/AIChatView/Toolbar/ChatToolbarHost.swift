@@ -144,7 +144,6 @@ struct ChatToolbarKey: Equatable {
     /// Ultrafast submenu is offered for the active model.
     let speedTier: SpeedTier
     let showUltrafast: Bool
-    let showsNovaDrawer: Bool
     let showsNovaNewChat: Bool
     let activeBotId: String?
     /// [T-always-on] Without it here the toolbar host never rebuilds and the
@@ -216,7 +215,6 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
             if lhs.key.showUltrafast != rhs.key.showUltrafast { diffs.append("showUltrafast") }
             if lhs.key.keepAwakeEnabled != rhs.key.keepAwakeEnabled { diffs.append("keepAwakeEnabled") }
             if lhs.key.screenSaverNowEnabled != rhs.key.screenSaverNowEnabled { diffs.append("screenSaverNowEnabled") }
-            if lhs.key.showsNovaDrawer != rhs.key.showsNovaDrawer { diffs.append("showsNovaDrawer") }
             if lhs.key.showsNovaNewChat != rhs.key.showsNovaNewChat { diffs.append("showsNovaNewChat") }
             if lhs.key.activeBotId != rhs.key.activeBotId { diffs.append("activeBotId") }
             NavbarEvalStats.logger.info("[NavbarEval] host == FALSE diffs=[\(diffs.joined(separator: ","))]")
@@ -236,9 +234,6 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
             .toolbar {
-                if key.showsNovaDrawer {
-                    ToolbarItem(placement: .topBarLeading) { ChatNovaDrawerButton() }
-                }
                 ToolbarItem(placement: .principal) { title() }
                 if key.showsNovaNewChat {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -249,22 +244,6 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                     ToolbarItem(placement: .topBarTrailing) { trailing() }
                 }
             }
-    }
-}
-
-// Keep action updates independent of the equatable toolbar's layout.
-private struct ChatNovaDrawerButton: View {
-    @Environment(\.openNovaDrawer) private var openNovaDrawer
-
-    var body: some View {
-        Button {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            openNovaDrawer?()
-        } label: {
-            // Bare glyph (no fixed 40pt frame) so iOS 26 wraps it in a perfect 1:1 circular Liquid Glass button.
-            PsycheDrawerGlyph(size: 23)
-        }
-        .modifier(PsycheDrawerAccessibility())
     }
 }
 

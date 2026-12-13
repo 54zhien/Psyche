@@ -51,7 +51,7 @@ extension AIChatView {
         // the cap). This is a MITIGATION of the system snapshot behavior, not
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - (isNovaHostedChat ? 196 : 140))
+        let cap = max(120, UIScreen.main.bounds.width - 140)
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)
@@ -83,8 +83,7 @@ extension AIChatView {
             showFastModeToggle: activeModelSupportsFastMode,
             speedTier: displayedSpeedTier,
             showUltrafast: activeModelSupportsUltrafast,
-            showsNovaDrawer: isNovaHostedChat && openNovaDrawer != nil,
-            showsNovaNewChat: isNovaHostedChat && (vm.activeBotId != nil || !vm.messages.isEmpty),
+            showsNovaNewChat: vm.activeBotId != nil || !vm.messages.isEmpty,
             activeBotId: vm.activeBotId,
             keepAwakeEnabled: keepAwakeThisChat,
             screenSaverNowEnabled: screenSaverNowThisChat

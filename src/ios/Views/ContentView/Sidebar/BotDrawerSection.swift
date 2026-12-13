@@ -558,7 +558,7 @@ extension ContentView {
         )
     }
 
-    private func botIsRunning(_ bot: BotProfile) -> Bool {
+    func botIsRunning(_ bot: BotProfile) -> Bool {
         if let sessionId = bot.activeSessionId, sessionIsRunning(sessionId) {
             return true
         }
@@ -567,11 +567,9 @@ extension ContentView {
         }
     }
 
-    private func botIsHighlighted(_ bot: BotProfile) -> Bool {
-        guard novaDestination == .home else { return false }
-        let activeRoute: String? = isWideLayout
-            ? selectedSessionId
-            : (navigationPath.isEmpty ? novaActiveSessionId : currentStackSessionId)
+    func botIsHighlighted(_ bot: BotProfile) -> Bool {
+        guard !navigationPath.isEmpty else { return false }
+        let activeRoute: String? = currentStackSessionId
         guard let activeId = activeRoute.flatMap({ persistedSessionId(for: $0) }) else {
             return false
         }
@@ -581,13 +579,13 @@ extension ContentView {
         return bot.activeSessionId == activeId
     }
 
-    private var activeBotSideThreads: [(bot: BotProfile, session: ChatSession)] {
+    var activeBotSideThreads: [(bot: BotProfile, session: ChatSession)] {
         botStore.bots.flatMap { bot in
             botOpenSideThreads(bot).map { (bot: bot, session: $0) }
         }
     }
 
-    private func botOpenSideThreads(_ bot: BotProfile) -> [ChatSession] {
+    func botOpenSideThreads(_ bot: BotProfile) -> [ChatSession] {
         let openSessions = sessions.filter {
             $0.botId == bot.id
                 && !$0.isArchivedBotSegment
@@ -598,11 +596,11 @@ extension ContentView {
         return openSessions.filter { $0.id != mainId }
     }
 
-    private func botSideThreadCount(_ bot: BotProfile) -> Int {
+    func botSideThreadCount(_ bot: BotProfile) -> Int {
         botOpenSideThreads(bot).count
     }
 
-    private func botThreadDrawerRow(
+    func botThreadDrawerRow(
         _ session: ChatSession,
         bot: BotProfile?,
         isMainThread: Bool,
@@ -615,13 +613,12 @@ extension ContentView {
             session: session,
             isMainThread: isMainThread,
             isActive: sessionIsRunning(session.id),
-            isHighlighted: novaDestination == .home && isSessionHighlighted(session.id),
+            isHighlighted: isSessionHighlighted(session.id),
             highlightQuery: highlightQuery,
             matchSnippet: matchSnippet,
             segmentKind: segmentKind,
             onOpen: {
                 switchToSession(session.id, animated: true)
-                closeNovaDrawer()
             },
             onShowAllThreads: bot.map { owner in { segmentsSheetBot = owner } },
             onArchive: (!isMainThread && bot != nil) ? {
@@ -635,7 +632,7 @@ extension ContentView {
         )
     }
 
-    private func botPreviewText(_ bot: BotProfile) -> String? {
+    func botPreviewText(_ bot: BotProfile) -> String? {
         guard let sessionId = bot.activeSessionId else { return nil }
         let session = sessionsByIdCache[sessionId] ?? sessions.first { $0.id == sessionId }
         guard let preview = session?.lastMessage, !preview.isEmpty else { return nil }
@@ -654,8 +651,7 @@ extension ContentView {
         Task { @MainActor in
             guard let session = await botStore.openOrCreateActiveSession(for: bot.id) else { return }
             refreshSessionList()
-            switchToSession(session.id, animated: false)
-            closeNovaDrawer()
+            switchToSession(session.id, animated: true)
         }
     }
 
@@ -665,7 +661,6 @@ extension ContentView {
             guard let session = await botStore.startNewSegment(for: bot.id) else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
-            closeNovaDrawer()
         }
     }
 
@@ -675,7 +670,6 @@ extension ContentView {
             guard let session = await botStore.createSideThread(for: bot.id) else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
-            closeNovaDrawer()
         }
     }
 }
