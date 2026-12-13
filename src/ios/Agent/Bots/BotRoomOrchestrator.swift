@@ -24,6 +24,11 @@ final class BotRoomOrchestrator: ObservableObject {
 
     private init() {}
 
+    private func resolveRoom(_ roomId: String) async -> BotRoom? {
+        if let cached = BotRoomStore.shared.room(id: roomId) { return cached }
+        return await ChatStore.shared.getRoom(roomId)
+    }
+
     struct RoomRoundSummary: Equatable, Sendable {
         let roomId: String
         let respondedBotIds: [String]
@@ -47,7 +52,7 @@ final class BotRoomOrchestrator: ObservableObject {
         text: String,
         senderName: String = "User"
     ) async -> RoomRoundSummary? {
-        guard var room = BotRoomStore.shared.room(id: roomId) ?? (await ChatStore.shared.getRoom(roomId)) else {
+        guard var room = await resolveRoom(roomId) else {
             return nil
         }
 
@@ -150,9 +155,7 @@ final class BotRoomOrchestrator: ObservableObject {
                       !bot.isPrivate else {
                     continue
                 }
-                let latestRoom = BotRoomStore.shared.room(id: roomId)
-                    ?? (await ChatStore.shared.getRoom(roomId))
-                    ?? room
+                let latestRoom = await self.resolveRoom(roomId) ?? room
                 if latestRoom.holds[bot.id] != nil {
                     continue
                 }
@@ -208,7 +211,7 @@ final class BotRoomOrchestrator: ObservableObject {
             return (false, "Message text cannot be empty.", nil)
         }
 
-        guard var room = BotRoomStore.shared.room(id: roomId) ?? (await ChatStore.shared.getRoom(roomId)) else {
+        guard var room = await resolveRoom(roomId) else {
             return (false, "Room '\(roomId)' was not found.", nil)
         }
 
@@ -416,9 +419,7 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let now = Date().timeIntervalSince1970
         if enforcePostBudget {
-            var latestRoom = BotRoomStore.shared.room(id: room.id)
-                ?? (await ChatStore.shared.getRoom(room.id))
-                ?? room
+            var latestRoom = await resolveRoom(room.id) ?? room
             let lastHumanAt = await ChatStore.shared.lastHumanMessageTimestamp(roomId: room.id)
             let decision = BotRoomEngine.decideRoomPost(
                 budget: latestRoom.postBudget,
@@ -466,7 +467,7 @@ final class BotRoomOrchestrator: ObservableObject {
     ) async {
         for targetId in targetBotIds {
             guard !Task.isCancelled else { break }
-            guard let room = BotRoomStore.shared.room(id: roomId) ?? (await ChatStore.shared.getRoom(roomId)) else {
+            guard let room = await resolveRoom(roomId) else {
                 break
             }
             if room.holds[targetId] != nil {

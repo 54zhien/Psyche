@@ -31,4 +31,14 @@ extension ContentView {
                 soulName = n.isEmpty ? "Psyche" : n
             }
     }
+
+    static let searchFolderPageSize = 20
+
+    // BEGIN searchFolderPage
+    static func searchFolderPage(total: Int, pages: Int, pageSize: Int = searchFolderPageSize)
+        -> (shown: Int, remaining: Int) {
+        let shown = min(max(0, total), max(1, pages) * max(1, pageSize))
+        return (shown, max(0, total) - shown)
+    }
+    // END searchFolderPage
 }

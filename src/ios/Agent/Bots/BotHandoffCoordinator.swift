@@ -37,6 +37,11 @@ final class BotHandoffCoordinator: ObservableObject {
         notifyHandoffsChanged()
     }
 
+    private func resolveBot(_ id: String) async -> BotProfile? {
+        if let cached = BotStore.shared.bot(id: id) { return cached }
+        return await ChatStore.shared.getBot(id)
+    }
+
     // MARK: - Request & Receipt Types
 
     struct CoordinateRequest: Sendable {
@@ -160,8 +165,7 @@ final class BotHandoffCoordinator: ObservableObject {
                 return .error(msg)
             case .resolved(let targetId, _):
                 guard seenTargetIds.insert(targetId).inserted else { continue }
-                guard let targetProfile = BotStore.shared.bot(id: targetId)
-                    ?? await ChatStore.shared.getBot(targetId) else {
+                guard let targetProfile = await resolveBot(targetId) else {
                     return .error("Bot '\(targetId)' was not found.")
                 }
                 let targetMember = rosterMembers.first(where: { $0.id == targetId })
@@ -515,22 +519,19 @@ final class BotHandoffCoordinator: ObservableObject {
         for var finished in unreportedTerminal {
             finished.reportedAt = now
             await persistHandoff(finished)
-            let name = BotStore.shared.bot(id: finished.assigneeBotId)?.name
-                ?? (await ChatStore.shared.getBot(finished.assigneeBotId)?.name)
-                ?? finished.assigneeBotId
+            let finishedBot = await resolveBot(finished.assigneeBotId)
+            let name = finishedBot?.name ?? finished.assigneeBotId
             reportPairs.append((finished, name))
         }
 
         var questionPairs: [(record: BotHandoffRecord, assigneeName: String)] = []
         if shouldWakeForQuestion {
-            let name = BotStore.shared.bot(id: child.assigneeBotId)?.name
-                ?? (await ChatStore.shared.getBot(child.assigneeBotId)?.name)
-                ?? child.assigneeBotId
+            let childBot = await resolveBot(child.assigneeBotId)
+            let name = childBot?.name ?? child.assigneeBotId
             questionPairs.append((child, name))
         }
 
-        guard let parentBot = BotStore.shared.bot(id: parent.assigneeBotId)
-            ?? await ChatStore.shared.getBot(parent.assigneeBotId) else {
+        guard let parentBot = await resolveBot(parent.assigneeBotId) else {
             return
         }
 
@@ -642,12 +643,10 @@ final class BotHandoffCoordinator: ObservableObject {
                 return .error("This question asks for something only the user can provide (sign-in, payment, secret, or personal account), so another bot cannot answer it.")
             }
         }
-        guard let targetBot = BotStore.shared.bot(id: record.assigneeBotId)
-            ?? await ChatStore.shared.getBot(record.assigneeBotId) else {
+        guard let targetBot = await resolveBot(record.assigneeBotId) else {
             return .error("Target bot '\(record.assigneeBotId)' was not found.")
         }
-        guard let requesterBot = BotStore.shared.bot(id: fromBotId)
-            ?? await ChatStore.shared.getBot(fromBotId) else {
+        guard let requesterBot = await resolveBot(fromBotId) else {
             return .error("Requester bot '\(fromBotId)' was not found.")
         }
 
@@ -690,8 +689,7 @@ final class BotHandoffCoordinator: ObservableObject {
         runningTasks[id]?.cancel()
         runningTasks.removeValue(forKey: id)
 
-        let bot = BotStore.shared.bot(id: record.assigneeBotId)
-            ?? await ChatStore.shared.getBot(record.assigneeBotId)
+        let bot = await resolveBot(record.assigneeBotId)
         let runtime = BotRuntimeRegistry.shared.runtime(for: bot?.executionTarget ?? .localIOS)
             ?? LocalSwiftBotRuntime.shared
         runtime.cancel(sessionId: record.assigneeThreadId)

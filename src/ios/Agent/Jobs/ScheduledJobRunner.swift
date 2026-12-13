@@ -400,8 +400,13 @@ enum ScheduledJobRunner {
                 return nil
             }
             let title = job.label ?? job.title
-            let targetBotId = parentVM.activeBotId
-                ?? (await ChatStore.shared.getSession(parentSid))?.botId
+            let parentSessionBotId: String?
+            if let activeId = parentVM.activeBotId {
+                parentSessionBotId = activeId
+            } else {
+                parentSessionBotId = await ChatStore.shared.getSession(parentSid)?.botId
+            }
+            let targetBotId = parentSessionBotId
                 ?? BotStore.shared.mainBot?.id
                 ?? BotProfile.defaultMainId
             let session = await ChatStore.shared.createSession(modelId: resolution.entry.model.id,

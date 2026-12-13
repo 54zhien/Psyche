@@ -141,8 +141,13 @@ final class BotRoomStore: ObservableObject {
         return .success(updated)
     }
 
+    private func resolveRoom(_ roomId: String) async -> BotRoom? {
+        if let cached = room(id: roomId) { return cached }
+        return await ChatStore.shared.getRoom(roomId)
+    }
+
     func addMember(botId: String, toRoom roomId: String) async -> Result<BotRoom, RoomStoreError> {
-        guard var targetRoom = room(id: roomId) ?? (await ChatStore.shared.getRoom(roomId)) else {
+        guard var targetRoom = await resolveRoom(roomId) else {
             return .failure(.roomNotFound)
         }
 
@@ -164,7 +169,7 @@ final class BotRoomStore: ObservableObject {
     }
 
     func removeMember(botId: String, fromRoom roomId: String) async -> Result<BotRoom, RoomStoreError> {
-        guard var targetRoom = room(id: roomId) ?? (await ChatStore.shared.getRoom(roomId)) else {
+        guard var targetRoom = await resolveRoom(roomId) else {
             return .failure(.roomNotFound)
         }
 
