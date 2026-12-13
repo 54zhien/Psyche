@@ -139,11 +139,11 @@ enum BotMainThreadChecks {
         // 1. Last askedAt
         expect(BotMainThread.mainThreadToKeep(tasks) == "later", "mainThreadToKeep picks open thread with latest askedAt")
         expect(
-            BotMainThread.mainThreadToKeep([latest, candidate(later, askedAt: 30, archivedAt: 31), candidate(first, askedAt: 20)]) == "first",
+            BotMainThread.mainThreadToKeep([latest, candidate(later, archivedAt: 31, askedAt: 30), candidate(first, askedAt: 20)]) == "first",
             "mainThreadToKeep ignores archived asked thread"
         )
         expect(
-            BotMainThread.mainThreadToKeep([latest, candidate(later, askedAt: 30, routineRunId: "run"), first]) == "first",
+            BotMainThread.mainThreadToKeep([latest, candidate(later, routineRunId: "run", askedAt: 30), first]) == "first",
             "mainThreadToKeep ignores routine asked thread and picks oldest open when unasked"
         )
 

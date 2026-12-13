@@ -97,11 +97,11 @@ final class BotMainThreadTests: XCTestCase {
         ]
         XCTAssertEqual(BotMainThread.mainThreadToKeep(tasks), "later")
         XCTAssertEqual(
-            BotMainThread.mainThreadToKeep([latest, candidate(later, askedAt: 30, archivedAt: 31), candidate(first, askedAt: 20)]),
+            BotMainThread.mainThreadToKeep([latest, candidate(later, archivedAt: 31, askedAt: 30), candidate(first, askedAt: 20)]),
             "first"
         )
         XCTAssertEqual(
-            BotMainThread.mainThreadToKeep([latest, candidate(later, askedAt: 30, routineRunId: "run"), first]),
+            BotMainThread.mainThreadToKeep([latest, candidate(later, routineRunId: "run", askedAt: 30), first]),
             "first"
         )
     }
