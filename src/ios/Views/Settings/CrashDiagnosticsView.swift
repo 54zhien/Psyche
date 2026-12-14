@@ -145,7 +145,7 @@ struct CrashDiagnosticsView: View {
                     export()
                 } label: {
                     HStack(spacing: PsycheSpacing.sm) {
-                        Label("Export Diagnostics", image: "psyche_share")
+                        PsycheLabel("Export Diagnostics", icon: .share, iconSize: 18)
                             .font(PsycheTypography.titleMedium)
                         if exporting {
                             ProgressView()

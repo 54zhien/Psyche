@@ -37,6 +37,9 @@ extension ChatStore {
             while sqlite3_step(stmt) == SQLITE_ROW {
                 if let bot = decodeBotRow(stmt) { bots.append(bot) }
             }
+        } else {
+            let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
+            logger.error("[Bots] listBots prepare failed: \(err)")
         }
         sqlite3_finalize(stmt)
         return bots
@@ -54,7 +57,7 @@ extension ChatStore {
         var stmt: OpaquePointer?
         var bot: BotProfile?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: id)
             if sqlite3_step(stmt) == SQLITE_ROW {
                 bot = decodeBotRow(stmt)
             }
@@ -145,11 +148,11 @@ extension ChatStore {
             """
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (bot.id as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(stmt, 2, (bot.name as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(stmt, 3, (bot.icon as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: bot.id)
+            bindText(stmt, index: 2, value: bot.name)
+            bindText(stmt, index: 3, value: bot.icon)
             bindOptionalText(stmt, index: 4, value: bot.accentHex)
-            sqlite3_bind_text(stmt, 5, (bot.roleSummary as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 5, value: bot.roleSummary)
             sqlite3_bind_int(stmt, 6, bot.isMain ? 1 : 0)
             sqlite3_bind_int(stmt, 7, bot.isPrivate ? 1 : 0)
             if let pinnedAt = bot.pinnedAt {
@@ -157,15 +160,22 @@ extension ChatStore {
             } else {
                 sqlite3_bind_null(stmt, 8)
             }
-            sqlite3_bind_text(stmt, 9, (executionTargetJSON as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 9, value: executionTargetJSON)
             bindOptionalText(stmt, index: 10, value: bot.modelGroupId)
             bindOptionalText(stmt, index: 11, value: bot.modelIdOverride)
             bindOptionalText(stmt, index: 12, value: bot.thinkingLevelOverrideRaw)
-            sqlite3_bind_text(stmt, 13, (toolPolicyJSON as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 13, value: toolPolicyJSON)
             bindOptionalText(stmt, index: 14, value: bot.activeSessionId)
             sqlite3_bind_double(stmt, 15, bot.createdAt.timeIntervalSince1970)
             sqlite3_bind_double(stmt, 16, bot.updatedAt.timeIntervalSince1970)
-            sqlite3_step(stmt)
+            let rc = sqlite3_step(stmt)
+            if rc != SQLITE_DONE {
+                let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
+                logger.error("[Bots] upsertBot step failed (rc=\(rc)): \(err)")
+            }
+        } else {
+            let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
+            logger.error("[Bots] upsertBot prepare failed: \(err)")
         }
         sqlite3_finalize(stmt)
     }
@@ -178,7 +188,7 @@ extension ChatStore {
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             bindOptionalText(stmt, index: 1, value: sessionId)
             sqlite3_bind_double(stmt, 2, updatedAt.timeIntervalSince1970)
-            sqlite3_bind_text(stmt, 3, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 3, value: botId)
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)
@@ -189,7 +199,7 @@ extension ChatStore {
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
-            sqlite3_bind_text(stmt, 2, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 2, value: botId)
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)
@@ -205,7 +215,7 @@ extension ChatStore {
                 sqlite3_bind_null(stmt, 1)
             }
             sqlite3_bind_double(stmt, 2, Date().timeIntervalSince1970)
-            sqlite3_bind_text(stmt, 3, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 3, value: botId)
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)
@@ -229,7 +239,7 @@ extension ChatStore {
             let sql = "UPDATE sessions SET bot_id = NULL, is_archived_segment = 0 WHERE bot_id = ?"
             var stmt: OpaquePointer?
             if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+                bindText(stmt, index: 1, value: botId)
                 sqlite3_step(stmt)
             }
             sqlite3_finalize(stmt)
@@ -240,7 +250,7 @@ extension ChatStore {
         let sql = "DELETE FROM bots WHERE id = ?"
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: botId)
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)
@@ -264,7 +274,7 @@ extension ChatStore {
         var stmt: OpaquePointer?
         var segments: [ChatSession] = []
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: botId)
             while sqlite3_step(stmt) == SQLITE_ROW {
                 let id = Self.colText(stmt, 0)
                 guard !id.isEmpty else { continue }
@@ -375,8 +385,8 @@ extension ChatStore {
         var stmt: OpaquePointer?
         var changed = false
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(stmt, 2, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: sessionId)
+            bindText(stmt, index: 2, value: botId)
             if sqlite3_step(stmt) == SQLITE_DONE {
                 changed = sqlite3_changes(db) > 0
             }
@@ -422,7 +432,7 @@ extension ChatStore {
         var stmt: OpaquePointer?
         var changes: Int32 = 0
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (mainBotId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: mainBotId)
             if sqlite3_step(stmt) == SQLITE_DONE {
                 changes = sqlite3_changes(db)
             }
@@ -442,7 +452,7 @@ extension ChatStore {
         guard sqlite3_prepare_v2(db, "SELECT is_main FROM bots WHERE id = ?", -1, &stmt, nil) == SQLITE_OK else {
             return false
         }
-        sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: botId)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return false }
         return sqlite3_column_int(stmt, 0) != 0
     }
@@ -454,7 +464,7 @@ extension ChatStore {
         guard sqlite3_prepare_v2(db, "SELECT id FROM sessions WHERE bot_id = ?", -1, &stmt, nil) == SQLITE_OK else {
             return ids
         }
-        sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: botId)
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = Self.colText(stmt, 0)
             if !id.isEmpty { ids.append(id) }
@@ -472,7 +482,7 @@ extension ChatStore {
             "SELECT COALESCE(MAX(segment_index), 0) FROM sessions WHERE bot_id = ?",
             -1, &stmt, nil
         ) == SQLITE_OK else { return 1 }
-        sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: botId)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return 1 }
         return max(1, Int(sqlite3_column_int64(stmt, 0)) + 1)
     }
@@ -481,7 +491,7 @@ extension ChatStore {
         let sql = "UPDATE sessions SET is_archived_segment = 1 WHERE bot_id = ? AND is_archived_segment = 0"
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (botId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: botId)
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)

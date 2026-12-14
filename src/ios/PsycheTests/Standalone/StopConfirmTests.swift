@@ -101,8 +101,8 @@ check("stop button: tap through its own box, long-press = stop-mode menu",
       && button.contains("primaryAction: { [stopActionBox] in\n            stopActionBox.action()")
       && button.contains(".contextMenu { stopModePicker }"))
 check("menu choices: Stop Immediately (false) / Confirm Before Stopping (true)",
-      button.contains("AppLocalized(\"Stop Immediately\"), systemImage: \"stop.circle\").tag(false)")
-      && button.contains("AppLocalized(\"Confirm Before Stopping\"), systemImage: \"questionmark.circle\").tag(true)"))
+      button.contains("PsycheLabel(AppLocalized(\"Stop Immediately\"), icon: .stopCircle).tag(false)")
+      && button.contains("PsycheLabel(AppLocalized(\"Confirm Before Stopping\"), icon: .questionCircle).tag(true)"))
 let builtins = source("Shared/Config/ConfigRegistry+Builtins.swift")
 check("psyche-config chat.confirmBeforeStopping, same key + default",
       builtins.contains("path: \"chat.confirmBeforeStopping\"")

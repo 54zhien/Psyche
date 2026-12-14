@@ -84,7 +84,9 @@ enum PsycheMetrics {
         static let bottomFadeHeight = PsycheSpacing.s44
         /// Generous extra top host height so Apple's native iOS 26 `.soft` top scroll-edge
         /// effect extends smoothly underneath navigation bar controls on every scrollable screen.
-        static let topFadeExtraHeight: CGFloat = 88
+        static let topFadeExtraHeight: CGFloat = 112
+        /// Extra bottom host height for Home's floating dock + search capsule.
+        static let homeBottomFadeExtraHeight: CGFloat = 68
     }
 
     enum Composer {

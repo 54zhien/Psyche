@@ -329,7 +329,7 @@ struct PsycheNovaTabBar: View {
             unpinMenuTool = nil
             unpin(tool)
         } label: {
-            Label("Unpin from Tab Bar", image: PsycheIcon.pinOff.rawValue)
+            PsycheLabel("Unpin from Tab Bar", icon: .pinOff)
                 .padding(PsycheSpacing.md)
         }
     }

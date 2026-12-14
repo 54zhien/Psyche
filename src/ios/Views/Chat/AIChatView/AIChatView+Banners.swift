@@ -256,7 +256,7 @@ extension AIChatView {
                         }
                     }
                 } label: {
-                    Label("Fork to Continue", image: "psyche_route_split")
+                    PsycheLabel("Fork to Continue", icon: .routeSplit, iconSize: 15)
                         .font(.subheadline.weight(.medium))
                 }
                 .buttonStyle(.borderedProminent)

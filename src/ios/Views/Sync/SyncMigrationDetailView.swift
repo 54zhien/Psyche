@@ -811,8 +811,7 @@ struct SyncMigrationDetailView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if row.isOwn {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(PsycheTypography.labelSmall)
+                        PsycheIconView(.personCropCircleFilled, size: 14)
                             .foregroundStyle(PsycheColors.textAccent)
                             .accessibilityLabel(Text("This device"))
                     }

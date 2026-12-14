@@ -161,7 +161,7 @@ struct ChatShareSelectionView: View {
                 Button {
                     showOptions = true
                 } label: {
-                    Label(String(format: AppLocalized("Share (%lld)"), selection.count), image: "psyche_share")
+                    PsycheLabel(String(format: AppLocalized("Share (%lld)"), selection.count), icon: .share, iconSize: 17)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -209,12 +209,12 @@ struct ChatShareSelectionView: View {
                 Button {
                     selection = ChatShareCells.setBelow(cell.id, in: cells, selected: selection, on: true)
                 } label: {
-                    Label(AppLocalized("Select All Below"), systemImage: "arrow.down.to.line")
+                    PsycheLabel(AppLocalized("Select All Below"), systemName: "arrow.down.to.line")
                 }
                 Button {
                     selection = ChatShareCells.setBelow(cell.id, in: cells, selected: selection, on: false)
                 } label: {
-                    Label(AppLocalized("Deselect All Below"), systemImage: "arrow.down.to.line.compact")
+                    PsycheLabel(AppLocalized("Deselect All Below"), systemName: "arrow.down.to.line.compact")
                 }
             }
             .background(GeometryReader { g in
@@ -892,7 +892,7 @@ private struct ChatShareFormatSwitch: View {
         return Button {
             select(value)
         } label: {
-            Label(title, systemImage: icon)
+            PsycheLabel(title, systemName: icon, iconSize: 13)
                 .font(.footnote.weight(isOn ? .semibold : .medium))
                 .foregroundStyle(isOn ? Color.accentColor : Color.primary)
                 .lineLimit(1)

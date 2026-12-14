@@ -270,7 +270,7 @@ struct InlineVoiceInputView: View {
                             for image in images { onPasteImage?(image) }
                             VoiceLog.log("voice panel paste: \(images.count) image(s)")
                         } label: {
-                            Label("Paste Image", image: "psyche_photos")
+                            PsycheLabel("Paste Image", icon: .photos)
                         }
                     }
                     if UIPasteboard.general.hasStrings {
@@ -305,7 +305,7 @@ struct InlineVoiceInputView: View {
                             }
                             VoiceLog.log("voice panel paste: +\(text.count) chars")
                         } label: {
-                            Label("Paste", image: "psyche_copy")
+                            PsycheLabel("Paste", icon: .copy)
                         }
                     }
                 }
@@ -872,7 +872,7 @@ struct InlineVoiceInputView: View {
                                 viewModel.clearTranscript()
                                 VoiceLog.log("cleared transcript via long-press")
                             } label: {
-                                Label(AppLocalized("Clear", comment: "Clear transcript context menu"), image: "psyche_trash")
+                                PsycheLabel(AppLocalized("Clear", comment: "Clear transcript context menu"), icon: .trash)
                             }
                         }
                         // [T-voice-scroll-gesture-priority] Same boundary probe as
@@ -964,7 +964,7 @@ struct InlineVoiceInputView: View {
                     viewModel.language = opt.code
                 } label: {
                     if viewModel.language == opt.code {
-                        Label(opt.label, image: "psyche_check")
+                        PsycheLabel(opt.label, icon: .check)
                     } else {
                         Text(opt.label)
                     }
@@ -1158,8 +1158,7 @@ struct InlineVoiceInputView: View {
             viewModel.skipStalledTranscription()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 10, weight: .semibold))
+                PsycheIconView(systemName: "forward.end.fill", size: 10, fallbackWeight: .semibold)
                 Text("Switch Model", comment: "Voice ASR stalled: short label of the button that retries on the next voice model")
                     .font(PsycheTypography.labelMedium)
                     .lineLimit(1)
@@ -1432,8 +1431,7 @@ private struct VoiceDeleteButton: View {
     private static let diameter: CGFloat = 47
 
     var body: some View {
-        Image(systemName: "delete.left.fill")
-            .font(.system(size: 21, weight: .medium))
+        PsycheIconView(systemName: "delete.left.fill", size: 21, fallbackWeight: .medium)
             .foregroundStyle(PsycheColors.iconSecondary)
             .frame(width: Self.diameter, height: Self.diameter)
             .background(Circle().fill(PsycheColors.bgListIcon))

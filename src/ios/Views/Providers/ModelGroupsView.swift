@@ -29,7 +29,7 @@ struct ModelGroupsView: View {
                             showCreateGroup = true
                             newGroupName = ""
                         } label: {
-                            Label(AppLocalized("New Group"), image: PsycheIcon.plus.rawValue)
+                            PsycheLabel(AppLocalized("New Group"), icon: .plus, iconSize: 15)
                                 .font(PsycheTypography.labelLarge)
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
@@ -60,12 +60,12 @@ struct ModelGroupsView: View {
                             Button(role: .destructive) {
                                 pendingDeleteGroup = group
                             } label: {
-                                Label("Delete", image: PsycheIcon.trash.rawValue)
+                                PsycheLabel("Delete", icon: .trash)
                             }
                             Button {
                                 editingGroupId = group.id
                             } label: {
-                                Label("Edit", image: PsycheIcon.pencil.rawValue)
+                                PsycheLabel("Edit", icon: .pencil)
                             }
                             .tint(PsycheColors.textAccent)
                         }
@@ -165,15 +165,14 @@ struct ModelGroupsView: View {
                         showCreateGroup = true
                         newGroupName = ""
                     } label: {
-                        Label(AppLocalized("New Group"), image: PsycheIcon.plus.rawValue)
+                        PsycheLabel(AppLocalized("New Group"), icon: .plus)
                     }
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
                         Button {
                             Task { await forceSyncGroups() }
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  image: PsycheIcon.cloudSync.rawValue)
+                            PsycheLabel(AppLocalized("Force iCloud Sync"), icon: .cloudSync)
                         }
                     }
                 } label: {

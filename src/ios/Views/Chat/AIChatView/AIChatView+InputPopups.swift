@@ -417,9 +417,7 @@ extension AIChatView {
                 HStack(spacing: 10) {
                     Group {
                         if cmd.id == "thinking" {
-                            Image("ThinkingIcon")
-                                .resizable()
-                                .frame(width: 16, height: 16)
+                            PsycheIconView(.thinking, size: 16)
                         } else {
                             PsycheIconView(systemName: cmd.icon, size: 16, fallbackWeight: .medium)
                         }

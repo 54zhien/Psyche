@@ -315,8 +315,7 @@ struct SubAgentStatChips: View {
 
     private func chip(_ symbol: String, _ text: String, tint: Color? = nil, label: String? = nil) -> some View {
         HStack(spacing: PsycheSpacing.xs) {
-            Image(systemName: symbol)
-                .font(PsycheTypography.labelSmall.weight(.semibold))
+            PsycheIconView(systemName: symbol, size: 11, fallbackWeight: .semibold)
                 .foregroundStyle(tint ?? PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
             // Proportional with fixed-width digits: a monospaced face spread
@@ -511,8 +510,7 @@ struct SubAgentToolTimelineCard: View {
                 .frame(width: PsycheSpacing.mdPlus, height: PsycheSpacing.lg)
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 HStack(spacing: PsycheSpacing.xs) {
-                    Image(systemName: HelperAccent.symbol(forTool: call.tool))
-                        .font(PsycheTypography.labelSmall.weight(.semibold))
+                    PsycheIconView(systemName: HelperAccent.symbol(forTool: call.tool), size: 11, fallbackWeight: .semibold)
                         .accessibilityHidden(true)
                     Text(HelperAccent.displayName(forTool: call.tool))
                         .font(PsycheTypography.labelMedium)

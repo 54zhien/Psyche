@@ -148,12 +148,12 @@ struct MCPFormSheet: View {
                             // so the tap appeared to do nothing.
                             DispatchQueue.main.async { copyJSON() }
                         } label: {
-                            Label(AppLocalized("Copy JSON"), image: "psyche_copy")
+                            PsycheLabel(AppLocalized("Copy JSON"), icon: .copy)
                         }
                         Button {
                             DispatchQueue.main.async { shareJSON() }
                         } label: {
-                            Label(AppLocalized("Share JSON"), image: "psyche_share")
+                            PsycheLabel(AppLocalized("Share JSON"), icon: .share)
                         }
                     } label: {
                         PsycheIconView(systemName: "ellipsis.circle")
@@ -182,7 +182,7 @@ struct MCPFormSheet: View {
             // Self-dismissing "Copied" capsule, mirroring FileBrowserView.
             .overlay(alignment: .bottom) {
                 if copiedToast {
-                    Label(AppLocalized("Copied"), image: "psyche_check_circle_filled")
+                    PsycheLabel(AppLocalized("Copied"), icon: .checkCircleFilled, iconSize: 16)
                         .font(PsycheTypography.titleSmall)
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                         .padding(.horizontal, PsycheSpacing.lg)
@@ -582,8 +582,8 @@ struct MCPFormSheet: View {
     private func disabledReferenceWarning(in values: [String]) -> some View {
         let names = MCPEnvReferences.names(in: values).filter { disabledEnvKeys.contains($0) }
         if !names.isEmpty {
-            Label(AppLocalized("\(names.map { "$$" + $0 }.joined(separator: ", ")) refers to a disabled environment variable and resolves to an empty value."),
-                  systemImage: "exclamationmark.triangle.fill")
+            PsycheLabel(AppLocalized("\(names.map { "$$" + $0 }.joined(separator: ", ")) refers to a disabled environment variable and resolves to an empty value."),
+                        icon: .warningFilled, iconSize: 14)
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.statusWarningText)
         }
@@ -665,7 +665,7 @@ struct MCPFormSheet: View {
             Button {
                 pairs.wrappedValue.append(KeyValue())
             } label: {
-                Label(AppLocalized("Add"), image: PsycheIcon.plusCircle.rawValue)
+                PsycheLabel(AppLocalized("Add"), icon: .plusCircle, iconSize: 18)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
             }
@@ -738,7 +738,7 @@ struct MCPFormSheet: View {
                         Button {
                             insertEnvReference(key, into: value, separator: separator)
                         } label: {
-                            Label(AppLocalized("$$\(key) (disabled)"), systemImage: "nosign")
+                            PsycheLabel(AppLocalized("$$\(key) (disabled)"), icon: .nosign)
                         }
                     } else {
                         Button("$$\(key)") {

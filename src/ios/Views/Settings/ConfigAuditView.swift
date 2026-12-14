@@ -163,7 +163,7 @@ struct ConfigAuditView: View {
             }
 
             if entry.status == .reverted {
-                Label("Reverted", image: "psyche_restore")
+                PsycheLabel("Reverted", icon: .restore, iconSize: 11)
                     .font(.caption2)
                     .foregroundStyle(.purple)
                     .padding(.top, 2)

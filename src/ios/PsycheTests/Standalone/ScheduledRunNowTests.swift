@@ -291,7 +291,7 @@ check("cron's following run is searched from the consumed slot, in the loop and 
       runner.contains("from: ScheduledFireClaim.cronSearchStart(now: Date(), consumedSlot: slot)) else {")
       && runner.contains("consumedSlot: job.firingSlot ?? Date()))"))
 check("menu: Run Now first, only while counting down and offered by the runner",
-      pill.contains("if runNowOffered(jobId: jobId, phase: phase) {\n            Button { runNow(jobId, run: run) } label: {\n                Label(AppLocalized(\"Run Now\"), systemImage: \"play.fill\")")
+      pill.contains("if runNowOffered(jobId: jobId, phase: phase) {\n            Button { runNow(jobId, run: run) } label: {\n                PsycheLabel(AppLocalized(\"Run Now\"), icon: .play)")
       && pill.contains("guard phase == .countdown, let job = registry.job(id: jobId) else { return false }\n        return ScheduledJobRunner.canRunNow(job)"))
 check("tap goes through the runner's claim, naming the run the menu showed",
       pill.contains("let started = ScheduledJobRunner.runNow(job, expectedRun: run)")

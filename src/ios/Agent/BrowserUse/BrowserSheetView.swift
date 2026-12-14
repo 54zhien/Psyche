@@ -139,7 +139,7 @@ struct BrowserSheetView: View {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button { addressFocused = false } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
+                        PsycheIconView(.keyboardHide, size: 20)
                     }
                     .accessibilityLabel(Text("Dismiss keyboard"))
                 }
@@ -905,7 +905,7 @@ private struct BrowserDownloadPanelRow: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if entry.state != .downloading {
                 Button(role: .destructive, action: onClear) {
-                    Label(AppLocalized("Clear"), image: "psyche_trash")
+                    PsycheLabel(AppLocalized("Clear"), icon: .trash)
                 }
             }
         }

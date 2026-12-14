@@ -57,8 +57,8 @@ struct ConfigAuditDetailView: View {
                         .textSelection(.enabled)
                         .settingsNovaControlRow()
                 } else {
-                    Label("This record predates readable descriptions, so only the raw change is shown.",
-                          systemImage: "clock.arrow.circlepath")
+                    PsycheLabel("This record predates readable descriptions, so only the raw change is shown.",
+                                icon: .restore, iconSize: 15)
                         .font(.subheadline)
                         .foregroundStyle(PsycheColors.textSecondary)
                         .settingsNovaControlRow()
@@ -85,7 +85,7 @@ struct ConfigAuditDetailView: View {
                 }
             } else if status == .reverted {
                 PsycheSettingsNovaSection {
-                    Label("Reverted", image: "psyche_restore")
+                    PsycheLabel("Reverted", icon: .restore, iconSize: 16)
                         .foregroundStyle(PsycheCategoryTint.purple.color)
                         .settingsNovaControlRow()
                 }

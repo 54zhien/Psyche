@@ -60,17 +60,16 @@ struct RootfsResetButton: View {
     private var compactButton: some View {
         Menu {
             Button(action: { showResetAlert = true }) {
-                Label("Reset All", image: "psyche_trash")
+                PsycheLabel("Reset All", icon: .trash)
             }
 
             if showBackupOption {
                 Button(action: { showBackupAlert = true }) {
-                    Label("Reset & Backup", image: "psyche_archive_box")
+                    PsycheLabel("Reset & Backup", icon: .archiveBox)
                 }
             }
         } label: {
-            Image(systemName: "arrow.clockwise.circle")
-                .imageScale(.large)
+            PsycheIconView(.arrowClockwiseCircle, size: 22)
                 .foregroundStyle(PsycheColors.statusErrorText)
         }
         .buttonStyle(PsychePressableButtonStyle())
@@ -80,16 +79,16 @@ struct RootfsResetButton: View {
     private var normalButton: some View {
         Menu {
             Button(action: { showResetAlert = true }) {
-                Label("Reset All", image: "psyche_trash")
+                PsycheLabel("Reset All", icon: .trash)
             }
 
             if showBackupOption {
                 Button(action: { showBackupAlert = true }) {
-                    Label("Reset & Backup", image: "psyche_archive_box")
+                    PsycheLabel("Reset & Backup", icon: .archiveBox)
                 }
             }
         } label: {
-            Label("Reset Rootfs", image: "psyche_refresh")
+            PsycheLabel("Reset Rootfs", icon: .refresh, iconSize: 18)
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.statusErrorText)
         }
@@ -100,7 +99,7 @@ struct RootfsResetButton: View {
         VStack(spacing: PsycheSpacing.md) {
             Button(action: { showResetAlert = true }) {
                 let shape = RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-                Label("Reset Rootfs", image: "psyche_refresh")
+                PsycheLabel("Reset Rootfs", icon: .refresh, iconSize: 16)
                     .font(PsycheTypography.labelLarge)
                     .padding(PsycheSpacing.lg)
                     .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard)
@@ -116,7 +115,7 @@ struct RootfsResetButton: View {
             if showBackupOption {
                 Button(action: { showBackupAlert = true }) {
                     let shape = RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-                    Label("Reset & Backup", image: "psyche_archive_box")
+                    PsycheLabel("Reset & Backup", icon: .archiveBox, iconSize: 16)
                         .font(PsycheTypography.labelLarge)
                         .padding(PsycheSpacing.lg)
                         .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard)

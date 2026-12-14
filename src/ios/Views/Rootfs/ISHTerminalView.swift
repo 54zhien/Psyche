@@ -524,8 +524,7 @@ struct QuickCommandButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+                PsycheIconView(systemName: icon, size: 12, fallbackWeight: .semibold)
                 Text(label)
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .lineLimit(1)

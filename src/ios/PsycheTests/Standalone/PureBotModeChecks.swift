@@ -71,12 +71,15 @@ enum PureBotModeChecks {
 
         expect(!fileExists("src/ios/Views/DesignSystem/PsycheSidebarDrawer.swift"), "PsycheSidebarDrawer.swift has been deleted")
         expect(!fileExists("src/ios/Views/ContentView/NovaDrawerView.swift"), "NovaDrawerView.swift has been deleted")
+        expect(!fileExists("src/ios/Views/ContentView/NovaExploreView.swift"), "NovaExploreView.swift has been deleted")
         expect(!layout.contains("NavigationSplitView"), "ContentView+Layout has no NavigationSplitView")
         expect(!layout.contains("PsycheSidebarDrawer"), "ContentView+Layout has no PsycheSidebarDrawer")
 
         expect(fileExists("src/ios/Views/ContentView/HomeBotListView.swift"), "HomeBotListView.swift exists")
+        expect(!homeBotList.contains(".navigationTitle(\"Psyche\")"), "HomeBotListView has no Psyche navigationTitle")
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
         expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
+        expect(homeBotList.contains("PsycheHomeBottomScrollEdgeHostModifier"), "HomeBotListView uses PsycheHomeBottomScrollEdgeHostModifier")
 
         expect(fileExists("src/ios/Views/ContentView/BotRoomChatView.swift"), "BotRoomChatView.swift exists")
         expect(fileExists("src/ios/Views/Chat/AIChatView/Overlays/BotHandoffBanner.swift"), "BotHandoffBanner.swift exists")
@@ -93,6 +96,7 @@ enum PureBotModeChecks {
 
         expect(persistence.contains("botId: resolvedBotId"), "ensureSessionReturningId always binds a botId")
         expect(chatStoreBots.contains("func adoptOrphanSessionsIntoMainBot"), "ChatStore+Bots defines adoptOrphanSessionsIntoMainBot")
+        expect(!chatStoreBots.contains(", -1, nil)"), "ChatStore+Bots does not use SQLITE_STATIC (nil destructor)")
         expect(botStore.contains("adoptOrphanSessionsIntoMainBot"), "BotStore adopts orphan sessions on bootstrap")
         expect(trailingMenu.contains("isBotSession: true"), "AIChatView trailing menu always runs in Bot mode")
 

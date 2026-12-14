@@ -558,8 +558,7 @@ struct ScheduledTaskDetailView: View {
 
     private var headerCard: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: ScheduledAccent.icon)
-                .font(.system(size: 19, weight: .semibold))
+            PsycheIconView(systemName: ScheduledAccent.icon, size: 19, fallbackWeight: .semibold)
                 .foregroundStyle(ScheduledAccent.color)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(ScheduledAccent.color.opacity(0.15)))
@@ -763,7 +762,7 @@ struct ScheduledTaskDetailView: View {
         VStack(spacing: 10) {
             if AgentJobRegistry.shared.isLiveScheduled(jobId: store.callback.jobId) {
                 Button(role: .destructive) { confirmCancel = true } label: {
-                    Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                    PsycheLabel(AppLocalized("Cancel scheduled task"), systemName: "calendar.badge.minus", iconSize: 15)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(cardBackground)
@@ -773,7 +772,7 @@ struct ScheduledTaskDetailView: View {
                 UIPasteboard.general.string = store.prompt
                 flash(AppLocalized("Copied"))
             } label: {
-                Label(AppLocalized("Copy prompt"), image: "psyche_copy")
+                PsycheLabel(AppLocalized("Copy prompt"), icon: .copy, iconSize: 16)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .background(cardBackground)
@@ -790,7 +789,7 @@ struct ScheduledTaskDetailView: View {
     }
 
     private func sectionTitle(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
+        PsycheLabel(title, systemName: systemImage, iconSize: 14)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.primary)
             .labelStyle(.titleAndIcon)
@@ -1151,8 +1150,7 @@ struct ScheduledPillFace: View {
                 .trim(from: 0, to: ringFraction)
                 .stroke(ScheduledAccent.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Image(systemName: glyph)
-                .font(.system(size: ringSize * 0.46, weight: .semibold))
+            PsycheIconView(systemName: glyph, size: ringSize * 0.46, fallbackWeight: .semibold)
                 .foregroundStyle(ScheduledAccent.color)
         }
         .frame(width: ringSize, height: ringSize)
@@ -1321,11 +1319,11 @@ struct ScheduledTaskBanner: View {
     private func menu(jobId: String, phase: ScheduledBannerModel.Phase, run: Int) -> some View {
         if runNowOffered(jobId: jobId, phase: phase) {
             Button { runNow(jobId, run: run) } label: {
-                Label(AppLocalized("Run Now"), image: "psyche_play")
+                PsycheLabel(AppLocalized("Run Now"), icon: .play)
             }
         }
         Button { hide() } label: {
-            Label(AppLocalized("Hide This Countdown"), image: "psyche_eye_slash")
+            PsycheLabel(AppLocalized("Hide This Countdown"), icon: .eyeSlash)
         }
         // The menu's items are built as it opens, so this is the moment
         // it appears: one medium tap, like the composer's other press-and-
@@ -1333,10 +1331,10 @@ struct ScheduledTaskBanner: View {
         // switch; the app has no switch of its own.
         .onAppear { menuDidOpen() }
         Button { skipNext(jobId) } label: {
-            Label(AppLocalized("Skip Next Run"), systemImage: "forward.end")
+            PsycheLabel(AppLocalized("Skip Next Run"), systemName: "forward.end")
         }
         Button(role: .destructive) { confirmCancelAll = true } label: {
-            Label(AppLocalized("Cancel All Scheduled Tasks"), image: "psyche_close_circle")
+            PsycheLabel(AppLocalized("Cancel All Scheduled Tasks"), icon: .closeCircle)
         }
     }
 

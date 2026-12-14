@@ -365,8 +365,8 @@ extension ContentView {
                         refreshSessionList()
                     }
                 } label: {
-                    Label(LocalizedStringKey(folder.isPinned ? "Unpin" : "Pin"),
-                          systemImage: folder.isPinned ? "pin.slash" : "pin")
+                    PsycheLabel(LocalizedStringKey(folder.isPinned ? "Unpin" : "Pin"),
+                                icon: folder.isPinned ? .pinOff : .pin)
                 }
                 Button {
                     renameFolderText = folder.name
@@ -383,12 +383,12 @@ extension ContentView {
                     renameFolderDesc = folder.desc ?? ""
                     folderToRename = folder
                 } label: {
-                    Label("Rename Group", image: "psyche_pencil_line")
+                    PsycheLabel("Rename Group", icon: .pencilLine)
                 }
                 Button {
                     newChatInFolder(fid)
                 } label: {
-                    Label("New Chat in Group", image: PsycheIcon.chatAdd.rawValue)
+                    PsycheLabel("New Chat in Group", icon: .chatAdd)
                 }
                 Divider()
                 // Dissolve is deliberately NOT destructive-tinted: it touches
@@ -397,7 +397,7 @@ extension ContentView {
                 Button {
                     folderToDissolve = folder
                 } label: {
-                    Label("Dissolve Group", image: PsycheIcon.folderMinus.rawValue)
+                    PsycheLabel("Dissolve Group", icon: .folderMinus)
                 }
                 Divider()
                 // The one destructive item, last, with the count in the title
@@ -406,7 +406,7 @@ extension ContentView {
                 Button(role: .destructive) {
                     requestDeleteFolderWithSessions(folder)
                 } label: {
-                    Label("Delete Group & \(group.totalCount) Sessions", image: "psyche_trash")
+                    PsycheLabel("Delete Group & \(group.totalCount) Sessions", icon: .trash)
                 }
             }
     }

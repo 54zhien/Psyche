@@ -101,10 +101,11 @@ struct SessionLockGateOverlay: View {
                 Button {
                     promptForBiometricUnlock()
                 } label: {
-                    Label(attemptFailed
+                    PsycheLabel(attemptFailed
                           ? AppLocalized("Try again")
                           : AppLocalized("Unlock"),
-                          systemImage: BiometricAuth.biometryIconName)
+                          systemName: BiometricAuth.biometryIconName,
+                          iconSize: 18)
                         .font(PsycheTypography.titleMedium)
                         .padding(.horizontal, PsycheSpacing.lg)
                 }

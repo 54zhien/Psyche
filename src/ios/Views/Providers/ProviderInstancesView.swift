@@ -54,12 +54,12 @@ struct ProviderInstancesView: View {
                                 Button(role: .destructive) {
                                     pendingDeleteInstance = instance
                                 } label: {
-                                    Label("Delete", image: "psyche_trash")
+                                    PsycheLabel("Delete", icon: .trash)
                                 }
                                 Button {
                                     editingInstanceId = instance.id
                                 } label: {
-                                    Label("Edit", image: "psyche_pencil_line")
+                                    PsycheLabel("Edit", icon: .pencilLine)
                                 }
                                 .tint(PsycheColors.textAccent)
                             }
@@ -118,7 +118,7 @@ struct ProviderInstancesView: View {
                         Button {
                             showAddProvider = true
                         } label: {
-                            Label(AppLocalized("Add Provider"), image: "psyche_plus")
+                            PsycheLabel(AppLocalized("Add Provider"), icon: .plus, iconSize: 15)
                                 .font(PsycheTypography.labelLarge)
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
@@ -141,24 +141,23 @@ struct ProviderInstancesView: View {
                     Button {
                         showAddProvider = true
                     } label: {
-                        Label(AppLocalized("Add Provider"), image: "psyche_plus")
+                        PsycheLabel(AppLocalized("Add Provider"), icon: .plus)
                     }
                     Button {
                         showImportFile = true
                     } label: {
-                        Label(AppLocalized("Import Provider"), image: "psyche_download")
+                        PsycheLabel(AppLocalized("Import Provider"), icon: .download)
                     }
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
                         Button {
                             Task { await forceSyncProviders() }
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                            PsycheLabel(AppLocalized("Force iCloud Sync"), icon: .cloudSync)
                         }
                     }
                 } label: {
-                    PsycheIconView(systemName: "plus")
+                    PsycheIconView(.plus, size: 17)
                 }
                 .accessibilityLabel(AppLocalized("Add Provider"))
             }

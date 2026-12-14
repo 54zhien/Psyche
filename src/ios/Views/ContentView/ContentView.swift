@@ -208,9 +208,11 @@ struct ContentView: View {
     // BotSheetsModifier so ContentView.body keeps its type-check budget.
     @State var showBotEditor = false
     @State var editingBot: BotProfile? = nil
+    @State var newBotInitiallyPrivate: Bool = false
     @State var segmentsSheetBot: BotProfile? = nil
     @State var deletingBot: BotProfile? = nil
-    @State var homeFilterTab: HomeFilterTab = .all
+    @State var activeHomeFilter: HomeFilterKind? = nil
+    @State var isFilterBarExpanded: Bool = false
     @State var showNewRoomSheet: Bool = false
     @State var sideThreadsExpanded: Bool = true
     @State var roomLastMessagePreviews: [String: String] = [:]
@@ -468,8 +470,6 @@ struct ContentView: View {
     private let isIPad = UIDevice.current.userInterfaceIdiom == .pad
     /// Whether the current window is wide enough for multi-column grids (e.g. Explore).
     @State var isWideLayout = false
-    @Namespace var novaExploreTransition
-    @StateObject var novaTabStore = PsycheNovaTabStore()
     @StateObject var novaKeyboard = PsycheKeyboardObserver()
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
@@ -1031,7 +1031,11 @@ struct ContentView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatStoreDidReopen)) { _ in
-            Task { @MainActor in refreshSessionList() }
+            Task { @MainActor in
+                await botStore.rebootstrapIfEmpty()
+                await botRoomStore.reload()
+                refreshSessionList()
+            }
         }
         // [T-ios-session-list-equatable-jank] Keep the id→session lookup cache
         // in sync with `sessions`. Rebuilding here (on actual list mutation)

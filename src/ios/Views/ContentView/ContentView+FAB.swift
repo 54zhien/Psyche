@@ -104,8 +104,7 @@ extension ContentView {
                 fabActions.send(.newChat)
             } label: {
                 Self.fabCircleSurface(isPrimary: true) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 20, weight: .semibold))
+                    PsycheIconView(systemName: "plus", size: 20, fallbackWeight: .semibold)
                 }
                     .accessibilityLabel(Text("New Bot"))
             }

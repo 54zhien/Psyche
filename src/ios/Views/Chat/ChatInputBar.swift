@@ -967,7 +967,7 @@ private struct WebAppAddToHomeMenuModifier: ViewModifier {
                         resolvedHostURL = host
                         showAddSheet = true
                     } label: {
-                        Label("Add to Home Screen", systemImage: "rectangle.stack.badge.plus")
+                        PsycheLabel("Add to Home Screen", systemName: "rectangle.stack.badge.plus")
                     }
                 }
                 .sheet(isPresented: $showAddSheet) {
@@ -1006,8 +1006,7 @@ struct QueuedAttachmentPreview: View {
 
     private func placeholderTile(icon: String, fileName: String) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.title3)
+            PsycheIconView(systemName: icon, size: 20)
                 .foregroundStyle(.secondary)
             Text(fileName)
                 .font(.system(size: 8))
@@ -1520,7 +1519,7 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         if UserDefaults.standard.integer(forKey: "returnKeyBehavior") == 1 {
             let insert = UICommand(
                 title: AppLocalized("Insert Line Break"),
-                image: UIImage(systemName: "return"),
+                image: PsycheIcon.uiImage(for: "return", pointSize: 18),
                 action: #selector(insertLineBreakFromMenu(_:))
             )
             let menu = UIMenu(title: "", options: .displayInline, children: [insert])

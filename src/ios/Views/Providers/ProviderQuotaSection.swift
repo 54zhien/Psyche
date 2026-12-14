@@ -529,8 +529,7 @@ struct QuotaConsoleLinkRow: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
                 Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
+                PsycheIconView(.arrowUpRight, size: PsycheMetrics.Settings.disclosureSize)
                     .foregroundStyle(PsycheColors.iconDisclosure)
                     .accessibilityHidden(true)
             }

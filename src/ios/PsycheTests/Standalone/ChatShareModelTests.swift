@@ -360,7 +360,7 @@ let menus = (["Views/Chat/ChatMessageViews.swift"]
              .map(source) + [messageListV3Source(), markdownModuleSource()]).joined()
 check("no menu still offers Copy Screenshot", !menus.contains("AppLocalized(\"Copy Screenshot\")"))
 check("user, reply, footer and selection menus offer Share Chat…",
-      menus.components(separatedBy: "Label(AppLocalized(\"Share Chat…\"), systemImage: \"square.and.arrow.up\")").count - 1 >= 4
+      menus.components(separatedBy: "PsycheLabel(AppLocalized(\"Share Chat…\"), icon: .share)").count - 1 >= 4
       && menus.contains("title: AppLocalized(\"Share Chat…\"),"))
 let list = messageListV3Source()
 check("the list's Share… opens the picker for that message",

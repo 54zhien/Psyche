@@ -274,7 +274,7 @@ struct SessionMenuPreview: View {
 
         VStack(alignment: .leading, spacing: PsycheSpacing.md) {
             if isLocked {
-                Label("Locked", image: "psyche_lock")
+                PsycheLabel("Locked", icon: .lock, iconSize: 16)
                     .font(PsycheTypography.titleSmall)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

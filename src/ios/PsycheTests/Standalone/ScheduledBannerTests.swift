@@ -338,10 +338,10 @@ let runnerSkip: String = {
           let b = runner.range(of: "\n    }\n", range: a.upperBound..<runner.endIndex) else { return "" }
     return String(runner[a.upperBound..<b.lowerBound])
 }()
-check("three items, SF Symbols, the third destructive",
-      page.contains("Label(AppLocalized(\"Hide This Countdown\"), systemImage: \"eye.slash\")")
-      && page.contains("Label(AppLocalized(\"Skip Next Run\"), systemImage: \"forward.end\")")
-      && page.contains("Button(role: .destructive) { confirmCancelAll = true } label: {\n            Label(AppLocalized(\"Cancel All Scheduled Tasks\"), systemImage: \"xmark.circle\")"))
+check("three items, Psyche icons, the third destructive",
+      page.contains("PsycheLabel(AppLocalized(\"Hide This Countdown\"), icon: .eyeSlash)")
+      && page.contains("PsycheLabel(AppLocalized(\"Skip Next Run\"), systemName: \"forward.end\")")
+      && page.contains("Button(role: .destructive) { confirmCancelAll = true } label: {\n            PsycheLabel(AppLocalized(\"Cancel All Scheduled Tasks\"), icon: .closeCircle)"))
 check("menu on the pill's Button; tap still opens the task page",
       pill.contains(".buttonStyle(.plain)\n        .contextMenu { menu(jobId: state.job.id, phase: state.phase, run: state.job.runsDone) }")
       && pill.contains("return Button { open(state.job.id) } label: {"))

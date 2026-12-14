@@ -653,7 +653,7 @@ final class SessionDataSimulator: ObservableObject {
                         var config = cell.defaultContentConfiguration()
                         config.text = item.title
                         config.secondaryText = item.subtitle
-                        config.image = UIImage(systemName: item.imageName)
+                        config.image = PsycheIcon.uiImage(for: item.imageName, pointSize: 18)
                         cell.contentConfiguration = config
                     }
 

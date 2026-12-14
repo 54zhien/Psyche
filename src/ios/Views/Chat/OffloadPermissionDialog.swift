@@ -32,8 +32,7 @@ private struct OffloadPermissionDialogContent: View {
                 VStack(spacing: 0) {
                     // Header
                     VStack(spacing: 8) {
-                        Image(systemName: "shield.lefthalf.filled")
-                            .font(.system(size: 36))
+                        PsycheIconView(systemName: "shield.lefthalf.filled", size: 36)
                             .foregroundStyle(.orange)
 
                         Text("Permission Request")

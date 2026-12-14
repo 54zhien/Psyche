@@ -91,7 +91,7 @@ struct ModelGroupDetailView: View {
                         UIPasteboard.general.string = "group:\(group.id)"
                         PsycheToast.show(AppLocalized("Copied: \(group.name)"))
                     } label: {
-                        Label(AppLocalized("Copy Shortcut Model ID"), image: "psyche_link")
+                        PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
                     }
                 }
             }
@@ -237,7 +237,7 @@ struct ModelGroupDetailView: View {
                 Button {
                     showAddModels = true
                 } label: {
-                    Label("Add Models", image: "psyche_plus_circle")
+                    PsycheLabel("Add Models", icon: .plusCircle, iconSize: 16)
                         .font(PsycheTypography.bodyMedium.weight(.medium))
                         .foregroundStyle(PsycheColors.textAccent)
                 }
@@ -563,11 +563,8 @@ struct ModelGroupDetailView: View {
 
     private var thinkingIconBadge: some View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-        return Image("ThinkingIcon")
-            .resizable()
-            .renderingMode(.template)
+        return PsycheIconView(.thinking, size: 13)
             .foregroundStyle(PsycheCategoryTint.purple.color)
-            .frame(width: 13, height: 13)
             .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
             .background(shape.fill(PsycheColors.bgListIcon))
             .clipShape(shape)

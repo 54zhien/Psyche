@@ -152,8 +152,7 @@ struct WebAppAddToHomeSheet: View {
                                 Circle()
                                     .fill(c.color.opacity(0.22))
                                     .frame(width: 44, height: 44)
-                                Image(systemName: c.symbol)
-                                    .font(.system(size: 20, weight: .semibold))
+                                PsycheIconView(systemName: c.symbol, size: 20)
                                     .foregroundStyle(c.color)
                                 if category == c {
                                     Circle()
@@ -400,8 +399,7 @@ private struct LauncherTilePreview: View {
                 Circle()
                     .fill(category.color.opacity(0.22))
                     .frame(width: chip, height: chip)
-                Image(systemName: category.symbol)
-                    .font(.system(size: 30, weight: .semibold))
+                PsycheIconView(systemName: category.symbol, size: 30)
                     .foregroundStyle(category.color)
             }
             .frame(width: tile, height: tile)

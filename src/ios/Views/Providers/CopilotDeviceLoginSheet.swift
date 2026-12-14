@@ -136,8 +136,7 @@ struct CopilotDeviceLoginSheet: View {
     private var consentBody: some View {
         ScrollView {
             VStack(spacing: PsycheSpacing.lg) {
-                Image(systemName: "exclamationmark.shield.fill")
-                    .font(.system(size: 32, weight: .medium))
+                PsycheIconView(.exclamationShieldFilled, size: 32)
                     .foregroundStyle(PsycheColors.statusWarningText)
                     .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
                     .background(PsycheColors.statusWarningBg, in: Circle())
@@ -255,7 +254,7 @@ struct CopilotDeviceLoginSheet: View {
             copied = true
             if let u = URL(string: url) { presentSafari(u) }
         } label: {
-            Label(AppLocalized("Open verification page"), image: "psyche_nav_browser")
+            PsycheLabel(AppLocalized("Open verification page"), icon: .navBrowser, iconSize: 16)
                 .font(PsycheTypography.titleSmall)
                 .frame(maxWidth: .infinity)
         }

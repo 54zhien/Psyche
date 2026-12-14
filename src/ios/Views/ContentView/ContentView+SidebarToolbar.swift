@@ -213,26 +213,10 @@ extension ContentView {
         return "\(n / 1000)k"
     }
 
-    /// The toolbar's terminal icon, pre-scaled to 24pt.
-    ///
-    /// The asset is a 200x200 bitmap; handing `Image("TerminalCircle")` straight
-    /// to the toolbar makes UIKit build the bar button at its 200pt intrinsic
-    /// size (see the note at the label). Rendering it to a 24pt UIImage with
-    /// UIGraphicsImageRenderer makes the intrinsic size correct at the source,
-    /// so it is the same whether it goes through SwiftUI layout or the
-    /// UIBarButtonItem bridge. `alwaysTemplate` preserves the asset's template
-    /// rendering intent so it still follows the toolbar tint.
-    private static let terminalCircleIcon: UIImage = {
-        let side: CGFloat = 24
-        guard let source = UIImage(named: "TerminalCircle") else {
-            return UIImage()
-        }
-        let size = CGSize(width: side, height: side)
-        let scaled = UIGraphicsImageRenderer(size: size).image { _ in
-            source.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return scaled.withRenderingMode(.alwaysTemplate)
-    }()
+    /// The toolbar's terminal icon, pre-scaled to 24pt using the vector asset with Bold compensation.
+    private static var terminalCircleIcon: UIImage {
+        PsycheIcon.terminalCircle.uiImage(pointSize: 24) ?? UIImage()
+    }
 
     #if DEBUG
     func toggleDebugScreenAwake() {
@@ -304,28 +288,28 @@ extension ContentView {
                 Button {
                     showTerminal = true
                 } label: {
-                    Label("Shell Terminal", image: "psyche_nav_terminal")
+                    PsycheLabel("Shell Terminal", icon: .navTerminal)
                 }
                 Button {
                     activeToolSheet = .rootfsManagement
                 } label: {
-                    Label("Rootfs Management", image: "psyche_nav_storage")
+                    PsycheLabel("Rootfs Management", icon: .navStorage)
                 }
                 Divider()
                 Button {
                     activeToolSheet = .browser
                 } label: {
-                    Label("Open Browser", image: PsycheIcon.navBrowser.rawValue)
+                    PsycheLabel("Open Browser", icon: .navBrowser)
                 }
                 Button {
                     activeToolSheet = .browserManagement
                 } label: {
-                    Label("Browser Settings", image: "psyche_nav_browser")
+                    PsycheLabel("Browser Settings", icon: .navBrowser)
                 }
                 #if DEBUG
                 Divider()
                 Button(action: toggleDebugScreenAwake) {
-                    Label("Keep Screen Awake", image: (keepScreenAwake ? PsycheIcon.checkCircleFilled : .sun).rawValue)
+                    PsycheLabel("Keep Screen Awake", icon: keepScreenAwake ? .checkCircleFilled : .sun)
                 }
                 #endif
             } label: {

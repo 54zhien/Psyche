@@ -373,19 +373,19 @@ private struct ChatTrailingMenu: View, Equatable {
         #endif
         return Menu {
             Button { onNewChat() } label: {
-                Label(isBotSession ? AppLocalized("New Side Thread") : AppLocalized("New Chat"), image: "psyche_chat_add")
+                PsycheLabel(isBotSession ? AppLocalized("New Side Thread") : AppLocalized("New Chat"), icon: .chatAdd)
             }
 
             Divider()
 
             // [T-chat-menu-compact-entry] Compact above Clear Chat.
             Button { onCompact() } label: {
-                Label(AppLocalized("Compact Messages"), image: "psyche_collapse")
+                PsycheLabel(AppLocalized("Compact Messages"), icon: .collapse)
             }
             .disabled(messagesEmpty)
 
             Button(role: .destructive) { onClearChat() } label: {
-                Label(AppLocalized("Clear Chat"), image: "psyche_trash")
+                PsycheLabel(AppLocalized("Clear Chat"), icon: .trash)
             }
             .disabled(messagesEmpty)
 
@@ -395,12 +395,12 @@ private struct ChatTrailingMenu: View, Equatable {
             // iCloud Sync toggle on.
             if #available(iOS 17.0, *), iCloudSyncEnabled {
                 Button { onForceSync() } label: {
-                    Label(AppLocalized("Force iCloud Sync"), image: "psyche_cloud_upload")
+                    PsycheLabel(AppLocalized("Force iCloud Sync"), icon: .cloudUpload)
                 }
                 .disabled(!hasSession || isForcePulling)
 
                 Button { onForcePull() } label: {
-                    Label(AppLocalized("Force Pull Messages"), image: "psyche_cloud_download")
+                    PsycheLabel(AppLocalized("Force Pull Messages"), icon: .cloudDownload)
                 }
                 .disabled(!hasSession || isForcePulling)
 
@@ -408,30 +408,30 @@ private struct ChatTrailingMenu: View, Equatable {
             }
 
             Button { onOpenTerminal() } label: {
-                Label(AppLocalized("Open Terminal"), image: PsycheIcon.navTerminal.rawValue)
+                PsycheLabel(AppLocalized("Open Terminal"), icon: .navTerminal)
             }
 
             Button { onOpenBrowser() } label: {
-                Label(AppLocalized("Open Browser"), image: PsycheIcon.navBrowser.rawValue)
+                PsycheLabel(AppLocalized("Open Browser"), icon: .navBrowser)
             }
 
             Button { onBrowseFiles() } label: {
-                Label(AppLocalized("Browse Chat Files"), image: PsycheIcon.navFiles.rawValue)
+                PsycheLabel(AppLocalized("Browse Chat Files"), icon: .navFiles)
             }
 
             Divider()
 
             Button { onSkills() } label: {
-                Label(AppLocalized("Skills in Session"), image: PsycheIcon.navSkills.rawValue)
+                PsycheLabel(AppLocalized("Skills in Session"), icon: .navSkills)
             }
 
             Button { onMCPs() } label: {
-                Label(AppLocalized("MCPs in Session"), image: PsycheIcon.navMcp.rawValue)
+                PsycheLabel(AppLocalized("MCPs in Session"), icon: .navMcp)
             }
 
             if memoryEnabled {
                 Button { onMemories() } label: {
-                    Label(AppLocalized("Memories in Session"), image: PsycheIcon.navMemory.rawValue)
+                    PsycheLabel(AppLocalized("Memories in Session"), icon: .navMemory)
                 }
             }
 
@@ -439,7 +439,7 @@ private struct ChatTrailingMenu: View, Equatable {
                 get: { speakEnabled },
                 set: { setSpeakEnabled($0) }
             )) {
-                Label(AppLocalized("Speak Responses"), image: "psyche_speaker_quiet")
+                PsycheLabel(AppLocalized("Speak Responses"), icon: .speakerQuiet)
             }
 
             // [T-keepawake-submenu] One "Keep Screen On" row opening a submenu
@@ -451,17 +451,17 @@ private struct ChatTrailingMenu: View, Equatable {
                         get: { keepAwakeEnabled },
                         set: { setKeepAwake($0) }
                     )) {
-                        Label(AppLocalized("Keep Screen On"), image: "psyche_sun")
+                        PsycheLabel(AppLocalized("Keep Screen On"), icon: .sun)
                     }
                     Toggle(isOn: Binding(
                         get: { screenSaverNowEnabled },
                         set: { setScreenSaverNow($0) }
                     )) {
-                        Label(AppLocalized("Use Screen Saver"), image: "psyche_moon")
+                        PsycheLabel(AppLocalized("Use Screen Saver"), icon: .moon)
                     }
                 } label: {
-                    Label(AppLocalized("Keep Screen On"),
-                          systemImage: keepAwakeEnabled || screenSaverNowEnabled ? "sun.max.fill" : "sun.max")
+                    PsycheLabel(AppLocalized("Keep Screen On"),
+                                systemName: keepAwakeEnabled || screenSaverNowEnabled ? "sun.max.fill" : "sun.max")
                 }
             }
 
@@ -475,7 +475,7 @@ private struct ChatTrailingMenu: View, Equatable {
                         get: { enhancedCacheEnabled },
                         set: { setEnhancedCache($0) }
                     )) {
-                        Label(AppLocalized("Enhanced Cache"), image: "psyche_cycle")
+                        PsycheLabel(AppLocalized("Enhanced Cache"), icon: .cycle)
                     }
                 }
 
@@ -489,7 +489,7 @@ private struct ChatTrailingMenu: View, Equatable {
                     )) {
                         // [T-codex-speed-icons] Same outline bolt as Fast in
                         // the Speed submenu; the switch itself is unchanged.
-                        Label(AppLocalized("Enable Fast Mode"), systemImage: SpeedTier.fast.symbol)
+                        PsycheLabel(AppLocalized("Enable Fast Mode"), systemName: SpeedTier.fast.symbol)
                     }
                 } else if showFastModeToggle {
                     Menu {
@@ -498,17 +498,17 @@ private struct ChatTrailingMenu: View, Equatable {
                             set: { setSpeedTier($0) }
                         )) {
                             ForEach(SpeedTier.allCases, id: \.self) { tier in
-                                Label(tier.title, systemImage: tier.symbol).tag(tier)
+                                PsycheLabel(tier.title, systemName: tier.symbol).tag(tier)
                             }
                         } label: { EmptyView() }
                     } label: {
-                        Label {
+                        SwiftUI.Label {
                             // [T-fast-mode-menu-name] Named after the feature
                             // users know ("Fast Mode"), not "Speed".
                             Text(AppLocalized("Fast Mode"))
                             Text(verbatim: speedTier.title)
                         } icon: {
-                            Image(systemName: SpeedTier.entrySymbol)
+                            PsycheIconView(systemName: SpeedTier.entrySymbol, size: 18)
                         }
                     }
                 }
@@ -517,7 +517,7 @@ private struct ChatTrailingMenu: View, Equatable {
             Divider()
 
             Button { onTokenUsage() } label: {
-                Label(AppLocalized("Token Usage"), image: PsycheIcon.navUsage.rawValue)
+                PsycheLabel(AppLocalized("Token Usage"), icon: .navUsage)
             }
 
             #if DEBUG
@@ -525,11 +525,11 @@ private struct ChatTrailingMenu: View, Equatable {
 
             Button { onCopyRequests() } label: {
                 let n = LastAPIRequestBody.shared.getAll().count
-                Label("Copy Requests (\(n))", image: "psyche_doc_upload")
+                PsycheLabel("Copy Requests (\(n))", icon: .docUpload)
             }
 
             Button { onCopySessionData() } label: {
-                Label("Copy Session Data", image: "psyche_upload")
+                PsycheLabel("Copy Session Data", icon: .upload)
             }
             #endif
         } label: {
@@ -667,8 +667,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIButton {
         let button = HitPaddedButton(type: .system)
-        let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: 22)
-            ?? UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+        let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: 22) ?? UIImage()
         button.setImage(ellipsisImage, for: .normal)
         button.tintColor = UIColor(ChatColors.primaryText)
         button.showsMenuAsPrimaryAction = true
@@ -722,7 +721,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         // sync rows (user-requested layout).
         groups.append(UIMenu(options: .displayInline, children: [
             UIAction(title: AppLocalized("Compact Messages"),
-                     image: PsycheIcon.collapse.uiImage(pointSize: menuIconPointSize) ?? UIImage(systemName: "arrow.down.right.and.arrow.up.left"),
+                     image: PsycheIcon.collapse.uiImage(pointSize: menuIconPointSize),
                      attributes: key.messagesEmpty ? [.disabled] : []) { _ in coordinator.parent.onCompact() },
             UIAction(title: AppLocalized("Clear Chat"),
                      image: PsycheIcon.uiImage(for: "trash", pointSize: menuIconPointSize),
@@ -735,10 +734,10 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let disabled: UIMenuElement.Attributes = (!key.hasSession || key.isForcePulling) ? [.disabled] : []
             groups.append(UIMenu(options: .displayInline, children: [
                 UIAction(title: AppLocalized("Force iCloud Sync"),
-                         image: PsycheIcon.cloudUpload.uiImage(pointSize: menuIconPointSize) ?? UIImage(systemName: "icloud.and.arrow.up"),
+                         image: PsycheIcon.cloudUpload.uiImage(pointSize: menuIconPointSize),
                          attributes: disabled) { _ in coordinator.parent.onForceSync() },
                 UIAction(title: AppLocalized("Force Pull Messages"),
-                         image: PsycheIcon.cloudDownload.uiImage(pointSize: menuIconPointSize) ?? UIImage(systemName: "icloud.and.arrow.down"),
+                         image: PsycheIcon.cloudDownload.uiImage(pointSize: menuIconPointSize),
                          attributes: disabled) { _ in coordinator.parent.onForcePull() },
             ]))
         }
@@ -819,21 +818,21 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let fastOn = key.speedTier != .standard
             // [T-codex-speed-icons] Outline bolt, as Fast in the Speed submenu.
             modelControlGroup.append(UIAction(title: AppLocalized("Enable Fast Mode"),
-                                              image: UIImage(systemName: SpeedTier.fast.symbol),
+                                              image: PsycheIcon.uiImage(for: SpeedTier.fast.symbol, pointSize: menuIconPointSize),
                                               state: fastOn ? .on : .off) { _ in
                 coordinator.parent.setSpeedTier(fastOn ? .standard : .fast)
             })
         } else if key.showFastModeToggle {
             let tiers = SpeedTier.allCases.map { tier in
                 UIAction(title: tier.title,
-                         image: UIImage(systemName: tier.symbol),
+                         image: PsycheIcon.uiImage(for: tier.symbol, pointSize: menuIconPointSize),
                          state: key.speedTier == tier ? .on : .off) { _ in
                     coordinator.parent.setSpeedTier(tier)
                 }
             }
             // [T-fast-mode-menu-name] Same entry name as the SwiftUI menu.
             let speedMenu = UIMenu(title: AppLocalized("Fast Mode"),
-                                   image: UIImage(systemName: SpeedTier.entrySymbol),
+                                   image: PsycheIcon.uiImage(for: SpeedTier.entrySymbol, pointSize: menuIconPointSize),
                                    options: .singleSelection,
                                    children: tiers)
             speedMenu.subtitle = key.speedTier.title
@@ -856,9 +855,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let n = LastAPIRequestBody.shared.getAll().count
             completion([
                 UIAction(title: "Copy Requests (\(n))",
-                         image: PsycheIcon.docUpload.uiImage(pointSize: menuIconPointSize) ?? UIImage(systemName: "arrow.up.doc")) { _ in coordinator.parent.onCopyRequests() },
+                         image: PsycheIcon.docUpload.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onCopyRequests() },
                 UIAction(title: "Copy Session Data",
-                         image: PsycheIcon.upload.uiImage(pointSize: menuIconPointSize) ?? UIImage(systemName: "tray.and.arrow.up")) { _ in coordinator.parent.onCopySessionData() },
+                         image: PsycheIcon.upload.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onCopySessionData() },
             ])
         })
         #endif
@@ -918,8 +917,7 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
 
         init(menu: ChatTrailingMenuButton) {
             inner = ChatTrailingMenuButton.Coordinator(parent: menu)
-            let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: 22)
-                ?? UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+            let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: 22) ?? UIImage()
             item = UIBarButtonItem(image: ellipsisImage, menu: nil)
             // Same colour as ChatTrailingMenuButton. A bar item otherwise takes
             // the app tint; iOS 26's glass hides that, iOS 16-18 would show it.

@@ -313,7 +313,7 @@ struct AgentCallbackCellView: View {
                                                    reason: "user cancelled via card",
                                                    silent: false)
                 } label: {
-                    Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                    PsycheLabel(AppLocalized("Cancel scheduled task"), systemName: "calendar.badge.minus")
                 }
             }
             Button {
@@ -321,10 +321,10 @@ struct AgentCallbackCellView: View {
             } label: {
                 // [T-scheduled-task-card] The body of a scheduled firing is
                 // the injected prompt, not a result — say so.
-                Label(callback.kind == .scheduled
+                PsycheLabel(callback.kind == .scheduled
                         ? AppLocalized("Copy prompt")
                         : AppLocalized("Copy result"),
-                      systemImage: "doc.on.doc")
+                      systemName: "doc.on.doc")
             }
         }
         // [T-agent-callback-card-width] Horizontal inset deliberately NOT applied

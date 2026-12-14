@@ -71,7 +71,7 @@ struct BotSegmentsSheet: View {
                                         Button(role: .destructive) {
                                             archive(thread)
                                         } label: {
-                                            Label("Archive", systemImage: "archivebox")
+                                            PsycheLabel("Archive", icon: .archiveBox)
                                         }
                                     }
                             }

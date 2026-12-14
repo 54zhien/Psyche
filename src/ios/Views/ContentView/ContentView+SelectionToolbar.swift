@@ -19,17 +19,16 @@ extension ContentView {
                 Button {
                     exportSessions(ids: selectedIds, format: .json)
                 } label: {
-                    Label("JSON", image: "psyche_file_doc")
+                    Label("JSON", image: PsycheFileTypeIcon.doc.rawValue)
                 }
                 Button {
                     exportSessions(ids: selectedIds, format: .plainText)
                 } label: {
-                    Label("Plain Text", image: "psyche_text_align_left")
+                    PsycheLabel("Plain Text", icon: .textAlignLeft)
                 }
             } label: {
                 VStack(spacing: PsycheSpacing.xs) {
-                    PsycheIconView(systemName: "square.and.arrow.up")
-                        .font(.system(size: 20))
+                    PsycheIconView(.share, size: 20)
                         .accessibilityHidden(true)
                     Text("Export")
                         .font(PsycheTypography.labelSmall)

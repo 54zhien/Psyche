@@ -59,8 +59,7 @@ struct BotHandoffBanner: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                             .lineLimit(1)
 
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
+                        PsycheIconView(systemName: "chevron.right", size: 11, fallbackWeight: .semibold)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                     .padding(.horizontal, PsycheSpacing.mdPlus)
@@ -145,8 +144,7 @@ struct BotHandoffDetailSheet: View {
             Group {
                 if handoffs.isEmpty {
                     VStack(spacing: PsycheSpacing.sm) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 28))
+                        PsycheIconView(systemName: "arrow.triangle.branch", size: 28)
                             .foregroundStyle(PsycheColors.textTertiary)
                         Text("No handoffs in this thread")
                             .font(PsycheTypography.bodyMedium)

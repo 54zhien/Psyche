@@ -63,7 +63,7 @@ struct OnboardingModelSelectionView: View {
                                 Button {
                                     fetchMissingModels()
                                 } label: {
-                                    Label("Retry", image: "psyche_refresh")
+                                    PsycheLabel("Retry", icon: .refresh, iconSize: 14)
                                         .font(PsycheTypography.labelLarge)
                                         .foregroundStyle(PsycheColors.textPrimary)
                                         .padding(.horizontal, PsycheSpacing.md)
@@ -193,7 +193,7 @@ struct OnboardingModelSelectionView: View {
     }
 
     private var manualAddLabel: some View {
-        Label("Add Model Manually", image: "psyche_plus")
+        PsycheLabel("Add Model Manually", icon: .plus, iconSize: 14)
             .font(PsycheTypography.labelLarge)
             .foregroundStyle(PsycheColors.textPrimary)
             .padding(.horizontal, PsycheSpacing.md)

@@ -220,13 +220,13 @@ struct EnvironmentVariablesView: View {
             Button(role: .destructive) {
                 store.delete(id: entry.id)
             } label: {
-                Label(AppLocalized("Delete"), image: "psyche_trash")
+                PsycheLabel(AppLocalized("Delete"), icon: .trash)
             }
             Button {
                 store.setEnabled(id: entry.id, !isEnabled)
             } label: {
-                Label(isEnabled ? AppLocalized("Disable") : AppLocalized("Enable"),
-                      systemImage: isEnabled ? "pause.circle" : "play.circle")
+                PsycheLabel(isEnabled ? AppLocalized("Disable") : AppLocalized("Enable"),
+                            icon: isEnabled ? .pauseCircle : .playCircle)
             }
             .tint(isEnabled ? .gray : .green)
         }

@@ -19,12 +19,14 @@ import os.log
 extension ChatStore {
     // MARK: - Private Helpers
 
+    nonisolated static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
     func nextSortOrder(sessionId: String) -> Int {
         let sql = "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM messages WHERE session_id = ?"
         var stmt: OpaquePointer?
         var order = 0
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (sessionId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: sessionId)
             if sqlite3_step(stmt) == SQLITE_ROW {
                 order = Int(sqlite3_column_int64(stmt, 0))
             }
@@ -43,15 +45,21 @@ extension ChatStore {
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_double(stmt, 1, Date().timeIntervalSince1970)
-            sqlite3_bind_text(stmt, 2, (sessionId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 2, value: sessionId)
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)
     }
 
+    func bindText(_ stmt: OpaquePointer?, index: Int32, value: String) {
+        value.withCString { cStr in
+            sqlite3_bind_text(stmt, index, cStr, -1, Self.sqliteTransient)
+        }
+    }
+
     func bindOptionalText(_ stmt: OpaquePointer?, index: Int32, value: String?) {
         if let value {
-            sqlite3_bind_text(stmt, index, (value as NSString).utf8String, -1, nil)
+            bindText(stmt, index: index, value: value)
         } else {
             sqlite3_bind_null(stmt, index)
         }

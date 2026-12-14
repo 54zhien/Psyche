@@ -47,17 +47,17 @@ struct AgentLoopModelsSection: View {
                 Button {
                     showAddModels = true
                 } label: {
-                    Label("Add Models", image: "psyche_cpu")
+                    PsycheLabel("Add Models", icon: .cpu)
                 }
                 if !availableGroups.isEmpty {
                     Button {
                         showAddGroups = true
                     } label: {
-                        Label("Add Group", image: "psyche_nav_model_groups")
+                        PsycheLabel("Add Group", icon: .navModelGroups)
                     }
                 }
             } label: {
-                Label("Add Models or Groups", image: "psyche_plus_circle")
+                PsycheLabel("Add Models or Groups", icon: .plusCircle, iconSize: 16)
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textAccent)
             }

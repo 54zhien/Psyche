@@ -131,7 +131,7 @@ struct AssistantBlockView: View {
                 Button {
                     UIPasteboard.general.string = block.content
                 } label: {
-                    Label(AppLocalized("Copy Error"), image: "psyche_copy")
+                    PsycheLabel(AppLocalized("Copy Error"), icon: .copy)
                 }
             }
         }
@@ -386,14 +386,14 @@ struct ToolCapsuleView: View {
                     Button {
                         UIPasteboard.general.string = toolDetailsClipboard
                     } label: {
-                        Label(AppLocalized("Copy Tool Details"), image: "psyche_copy")
+                        PsycheLabel(AppLocalized("Copy Tool Details"), icon: .copy)
                     }
                     // [T-in-chat-search] Read at tap time, like the clipboard dump.
                     if let open = searchHighlights?.openSearch {
                         Button {
                             open(nil)
                         } label: {
-                            Label(AppLocalized("Search in Chat"), image: "psyche_search")
+                            PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
                         }
                     }
                     // [T-ios-retry-hide-when-processing] Only expose the
@@ -417,7 +417,7 @@ struct ToolCapsuleView: View {
                                 userInfo: ["blockId": block.id]
                             )
                         } label: {
-                            Label(AppLocalized("Re-run From Here"), image: "psyche_refresh")
+                            PsycheLabel(AppLocalized("Re-run From Here"), icon: .refresh)
                         }
                     }
                     // [T-ios-memory-write-revoke] Undo the daily-log entry this
@@ -429,7 +429,7 @@ struct ToolCapsuleView: View {
                         Button(role: .destructive) {
                             showRevokeMemoryAlert = true
                         } label: {
-                            Label(AppLocalized("Undo This Memory Write"), systemImage: "trash.slash")
+                            PsycheLabel(AppLocalized("Undo This Memory Write"), icon: .trashSlash)
                         }
                     }
                 }
@@ -1214,9 +1214,7 @@ struct ThinkingLevelSheetView: View {
             onSelect(level)
         } label: {
             HStack {
-                Image("ThinkingIcon")
-                    .resizable()
-                    .frame(width: 16, height: 16)
+                PsycheIconView(.thinking, size: 16)
                     .opacity(level == .off ? 0.4 : 1.0)
                 Text(level.displayName)
                     .foregroundStyle(.primary)

@@ -1,9 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0D0D0D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <g transform="translate(-2.6150 -2.3714) scale(1.2179)">
-    <rect x="4.05" y="6.95" width="6.3" height="10.1" rx="3.15"/>
-    <rect x="13.65" y="8.55" width="6.3" height="10.1" rx="3.15"/>
-    <circle cx="7.2" cy="12" r="1.05" fill="#0D0D0D" stroke="none"/>
-    <circle cx="16.8" cy="13.6" r="1.05" fill="#0D0D0D" stroke="none"/>
-    <path d="M7.2 6.95v-2 M16.8 8.55v-2"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <path d="M6.89 11.89Q6.25 11.83 5.89 11.74Q5.53 11.64 5.19 11.48Q4.85 11.32 4.54 11.11Q4.24 10.89 3.97 10.63Q3.71 10.36 3.53 10.11Q3.35 9.85 3.31 9.8Q3.28 9.75 3.12 9.41Q2.96 9.07 2.86 8.71Q2.77 8.35 2.73 7.97Q2.7 7.6 2.73 7.23Q2.77 6.85 2.86 6.49Q2.96 6.13 3.12 5.79Q3.28 5.45 3.49 5.14Q3.71 4.84 3.97 4.57Q4.24 4.31 4.54 4.09Q4.85 3.88 5.19 3.72Q5.53 3.56 5.89 3.46Q6.25 3.37 6.63 3.33Q7 3.3 7.37 3.33Q7.75 3.37 7.87 3.4Q7.99 3.43 8.23 3.49Q8.47 3.56 8.81 3.72Q9.15 3.88 9.46 4.09Q9.76 4.31 10.03 4.57Q10.29 4.84 10.51 5.14Q10.72 5.45 10.88 5.79Q11.04 6.13 11.14 6.49Q11.23 6.85 11.27 7.23Q11.3 7.6 11.29 7.74L11.28 7.88" stroke="#0D0D0D" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="6.7" cy="7.3" r="0.84" fill="#0D0D0D"/>
+  <rect x="9.4" y="10.6" width="11.4" height="9.4" rx="4" stroke="#0D0D0D" stroke-width="1.65" stroke-linejoin="round"/>
+  <circle cx="13.2" cy="15.3" r="1" fill="#0D0D0D"/>
+  <circle cx="17" cy="15.3" r="1" fill="#0D0D0D"/>
 </svg>

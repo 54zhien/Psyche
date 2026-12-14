@@ -350,17 +350,17 @@ private struct AlarmRowView: View {
         switch alarm.state {
         case "alerting":
             if #available(iOS 17.0, *) {
-                Image(systemName: "bell.fill")
+                PsycheIconView(systemName: "bell.fill", size: 16)
                     .foregroundStyle(PsycheColors.statusWarningText)
                     .symbolEffect(.pulse, isActive: !reduceMotion)
                     .accessibilityHidden(true)
             } else {
-                Image(systemName: "bell.fill")
+                PsycheIconView(systemName: "bell.fill", size: 16)
                     .foregroundStyle(PsycheColors.statusWarningText)
                     .accessibilityHidden(true)
             }
         case "countdown":
-            Image(systemName: "timer")
+            PsycheIconView(systemName: "timer", size: 16)
                 .foregroundStyle(PsycheColors.textAccent)
                 .accessibilityHidden(true)
         default:

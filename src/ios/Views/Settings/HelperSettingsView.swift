@@ -105,14 +105,14 @@ struct HelperSettingsView: View {
                 Button {
                     move(definition, by: -1)
                 } label: {
-                    Label("Move Up", image: "psyche_arrow_up")
+                    PsycheLabel("Move Up", icon: .arrowUp)
                 }
             }
             if index + 1 < roster.endIndex {
                 Button {
                     move(definition, by: 1)
                 } label: {
-                    Label("Move Down", image: PsycheIcon.arrowDown.rawValue)
+                    PsycheLabel("Move Down", icon: .arrowDown)
                 }
             }
         }

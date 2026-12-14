@@ -681,22 +681,22 @@ struct MessageListTestView: View {
                             }
                         }
                     } label: {
-                        Label("Built-in Sample", image: "psyche_file_doc")
+                        Label("Built-in Sample", image: PsycheFileTypeIcon.doc.rawValue)
                     }
                     Button {
                         showPasteSheet = true
                     } label: {
-                        Label("Paste Session JSON", image: "psyche_copy")
+                        PsycheLabel("Paste Session JSON", icon: .copy)
                     }
                     Button {
                         if let str = UIPasteboard.general.string {
                             simulator.loadSessionData(str)
                         }
                     } label: {
-                        Label("From Clipboard", systemImage: "arrow.down.doc")
+                        PsycheLabel("From Clipboard", systemName: "arrow.down.doc")
                     }
                 } label: {
-                    Label("Load", systemImage: "tray.and.arrow.down")
+                    PsycheLabel("Load", systemName: "tray.and.arrow.down", iconSize: 13)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Color.blue.opacity(0.15)).clipShape(Capsule())
@@ -722,7 +722,7 @@ struct MessageListTestView: View {
                 }
 
                 Button { simulator.loadAllInstantly() } label: {
-                    Image(systemName: "forward.end.fill")
+                    PsycheIconView(systemName: "forward.end.fill", size: 13, fallbackWeight: .semibold)
                 }
                 .accessibilityIdentifier("loadAllButton")
                 .font(.caption.weight(.semibold))
@@ -743,8 +743,7 @@ struct MessageListTestView: View {
                 Button {
                     simulator.vm.forceScrollToBottom.send()
                 } label: {
-                    Image(systemName: "arrow.down.to.line")
-                        .font(.caption.weight(.semibold))
+                    PsycheIconView(systemName: "arrow.down.to.line", size: 13, fallbackWeight: .semibold)
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Color.orange.opacity(0.15)).clipShape(Capsule())
                 }

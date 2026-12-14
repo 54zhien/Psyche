@@ -949,7 +949,7 @@ struct FolderPackageListView: View {
                     Button(role: .destructive) {
                         pendingDelete = pkg
                     } label: {
-                        Label(AppLocalized("Delete"), image: "psyche_trash")
+                        PsycheLabel(AppLocalized("Delete"), icon: .trash)
                     }
                 }
                     .settingsNovaListCardRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
@@ -1472,7 +1472,7 @@ struct ServerPackageListView: View {
                         Button(role: .destructive) {
                             pendingConfirm = .delete(e.asPackage)
                         } label: {
-                            Label(AppLocalized("Delete"), image: "psyche_trash")
+                            PsycheLabel(AppLocalized("Delete"), icon: .trash)
                         }
                         .disabled(downloadingKey != nil || loading)
                     }

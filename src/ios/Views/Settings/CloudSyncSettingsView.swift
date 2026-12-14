@@ -302,8 +302,7 @@ struct CloudSyncSettingsView: View {
     // MARK: - Helpers
 
     private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9))
+        PsycheIconView(systemName: systemName, size: 10)
             .foregroundStyle(.white)
             .frame(width: 21, height: 21)
             .background(color, in: Circle())
@@ -390,8 +389,7 @@ private struct DeviceSyncSection: View {
     }
 
     private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9))
+        PsycheIconView(systemName: systemName, size: 10)
             .foregroundStyle(.white)
             .frame(width: 21, height: 21)
             .background(color, in: Circle())
@@ -405,7 +403,7 @@ private struct DeviceSyncSection: View {
                 set: { engine.setDeviceSyncEnabled(device.id, enabled: $0) }
             )) {
                 HStack {
-                    Image(systemName: deviceIcon)
+                    PsycheIconView(systemName: deviceIcon, size: 17)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(device.deviceName)
@@ -487,7 +485,7 @@ struct RemoteDeviceSessionsView: View {
                             Button {
                                 forkSession(session)
                             } label: {
-                                Label("Fork", image: "psyche_route_split")
+                                PsycheLabel("Fork", icon: .routeSplit, iconSize: 13)
                                     .font(.caption)
                             }
                             .buttonStyle(.bordered)
@@ -498,7 +496,7 @@ struct RemoteDeviceSessionsView: View {
                         Button {
                             forkSession(session)
                         } label: {
-                            Label("Fork Session", image: "psyche_route_split")
+                            PsycheLabel("Fork Session", icon: .routeSplit)
                         }
                     }
                 }

@@ -179,8 +179,7 @@ struct BotRoomChatView: View {
                     isComposerFocused = false
                     showSettingsSheet = true
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 16, weight: .medium))
+                    PsycheIconView(systemName: "slider.horizontal.3", size: 16, fallbackWeight: .medium)
                         .foregroundStyle(PsycheColors.iconPrimary)
                 }
                 .disabled(room == nil)
@@ -240,8 +239,7 @@ struct BotRoomChatView: View {
                     isComposerFocused = true
                 } label: {
                     HStack(spacing: PsycheSpacing.xsPlus) {
-                        Image(systemName: "at")
-                            .font(.system(size: 13, weight: .semibold))
+                        PsycheIconView(systemName: "at", size: 13, fallbackWeight: .semibold)
                         Text("Ask @everyone")
                             .font(PsycheTypography.labelLarge)
                     }
@@ -386,8 +384,7 @@ struct BotRoomChatView: View {
                         applyMentionCompletion("everyone")
                     } label: {
                         HStack(spacing: PsycheSpacing.xs) {
-                            Image(systemName: "person.2.fill")
-                                .font(.system(size: 11, weight: .semibold))
+                            PsycheIconView(systemName: "person.2.fill", size: 11, fallbackWeight: .semibold)
                             Text("@everyone")
                                 .font(PsycheTypography.labelMedium)
                         }
@@ -410,8 +407,7 @@ struct BotRoomChatView: View {
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
                             if isHeld {
-                                Image(systemName: "pause.circle.fill")
-                                    .font(.system(size: 12))
+                                PsycheIconView(systemName: "pause.circle.fill", size: 12)
                                     .foregroundStyle(PsycheColors.textTertiary)
                             }
                         }
@@ -442,8 +438,7 @@ struct BotRoomChatView: View {
                 Button {
                     orchestrator.stopRound(roomId: roomId)
                 } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 14, weight: .bold))
+                    PsycheIconView(systemName: "stop.fill", size: 14, fallbackWeight: .bold)
                         .foregroundStyle(.white)
                         .frame(width: 34, height: 34)
                         .background(PsycheColors.statusErrorText, in: Circle())
@@ -454,8 +449,7 @@ struct BotRoomChatView: View {
                 Button {
                     sendDraft()
                 } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
+                    PsycheIconView(systemName: "arrow.up", size: 15, fallbackWeight: .bold)
                         .foregroundStyle(.white)
                         .frame(width: 34, height: 34)
                         .background(
@@ -718,7 +712,7 @@ struct BotRoomSettingsSheet: View {
                                         }
                                     }
                                     Spacer(minLength: 0)
-                                    Image(systemName: isMember ? "checkmark.circle.fill" : "circle")
+                                    PsycheIconView(systemName: isMember ? "checkmark.circle.fill" : "circle", size: 20)
                                         .foregroundStyle(isMember ? roomPsycheViolet : PsycheColors.textTertiary)
                                 }
                                 .contentShape(Rectangle())
@@ -729,9 +723,10 @@ struct BotRoomSettingsSheet: View {
                                 Button {
                                     toggleHold(botId: bot.id)
                                 } label: {
-                                    Label(
+                                    PsycheLabel(
                                         LocalizedStringKey(isHeld ? "Paused" : "Pause"),
-                                        systemImage: isHeld ? "pause.circle.fill" : "pause.circle"
+                                        systemName: isHeld ? "pause.circle.fill" : "pause.circle",
+                                        iconSize: 13
                                     )
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(isHeld ? PsycheColors.statusWarningText : PsycheColors.textSecondary)

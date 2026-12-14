@@ -117,8 +117,7 @@ struct ModelQuotaMemberPill: View {
                 Button(action: onTap) {
                     HStack(spacing: 2) {
                         if pill.isManual {
-                            Image(systemName: "hand.point.up.left.fill")
-                                .font(.system(size: 7))
+                            PsycheIconView(.handPointUpLeftFilled, size: 7)
                                 .accessibilityHidden(true)
                         }
                         Text(pill.text)
@@ -182,8 +181,7 @@ struct ModelQuotaHintView: View {
         switch hint {
         case .modelSpecific(let status, let detail, let isManual):
             HStack(spacing: 2) {
-                Image(systemName: QuotaHintStyle.icon(status))
-                    .font(.system(size: 9))
+                PsycheIconView(systemName: QuotaHintStyle.icon(status), size: 9)
                     .accessibilityHidden(true)
                 Text(detail ?? QuotaHintStyle.word(status))
                     .font(.system(size: 9, weight: .medium).monospacedDigit())

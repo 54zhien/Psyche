@@ -658,7 +658,7 @@ struct HelperBlockView: View {
                     PsycheIconView(systemName: "arrow.up.circle").font(.system(size: 11)).foregroundStyle(.orange)
                 }
                 if background {
-                    Image(systemName: "arrow.turn.down.left").font(.system(size: 10)).foregroundStyle(ChatColors.tertiaryText)
+                    PsycheIconView(systemName: "arrow.turn.down.left", size: 10).foregroundStyle(ChatColors.tertiaryText)
                 }
             }
         }
@@ -975,9 +975,7 @@ struct HelperDetailCard: View {
                             // now would not affect the run.
                             if let level = r.badge {
                                 HStack(spacing: 2) {
-                                    Image("ThinkingIcon")
-                                        .resizable()
-                                        .frame(width: 6, height: 6)
+                                    PsycheIconView(.thinking, size: 7)
                                         .opacity(level.isEnabled ? 1.0 : 0.4)
                                     Text(level.displayName)
                                         .font(.system(size: 8, weight: .medium))
@@ -1249,8 +1247,7 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.card, style: .continuous)
         VStack(spacing: 0) {
             HStack(spacing: PsycheSpacing.sm) {
-                Image(systemName: icon)
-                    .font(PsycheTypography.labelMedium)
+                PsycheIconView(systemName: icon, size: 13)
                     .foregroundStyle(iconTint)
                     .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
                     .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.md))

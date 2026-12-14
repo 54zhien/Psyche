@@ -248,7 +248,7 @@ extension SelectableMarkdownView {
                 } else if let tableAttach = attachment as? TableAttachment {
                     let copyTableAction = UIAction(
                         title: AppLocalized("Copy Table"),
-                        image: UIImage(systemName: "tablecells")
+                        image: PsycheIcon.uiImage(for: "tablecells", pointSize: 18)
                     ) { _ in
                         UIPasteboard.general.string = tableAttach.plainText()
                     }

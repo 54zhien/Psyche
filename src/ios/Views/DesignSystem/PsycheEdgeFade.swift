@@ -233,10 +233,11 @@ struct PsycheBottomScrollEdgeHost: ViewModifier {
 }
 
 /// Extends Apple's native iOS 26 `.soft` top scroll-edge effect on any SwiftUI ScrollView / List
-/// to match the Chat page's `safeAreaInsets.top + topFadeExtraHeight` host band without adding
-/// resting whitespace above the first scrolled item or intercepting touches.
+/// to cover the top bar plus `extraHeight` without adding resting whitespace above the first
+/// scrolled item or intercepting touches.
 struct PsycheTopScrollEdgeHostModifier: ViewModifier {
     var extraHeight: CGFloat = PsycheMetrics.Conversation.topFadeExtraHeight
+    var minimumTopBarHeight: CGFloat = 52
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -244,10 +245,13 @@ struct PsycheTopScrollEdgeHostModifier: ViewModifier {
             content
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .overlay {
-                    PsycheTopScrollEdgeHostOverlay(extraHeight: extraHeight)
-                        .ignoresSafeArea(.container, edges: .top)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    PsycheTopScrollEdgeHostOverlay(
+                        extraHeight: extraHeight,
+                        minimumTopBarHeight: minimumTopBarHeight
+                    )
+                    .ignoresSafeArea(.container, edges: .top)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
         } else {
             content
@@ -255,16 +259,74 @@ struct PsycheTopScrollEdgeHostModifier: ViewModifier {
     }
 }
 
+/// Extends Apple's native iOS 26 `.soft` bottom scroll-edge effect on Home above the floating
+/// bottom dock (respecting the live keyboard frame when visible).
+struct PsycheHomeBottomScrollEdgeHostModifier: ViewModifier {
+    var dockHeight: CGFloat = 56
+    var extraHeight: CGFloat = PsycheMetrics.Conversation.homeBottomFadeExtraHeight
+    var isKeyboardVisible: Bool = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
+            content
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .overlay {
+                    PsycheBottomScrollEdgeHostOverlay(
+                        dockHeight: dockHeight,
+                        extraHeight: extraHeight,
+                        isKeyboardVisible: isKeyboardVisible
+                    )
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+        } else {
+            content
+                .overlay(alignment: .bottom) {
+                    PsycheEdgeFadeBar(direction: .bottom, height: PsycheMetrics.Conversation.bottomFadeHeight)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                }
+        }
+    }
+}
+
 @available(iOS 26.0, *)
 private struct PsycheTopScrollEdgeHostOverlay: UIViewRepresentable {
     let extraHeight: CGFloat
+    let minimumTopBarHeight: CGFloat
 
     func makeUIView(context: Context) -> PsycheTopScrollEdgeHostContainerView {
-        PsycheTopScrollEdgeHostContainerView(extraHeight: extraHeight)
+        PsycheTopScrollEdgeHostContainerView(
+            extraHeight: extraHeight,
+            minimumTopBarHeight: minimumTopBarHeight
+        )
     }
 
     func updateUIView(_ uiView: PsycheTopScrollEdgeHostContainerView, context: Context) {
         uiView.extraHeight = extraHeight
+        uiView.minimumTopBarHeight = minimumTopBarHeight
+    }
+}
+
+@available(iOS 26.0, *)
+private struct PsycheBottomScrollEdgeHostOverlay: UIViewRepresentable {
+    let dockHeight: CGFloat
+    let extraHeight: CGFloat
+    let isKeyboardVisible: Bool
+
+    func makeUIView(context: Context) -> PsycheBottomScrollEdgeHostContainerView {
+        PsycheBottomScrollEdgeHostContainerView(
+            dockHeight: dockHeight,
+            extraHeight: extraHeight,
+            isKeyboardVisible: isKeyboardVisible
+        )
+    }
+
+    func updateUIView(_ uiView: PsycheBottomScrollEdgeHostContainerView, context: Context) {
+        uiView.dockHeight = dockHeight
+        uiView.extraHeight = extraHeight
+        uiView.isKeyboardVisible = isKeyboardVisible
     }
 }
 
@@ -277,13 +339,22 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
         }
     }
 
+    var minimumTopBarHeight: CGFloat {
+        didSet {
+            guard abs(oldValue - minimumTopBarHeight) > 0.5 else { return }
+            updateHostFrame()
+        }
+    }
+
     private let topHost = UIView(frame: .zero)
     private let topSpacer = UIView(frame: .zero)
     private let interaction = UIScrollEdgeElementContainerInteraction()
     private weak var boundScrollView: UIScrollView?
+    nonisolated(unsafe) private var contentInsetObserver: NSKeyValueObservation?
 
-    init(extraHeight: CGFloat) {
+    init(extraHeight: CGFloat, minimumTopBarHeight: CGFloat) {
         self.extraHeight = extraHeight
+        self.minimumTopBarHeight = minimumTopBarHeight
         super.init(frame: .zero)
         backgroundColor = .clear
         isUserInteractionEnabled = false
@@ -303,9 +374,13 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
         addSubview(topHost)
     }
 
+    deinit {
+        contentInsetObserver?.invalidate()
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("Use init(extraHeight:)")
+        fatalError("Use init(extraHeight:minimumTopBarHeight:)")
     }
 
     override func didMoveToWindow() {
@@ -328,14 +403,23 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
     }
 
     private func updateHostFrame() {
-        // When overlaid with `.ignoresSafeArea(.container, edges: .top)`, `safeAreaInsets.top`
-        // can omit the navigation bar height. Combine with `boundScrollView.adjustedContentInset.top`
-        // (capped to avoid oversized custom insets) plus `extraHeight` so the `.soft` fade always
-        // extends cleanly beneath the top navigation controls.
+        let windowTopSafe = window?.safeAreaInsets.top ?? safeAreaInsets.top
         let scrollTop = boundScrollView?.adjustedContentInset.top ?? 0
-        let baseTop = max(safeAreaInsets.top, min(scrollTop, safeAreaInsets.top + 64))
-        let height = max(0, baseTop + extraHeight)
-        let frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, height))
+        let fallbackBottom = max(windowTopSafe + minimumTopBarHeight, scrollTop, safeAreaInsets.top)
+        let barBottom: CGFloat
+        if let vc = findHostingViewController(),
+           let nav = vc.navigationController,
+           !nav.isNavigationBarHidden,
+           nav.navigationBar.window != nil,
+           nav.navigationBar.bounds.height > 1 {
+            let navBarRect = convert(nav.navigationBar.bounds, from: nav.navigationBar)
+            barBottom = max(fallbackBottom, navBarRect.maxY)
+        } else {
+            barBottom = fallbackBottom
+        }
+
+        let height = min(bounds.height, max(0, barBottom + extraHeight))
+        let frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
         if topHost.frame != frame {
             topHost.frame = frame
             topSpacer.frame = topHost.bounds
@@ -347,27 +431,170 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
         if let existing = boundScrollView, existing.window != nil {
             return
         }
+        contentInsetObserver?.invalidate()
+        contentInsetObserver = nil
         guard let root = findHostingRootView() else { return }
         guard let scrollView = findVerticalScrollView(in: root) else { return }
         boundScrollView = scrollView
         scrollView.topEdgeEffect.style = .soft
         scrollView.topEdgeEffect.isHidden = false
         interaction.scrollView = scrollView
+        contentInsetObserver = scrollView.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateHostFrame()
+            }
+        }
+        updateHostFrame()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.updateHostFrame()
+            }
+        }
+    }
+}
+
+@available(iOS 26.0, *)
+private final class PsycheBottomScrollEdgeHostContainerView: UIView {
+    var dockHeight: CGFloat {
+        didSet {
+            guard abs(oldValue - dockHeight) > 0.5 else { return }
+            updateHostFrame()
+        }
+    }
+
+    var extraHeight: CGFloat {
+        didSet {
+            guard abs(oldValue - extraHeight) > 0.5 else { return }
+            updateHostFrame()
+        }
+    }
+
+    var isKeyboardVisible: Bool {
+        didSet {
+            guard oldValue != isKeyboardVisible else { return }
+            updateHostFrame()
+        }
+    }
+
+    private let bottomHost = UIView(frame: .zero)
+    private let bottomSpacer = UIView(frame: .zero)
+    private let interaction = UIScrollEdgeElementContainerInteraction()
+    private weak var boundScrollView: UIScrollView?
+    nonisolated(unsafe) private var contentInsetObserver: NSKeyValueObservation?
+
+    init(dockHeight: CGFloat, extraHeight: CGFloat, isKeyboardVisible: Bool) {
+        self.dockHeight = dockHeight
+        self.extraHeight = extraHeight
+        self.isKeyboardVisible = isKeyboardVisible
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+
+        bottomHost.backgroundColor = .clear
+        bottomHost.isUserInteractionEnabled = false
+        bottomHost.accessibilityElementsHidden = true
+
+        bottomSpacer.backgroundColor = .clear
+        bottomSpacer.isUserInteractionEnabled = false
+        bottomSpacer.accessibilityElementsHidden = true
+        bottomHost.addSubview(bottomSpacer)
+
+        interaction.edge = .bottom
+        bottomHost.addInteraction(interaction)
+        addSubview(bottomHost)
+    }
+
+    deinit {
+        contentInsetObserver?.invalidate()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Use init(dockHeight:extraHeight:isKeyboardVisible:)")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            attachScrollViewIfNeeded()
+            updateHostFrame()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        attachScrollViewIfNeeded()
         updateHostFrame()
     }
 
-    private func findHostingRootView() -> UIView? {
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        updateHostFrame()
+    }
+
+    private func updateHostFrame() {
+        let baseBottom: CGFloat
+        if isKeyboardVisible {
+            baseBottom = dockHeight + 12
+        } else {
+            let windowSafeBottom = window?.safeAreaInsets.bottom ?? safeAreaInsets.bottom
+            let scrollBottom = boundScrollView?.adjustedContentInset.bottom ?? 0
+            baseBottom = max(windowSafeBottom + dockHeight, scrollBottom, safeAreaInsets.bottom)
+        }
+
+        let height = min(bounds.height, max(0, baseBottom + extraHeight))
+        let frame = CGRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+        if bottomHost.frame != frame {
+            bottomHost.frame = frame
+            bottomSpacer.frame = bottomHost.bounds
+        }
+        bottomHost.isHidden = frame.isEmpty
+    }
+
+    private func attachScrollViewIfNeeded() {
+        if let existing = boundScrollView, existing.window != nil {
+            return
+        }
+        contentInsetObserver?.invalidate()
+        contentInsetObserver = nil
+        guard let root = findHostingRootView() else { return }
+        guard let scrollView = findVerticalScrollView(in: root) else { return }
+        boundScrollView = scrollView
+        scrollView.bottomEdgeEffect.style = .soft
+        scrollView.bottomEdgeEffect.isHidden = false
+        interaction.scrollView = scrollView
+        contentInsetObserver = scrollView.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateHostFrame()
+            }
+        }
+        updateHostFrame()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.updateHostFrame()
+            }
+        }
+    }
+}
+
+private extension UIView {
+    func findHostingViewController() -> UIViewController? {
         var responder: UIResponder? = self
         while let next = responder?.next {
             if let vc = next as? UIViewController {
-                return vc.view
+                return vc
             }
             responder = next
         }
-        return superview
+        return nil
     }
 
-    private func findVerticalScrollView(in root: UIView) -> UIScrollView? {
+    func findHostingRootView() -> UIView? {
+        findHostingViewController()?.view ?? superview
+    }
+
+    func findVerticalScrollView(in root: UIView) -> UIScrollView? {
         var queue: [UIView] = [root]
         var idx = 0
         var fallback: UIScrollView?

@@ -38,7 +38,7 @@ struct MCPIntegrationsView: View {
                         Button {
                             showAddForm = true
                         } label: {
-                            Label(AppLocalized("Add Server"), image: PsycheIcon.plus.rawValue)
+                            PsycheLabel(AppLocalized("Add Server"), icon: .plus, iconSize: 15)
                                 .font(PsycheTypography.labelLarge)
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
@@ -61,14 +61,14 @@ struct MCPIntegrationsView: View {
                             Button {
                                 toolsServer = server
                             } label: {
-                                Label(AppLocalized("Refresh Tools"), image: PsycheIcon.refresh.rawValue)
+                                PsycheLabel(AppLocalized("Refresh Tools"), icon: .refresh)
                             }
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
                             Button {
                                 toolsServer = server
                             } label: {
-                                Label(AppLocalized("Tools"), image: PsycheIcon.refresh.rawValue)
+                                PsycheLabel(AppLocalized("Tools"), icon: .refresh)
                             }
                             .tint(PsycheColors.textAccent)
                         }
@@ -108,12 +108,12 @@ struct MCPIntegrationsView: View {
                     Button {
                         showAddForm = true
                     } label: {
-                        Label(AppLocalized("Add Server"), image: PsycheIcon.plus.rawValue)
+                        PsycheLabel(AppLocalized("Add Server"), icon: .plus)
                     }
                     Button {
                         showJSONImport = true
                     } label: {
-                        Label(AppLocalized("Import JSON"), image: PsycheIcon.doc.rawValue)
+                        PsycheLabel(AppLocalized("Import JSON"), icon: .doc)
                     }
                 } label: {
                     PsycheIconView(.plus, size: 17)

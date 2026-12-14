@@ -133,16 +133,16 @@ struct BridgedAssistantFooterV3: View {
                 }
                 .contextMenu {
                     Button(action: copyReply) {
-                        Label(AppLocalized("Copy All"), image: "psyche_copy")
+                        PsycheLabel(AppLocalized("Copy All"), icon: .copy)
                     }
                     Button(action: copyReply) {
-                        Label(AppLocalized("Copy as Markdown"), image: "psyche_quote")
+                        PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
                     }
                     if let onReadAloud = bridge.onReadAloud {
                         Button {
                             onReadAloud()
                         } label: {
-                            Label(AppLocalized("Read from Start"), image: PsycheIcon.playCircle.rawValue)
+                            PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
                         }
                         // Greyed out while streaming so it can't clash with the
                         // live streaming TTS of the same reply.
@@ -152,7 +152,7 @@ struct BridgedAssistantFooterV3: View {
                         Button {
                             onShareMessages()
                         } label: {
-                            Label(AppLocalized("Share Chat…"), image: "psyche_share")
+                            PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
                         }
                     }
                     // [T-in-chat-search]
@@ -160,7 +160,7 @@ struct BridgedAssistantFooterV3: View {
                         Button {
                             open(nil)
                         } label: {
-                            Label(AppLocalized("Search in Chat"), image: "psyche_search")
+                            PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
                         }
                     }
                     if let onForceSync = bridge.onForceSync {
@@ -168,7 +168,7 @@ struct BridgedAssistantFooterV3: View {
                         Button {
                             onForceSync()
                         } label: {
-                            Label(AppLocalized("Force Sync"), image: PsycheIcon.cloudSync.rawValue)
+                            PsycheLabel(AppLocalized("Force Sync"), icon: .cloudSync)
                         }
                     }
                     if let onCompact = bridge.onCompact {
@@ -176,7 +176,7 @@ struct BridgedAssistantFooterV3: View {
                         Button(role: .destructive) {
                             onCompact()
                         } label: {
-                            Label(AppLocalized("Compact Above"), image: "psyche_collapse")
+                            PsycheLabel(AppLocalized("Compact Above"), icon: .collapse)
                         }
                     }
                 } preview: {
@@ -244,7 +244,7 @@ struct BridgedAssistantFooterV3: View {
                 Button {
                     UIPasteboard.general.string = error
                 } label: {
-                    Label(AppLocalized("Copy Error"), image: "psyche_copy")
+                    PsycheLabel(AppLocalized("Copy Error"), icon: .copy)
                 }
             }
             Spacer()

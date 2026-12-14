@@ -245,7 +245,7 @@ check("skills / memory / shared are their own bucket, not 'orphaned', and still 
       && view.contains("label: \"Skills, Memory & Shared Files\", value: vm.format(vm.sharedDataSize)"))
 check("the button exists only while there is something to clean, and is disabled while cleaning or scanning",
       view.contains("if vm.orphanedSessionSize > 0 || vm.isCleaningOrphans {\n            Section {")
-      && view.contains("Label(\"Clean Up Orphaned Session Files\", systemImage: \"trash\")")
+      && view.contains("PsycheLabel(\"Clean Up Orphaned Session Files\", icon: .trash)")
       && view.contains(".disabled(vm.isCleaningOrphans || vm.isLoading)"))
 let begin = block(view, "    private func beginOrphanCleanup() {")
 check("the tap looks first: it confirms only when something is removable, with the amount that will really go",

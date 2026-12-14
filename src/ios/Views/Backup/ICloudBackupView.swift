@@ -208,14 +208,14 @@ struct ICloudBackupView: View {
             Button(role: .destructive) {
                 deleteBackup(entry)
             } label: {
-                Label("Delete", image: "psyche_trash")
+                PsycheLabel("Delete", icon: .trash)
             }
         }
         .swipeActions(edge: .leading) {
             Button {
                 showRestoreConfirm = entry
             } label: {
-                Label("Restore", image: "psyche_restore")
+                PsycheLabel("Restore", icon: .restore)
             }
             .tint(PsycheColors.textAccent)
         }
@@ -223,14 +223,14 @@ struct ICloudBackupView: View {
             Button {
                 showRestoreConfirm = entry
             } label: {
-                Label("Restore", image: "psyche_restore")
+                PsycheLabel("Restore", icon: .restore)
             }
             .disabled(manager.isRestoring || manager.isBackingUp)
 
             Button(role: .destructive) {
                 deleteBackup(entry)
             } label: {
-                Label("Delete", image: "psyche_trash")
+                PsycheLabel("Delete", icon: .trash)
             }
         }
     }

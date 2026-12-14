@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M21 18.5454C21 19.9011 19.9011 21 18.5454 21H14.4546C13.0989 21 12 19.9011 12 18.5454V12H18.5454C19.9011 12 21 13.0989 21 14.4546V18.5454Z" fill="#6FCDF6" style="fill:color(display-p3 0.4353 0.8039 0.9647)"/> <path d="M19.1999 3C20.194 3 20.9999 3.80589 20.9999 4.8V7.05C20.9999 8.04411 20.194 8.85 19.1999 8.85H16.9499C15.9558 8.85 15.1499 8.04411 15.1499 7.05V4.8C15.1499 3.80589 15.9558 3 16.9499 3H19.1999Z" fill="#00B1FF" style="fill:color(display-p3 0.0000 0.6941 1.0000)"/> <path d="M7.05 15.1499C8.04411 15.1499 8.85 15.9558 8.85 16.9499V19.1999C8.85 20.194 8.04411 20.9999 7.05 20.9999H4.8C3.80589 20.9999 3 20.194 3 19.1999V16.9499C3 15.9558 3.80589 15.1499 4.8 15.1499L7.05 15.1499Z" fill="#00B1FF" style="fill:color(display-p3 0.0000 0.6941 1.0000)"/> <path d="M12 12H5.45454C4.09894 12 3 10.9011 3 9.54546V5.45454C3 4.09894 4.09894 3 5.45454 3H9.54546C10.9011 3 12 4.09894 12 5.45454V12Z" fill="#009EEA" style="fill:color(display-p3 0.0000 0.6196 0.9176)"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <defs>
+    <linearGradient id="mc_ag_b_l" x1="8" y1="5" x2="8" y2="14" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#A5B4FC"/><stop offset="100%" stop-color="#6366F1"/></linearGradient>
+    <linearGradient id="mc_ag_f_l" x1="15" y1="11" x2="15" y2="20" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#8B5CF6"/><stop offset="100%" stop-color="#6D28D9"/></linearGradient>
+  </defs>
+  <path d="M7.9 6.0V3.8" stroke="#A5B4FC" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="7.9" cy="3.4" r="1.1" fill="#A5B4FC"/>
+  <rect x="3.0" y="6.0" width="9.8" height="7.6" rx="3.4" fill="url(#mc_ag_b_l)"/>
+  <circle cx="6.2" cy="9.8" r="1.0" fill="#F8FAFC"/>
+  <path d="M15.6 11.2V8.8" stroke="#8B5CF6" stroke-width="1.9" stroke-linecap="round"/>
+  <circle cx="15.6" cy="8.4" r="1.15" fill="#8B5CF6"/>
+  <rect x="10.0" y="11.2" width="11.2" height="8.8" rx="4.0" fill="url(#mc_ag_f_l)" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="13.7" cy="15.6" r="1.2" fill="#F8FAFC"/>
+  <circle cx="17.5" cy="15.6" r="1.2" fill="#F8FAFC"/>
+</svg>

@@ -67,7 +67,7 @@ let banner: String = {
           let b = chat.range(of: "\n    }\n", range: a.upperBound..<chat.endIndex) else { return "" }
     return String(chat[a.upperBound..<b.lowerBound])
 }()
-check("same icon, red text, up to 8 lines, selectable", banner.contains("Image(systemName: \"exclamationmark.triangle.fill\")")
+check("same icon, red text, up to 8 lines, selectable", banner.contains("PsycheIconView(systemName: \"exclamationmark.triangle.fill\")")
       && banner.contains(".lineLimit(8)") && banner.contains(".textSelection(.enabled)"))
 check("same dismiss button and label", banner.contains("Button { vm.errorMessage = nil } label: {")
       && banner.contains("Text(\"Dismiss error\""))
@@ -85,7 +85,7 @@ check("same outer margins and material as the scheduled pill it stacks with",
 check("no full-width tint left", !banner.contains(".background(Color.red.opacity(0.12))"))
 check("dismiss: hit shape >= 44 pt (glyph ~14 pt + 16 pt each side), look unchanged",
       banner.contains(".contentShape(Rectangle().inset(by: -16))")
-      && banner.contains("Image(systemName: \"xmark\")\n                    .font(.caption)"))
+      && banner.contains("PsycheIconView(systemName: \"xmark\")\n                    .font(.caption)"))
 check("notice keeps its look and its ~4 s auto-dismiss", stack.contains(".background(Color.black.opacity(0.75))")
       && stack.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 4)"))
 

@@ -70629,6 +70629,23 @@
         }
       }
     },
+    "Create a Private Bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a Private Bot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建私密 Bot"
+          }
+        }
+      }
+    },
     "Create group from models…" : {
       "localizations" : {
         "de" : {
@@ -101733,6 +101750,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将这条提示填入输入框"
+          }
+        }
+      }
+    },
+    "Filter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选"
           }
         }
       }
@@ -145396,6 +145430,23 @@
         }
       }
     },
+    "No Private Bots Yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Private Bots Yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无私密 Bot"
+          }
+        }
+      }
+    },
     "No Rooms Yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -170427,6 +170478,23 @@
         }
       }
     },
+    "Private" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私密"
+          }
+        }
+      }
+    },
     "Private Bot" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -170491,6 +170559,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "私密 Bot 拥有完全隔离的工作区与记忆，不会读取全局 GLOBAL.md 或共享目录，也不会加入任何群聊或参与 Bot 间协作。"
+          }
+        }
+      }
+    },
+    "Private Bots keep isolated memory and files, never shared with other Bots or rooms." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private Bots keep isolated memory and files, never shared with other Bots or rooms."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私密 Bot 拥有完全隔离的记忆与文件，不会与其他 Bot 或群聊共享。"
           }
         }
       }

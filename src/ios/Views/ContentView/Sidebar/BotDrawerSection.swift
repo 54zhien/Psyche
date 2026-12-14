@@ -159,22 +159,22 @@ struct BotDrawerRow: View {
     @ViewBuilder
     private var contextMenu: some View {
         Button { onEdit() } label: {
-            Label("Edit Bot", systemImage: "pencil")
+            PsycheLabel("Edit Bot", icon: .pencil)
         }
         Button { onNewSideThread() } label: {
-            Label("New Side Thread", systemImage: "plus.bubble")
+            PsycheLabel("New Side Thread", icon: .chatAdd)
         }
         Button { onShowThreads() } label: {
-            Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
+            PsycheLabel("Side Threads", icon: .chatBubbles)
         }
         Button { onTogglePin() } label: {
-            Label(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"),
-                  systemImage: bot.isPinned ? "pin.slash" : "pin")
+            PsycheLabel(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"),
+                        icon: bot.isPinned ? .pinOff : .pin)
         }
         if !bot.isMain && bot.id != BotProfile.defaultMainId {
             Divider()
             Button(role: .destructive) { onDelete() } label: {
-                Label("Delete Bot", systemImage: "trash")
+                PsycheLabel("Delete Bot", icon: .trash)
             }
         }
     }
@@ -306,17 +306,17 @@ struct BotThreadDrawerRow: View {
         .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
         .contextMenu {
             Button(action: onOpen) {
-                Label("Open", systemImage: "arrow.up.forward.app")
+                PsycheLabel("Open", icon: .arrowUpForwardApp)
             }
             if let onShowAllThreads {
                 Button(action: onShowAllThreads) {
-                    Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
+                    PsycheLabel("Side Threads", icon: .chatBubbles)
                 }
             }
             if let onArchive {
                 Divider()
                 Button(role: .destructive, action: onArchive) {
-                    Label("Archive Thread", systemImage: "archivebox")
+                    PsycheLabel("Archive Thread", icon: .archiveBox)
                 }
             }
         }
@@ -507,8 +507,7 @@ extension ContentView {
                 editingBot = nil
                 showBotEditor = true
             } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .semibold))
+                PsycheIconView(.plus, size: 11)
                     .foregroundStyle(PsycheColors.textSecondary)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(PsycheColors.bgListIcon))

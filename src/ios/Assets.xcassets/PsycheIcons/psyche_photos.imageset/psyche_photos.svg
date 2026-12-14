@@ -1,6 +1,6 @@
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M9.25 5.29999C9.48 3.76999 10.42 3.06999 11.96 3.29999L17.78 4.16999C19.58 4.43999 20.43 5.49999 20.16 7.29999L19.39 12.48C19.23 13.58 18.78 14.3 17.99 14.65" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#0D0D0D"/>
-<path d="M5.46412 8.70884L12.1804 7.64509C13.8714 7.37726 15.4593 8.53097 15.7272 10.222L16.5563 15.4567C16.8241 17.1477 15.6704 18.7357 13.9794 19.0035L7.26311 20.0673C5.57211 20.3351 3.98416 19.1814 3.71633 17.4904L2.88723 12.2556C2.6194 10.5646 3.77311 8.97667 5.46412 8.70884Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#0D0D0D"/>
-<path d="M11.9961 12.5544C12.6071 12.4576 13.0239 11.8839 12.9271 11.2729C12.8304 10.662 12.2566 10.2452 11.6457 10.3419C11.0348 10.4387 10.6179 11.0124 10.7147 11.6234C10.8115 12.2343 11.3852 12.6511 11.9961 12.5544Z" fill="#0D0D0D"/>
-<path d="M4.57197 18.4179L6.9073 15.2638C7.15681 14.9244 7.53009 14.6971 7.94614 14.6312C8.36218 14.5653 8.78743 14.6661 9.1296 14.9118L14.3354 18.694" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#0D0D0D"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <path d="M2.8 15.2L2.8 6.6Q2.8 3.6 5.8 3.6L16.4 3.6" stroke="#0D0D0D" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="6.4" y="7.2" width="14.8" height="13.2" rx="3" stroke="#0D0D0D" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="10.2" cy="11" r="1.1" fill="#0D0D0D"/>
+  <path d="M9.6 16.8 Q12.2 13.0 14.2 15.0 Q16.0 13.4 17.8 16.8" stroke="#0D0D0D" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

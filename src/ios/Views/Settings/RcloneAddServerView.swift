@@ -183,8 +183,7 @@ struct RcloneAddServerView: View {
                     if displayName.isEmpty { displayName = defaultName(for: b) }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: b.icon)
-                            .font(.system(size: 13, weight: .semibold))
+                        PsycheIconView(systemName: b.icon, size: 14)
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
                             .background(backend?.type == b.type ? Color.blue : Color.gray,
@@ -343,7 +342,7 @@ struct RcloneAddServerView: View {
                     let parent = (currentDir as NSString).deletingLastPathComponent
                     Task { await list(dir: parent == "." ? "" : parent) }
                 } label: {
-                    Label("Up one level", systemImage: "arrow.up.left")
+                    PsycheLabel("Up one level", icon: .arrowUpLeft, iconSize: 16)
                 }
             }
             if isListing {
@@ -360,7 +359,7 @@ struct RcloneAddServerView: View {
                         Task { await list(dir: e.path) }
                     } label: {
                         HStack {
-                            Label(e.name, image: "psyche_nav_files")
+                            PsycheLabel(e.name, icon: .navFiles, iconSize: 16)
                             Spacer()
                             PsycheIconView(systemName: "chevron.right")
                                 .font(.caption2)
@@ -400,7 +399,7 @@ struct RcloneAddServerView: View {
                     newFolderName = ""
                     showNewFolder = true
                 } label: {
-                    Label("New Folder", image: "psyche_folder_plus")
+                    PsycheLabel("New Folder", icon: .folderPlus, iconSize: 17)
                         .labelStyle(.iconOnly)
                         .font(.body)
                 }

@@ -193,11 +193,11 @@ private struct ConfigConfirmRow: View {
             }
 
             if item.risk == .destructive {
-                Label("This may affect later tool calls.", image: "psyche_warning_filled")
+                PsycheLabel("This may affect later tool calls.", icon: .warningFilled, iconSize: 12)
                     .font(.caption2)
                     .foregroundStyle(.red)
             } else if item.risk == .sensitive {
-                Label("Reversible, but worth a quick look.", image: "psyche_warning")
+                PsycheLabel("Reversible, but worth a quick look.", icon: .warning, iconSize: 12)
                     .font(.caption2)
                     .foregroundStyle(.orange)
             }

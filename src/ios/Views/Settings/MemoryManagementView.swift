@@ -68,8 +68,7 @@ struct MemoryManagementView: View {
                                 Task { await forceSyncMemory() }
                             }
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                            PsycheLabel(AppLocalized("Force iCloud Sync"), icon: .cloudSync)
                         }
                     } label: {
                         PsycheIconView(.ellipsisCircle, size: 22)

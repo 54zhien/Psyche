@@ -342,7 +342,7 @@ struct BackupDestinationDetailView: View {
             // crush the button's own label. The thing that went wrong is also
             // what the user needs to read, so it gets the width.
             if !testOK, let testResult {
-                Label(testResult, image: "psyche_warning_filled")
+                PsycheLabel(testResult, icon: .warningFilled, iconSize: 14)
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
@@ -391,7 +391,7 @@ struct BackupDestinationDetailView: View {
                         Button(role: .destructive) {
                             pendingDelete = p
                         } label: {
-                            Label(AppLocalized("Delete"), image: "psyche_trash")
+                            PsycheLabel(AppLocalized("Delete"), icon: .trash)
                         }
                     }
                 }
@@ -473,7 +473,7 @@ struct BackupDestinationDetailView: View {
                         Button(role: .destructive) {
                             pendingFolderDelete = p
                         } label: {
-                            Label(AppLocalized("Delete"), image: "psyche_trash")
+                            PsycheLabel(AppLocalized("Delete"), icon: .trash)
                         }
                     }
                 }
@@ -595,7 +595,7 @@ struct RcloneFolderBrowser: View {
                             let parent = (currentDir as NSString).deletingLastPathComponent
                             Task { await list(parent == "." ? "" : parent) }
                         } label: {
-                            Label("Up one level", systemImage: "arrow.up.left")
+                            PsycheLabel("Up one level", icon: .arrowUpLeft, iconSize: 16)
                         }
                     }
                     if isListing {
@@ -611,14 +611,14 @@ struct RcloneFolderBrowser: View {
                                     Task { await list(e.path) }
                                 } label: {
                                     HStack {
-                                        Label(e.name, image: "psyche_nav_files")
+                                        PsycheLabel(e.name, icon: .navFiles, iconSize: 16)
                                         Spacer()
-                                        PsycheIconView(systemName: "chevron.right")
-                                            .font(.caption2).foregroundStyle(.tertiary)
+                                        PsycheIconView(.chevronRight, size: 11)
+                                            .foregroundStyle(.tertiary)
                                     }
                                 }
                             } else {
-                                Label(e.name, image: "psyche_file_doc")
+                                Label(e.name, image: PsycheFileTypeIcon.doc.rawValue)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -638,7 +638,7 @@ struct RcloneFolderBrowser: View {
                             newFolderName = ""
                             showNewFolder = true
                         } label: {
-                            Label("New Folder", image: "psyche_folder_plus")
+                            PsycheLabel("New Folder", icon: .folderPlus, iconSize: 17)
                                 .labelStyle(.iconOnly)
                                 .font(.body)
                         }

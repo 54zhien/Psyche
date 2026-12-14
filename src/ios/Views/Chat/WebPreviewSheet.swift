@@ -303,34 +303,34 @@ struct WebPreviewMoreMenu: View {
                 Button {
                     holder.stopLoading()
                 } label: {
-                    Label(AppLocalized("Stop"), image: PsycheIcon.closeCircle.rawValue)
+                    PsycheLabel(AppLocalized("Stop"), icon: .closeCircle)
                 }
             } else {
                 Button {
                     holder.reload()
                 } label: {
-                    Label(AppLocalized("Reload"), image: "psyche_refresh")
+                    PsycheLabel(AppLocalized("Reload"), icon: .refresh)
                 }
             }
             if let onExpand {
                 Button {
                     onExpand()
                 } label: {
-                    Label(AppLocalized("Fullscreen"), image: "psyche_expand")
+                    PsycheLabel(AppLocalized("Fullscreen"), icon: .expand)
                 }
             }
             if let onCollapse {
                 Button {
                     onCollapse()
                 } label: {
-                    Label(AppLocalized("Exit Fullscreen"), image: "psyche_collapse")
+                    PsycheLabel(AppLocalized("Exit Fullscreen"), icon: .collapse)
                 }
             }
             if let onAddToHomeScreen {
                 Button {
                     onAddToHomeScreen()
                 } label: {
-                    Label(AppLocalized("Add to Home Screen"), systemImage: "rectangle.stack.badge.plus")
+                    PsycheLabel(AppLocalized("Add to Home Screen"), systemName: "rectangle.stack.badge.plus")
                 }
             }
             Button {
@@ -338,32 +338,32 @@ struct WebPreviewMoreMenu: View {
                 holder.setDesktopMode(desktopMode)
             } label: {
                 if desktopMode {
-                    Label(AppLocalized("Request Mobile Site"), image: "psyche_phone")
+                    PsycheLabel(AppLocalized("Request Mobile Site"), icon: .phone)
                 } else {
-                    Label(AppLocalized("Request Desktop Site"), image: "psyche_monitor")
+                    PsycheLabel(AppLocalized("Request Desktop Site"), icon: .monitor)
                 }
             }
             if allowOpenInSafari {
                 Button {
                     UIApplication.shared.open(url)
                 } label: {
-                    Label(AppLocalized("Open in Safari"), image: PsycheIcon.navOpenBrowser.rawValue)
+                    PsycheLabel(AppLocalized("Open in Safari"), icon: .navOpenBrowser)
                 }
             }
             Button {
                 holder.printPage()
             } label: {
-                Label(AppLocalized("Print"), systemImage: "printer")
+                PsycheLabel(AppLocalized("Print"), systemName: "printer")
             }
             Button {
                 showShareSheet = true
             } label: {
-                Label(AppLocalized("Share"), image: "psyche_share")
+                PsycheLabel(AppLocalized("Share"), icon: .share)
             }
             Button {
                 UIPasteboard.general.string = url.absoluteString
             } label: {
-                Label(AppLocalized("Copy Link"), image: "psyche_copy")
+                PsycheLabel(AppLocalized("Copy Link"), icon: .copy)
             }
         } label: {
             PsycheIconView(systemName: "ellipsis.circle")
@@ -775,29 +775,29 @@ struct PsycheSafariView: View {
                 Button {
                     exitFullscreen(returnToSheet: true)
                 } label: {
-                    Label(AppLocalized("Exit Fullscreen"), image: "psyche_collapse")
+                    PsycheLabel(AppLocalized("Exit Fullscreen"), icon: .collapse)
                 }
             }
             Button {
                 reload()
             } label: {
-                Label(AppLocalized("Reload"), image: "psyche_refresh")
+                PsycheLabel(AppLocalized("Reload"), icon: .refresh)
             }
             Button {
                 holder.printPage()
             } label: {
-                Label(AppLocalized("Print"), systemImage: "printer")
+                PsycheLabel(AppLocalized("Print"), icon: .printer)
             }
             Button {
                 showShareSheet = true
             } label: {
-                Label(AppLocalized("Share"), image: "psyche_share")
+                PsycheLabel(AppLocalized("Share"), icon: .share)
             }
             Divider()
             Button(role: .destructive) {
                 exitFullscreen(returnToSheet: false)
             } label: {
-                Label(AppLocalized("Close"), image: "psyche_close")
+                PsycheLabel(AppLocalized("Close"), icon: .close)
             }
         } label: {
             PsycheIconView(systemName: "ellipsis")

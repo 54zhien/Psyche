@@ -417,20 +417,20 @@ struct ChatMessageRow: View {
                 Button {
                     UIPasteboard.general.string = message.content
                 } label: {
-                    Label("Copy", image: "psyche_copy")
+                    PsycheLabel("Copy", icon: .copy)
                 }
                 if let onEdit {
                     Button {
                         onEdit()
                     } label: {
-                        Label("Edit", image: "psyche_pencil_line")
+                        PsycheLabel("Edit", icon: .pencilLine)
                     }
                 }
                 if let onRetry {
                     Button {
                         onRetry()
                     } label: {
-                        Label("Retry", image: PsycheIcon.restore.rawValue)
+                        PsycheLabel("Retry", icon: .restore)
                     }
                 }
                 // [T-multi-select-share] Copy / Edit / Retry, a divider, then Share
@@ -440,7 +440,7 @@ struct ChatMessageRow: View {
                     Button {
                         onShareMessages()
                     } label: {
-                        Label(AppLocalized("Share Chat…"), image: "psyche_share")
+                        PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
                     }
                 }
                 // [T-in-chat-search]
@@ -449,7 +449,7 @@ struct ChatMessageRow: View {
                     Button {
                         open(nil)
                     } label: {
-                        Label(AppLocalized("Search in Chat"), image: "psyche_search")
+                        PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
                     }
                 }
                 if onDeleteFrom != nil || onCompact != nil {
@@ -459,14 +459,14 @@ struct ChatMessageRow: View {
                     Button(role: .destructive) {
                         showDeleteFromConfirm = true
                     } label: {
-                        Label("Delete From Here", image: "psyche_trash")
+                        PsycheLabel("Delete From Here", icon: .trash)
                     }
                 }
                 if let onCompact {
                     Button(role: .destructive) {
                         onCompact()
                     } label: {
-                        Label("Compact Above", image: "psyche_collapse")
+                        PsycheLabel("Compact Above", icon: .collapse)
                     }
                 }
             } preview: {
@@ -632,18 +632,18 @@ struct ChatMessageRow: View {
                         Button {
                             UIPasteboard.general.string = fullReplyText
                         } label: {
-                            Label("Copy All", image: "psyche_copy")
+                            PsycheLabel("Copy All", icon: .copy)
                         }
                         Button {
                             UIPasteboard.general.string = fullReplyText
                         } label: {
-                            Label(AppLocalized("Copy as Markdown"), image: "psyche_quote")
+                            PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
                         }
                         if let onReadAloud {
                             Button {
                                 onReadAloud()
                             } label: {
-                                Label(AppLocalized("Read from Start"), image: "psyche_play_circle")
+                                PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
                             }
                             // Greyed out while streaming so it can't clash with the
                             // live streaming TTS of the same reply.
@@ -653,7 +653,7 @@ struct ChatMessageRow: View {
                             Button {
                                 onShareMessages()
                             } label: {
-                                Label(AppLocalized("Share Chat…"), image: "psyche_share")
+                                PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
                             }
                         }
                         // [T-in-chat-search]
@@ -661,7 +661,7 @@ struct ChatMessageRow: View {
                             Button {
                                 open(nil)
                             } label: {
-                                Label(AppLocalized("Search in Chat"), image: "psyche_search")
+                                PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
                             }
                         }
                         if let onCompact {
@@ -669,7 +669,7 @@ struct ChatMessageRow: View {
                             Button(role: .destructive) {
                                 onCompact()
                             } label: {
-                                Label("Compact Above", image: "psyche_collapse")
+                                PsycheLabel("Compact Above", icon: .collapse)
                             }
                         }
                     }
@@ -779,7 +779,7 @@ struct ChatMessageRow: View {
                 Button {
                     UIPasteboard.general.string = error
                 } label: {
-                    Label(AppLocalized("Copy Error"), image: "psyche_copy")
+                    PsycheLabel(AppLocalized("Copy Error"), icon: .copy)
                 }
             }
 

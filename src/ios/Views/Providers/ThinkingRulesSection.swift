@@ -145,7 +145,7 @@ struct ThinkingRulesSection: View {
             Button {
                 editorRequest = .init(rule: nil, isNew: true)
             } label: {
-                Label("Add Rule", image: "psyche_plus_circle")
+                PsycheLabel("Add Rule", icon: .plusCircle, iconSize: 18)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
             }
@@ -165,7 +165,7 @@ struct ThinkingRulesSection: View {
                 if let hit = resolvedHitDescription() {
                     // Design §8.2 — the minimum useful trace: which rule actually wins for
                     // a real model. Without it the rule list is another hidden variable.
-                    Label(hit, systemImage: "scope")
+                    PsycheLabel(hit, icon: .scope, iconSize: 14)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.textAccent)
                 }

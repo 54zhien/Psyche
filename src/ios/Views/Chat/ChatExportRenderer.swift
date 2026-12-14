@@ -219,7 +219,7 @@ struct ChatShareCellContent: View {
                     .padding(.horizontal, 16)
             }
         case .note:
-            Label(message.error ?? "", image: "psyche_warning")
+            PsycheLabel(message.error ?? "", icon: .warning, iconSize: 14)
                 .font(.footnote)
                 .foregroundStyle(.red)
                 .frame(maxWidth: .infinity, alignment: .leading)

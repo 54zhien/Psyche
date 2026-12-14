@@ -119,7 +119,7 @@ struct BrowserManagementView: View {
             Button {
                 UIPasteboard.general.string = displayUA(for: profile)
             } label: {
-                Label("Copy User Agent", image: "psyche_copy")
+                PsycheLabel("Copy User Agent", icon: .copy)
             }
         }
     }
@@ -167,7 +167,7 @@ struct BrowserManagementView: View {
                 Button {
                     UIPasteboard.general.string = customUA
                 } label: {
-                    Label("Copy User Agent", image: "psyche_copy")
+                    PsycheLabel("Copy User Agent", icon: .copy)
                 }
             }
         }
@@ -435,7 +435,7 @@ struct BrowserManagementView: View {
             Button(role: .destructive) {
                 showClearConfirm = true
             } label: {
-                Label("Clear All Cookies", image: "psyche_trash")
+                PsycheLabel("Clear All Cookies", icon: .trash, iconSize: 18)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.statusErrorText)
             }
@@ -475,7 +475,7 @@ struct BrowserManagementView: View {
                         Button(role: .destructive) {
                             clearCookies(for: group.domain)
                         } label: {
-                            Label("Delete", image: "psyche_trash")
+                            PsycheLabel("Delete", icon: .trash)
                         }
                     }
                 }

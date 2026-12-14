@@ -84,7 +84,7 @@ print("\n▶️  3. the warning style is orange + an icon, not a string prefix")
 do {
     check("the helper exists", view.contains("private func restoreNotice(_ text: Text) -> some View {"))
     check("…orange", view.contains(".foregroundStyle(.orange)"))
-    check("…with a warning-triangle Image", view.contains("Image(systemName: \"exclamationmark.triangle.fill\")"))
+    check("…with a warning-triangle Image", view.contains("PsycheIconView(systemName: \"exclamationmark.triangle.fill\")"))
     // The ⚠️ must NOT be baked into any localized key — that orphans 17–18
     // translations per line.
     check("no ⚠️ character inside the view's string literals", !view.contains("⚠️"))

@@ -293,9 +293,7 @@ extension AIChatView {
             showThinkingLevelSheet = true
         } label: {
             HStack(spacing: PsycheSpacing.xxs) {
-                Image("ThinkingIcon")
-                    .resizable()
-                    .frame(width: 8, height: 8)
+                PsycheIconView(.thinking, size: 8)
                     .opacity(level.isEnabled ? 1.0 : 0.4)
                     .accessibilityHidden(true)
                 Text(level.displayName)
@@ -385,8 +383,7 @@ private struct NovaModelPickerButton: View {
                     .truncationMode(.tail)
                     .layoutPriority(-1)
                 if let symbol = displayedSpeedTier.badgeSymbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 10, weight: .medium))
+                    PsycheIconView(systemName: symbol, size: 10, fallbackWeight: .medium)
                         .foregroundStyle(PsycheColors.iconSecondary)
                         .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
                 }
@@ -461,9 +458,7 @@ struct NovaComposerModelSheet: View {
         let current = vm.currentThinkingLevel
         return VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                Image("ThinkingIcon")
-                    .resizable()
-                    .frame(width: 15, height: 15)
+                PsycheIconView(.thinking, size: 15)
                     .opacity(current.isEnabled ? 1.0 : 0.45)
                     .accessibilityHidden(true)
                 Text("Thinking Intensity")

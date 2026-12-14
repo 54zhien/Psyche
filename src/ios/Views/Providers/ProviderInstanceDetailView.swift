@@ -415,7 +415,7 @@ struct ProviderInstanceDetailView: View {
                     // Refresh: what was found, or why the list did not change.
                     if let outcome = refreshOutcome {
                         let summary = ModelRefreshSummary(outcome)
-                        Label(summary.text, systemImage: summary.systemImage)
+                        PsycheLabel(summary.text, systemName: summary.systemImage, iconSize: 14)
                             .font(PsycheTypography.bodySmall)
                             .foregroundStyle(summary.isProblem ? PsycheColors.statusWarningText : PsycheColors.connectionReady)
                             .textSelection(.enabled)
@@ -446,7 +446,7 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     showAddCustomModel = true
                 } label: {
-                    Label("Add Custom Model", image: "psyche_plus_circle")
+                    PsycheLabel("Add Custom Model", icon: .plusCircle, iconSize: 18)
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textAccent)
                 }
@@ -587,7 +587,7 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     UIPasteboard.general.string = key
                 } label: {
-                    Label("Copy API Key", image: "psyche_copy")
+                    PsycheLabel("Copy API Key", icon: .copy)
                 }
             }
         }
@@ -982,7 +982,7 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     showAddCustomModel = true
                 } label: {
-                    Label("Add Custom Model", image: "psyche_plus_circle")
+                    PsycheLabel("Add Custom Model", icon: .plusCircle, iconSize: 15)
                         .font(PsycheTypography.labelLarge)
                 }
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
@@ -1065,7 +1065,7 @@ struct ProviderInstanceDetailView: View {
                 UIPasteboard.general.string = "entry:\(entry.compositeKey)"
                 PsycheToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), image: "psyche_link")
+                PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
             }
         }
     }

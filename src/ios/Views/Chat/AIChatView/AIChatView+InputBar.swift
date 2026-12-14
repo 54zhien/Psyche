@@ -180,7 +180,7 @@ extension AIChatView {
                         // doesn't linger over an empty composer. [T-ios-moveto-empty-content]
                         if hasInjectedShareContent && hasMovableShareContent {
                             Button { showMoveToSheet = true } label: {
-                                Label("Move to…", systemImage: "arrow.right.circle")
+                                PsycheLabel("Move to…", systemName: "arrow.right.circle", iconSize: 13)
                                     .font(PsycheTypography.labelMedium)
                                     .foregroundStyle(PsycheColors.textSecondary)
                                     .padding(.horizontal, PsycheSpacing.sm)

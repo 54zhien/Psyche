@@ -222,7 +222,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
             children.append(
                 UICommand(
                     title: AppLocalized("Add to Chat Input"),
-                    image: UIImage(systemName: "text.insert"),
+                    image: PsycheIcon.uiImage(for: "text.insert", pointSize: 18),
                     action: #selector(addSelectionToChatInput(_:))
                 )
             )
@@ -231,7 +231,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
             children.append(
                 UICommand(
                     title: AppLocalized("Copy Table"),
-                    image: UIImage(systemName: "tablecells"),
+                    image: PsycheIcon.uiImage(for: "tablecells", pointSize: 18),
                     action: #selector(copyTable)
                 )
             )
@@ -240,7 +240,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
                 children.append(
                     UICommand(
                         title: AppLocalized("Copy Table Image"),
-                        image: UIImage(systemName: "tablecells.badge.ellipsis"),
+                        image: PsycheIcon.uiImage(for: "tablecells.badge.ellipsis", pointSize: 18),
                         action: #selector(copyTableImage)
                     )
                 )

@@ -40,7 +40,7 @@ struct BotEditorSheet: View {
 
     private static let quickIcons = ["✨", "🤖", "💻", "📚", "🎨", "🔍", "🔒", "⚡️"]
 
-    init(existingBot: BotProfile?, onSaved: @escaping (BotProfile) -> Void) {
+    init(existingBot: BotProfile?, initialIsPrivate: Bool = false, onSaved: @escaping (BotProfile) -> Void) {
         self.existingBot = existingBot
         self.onSaved = onSaved
 
@@ -50,7 +50,7 @@ struct BotEditorSheet: View {
         _name = State(initialValue: existingBot?.name ?? "")
         _icon = State(initialValue: existingBot?.icon ?? "")
         _roleSummary = State(initialValue: existingBot?.roleSummary ?? "")
-        _isPrivate = State(initialValue: existingBot?.isPrivate ?? false)
+        _isPrivate = State(initialValue: existingBot?.isPrivate ?? initialIsPrivate)
         _style = State(initialValue: "")
         _soulBody = State(initialValue: "")
         _soulLang = State(initialValue: "auto")

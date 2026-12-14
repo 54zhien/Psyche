@@ -110,7 +110,7 @@ struct BackupDestinationPicker: View {
                         reload()
                         onChanged()
                     } label: {
-                        Label("Remove", image: "psyche_trash")
+                        PsycheLabel("Remove", icon: .trash)
                     }
                 }
             }
@@ -150,7 +150,7 @@ struct BackupDestinationPicker: View {
                         reload()
                         onChanged()
                     } label: {
-                        Label("Remove", image: "psyche_trash")
+                        PsycheLabel("Remove", icon: .trash)
                     }
                 }
             }

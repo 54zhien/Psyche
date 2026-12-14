@@ -87,33 +87,33 @@ extension ChatStore {
         }
         defer { sqlite3_finalize(stmt) }
 
-        sqlite3_bind_text(stmt, 1, (record.id as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 2, (record.rootId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: record.id)
+        bindText(stmt, index: 2, value: record.rootId)
         bindOptionalText(stmt, index: 3, value: record.parentId)
         sqlite3_bind_int(stmt, 4, Int32(record.depth))
-        sqlite3_bind_text(stmt, 5, (originKindRaw as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 5, value: originKindRaw)
         bindOptionalText(stmt, index: 6, value: record.originQuote)
 
-        sqlite3_bind_text(stmt, 7, (record.requesterBotId as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 8, (record.requesterThreadId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 7, value: record.requesterBotId)
+        bindText(stmt, index: 8, value: record.requesterThreadId)
         sqlite3_bind_int(stmt, 9, record.requesterIsChief ? 1 : 0)
 
-        sqlite3_bind_text(stmt, 10, (record.assigneeBotId as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 11, (record.assigneeThreadId as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 12, (destinationKindRaw as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 10, value: record.assigneeBotId)
+        bindText(stmt, index: 11, value: record.assigneeThreadId)
+        bindText(stmt, index: 12, value: destinationKindRaw)
         bindOptionalText(stmt, index: 13, value: record.roomId)
 
-        sqlite3_bind_text(stmt, 14, (modeRaw as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 15, (replyRaw as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 16, (record.brief as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 14, value: modeRaw)
+        bindText(stmt, index: 15, value: replyRaw)
+        bindText(stmt, index: 16, value: record.brief)
         bindOptionalText(stmt, index: 17, value: record.doneWhen)
         sqlite3_bind_int(stmt, 18, record.rework ? 1 : 0)
         bindOptionalText(stmt, index: 19, value: record.fanOut)
 
-        sqlite3_bind_text(stmt, 20, (statusRaw as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 20, value: statusRaw)
         bindOptionalText(stmt, index: 21, value: outcomeRaw)
         bindOptionalText(stmt, index: 22, value: record.outcomeDetail)
-        sqlite3_bind_text(stmt, 23, (record.result as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 23, value: record.result)
 
         bindOptionalText(stmt, index: 24, value: record.question)
         bindOptionalText(stmt, index: 25, value: record.answer)
@@ -160,7 +160,7 @@ extension ChatStore {
             return nil
         }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: id)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
         return decodeHandoffRow(stmt)
     }
@@ -178,7 +178,7 @@ extension ChatStore {
             return []
         }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, (rootId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: rootId)
         return collectHandoffRows(stmt)
     }
 
@@ -195,7 +195,7 @@ extension ChatStore {
             return []
         }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, (parentId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: parentId)
         return collectHandoffRows(stmt)
     }
 
@@ -231,8 +231,8 @@ extension ChatStore {
             return []
         }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, (threadId as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 2, (threadId as NSString).utf8String, -1, nil)
+        bindText(stmt, index: 1, value: threadId)
+        bindText(stmt, index: 2, value: threadId)
         return collectHandoffRows(stmt)
     }
 

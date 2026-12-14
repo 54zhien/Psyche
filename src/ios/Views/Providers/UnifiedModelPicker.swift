@@ -786,7 +786,7 @@ struct UnifiedModelPicker: View {
                     Button {
                         showCreateGroupSheet = true
                     } label: {
-                        Label("Create group from models…", image: PsycheIcon.folderPlus.rawValue)
+                        PsycheLabel("Create group from models…", icon: .folderPlus, iconSize: 16)
                             .font(PsycheTypography.bodyMedium.weight(.medium))
                             .foregroundStyle(PsycheColors.textAccent)
                     }
@@ -1069,7 +1069,7 @@ struct UnifiedModelPicker: View {
                 UIPasteboard.general.string = "group:\(group.id)"
                 PsycheToast.show(AppLocalized("Copied: \(group.name)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), image: "psyche_link")
+                PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
             }
         }
     }
@@ -1333,7 +1333,7 @@ struct UnifiedModelPicker: View {
                 UIPasteboard.general.string = "entry:\(entry.compositeKey)"
                 PsycheToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), image: "psyche_link")
+                PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
             }
         }
     }
@@ -1404,8 +1404,7 @@ struct UnifiedModelPicker: View {
     private func unavailableMemberRow(entryId: String, reason: String, group: ModelGroup) -> some View {
         let entry = store.entry(for: entryId)
         HStack(spacing: PsycheSpacing.smPlus) {
-            Image(systemName: "circle")
-                .font(.system(size: 17))
+            PsycheIconView(.circle, size: 17)
                 .foregroundStyle(PsycheColors.iconTertiary.opacity(0.45))
                 .accessibilityHidden(true)
 
@@ -1672,7 +1671,7 @@ struct UnifiedModelPicker: View {
                 UIPasteboard.general.string = "entry:\(entry.compositeKey)"
                 PsycheToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), image: "psyche_link")
+                PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
             }
         }
     }

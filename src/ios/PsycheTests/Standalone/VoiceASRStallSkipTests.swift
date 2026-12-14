@@ -235,7 +235,7 @@ check("no composed retry icon on the button any more",
       !inline.contains("retryNextModelIcon") && !inline.contains("showSkipIcon"))
 let pill = between(inline, "private var switchModelButton: some View {", "private var micButton: some View {") ?? ""
 check("Switch Model pill: next-track glyph + short label, and it only skips",
-      pill.contains("Image(systemName: \"forward.end.fill\")") && pill.contains("Text(\"Switch Model\"")
+      pill.contains("PsycheIconView(systemName: \"forward.end.fill\"") && pill.contains("Text(\"Switch Model\"")
       && pill.contains("viewModel.skipStalledTranscription()") && !pill.contains("handleMainButtonTap"))
 check("pill shows only when stalled, to the right of the button (overlay, button stays centered)",
       inline.contains("if viewModel.isASRStalled {\n                    switchModelButton")

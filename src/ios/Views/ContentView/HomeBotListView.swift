@@ -3,18 +3,19 @@
 //  Psyche - home screen (Bot roster, Multi-Bot rooms, concentric bottom dock)
 //
 //  Primary root view inside NavigationStack:
-//  - Large "Psyche" navigation title with Explore & Settings/Profile toolbar items
-//  - Apple iOS 26 .soft top scroll edge via PsycheTopScrollEdgeHostModifier
-//  - Filter pills (All / Bots / Rooms)
+//  - Floating 44pt Liquid Glass top bar (Settings avatar + expandable Bot / Private / Rooms filter capsules)
+//  - Apple iOS 26 .soft top & bottom scroll-edge hosts via PsycheEdgeFade
 //  - Main Bot (Chief) hero card, pinned-first Bots, Multi-Bot Rooms, collapsible Active Side Threads
 //  - Instant grouped search across Bots, Rooms, and Threads
-//  - Exact 56pt concentric Liquid Glass bottom dock (+ New Bot in Psyche Violet + Search capsule)
+//  - Exact 56pt concentric Liquid Glass bottom dock (+ New Bot in Psyche Violet + morphing Search capsule)
 //
 
 import SwiftUI
 
 private enum HomeDockMetrics {
     static let pillHeight: CGFloat = 56
+    static let topBarControlSize: CGFloat = 44
+    static let topBarInsetHeight: CGFloat = 56
     static let psycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
 }
 
@@ -24,33 +25,28 @@ extension ContentView {
         PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: HomeDockMetrics.pillHeight)
     }
 
-    @MainActor
-    private var concentricBottomOffsetY: CGFloat {
-        novaKeyboard.isVisible ? -10 : (PsycheDisplayGeometry.bottomSafeAreaInset - concentricEdgeInset)
-    }
-
-    @MainActor
-    private var homeDockClearance: CGFloat {
-        let protrusionAboveSafeArea = max(0, HomeDockMetrics.pillHeight - concentricBottomOffsetY)
-        return max(HomeDockMetrics.pillHeight, protrusionAboveSafeArea + 14)
-    }
-
     private var mainBotProfile: BotProfile? {
         botStore.mainBot ?? botStore.bots.first(where: { $0.isMain })
     }
 
-    private var secondaryBots: [BotProfile] {
-        botStore.bots
-            .filter { !$0.isMain && $0.id != BotProfile.defaultMainId }
-            .sorted { lhs, rhs in
-                if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
-                if lhs.isPinned && rhs.isPinned {
-                    let lPin = lhs.pinnedAt ?? .distantPast
-                    let rPin = rhs.pinnedAt ?? .distantPast
-                    if lPin != rPin { return lPin > rPin }
-                }
-                return lhs.updatedAt > rhs.updatedAt
+    private func sortedBots(_ list: [BotProfile]) -> [BotProfile] {
+        list.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            if lhs.isPinned && rhs.isPinned {
+                let lPin = lhs.pinnedAt ?? .distantPast
+                let rPin = rhs.pinnedAt ?? .distantPast
+                if lPin != rPin { return lPin > rPin }
             }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    private var secondaryBots: [BotProfile] {
+        sortedBots(botStore.bots.filter { !$0.isMain && $0.id != BotProfile.defaultMainId })
+    }
+
+    private var privateBots: [BotProfile] {
+        sortedBots(botStore.bots.filter(\.isPrivate))
     }
 
     private var activeSideThreadsPreview: [(bot: BotProfile, session: ChatSession)] {
@@ -105,15 +101,26 @@ extension ContentView {
             .scrollDismissesKeyboard(.interactively)
             .environment(\.defaultMinListRowHeight, 0)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
-            .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .top, spacing: 0) {
                 Color.clear
-                    .frame(height: homeDockClearance)
+                    .frame(height: HomeDockMetrics.topBarInsetHeight)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .overlay(alignment: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 homeBottomDock
+            }
+            .modifier(PsycheTopScrollEdgeHostModifier(
+                extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight,
+                minimumTopBarHeight: HomeDockMetrics.topBarInsetHeight
+            ))
+            .modifier(PsycheHomeBottomScrollEdgeHostModifier(
+                dockHeight: HomeDockMetrics.pillHeight,
+                extraHeight: PsycheMetrics.Conversation.homeBottomFadeExtraHeight,
+                isKeyboardVisible: novaKeyboard.isVisible
+            ))
+            .overlay(alignment: .top) {
+                homeTopBar
             }
             .overlay {
                 if didInitialLoad, isSearching, !hasAnyHomeSearchMatches, searchMatchedIds != nil {
@@ -123,9 +130,14 @@ extension ContentView {
                         .allowsHitTesting(false)
                 }
             }
-            .navigationTitle("Psyche")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar { homeToolbarContent }
+            .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: searchFocused) { focused in
+                if focused, isFilterBarExpanded {
+                    withAnimation(PsycheMotion.resolved(.spring(response: 0.32, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
+                        isFilterBarExpanded = false
+                    }
+                }
+            }
             .task(id: botRoomStore.rooms.map { "\($0.id):\($0.updatedAt.timeIntervalSince1970)" }) {
                 await refreshRoomLastMessagePreviews()
             }
@@ -134,23 +146,30 @@ extension ContentView {
     private var homeListContent: some View {
         List {
             if !isSearching {
-                filterPillsRow
-
-                if homeFilterTab == .all || homeFilterTab == .bots {
+                switch activeHomeFilter {
+                case nil:
                     mainBotSection
-                    secondaryBotsSection
-                }
+                    secondaryBotsSection(bots: secondaryBots)
 
-                if homeFilterTab == .rooms || (homeFilterTab == .all && !botRoomStore.rooms.isEmpty) {
-                    roomsSection
-                }
+                    if !botRoomStore.rooms.isEmpty {
+                        roomsSection
+                    }
 
-                if homeFilterTab == .all {
                     activeSideThreadsSection
-                }
 
-                if homeFilterTab == .all, !remoteDeviceSessions.isEmpty {
-                    remoteDeviceSessionSections
+                    if !remoteDeviceSessions.isEmpty {
+                        remoteDeviceSessionSections
+                    }
+
+                case .bots:
+                    mainBotSection
+                    secondaryBotsSection(bots: secondaryBots.filter { !$0.isPrivate })
+
+                case .privateBots:
+                    privateBotsSection
+
+                case .rooms:
+                    roomsSection
                 }
             } else {
                 searchResultsSections
@@ -161,105 +180,132 @@ extension ContentView {
         }
     }
 
-    // MARK: - Toolbar
+    // MARK: - Top Bar
 
-    @ToolbarContentBuilder
-    private var homeToolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                searchFocused = false
-                dismissNovaKeyboard()
-                navigationPath.append(HomeNavRoute.explore)
-            } label: {
-                Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(PsycheColors.iconPrimary)
-            }
-            .accessibilityLabel(Text("Explore Tools"))
-        }
+    private var homeTopBar: some View {
+        PsycheLiquidGlassContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                if !isFilterBarExpanded {
+                    homeProfileButton
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .move(edge: .leading).combined(with: .opacity),
+                                    removal: .move(edge: .leading).combined(with: .opacity)
+                                )
+                        )
 
-        ToolbarItem(placement: .topBarTrailing) {
-            let mainIcon = mainBotProfile?.displayIcon ?? SoulStore.cachedMetadata.icon
-            Button {
-                searchFocused = false
-                dismissNovaKeyboard()
-                activeToolSheet = .settings
-            } label: {
-                SoulIconView(icon: mainIcon, size: 22)
-                    .frame(width: 28, height: 28)
-                    .background(PsycheColors.bgListIcon, in: Circle())
-                    .clipShape(Circle())
-                    .overlay {
-                        Circle()
-                            .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
+                    Spacer(minLength: 0)
+                } else {
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 8) {
+                        ForEach(HomeFilterKind.allCases) { kind in
+                            homeFilterCapsule(kind)
+                        }
                     }
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .move(edge: .trailing).combined(with: .opacity)
+                            )
+                    )
+                }
+
+                homeFilterToggleButton
             }
-            .contextMenu { homeProfileMenu }
-            .accessibilityLabel(Text("Settings"))
+            .padding(.horizontal, PsycheSpacing.lg)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
         }
+        .animation(
+            PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
+            value: isFilterBarExpanded
+        )
+    }
+
+    private var homeProfileButton: some View {
+        let mainIcon = mainBotProfile?.displayIcon ?? SoulStore.cachedMetadata.icon
+        return Button {
+            searchFocused = false
+            dismissNovaKeyboard()
+            activeToolSheet = .settings
+        } label: {
+            SoulIconView(icon: mainIcon, size: 28)
+                .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
+                .clipShape(Circle())
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .contextMenu { homeProfileMenu }
+        .accessibilityLabel(Text("Settings"))
+    }
+
+    private func homeFilterCapsule(_ kind: HomeFilterKind) -> some View {
+        let isSelected = activeHomeFilter == kind
+        return Button {
+            withAnimation(PsycheMotion.resolved(.spring(response: 0.3, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
+                activeHomeFilter = isSelected ? nil : kind
+            }
+        } label: {
+            Text(kind.title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isSelected ? .white : PsycheColors.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 15)
+                .frame(height: HomeDockMetrics.topBarControlSize)
+                .modifier(PsycheFloatingGlassSurface(
+                    shape: Capsule(),
+                    tint: isSelected ? HomeDockMetrics.psycheViolet : nil,
+                    interactive: true
+                ))
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var homeFilterToggleButton: some View {
+        let isActiveCollapsed = !isFilterBarExpanded && activeHomeFilter != nil
+        return Button {
+            withAnimation(PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
+                isFilterBarExpanded.toggle()
+            }
+        } label: {
+            PsycheIconView(isFilterBarExpanded ? .close : .sliders, size: isFilterBarExpanded ? 18 : 19)
+                .foregroundStyle(isActiveCollapsed ? .white : PsycheColors.iconPrimary)
+                .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
+                .modifier(PsycheFloatingGlassSurface(
+                    shape: Circle(),
+                    tint: isActiveCollapsed ? HomeDockMetrics.psycheViolet : nil,
+                    interactive: true
+                ))
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityLabel(Text(isFilterBarExpanded ? "Close" : "Filter"))
     }
 
     @ViewBuilder
     private var homeProfileMenu: some View {
         if #available(iOS 17.0, *), SyncV2Bootstrap.isEnabled {
             Button { activeToolSheet = .syncMigrationDetail } label: {
-                Label("Sync Status", image: "psyche_cloud_sync")
+                PsycheLabel("Sync Status", icon: .cloudSync)
             }
         }
         Button { activeToolSheet = .rootfsManagement } label: {
-            Label("Rootfs Management", image: "psyche_nav_storage")
+            PsycheLabel("Rootfs Management", icon: .navStorage)
         }
         Button { activeToolSheet = .browserManagement } label: {
-            Label("Browser Settings", image: "psyche_nav_browser")
+            PsycheLabel("Browser Settings", icon: .navBrowser)
         }
         #if DEBUG
         Button(action: toggleDebugScreenAwake) {
-            Label("Keep Screen Awake", image: (keepScreenAwake ? PsycheIcon.checkCircleFilled : .sun).rawValue)
+            PsycheLabel("Keep Screen Awake", icon: keepScreenAwake ? .checkCircleFilled : .sun)
         }
         #endif
-    }
-
-    // MARK: - Filter Pills
-
-    private var filterPillsRow: some View {
-        HStack(spacing: PsycheSpacing.sm) {
-            ForEach(HomeFilterTab.allCases) { tab in
-                let isSelected = homeFilterTab == tab
-                Button {
-                    withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
-                        homeFilterTab = tab
-                    }
-                } label: {
-                    Text(tab.title)
-                        .font(PsycheTypography.labelMedium)
-                        .foregroundStyle(isSelected ? .white : PsycheColors.textSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background {
-                            Capsule()
-                                .fill(isSelected ? HomeDockMetrics.psycheViolet : PsycheSettingsHairline.cardFill)
-                        }
-                        .overlay {
-                            if !isSelected {
-                                Capsule()
-                                    .strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PsychePressableButtonStyle())
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-        .padding(.top, PsycheSpacing.xs)
-        .padding(.bottom, PsycheSpacing.sm)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
     }
 
     // MARK: - Main Bot Hero Card
@@ -287,44 +333,70 @@ extension ContentView {
         }
     }
 
-    // MARK: - Secondary Bots Section
+    // MARK: - Secondary & Private Bots Sections
 
     @ViewBuilder
-    private var secondaryBotsSection: some View {
-        let bots = secondaryBots
+    private func botListRows(_ bots: [BotProfile]) -> some View {
+        ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
+            HomeBotListRow(
+                bot: bot,
+                isActive: botIsRunning(bot),
+                previewText: botPreviewText(bot),
+                timestamp: botTimestamp(bot),
+                sideThreadCount: botSideThreadCount(bot),
+                segmentKind: homeSegmentKind(index: index, total: bots.count),
+                onOpen: { openBot(bot) },
+                onEdit: {
+                    editingBot = bot
+                    newBotInitiallyPrivate = false
+                    showBotEditor = true
+                },
+                onNewSideThread: { startNewBotSideThread(bot) },
+                onShowThreads: { segmentsSheetBot = bot },
+                onTogglePin: {
+                    Task { @MainActor in
+                        await botStore.togglePin(botId: bot.id)
+                    }
+                },
+                onDelete: { deletingBot = bot }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func secondaryBotsSection(bots: [BotProfile]) -> some View {
         if !bots.isEmpty {
             homeSectionHeader("Bots")
-            ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
-                HomeBotListRow(
-                    bot: bot,
-                    isActive: botIsRunning(bot),
-                    previewText: botPreviewText(bot),
-                    timestamp: botTimestamp(bot),
-                    sideThreadCount: botSideThreadCount(bot),
-                    segmentKind: homeSegmentKind(index: index, total: bots.count),
-                    onOpen: { openBot(bot) },
-                    onEdit: {
-                        editingBot = bot
-                        showBotEditor = true
-                    },
-                    onNewSideThread: { startNewBotSideThread(bot) },
-                    onShowThreads: { segmentsSheetBot = bot },
-                    onTogglePin: {
-                        Task { @MainActor in
-                            await botStore.togglePin(botId: bot.id)
-                        }
-                    },
-                    onDelete: { deletingBot = bot }
-                )
-            }
-        } else if homeFilterTab == .bots {
+            botListRows(bots)
+        } else if activeHomeFilter == .bots && mainBotProfile == nil {
             homeEmptyCard(
-                icon: "sparkles",
+                icon: .bot,
                 title: "No Additional Bots Yet",
                 subtitle: "Create specialized Bots for coding, research, or private workflows.",
                 buttonTitle: "Create a Bot"
             ) {
                 editingBot = nil
+                newBotInitiallyPrivate = false
+                showBotEditor = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var privateBotsSection: some View {
+        let bots = privateBots
+        if !bots.isEmpty {
+            homeSectionHeader("Private")
+            botListRows(bots)
+        } else {
+            homeEmptyCard(
+                icon: .lockFilled,
+                title: "No Private Bots Yet",
+                subtitle: "Private Bots keep isolated memory and files, never shared with other Bots or rooms.",
+                buttonTitle: "Create a Private Bot"
+            ) {
+                editingBot = nil
+                newBotInitiallyPrivate = true
                 showBotEditor = true
             }
         }
@@ -348,8 +420,7 @@ extension ContentView {
                 showNewRoomSheet = true
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10.5, weight: .semibold))
+                    PsycheIconView(.plus, size: 11)
                     Text("New Room")
                         .font(.system(size: 12, weight: .semibold))
                 }
@@ -371,9 +442,9 @@ extension ContentView {
 
         let rooms = botRoomStore.rooms
         if rooms.isEmpty {
-            if homeFilterTab == .rooms {
+            if activeHomeFilter == .rooms {
                 homeEmptyCard(
-                    icon: "bubble.left.and.bubble.right.fill",
+                    icon: .chatBubbles,
                     title: "No Rooms Yet",
                     subtitle: "Bring multiple Bots together in a shared conversation room.",
                     buttonTitle: "Create a Multi-Bot Room"
@@ -412,16 +483,14 @@ extension ContentView {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.system(size: 11, weight: .semibold))
+                    PsycheIconView(.chatBubbles, size: 11)
                     Text("Active Side Threads")
                         .font(.system(size: 13, weight: .semibold))
                     Text(verbatim: "\(activeBotSideThreads.count)")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(PsycheColors.textTertiary)
                     Spacer(minLength: 0)
-                    Image(systemName: sideThreadsExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                    PsycheIconView(sideThreadsExpanded ? .chevronDown : .chevronRight, size: 11)
                         .foregroundStyle(PsycheColors.textTertiary)
                 }
                 .foregroundStyle(PsycheColors.textSecondary)
@@ -539,11 +608,11 @@ extension ContentView {
                         searchFocused = false
                         dismissNovaKeyboard()
                         editingBot = nil
+                        newBotInitiallyPrivate = false
                         showBotEditor = true
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 20, weight: .semibold))
+                            PsycheIconView(.plus, size: 20)
                                 .accessibilityHidden(true)
                             Text("New Bot")
                                 .font(.system(size: 19, weight: .semibold))
@@ -557,61 +626,65 @@ extension ContentView {
                     }
                     .layoutPriority(1)
                     .buttonStyle(PsychePressableButtonStyle())
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .move(edge: .leading).combined(with: .opacity)
+                    )
                 }
 
                 HStack(spacing: PsycheSpacing.sm) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 18, weight: .medium))
+                    PsycheIconView(.search, size: 20)
                         .foregroundStyle(PsycheColors.iconSecondary)
                         .accessibilityHidden(true)
 
-                    TextField("Search bots, rooms, threads…", text: $searchText)
-                        .font(PsycheTypography.bodyMedium)
+                    TextField("Search", text: $searchText)
+                        .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(PsycheColors.textPrimary)
+                        .tint(HomeDockMetrics.psycheViolet)
                         .focused($searchFocused)
                         .submitLabel(.search)
                         .autocorrectionDisabled()
                         .onChange(of: searchText) { _ in scheduleSearch() }
                         .onSubmit { searchFocused = false }
 
-                    if !searchText.isEmpty {
+                    if searchFocused || !searchText.isEmpty {
                         Button {
-                            searchText = ""
-                            scheduleSearch()
+                            dismissSearch()
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 17))
+                            PsycheIconView(.closeCircleFilled, size: 20)
                                 .foregroundStyle(PsycheColors.iconSecondary)
-                                .frame(width: 28, height: 36)
+                                .frame(width: 36, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text("Clear search"))
-                    }
-
-                    if searchFocused {
-                        Button("Cancel") {
-                            dismissSearch()
-                        }
-                        .font(PsycheTypography.labelLarge)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                        .padding(.horizontal, 4)
-                        .buttonStyle(PsychePressableButtonStyle())
+                        .transition(.opacity)
                     }
                 }
                 .padding(.leading, 16)
-                .padding(.trailing, searchFocused ? 14 : 12)
+                .padding(.trailing, (searchFocused || !searchText.isEmpty) ? 8 : 14)
                 .frame(maxWidth: .infinity)
                 .frame(height: HomeDockMetrics.pillHeight)
                 .modifier(HomeDockGlassCapsule())
+                .onTapGesture {
+                    if !searchFocused {
+                        searchFocused = true
+                    }
+                }
             }
         }
         .padding(.horizontal, concentricEdgeInset)
-        .offset(y: concentricBottomOffsetY)
+        .padding(.top, 6)
+        .padding(.bottom, novaKeyboard.isVisible ? 12 : 0)
+        .offset(y: novaKeyboard.isVisible ? 0 : max(0, PsycheDisplayGeometry.bottomSafeAreaInset - concentricEdgeInset))
         .animation(
-            PsycheMotion.resolved(.spring(response: 0.32, dampingFraction: 0.86), reduceMotion: reduceMotion),
+            PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
             value: searchFocused
+        )
+        .animation(
+            PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
+            value: novaKeyboard.isVisible
         )
     }
 
@@ -633,15 +706,14 @@ extension ContentView {
     }
 
     private func homeEmptyCard(
-        icon: String,
+        icon: PsycheIcon,
         title: LocalizedStringKey,
         subtitle: LocalizedStringKey,
         buttonTitle: LocalizedStringKey,
         action: @escaping () -> Void
     ) -> some View {
         VStack(spacing: PsycheSpacing.smPlus) {
-            Image(systemName: icon)
-                .font(.system(size: 28, weight: .medium))
+            PsycheIconView(icon, size: 28)
                 .foregroundStyle(HomeDockMetrics.psycheViolet)
             Text(title)
                 .font(PsycheTypography.titleMedium)
@@ -781,8 +853,7 @@ private struct HomeMainBotHeroCard: View {
                 if sideThreadCount > 0 {
                     Button(action: onShowThreads) {
                         HStack(spacing: 3) {
-                            Image(systemName: "bubble.left.and.bubble.right")
-                                .font(.system(size: 10, weight: .semibold))
+                            PsycheIconView(.chatBubbles, size: 10)
                             Text(verbatim: "\(sideThreadCount)")
                                 .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
                         }
@@ -811,24 +882,24 @@ private struct HomeMainBotHeroCard: View {
         .padding(.vertical, 4)
         .contextMenu {
             Button(action: onEdit) {
-                Label("Edit Bot", systemImage: "pencil")
+                PsycheLabel("Edit Bot", icon: .pencil)
             }
             Button(action: onNewSideThread) {
-                Label("New Side Thread", systemImage: "plus.bubble")
+                PsycheLabel("New Side Thread", icon: .chatAdd)
             }
             Button(action: onShowThreads) {
-                Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
+                PsycheLabel("Side Threads", icon: .chatBubbles)
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button(action: onNewSideThread) {
-                Label("New Thread", systemImage: "plus.bubble")
+                PsycheLabel("New Thread", icon: .chatAdd)
             }
             .tint(HomeDockMetrics.psycheViolet)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(action: onEdit) {
-                Label("Edit", systemImage: "pencil")
+                PsycheLabel("Edit", icon: .pencil)
             }
             .tint(.gray)
         }
@@ -907,20 +978,17 @@ private struct HomeBotListRow: View {
                                     .fixedSize()
                             }
                             if bot.isPrivate {
-                                Image(systemName: "lock.fill")
-                                    .font(.system(size: 10, weight: .semibold))
+                                PsycheIconView(.lockFilled, size: 10)
                                     .foregroundStyle(PsycheColors.textTertiary)
                                     .accessibilityHidden(true)
                             }
                             if bot.isPinned {
-                                Image(systemName: "pin.fill")
-                                    .font(.system(size: 10, weight: .semibold))
+                                PsycheIconView(.pinFilled, size: 10)
                                     .foregroundStyle(PsycheColors.textTertiary)
                                     .accessibilityHidden(true)
                             }
                             if !bot.executionTarget.isLocal {
-                                Image(systemName: "desktopcomputer")
-                                    .font(.system(size: 11, weight: .medium))
+                                PsycheIconView(.monitor, size: 11)
                                     .foregroundStyle(PsycheColors.textTertiary)
                                     .accessibilityHidden(true)
                             }
@@ -949,8 +1017,7 @@ private struct HomeBotListRow: View {
                 if sideThreadCount > 0 {
                     Button(action: onShowThreads) {
                         HStack(spacing: 3) {
-                            Image(systemName: "bubble.left.and.bubble.right")
-                                .font(.system(size: 10, weight: .semibold))
+                            PsycheIconView(.chatBubbles, size: 10)
                             Text(verbatim: "\(sideThreadCount)")
                                 .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
                         }
@@ -968,38 +1035,38 @@ private struct HomeBotListRow: View {
         }
         .contextMenu {
             Button(action: onEdit) {
-                Label("Edit Bot", systemImage: "pencil")
+                PsycheLabel("Edit Bot", icon: .pencil)
             }
             Button(action: onNewSideThread) {
-                Label("New Side Thread", systemImage: "plus.bubble")
+                PsycheLabel("New Side Thread", icon: .chatAdd)
             }
             Button(action: onShowThreads) {
-                Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
+                PsycheLabel("Side Threads", icon: .chatBubbles)
             }
             Button(action: onTogglePin) {
-                Label(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), systemImage: bot.isPinned ? "pin.slash" : "pin")
+                PsycheLabel(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), icon: bot.isPinned ? .pinOff : .pin)
             }
             if !bot.isMain && bot.id != BotProfile.defaultMainId {
                 Divider()
                 Button(role: .destructive, action: onDelete) {
-                    Label("Delete Bot", systemImage: "trash")
+                    PsycheLabel("Delete Bot", icon: .trash)
                 }
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button(action: onTogglePin) {
-                Label(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), systemImage: bot.isPinned ? "pin.slash" : "pin")
+                PsycheLabel(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), icon: bot.isPinned ? .pinOff : .pin)
             }
             .tint(.orange)
             Button(action: onNewSideThread) {
-                Label("New Thread", systemImage: "plus.bubble")
+                PsycheLabel("New Thread", icon: .chatAdd)
             }
             .tint(HomeDockMetrics.psycheViolet)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !bot.isMain && bot.id != BotProfile.defaultMainId {
                 Button(role: .destructive, action: onDelete) {
-                    Label("Delete", systemImage: "trash")
+                    PsycheLabel("Delete", icon: .trash)
                 }
             }
         }
@@ -1120,12 +1187,12 @@ private struct HomeRoomListRow: View {
         .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
         .contextMenu {
             Button(role: .destructive, action: onDelete) {
-                Label("Delete Room", systemImage: "trash")
+                PsycheLabel("Delete Room", icon: .trash)
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive, action: onDelete) {
-                Label("Delete", systemImage: "trash")
+                PsycheLabel("Delete", icon: .trash)
             }
         }
         .listRowInsets(EdgeInsets())
@@ -1263,10 +1330,10 @@ private struct HomeActiveSideThreadRow: View {
         .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
         .contextMenu {
             Button(action: onOpen) {
-                Label("Open", systemImage: "arrow.up.forward.app")
+                PsycheLabel("Open", icon: .arrowUpForwardApp)
             }
             Button(action: onShowAllThreads) {
-                Label("Side Threads", systemImage: "bubble.left.and.bubble.right")
+                PsycheLabel("Side Threads", icon: .chatBubbles)
             }
         }
         .listRowInsets(EdgeInsets())
@@ -1335,7 +1402,7 @@ struct QuickNewRoomSheet: View {
                                     }
                                 }
                                 Spacer(minLength: 0)
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                PsycheIconView(isSelected ? .checkCircleFilled : .circle, size: 20)
                                     .foregroundStyle(isSelected ? HomeDockMetrics.psycheViolet : PsycheColors.textTertiary)
                             }
                         }

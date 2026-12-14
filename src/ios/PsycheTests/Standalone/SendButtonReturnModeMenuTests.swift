@@ -60,7 +60,7 @@ check("menu uses the Settings key", button.contains("@AppStorage(\"returnKeyBeha
 check("Settings uses the same key", settings.contains("@AppStorage(\"returnKeyBehavior\") private var returnKeyBehavior: Int = 0"))
 check("composer Return handling reads the same key", input.contains("UserDefaults.standard.integer(forKey: \"returnKeyBehavior\")"))
 check("single choice: send = 1, new line = 0",
-      button.contains("systemImage: \"paperplane\").tag(1)") && button.contains("systemImage: \"return\").tag(0)"))
+      button.contains("systemName: \"paperplane\").tag(1)") && button.contains("systemName: \"return\").tag(0)"))
 
 print("\n▶️  gesture split")
 check("tap = primary action, long-press = menu (iOS 26 Menu; iOS 16-25 Button + contextMenu)",

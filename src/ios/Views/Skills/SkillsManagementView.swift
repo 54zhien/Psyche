@@ -70,7 +70,7 @@ struct SkillsManagementView: View {
                         Button {
                             showImportSheet = true
                         } label: {
-                            Label(AppLocalized("Import Skill"), image: PsycheIcon.download.rawValue)
+                            PsycheLabel(AppLocalized("Import Skill"), icon: .download, iconSize: 15)
                                 .font(PsycheTypography.labelLarge)
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
@@ -145,9 +145,9 @@ struct SkillsManagementView: View {
                     Button {
                         sortAscending.toggle()
                     } label: {
-                        Label(
+                        PsycheLabel(
                             sortAscending ? "Ascending" : "Descending",
-                            image: (sortAscending ? PsycheIcon.arrowUp : .arrowDown).rawValue
+                            icon: sortAscending ? .arrowUp : .arrowDown
                         )
                     }
                 } label: {
@@ -160,12 +160,12 @@ struct SkillsManagementView: View {
                     Button {
                         showImportSheet = true
                     } label: {
-                        Label(AppLocalized("Import Skill"), image: PsycheIcon.download.rawValue)
+                        PsycheLabel(AppLocalized("Import Skill"), icon: .download)
                     }
                     Button {
                         showSkillsBrowser = true
                     } label: {
-                        Label(AppLocalized("Psyche Skills"), image: PsycheIcon.globe.rawValue)
+                        PsycheLabel(AppLocalized("Psyche Skills"), icon: .globe)
                     }
                     // Skill iCloud sync is wired through SyncV2; hide the
                     // force-sync entry entirely when the user has the
@@ -175,7 +175,7 @@ struct SkillsManagementView: View {
                         Button {
                             forceSyncAllSkills()
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync All"), image: PsycheIcon.cloudUpload.rawValue)
+                            PsycheLabel(AppLocalized("Force iCloud Sync All"), icon: .cloudUpload)
                         }
                     }
                 } label: {
@@ -261,7 +261,7 @@ struct SkillSourceURLContextMenu: ViewModifier {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     onCopied()
                 } label: {
-                    Label(title, image: PsycheIcon.link.rawValue)
+                    PsycheLabel(title, icon: .link)
                 }
             }
         } else {
@@ -805,7 +805,7 @@ private struct SkillDetailView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Label(AppLocalized("Delete Skill"), image: PsycheIcon.trash.rawValue)
+                            PsycheLabel(AppLocalized("Delete Skill"), icon: .trash, iconSize: 18)
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.statusErrorText)
                             Spacer()

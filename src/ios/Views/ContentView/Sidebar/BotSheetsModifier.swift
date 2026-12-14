@@ -24,6 +24,7 @@ extension Notification.Name {
 struct BotSheetsModifier: ViewModifier {
     @Binding var isPresentingBotEditor: Bool
     @Binding var editingBot: BotProfile?
+    @Binding var newBotInitiallyPrivate: Bool
     @Binding var segmentsSheetBot: BotProfile?
     @Binding var deletingBot: BotProfile?
     let onOpenSession: (String) -> Void
@@ -34,9 +35,11 @@ struct BotSheetsModifier: ViewModifier {
         content
             .sheet(isPresented: $isPresentingBotEditor, onDismiss: {
                 editingBot = nil
+                newBotInitiallyPrivate = false
             }) {
-                BotEditorSheet(existingBot: editingBot) { _ in
+                BotEditorSheet(existingBot: editingBot, initialIsPrivate: newBotInitiallyPrivate) { _ in
                     editingBot = nil
+                    newBotInitiallyPrivate = false
                 }
             }
             .sheet(item: $segmentsSheetBot) { bot in
@@ -117,6 +120,7 @@ extension ContentView {
         BotSheetsModifier(
             isPresentingBotEditor: $showBotEditor,
             editingBot: $editingBot,
+            newBotInitiallyPrivate: $newBotInitiallyPrivate,
             segmentsSheetBot: $segmentsSheetBot,
             deletingBot: $deletingBot,
             onOpenSession: { sessionId in

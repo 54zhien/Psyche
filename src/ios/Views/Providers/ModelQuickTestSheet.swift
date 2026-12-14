@@ -66,7 +66,7 @@ struct ModelQuickTestSheet: View {
                     Button {
                         model.runAll()
                     } label: {
-                        Label("Run again", image: "psyche_refresh")
+                        PsycheLabel("Run again", icon: .refresh)
                     }
                     .disabled(model.isRunning)
                 }
@@ -421,7 +421,7 @@ private struct TestCard: View {
             ProgressView()
                 .controlSize(.small)
         case .failure:
-            Image(systemName: "xmark.octagon.fill")
+            PsycheIconView(.xmarkOctagonFilled, size: 17)
                 .foregroundStyle(PsycheColors.statusErrorText)
                 .accessibilityLabel(Text("Failed"))
         default:
@@ -469,7 +469,7 @@ private struct TestCard: View {
             Button {
                 onPlay(data)
             } label: {
-                Label("Play", image: "psyche_play_circle_filled")
+                PsycheLabel("Play", icon: .playCircleFilled, iconSize: 16)
                     .font(PsycheTypography.labelLarge)
             }
             .buttonStyle(PsychePrimaryCapsuleButtonStyle())

@@ -16,8 +16,7 @@ struct AppLockOverlay: View {
                     ScrollView {
                         PsycheSettingsNovaSection {
                             VStack(spacing: PsycheSpacing.xxl) {
-                                Image(systemName: BiometricAuth.biometryIconName)
-                                    .font(.system(size: iconSize, weight: .regular))
+                                PsycheIconView(systemName: BiometricAuth.biometryIconName, size: iconSize)
                                     .foregroundStyle(PsycheColors.iconPrimary)
                                     .accessibilityHidden(true)
 

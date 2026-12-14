@@ -801,7 +801,7 @@ struct StorageManagementView: View {
             }
         } else {
             HStack {
-                Label("Clean Up Orphaned Session Files", image: "psyche_trash")
+                PsycheLabel("Clean Up Orphaned Session Files", icon: .trash)
                     .labelStyle(.titleOnly)
                 Spacer()
                 Text(vm.format(vm.orphanedSessionSize))
@@ -846,13 +846,13 @@ struct StorageManagementView: View {
                 Button {
                     confirm(.delete, [session.id])
                 } label: {
-                    Label("Delete", image: "psyche_trash")
+                    PsycheLabel("Delete", icon: .trash)
                 }
                 .tint(.red)
                 Button {
                     confirm(.clearFiles, [session.id])
                 } label: {
-                    Label("Clear Files", systemImage: "xmark.bin")
+                    PsycheLabel("Clear Files", icon: .xmarkBin)
                 }
                 .tint(.orange)
                 .disabled(session.totalSize == 0)

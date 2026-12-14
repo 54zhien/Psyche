@@ -371,24 +371,6 @@ extension ContentView {
         navigationPath.append(HomeNavRoute.room(roomId))
     }
 
-    func openExploreTool(_ tool: PsycheNovaPinnedTool) {
-        searchFocused = false
-        switch tool {
-        case .terminal:
-            showTerminal = true
-        case .browser:
-            activeToolSheet = .browser
-        case .alarms:
-            if #available(iOS 26.0, *), alarmkit_is_usable() {
-                showAlarmList = true
-            } else {
-                navigationPath.append(HomeNavRoute.tool(tool))
-            }
-        default:
-            navigationPath.append(HomeNavRoute.tool(tool))
-        }
-    }
-
     func dismissNovaKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

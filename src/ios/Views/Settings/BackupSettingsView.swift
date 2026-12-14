@@ -318,8 +318,8 @@ struct BackupSettingsView: View {
                     // opposite — and say it as a warning, because the risk has
                     // moved from "my backup is useless" to "my keys are
                     // readable by anyone holding this file".
-                    Label("This backup contains your API keys, OAuth tokens and environment variable values, and it is NOT encrypted — anyone with the file can read them. Turn on encryption to protect it.",
-                          systemImage: "exclamationmark.triangle.fill")
+                    PsycheLabel("This backup contains your API keys, OAuth tokens and environment variable values, and it is NOT encrypted — anyone with the file can read them. Turn on encryption to protect it.",
+                                icon: .warningFilled, iconSize: 13)
                         .foregroundStyle(PsycheColors.statusWarningText)
                 } else {
                     Text("Without encryption the backup is not protected — anyone with the file can read its contents.")
@@ -706,14 +706,14 @@ struct BackupSettingsView: View {
                             Button(role: .destructive) {
                                 BackupHistory.shared.remove(record.id)
                             } label: {
-                                Label("Remove", image: "psyche_trash")
+                                PsycheLabel("Remove", icon: .trash)
                             }
                             if isResumable(record) {
                                 Button {
                                     let task = Task { await runExport(resuming: true) }
                                     BackupRunController.shared.started(task: task)
                                 } label: {
-                                    Label("Resume", image: "psyche_play_circle")
+                                    PsycheLabel("Resume", icon: .playCircle)
                                 }
                             }
                         }
@@ -813,7 +813,7 @@ struct BackupSettingsView: View {
                 .fixedSize()
             SettingsNovaRowMenu(title: "Actions for \(name)") {
                 Button(role: .destructive, action: remove) {
-                    Label("Remove", image: "psyche_trash")
+                    PsycheLabel("Remove", icon: .trash)
                 }
             }
         }

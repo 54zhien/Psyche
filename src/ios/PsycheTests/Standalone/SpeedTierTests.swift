@@ -279,14 +279,14 @@ check("tier symbols: speedometer / outline bolt / filled bolt",
       && tierExt.contains("case .ultrafast: return \"bolt.fill\""))
 check("Speed entry uses speedometer (UIKit + SwiftUI)",
       tierExt.contains("static let entrySymbol = \"speedometer\"")
-      && view.contains("image: UIImage(systemName: SpeedTier.entrySymbol),")
-      && view.contains("Image(systemName: SpeedTier.entrySymbol)"))
+      && view.contains("image: PsycheIcon.uiImage(for: SpeedTier.entrySymbol, pointSize: menuIconPointSize),")
+      && view.contains("PsycheIconView(systemName: SpeedTier.entrySymbol, size: 18)"))
 check("each tier row carries its symbol (UIKit + SwiftUI); selection is the system checkmark",
-      view.contains("UIAction(title: tier.title,\n                         image: UIImage(systemName: tier.symbol),\n                         state: key.speedTier == tier ? .on : .off)")
-      && view.contains("Label(tier.title, systemImage: tier.symbol).tag(tier)"))
+      view.contains("UIAction(title: tier.title,\n                         image: PsycheIcon.uiImage(for: tier.symbol, pointSize: menuIconPointSize),\n                         state: key.speedTier == tier ? .on : .off)")
+      && view.contains("PsycheLabel(tier.title, systemName: tier.symbol).tag(tier)"))
 check("the plain Fast switch (models without Ultrafast) uses the same outline bolt, UIKit + SwiftUI",
-      view.contains("Label(AppLocalized(\"Enable Fast Mode\"), systemImage: SpeedTier.fast.symbol)")
-      && view.contains("UIAction(title: AppLocalized(\"Enable Fast Mode\"),\n                                              image: UIImage(systemName: SpeedTier.fast.symbol),")
+      view.contains("PsycheLabel(AppLocalized(\"Enable Fast Mode\"), systemName: SpeedTier.fast.symbol)")
+      && view.contains("UIAction(title: AppLocalized(\"Enable Fast Mode\"),\n                                              image: PsycheIcon.uiImage(for: SpeedTier.fast.symbol, pointSize: menuIconPointSize),")
       && !view.contains("Label(AppLocalized(\"Enable Fast Mode\"), systemImage: \"bolt.fill\")"))
 check("badge: one monochrome glyph (outline = Fast, filled = Ultrafast), no double bolt, labelled",
       view.contains("if let symbol = displayedSpeedTier.badgeSymbol {")

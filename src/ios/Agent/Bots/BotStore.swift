@@ -126,6 +126,14 @@ final class BotStore: ObservableObject {
         NotificationCenter.default.post(name: .botsDidChange, object: self)
     }
 
+    /// Re-run bootstrap if the in-memory roster is empty (e.g., DB reopened or
+    /// recovered after a protected-data / unlock race).
+    func rebootstrapIfEmpty() async {
+        guard bots.isEmpty else { return }
+        hasBootstrapped = false
+        await bootstrapIfNeeded()
+    }
+
     // MARK: - Lookups
 
     func bot(id: String) -> BotProfile? {
@@ -180,6 +188,11 @@ final class BotStore: ObservableObject {
         )
         await ChatStore.shared.upsertBot(bot)
         await reload()
+        hasBootstrapped = true
+        if !bots.contains(where: { $0.id == bot.id }) {
+            bots.insert(bot, at: bots.firstIndex(where: { !$0.isMain }) ?? bots.endIndex)
+            NotificationCenter.default.post(name: .botsDidChange, object: self)
+        }
         return bot
     }
 

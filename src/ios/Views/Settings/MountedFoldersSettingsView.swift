@@ -165,7 +165,7 @@ struct MountedFoldersSettingsView: View {
                         Button(role: .destructive) {
                             model.remove(id: entry.id)
                         } label: {
-                            Label("Remove", image: "psyche_trash")
+                            PsycheLabel("Remove", icon: .trash)
                         }
                     }
                     .padding(.trailing, PsycheSpacing.sm)

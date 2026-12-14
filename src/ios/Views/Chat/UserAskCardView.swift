@@ -680,8 +680,7 @@ private struct UserAskPendingCard: View {
                 RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                     .fill(PsycheColors.bgListIcon)
                     .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
-                Image(systemName: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                PsycheIconView(systemName: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill", size: 13, fallbackWeight: .semibold)
                     .foregroundStyle(tint)
             }
             .accessibilityHidden(true)
@@ -706,7 +705,7 @@ private struct UserAskPendingCard: View {
             if let expires = ask.expiresAt {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     let left = max(0, Int(expires.timeIntervalSince(ctx.date)))
-                    Label(String(format: "%d:%02d", left / 60, left % 60), systemImage: "timer")
+                    PsycheLabel(String(format: "%d:%02d", left / 60, left % 60), systemName: "timer", iconSize: t.meta)
                         .font(.system(size: t.meta, weight: .medium).monospacedDigit())
                         .foregroundStyle(left <= 30 ? Color.orange : PsycheColors.textSecondary)
                         .accessibilityLabel(left <= 30 ? AppLocalized("\(left) seconds left") : AppLocalized("Time left"))
@@ -1429,8 +1428,9 @@ private struct UserAskInputSheet: View {
                     Button {
                         voiceActive ? leaveVoice() : enterVoice()
                     } label: {
-                        Label(voiceActive ? AppLocalized("Stop dictation") : AppLocalized("Dictate"),
-                              systemImage: voiceActive ? "keyboard" : "mic.fill")
+                        PsycheLabel(voiceActive ? AppLocalized("Stop dictation") : AppLocalized("Dictate"),
+                                    systemName: voiceActive ? "keyboard" : "mic.fill",
+                                    iconSize: 15)
                     }
                     .buttonStyle(.bordered)
                     Spacer()
@@ -1958,7 +1958,7 @@ struct UserAskSummaryView: View {
     private var sheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Label(AppLocalized("Question for you"), image: "psyche_chat_question")
+                PsycheLabel(AppLocalized("Question for you"), icon: .chatQuestion, iconSize: 16)
                     .font(.system(size: t.title, weight: .semibold))
                     .foregroundStyle(ChatColors.primaryText)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in

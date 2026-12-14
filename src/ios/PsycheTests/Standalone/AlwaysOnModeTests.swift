@@ -362,14 +362,14 @@ let cfg = read("Shared/Config/ConfigRegistry+Builtins.swift")
 let xc = read("Localizable.xcstrings")
 // [T-keepawake-submenu] The two rows became one "Keep Screen On" submenu.
 check("live UIKit menu: submenu row with checkmark, sets the override",
-      chat.contains("UIAction(title: AppLocalized(\"Keep Screen On\"),\n                             image: UIImage(systemName: \"sun.max\"),\n                             state: key.keepAwakeEnabled ? .on : .off) { _ in\n                        coordinator.parent.setKeepAwake(!key.keepAwakeEnabled)")
+      chat.contains("UIAction(title: AppLocalized(\"Keep Screen On\"),\n                             image: PsycheIcon.uiImage(for: \"sun.max\", pointSize: menuIconPointSize),\n                             state: key.keepAwakeEnabled ? .on : .off) { _ in\n                        coordinator.parent.setKeepAwake(!key.keepAwakeEnabled)")
       && chat.contains("sessionGroup.append(keepAwakeMenu)")
       && !chat.contains("AppLocalized(\"Keep Screen Awake (This Chat)\")"))
 check("menu rebuild keys carry the state (toolbar host key, UIKit Key, SwiftUI ==)",
       chat.contains("keepAwakeEnabled: keepAwakeThisChat,\n            screenSaverNowEnabled: screenSaverNowThisChat\n        )")
       && chat.contains("        let keepAwakeEnabled: Bool\n        let screenSaverNowEnabled: Bool")
       && chat.contains("&& lhs.keepAwakeEnabled == rhs.keepAwakeEnabled") && chat.contains("diffs.append(\"keepAwakeEnabled\")"))
-check("SwiftUI fallback menu mirrors the submenu", chat.contains("Label(AppLocalized(\"Keep Screen On\"), systemImage: \"sun.max\")"))
+check("SwiftUI fallback menu mirrors the submenu", chat.contains("PsycheLabel(AppLocalized(\"Keep Screen On\"), icon: .sun)"))
 check("the call site writes a per-chat override (memory only)",
       chat.contains("AlwaysOnController.shared.setSessionOverride(on, for: key)"))
 check("AIChatView follows one de-duplicated Bool, not the whole controller",
@@ -443,7 +443,7 @@ do {
           && la.contains("case \"text\":                            return \"bubble.left\"")
           && la.contains("default:                                return \"ellipsis.circle\""))
     check("left of the title, first-baseline aligned, dimmer than the title, not read aloud",
-          overlay.contains("HStack(alignment: .firstTextBaseline, spacing: 8) {\n                Image(systemName: stepIcon)")
+          overlay.contains("HStack(alignment: .firstTextBaseline, spacing: 8) {\n                PsycheIconView(systemName: stepIcon, size: 17, fallbackWeight: .medium)")
           && overlay.contains(".foregroundStyle(dim.opacity(0.4))\n                    .accessibilityHidden(true)"))
     check("no animation of its own (redrawn with the 1 Hz snapshot)",
           !overlay.contains("symbolEffect") && !overlay.contains(".animation(.default, value: stepIcon)"))
@@ -536,17 +536,17 @@ do {
     check("Keep Screen Awake does not treat it as switched off", ctl.contains("if isScreenSaverNow(sessionId) { return false }"))
     check("draft → session id carries it over", ctl.contains("if let old, old != new, screenSaverNowKey == old { screenSaverNowKey = new }"))
     check("UIKit submenu row: checkmark, never disabled, toggles",
-          chatView.contains("UIAction(title: AppLocalized(\"Use Screen Saver\"),\n                             image: UIImage(systemName: \"moon.stars\"),\n                             state: key.screenSaverNowEnabled ? .on : .off) { _ in\n                        coordinator.parent.setScreenSaverNow(!key.screenSaverNowEnabled)")
+          chatView.contains("UIAction(title: AppLocalized(\"Use Screen Saver\"),\n                             image: PsycheIcon.uiImage(for: \"moon.stars\", pointSize: menuIconPointSize),\n                             state: key.screenSaverNowEnabled ? .on : .off) { _ in\n                        coordinator.parent.setScreenSaverNow(!key.screenSaverNowEnabled)")
           && !chatView.contains(".disabled(!screenSaverNow") && !chatView.contains("key.screenSaverNowEnabled) ? [] : .disabled"))
     check("no availability flag left anywhere (UIKit, SwiftUI, toolbar key)",
           !chatView.contains("screenSaverNowAvailable") && !chatView.contains("runningThisChat")
           && !ctl.contains("visibleRunning"))
     check("the submenu shows a filled icon (+ \"On\" subtitle in UIKit) while either switch is on",
           chatView.contains("let keepAwakeOn = key.keepAwakeEnabled || key.screenSaverNowEnabled")
-          && chatView.contains("image: UIImage(systemName: keepAwakeOn ? \"sun.max.fill\" : \"sun.max\")")
+          && chatView.contains("image: PsycheIcon.uiImage(for: keepAwakeOn ? \"sun.max.fill\" : \"sun.max\", pointSize: menuIconPointSize)")
           && chatView.contains("if keepAwakeOn { keepAwakeMenu.subtitle = AppLocalized(\"On\") }")
-          && chatView.contains("systemImage: keepAwakeEnabled || screenSaverNowEnabled ? \"sun.max.fill\" : \"sun.max\")"))
-    check("SwiftUI fallback mirrors the submenu", chatView.contains("Label(AppLocalized(\"Use Screen Saver\"), systemImage: \"moon.stars\")")
+          && chatView.contains("systemName: keepAwakeEnabled || screenSaverNowEnabled ? \"sun.max.fill\" : \"sun.max\")"))
+    check("SwiftUI fallback mirrors the submenu", chatView.contains("PsycheLabel(AppLocalized(\"Use Screen Saver\"), icon: .moon)")
           && chatView.contains("Menu {\n                    Toggle(isOn: Binding(\n                        get: { keepAwakeEnabled },"))
     check("menu rebuild keys carry the checkmark (toolbar host, UIKit Key, SwiftUI ==)",
           chatView.contains("diffs.append(\"screenSaverNowEnabled\")")

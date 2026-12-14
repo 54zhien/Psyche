@@ -106,7 +106,7 @@ check("footer shows the sheet's note and, while filtered, the search scope",
       && footer.contains("AppLocalized(\"Enable All and Disable All apply only to the search results.\")"))
 let card = between(parts, "struct SessionOverrideEmptyCard: View {", "\n}\n") ?? ""
 check("empty card: icon, title, subtitle, centered",
-      card.contains("Image(systemName: systemImage)") && card.contains("Text(title)") && card.contains("Text(subtitle)")
+      card.contains("PsycheIconView(systemName: systemImage") && card.contains("Text(title)") && card.contains("Text(subtitle)")
       && card.contains(".multilineTextAlignment(.center)") && card.contains(".frame(maxWidth: .infinity)"))
 
 print("[3] Sheets")

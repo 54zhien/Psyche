@@ -826,7 +826,7 @@ check("the sink allocates nothing unless the reply carries usage headers",
 let hints = source("Views/Providers/QuotaPickerHints.swift")
 let sheet = source("Views/Providers/QuotaDetailSheet.swift")
 check("pill: gray capsule in the picker's tag style, with a chevron",
-      hints.contains("case .normal: return Color(UIColor.tertiarySystemFill)") && hints.contains("Image(systemName: \"chevron.right\")"))
+      hints.contains("case .normal: return Color(UIColor.tertiarySystemFill)") && hints.contains("PsycheIconView(systemName: \"chevron.right\")"))
 check("pill colour comes from QuotaToneRules.pillTone (never green)", hints.contains("QuotaToneRules.pillTone(head.status)"))
 check("pill is a button that only calls back; no sheet on the header", hints.contains("onTap?()") && !hints.contains(".sheet("))
 check("picker hosts the quota detail sheet at list level",

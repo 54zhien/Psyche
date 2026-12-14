@@ -944,11 +944,11 @@ struct PsycheTextPreviewView: View {
                         Button {
                             PrintHelper.printText(text, jobName: fileURL.lastPathComponent)
                         } label: {
-                            Label(AppLocalized("Print"), systemImage: "printer")
+                            PsycheLabel(AppLocalized("Print"), icon: .printer)
                         }
                         .disabled(text.isEmpty)
                         Button { showShareSheet = true } label: {
-                            Label(AppLocalized("Share"), image: "psyche_share")
+                            PsycheLabel(AppLocalized("Share"), icon: .share)
                         }
                     } label: {
                         PsycheIconView(systemName: "ellipsis.circle")
@@ -1067,17 +1067,17 @@ struct PsycheMarkdownPreviewView: View {
                         Button {
                             PrintHelper.printText(markdownContent, jobName: fileURL.lastPathComponent)
                         } label: {
-                            Label(AppLocalized("Print"), systemImage: "printer")
+                            PsycheLabel(AppLocalized("Print"), icon: .printer)
                         }
                         .disabled(markdownContent.isEmpty)
                         Button { showShareSheet = true } label: {
-                            Label(AppLocalized("Share"), image: "psyche_share")
+                            PsycheLabel(AppLocalized("Share"), icon: .share)
                         }
                         Button {
                             VoiceOutputPlayer.shared.stopAll()
                             VoiceOutputPlayer.shared.enqueueSegmented(markdownContent, sessionId: VoiceOutputPlayer.manualOwnerId)
                         } label: {
-                            Label(AppLocalized("Read Aloud"), image: "psyche_speaker_quiet")
+                            PsycheLabel(AppLocalized("Read Aloud"), icon: .speakerQuiet)
                         }
                         .disabled(markdownContent.isEmpty)
                     } label: {

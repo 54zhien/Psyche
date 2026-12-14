@@ -1,20 +1,20 @@
 import SwiftUI
 
 enum HomeNavRoute: Hashable {
-    case explore
-    case tool(PsycheNovaPinnedTool)
     case room(String)
 }
 
-enum HomeFilterTab: String, CaseIterable, Identifiable {
-    case all, bots, rooms
+enum HomeFilterKind: String, CaseIterable, Identifiable {
+    case bots
+    case privateBots
+    case rooms
 
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
         switch self {
-        case .all: "All"
-        case .bots: "Bots"
+        case .bots: "Bot"
+        case .privateBots: "Private"
         case .rooms: "Rooms"
         }
     }
@@ -56,60 +56,8 @@ extension ContentView {
     @ViewBuilder
     private func homeNavDestination(_ route: HomeNavRoute) -> some View {
         switch route {
-        case .explore:
-            NovaExploreView(
-                tabStore: novaTabStore,
-                bottomClearance: 0,
-                isWide: isWideLayout,
-                transitionNamespace: novaExploreTransition,
-                onSelectTool: openExploreTool,
-                onOpenSettings: { activeToolSheet = .settings }
-            )
-        case .tool(let tool):
-            if #available(iOS 18.0, *), !reduceMotion {
-                novaTool(tool, isWide: isWideLayout)
-                    .navigationTransition(.zoom(sourceID: tool.rawValue, in: novaExploreTransition))
-            } else {
-                novaTool(tool, isWide: isWideLayout)
-            }
         case .room(let roomId):
             BotRoomChatView(roomId: roomId)
-        }
-    }
-
-    private func novaTool(_ tool: PsycheNovaPinnedTool, isWide: Bool) -> some View {
-        Group {
-            if tool == .files {
-                NovaFilesTabView(bottomClearance: 0)
-            } else {
-                novaToolContent(tool)
-                    .modifier(NovaBottomScrollEdgeHost(clearance: 0))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func novaToolContent(_ tool: PsycheNovaPinnedTool) -> some View {
-        switch tool {
-        case .skills: SkillsManagementView()
-        case .mcp: MCPIntegrationsView()
-        case .agentTools: ToolsSettingsView()
-        case .subAgents: HelperSettingsView(showsRunActivity: true)
-        case .soul: SoulSettingsView(botId: botStore.mainBot?.id ?? BotProfile.defaultMainId)
-        case .memory: MemoryManagementView()
-        case .providers: ProviderInstancesView()
-        case .usage: UsageStatsView()
-        case .alarms:
-            Text("Alarms are unavailable on this device.")
-                .font(PsycheTypography.bodyMedium)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(PsycheSpacing.lg)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(PsycheColors.bgCanvas)
-                .navigationTitle(tool.title)
-        case .files, .terminal, .browser:
-            EmptyView()
         }
     }
 

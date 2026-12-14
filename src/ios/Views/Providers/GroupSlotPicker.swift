@@ -47,7 +47,7 @@ struct GroupSlotPicker: View {
                 selection = nil
             } label: {
                 if selection == nil {
-                    Label(AppLocalized("None", comment: "No group selected"), image: "psyche_check")
+                    PsycheLabel(AppLocalized("None", comment: "No group selected"), icon: .check)
                 } else {
                     Text("None", comment: "No group selected")
                 }
@@ -57,7 +57,7 @@ struct GroupSlotPicker: View {
                     selection = group.id
                 } label: {
                     if selection == group.id {
-                        Label(group.name, image: "psyche_check")
+                        PsycheLabel(group.name, icon: .check)
                     } else {
                         Text(group.name)
                     }
@@ -68,7 +68,7 @@ struct GroupSlotPicker: View {
             Button {
                 showCreate = true
             } label: {
-                Label("Create group from models…", systemImage: "plus.rectangle.on.folder")
+                PsycheLabel("Create group from models…", icon: .plusRectangleOnFolder)
             }
         } label: {
             HStack {

@@ -224,7 +224,7 @@ extension SelectableMarkdownTextView {
                 ),
                 UICommand(
                     title: AppLocalized("Copy as Rich Text"),
-                    image: UIImage(systemName: "doc.richtext"),
+                    image: PsycheIcon.uiImage(for: "doc.richtext", pointSize: 18),
                     action: #selector(copyFullRichText(_:))
                 ),
                 UICommand(
@@ -265,7 +265,7 @@ extension SelectableMarkdownTextView {
             let addToInput = UIMenu(title: "", options: .displayInline, children: [
                 UICommand(
                     title: AppLocalized("Add to Chat Input"),
-                    image: UIImage(systemName: "text.insert"),
+                    image: PsycheIcon.uiImage(for: "text.insert", pointSize: 18),
                     action: #selector(addSelectionToChatInput(_:))
                 )
             ])

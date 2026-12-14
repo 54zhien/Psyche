@@ -242,7 +242,7 @@ struct FileBrowserView: View {
         // [T-ios-copy-abs-path-copied-toast] Self-dismissing "Copied" capsule.
         .overlay(alignment: .bottom) {
             if copiedToast {
-                Label(AppLocalized("Copied"), image: "psyche_check_circle_filled")
+                PsycheLabel(AppLocalized("Copied"), icon: .checkCircleFilled, iconSize: 16)
                     .font(PsycheTypography.titleSmall)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
@@ -402,14 +402,14 @@ struct FileBrowserView: View {
                 Button {
                     viewModel.goBack()
                 } label: {
-                    Label("Go to Parent Folder", image: "psyche_doc_upload")
+                    PsycheLabel("Go to Parent Folder", icon: .docUpload)
                 }
                 Divider()
             }
             Button {
                 showImportPicker = true
             } label: {
-                Label("Import File", image: "psyche_plus")
+                PsycheLabel("Import File", icon: .plus)
             }
             Divider()
             Picker(selection: $sortKeyRaw) {
@@ -422,18 +422,18 @@ struct FileBrowserView: View {
             Button {
                 sortAscending.toggle()
             } label: {
-                Label(
+                PsycheLabel(
                     sortAscending ? "Ascending" : "Descending",
-                    systemImage: sortAscending ? "arrow.up" : "arrow.down"
+                    icon: sortAscending ? .arrowUp : .arrowDown
                 )
             }
             Toggle(isOn: $foldersFirst) {
-                Label("Folders First", image: "psyche_nav_files")
+                PsycheLabel("Folders First", icon: .navFiles)
             }
             Toggle(isOn: $showHidden) {
-                Label(
+                PsycheLabel(
                     showHidden ? "Hide Hidden Files" : "Show Hidden Files",
-                    systemImage: showHidden ? "eye.slash" : "eye"
+                    icon: showHidden ? .eyeSlash : .eye
                 )
             }
         } label: {
@@ -602,9 +602,7 @@ private struct MarkdownFilePreview: View {
                     Button {
                         renderMode = (renderMode == .rendered) ? .source : .rendered
                     } label: {
-                        Image(systemName: renderMode == .rendered
-                              ? "chevron.left.forwardslash.chevron.right"
-                              : "doc.richtext")
+                        PsycheIconView(renderMode == .rendered ? .code : .docRichtext, size: 17)
                     }
                     .accessibilityLabel(renderMode == .rendered
                                         ? Text("Show Source")
@@ -881,18 +879,18 @@ private struct FileBrowserRow: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onCopiedPath()
                 } label: {
-                    Label(AppLocalized("Copy Absolute Path"), image: "psyche_copy")
+                    PsycheLabel(AppLocalized("Copy Absolute Path"), icon: .copy)
                 }
                 Button { onCopy() } label: {
-                    Label("Copy to…", image: "psyche_copy")
+                    PsycheLabel("Copy to…", icon: .copy)
                 }
                 Button { onMove() } label: {
-                    Label("Move to…", image: "psyche_nav_files")
+                    PsycheLabel("Move to…", icon: .navFiles)
                 }
                 Divider()
                 if !item.isDirectory {
                     Button { onExport() } label: {
-                        Label("Export", image: "psyche_share")
+                        PsycheLabel("Export", icon: .share)
                     }
                     if isHTML {
                         // WebApp entry point — file browser surfaces both
@@ -901,21 +899,21 @@ private struct FileBrowserRow: View {
                         Button {
                             showAddWebApp = true
                         } label: {
-                            Label("Add to Home Screen", systemImage: "rectangle.stack.badge.plus")
+                            PsycheLabel("Add to Home Screen", icon: .rectangleStackBadgePlus)
                         }
                     }
                 }
                 Button(role: .destructive) {
                     itemToDelete = item
                 } label: {
-                    Label("Delete", image: "psyche_trash")
+                    PsycheLabel("Delete", icon: .trash)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) {
                     itemToDelete = item
                 } label: {
-                    Label("Delete", image: "psyche_trash")
+                    PsycheLabel("Delete", icon: .trash)
                 }
             }
             .sheet(isPresented: $showAddWebApp) {
@@ -942,8 +940,7 @@ struct FileItemRow: View {
                     .frame(width: 34, height: 34)
                     .accessibilityHidden(true)
                 if item.isSymlink {
-                    Image(systemName: "arrow.turn.right.down")
-                        .font(.system(size: 10, weight: .bold))
+                    PsycheIconView(.arrowTurnRightDown, size: 10)
                         .foregroundStyle(PsycheColors.statusWarningText)
                         .offset(x: -3, y: 2)
                         .accessibilityHidden(true)

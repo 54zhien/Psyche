@@ -550,6 +550,7 @@ extension ChatStore {
         exec("CREATE INDEX IF NOT EXISTS idx_webapp_shortcuts_created ON webapp_shortcuts(created_at DESC)")
 
         purgeUnusableSessionRows()
+        purgeUnusableBotRows()
     }
 
     /// [T-ios-listsessions-cstring-trap] Delete session rows whose primary key
@@ -649,6 +650,20 @@ extension ChatStore {
         logger.error("[ChatStore] purging \(count) unusable session row(s) with NULL/empty id (T-ios-listsessions-cstring-trap)")
         exec("DELETE FROM messages WHERE session_id IS NULL OR session_id = ''")
         exec("DELETE FROM sessions WHERE id IS NULL OR id = ''")
+    }
+
+    nonisolated private func purgeUnusableBotRows() {
+        var stmt: OpaquePointer?
+        var count = 0
+        if sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM bots WHERE id IS NULL OR id = ''", -1, &stmt, nil) == SQLITE_OK,
+           sqlite3_step(stmt) == SQLITE_ROW {
+            count = Int(sqlite3_column_int64(stmt, 0))
+        }
+        sqlite3_finalize(stmt)
+        guard count > 0 else { return }
+
+        logger.error("[ChatStore] purging \(count) unusable bot row(s) with NULL/empty id")
+        exec("DELETE FROM bots WHERE id IS NULL OR id = ''")
     }
 
     nonisolated func exec(_ sql: String) {

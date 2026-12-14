@@ -86,13 +86,13 @@ extension ContentView {
                                     }
                                 }
                             } label: {
-                                Label("Fork Session", image: "psyche_route_split")
+                                PsycheLabel("Fork Session", icon: .routeSplit)
                             }
                         }
                     }
                 }
             } header: {
-                Label(entry.name, image: "psyche_phone")
+                PsycheLabel(entry.name, icon: .phone, iconSize: 13)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(PsycheColors.textSecondary)
                     .modifier(DrawerSectionLabelBadge())

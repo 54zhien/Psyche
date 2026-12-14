@@ -80,7 +80,7 @@ check("clears the cell cache, invalidates the layout height, reconfigures, re-la
 
 print("[4] The cause is still what it was (so the guard stays meaningful)")
 check("queued bubble still renders the withdraw button beside the text",
-      view.contains("if message.isQueued {") && view.contains("Image(systemName: \"xmark.circle.fill\")"))
+      view.contains("if message.isQueued {") && view.contains("PsycheIconView(.closeCircleFilled, size: 22)"))
 
 print(failures == 0 ? "ALL PASSED" : "❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

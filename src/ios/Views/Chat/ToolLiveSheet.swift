@@ -267,7 +267,7 @@ private struct LazyRevealChunks<ChunkView: View>: View {
             Button {
                 revealed = min(revealed + LazyRenderTuning.batchChunks, chunks.count)
             } label: {
-                Label("Load more (\(nextBatch * LazyRenderTuning.chunkLines) lines)", image: "psyche_chevron_down")
+                PsycheLabel("Load more (\(nextBatch * LazyRenderTuning.chunkLines) lines)", icon: .chevronDown, iconSize: 13)
                     .font(.system(size: 13, weight: .medium))
             }
             Button {
@@ -833,7 +833,7 @@ extension FloatingToolBar {
                     Button(role: .destructive) {
                         Self.closeToolPreview()
                     } label: {
-                        Label(AppLocalized("Close Preview Window"), image: "psyche_eye_slash")
+                        PsycheLabel(AppLocalized("Close Preview Window"), icon: .eyeSlash)
                     }
                 }
                 .offset(x: 10)
@@ -1170,8 +1170,7 @@ struct ToolLiveSheet: View {
                         activeSheet = .takeoverBrowser
                     } label: {
                         ZStack {
-                            Image(systemName: "hand.point.up.left")
-                                .font(.system(size: 13, weight: .semibold))
+                            PsycheIconView(systemName: "hand.point.up.left", size: 13, fallbackWeight: .semibold)
                                 .offset(x: -2, y: -1)
                             PsycheIconView(systemName: "globe")
                                 .font(.system(size: 8, weight: .bold))
@@ -1416,11 +1415,11 @@ struct ToolLiveSheet: View {
         case .browserTool: PsycheIconView(systemName: "globe")
         case .readImageTool: PsycheIconView(systemName: "photo")
         case .memoryTool: PsycheIconView(systemName: "brain.head.profile")
-        case .delegateTool: Image(systemName: HelperAccent.icon)
+        case .delegateTool: PsycheIconView(systemName: HelperAccent.icon)
         case .userAskTool: PsycheIconView(systemName: "questionmark.bubble")
         case .info: PsycheIconView(systemName: "arrow.triangle.2.circlepath")
         case .text: PsycheIconView(systemName: "text.alignleft")
-        case .thinking: Image("ThinkingIcon")
+        case .thinking: PsycheIconView(.thinking)
         }
     }
 
@@ -1590,7 +1589,7 @@ struct ToolLiveSheet: View {
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                     .contextMenu {
                         Button { UIPasteboard.general.image = image } label: {
-                            Label("Copy Image", image: "psyche_copy")
+                            PsycheLabel("Copy Image", icon: .copy)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -2434,7 +2433,7 @@ struct ToolLiveSheet: View {
                 Button {
                     revealedChunkCount = min(revealedChunkCount + Self.lazyRenderBatchChunks, totalChunks)
                 } label: {
-                    Label("Load more (\(nextBatch * Self.lazyRenderChunkLines) lines)", image: "psyche_chevron_down")
+                    PsycheLabel("Load more (\(nextBatch * Self.lazyRenderChunkLines) lines)", icon: .chevronDown, iconSize: 13)
                         .font(.system(size: 13, weight: .medium))
                 }
                 Button {
@@ -2667,7 +2666,7 @@ struct ToolLiveSheet: View {
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                             .contextMenu {
                                 Button { UIPasteboard.general.image = img } label: {
-                                    Label("Copy Image", image: "psyche_copy")
+                                    PsycheLabel("Copy Image", icon: .copy)
                                 }
                             }
                             .padding(.horizontal, 12)
@@ -2772,8 +2771,7 @@ struct ToolLiveSheet: View {
                 Button {
                     if currentIdx > 0 { withAnimation { currentIdx -= 1 } }
                 } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 18))
+                    PsycheIconView(systemName: "backward.end.fill", size: 18)
                         .foregroundStyle(currentIdx > 0 ? ChatColors.primaryText : ChatColors.tertiaryText)
                 }
                 .disabled(currentIdx <= 0)
@@ -2800,8 +2798,7 @@ struct ToolLiveSheet: View {
                 Button {
                     if currentIdx < toolBlocks.count - 1 { withAnimation { currentIdx += 1 } }
                 } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 18))
+                    PsycheIconView(systemName: "forward.end.fill", size: 18)
                         .foregroundStyle(currentIdx < toolBlocks.count - 1 ? ChatColors.primaryText : ChatColors.tertiaryText)
                 }
                 .disabled(currentIdx >= toolBlocks.count - 1)
@@ -3386,7 +3383,7 @@ private struct ToolStatusBar: View {
             .contentShape(Rectangle())
             .contextMenu {
                 Toggle(isOn: FloatingToolBar.toolPreviewBinding) {
-                    Label(AppLocalized("Tool Preview Window"), systemImage: "rectangle.inset.topleft.filled")
+                    PsycheLabel(AppLocalized("Tool Preview Window"), systemName: "rectangle.inset.topleft.filled")
                 }
             } preview: {
                 MessageContextMenuPreview(text: title)

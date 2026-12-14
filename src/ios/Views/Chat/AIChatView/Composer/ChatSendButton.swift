@@ -278,8 +278,8 @@ struct ChatSendButton: View {
 
     private var returnModePicker: some View {
         Picker(selection: returnModeBinding) {
-            SwiftUI.Label(AppLocalized("Return sends"), systemImage: "paperplane").tag(1)
-            SwiftUI.Label(AppLocalized("Return adds a new line"), systemImage: "return").tag(0)
+            PsycheLabel(AppLocalized("Return sends"), systemName: "paperplane").tag(1)
+            PsycheLabel(AppLocalized("Return adds a new line"), systemName: "return").tag(0)
         } label: {
             Text("Return Key")
         }
@@ -350,8 +350,8 @@ struct ChatSendButton: View {
 
     private var stopModePicker: some View {
         Picker(selection: Binding(get: { confirmBeforeStopping }, set: { setStopMode(confirm: $0) })) {
-            SwiftUI.Label(AppLocalized("Stop Immediately"), image: "psyche_stop_circle").tag(false)
-            SwiftUI.Label(AppLocalized("Confirm Before Stopping"), image: "psyche_question_circle").tag(true)
+            PsycheLabel(AppLocalized("Stop Immediately"), icon: .stopCircle).tag(false)
+            PsycheLabel(AppLocalized("Confirm Before Stopping"), icon: .questionCircle).tag(true)
         } label: {
             Text(AppLocalized("Stop Button"))
         }

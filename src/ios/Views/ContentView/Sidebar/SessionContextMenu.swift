@@ -43,52 +43,52 @@ struct SessionContextMenu: View, Equatable {
         Button {
             actions.send(.togglePin(key.sid))
         } label: {
-            Label(LocalizedStringKey(key.pinned ? "Unpin" : "Pin"),
-                  systemImage: key.pinned ? "pin.slash" : "pin")
+            PsycheLabel(LocalizedStringKey(key.pinned ? "Unpin" : "Pin"),
+                        icon: key.pinned ? .pinOff : .pin)
         }
         Menu {
             Button {
                 actions.send(.exportJSON(key.sid))
             } label: {
-                Label("JSON", image: "psyche_file_doc")
+                Label("JSON", image: PsycheFileTypeIcon.doc.rawValue)
             }
             Button {
                 actions.send(.exportText(key.sid))
             } label: {
-                Label("Plain Text", image: "psyche_text_align_left")
+                PsycheLabel("Plain Text", icon: .textAlignLeft)
             }
         } label: {
-            Label("Export", image: "psyche_share")
+            PsycheLabel("Export", icon: .share)
         }
         Button {
             actions.send(.editTitle(key.sid))
         } label: {
-            Label("Edit Title & Category", image: "psyche_pencil_line")
+            PsycheLabel("Edit Title & Category", icon: .pencilLine)
         }
         Button {
             actions.send(.regenerateTitle(key.sid))
         } label: {
-            Label("Regenerate Title", image: "psyche_cycle")
+            PsycheLabel("Regenerate Title", icon: .cycle)
         }
         if BiometricAuth.isAvailable {
             if SessionLockStore.shared.isLocked(key.sid) {
                 Button {
                     actions.send(.unlockSession(key.sid))
                 } label: {
-                    Label("Remove \(BiometricAuth.biometryDisplayName) Lock", image: PsycheIcon.unlock.rawValue)
+                    PsycheLabel("Remove \(BiometricAuth.biometryDisplayName) Lock", icon: .unlock)
                 }
             } else if SessionLockStore.shared.globalEnabled {
                 Button {
                     actions.send(.lockSession(key.sid))
                 } label: {
-                    Label(ContentView.lockWithBiometryLabel(), image: PsycheIcon.lock.rawValue)
+                    PsycheLabel(ContentView.lockWithBiometryLabel(), icon: .lock)
                 }
             }
         }
         Button {
             actions.send(.duplicate(key.sid))
         } label: {
-            Label("Duplicate", image: "psyche_copy")
+            PsycheLabel("Duplicate", icon: .copy)
         }
         // Single Button that opens the shared folder-picker sheet. Deliberately
         // NOT an inline submenu of folder names: this menu body is the
@@ -104,25 +104,25 @@ struct SessionContextMenu: View, Equatable {
             // Pin/Unpin above — `LocalizedStringKey` so the chosen key is still
             // looked up in Localizable.xcstrings (a plain String would bypass
             // localization entirely).
-            Label(LocalizedStringKey(key.filed ? "Change Group" : "Move to Group"),
-                  systemImage: key.filed ? "folder.badge.gearshape" : "folder")
+            PsycheLabel(LocalizedStringKey(key.filed ? "Change Group" : "Move to Group"),
+                        icon: key.filed ? .folderGear : .folder)
         }
         if iCloudSyncVisible {
             Button {
                 actions.send(.forceSync(key.sid))
             } label: {
-                Label("Force iCloud Sync", image: PsycheIcon.cloudUpload.rawValue)
+                PsycheLabel("Force iCloud Sync", icon: .cloudUpload)
             }
             Button {
                 actions.send(.forcePull(key.sid))
             } label: {
-                Label("Force Pull Messages", image: PsycheIcon.cloudDownload.rawValue)
+                PsycheLabel("Force Pull Messages", icon: .cloudDownload)
             }
         }
         Button {
             actions.send(.select(key.sid))
         } label: {
-            Label("Select", image: "psyche_check_circle")
+            PsycheLabel("Select", icon: .checkCircle)
         }
         Button {
             let title = (key.title ?? "Untitled").prefix(60)
@@ -132,12 +132,12 @@ struct SessionContextMenu: View, Equatable {
                 UIApplication.shared.open(url)
             }
         } label: {
-            Label("Report Content", image: PsycheIcon.chatWarning.rawValue)
+            PsycheLabel("Report Content", icon: .chatWarning)
         }
         Button(role: .destructive) {
             actions.send(.delete(key.sid))
         } label: {
-            Label("Delete", image: "psyche_trash")
+            PsycheLabel("Delete", icon: .trash)
         }
     }
 

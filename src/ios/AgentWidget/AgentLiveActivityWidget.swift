@@ -14,8 +14,7 @@ struct AgentLiveActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 3) {
-                        Image(systemName: "sparkles")
-                            .font(.caption2)
+                        WidgetPsycheIconView(systemName: "sparkles", size: 11)
                         Text(context.state.soulName.isEmpty ? "Psyche" : context.state.soulName)
                             .font(.caption.bold())
                     }
@@ -27,8 +26,7 @@ struct AgentLiveActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     if context.state.allCompleted {
                         HStack(spacing: 3) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
+                            WidgetPsycheIconView(systemName: "checkmark.circle.fill", size: 12)
                                 .foregroundStyle(.green)
                             Text("\(context.state.sessions.count)")
                                 .font(.caption.bold())
@@ -55,8 +53,7 @@ struct AgentLiveActivityWidget: Widget {
                     if let session = context.state.currentSession {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 0) {
-                                Image(systemName: "bubble.left.fill")
-                                    .font(.caption)
+                                WidgetPsycheIconView(systemName: "bubble.left.fill", size: 13)
                                     .foregroundStyle(.blue)
                                     .padding(.trailing, 5)
                                 Text(session.title)
@@ -99,8 +96,7 @@ struct AgentLiveActivityWidget: Widget {
                             }
                             if session.isCompleted {
                                 HStack(alignment: .top, spacing: 5) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.caption)
+                                    WidgetPsycheIconView(systemName: "checkmark.circle.fill", size: 12)
                                         .foregroundStyle(.green)
                                     if !session.lastMessage.isEmpty {
                                         Text(session.lastMessage)
@@ -119,8 +115,7 @@ struct AgentLiveActivityWidget: Widget {
                                 }
                             } else {
                                 HStack(spacing: 5) {
-                                    Image(systemName: session.toolIcon)
-                                        .font(.caption)
+                                    WidgetPsycheIconView(systemName: session.toolIcon, size: 13)
                                         .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                         .id(session.toolIcon)
                                         .transition(.opacity.animation(.easeInOut(duration: 0.35)))
@@ -145,8 +140,7 @@ struct AgentLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 HStack(spacing: 3) {
-                    Image(systemName: "list.bullet.circle")
-                        .font(.callout)
+                    WidgetPsycheIconView(systemName: "list.bullet.circle", size: 15)
                     Text("\(context.state.activeSessionCount)")
                         .font(.callout.bold())
                         .contentTransition(.numericText())
@@ -176,8 +170,7 @@ struct AudioTogglePill: View {
         // play/pause reads as "media player". State-indicating (what IS happening),
         // matching how Apple's own audio controls behave — wave = currently
         // speaking, slash = muted/paused.
-        Image(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.slash.fill")
-            .font(.caption2.bold())
+        WidgetPsycheIconView(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.slash.fill", size: 12)
             .foregroundStyle(.white)
             // The two speaker glyphs have different intrinsic widths (the wave
             // variant is wider), so a fixed 16pt box would clip one of them and
@@ -215,8 +208,7 @@ struct AgentLockScreenView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 HStack(spacing: 3) {
-                    Image(systemName: "sparkles")
-                        .font(.caption2)
+                    WidgetPsycheIconView(systemName: "sparkles", size: 11)
                     Text(state.soulName.isEmpty ? "Psyche" : state.soulName)
                         .font(.caption.bold())
                 }
@@ -260,8 +252,7 @@ struct AgentLockScreenView: View {
             if let session = state.currentSession {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
-                        Image(systemName: "bubble.left.fill")
-                            .font(.caption)
+                        WidgetPsycheIconView(systemName: "bubble.left.fill", size: 13)
                             .foregroundStyle(.blue)
                         Text(session.title)
                             .font(.subheadline.bold())
@@ -295,8 +286,7 @@ struct AgentLockScreenView: View {
                     }
                     if session.isCompleted {
                         HStack(alignment: .top, spacing: 5) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
+                            WidgetPsycheIconView(systemName: "checkmark.circle.fill", size: 12)
                                 .foregroundStyle(.green)
                             if !session.lastMessage.isEmpty {
                                 Text(session.lastMessage)
@@ -307,8 +297,7 @@ struct AgentLockScreenView: View {
                         }
                     } else {
                         HStack(spacing: 5) {
-                            Image(systemName: session.toolIcon)
-                                .font(.caption)
+                            WidgetPsycheIconView(systemName: session.toolIcon, size: 13)
                                 .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                 .id(session.toolIcon)
                                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
@@ -346,15 +335,13 @@ struct MinimalIconView: View {
 
     var body: some View {
         if state.minimalShowsTool && !state.latestToolIcon.isEmpty {
-            Image(systemName: state.latestToolIcon)
-                .font(.caption)
+            WidgetPsycheIconView(systemName: state.latestToolIcon, size: 13)
                 .foregroundStyle(.blue)
                 .id(state.latestToolIcon)
                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
         } else {
             ZStack {
-                Image(systemName: "list.bullet.circle")
-                    .font(.caption)
+                WidgetPsycheIconView(systemName: "list.bullet.circle", size: 13)
                 Text("\(state.activeSessionCount)")
                     .font(.system(size: 7, weight: .bold).monospacedDigit())
                     .offset(x: 6, y: -6)
@@ -371,11 +358,65 @@ struct CompactTrailingView: View {
 
     var body: some View {
         let icon = state.currentSession?.toolIcon ?? "ellipsis.circle"
-        Image(systemName: icon)
-            .font(.body)
+        WidgetPsycheIconView(systemName: icon, size: 16)
             .foregroundStyle(.blue)
             .id(icon)
             .transition(.opacity.animation(.easeInOut(duration: 0.35)))
+    }
+}
+
+/// Renders Psyche's vector icon assets compiled in `AgentWidgetIcons.xcassets`
+/// with explicit Regular vs Bold weight compensation and SF Symbol fallback.
+@available(iOSApplicationExtension 16.2, *)
+private struct WidgetPsycheIconView: View {
+    let systemName: String
+    let size: CGFloat
+    @Environment(\.legibilityWeight) private var legibilityWeight
+
+    init(systemName: String, size: CGFloat = 14) {
+        self.systemName = systemName
+        self.size = size
+    }
+
+    private static func assetBase(for systemName: String) -> String? {
+        switch systemName {
+        case "sparkles": return "psyche_sparkles"
+        case "checkmark.circle.fill": return "psyche_check_circle_filled"
+        case "bubble.left": return "psyche_bubble_left"
+        case "bubble.left.fill": return "psyche_bubble_left_filled"
+        case "list.bullet.circle": return "psyche_list_bullet_circle"
+        case "speaker.wave.2.fill": return "psyche_speaker_filled"
+        case "speaker.slash.fill": return "psyche_speaker_muted_filled"
+        case "ellipsis.circle": return "psyche_ellipsis_circle"
+        case "globe": return "psyche_globe"
+        case "terminal": return "psyche_nav_terminal"
+        case "doc.text": return "psyche_doc"
+        case "doc.text.fill": return "psyche_doc_filled"
+        case "pencil.line": return "psyche_pencil_line"
+        case "photo": return "psyche_photo"
+        case "brain.head.profile": return "psyche_nav_memory"
+        case "lightbulb.max": return "psyche_lightbulb_max"
+        case "chevron.left.forwardslash.chevron.right": return "psyche_code"
+        case "hourglass": return "psyche_hourglass"
+        case "clock": return "psyche_clock"
+        case "alarm": return "psyche_alarm"
+        case "bolt.fill": return "psyche_bolt_filled"
+        case "circle.dashed": return "psyche_circle_dashed"
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        if let base = Self.assetBase(for: systemName) {
+            Image(legibilityWeight == .bold ? "\(base)_bold" : base)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: systemName)
+                .font(.system(size: size))
+        }
     }
 }
 

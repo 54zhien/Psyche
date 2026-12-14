@@ -88,9 +88,10 @@ struct LazyLongTextView: View {
                 Button {
                     revealed = min(revealed + Self.batchChunks, chunks.count)
                 } label: {
-                    Label(
+                    PsycheLabel(
                         String(format: AppLocalized("Load %d more lines"), next * Self.chunkLines),
-                        systemImage: "chevron.down"
+                        systemName: "chevron.down",
+                        iconSize: 14
                     )
                     .font(.callout.weight(.medium))
                 }

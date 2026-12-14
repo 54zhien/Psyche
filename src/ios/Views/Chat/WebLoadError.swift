@@ -109,8 +109,7 @@ struct WebLoadErrorOverlay: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: error.systemImage)
-                .font(.system(size: 44, weight: .regular))
+            PsycheIconView(systemName: error.systemImage, size: 44, fallbackWeight: .regular)
                 .foregroundStyle(.secondary)
             Text(error.title)
                 .font(.headline)
@@ -121,7 +120,7 @@ struct WebLoadErrorOverlay: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: onRetry) {
-                Label(AppLocalized("Try Again"), image: "psyche_refresh")
+                PsycheLabel(AppLocalized("Try Again"), icon: .refresh, iconSize: 15)
                     .font(.subheadline.weight(.medium))
             }
             .buttonStyle(.borderedProminent)

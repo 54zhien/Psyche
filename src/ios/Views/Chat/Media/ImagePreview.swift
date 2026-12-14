@@ -34,7 +34,7 @@ struct ZoomableImageView: View {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .contextMenu {
                     Button { UIPasteboard.general.image = image } label: {
-                        Label("Copy Image", image: "psyche_copy")
+                        PsycheLabel("Copy Image", icon: .copy)
                     }
                 }
                 .scaleEffect(scale)
@@ -488,8 +488,7 @@ struct ImagePreviewView: View {
                             PrintHelper.printImage(printable, jobName: AppLocalized("Image"))
                         }
                     } label: {
-                        Image(systemName: "printer")
-                            .font(.body.weight(.semibold))
+                        PsycheIconView(systemName: "printer", size: 17, fallbackWeight: .semibold)
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())

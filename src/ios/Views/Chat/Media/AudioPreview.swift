@@ -229,8 +229,7 @@ struct PsycheAudioPreviewView: View {
     private var controlRow: some View {
         HStack(spacing: 40) {
             Button { player.skip(by: -10) } label: {
-                Image(systemName: "gobackward.10")
-                    .font(.system(size: 28, weight: .medium))
+                PsycheIconView(systemName: "gobackward.10", size: 28, fallbackWeight: .medium)
                     .foregroundColor(artworkImage != nil ? .white : Color(UIColor.label))
             }
             .buttonStyle(.plain)
@@ -242,8 +241,7 @@ struct PsycheAudioPreviewView: View {
             .buttonStyle(.plain)
 
             Button { player.skip(by: 10) } label: {
-                Image(systemName: "goforward.10")
-                    .font(.system(size: 28, weight: .medium))
+                PsycheIconView(systemName: "goforward.10", size: 28, fallbackWeight: .medium)
                     .foregroundColor(artworkImage != nil ? .white : Color(UIColor.label))
             }
             .buttonStyle(.plain)
@@ -262,7 +260,7 @@ struct PsycheAudioPreviewView: View {
                     Button {
                         player.setRate(r)
                     } label: {
-                        if player.rate == r { Label(rateDisplayLabel(r), image: "psyche_check") }
+                        if player.rate == r { PsycheLabel(rateDisplayLabel(r), icon: .check) }
                         else { Text(rateDisplayLabel(r)) }
                     }
                 }
@@ -388,8 +386,7 @@ private struct CircleIconButton: View {
     let icon: String
     let hasArtwork: Bool
     var body: some View {
-        Image(systemName: icon)
-            .font(.system(size: 16, weight: .medium))
+        PsycheIconView(systemName: icon, size: 16, fallbackWeight: .medium)
             .foregroundColor(hasArtwork ? .white : Color(UIColor.secondaryLabel))
             .frame(width: 36, height: 36)
             .background(
