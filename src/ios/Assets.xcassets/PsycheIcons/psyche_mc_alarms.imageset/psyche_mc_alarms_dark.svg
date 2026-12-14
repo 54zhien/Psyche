@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <defs>
-    <linearGradient id="mc_alm_ring_d" x1="6" y1="6" x2="18" y2="20" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FDE047"/><stop offset="100%" stop-color="#F59E0B"/></linearGradient>
-  </defs>
-  <path d="M5.4 20.4L6.8 18.3 M18.6 20.4L17.2 18.3" stroke="#F59E0B" stroke-width="2.0" stroke-linecap="round"/>
-  <path d="M4.2 8.2A9.8 9.8 0 0 1 7.8 4.4 M16.2 4.4A9.8 9.8 0 0 1 19.8 8.2" stroke="#FDA4AF" stroke-width="2.4" stroke-linecap="round"/>
-  <circle cx="12.0" cy="13.0" r="7.0" fill="#292524" stroke="url(#mc_alm_ring_d)" stroke-width="2.1"/>
-  <path d="M12 9L12 11.9Q12 13 12.96 13.55L14.8 14.6" stroke="#FDE047" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>

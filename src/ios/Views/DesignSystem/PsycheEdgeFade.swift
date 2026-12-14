@@ -265,6 +265,7 @@ struct PsycheHomeBottomScrollEdgeHostModifier: ViewModifier {
     var dockHeight: CGFloat = 56
     var extraHeight: CGFloat = PsycheMetrics.Conversation.homeBottomFadeExtraHeight
     var isKeyboardVisible: Bool = false
+    var keyboardOverlapHeight: CGFloat = 0
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -275,7 +276,8 @@ struct PsycheHomeBottomScrollEdgeHostModifier: ViewModifier {
                     PsycheBottomScrollEdgeHostOverlay(
                         dockHeight: dockHeight,
                         extraHeight: extraHeight,
-                        isKeyboardVisible: isKeyboardVisible
+                        isKeyboardVisible: isKeyboardVisible,
+                        keyboardOverlapHeight: keyboardOverlapHeight
                     )
                     .ignoresSafeArea(.container, edges: .bottom)
                     .allowsHitTesting(false)
@@ -314,12 +316,14 @@ private struct PsycheBottomScrollEdgeHostOverlay: UIViewRepresentable {
     let dockHeight: CGFloat
     let extraHeight: CGFloat
     let isKeyboardVisible: Bool
+    let keyboardOverlapHeight: CGFloat
 
     func makeUIView(context: Context) -> PsycheBottomScrollEdgeHostContainerView {
         PsycheBottomScrollEdgeHostContainerView(
             dockHeight: dockHeight,
             extraHeight: extraHeight,
-            isKeyboardVisible: isKeyboardVisible
+            isKeyboardVisible: isKeyboardVisible,
+            keyboardOverlapHeight: keyboardOverlapHeight
         )
     }
 
@@ -327,6 +331,7 @@ private struct PsycheBottomScrollEdgeHostOverlay: UIViewRepresentable {
         uiView.dockHeight = dockHeight
         uiView.extraHeight = extraHeight
         uiView.isKeyboardVisible = isKeyboardVisible
+        uiView.keyboardOverlapHeight = keyboardOverlapHeight
     }
 }
 
@@ -351,6 +356,8 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
     private let interaction = UIScrollEdgeElementContainerInteraction()
     private weak var boundScrollView: UIScrollView?
     nonisolated(unsafe) private var contentInsetObserver: NSKeyValueObservation?
+    nonisolated(unsafe) private var boundsObserver: NSKeyValueObservation?
+    nonisolated(unsafe) private var frameObserver: NSKeyValueObservation?
 
     init(extraHeight: CGFloat, minimumTopBarHeight: CGFloat) {
         self.extraHeight = extraHeight
@@ -371,11 +378,12 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
 
         interaction.edge = .top
         topHost.addInteraction(interaction)
-        addSubview(topHost)
     }
 
     deinit {
         contentInsetObserver?.invalidate()
+        boundsObserver?.invalidate()
+        frameObserver?.invalidate()
     }
 
     @available(*, unavailable)
@@ -383,11 +391,28 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
         fatalError("Use init(extraHeight:minimumTopBarHeight:)")
     }
 
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            invalidateObservers()
+            topHost.removeFromSuperview()
+            boundScrollView = nil
+        }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
             attachScrollViewIfNeeded()
             updateHostFrame()
+            if boundScrollView == nil {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.attachScrollViewIfNeeded()
+                        self?.updateHostFrame()
+                    }
+                }
+            }
         }
     }
 
@@ -402,24 +427,42 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
         updateHostFrame()
     }
 
+    private func invalidateObservers() {
+        contentInsetObserver?.invalidate()
+        contentInsetObserver = nil
+        boundsObserver?.invalidate()
+        boundsObserver = nil
+        frameObserver?.invalidate()
+        frameObserver = nil
+    }
+
     private func updateHostFrame() {
-        let windowTopSafe = window?.safeAreaInsets.top ?? safeAreaInsets.top
-        let scrollTop = boundScrollView?.adjustedContentInset.top ?? 0
-        let fallbackBottom = max(windowTopSafe + minimumTopBarHeight, scrollTop, safeAreaInsets.top)
+        guard let scrollView = boundScrollView,
+              let superview = scrollView.superview else {
+            topHost.isHidden = true
+            return
+        }
+        if topHost.superview !== superview {
+            superview.insertSubview(topHost, aboveSubview: scrollView)
+        }
+
+        let originY = scrollView.frame.minY
         let barBottom: CGFloat
         if let vc = findHostingViewController(),
            let nav = vc.navigationController,
            !nav.isNavigationBarHidden,
            nav.navigationBar.window != nil,
            nav.navigationBar.bounds.height > 1 {
-            let navBarRect = convert(nav.navigationBar.bounds, from: nav.navigationBar)
-            barBottom = max(fallbackBottom, navBarRect.maxY)
+            let navBarRect = superview.convert(nav.navigationBar.bounds, from: nav.navigationBar)
+            barBottom = navBarRect.maxY
         } else {
-            barBottom = fallbackBottom
+            let targetWindowY = (window?.safeAreaInsets.top ?? superview.safeAreaInsets.top) + minimumTopBarHeight
+            let convertedBottom = window.map { superview.convert(CGPoint(x: 0, y: targetWindowY), from: $0).y } ?? targetWindowY
+            barBottom = max(convertedBottom, originY + scrollView.adjustedContentInset.top)
         }
 
-        let height = min(bounds.height, max(0, barBottom + extraHeight))
-        let frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        let height = min(scrollView.frame.height, max(0, (barBottom - originY) + extraHeight))
+        let frame = CGRect(x: scrollView.frame.minX, y: originY, width: scrollView.frame.width, height: height)
         if topHost.frame != frame {
             topHost.frame = frame
             topSpacer.frame = topHost.bounds
@@ -428,26 +471,42 @@ private final class PsycheTopScrollEdgeHostContainerView: UIView {
     }
 
     private func attachScrollViewIfNeeded() {
-        if let existing = boundScrollView, existing.window != nil {
+        if let existing = boundScrollView, existing.window != nil, topHost.superview === existing.superview {
             return
         }
-        contentInsetObserver?.invalidate()
-        contentInsetObserver = nil
+        invalidateObservers()
+        boundScrollView = nil
+        topHost.removeFromSuperview()
+
         guard let root = findHostingRootView() else { return }
-        guard let scrollView = findVerticalScrollView(in: root) else { return }
+        guard let scrollView = findVerticalScrollView(in: root),
+              let superview = scrollView.superview else { return }
         boundScrollView = scrollView
         scrollView.topEdgeEffect.style = .soft
         scrollView.topEdgeEffect.isHidden = false
+        superview.insertSubview(topHost, aboveSubview: scrollView)
         interaction.scrollView = scrollView
         contentInsetObserver = scrollView.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 self?.updateHostFrame()
             }
         }
+        boundsObserver = scrollView.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateHostFrame()
+            }
+        }
+        frameObserver = scrollView.observe(\.frame, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateHostFrame()
+            }
+        }
         updateHostFrame()
+        scrollView.settlePsycheScrollEdgeEffect()
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 self?.updateHostFrame()
+                self?.boundScrollView?.settlePsycheScrollEdgeEffect()
             }
         }
     }
@@ -476,16 +535,26 @@ private final class PsycheBottomScrollEdgeHostContainerView: UIView {
         }
     }
 
+    var keyboardOverlapHeight: CGFloat {
+        didSet {
+            guard abs(oldValue - keyboardOverlapHeight) > 0.5 else { return }
+            updateHostFrame()
+        }
+    }
+
     private let bottomHost = UIView(frame: .zero)
     private let bottomSpacer = UIView(frame: .zero)
     private let interaction = UIScrollEdgeElementContainerInteraction()
     private weak var boundScrollView: UIScrollView?
     nonisolated(unsafe) private var contentInsetObserver: NSKeyValueObservation?
+    nonisolated(unsafe) private var boundsObserver: NSKeyValueObservation?
+    nonisolated(unsafe) private var frameObserver: NSKeyValueObservation?
 
-    init(dockHeight: CGFloat, extraHeight: CGFloat, isKeyboardVisible: Bool) {
+    init(dockHeight: CGFloat, extraHeight: CGFloat, isKeyboardVisible: Bool, keyboardOverlapHeight: CGFloat) {
         self.dockHeight = dockHeight
         self.extraHeight = extraHeight
         self.isKeyboardVisible = isKeyboardVisible
+        self.keyboardOverlapHeight = keyboardOverlapHeight
         super.init(frame: .zero)
         backgroundColor = .clear
         isUserInteractionEnabled = false
@@ -502,16 +571,26 @@ private final class PsycheBottomScrollEdgeHostContainerView: UIView {
 
         interaction.edge = .bottom
         bottomHost.addInteraction(interaction)
-        addSubview(bottomHost)
     }
 
     deinit {
         contentInsetObserver?.invalidate()
+        boundsObserver?.invalidate()
+        frameObserver?.invalidate()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("Use init(dockHeight:extraHeight:isKeyboardVisible:)")
+        fatalError("Use init(dockHeight:extraHeight:isKeyboardVisible:keyboardOverlapHeight:)")
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            invalidateObservers()
+            bottomHost.removeFromSuperview()
+            boundScrollView = nil
+        }
     }
 
     override func didMoveToWindow() {
@@ -519,6 +598,14 @@ private final class PsycheBottomScrollEdgeHostContainerView: UIView {
         if window != nil {
             attachScrollViewIfNeeded()
             updateHostFrame()
+            if boundScrollView == nil {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.attachScrollViewIfNeeded()
+                        self?.updateHostFrame()
+                    }
+                }
+            }
         }
     }
 
@@ -533,18 +620,40 @@ private final class PsycheBottomScrollEdgeHostContainerView: UIView {
         updateHostFrame()
     }
 
+    private func invalidateObservers() {
+        contentInsetObserver?.invalidate()
+        contentInsetObserver = nil
+        boundsObserver?.invalidate()
+        boundsObserver = nil
+        frameObserver?.invalidate()
+        frameObserver = nil
+    }
+
     private func updateHostFrame() {
-        let baseBottom: CGFloat
-        if isKeyboardVisible {
-            baseBottom = dockHeight + 12
-        } else {
-            let windowSafeBottom = window?.safeAreaInsets.bottom ?? safeAreaInsets.bottom
-            let scrollBottom = boundScrollView?.adjustedContentInset.bottom ?? 0
-            baseBottom = max(windowSafeBottom + dockHeight, scrollBottom, safeAreaInsets.bottom)
+        guard let scrollView = boundScrollView,
+              let superview = scrollView.superview else {
+            bottomHost.isHidden = true
+            return
+        }
+        if bottomHost.superview !== superview {
+            superview.insertSubview(bottomHost, aboveSubview: scrollView)
         }
 
-        let height = min(bounds.height, max(0, baseBottom + extraHeight))
-        let frame = CGRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+        let baseBottom: CGFloat
+        if isKeyboardVisible || keyboardOverlapHeight > 0 {
+            baseBottom = keyboardOverlapHeight + dockHeight + 12
+        } else {
+            let windowSafeBottom = window?.safeAreaInsets.bottom ?? superview.safeAreaInsets.bottom
+            baseBottom = max(windowSafeBottom + dockHeight, scrollView.adjustedContentInset.bottom)
+        }
+
+        let height = min(scrollView.frame.height, max(0, baseBottom + extraHeight))
+        let frame = CGRect(
+            x: scrollView.frame.minX,
+            y: scrollView.frame.maxY - height,
+            width: scrollView.frame.width,
+            height: height
+        )
         if bottomHost.frame != frame {
             bottomHost.frame = frame
             bottomSpacer.frame = bottomHost.bounds
@@ -553,26 +662,42 @@ private final class PsycheBottomScrollEdgeHostContainerView: UIView {
     }
 
     private func attachScrollViewIfNeeded() {
-        if let existing = boundScrollView, existing.window != nil {
+        if let existing = boundScrollView, existing.window != nil, bottomHost.superview === existing.superview {
             return
         }
-        contentInsetObserver?.invalidate()
-        contentInsetObserver = nil
+        invalidateObservers()
+        boundScrollView = nil
+        bottomHost.removeFromSuperview()
+
         guard let root = findHostingRootView() else { return }
-        guard let scrollView = findVerticalScrollView(in: root) else { return }
+        guard let scrollView = findVerticalScrollView(in: root),
+              let superview = scrollView.superview else { return }
         boundScrollView = scrollView
         scrollView.bottomEdgeEffect.style = .soft
         scrollView.bottomEdgeEffect.isHidden = false
+        superview.insertSubview(bottomHost, aboveSubview: scrollView)
         interaction.scrollView = scrollView
         contentInsetObserver = scrollView.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 self?.updateHostFrame()
             }
         }
+        boundsObserver = scrollView.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateHostFrame()
+            }
+        }
+        frameObserver = scrollView.observe(\.frame, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.updateHostFrame()
+            }
+        }
         updateHostFrame()
+        scrollView.settlePsycheScrollEdgeEffect()
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 self?.updateHostFrame()
+                self?.boundScrollView?.settlePsycheScrollEdgeEffect()
             }
         }
     }

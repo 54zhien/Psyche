@@ -365,58 +365,20 @@ struct CompactTrailingView: View {
     }
 }
 
-/// Renders Psyche's vector icon assets compiled in `AgentWidgetIcons.xcassets`
-/// with explicit Regular vs Bold weight compensation and SF Symbol fallback.
+/// Renders native SF Symbols in the widget extension.
 @available(iOSApplicationExtension 16.2, *)
 private struct WidgetPsycheIconView: View {
     let systemName: String
     let size: CGFloat
-    @Environment(\.legibilityWeight) private var legibilityWeight
 
     init(systemName: String, size: CGFloat = 14) {
         self.systemName = systemName
         self.size = size
     }
 
-    private static func assetBase(for systemName: String) -> String? {
-        switch systemName {
-        case "sparkles": return "psyche_sparkles"
-        case "checkmark.circle.fill": return "psyche_check_circle_filled"
-        case "bubble.left": return "psyche_bubble_left"
-        case "bubble.left.fill": return "psyche_bubble_left_filled"
-        case "list.bullet.circle": return "psyche_list_bullet_circle"
-        case "speaker.wave.2.fill": return "psyche_speaker_filled"
-        case "speaker.slash.fill": return "psyche_speaker_muted_filled"
-        case "ellipsis.circle": return "psyche_ellipsis_circle"
-        case "globe": return "psyche_globe"
-        case "terminal": return "psyche_nav_terminal"
-        case "doc.text": return "psyche_doc"
-        case "doc.text.fill": return "psyche_doc_filled"
-        case "pencil.line": return "psyche_pencil_line"
-        case "photo": return "psyche_photo"
-        case "brain.head.profile": return "psyche_nav_memory"
-        case "lightbulb.max": return "psyche_lightbulb_max"
-        case "chevron.left.forwardslash.chevron.right": return "psyche_code"
-        case "hourglass": return "psyche_hourglass"
-        case "clock": return "psyche_clock"
-        case "alarm": return "psyche_alarm"
-        case "bolt.fill": return "psyche_bolt_filled"
-        case "circle.dashed": return "psyche_circle_dashed"
-        default: return nil
-        }
-    }
-
     var body: some View {
-        if let base = Self.assetBase(for: systemName) {
-            Image(legibilityWeight == .bold ? "\(base)_bold" : base)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-        } else {
-            Image(systemName: systemName)
-                .font(.system(size: size))
-        }
+        Image(systemName: systemName)
+            .font(.system(size: size))
     }
 }
 

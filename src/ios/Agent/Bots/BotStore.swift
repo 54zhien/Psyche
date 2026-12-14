@@ -30,6 +30,8 @@ extension Notification.Name {
     static let botsDidChange = Notification.Name("PsycheBotsDidChange")
 }
 
+private let botLog = AppLogger(category: "Bots")
+
 @MainActor
 final class BotStore: ObservableObject {
     static let shared = BotStore()
@@ -59,6 +61,7 @@ final class BotStore: ObservableObject {
         defer { isBootstrapping = false }
 
         let existing = await ChatStore.shared.listBots()
+        var seededMainBot: BotProfile?
         if existing.isEmpty {
             let legacySoul = SoulStore.load()
             let legacyName = legacySoul?.metadata.name
@@ -75,6 +78,7 @@ final class BotStore: ObservableObject {
                 executionTarget: .localIOS,
                 toolPolicy: .default
             )
+            seededMainBot = mainBot
 
             BotDirectoryLayout.ensureDirectories(for: mainBot.id)
             SoulStore.ensureExists(
@@ -114,15 +118,37 @@ final class BotStore: ObservableObject {
 
         _ = await ChatStore.shared.adoptOrphanSessionsIntoMainBot(mainBotId: BotProfile.defaultMainId)
 
-        bots = await ChatStore.shared.listBots()
+        var loaded = await ChatStore.shared.listBots()
+        if loaded.isEmpty {
+            let fallbackMain = seededMainBot ?? existing.first ?? BotProfile(
+                id: BotProfile.defaultMainId,
+                name: "Psyche",
+                icon: "",
+                roleSummary: "Main assistant & coordinator",
+                isMain: true,
+                isPrivate: false,
+                executionTarget: .localIOS,
+                toolPolicy: .default
+            )
+            botLog.error("[BotStore] bootstrapIfNeeded: listBots() returned 0 rows after upsert; seeding Main Bot in memory")
+            loaded = [fallbackMain]
+        }
+        bots = loaded
         hasBootstrapped = true
+        botLog.info("[BotStore] bootstrapIfNeeded completed: bots.count=\(bots.count)")
         NotificationCenter.default.post(name: .botsDidChange, object: self)
     }
 
     /// Re-read the roster after any mutation, including one made by another
     /// surface (sidebar, CLI, sync).
     func reload() async {
-        bots = await ChatStore.shared.listBots()
+        let fetched = await ChatStore.shared.listBots()
+        if !fetched.isEmpty || bots.isEmpty {
+            bots = fetched
+        } else {
+            botLog.error("[BotStore] reload returned 0 rows while \(bots.count) bots exist in memory; keeping in-memory roster")
+        }
+        botLog.info("[BotStore] reload: bots.count=\(bots.count)")
         NotificationCenter.default.post(name: .botsDidChange, object: self)
     }
 
@@ -187,12 +213,24 @@ final class BotStore: ObservableObject {
             body: soulBody
         )
         await ChatStore.shared.upsertBot(bot)
-        await reload()
-        hasBootstrapped = true
-        if !bots.contains(where: { $0.id == bot.id }) {
-            bots.insert(bot, at: bots.firstIndex(where: { !$0.isMain }) ?? bots.endIndex)
-            NotificationCenter.default.post(name: .botsDidChange, object: self)
+        var merged = bots
+        if !merged.contains(where: { $0.id == bot.id }) {
+            let insertIndex = merged.firstIndex(where: { !$0.isMain && !$0.isPinned }) ?? merged.endIndex
+            merged.insert(bot, at: insertIndex)
+            bots = merged
         }
+        let fetched = await ChatStore.shared.listBots()
+        if !fetched.isEmpty {
+            var next = fetched
+            if !next.contains(where: { $0.id == bot.id }) {
+                let insertIndex = next.firstIndex(where: { !$0.isMain && !$0.isPinned }) ?? next.endIndex
+                next.insert(bot, at: insertIndex)
+            }
+            bots = next
+        }
+        hasBootstrapped = true
+        botLog.info("[BotStore] createBot id=\(bot.id) name=\(bot.name) bots.count=\(bots.count)")
+        NotificationCenter.default.post(name: .botsDidChange, object: self)
         return bot
     }
 

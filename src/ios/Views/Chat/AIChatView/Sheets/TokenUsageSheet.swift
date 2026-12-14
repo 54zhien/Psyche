@@ -54,7 +54,7 @@ struct TokenUsageSheet: View {
 
                 if let thinkingInfo = vm.currentModelThinkingInfo {
                     Section {
-                        StatRow(label: "Thinking", value: thinkingInfo.enabled ? "On" : "Off", icon: "ThinkingIcon")
+                        StatRow(label: "Thinking", value: thinkingInfo.enabled ? "On" : "Off", icon: "brain")
                         if thinkingInfo.enabled {
                             StatRow(label: "Level", value: thinkingInfo.level, icon: "slider.horizontal.3")
                         }

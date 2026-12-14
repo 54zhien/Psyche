@@ -107662,6 +107662,23 @@
         }
       }
     },
+    "Global Shared Memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Global Shared Memory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全局共享记忆"
+          }
+        }
+      }
+    },
     "Globally disabled" : {
       "extractionState" : "manual",
       "localizations" : {

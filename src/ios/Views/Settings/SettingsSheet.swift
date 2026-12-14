@@ -19,8 +19,6 @@ private enum SettingsDestination: Hashable {
     case modelGroupDetail(groupId: String)
     case usage
     case skills
-    // [T-ios-assistant-header-open-soul]
-    case soul
     // [T-tools-master-switch]
     case tools
     case memory
@@ -44,19 +42,15 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @ObservedObject private var providers = ProviderConfigStore.shared
-    @State private var soul = SoulStore.cachedMetadata
     @State private var navPath = NavigationPath()
-    @State private var showFeedbackDialog = false
 
     var body: some View {
         NavigationStack(path: $navPath) {
             PsycheSettingsScrollPage {
                 accountSection
-                customizeSection
                 capabilitiesSection
                 dataSection
                 diagnosticsSection
-                feedbackSection
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -64,13 +58,13 @@ struct SettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: {
-                        toolbarIcon(.close)
+                        toolbarIcon("xmark")
                     }
                     .accessibilityLabel(Text("Close"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { navPath.append(SettingsDestination.about) } label: {
-                        toolbarIcon(.info)
+                        toolbarIcon("info.circle")
                     }
                     .accessibilityLabel(Text("About Psyche"))
                 }
@@ -89,8 +83,6 @@ struct SettingsSheet: View {
                     UsageStatsView()
                 case .skills:
                     SkillsManagementView()
-                case .soul:
-                    SoulSettingsView()
                 case .tools:
                     ToolsSettingsView()
                 case .memory:
@@ -155,9 +147,6 @@ struct SettingsSheet: View {
                     }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
-                soul = SoulStore.cachedMetadata
-            }
             .onChange(of: deepLink.pendingSettingsTarget) { _ in
                 applyPendingDeepLink()
             }
@@ -167,17 +156,15 @@ struct SettingsSheet: View {
     }
 
     @ViewBuilder
-    private func toolbarIcon(_ icon: PsycheIcon) -> some View {
-        // Match Apple HIG standard 44pt Liquid Glass toolbar glyph proportions:
-        // psyche_close spans ~56% of its 24x24 viewBox (28pt -> ~16pt optical X),
-        // psyche_info spans ~83% of its 24x24 viewBox (26pt -> ~21.5pt optical circle).
-        let glyphSize: CGFloat = (icon == .close) ? 28 : 26
+    private func toolbarIcon(_ systemName: String) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            PsycheIconView(icon, size: glyphSize)
+            Image(systemName: systemName)
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .accessibilityHidden(true)
         } else {
-            PsycheIconView(icon, size: glyphSize)
+            Image(systemName: systemName)
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: 44, height: 44)
                 .background(PsycheSettingsHairline.cardFill, in: Circle())
@@ -189,44 +176,11 @@ struct SettingsSheet: View {
 
     private var accountSection: some View {
         PsycheSettingsNovaSection {
-            NavigationLink {
-                SoulSettingsView()
-            } label: {
-                HStack(spacing: 10) {
-                    SoulIconView(icon: soul.icon, size: SoulIconImage.isDataURI(soul.icon) ? 28 : 18)
-                        .frame(width: 28, height: 28)
-                        .background(PsycheSettingsHairline.cardFill, in: Circle())
-                        .clipShape(Circle())
-                        .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
-                        .accessibilityHidden(true)
-                    Text("Soul")
-                        .font(PsycheTypography.bodyLarge)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                    Spacer(minLength: PsycheSpacing.sm)
-                    value(Text(verbatim: soul.name.isEmpty ? "Psyche" : soul.name))
-                        .lineLimit(1)
-                    SettingsNovaDisclosure()
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .frame(minHeight: 56)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-            PsycheSettingsNovaDivider(leadingInset: 54)
             PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
                 value(Text(providers.instances.count, format: .number))
                     .accessibilityLabel(Text("\(providers.instances.count) providers"))
             } destination: {
                 ProviderInstancesView()
-            }
-        }
-    }
-
-    private var customizeSection: some View {
-        PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("Customize Psyche", subtitle: "Soul, Memory, Skills & MCP", icon: .navCustomize) {
-                SoulSettingsView()
             }
         }
     }
@@ -259,7 +213,7 @@ struct SettingsSheet: View {
                 SkillsManagementView()
             }
             PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Memory", icon: .navMemory) {
+            PsycheSettingsNovaNavRow("Global Shared Memory", icon: .navMemory) {
                 MemoryManagementView()
             }
             PsycheSettingsNovaDivider(leadingInset: 54)
@@ -325,26 +279,6 @@ struct SettingsSheet: View {
         }
     }
 
-    private var feedbackSection: some View {
-        PsycheSettingsNovaSection {
-            PsycheSettingsNovaActionRow("Feedback", icon: .navFeedback) {
-                showFeedbackDialog = true
-            }
-            .confirmationDialog("Feedback", isPresented: $showFeedbackDialog, titleVisibility: .visible) {
-                Button("Report a Bug (GitHub)") {
-                    if let url = Self.makeBugReportURL() { UIApplication.shared.open(url) }
-                }
-                Button("Feedback (Telegram)") {
-                    if let url = URL(string: "https://t.me/+2NzhOJuzRyI1YmM1") { UIApplication.shared.open(url) }
-                }
-                Button("Feedback (Email)") {
-                    if let url = Self.makeFeedbackEmailURL() { UIApplication.shared.open(url) }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-        }
-    }
-
     private var appearanceLabel: LocalizedStringKey {
         switch appearanceMode {
         case 1: "Light"
@@ -392,7 +326,7 @@ struct SettingsSheet: View {
         case .skills:
             navPath.append(SettingsDestination.skills)
         case .soul:
-            navPath.append(SettingsDestination.soul)
+            break // Pure Bot Mode: global Soul settings removed; land cleanly on Settings root.
         case .tools:
             navPath.append(SettingsDestination.tools)
         case .memory:
@@ -421,108 +355,6 @@ struct SettingsSheet: View {
             navPath.append(SettingsDestination.mcpServerDetail(serverId: id))
         }
         deepLink.pendingSettingsTarget = nil
-    }
-
-    /// Compose the feedback mailto URL with a prefilled body that includes
-    /// app version, iOS version, and a machine identifier, plus a prompt
-    /// asking the user to attach a screenshot manually (mailto:// can't
-    /// auto-attach). Using URLComponents so the subject and body go through
-    /// proper URL encoding without hand-rolling addingPercentEncoding calls.
-    fileprivate static func makeFeedbackEmailURL() -> URL? {
-        let bundle = Bundle.main
-        let appVersion = bundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = bundle.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let iosVersion = UIDevice.current.systemVersion
-        let device = machineIdentifier()
-
-        let body = """
-        Please describe your feedback:
-
-
-        ---
-        App Version: \(appVersion) (\(build))
-        iOS Version: \(iosVersion)
-        Device: \(device)
-
-        Screenshot (optional): Please attach a screenshot if relevant.
-        """
-
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = "54zhien@users.noreply.github.com"
-        components.queryItems = [
-            URLQueryItem(name: "subject", value: "Psyche Feedback"),
-            URLQueryItem(name: "body", value: body),
-        ]
-        return components.url
-    }
-
-    /// Build the GitHub Issue URL with a bilingual bug-report template
-    /// pre-filled with platform / OS / app / device info. SwiftUI `Link`
-    /// hands the URL to UIApplication.shared.open, which routes to Safari.
-    fileprivate static func makeBugReportURL() -> URL? {
-        let bundle = Bundle.main
-        let appVersion = bundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = bundle.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let iosVersion = UIDevice.current.systemVersion
-        let device = machineIdentifier()
-
-        let body = """
-        ## 📝 Problem Summary
-
-        <!-- Briefly describe the issue you encountered -->
-
-
-        ## 📱 Basic Information
-
-        | Field | Value |
-        |-------|-------|
-        | Platform | iOS |
-        | OS Version | iOS \(iosVersion) |
-        | Psyche Version | \(appVersion) (build \(build)) |
-        | Device Model | \(device) |
-
-        ## 🔁 Steps to Reproduce
-
-        1.
-        2.
-        3.
-
-        ## ❌ Error Details
-
-        ```
-        paste error here
-        ```
-
-        ## ✅ Expected Behavior
-
-
-
-        ## 🗂️ Additional Information
-
-        """
-
-        var components = URLComponents(string: "https://github.com/54zhien/Psyche/issues/new")
-        components?.queryItems = [
-            URLQueryItem(name: "template", value: "bug_report.md"),
-            URLQueryItem(name: "title", value: "[Bug] "),
-            URLQueryItem(name: "body", value: body),
-        ]
-        return components?.url
-    }
-
-    /// Returns the hardware model identifier, e.g. "iPhone16,2".
-    /// `UIDevice.current.model` returns the generic "iPhone" / "iPad" and
-    /// isn't useful in a bug report, so we fall back to utsname.
-    private static func machineIdentifier() -> String {
-        var sys = utsname()
-        uname(&sys)
-        let id = withUnsafePointer(to: &sys.machine) {
-            $0.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) {
-                String(cString: $0)
-            }
-        }
-        return id.isEmpty ? UIDevice.current.model : id
     }
 }
 

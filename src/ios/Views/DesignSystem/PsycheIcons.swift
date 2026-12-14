@@ -356,11 +356,351 @@ enum PsycheIcon: String, CaseIterable {
     case navFeedback = "psyche_nav_feedback"
     case navOpenBrowser = "psyche_nav_open_browser"
 
-    /// Asset catalog name for the requested weight (`regular` vs decompressed `_bold`).
-    func assetName(weight: PsycheIconWeight = .regular) -> String {
-        switch weight {
-        case .regular: return rawValue
-        case .bold:    return "\(rawValue)_bold"
+    /// Official Apple SF Symbol name for every icon case.
+    var systemName: String {
+        switch self {
+        case .drawer: return "sidebar.left"
+        case .home: return "house"
+        case .homeFilled: return "house.fill"
+        case .more: return "square.grid.2x2"
+        case .moreFilled: return "square.grid.2x2.fill"
+        case .folder: return "folder"
+        case .folderFilled: return "folder.fill"
+        case .folderPlus: return "folder.badge.plus"
+        case .folderGear: return "folder.badge.gearshape"
+        case .plusRectangleOnFolder: return "plus.rectangle.on.folder"
+        case .terminal: return "terminal"
+        case .terminalFilled: return "terminal.fill"
+        case .terminalCircle: return "terminal"
+        case .skills: return "puzzlepiece.extension"
+        case .skillsFilled: return "puzzlepiece.extension.fill"
+        case .mcp: return "square.stack.3d.up"
+        case .mcpFilled: return "square.stack.3d.up.fill"
+        case .layers: return "square.3.layers.3d"
+        case .globe: return "globe"
+        case .globeFilled: return "globe.americas.fill"
+        case .wrench: return "wrench"
+        case .bot: return "sparkles"
+        case .sparkles: return "sparkles"
+        case .sparklesFilled: return "sparkles"
+        case .brain: return "brain"
+        case .brainOutline: return "brain"
+        case .thinking: return "brain"
+        case .cpu: return "cpu"
+        case .cpuFilled: return "cpu.fill"
+        case .chart: return "chart.line.uptrend.xyaxis"
+        case .alarm: return "alarm"
+        case .settings: return "gearshape"
+        case .settingsFilled: return "gearshape.fill"
+        case .sliders: return "slider.horizontal.3"
+        case .compose: return "square.and.pencil"
+        case .search: return "magnifyingglass"
+        case .close: return "xmark"
+        case .info: return "info.circle"
+        case .plus: return "plus"
+        case .mic: return "mic"
+        case .micFilled: return "mic.fill"
+        case .micSlashFilled: return "mic.slash.fill"
+        case .micAndSignalMeter: return "mic.and.signal.meter"
+        case .arrowUp: return "arrow.up"
+        case .stop: return "stop"
+        case .stopFilled: return "stop.fill"
+        case .ellipsis: return "ellipsis"
+        case .copy: return "doc.on.doc"
+        case .copyFilled: return "doc.on.doc.fill"
+        case .refresh: return "arrow.clockwise"
+        case .sync: return "arrow.triangle.2.circlepath"
+        case .syncCcw: return "arrow.triangle.2.circlepath"
+        case .speaker: return "speaker.wave.3"
+        case .speakerFilled: return "speaker.wave.2.fill"
+        case .branch: return "arrow.branch"
+        case .share: return "square.and.arrow.up"
+        case .trash: return "trash"
+        case .pin: return "pin"
+        case .pinFilled: return "pin.fill"
+        case .cloud: return "icloud"
+        case .cloudFilled: return "icloud.fill"
+        case .storage: return "externaldrive"
+        case .externalDriveConnected: return "externaldrive.connected.to.line.below"
+        case .cylinderSplit: return "cylinder.split.1x2"
+        case .serverRack: return "server.rack"
+        case .network: return "network"
+        case .wifiExclamation: return "wifi.exclamationmark"
+        case .wifiSlash: return "wifi.slash"
+        case .moon: return "moon"
+        case .moonFilled: return "moon.fill"
+        case .moonStars: return "moon.stars"
+        case .shieldCheck: return "checkmark.shield"
+        case .lockShield: return "lock.shield"
+        case .lockShieldFilled: return "lock.shield.fill"
+        case .exclamationShieldFilled: return "exclamationmark.shield.fill"
+        case .shieldLefthalfFilled: return "shield.lefthalf.filled"
+        case .doc: return "doc.text"
+        case .docFilled: return "doc.text.fill"
+        case .docGear: return "doc.badge.gearshape"
+        case .docRichtext: return "doc.richtext"
+        case .docTextImage: return "doc.text.image"
+        case .docZipper: return "doc.zipper"
+        case .noteText: return "note.text"
+        case .arrowDownDoc: return "arrow.down.doc"
+        case .chatBubbles: return "bubble.left.and.bubble.right"
+        case .chatBubblesFilled: return "bubble.left.and.bubble.right.fill"
+        case .bubbleLeft: return "bubble.left"
+        case .bubbleLeftFilled: return "bubble.left.fill"
+        case .arrowUpMessage: return "arrow.up.message"
+        case .chevronRight: return "chevron.right"
+        case .chevronDown: return "chevron.down"
+        case .chevronUp: return "chevron.up"
+        case .chevronLeft: return "chevron.left"
+        case .chevronUpDown: return "chevron.up.chevron.down"
+        case .waveform: return "waveform"
+        case .waveformSlash: return "waveform.slash"
+        case .check: return "checkmark"
+        case .checkCircle: return "checkmark.circle"
+        case .checkCircleFilled: return "checkmark.circle.fill"
+        case .checkmarkSeal: return "checkmark.seal"
+        case .checkmarkSealFilled: return "checkmark.seal.fill"
+        case .checkboxUnchecked: return "square"
+        case .checkboxCheckedFilled: return "checkmark.square.fill"
+        case .circle: return "circle"
+        case .circleDashed: return "circle.dashed"
+        case .circleFilled: return "circle.fill"
+        case .radioSelected: return "largecircle.fill.circle"
+        case .circleHexagongrid: return "circle.hexagongrid"
+        case .diamond: return "diamond"
+        case .ant: return "ant"
+        case .appleLogo: return "apple.logo"
+        case .warning: return "exclamationmark.triangle"
+        case .warningCircle: return "exclamationmark.circle"
+        case .warningCircleFilled: return "exclamationmark.circle.fill"
+        case .warningFilled: return "exclamationmark.triangle.fill"
+        case .exclamationOctagon: return "exclamationmark.octagon"
+        case .xmarkOctagonFilled: return "xmark.octagon.fill"
+        case .xmarkBin: return "xmark.bin"
+        case .pencil: return "pencil"
+        case .pencilSlash: return "pencil.slash"
+        case .eye: return "eye"
+        case .eyeSlash: return "eye.slash"
+        case .externalLink: return "arrow.up.right.square"
+        case .undo: return "arrow.uturn.backward"
+        case .arrowRight: return "arrow.right"
+        case .arrowRightCircle: return "arrow.right.circle"
+        case .arrowUpLeft: return "arrow.up.left"
+        case .arrowUpRight: return "arrow.up.right"
+        case .arrowDownToLine: return "arrow.down.to.line"
+        case .arrowDownToLineCompact: return "arrow.down.to.line.compact"
+        case .arrowRightToLine: return "arrow.right.to.line"
+        case .arrowLeftRightSquare: return "arrow.left.and.right.square"
+        case .arrowTurnDownLeft: return "arrow.turn.down.left"
+        case .arrowTurnRightDown: return "arrow.turn.right.down"
+        case .arrowUpArrowDown: return "arrow.up.arrow.down"
+        case .arrowUpArrowDownCircle: return "arrow.up.arrow.down.circle"
+        case .arrowTriangleSwap: return "arrow.triangle.swap"
+        case .arrowUpForwardApp: return "arrow.up.forward.app"
+        case .arrowshapeTurnUpLeftFilled: return "arrowshape.turn.up.left.fill"
+        case .arrowClockwiseCircle: return "arrow.clockwise.circle"
+        case .quote: return "text.quote"
+        case .ellipsisCircle: return "ellipsis.circle"
+        case .phone: return "iphone"
+        case .ipad: return "ipad"
+        case .laptop: return "laptopcomputer"
+        case .printer: return "printer"
+        case .minusCircle: return "minus.circle"
+        case .minusCircleFilled: return "minus.circle.fill"
+        case .plusCircleFilled: return "plus.circle.fill"
+        case .keyboard: return "keyboard"
+        case .keyboardHide: return "keyboard.chevron.compact.down"
+        case .returnKey: return "return"
+        case .escapeKey: return "escape"
+        case .controlKey: return "control"
+        case .ejectKey: return "eject"
+        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .camera: return "camera"
+        case .cameraFilled: return "camera.fill"
+        case .photo: return "photo"
+        case .photos: return "photo.on.rectangle"
+        case .speakerMuted: return "speaker.slash"
+        case .speakerMutedFilled: return "speaker.slash.fill"
+        case .speakerQuiet: return "speaker.wave.1"
+        case .musicNote: return "music.note"
+        case .closeCircleFilled: return "xmark.circle.fill"
+        case .xCircle: return "x.circle"
+        case .deleteLeftFilled: return "delete.left.fill"
+        case .nosign: return "nosign"
+        case .slashCircle: return "slash.circle"
+        case .pause: return "pause"
+        case .pauseFilled: return "pause.fill"
+        case .pauseCircle: return "pause.circle"
+        case .pauseCircleFilled: return "pause.circle.fill"
+        case .play: return "play"
+        case .playFilled: return "play.fill"
+        case .playCircle: return "play.circle"
+        case .playCircleFilled: return "play.circle.fill"
+        case .stopCircle: return "stop.circle"
+        case .stopCircleFilled: return "stop.circle.fill"
+        case .forwardEnd: return "forward.end"
+        case .forwardEndFilled: return "forward.end.fill"
+        case .backwardEndFilled: return "backward.end.fill"
+        case .gobackward10: return "gobackward.10"
+        case .goforward10: return "goforward.10"
+        case .hourglass: return "hourglass"
+        case .clock: return "clock"
+        case .clockBadgeWarning: return "clock.badge.exclamationmark"
+        case .timer: return "timer"
+        case .bell: return "bell"
+        case .bellFilled: return "bell.fill"
+        case .infoCircleFilled: return "info.circle.fill"
+        case .lightbulb: return "lightbulb"
+        case .lightbulbFilled: return "lightbulb.fill"
+        case .lightbulbMax: return "lightbulb.max"
+        case .sun: return "sun.max"
+        case .sunFilled: return "sun.max.fill"
+        case .speedometer: return "speedometer"
+        case .tachometer: return "gauge.with.dots.needle.33percent"
+        case .download: return "square.and.arrow.down"
+        case .upload: return "tray.and.arrow.up"
+        case .trayAndArrowDown: return "tray.and.arrow.down"
+        case .expand: return "arrow.up.left.and.arrow.down.right"
+        case .collapse: return "arrow.down.right.and.arrow.up.left"
+        case .closeCircle: return "xmark.circle"
+        case .film: return "film"
+        case .archiveBox: return "archivebox"
+        case .archiveBoxFilled: return "archivebox.fill"
+        case .cycle: return "arrow.2.squarepath"
+        case .restore: return "arrow.counterclockwise"
+        case .arrowDownCircle: return "arrow.down.circle"
+        case .arrowDownCircleFilled: return "arrow.down.circle.fill"
+        case .arrowUpCircleFilled: return "arrow.up.circle.fill"
+        case .routeSplit: return "arrow.triangle.branch"
+        case .viewport: return "aspectratio"
+        case .rectangle: return "rectangle"
+        case .rectangleCompressVertical: return "rectangle.compress.vertical"
+        case .rectangleExpandVertical: return "rectangle.expand.vertical"
+        case .rectangleInsetTopleftFilled: return "rectangle.inset.topleft.filled"
+        case .rectangleTopthirdInsetFilled: return "rectangle.topthird.inset.filled"
+        case .rectangleStackBadgePlus: return "rectangle.stack.badge.plus"
+        case .bolt: return "bolt"
+        case .boltFilled: return "bolt.fill"
+        case .boltCircle: return "bolt.horizontal.circle"
+        case .boltCheck: return "bolt.badge.checkmark"
+        case .cloudAlert: return "exclamationmark.icloud"
+        case .cloudCheck: return "checkmark.icloud"
+        case .cloudCheckFilled: return "checkmark.icloud.fill"
+        case .cloudUpload: return "icloud.and.arrow.up"
+        case .cloudDownload: return "icloud.and.arrow.down"
+        case .cloudSync: return "arrow.triangle.2.circlepath.icloud"
+        case .docUpload: return "doc.badge.arrow.up"
+        case .indentList: return "list.bullet.indent"
+        case .listBullet: return "list.bullet"
+        case .listBulletCircle: return "list.bullet.circle"
+        case .listBulletRectangle: return "list.bullet.rectangle"
+        case .textCursor: return "text.cursor"
+        case .textInsert: return "text.insert"
+        case .tablecells: return "tablecells"
+        case .tablecellsBadgeEllipsis: return "tablecells.badge.ellipsis"
+        case .braces: return "curlybraces"
+        case .monitor: return "desktopcomputer"
+        case .pencilLine: return "pencil.line"
+        case .link: return "link"
+        case .key: return "key.fill"
+        case .memoryChip: return "memorychip"
+        case .lock: return "lock"
+        case .lockFilled: return "lock.fill"
+        case .lockSlash: return "lock.slash"
+        case .hand: return "hand.raised"
+        case .handFilled: return "hand.raised.fill"
+        case .handCircle: return "hand.raised.circle"
+        case .handPointUpLeft: return "hand.point.up.left"
+        case .handPointUpLeftFilled: return "hand.point.up.left.fill"
+        case .paperplane: return "paperplane"
+        case .chatAdd: return "plus.bubble"
+        case .chatWarning: return "exclamationmark.bubble"
+        case .chatQuestion: return "questionmark.bubble"
+        case .chatQuestionFilled: return "questionmark.bubble.fill"
+        case .questionCircle: return "questionmark.circle"
+        case .dictation: return "waveform.and.mic"
+        case .group: return "person.2"
+        case .groupFilled: return "person.2.fill"
+        case .groupCircleFilled: return "person.2.circle.fill"
+        case .pieChart: return "chart.pie"
+        case .pieChartFilled: return "chart.pie.fill"
+        case .brush: return "paintbrush"
+        case .brushFilled: return "paintbrush.pointed.fill"
+        case .numberCircle: return "number.circle.fill"
+        case .translate: return "character.bubble"
+        case .heart: return "heart"
+        case .heartFilled: return "heart.fill"
+        case .banknote: return "banknote"
+        case .banknoteFilled: return "banknote.fill"
+        case .map: return "map"
+        case .mapFilled: return "map.fill"
+        case .book: return "book"
+        case .bookFilled: return "book.closed.fill"
+        case .palette: return "paintpalette"
+        case .paletteFilled: return "paintpalette.fill"
+        case .calendarCheck: return "calendar.badge.checkmark"
+        case .calendarBadgeClock: return "calendar.badge.clock"
+        case .calendarBadgeMinus: return "calendar.badge.minus"
+        case .unlock: return "lock.open"
+        case .pinOff: return "pin.slash"
+        case .paperclip: return "paperclip"
+        case .textAlignLeft: return "text.alignleft"
+        case .plusCircle: return "plus.circle"
+        case .alertMark: return "exclamationmark"
+        case .arrowDown: return "arrow.down"
+        case .speakerPlain: return "speaker"
+        case .trashFilled: return "trash.fill"
+        case .trashSlash: return "trash.slash"
+        case .command: return "command"
+        case .pictureInPicture: return "pip"
+        case .textBubble: return "text.bubble"
+        case .shippingBox: return "shippingbox"
+        case .shippingBoxFilled: return "shippingbox.fill"
+        case .folderShared: return "folder.badge.person.crop"
+        case .horizontalRange: return "arrow.left.and.right"
+        case .arrowUpToLine: return "arrow.up.to.line"
+        case .arrowUpCircle: return "arrow.up.circle"
+        case .percent: return "percent"
+        case .atSign: return "at"
+        case .scope: return "scope"
+        case .repeatCycle: return "repeat"
+        case .person: return "person"
+        case .personFilled: return "person.fill"
+        case .personCropCircleFilled: return "person.crop.circle.fill"
+        case .star: return "star"
+        case .starFilled: return "star.fill"
+        case .calendar: return "calendar"
+        case .accountVerified: return "person.badge.shield.checkmark"
+        case .mountains: return "mountain.2"
+        case .cube: return "cube"
+        case .folderMinus: return "folder.badge.minus"
+        case .keyOutline: return "key"
+        case .videoCamera: return "video"
+        case .photoGenerate: return "photo.badge.plus"
+        case .videoGenerate: return "video.badge.plus"
+        case .barChart: return "chart.bar"
+        case .keyOff: return "key.slash"
+        case .navFiles: return "folder"
+        case .navTerminal: return "terminal"
+        case .navSkills: return "puzzlepiece.extension"
+        case .navMcp: return "square.stack.3d.up"
+        case .navBrowser: return "safari"
+        case .navTools: return "wrench.and.screwdriver"
+        case .navSubAgents: return "sparkles.rectangle.stack"
+        case .navSoul: return "sparkles"
+        case .navMemory: return "brain.head.profile"
+        case .navProviders: return "server.rack"
+        case .navUsage: return "chart.line.uptrend.xyaxis"
+        case .navAlarms: return "alarm"
+        case .navCustomize: return "sparkles"
+        case .navAppearance: return "paintbrush"
+        case .navModelGroups: return "square.stack.3d.up"
+        case .navEnvironment: return "terminal"
+        case .navCloudSync: return "arrow.triangle.2.circlepath.icloud"
+        case .navBackup: return "externaldrive.badge.timemachine"
+        case .navStorage: return "externaldrive"
+        case .navFeedback: return "envelope"
+        case .navOpenBrowser: return "safari"
         }
     }
 
@@ -726,14 +1066,13 @@ enum PsycheIcon: String, CaseIterable {
         pointSize: CGFloat = 20,
         weight: PsycheIconWeight = PsycheIcon.systemIconWeight
     ) -> UIImage? {
-        guard let raw = UIImage(named: assetName(weight: weight)) ?? UIImage(named: rawValue) else {
-            return nil
-        }
-        let target = CGSize(width: pointSize, height: pointSize)
-        let renderer = UIGraphicsImageRenderer(size: target)
-        return renderer.image { _ in
-            raw.draw(in: CGRect(origin: .zero, size: target))
-        }.withRenderingMode(.alwaysTemplate)
+        UIImage(
+            systemName: systemName,
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: pointSize,
+                weight: weight == .bold ? .bold : .regular
+            )
+        )
     }
 }
 
@@ -773,8 +1112,8 @@ struct PsycheInlineIcon: View {
     }
 }
 
-/// Renders a crisp template vector icon from `Assets.xcassets/PsycheIcons/` at an exact square point size,
-/// automatically switching between Regular (`1.65pt`) and compensated Bold (`2.25pt`) geometry when Bold Text is active.
+/// Renders a native SF Symbol icon at an exact square point size,
+/// automatically adapting to Dynamic Type Bold Text when active.
 struct PsycheIconView: View {
     private let icon: PsycheIcon?
     private let fallbackSystemName: String?
@@ -796,26 +1135,18 @@ struct PsycheIconView: View {
         self.fallbackWeight = fallbackWeight
     }
 
-    private var iconWeight: PsycheIconWeight {
-        legibilityWeight == .bold ? .bold : .regular
+    private var resolvedSystemName: String {
+        icon?.systemName ?? fallbackSystemName ?? "questionmark.circle"
     }
 
     var body: some View {
-        if let icon {
-            Image(icon.assetName(weight: iconWeight))
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-        } else if let fallbackSystemName {
-            Image(systemName: fallbackSystemName)
-                .font(.system(size: size * 0.92, weight: legibilityWeight == .bold ? .bold : fallbackWeight))
-                .frame(width: size, height: size)
-        }
+        Image(systemName: resolvedSystemName)
+            .font(.system(size: size * 0.92, weight: legibilityWeight == .bold ? .bold : fallbackWeight))
+            .frame(width: size, height: size)
     }
 }
 
-/// Drop-in replacement for `SwiftUI.Label(..., systemImage:)` using Psyche's vector icon catalog
+/// Drop-in replacement for `SwiftUI.Label(..., systemImage:)` using native SF Symbols
 /// with automatic Regular / Bold compensation inside menus, buttons, and toolbars.
 struct PsycheLabel<Title: View>: View {
     private let icon: PsycheIcon?
@@ -868,65 +1199,21 @@ struct PsycheLabel<Title: View>: View {
         self.title = title
     }
 
-    private var iconWeight: PsycheIconWeight {
-        legibilityWeight == .bold ? .bold : .regular
+    private var resolvedSystemName: String {
+        icon?.systemName ?? fallbackSystemName ?? "questionmark.circle"
     }
 
     var body: some View {
         SwiftUI.Label {
             title()
         } icon: {
-            if let icon {
-                if let iconSize {
-                    Image(icon.assetName(weight: iconWeight))
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: iconSize, height: iconSize)
-                } else {
-                    Image(icon.assetName(weight: iconWeight))
-                        .renderingMode(.template)
-                }
-            } else if let fallbackSystemName {
-                Image(systemName: fallbackSystemName)
+            if let iconSize {
+                Image(systemName: resolvedSystemName)
+                    .font(.system(size: iconSize * 0.92, weight: legibilityWeight == .bold ? .bold : .regular))
+            } else {
+                Image(systemName: resolvedSystemName)
             }
         }
-    }
-}
-
-/// Multicolor layered vector icon catalog compiled into `Assets.xcassets/PsycheIcons/`
-/// (`template-rendering-intent: original`) for Explore category cards.
-enum PsycheExploreIcon: String, CaseIterable {
-    case files = "psyche_mc_files"
-    case terminal = "psyche_mc_terminal"
-    case skills = "psyche_mc_skills"
-    case mcp = "psyche_mc_mcp"
-    case browser = "psyche_mc_browser"
-    case agentTools = "psyche_mc_tools"
-    case subAgents = "psyche_mc_agents"
-    case soul = "psyche_mc_soul"
-    case memory = "psyche_mc_memory"
-    case providers = "psyche_mc_providers"
-    case usage = "psyche_mc_usage"
-    case alarms = "psyche_mc_alarms"
-}
-
-/// Renders a full-color layered vector icon from `Assets.xcassets/PsycheIcons/` without template tinting.
-struct PsycheExploreIconView: View {
-    let icon: PsycheExploreIcon
-    let size: CGFloat
-
-    init(_ icon: PsycheExploreIcon, size: CGFloat = 34) {
-        self.icon = icon
-        self.size = size
-    }
-
-    var body: some View {
-        Image(icon.rawValue)
-            .renderingMode(.original)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
     }
 }
 

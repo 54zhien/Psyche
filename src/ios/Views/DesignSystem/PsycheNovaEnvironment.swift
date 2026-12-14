@@ -74,24 +74,6 @@ enum PsycheNovaPinnedTool: String, CaseIterable, Identifiable, Hashable, Codable
         }
     }
 
-    /// Multicolor layered vector icon rendered on Explore cards.
-    var exploreColorIcon: PsycheExploreIcon {
-        switch self {
-        case .files: .files
-        case .terminal: .terminal
-        case .skills: .skills
-        case .mcp: .mcp
-        case .browser: .browser
-        case .agentTools: .agentTools
-        case .subAgents: .subAgents
-        case .soul: .soul
-        case .memory: .memory
-        case .providers: .providers
-        case .usage: .usage
-        case .alarms: .alarms
-        }
-    }
-
     /// Vivid accent color for Explore tile badges and pinned indicators.
     var exploreGlyphColor: Color {
         switch self {
@@ -472,23 +454,82 @@ extension EnvironmentValues {
     }
 }
 
-/// Tracks the software keyboard for the Nova tool pages' bottom clearance.
+/// Tracks the software keyboard height, live window top Y, and animation duration for bottom dock clearance.
 @MainActor
 final class PsycheKeyboardObserver: ObservableObject {
     @Published private(set) var isVisible: Bool = false
+    @Published private(set) var overlapHeight: CGFloat = 0
+    @Published private(set) var keyboardTopY: CGFloat? = nil
+    @Published private(set) var windowHeight: CGFloat = 0
+    @Published private(set) var animationDuration: Double = 0.25
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
-        NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
-            .sink { [weak self] _ in
-                self?.isVisible = true
+        NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
+            .sink { [weak self] notification in
+                self?.handleKeyboardFrameChange(notification)
             }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
-            .sink { [weak self] _ in
-                self?.isVisible = false
+            .sink { [weak self] notification in
+                self?.handleKeyboardHide(notification)
             }
             .store(in: &cancellables)
+    }
+
+    private func handleKeyboardFrameChange(_ notification: Notification) {
+        if let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue,
+           duration > 0 {
+            animationDuration = duration
+        } else {
+            animationDuration = 0.25
+        }
+        guard let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let window = activeKeyWindow else {
+            return
+        }
+        if abs(windowHeight - window.bounds.height) > 0.5 {
+            windowHeight = window.bounds.height
+        }
+        let frameInWindow = window.convert(endFrame, from: window.screen.coordinateSpace)
+        let overlap = window.bounds.intersection(frameInWindow)
+        if !overlap.isNull && overlap.height > window.safeAreaInsets.bottom {
+            if abs(overlapHeight - overlap.height) > 0.5 {
+                overlapHeight = overlap.height
+            }
+            let topY = frameInWindow.minY
+            if keyboardTopY == nil || abs((keyboardTopY ?? 0) - topY) > 0.5 {
+                keyboardTopY = topY
+            }
+            if !isVisible {
+                isVisible = true
+            }
+        } else {
+            if overlapHeight != 0 { overlapHeight = 0 }
+            if keyboardTopY != nil { keyboardTopY = nil }
+            if isVisible { isVisible = false }
+        }
+    }
+
+    private func handleKeyboardHide(_ notification: Notification) {
+        if let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue,
+           duration > 0 {
+            animationDuration = duration
+        } else {
+            animationDuration = 0.25
+        }
+        if let window = activeKeyWindow, abs(windowHeight - window.bounds.height) > 0.5 {
+            windowHeight = window.bounds.height
+        }
+        if overlapHeight != 0 { overlapHeight = 0 }
+        if keyboardTopY != nil { keyboardTopY = nil }
+        if isVisible { isVisible = false }
+    }
+
+    private var activeKeyWindow: UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first
     }
 }

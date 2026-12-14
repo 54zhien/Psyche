@@ -53,7 +53,7 @@ struct MemoryManagementView: View {
                 }
             }
         }
-        .navigationTitle("Memory")
+        .navigationTitle("Global Shared Memory")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // The iOS 17 check lives in `showsForceSync`, not here: an

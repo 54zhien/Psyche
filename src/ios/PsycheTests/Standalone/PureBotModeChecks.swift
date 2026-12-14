@@ -51,6 +51,9 @@ enum PureBotModeChecks {
         let trailingMenu = readRepoFile("src/ios/Views/Chat/AIChatView/AIChatView+TrailingMenu.swift")
         let navBarModifiers = readRepoFile("src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift")
         let settingsNova = readRepoFile("src/ios/Views/DesignSystem/PsycheSettingsNovaComponents.swift")
+        let settingsSheet = readRepoFile("src/ios/Views/Settings/SettingsSheet.swift")
+        let edgeFade = readRepoFile("src/ios/Views/DesignSystem/PsycheEdgeFade.swift")
+        let psycheIcons = readRepoFile("src/ios/Views/DesignSystem/PsycheIcons.swift")
         let msgInfra = readRepoFile("src/ios/Agent/MessageList/MessageListInfrastructure.swift")
         let msgSetup = readRepoFile("src/ios/Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Setup.swift")
 
@@ -77,9 +80,24 @@ enum PureBotModeChecks {
 
         expect(fileExists("src/ios/Views/ContentView/HomeBotListView.swift"), "HomeBotListView.swift exists")
         expect(!homeBotList.contains(".navigationTitle(\"Psyche\")"), "HomeBotListView has no Psyche navigationTitle")
+        expect(homeBotList.contains("ScrollView {"), "HomeBotListView uses ScrollView")
+        expect(!homeBotList.contains("List {"), "HomeBotListView does not use List")
+        expect(homeBotList.contains("Image(systemName: \"gearshape\")"), "HomeBotListView uses SF Symbol gearshape for top-left settings button")
+        expect(!homeBotList.contains("SoulIconView(icon: mainIcon"), "HomeBotListView does not use SoulIconView in top-left settings button")
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
         expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
         expect(homeBotList.contains("PsycheHomeBottomScrollEdgeHostModifier"), "HomeBotListView uses PsycheHomeBottomScrollEdgeHostModifier")
+
+        expect(edgeFade.contains("superview.insertSubview(topHost, aboveSubview: scrollView)"), "PsycheEdgeFade inserts topHost into scrollView.superview")
+        expect(edgeFade.contains("superview.insertSubview(bottomHost, aboveSubview: scrollView)"), "PsycheEdgeFade inserts bottomHost into scrollView.superview")
+
+        expect(psycheIcons.contains("Image(systemName:"), "PsycheIcons renders SF Symbols")
+        expect(psycheIcons.contains("struct PsycheFileTypeIconView"), "PsycheIcons keeps PsycheFileTypeIconView")
+
+        expect(!settingsSheet.contains("Customize Psyche"), "SettingsSheet has no Customize Psyche section")
+        expect(!settingsSheet.contains("SoulSettingsView()"), "SettingsSheet does not reference SoulSettingsView()")
+        expect(!settingsSheet.contains("t.me/"), "SettingsSheet has no t.me/ feedback links")
+        expect(settingsSheet.contains("Global Shared Memory"), "SettingsSheet uses Global Shared Memory label")
 
         expect(fileExists("src/ios/Views/ContentView/BotRoomChatView.swift"), "BotRoomChatView.swift exists")
         expect(fileExists("src/ios/Views/Chat/AIChatView/Overlays/BotHandoffBanner.swift"), "BotHandoffBanner.swift exists")

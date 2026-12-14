@@ -3,9 +3,10 @@
 //  Psyche - home screen (Bot roster, Multi-Bot rooms, concentric bottom dock)
 //
 //  Primary root view inside NavigationStack:
-//  - Floating 44pt Liquid Glass top bar (Settings avatar + expandable Bot / Private / Rooms filter capsules)
+//  - Floating 44pt Liquid Glass top bar (Settings gearshape + expandable Bot / Private / Rooms filter capsules)
 //  - Apple iOS 26 .soft top & bottom scroll-edge hosts via PsycheEdgeFade
-//  - Main Bot (Chief) hero card, pinned-first Bots, Multi-Bot Rooms, collapsible Active Side Threads
+//  - ScrollView + LazyVStack with Main Bot (Chief) hero card, grouped secondary Bots,
+//    Multi-Bot Rooms, collapsible Active Side Threads, and fallback empty state
 //  - Instant grouped search across Bots, Rooms, and Threads
 //  - Exact 56pt concentric Liquid Glass bottom dock (+ New Bot in Psyche Violet + morphing Search capsule)
 //
@@ -23,30 +24,6 @@ extension ContentView {
     @MainActor
     private var concentricEdgeInset: CGFloat {
         PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: HomeDockMetrics.pillHeight)
-    }
-
-    private var mainBotProfile: BotProfile? {
-        botStore.mainBot ?? botStore.bots.first(where: { $0.isMain })
-    }
-
-    private func sortedBots(_ list: [BotProfile]) -> [BotProfile] {
-        list.sorted { lhs, rhs in
-            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
-            if lhs.isPinned && rhs.isPinned {
-                let lPin = lhs.pinnedAt ?? .distantPast
-                let rPin = rhs.pinnedAt ?? .distantPast
-                if lPin != rPin { return lPin > rPin }
-            }
-            return lhs.updatedAt > rhs.updatedAt
-        }
-    }
-
-    private var secondaryBots: [BotProfile] {
-        sortedBots(botStore.bots.filter { !$0.isMain && $0.id != BotProfile.defaultMainId })
-    }
-
-    private var privateBots: [BotProfile] {
-        sortedBots(botStore.bots.filter(\.isPrivate))
     }
 
     private var activeSideThreadsPreview: [(bot: BotProfile, session: ChatSession)] {
@@ -95,21 +72,87 @@ extension ContentView {
 
     var homeBotListRoot: some View {
         let _ = noteRunningSessionIds(sidebarActivityTracker.resolvedBusySessionIds)
-        return homeListContent
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .environment(\.defaultMinListRowHeight, 0)
-            .background(PsycheColors.bgCanvas.ignoresSafeArea())
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear
-                    .frame(height: HomeDockMetrics.topBarInsetHeight)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                homeBottomDock
-            }
+        let scrollBottomInset = novaKeyboard.isVisible
+            ? (novaKeyboard.overlapHeight + HomeDockMetrics.pillHeight + 24)
+            : (HomeDockMetrics.pillHeight + concentricEdgeInset + 20)
+
+        return ZStack(alignment: .bottom) {
+            HomeBotListScrollBody(
+                isSearching: isSearching,
+                searchQuery: searchQuery,
+                activeHomeFilter: activeHomeFilter,
+                activeSideThreadsPreview: activeSideThreadsPreview,
+                totalActiveSideThreadCount: activeBotSideThreads.count,
+                matchingSearchThreads: matchingSearchThreads,
+                searchMatchSnippets: searchMatchSnippets,
+                roomLastMessagePreviews: roomLastMessagePreviews,
+                remoteDeviceSessions: remoteDeviceSessions,
+                sessions: sessions,
+                sideThreadsExpanded: $sideThreadsExpanded,
+                topInset: HomeDockMetrics.topBarInsetHeight + 4,
+                bottomInset: scrollBottomInset,
+                botIsRunning: { botIsRunning($0) },
+                botPreviewText: { botPreviewText($0) },
+                botTimestamp: { botTimestamp($0) },
+                botSideThreadCount: { botSideThreadCount($0) },
+                sessionIsRunning: { sessionIsRunning($0) },
+                isSessionHighlighted: { isSessionHighlighted($0) },
+                onOpenBot: { openBot($0) },
+                onEditBot: { bot in
+                    editingBot = bot
+                    newBotInitiallyPrivate = false
+                    showBotEditor = true
+                },
+                onNewBot: { initiallyPrivate in
+                    searchFocused = false
+                    dismissNovaKeyboard()
+                    editingBot = nil
+                    newBotInitiallyPrivate = initiallyPrivate
+                    showBotEditor = true
+                },
+                onNewSideThread: { startNewBotSideThread($0) },
+                onShowThreads: { segmentsSheetBot = $0 },
+                onTogglePin: { bot in
+                    Task { @MainActor in
+                        await botStore.togglePin(botId: bot.id)
+                    }
+                },
+                onDeleteBot: { deletingBot = $0 },
+                onOpenRoom: { openRoom($0) },
+                onNewRoom: {
+                    searchFocused = false
+                    dismissNovaKeyboard()
+                    showNewRoomSheet = true
+                },
+                onDeleteRoom: { room in
+                    Task { @MainActor in
+                        await botRoomStore.deleteRoom(id: room.id)
+                    }
+                },
+                onOpenThread: { sid in
+                    switchToSession(sid, animated: true)
+                },
+                onArchiveThread: { session, bot in
+                    Task { @MainActor in
+                        if await botStore.archiveThread(sessionId: session.id, botId: bot.id) {
+                            refreshSessionList()
+                        }
+                    }
+                },
+                onOpenRemoteSession: { route in
+                    switchToSession(route)
+                },
+                onForkRemoteSession: { sessionId, deviceId in
+                    Task { @MainActor in
+                        if let forked = await SessionForkManager.shared.forkSession(
+                            remoteSessionId: sessionId, remoteDeviceId: deviceId
+                        ) {
+                            refreshSessionList()
+                            switchToSession(forked.id)
+                        }
+                    }
+                }
+            )
             .modifier(PsycheTopScrollEdgeHostModifier(
                 extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight,
                 minimumTopBarHeight: HomeDockMetrics.topBarInsetHeight
@@ -117,66 +160,53 @@ extension ContentView {
             .modifier(PsycheHomeBottomScrollEdgeHostModifier(
                 dockHeight: HomeDockMetrics.pillHeight,
                 extraHeight: PsycheMetrics.Conversation.homeBottomFadeExtraHeight,
-                isKeyboardVisible: novaKeyboard.isVisible
+                isKeyboardVisible: novaKeyboard.isVisible,
+                keyboardOverlapHeight: novaKeyboard.overlapHeight
             ))
-            .overlay(alignment: .top) {
-                homeTopBar
+
+            if didInitialLoad, isSearching, !hasAnyHomeSearchMatches, searchMatchedIds != nil {
+                Text("No matching bots, rooms, or threads")
+                    .font(PsycheTypography.bodyMedium)
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
             }
-            .overlay {
-                if didInitialLoad, isSearching, !hasAnyHomeSearchMatches, searchMatchedIds != nil {
-                    Text("No matching bots, rooms, or threads")
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .allowsHitTesting(false)
+
+            HomeBottomSearchDock(
+                searchText: $searchText,
+                externalFocused: $searchFocused,
+                concentricEdgeInset: concentricEdgeInset,
+                isKeyboardVisible: novaKeyboard.isVisible,
+                keyboardOverlapHeight: novaKeyboard.overlapHeight,
+                keyboardTopY: novaKeyboard.keyboardTopY,
+                keyboardWindowHeight: novaKeyboard.windowHeight,
+                keyboardAnimationDuration: novaKeyboard.animationDuration,
+                onNewBot: {
+                    searchFocused = false
+                    dismissNovaKeyboard()
+                    editingBot = nil
+                    newBotInitiallyPrivate = false
+                    showBotEditor = true
+                },
+                onScheduleSearch: { scheduleSearch() },
+                onDismissSearch: { dismissSearch() }
+            )
+        }
+        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .ignoresSafeArea(edges: .bottom)
+        .overlay(alignment: .top) {
+            homeTopBar
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: searchFocused) { focused in
+            if focused, isFilterBarExpanded {
+                withAnimation(PsycheMotion.resolved(.spring(response: 0.32, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
+                    isFilterBarExpanded = false
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
-            .onChange(of: searchFocused) { focused in
-                if focused, isFilterBarExpanded {
-                    withAnimation(PsycheMotion.resolved(.spring(response: 0.32, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
-                        isFilterBarExpanded = false
-                    }
-                }
-            }
-            .task(id: botRoomStore.rooms.map { "\($0.id):\($0.updatedAt.timeIntervalSince1970)" }) {
-                await refreshRoomLastMessagePreviews()
-            }
-    }
-
-    private var homeListContent: some View {
-        List {
-            if !isSearching {
-                switch activeHomeFilter {
-                case nil:
-                    mainBotSection
-                    secondaryBotsSection(bots: secondaryBots)
-
-                    if !botRoomStore.rooms.isEmpty {
-                        roomsSection
-                    }
-
-                    activeSideThreadsSection
-
-                    if !remoteDeviceSessions.isEmpty {
-                        remoteDeviceSessionSections
-                    }
-
-                case .bots:
-                    mainBotSection
-                    secondaryBotsSection(bots: secondaryBots.filter { !$0.isPrivate })
-
-                case .privateBots:
-                    privateBotsSection
-
-                case .rooms:
-                    roomsSection
-                }
-            } else {
-                searchResultsSections
-                if !remoteDeviceSessions.isEmpty {
-                    remoteDeviceSessionSections
-                }
-            }
+        }
+        .task(id: botRoomStore.rooms.map { "\($0.id):\($0.updatedAt.timeIntervalSince1970)" }) {
+            await refreshRoomLastMessagePreviews()
         }
     }
 
@@ -228,13 +258,14 @@ extension ContentView {
     }
 
     private var homeProfileButton: some View {
-        let mainIcon = mainBotProfile?.displayIcon ?? SoulStore.cachedMetadata.icon
-        return Button {
+        Button {
             searchFocused = false
             dismissNovaKeyboard()
             activeToolSheet = .settings
         } label: {
-            SoulIconView(icon: mainIcon, size: 28)
+            Image(systemName: "gearshape")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
                 .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
@@ -275,7 +306,8 @@ extension ContentView {
                 isFilterBarExpanded.toggle()
             }
         } label: {
-            PsycheIconView(isFilterBarExpanded ? .close : .sliders, size: isFilterBarExpanded ? 18 : 19)
+            Image(systemName: isFilterBarExpanded ? "xmark" : "line.3.horizontal.decrease")
+                .font(.system(size: isFilterBarExpanded ? 18 : 19, weight: .medium))
                 .foregroundStyle(isActiveCollapsed ? .white : PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .modifier(PsycheFloatingGlassSurface(
@@ -308,7 +340,178 @@ extension ContentView {
         #endif
     }
 
-    // MARK: - Main Bot Hero Card
+    private func botTimestamp(_ bot: BotProfile) -> Date {
+        if let sid = bot.activeSessionId,
+           let session = sessionsByIdCache[sid] ?? sessions.first(where: { $0.id == sid }) {
+            return session.updatedAt
+        }
+        return bot.updatedAt
+    }
+
+    @MainActor
+    private func refreshRoomLastMessagePreviews() async {
+        let rooms = botRoomStore.rooms
+        guard !rooms.isEmpty else {
+            if !roomLastMessagePreviews.isEmpty { roomLastMessagePreviews = [:] }
+            return
+        }
+        var updated: [String: String] = [:]
+        for room in rooms {
+            if let latest = await botRoomStore.messages(for: room.id, limit: 1).last {
+                let text = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    updated[room.id] = latest.senderName.isEmpty ? text : "\(latest.senderName): \(text)"
+                }
+            }
+        }
+        roomLastMessagePreviews = updated
+    }
+}
+
+// MARK: - ScrollView Body
+
+private struct HomeBotListScrollBody: View {
+    @ObservedObject private var botStore = BotStore.shared
+    @ObservedObject private var botRoomStore = BotRoomStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let isSearching: Bool
+    let searchQuery: String
+    let activeHomeFilter: HomeFilterKind?
+    let activeSideThreadsPreview: [(bot: BotProfile, session: ChatSession)]
+    let totalActiveSideThreadCount: Int
+    let matchingSearchThreads: [ChatSession]
+    let searchMatchSnippets: [String: String]
+    let roomLastMessagePreviews: [String: String]
+    let remoteDeviceSessions: [(device: SyncDevice, sessions: [ChatSession])]
+    let sessions: [ChatSession]
+    @Binding var sideThreadsExpanded: Bool
+    let topInset: CGFloat
+    let bottomInset: CGFloat
+
+    let botIsRunning: (BotProfile) -> Bool
+    let botPreviewText: (BotProfile) -> String?
+    let botTimestamp: (BotProfile) -> Date
+    let botSideThreadCount: (BotProfile) -> Int
+    let sessionIsRunning: (String) -> Bool
+    let isSessionHighlighted: (String) -> Bool
+
+    let onOpenBot: (BotProfile) -> Void
+    let onEditBot: (BotProfile) -> Void
+    let onNewBot: (Bool) -> Void
+    let onNewSideThread: (BotProfile) -> Void
+    let onShowThreads: (BotProfile) -> Void
+    let onTogglePin: (BotProfile) -> Void
+    let onDeleteBot: (BotProfile) -> Void
+    let onOpenRoom: (String) -> Void
+    let onNewRoom: () -> Void
+    let onDeleteRoom: (BotRoom) -> Void
+    let onOpenThread: (String) -> Void
+    let onArchiveThread: (ChatSession, BotProfile) -> Void
+    let onOpenRemoteSession: (String) -> Void
+    let onForkRemoteSession: (String, String) -> Void
+
+    private var mainBotProfile: BotProfile? {
+        botStore.mainBot ?? botStore.bots.first(where: { $0.isMain })
+    }
+
+    private func sortedBots(_ list: [BotProfile]) -> [BotProfile] {
+        list.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            if lhs.isPinned && rhs.isPinned {
+                let lPin = lhs.pinnedAt ?? .distantPast
+                let rPin = rhs.pinnedAt ?? .distantPast
+                if lPin != rPin { return lPin > rPin }
+            }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    private var secondaryBots: [BotProfile] {
+        sortedBots(botStore.bots.filter { !$0.isMain && $0.id != BotProfile.defaultMainId })
+    }
+
+    private var privateBots: [BotProfile] {
+        sortedBots(botStore.bots.filter(\.isPrivate))
+    }
+
+    private var matchingSearchBots: [BotProfile] {
+        let terms = SearchKeywords.terms(searchQuery)
+        guard !terms.isEmpty else { return [] }
+        return botStore.bots.filter { bot in
+            SearchKeywords.firstHit(in: bot.name, terms: terms) != nil
+                || SearchKeywords.firstHit(in: bot.roleSummary, terms: terms) != nil
+        }
+    }
+
+    private var matchingSearchRooms: [BotRoom] {
+        let terms = SearchKeywords.terms(searchQuery)
+        guard !terms.isEmpty else { return [] }
+        return botRoomStore.rooms.filter { room in
+            SearchKeywords.firstHit(in: room.name, terms: terms) != nil
+                || SearchKeywords.firstHit(in: room.topic, terms: terms) != nil
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                if !isSearching {
+                    switch activeHomeFilter {
+                    case nil:
+                        if mainBotProfile == nil && secondaryBots.isEmpty && botRoomStore.rooms.isEmpty {
+                            homeEmptyCard(
+                                icon: .bot,
+                                title: "No Bots Yet",
+                                subtitle: "Create specialized Bots for coding, research, or private workflows.",
+                                buttonTitle: "Create a Bot"
+                            ) {
+                                onNewBot(false)
+                            }
+                        } else {
+                            mainBotSection
+                            secondaryBotsSection(bots: secondaryBots)
+
+                            if !botRoomStore.rooms.isEmpty {
+                                roomsSection
+                            }
+
+                            activeSideThreadsSection
+
+                            if !remoteDeviceSessions.isEmpty {
+                                remoteSessionsSection
+                            }
+                        }
+
+                    case .bots:
+                        mainBotSection
+                        secondaryBotsSection(bots: secondaryBots.filter { !$0.isPrivate })
+
+                    case .privateBots:
+                        privateBotsSection
+
+                    case .rooms:
+                        roomsSection
+                    }
+                } else {
+                    searchResultsSections
+                    if !remoteDeviceSessions.isEmpty {
+                        remoteSessionsSection
+                    }
+                }
+            }
+            .padding(.top, topInset)
+            .padding(.bottom, bottomInset)
+        }
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .task {
+            await botStore.rebootstrapIfEmpty()
+            await botRoomStore.bootstrapIfNeeded()
+        }
+    }
+
+    // MARK: - Sections
 
     @ViewBuilder
     private var mainBotSection: some View {
@@ -319,46 +522,10 @@ extension ContentView {
                 previewText: botPreviewText(mainBot),
                 timestamp: botTimestamp(mainBot),
                 sideThreadCount: botSideThreadCount(mainBot),
-                onOpen: { openBot(mainBot) },
-                onEdit: {
-                    editingBot = mainBot
-                    showBotEditor = true
-                },
-                onNewSideThread: { startNewBotSideThread(mainBot) },
-                onShowThreads: { segmentsSheetBot = mainBot }
-            )
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-        }
-    }
-
-    // MARK: - Secondary & Private Bots Sections
-
-    @ViewBuilder
-    private func botListRows(_ bots: [BotProfile]) -> some View {
-        ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
-            HomeBotListRow(
-                bot: bot,
-                isActive: botIsRunning(bot),
-                previewText: botPreviewText(bot),
-                timestamp: botTimestamp(bot),
-                sideThreadCount: botSideThreadCount(bot),
-                segmentKind: homeSegmentKind(index: index, total: bots.count),
-                onOpen: { openBot(bot) },
-                onEdit: {
-                    editingBot = bot
-                    newBotInitiallyPrivate = false
-                    showBotEditor = true
-                },
-                onNewSideThread: { startNewBotSideThread(bot) },
-                onShowThreads: { segmentsSheetBot = bot },
-                onTogglePin: {
-                    Task { @MainActor in
-                        await botStore.togglePin(botId: bot.id)
-                    }
-                },
-                onDelete: { deletingBot = bot }
+                onOpen: { onOpenBot(mainBot) },
+                onEdit: { onEditBot(mainBot) },
+                onNewSideThread: { onNewSideThread(mainBot) },
+                onShowThreads: { onShowThreads(mainBot) }
             )
         }
     }
@@ -367,7 +534,7 @@ extension ContentView {
     private func secondaryBotsSection(bots: [BotProfile]) -> some View {
         if !bots.isEmpty {
             homeSectionHeader("Bots")
-            botListRows(bots)
+            botGroupedCard(bots, highlightQuery: nil)
         } else if activeHomeFilter == .bots && mainBotProfile == nil {
             homeEmptyCard(
                 icon: .bot,
@@ -375,19 +542,16 @@ extension ContentView {
                 subtitle: "Create specialized Bots for coding, research, or private workflows.",
                 buttonTitle: "Create a Bot"
             ) {
-                editingBot = nil
-                newBotInitiallyPrivate = false
-                showBotEditor = true
+                onNewBot(false)
             }
         }
     }
 
     @ViewBuilder
     private var privateBotsSection: some View {
-        let bots = privateBots
-        if !bots.isEmpty {
+        if !privateBots.isEmpty {
             homeSectionHeader("Private")
-            botListRows(bots)
+            botGroupedCard(privateBots, highlightQuery: nil)
         } else {
             homeEmptyCard(
                 icon: .lockFilled,
@@ -395,14 +559,34 @@ extension ContentView {
                 subtitle: "Private Bots keep isolated memory and files, never shared with other Bots or rooms.",
                 buttonTitle: "Create a Private Bot"
             ) {
-                editingBot = nil
-                newBotInitiallyPrivate = true
-                showBotEditor = true
+                onNewBot(true)
             }
         }
     }
 
-    // MARK: - Rooms Section
+    private func botGroupedCard(_ bots: [BotProfile], highlightQuery: String?) -> some View {
+        HomeGroupedCard {
+            ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
+                if index > 0 {
+                    HomeCardDivider(leadingInset: 68)
+                }
+                HomeBotListRow(
+                    bot: bot,
+                    isActive: botIsRunning(bot),
+                    previewText: botPreviewText(bot),
+                    timestamp: botTimestamp(bot),
+                    sideThreadCount: botSideThreadCount(bot),
+                    highlightQuery: highlightQuery,
+                    onOpen: { onOpenBot(bot) },
+                    onEdit: { onEditBot(bot) },
+                    onNewSideThread: { onNewSideThread(bot) },
+                    onShowThreads: { onShowThreads(bot) },
+                    onTogglePin: { onTogglePin(bot) },
+                    onDelete: { onDeleteBot(bot) }
+                )
+            }
+        }
+    }
 
     @ViewBuilder
     private var roomsSection: some View {
@@ -414,11 +598,7 @@ extension ContentView {
 
             Spacer(minLength: 0)
 
-            Button {
-                searchFocused = false
-                dismissNovaKeyboard()
-                showNewRoomSheet = true
-            } label: {
+            Button(action: onNewRoom) {
                 HStack(spacing: 4) {
                     PsycheIconView(.plus, size: 11)
                     Text("New Room")
@@ -433,12 +613,8 @@ extension ContentView {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
+        .padding(.top, 4)
         .accessibilityAddTraits(.isHeader)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
 
         let rooms = botRoomStore.rooms
         if rooms.isEmpty {
@@ -449,34 +625,36 @@ extension ContentView {
                     subtitle: "Bring multiple Bots together in a shared conversation room.",
                     buttonTitle: "Create a Multi-Bot Room"
                 ) {
-                    showNewRoomSheet = true
+                    onNewRoom()
                 }
             }
         } else {
+            roomGroupedCard(rooms, highlightQuery: nil)
+        }
+    }
+
+    private func roomGroupedCard(_ rooms: [BotRoom], highlightQuery: String?) -> some View {
+        HomeGroupedCard {
             ForEach(Array(rooms.enumerated()), id: \.element.id) { index, room in
+                if index > 0 {
+                    HomeCardDivider(leadingInset: 68)
+                }
                 let members = room.memberBotIds.compactMap { botStore.bot(id: $0) }
                 HomeRoomListRow(
                     room: room,
                     memberBots: members,
                     lastPreview: roomLastMessagePreviews[room.id],
-                    segmentKind: homeSegmentKind(index: index, total: rooms.count),
-                    onOpen: { openRoom(room.id) },
-                    onDelete: {
-                        Task { @MainActor in
-                            await botRoomStore.deleteRoom(id: room.id)
-                        }
-                    }
+                    highlightQuery: highlightQuery,
+                    onOpen: { onOpenRoom(room.id) },
+                    onDelete: { onDeleteRoom(room) }
                 )
             }
         }
     }
 
-    // MARK: - Active Side Threads Section
-
     @ViewBuilder
     private var activeSideThreadsSection: some View {
-        let items = activeSideThreadsPreview
-        if !items.isEmpty {
+        if !activeSideThreadsPreview.isEmpty {
             Button {
                 withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
                     sideThreadsExpanded.toggle()
@@ -486,7 +664,7 @@ extension ContentView {
                     PsycheIconView(.chatBubbles, size: 11)
                     Text("Active Side Threads")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: "\(activeBotSideThreads.count)")
+                    Text(verbatim: "\(totalActiveSideThreadCount)")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(PsycheColors.textTertiary)
                     Spacer(minLength: 0)
@@ -495,200 +673,128 @@ extension ContentView {
                 }
                 .foregroundStyle(PsycheColors.textSecondary)
                 .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
+                .padding(.top, 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
 
             if sideThreadsExpanded {
-                ForEach(Array(items.enumerated()), id: \.element.session.id) { index, item in
-                    HomeActiveSideThreadRow(
-                        bot: item.bot,
-                        session: item.session,
-                        isRunning: sessionIsRunning(item.session.id),
-                        segmentKind: homeSegmentKind(index: index, total: items.count),
-                        onOpen: { switchToSession(item.session.id, animated: true) },
-                        onShowAllThreads: { segmentsSheetBot = item.bot }
-                    )
+                HomeGroupedCard {
+                    ForEach(Array(activeSideThreadsPreview.enumerated()), id: \.element.session.id) { index, item in
+                        if index > 0 {
+                            HomeCardDivider(leadingInset: 54)
+                        }
+                        HomeActiveSideThreadRow(
+                            bot: item.bot,
+                            session: item.session,
+                            isRunning: sessionIsRunning(item.session.id),
+                            onOpen: { onOpenThread(item.session.id) },
+                            onShowAllThreads: { onShowThreads(item.bot) }
+                        )
+                    }
                 }
             }
         }
     }
-
-    // MARK: - Search Results
 
     @ViewBuilder
     private var searchResultsSections: some View {
-        let bots = matchingSearchBots
-        let rooms = matchingSearchRooms
-        let threads = matchingSearchThreads
-
-        if !bots.isEmpty {
+        if !matchingSearchBots.isEmpty {
             homeSectionHeader("Bots")
-            ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
-                HomeBotListRow(
-                    bot: bot,
-                    isActive: botIsRunning(bot),
-                    previewText: botPreviewText(bot),
-                    timestamp: botTimestamp(bot),
-                    sideThreadCount: botSideThreadCount(bot),
-                    segmentKind: homeSegmentKind(index: index, total: bots.count),
-                    highlightQuery: searchQuery,
-                    onOpen: { openBot(bot) },
-                    onEdit: {
-                        editingBot = bot
-                        showBotEditor = true
-                    },
-                    onNewSideThread: { startNewBotSideThread(bot) },
-                    onShowThreads: { segmentsSheetBot = bot },
-                    onTogglePin: {
-                        Task { @MainActor in
-                            await botStore.togglePin(botId: bot.id)
-                        }
-                    },
-                    onDelete: { deletingBot = bot }
-                )
-            }
+            botGroupedCard(matchingSearchBots, highlightQuery: searchQuery)
         }
 
-        if !rooms.isEmpty {
+        if !matchingSearchRooms.isEmpty {
             homeSectionHeader("Rooms")
-            ForEach(Array(rooms.enumerated()), id: \.element.id) { index, room in
-                let members = room.memberBotIds.compactMap { botStore.bot(id: $0) }
-                HomeRoomListRow(
-                    room: room,
-                    memberBots: members,
-                    lastPreview: roomLastMessagePreviews[room.id],
-                    segmentKind: homeSegmentKind(index: index, total: rooms.count),
-                    highlightQuery: searchQuery,
-                    onOpen: { openRoom(room.id) },
-                    onDelete: {
-                        Task { @MainActor in
-                            await botRoomStore.deleteRoom(id: room.id)
-                        }
-                    }
-                )
-            }
+            roomGroupedCard(matchingSearchRooms, highlightQuery: searchQuery)
         }
 
-        if !threads.isEmpty {
+        if !matchingSearchThreads.isEmpty {
             homeSectionHeader("Threads & Messages")
-            ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
-                let ownerBot = thread.botId.flatMap { botStore.bot(id: $0) }
-                let mainId = ownerBot.flatMap { bot in
-                    botStore.resolvedMainThreadId(
-                        for: bot.id,
-                        segments: sessions.filter { $0.botId == bot.id }
-                    ) ?? bot.activeSessionId
-                }
-                botThreadDrawerRow(
-                    thread,
-                    bot: ownerBot,
-                    isMainThread: thread.id == mainId,
-                    highlightQuery: searchQuery,
-                    matchSnippet: searchMatchSnippets[thread.id],
-                    segmentKind: homeSegmentKind(index: index, total: threads.count)
-                )
-            }
-        }
-    }
-
-    // MARK: - Concentric Bottom Dock
-
-    private var homeBottomDock: some View {
-        PsycheLiquidGlassContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                if !searchFocused {
-                    Button {
-                        searchFocused = false
-                        dismissNovaKeyboard()
-                        editingBot = nil
-                        newBotInitiallyPrivate = false
-                        showBotEditor = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            PsycheIconView(.plus, size: 20)
-                                .accessibilityHidden(true)
-                            Text("New Bot")
-                                .font(.system(size: 19, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 26)
-                        .frame(height: HomeDockMetrics.pillHeight)
-                        .modifier(HomeNewBotGlassCapsule())
+            HomeGroupedCard {
+                ForEach(Array(matchingSearchThreads.enumerated()), id: \.element.id) { index, thread in
+                    if index > 0 {
+                        HomeCardDivider(leadingInset: 54)
                     }
-                    .layoutPriority(1)
-                    .buttonStyle(PsychePressableButtonStyle())
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .move(edge: .leading).combined(with: .opacity)
+                    let ownerBot = thread.botId.flatMap { botStore.bot(id: $0) }
+                    let mainId = ownerBot.flatMap { bot in
+                        botStore.resolvedMainThreadId(
+                            for: bot.id,
+                            segments: sessions.filter { $0.botId == bot.id }
+                        ) ?? bot.activeSessionId
+                    }
+                    HomeSearchThreadRow(
+                        bot: ownerBot,
+                        session: thread,
+                        isMainThread: thread.id == mainId,
+                        isActive: sessionIsRunning(thread.id),
+                        highlightQuery: searchQuery,
+                        matchSnippet: searchMatchSnippets[thread.id],
+                        onOpen: { onOpenThread(thread.id) },
+                        onShowAllThreads: ownerBot.map { owner in { onShowThreads(owner) } },
+                        onArchive: (thread.id != mainId && ownerBot != nil)
+                            ? { onArchiveThread(thread, ownerBot!) }
+                            : nil
                     )
                 }
+            }
+        }
+    }
 
-                HStack(spacing: PsycheSpacing.sm) {
-                    PsycheIconView(.search, size: 20)
-                        .foregroundStyle(PsycheColors.iconSecondary)
-                        .accessibilityHidden(true)
+    @ViewBuilder
+    private var remoteSessionsSection: some View {
+        let terms = isSearching ? SearchKeywords.terms(searchQuery) : []
+        let filteredDevices: [(device: SyncDevice, sessions: [ChatSession])] = remoteDeviceSessions.compactMap { entry in
+            let matching = entry.sessions.filter { session in
+                guard !terms.isEmpty else { return true }
+                return SearchKeywords.firstHit(in: session.title ?? "", terms: terms) != nil
+                    || SearchKeywords.firstHit(in: session.lastMessage ?? "", terms: terms) != nil
+            }
+            return matching.isEmpty ? nil : (entry.device, matching)
+        }
 
-                    TextField("Search", text: $searchText)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(PsycheColors.textPrimary)
-                        .tint(HomeDockMetrics.psycheViolet)
-                        .focused($searchFocused)
-                        .submitLabel(.search)
-                        .autocorrectionDisabled()
-                        .onChange(of: searchText) { _ in scheduleSearch() }
-                        .onSubmit { searchFocused = false }
+        ForEach(filteredDevices, id: \.device.id) { entry in
+            PsycheLabel(entry.device.deviceName, icon: .phone, iconSize: 13)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(PsycheColors.textSecondary)
+                .modifier(DrawerSectionLabelBadge())
+                .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if searchFocused || !searchText.isEmpty {
-                        Button {
-                            dismissSearch()
-                        } label: {
-                            PsycheIconView(.closeCircleFilled, size: 20)
-                                .foregroundStyle(PsycheColors.iconSecondary)
-                                .frame(width: 36, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Clear search"))
-                        .transition(.opacity)
+            HomeGroupedCard {
+                ForEach(Array(entry.sessions.enumerated()), id: \.element.id) { index, session in
+                    if index > 0 {
+                        HomeCardDivider(leadingInset: 54)
                     }
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, (searchFocused || !searchText.isEmpty) ? 8 : 14)
-                .frame(maxWidth: .infinity)
-                .frame(height: HomeDockMetrics.pillHeight)
-                .modifier(HomeDockGlassCapsule())
-                .onTapGesture {
-                    if !searchFocused {
-                        searchFocused = true
+                    let route = "remote:\(entry.device.id):\(session.id)"
+                    let highlighted = isSessionHighlighted(route)
+                    Button {
+                        onOpenRemoteSession(route)
+                    } label: {
+                        RemoteSessionRow(
+                            session: session,
+                            isHighlighted: highlighted,
+                            isFrameless: true
+                        )
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PsychePressableButtonStyle())
+                    .accessibilityAddTraits(highlighted ? .isSelected : [])
+                    .contextMenu {
+                        Button {
+                            onForkRemoteSession(session.id, entry.device.id)
+                        } label: {
+                            PsycheLabel("Fork Session", icon: .routeSplit)
+                        }
                     }
                 }
             }
         }
-        .padding(.horizontal, concentricEdgeInset)
-        .padding(.top, 6)
-        .padding(.bottom, novaKeyboard.isVisible ? 12 : 0)
-        .offset(y: novaKeyboard.isVisible ? 0 : max(0, PsycheDisplayGeometry.bottomSafeAreaInset - concentricEdgeInset))
-        .animation(
-            PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
-            value: searchFocused
-        )
-        .animation(
-            PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
-            value: novaKeyboard.isVisible
-        )
     }
-
-    // MARK: - Helpers
 
     private func homeSectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
@@ -696,13 +802,9 @@ extension ContentView {
             .foregroundStyle(PsycheColors.textSecondary)
             .modifier(DrawerSectionLabelBadge())
             .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-            .padding(.top, 12)
-            .padding(.bottom, 6)
+            .padding(.top, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
     }
 
     private func homeEmptyCard(
@@ -746,43 +848,224 @@ extension ContentView {
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
         .padding(.top, PsycheSpacing.sm)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+    }
+}
+
+// MARK: - Concentric Bottom Search Dock
+
+private struct HomeBottomSearchDock: View {
+    @Binding var searchText: String
+    var externalFocused: FocusState<Bool>.Binding
+    let concentricEdgeInset: CGFloat
+    let isKeyboardVisible: Bool
+    let keyboardOverlapHeight: CGFloat
+    let keyboardTopY: CGFloat?
+    let keyboardWindowHeight: CGFloat
+    let keyboardAnimationDuration: Double
+    let onNewBot: () -> Void
+    let onScheduleSearch: () -> Void
+    let onDismissSearch: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var localFocused: Bool
+    @State private var isEditingSearch = false
+    @State private var containerBottomGlobalY: CGFloat = 0
+
+    private var isSearchExpanded: Bool {
+        localFocused || isEditingSearch
     }
 
-    private func botTimestamp(_ bot: BotProfile) -> Date {
-        if let sid = bot.activeSessionId,
-           let session = sessionsByIdCache[sid] ?? sessions.first(where: { $0.id == sid }) {
-            return session.updatedAt
+    private var bottomDockPadding: CGFloat {
+        if isKeyboardVisible || keyboardOverlapHeight > 0 {
+            if let kbTop = keyboardTopY, containerBottomGlobalY > 0 {
+                // Exact remaining overlap between this dock's bottom edge and live keyboard top.
+                // Works identically whether an ancestor shrank for the keyboard (overlap == 0 -> 12pt)
+                // or extended to the physical screen edge (overlap == kbHeight -> kbHeight + 12pt).
+                return max(0, containerBottomGlobalY - kbTop) + 12
+            }
+            return keyboardOverlapHeight + 12
         }
-        return bot.updatedAt
-    }
-
-    private func homeSegmentKind(index: Int, total: Int) -> DrawerCardSegmentKind {
-        if total <= 1 { return .lone }
-        if index == 0 { return .top }
-        if index >= total - 1 { return .bottom }
-        return .middle
-    }
-
-    @MainActor
-    private func refreshRoomLastMessagePreviews() async {
-        let rooms = botRoomStore.rooms
-        guard !rooms.isEmpty else {
-            if !roomLastMessagePreviews.isEmpty { roomLastMessagePreviews = [:] }
-            return
+        if keyboardWindowHeight > 0 && containerBottomGlobalY > 0 {
+            let distFromPhysicalBottom = max(0, keyboardWindowHeight - containerBottomGlobalY)
+            return max(0, concentricEdgeInset - distFromPhysicalBottom)
         }
-        var updated: [String: String] = [:]
-        for room in rooms {
-            if let latest = await botRoomStore.messages(for: room.id, limit: 1).last {
-                let text = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty {
-                    updated[room.id] = latest.senderName.isEmpty ? text : "\(latest.senderName): \(text)"
+        return concentricEdgeInset
+    }
+
+    var body: some View {
+        PsycheLiquidGlassContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                if !isSearchExpanded {
+                    Button(action: onNewBot) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 20, weight: .semibold))
+                                .accessibilityHidden(true)
+                            Text("New Bot")
+                                .font(.system(size: 19, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 26)
+                        .frame(height: HomeDockMetrics.pillHeight)
+                        .modifier(HomeNewBotGlassCapsule())
+                    }
+                    .layoutPriority(1)
+                    .buttonStyle(PsychePressableButtonStyle())
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .move(edge: .leading).combined(with: .opacity)
+                    )
                 }
+
+                HStack(spacing: PsycheSpacing.sm) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(PsycheColors.iconSecondary)
+                        .accessibilityHidden(true)
+                        .onTapGesture {
+                            localFocused = true
+                            isEditingSearch = true
+                        }
+
+                    TextField("Search", text: $searchText, onEditingChanged: { editing in
+                        if editing {
+                            isEditingSearch = true
+                        } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !localFocused {
+                            isEditingSearch = false
+                        }
+                    })
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(PsycheColors.textPrimary)
+                    .tint(HomeDockMetrics.psycheViolet)
+                    .focused($localFocused)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onChange(of: searchText) { _ in onScheduleSearch() }
+                    .onSubmit {
+                        localFocused = false
+                        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            isEditingSearch = false
+                        }
+                    }
+
+                    if isSearchExpanded || !searchText.isEmpty {
+                        Button {
+                            onDismissSearch()
+                            localFocused = false
+                            isEditingSearch = false
+                            UIApplication.shared.sendAction(
+                                #selector(UIResponder.resignFirstResponder),
+                                to: nil, from: nil, for: nil
+                            )
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(PsycheColors.iconSecondary)
+                                .frame(width: 36, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Clear search"))
+                        .transition(.opacity)
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, (isSearchExpanded || !searchText.isEmpty) ? 8 : 14)
+                .frame(maxWidth: .infinity)
+                .frame(height: HomeDockMetrics.pillHeight)
+                .modifier(HomeDockGlassCapsule())
             }
         }
-        roomLastMessagePreviews = updated
+        .padding(.horizontal, concentricEdgeInset)
+        .padding(.top, 6)
+        .padding(.bottom, bottomDockPadding)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear {
+                        let maxY = geo.frame(in: .global).maxY
+                        if abs(containerBottomGlobalY - maxY) > 0.5 {
+                            containerBottomGlobalY = maxY
+                        }
+                    }
+                    .onChange(of: geo.frame(in: .global).maxY) { maxY in
+                        if abs(containerBottomGlobalY - maxY) > 0.5 {
+                            containerBottomGlobalY = maxY
+                        }
+                    }
+            }
+            .allowsHitTesting(false)
+        }
+        .animation(
+            PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
+            value: isSearchExpanded
+        )
+        .animation(
+            PsycheMotion.resolved(.easeOut(duration: keyboardAnimationDuration), reduceMotion: reduceMotion),
+            value: keyboardOverlapHeight
+        )
+        .animation(
+            PsycheMotion.resolved(.easeOut(duration: keyboardAnimationDuration), reduceMotion: reduceMotion),
+            value: isKeyboardVisible
+        )
+        .onChange(of: localFocused) { focused in
+            if externalFocused.wrappedValue != focused {
+                externalFocused.wrappedValue = focused
+            }
+            if focused {
+                isEditingSearch = true
+            }
+        }
+        .onChange(of: externalFocused.wrappedValue) { focused in
+            if localFocused != focused {
+                localFocused = focused
+            }
+            if focused {
+                isEditingSearch = true
+            }
+        }
+        .onChange(of: isKeyboardVisible) { visible in
+            if !visible && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                localFocused = false
+                isEditingSearch = false
+            }
+        }
+    }
+}
+
+// MARK: - Grouped Card Surface & Dividers
+
+private struct HomeGroupedCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        VStack(spacing: 0) {
+            content()
+        }
+        .background(shape.fill(PsycheSettingsHairline.cardFill))
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+    }
+}
+
+private struct HomeCardDivider: View {
+    var leadingInset: CGFloat = 68
+
+    var body: some View {
+        Rectangle()
+            .fill(PsycheSettingsHairline.dividerColor)
+            .frame(height: PsycheSpacing.px)
+            .padding(.leading, leadingInset)
+            .padding(.trailing, 14)
     }
 }
 
@@ -879,7 +1162,6 @@ private struct HomeMainBotHeroCard: View {
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-        .padding(.vertical, 4)
         .contextMenu {
             Button(action: onEdit) {
                 PsycheLabel("Edit Bot", icon: .pencil)
@@ -890,18 +1172,6 @@ private struct HomeMainBotHeroCard: View {
             Button(action: onShowThreads) {
                 PsycheLabel("Side Threads", icon: .chatBubbles)
             }
-        }
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-            Button(action: onNewSideThread) {
-                PsycheLabel("New Thread", icon: .chatAdd)
-            }
-            .tint(HomeDockMetrics.psycheViolet)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(action: onEdit) {
-                PsycheLabel("Edit", icon: .pencil)
-            }
-            .tint(.gray)
         }
     }
 
@@ -938,7 +1208,6 @@ private struct HomeBotListRow: View {
     let previewText: String?
     let timestamp: Date
     let sideThreadCount: Int
-    let segmentKind: DrawerCardSegmentKind
     var highlightQuery: String? = nil
     let onOpen: () -> Void
     let onEdit: () -> Void
@@ -956,7 +1225,7 @@ private struct HomeBotListRow: View {
     }
 
     var body: some View {
-        HStack(spacing: PsycheSpacing.xs) {
+        HStack(spacing: PsycheSpacing.sm) {
             Button(action: onOpen) {
                 HStack(spacing: PsycheMetrics.Sidebar.itemSpacing) {
                     avatarView
@@ -1000,12 +1269,9 @@ private struct HomeBotListRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.leading, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
-                .padding(.trailing, 4)
-                .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
+            .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .trailing, spacing: 4) {
@@ -1031,8 +1297,10 @@ private struct HomeBotListRow: View {
                     .accessibilityLabel(Text("Side Threads (\(sideThreadCount))"))
                 }
             }
-            .padding(.trailing, PsycheMetrics.Sidebar.drawerCardMarginH + 12)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
         .contextMenu {
             Button(action: onEdit) {
                 PsycheLabel("Edit Bot", icon: .pencil)
@@ -1053,28 +1321,6 @@ private struct HomeBotListRow: View {
                 }
             }
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-            Button(action: onTogglePin) {
-                PsycheLabel(LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"), icon: bot.isPinned ? .pinOff : .pin)
-            }
-            .tint(.orange)
-            Button(action: onNewSideThread) {
-                PsycheLabel("New Thread", icon: .chatAdd)
-            }
-            .tint(HomeDockMetrics.psycheViolet)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !bot.isMain && bot.id != BotProfile.defaultMainId {
-                Button(role: .destructive, action: onDelete) {
-                    PsycheLabel("Delete", icon: .trash)
-                }
-            }
-        }
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(
-            DrawerGlassRowBackground(kind: segmentKind, isHighlighted: false)
-        )
     }
 
     private var avatarView: some View {
@@ -1133,7 +1379,6 @@ private struct HomeRoomListRow: View {
     let room: BotRoom
     let memberBots: [BotProfile]
     let lastPreview: String?
-    let segmentKind: DrawerCardSegmentKind
     var highlightQuery: String? = nil
     let onOpen: () -> Void
     let onDelete: () -> Void
@@ -1179,27 +1424,17 @@ private struct HomeRoomListRow: View {
                     .foregroundStyle(PsycheColors.textTertiary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
-            .padding(.vertical, 8)
-            .frame(minHeight: 54)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
+        .buttonStyle(PsychePressableButtonStyle())
         .contextMenu {
             Button(role: .destructive, action: onDelete) {
                 PsycheLabel("Delete Room", icon: .trash)
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive, action: onDelete) {
-                PsycheLabel("Delete", icon: .trash)
-            }
-        }
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(
-            DrawerGlassRowBackground(kind: segmentKind, isHighlighted: false)
-        )
     }
 
     private var stackedAvatars: some View {
@@ -1260,13 +1495,12 @@ private struct HomeRoomListRow: View {
     }
 }
 
-// MARK: - Active Side Thread Row
+// MARK: - Active Side Thread & Search Thread Rows
 
 private struct HomeActiveSideThreadRow: View {
     let bot: BotProfile
     let session: ChatSession
     let isRunning: Bool
-    let segmentKind: DrawerCardSegmentKind
     let onOpen: () -> Void
     let onShowAllThreads: () -> Void
 
@@ -1322,12 +1556,12 @@ private struct HomeActiveSideThreadRow: View {
                     .foregroundStyle(PsycheColors.textTertiary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardRowPaddingH)
-            .padding(.vertical, 7)
-            .frame(minHeight: 46)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SessionRowPressStyle(horizontalInset: PsycheMetrics.Sidebar.drawerCardMarginH))
+        .buttonStyle(PsychePressableButtonStyle())
         .contextMenu {
             Button(action: onOpen) {
                 PsycheLabel("Open", icon: .arrowUpForwardApp)
@@ -1336,11 +1570,147 @@ private struct HomeActiveSideThreadRow: View {
                 PsycheLabel("Side Threads", icon: .chatBubbles)
             }
         }
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        .listRowBackground(
-            DrawerGlassRowBackground(kind: segmentKind, isHighlighted: false)
-        )
+    }
+}
+
+private struct HomeSearchThreadRow: View {
+    let bot: BotProfile?
+    let session: ChatSession
+    let isMainThread: Bool
+    let isActive: Bool
+    let highlightQuery: String?
+    let matchSnippet: String?
+    let onOpen: () -> Void
+    let onShowAllThreads: (() -> Void)?
+    let onArchive: (() -> Void)?
+
+    @ObservedObject private var fontSettings = FontSettings.shared
+
+    private var threadTitle: String {
+        let trimmed = session.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if isMainThread {
+            if trimmed.isEmpty
+                || trimmed == bot?.name
+                || trimmed == BotMainThread.untitledThread
+                || trimmed == BotMainThread.untitledTask {
+                return BotMainThread.mainThreadTitle
+            }
+            return trimmed
+        }
+        if !trimmed.isEmpty { return trimmed }
+        if session.effectiveSegmentIndex > 1 {
+            return "Side Thread · Part \(session.effectiveSegmentIndex)"
+        }
+        return "Side Thread"
+    }
+
+    private var subtitleText: String {
+        if let matchSnippet, !matchSnippet.isEmpty { return matchSnippet }
+        if let last = session.lastMessage, !last.isEmpty { return last }
+        return AppLocalized("No messages yet")
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: PsycheMetrics.Sidebar.itemSpacing) {
+                ZStack(alignment: .bottomTrailing) {
+                    SoulIconView(icon: bot?.displayIcon ?? "", size: 20)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
+                                .fill(PsycheColors.bgListIcon)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
+                                .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
+                                .allowsHitTesting(false)
+                        }
+                    if isActive {
+                        HomeBotRunningDot()
+                            .offset(x: 2, y: 2)
+                    }
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    HStack(spacing: 5) {
+                        highlightedTitle
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        if let botName = bot?.name, !botName.isEmpty {
+                            Text(verbatim: botName)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(HomeDockMetrics.psycheViolet)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+
+                    highlightedSubtitle
+                        .lineLimit(matchSnippet != nil ? 2 : 1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(verbatim: SessionRow.relativeDateImpl(session.updatedAt))
+                    .font(.system(size: fontSettings.scaledApp(11.5)))
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .contextMenu {
+            Button(action: onOpen) {
+                PsycheLabel("Open", icon: .arrowUpForwardApp)
+            }
+            if let onShowAllThreads {
+                Button(action: onShowAllThreads) {
+                    PsycheLabel("Side Threads", icon: .chatBubbles)
+                }
+            }
+            if let onArchive {
+                Divider()
+                Button(role: .destructive, action: onArchive) {
+                    PsycheLabel("Archive Thread", icon: .archiveBox)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var highlightedTitle: some View {
+        let font = Font.system(size: fontSettings.scaledApp(14.5), weight: .semibold)
+        if let query = highlightQuery, !query.isEmpty,
+           SearchKeywords.firstHit(in: threadTitle, terms: SearchKeywords.terms(query)) != nil {
+            Text(SessionRow.highlightedAttributedString(text: threadTitle, query: query, baseColor: PsycheColors.textPrimary))
+                .font(font)
+        } else {
+            Text(verbatim: threadTitle)
+                .font(font)
+                .foregroundStyle(PsycheColors.textPrimary)
+        }
+    }
+
+    @ViewBuilder
+    private var highlightedSubtitle: some View {
+        let font = Font.system(size: fontSettings.scaledApp(12.5))
+        if let query = highlightQuery, !query.isEmpty, let snippet = matchSnippet, !snippet.isEmpty,
+           SearchKeywords.firstHit(in: snippet, terms: SearchKeywords.terms(query)) != nil {
+            Text(SessionRow.highlightedAttributedString(text: snippet, query: query, baseColor: PsycheColors.textSecondary))
+                .font(font)
+        } else {
+            Text(verbatim: subtitleText)
+                .font(font)
+                .foregroundStyle(PsycheColors.textSecondary)
+        }
     }
 }
 

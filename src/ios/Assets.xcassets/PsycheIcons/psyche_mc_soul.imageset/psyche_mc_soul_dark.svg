@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <defs>
-    <linearGradient id="mc_soul_o_d" x1="12" y1="3" x2="12" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FDBA74"/><stop offset="100%" stop-color="#F43F5E"/></linearGradient>
-    <linearGradient id="mc_soul_i_d" x1="12" y1="10" x2="12" y2="19" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FEF9C3"/><stop offset="100%" stop-color="#FBBF24"/></linearGradient>
-  </defs>
-  <path d="M12.5 2.8C13.0 6.6 14.9 8.6 17.0 10.9C18.3 12.4 19.2 14.0 19.2 15.8C19.2 19.1 16.3 21.3 12.0 21.3C7.7 21.3 4.8 18.9 4.8 15.4C4.8 13.2 5.8 11.5 7.2 10.1C7.5 11.4 8.2 12.4 9.1 12.9C8.8 8.9 10.4 5.7 12.5 2.8Z" fill="url(#mc_soul_o_d)"/>
-  <path d="M12.2 11.0C12.7 12.6 14.2 13.6 14.6 15.2C15.0 17.0 13.8 18.6 12.0 18.6C10.2 18.6 9.0 17.2 9.2 15.4C9.4 13.8 10.9 12.6 12.2 11.0Z" fill="url(#mc_soul_i_d)"/>
-</svg>
