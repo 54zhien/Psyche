@@ -40,7 +40,6 @@ enum PureBotModeChecks {
 
     static func main() {
         let sessionList = readRepoFile("src/ios/Views/ContentView/ContentView+SessionList.swift")
-        let fab = readRepoFile("src/ios/Views/ContentView/ContentView+FAB.swift")
         let appearance = readRepoFile("src/ios/Views/Settings/AppearanceSettingsView.swift")
         let contentView = readRepoFile("src/ios/Views/ContentView/ContentView.swift")
         let layout = readRepoFile("src/ios/Views/ContentView/ContentView+Layout.swift")
@@ -61,8 +60,9 @@ enum PureBotModeChecks {
         expect(!sessionList.contains("legacyChatsToggleRow"), "ContentView+SessionList has no legacyChatsToggleRow")
         expect(!sessionList.contains("novaPinnedSections"), "ContentView+SessionList has no orphan novaPinnedSections")
 
-        expect(!fab.contains("New Chat with Group"), "ContentView+FAB has no New Chat with Group dialog")
-        expect(fab.contains("\"New Bot\""), "ContentView+FAB primary FAB is New Bot")
+        expect(!fileExists("src/ios/Views/ContentView/ContentView+FAB.swift"), "ContentView+FAB.swift has been deleted")
+        expect(!fileExists("src/ios/Views/ContentView/ContentView+SidebarGrouping.swift"), "ContentView+SidebarGrouping.swift has been deleted")
+        expect(homeBotList.contains("\"New Bot\""), "HomeBotListView primary dock button is New Bot")
 
         expect(!appearance.contains("Launch Session"), "AppearanceSettingsView has no Launch Session picker")
         expect(!appearance.contains("Auto-Grouping"), "AppearanceSettingsView has no legacy folder Auto-Grouping")

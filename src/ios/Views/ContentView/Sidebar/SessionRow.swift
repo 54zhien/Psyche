@@ -2,9 +2,8 @@
 //  SessionRow.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  Session list rows and their parts: the category icon map, folder composed
-//  icon, SessionRow, FolderSummaryLine, the Face ID lock effect,
-//  RemoteSessionRow and the suspended ring.
+//  Session list rows and their parts: the category icon map, SessionRow,
+//  the Face ID lock effect, RemoteSessionRow and the suspended ring.
 //
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
@@ -38,59 +37,6 @@ private func sessionCategoryBadge(for category: String?) -> (systemName: String,
     case "support":      return ("gearshape.fill", .orange)
     case "other":        return ("square.grid.2x2.fill", .neutral)
     default:             return ("bubble.left.fill", .neutral)
-    }
-}
-
-/// The "grouped list" glyph from the user-provided asset: two rounded
-/// square outlines on the left, four list lines on the right. Traced from
-/// the 1024-unit SVG; squares are drawn as even-odd rings so the whole
-/// glyph is a single fill (no stroke-vs-fill mixing).
-struct GroupGlyphShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let u = rect.width / 1024.0
-
-        func ring(x: CGFloat, y: CGFloat) {
-            // Outer 325.8×325.8 with r 93; inner inset by the 46.5 stroke.
-            let outer = CGRect(x: x * u, y: y * u, width: 325.8 * u, height: 325.8 * u)
-            let inner = outer.insetBy(dx: 46.5 * u, dy: 46.5 * u)
-            p.addRoundedRect(in: outer, cornerSize: CGSize(width: 93 * u, height: 93 * u), style: .continuous)
-            p.addRoundedRect(in: inner, cornerSize: CGSize(width: 46.5 * u, height: 46.5 * u), style: .continuous)
-        }
-        func line(cy: CGFloat) {
-            let r = CGRect(x: 558.5 * u, y: (cy - 23.27) * u, width: 325.8 * u, height: 46.5 * u)
-            p.addRoundedRect(in: r, cornerSize: CGSize(width: 23.27 * u, height: 23.27 * u))
-        }
-
-        ring(x: 139.6, y: 139.6)
-        ring(x: 139.6, y: 511.9)
-        line(cy: 209.5)
-        line(cy: 395.6)
-        line(cy: 581.8)
-        line(cy: 768.0)
-        return p
-    }
-}
-
-/// Group badge tinted by its newest member's category.
-struct FolderComposedIcon: View {
-    let glyphs: [FolderGlyph]
-    var diameter: CGFloat = PsycheMetrics.Sidebar.iconSize
-
-    var body: some View {
-        let tint = glyphs.first?.color ?? PsycheCategoryTint.neutral.color
-        let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-        GroupGlyphShape()
-            .fill(tint, style: FillStyle(eoFill: true))
-            .frame(width: diameter * 0.64, height: diameter * 0.64)
-            .frame(width: diameter, height: diameter)
-            .background(shape.fill(tint.opacity(0.08)))
-            .background(shape.fill(PsycheColors.bgListIcon))
-            .overlay {
-                shape.strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
-            .accessibilityHidden(true)
     }
 }
 
@@ -343,17 +289,6 @@ struct SessionRow: View, Equatable {
         )
         .accessibilityValue(Text(verbatim: accessibilityDetails(date: date)))
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
-        #if DEBUG
-        // TEMPORARY height probe — confirms List self-sizing jitter source.
-        // PreferenceKey fires on every real layout (incl. the self-size
-        // correction), unlike onAppear which fires once pre-layout.
-        .background(GeometryReader { g in
-            Color.clear.preference(key: RowHeightKey.self, value: g.size.height)
-        })
-        .onPreferenceChange(RowHeightKey.self) { h in
-            probeRowHeight(h, matchSnippet == nil ? "plain" : "snippet")
-        }
-        #endif
     }
 
     @ViewBuilder
@@ -516,35 +451,6 @@ struct SessionRow: View, Equatable {
 /// doesn't pay the always-on `.mask { Rectangle() }` color-drain cost
 /// for unlocked rows (T-ios16-title-color). When unlocked, the row
 /// renders with no extra effect modifiers at all.
-/// [T-folder-summary-lock] A group's "N chats · <newest member title>" line.
-/// The title is the newest member's, so when that member is Face ID locked it
-/// is blurred exactly like the member's own row (`LockedRowEffect`) — it used
-/// to read in plain text on the group card and in the Move-to-Group picker,
-/// defeating the lock. Observes the lock store so it clears in place on unlock
-/// and re-blurs on relock. Locked form: the SAME localized "%lld chats · %@"
-/// formatted with an empty title (every locale ends in " · %@", so this is the
-/// exact prefix, word order included), then the blurred title beside it.
-struct FolderSummaryLine: View {
-    let count: Int
-    let title: String
-    let sessionId: String?
-    @ObservedObject private var lockStore = SessionLockStore.shared
-
-    var body: some View {
-        if let sessionId, lockStore.isVisuallyLocked(sessionId) {
-            let noTitle = ""
-            HStack(spacing: 4) {
-                Text(verbatim: AppLocalized("\(count) chats · \(noTitle)")
-                    .trimmingCharacters(in: .whitespaces))
-                Text(verbatim: title)
-                    .modifier(LockedRowEffect(isLocked: true))
-            }
-        } else {
-            Text("\(count) chats · \(title)")
-        }
-    }
-}
-
 private struct LockedRowEffect: ViewModifier {
     let isLocked: Bool
 

@@ -156,6 +156,22 @@ jobs:
             -o "$RUNNER_TEMP/psyche-pure-bot-mode-checks"
           "$RUNNER_TEMP/psyche-pure-bot-mode-checks"
 
+      - name: Verify Bot SQLite persistence
+        run: |
+          set -euo pipefail
+          xcrun swiftc -parse-as-library src/ios/Agent/Bots/BotModels.swift \
+            src/ios/PsycheTests/Standalone/BotSQLitePersistenceChecks.swift \
+            -lsqlite3 \
+            -o "$RUNNER_TEMP/psyche-bot-sqlite-checks"
+          "$RUNNER_TEMP/psyche-bot-sqlite-checks"
+
+      - name: Verify model protocol filtering
+        run: |
+          set -euo pipefail
+          xcrun swiftc -parse-as-library src/ios/PsycheTests/Standalone/ModelProtocolFilterChecks.swift \
+            -o "$RUNNER_TEMP/psyche-model-protocol-checks"
+          "$RUNNER_TEMP/psyche-model-protocol-checks"
+
       - name: Ensure Metal Toolchain
         run: |
           set -euo pipefail

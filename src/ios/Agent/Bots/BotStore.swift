@@ -44,11 +44,19 @@ final class BotStore: ObservableObject {
     /// completed. Callers use this to distinguish "no bots" from "not loaded".
     @Published private(set) var hasBootstrapped: Bool = false
 
+    /// Surfaced on Home when a SQLite Bot read/write fails so persistence
+    /// regressions are never silently masked by in-memory state.
+    @Published private(set) var lastPersistenceError: String? = nil
+
     /// Re-entrancy guard: bootstrap awaits ChatStore, so a second caller can
     /// arrive while the first is suspended.
     private var isBootstrapping = false
 
     private init() {}
+
+    func clearPersistenceError() {
+        lastPersistenceError = nil
+    }
 
     // MARK: - Bootstrap / reload
 
@@ -62,6 +70,7 @@ final class BotStore: ObservableObject {
 
         let existing = await ChatStore.shared.listBots()
         var seededMainBot: BotProfile?
+        var persisted = true
         if existing.isEmpty {
             let legacySoul = SoulStore.load()
             let legacyName = legacySoul?.metadata.name
@@ -89,7 +98,11 @@ final class BotStore: ObservableObject {
                 lang: legacySoul?.metadata.lang ?? "auto",
                 body: legacySoul?.body ?? ""
             )
-            await ChatStore.shared.upsertBot(mainBot)
+            persisted = await ChatStore.shared.upsertBot(mainBot)
+            if !persisted {
+                lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+                botLog.error("[BotStore] bootstrapIfNeeded: upsertBot failed for Main Bot")
+            }
 
             // Seed Part 1 and a single non-duplicating intro assistant message
             // on first-time Main Bot creation (mirrors OpenMausBot default-bot.ts).
@@ -130,8 +143,13 @@ final class BotStore: ObservableObject {
                 executionTarget: .localIOS,
                 toolPolicy: .default
             )
+            if persisted {
+                lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
+            }
             botLog.error("[BotStore] bootstrapIfNeeded: listBots() returned 0 rows after upsert; seeding Main Bot in memory")
             loaded = [fallbackMain]
+        } else if persisted {
+            lastPersistenceError = nil
         }
         bots = loaded
         hasBootstrapped = true
@@ -143,10 +161,14 @@ final class BotStore: ObservableObject {
     /// surface (sidebar, CLI, sync).
     func reload() async {
         let fetched = await ChatStore.shared.listBots()
-        if !fetched.isEmpty || bots.isEmpty {
-            bots = fetched
-        } else {
+        if fetched.isEmpty && !bots.isEmpty {
+            lastPersistenceError = AppLocalized("Local Bot database returned empty unexpectedly.")
             botLog.error("[BotStore] reload returned 0 rows while \(bots.count) bots exist in memory; keeping in-memory roster")
+        } else {
+            bots = fetched
+            if !fetched.isEmpty {
+                lastPersistenceError = nil
+            }
         }
         botLog.info("[BotStore] reload: bots.count=\(bots.count)")
         NotificationCenter.default.post(name: .botsDidChange, object: self)
@@ -212,7 +234,7 @@ final class BotStore: ObservableObject {
             lang: soulLang,
             body: soulBody
         )
-        await ChatStore.shared.upsertBot(bot)
+        let persisted = await ChatStore.shared.upsertBot(bot)
         var merged = bots
         if !merged.contains(where: { $0.id == bot.id }) {
             let insertIndex = merged.firstIndex(where: { !$0.isMain && !$0.isPinned }) ?? merged.endIndex
@@ -220,6 +242,12 @@ final class BotStore: ObservableObject {
             bots = merged
         }
         let fetched = await ChatStore.shared.listBots()
+        if !persisted || !fetched.contains(where: { $0.id == bot.id }) {
+            lastPersistenceError = AppLocalized("Bot created in memory, but failed to persist to local database.")
+            botLog.error("[BotStore] createBot persistence check failed for id=\(bot.id) persisted=\(persisted) fetchedCount=\(fetched.count)")
+        } else {
+            lastPersistenceError = nil
+        }
         if !fetched.isEmpty {
             var next = fetched
             if !next.contains(where: { $0.id == bot.id }) {

@@ -43575,6 +43575,23 @@
         }
       }
     },
+    "Bot created in memory, but failed to persist to local database." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot created in memory, but failed to persist to local database."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 已在内存中创建，但未能写入本地数据库。"
+          }
+        }
+      }
+    },
     "Bots" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -127526,6 +127543,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加載中…"
+          }
+        }
+      }
+    },
+    "Local Bot database returned empty unexpectedly." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Bot database returned empty unexpectedly."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地 Bot 数据库意外返回空结果。"
           }
         }
       }
@@ -254276,6 +254310,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ultrafast"
+          }
+        }
+      }
+    },
+    "Unable to read Bots from local database. Changes may not persist after restart." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to read Bots from local database. Changes may not persist after restart."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从本地数据库读取 Bot 列表，重启后更改可能无法保留。"
+          }
+        }
+      }
+    },
+    "Unable to save Bot data to local database." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to save Bot data to local database."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将 Bot 数据保存到本地数据库。"
           }
         }
       }

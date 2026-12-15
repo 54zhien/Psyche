@@ -118,7 +118,8 @@ extension ChatStore {
 
     /// Insert or replace one Bot. `created_at` is preserved on conflict: the
     /// profile's creation time is identity, not a field an update rewrites.
-    func upsertBot(_ bot: BotProfile) {
+    @discardableResult
+    func upsertBot(_ bot: BotProfile) -> Bool {
         let executionTargetJSON = Self.encodeBotJSON(bot.executionTarget)
             ?? "{\"kind\":\"localIOS\"}"
         let toolPolicyJSON = Self.encodeBotJSON(bot.toolPolicy)
@@ -147,6 +148,7 @@ extension ChatStore {
                 updated_at = excluded.updated_at
             """
         var stmt: OpaquePointer?
+        var succeeded = false
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             bindText(stmt, index: 1, value: bot.id)
             bindText(stmt, index: 2, value: bot.name)
@@ -169,7 +171,9 @@ extension ChatStore {
             sqlite3_bind_double(stmt, 15, bot.createdAt.timeIntervalSince1970)
             sqlite3_bind_double(stmt, 16, bot.updatedAt.timeIntervalSince1970)
             let rc = sqlite3_step(stmt)
-            if rc != SQLITE_DONE {
+            if rc == SQLITE_DONE {
+                succeeded = true
+            } else {
                 let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
                 logger.error("[Bots] upsertBot step failed (rc=\(rc)): \(err)")
             }
@@ -178,6 +182,7 @@ extension ChatStore {
             logger.error("[Bots] upsertBot prepare failed: \(err)")
         }
         sqlite3_finalize(stmt)
+        return succeeded
     }
 
     /// Point a Bot at its current live segment. Does not touch the session

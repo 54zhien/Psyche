@@ -38,38 +38,6 @@ extension ContentView {
             .map { $0 }
     }
 
-    private var matchingSearchBots: [BotProfile] {
-        let terms = SearchKeywords.terms(searchQuery)
-        guard !terms.isEmpty else { return [] }
-        return botStore.bots.filter { bot in
-            SearchKeywords.firstHit(in: bot.name, terms: terms) != nil
-                || SearchKeywords.firstHit(in: bot.roleSummary, terms: terms) != nil
-        }
-    }
-
-    private var matchingSearchRooms: [BotRoom] {
-        let terms = SearchKeywords.terms(searchQuery)
-        guard !terms.isEmpty else { return [] }
-        return botRoomStore.rooms.filter { room in
-            SearchKeywords.firstHit(in: room.name, terms: terms) != nil
-                || SearchKeywords.firstHit(in: room.topic, terms: terms) != nil
-        }
-    }
-
-    private var matchingSearchThreads: [ChatSession] {
-        guard let matchedIds = searchMatchedIds else { return [] }
-        return sessions.filter {
-            $0.botId != nil && !$0.isArchivedBotSegment && matchedIds.contains($0.id)
-        }
-    }
-
-    private var hasAnyHomeSearchMatches: Bool {
-        !matchingSearchBots.isEmpty
-            || !matchingSearchRooms.isEmpty
-            || !matchingSearchThreads.isEmpty
-            || hasMatchingRemoteSessions
-    }
-
     var homeBotListRoot: some View {
         let _ = noteRunningSessionIds(sidebarActivityTracker.resolvedBusySessionIds)
         let scrollBottomInset = novaKeyboard.isVisible
@@ -78,12 +46,13 @@ extension ContentView {
 
         return ZStack(alignment: .bottom) {
             HomeBotListScrollBody(
+                didInitialLoad: didInitialLoad,
                 isSearching: isSearching,
                 searchQuery: searchQuery,
+                searchMatchedIds: searchMatchedIds,
                 activeHomeFilter: activeHomeFilter,
                 activeSideThreadsPreview: activeSideThreadsPreview,
                 totalActiveSideThreadCount: activeBotSideThreads.count,
-                matchingSearchThreads: matchingSearchThreads,
                 searchMatchSnippets: searchMatchSnippets,
                 roomLastMessagePreviews: roomLastMessagePreviews,
                 remoteDeviceSessions: remoteDeviceSessions,
@@ -163,14 +132,6 @@ extension ContentView {
                 isKeyboardVisible: novaKeyboard.isVisible,
                 keyboardOverlapHeight: novaKeyboard.overlapHeight
             ))
-
-            if didInitialLoad, isSearching, !hasAnyHomeSearchMatches, searchMatchedIds != nil {
-                Text("No matching bots, rooms, or threads")
-                    .font(PsycheTypography.bodyMedium)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-            }
 
             HomeBottomSearchDock(
                 searchText: $searchText,
@@ -366,6 +327,70 @@ extension ContentView {
         }
         roomLastMessagePreviews = updated
     }
+
+    #if DEBUG
+    func toggleDebugScreenAwake() {
+        keepScreenAwake.toggle()
+        IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
+    }
+    #endif
+
+    // MARK: - Bot Roster & Side Thread Helpers
+
+    func botIsRunning(_ bot: BotProfile) -> Bool {
+        if let sessionId = bot.activeSessionId, sessionIsRunning(sessionId) {
+            return true
+        }
+        return sessions.contains {
+            $0.botId == bot.id && !$0.isArchivedBotSegment && sessionIsRunning($0.id)
+        }
+    }
+
+    var activeBotSideThreads: [(bot: BotProfile, session: ChatSession)] {
+        botStore.bots.flatMap { bot in
+            botOpenSideThreads(bot).map { (bot: bot, session: $0) }
+        }
+    }
+
+    func botOpenSideThreads(_ bot: BotProfile) -> [ChatSession] {
+        let openSessions = sessions.filter {
+            $0.botId == bot.id
+                && !$0.isArchivedBotSegment
+                && $0.source != "scheduled"
+                && $0.source != "room"
+        }
+        let mainId = botStore.resolvedMainThreadId(for: bot.id, segments: openSessions) ?? bot.activeSessionId
+        return openSessions.filter { $0.id != mainId }
+    }
+
+    func botSideThreadCount(_ bot: BotProfile) -> Int {
+        botOpenSideThreads(bot).count
+    }
+
+    func botPreviewText(_ bot: BotProfile) -> String? {
+        guard let sessionId = bot.activeSessionId else { return nil }
+        let session = sessionsByIdCache[sessionId] ?? sessions.first { $0.id == sessionId }
+        guard let preview = session?.lastMessage, !preview.isEmpty else { return nil }
+        return preview
+    }
+
+    /// Open the Bot's current segment, creating Part 1 on first tap.
+    func openBot(_ bot: BotProfile) {
+        Task { @MainActor in
+            guard let session = await botStore.openOrCreateActiveSession(for: bot.id) else { return }
+            refreshSessionList()
+            switchToSession(session.id, animated: true)
+        }
+    }
+
+    /// Open a new parallel side thread under `bot` without archiving Main.
+    func startNewBotSideThread(_ bot: BotProfile) {
+        Task { @MainActor in
+            guard let session = await botStore.createSideThread(for: bot.id) else { return }
+            refreshSessionList()
+            switchToSession(session.id, animated: false)
+        }
+    }
 }
 
 // MARK: - ScrollView Body
@@ -375,12 +400,13 @@ private struct HomeBotListScrollBody: View {
     @ObservedObject private var botRoomStore = BotRoomStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    let didInitialLoad: Bool
     let isSearching: Bool
     let searchQuery: String
+    let searchMatchedIds: Set<String>?
     let activeHomeFilter: HomeFilterKind?
     let activeSideThreadsPreview: [(bot: BotProfile, session: ChatSession)]
     let totalActiveSideThreadCount: Int
-    let matchingSearchThreads: [ChatSession]
     let searchMatchSnippets: [String: String]
     let roomLastMessagePreviews: [String: String]
     let remoteDeviceSessions: [(device: SyncDevice, sessions: [ChatSession])]
@@ -453,9 +479,39 @@ private struct HomeBotListScrollBody: View {
         }
     }
 
+    private var matchingSearchThreads: [ChatSession] {
+        guard let matchedIds = searchMatchedIds else { return [] }
+        return sessions.filter {
+            $0.botId != nil && !$0.isArchivedBotSegment && matchedIds.contains($0.id)
+        }
+    }
+
+    private var matchingRemoteDevices: [(device: SyncDevice, sessions: [ChatSession])] {
+        let terms = isSearching ? SearchKeywords.terms(searchQuery) : []
+        return remoteDeviceSessions.compactMap { entry in
+            let matching = entry.sessions.filter { session in
+                guard !terms.isEmpty else { return true }
+                return SearchKeywords.firstHit(in: session.title ?? "", terms: terms) != nil
+                    || SearchKeywords.firstHit(in: session.lastMessage ?? "", terms: terms) != nil
+            }
+            return matching.isEmpty ? nil : (entry.device, matching)
+        }
+    }
+
+    private var hasAnyMatches: Bool {
+        !matchingSearchBots.isEmpty
+            || !matchingSearchRooms.isEmpty
+            || !matchingSearchThreads.isEmpty
+            || !matchingRemoteDevices.isEmpty
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if let persistenceError = botStore.lastPersistenceError {
+                    persistenceWarningBanner(persistenceError)
+                }
+
                 if !isSearching {
                     switch activeHomeFilter {
                     case nil:
@@ -505,6 +561,15 @@ private struct HomeBotListScrollBody: View {
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .overlay {
+            if didInitialLoad, isSearching, !hasAnyMatches, searchMatchedIds != nil {
+                Text("No matching bots, rooms, or threads")
+                    .font(PsycheTypography.bodyMedium)
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
+        }
         .task {
             await botStore.rebootstrapIfEmpty()
             await botRoomStore.bootstrapIfNeeded()
@@ -744,17 +809,7 @@ private struct HomeBotListScrollBody: View {
 
     @ViewBuilder
     private var remoteSessionsSection: some View {
-        let terms = isSearching ? SearchKeywords.terms(searchQuery) : []
-        let filteredDevices: [(device: SyncDevice, sessions: [ChatSession])] = remoteDeviceSessions.compactMap { entry in
-            let matching = entry.sessions.filter { session in
-                guard !terms.isEmpty else { return true }
-                return SearchKeywords.firstHit(in: session.title ?? "", terms: terms) != nil
-                    || SearchKeywords.firstHit(in: session.lastMessage ?? "", terms: terms) != nil
-            }
-            return matching.isEmpty ? nil : (entry.device, matching)
-        }
-
-        ForEach(filteredDevices, id: \.device.id) { entry in
+        ForEach(matchingRemoteDevices, id: \.device.id) { entry in
             PsycheLabel(entry.device.deviceName, icon: .phone, iconSize: 13)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(PsycheColors.textSecondary)
@@ -794,6 +849,55 @@ private struct HomeBotListScrollBody: View {
                 }
             }
         }
+    }
+
+    private func persistenceWarningBanner(_ message: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PsycheRadius.card, style: .continuous)
+        return HStack(spacing: PsycheSpacing.sm) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(PsycheColors.statusWarningText)
+                .accessibilityHidden(true)
+
+            Text(verbatim: message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(PsycheColors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button("Retry") {
+                Task { @MainActor in
+                    await botStore.reload()
+                    await botStore.rebootstrapIfEmpty()
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(HomeDockMetrics.psycheViolet)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+            .buttonStyle(.plain)
+
+            Button {
+                botStore.clearPersistenceError()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Dismiss"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(shape.fill(PsycheSettingsHairline.cardFill))
+        .overlay {
+            shape.strokeBorder(PsycheColors.statusWarningText.opacity(0.35), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
     }
 
     private func homeSectionHeader(_ title: LocalizedStringKey) -> some View {

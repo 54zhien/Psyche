@@ -19,8 +19,6 @@ extension ContentView {
         guard !query.isEmpty else {
             searchMatchedIds = nil
             searchMatchSnippets = [:]
-            searchMatchedFolderIds = []
-            searchFolderPages = [:]
             return
         }
         searchTask = Task {
@@ -28,21 +26,7 @@ extension ContentView {
             guard !Task.isCancelled else { return }
             let results = await ChatStore.shared.searchSessions(query: query)
             if !Task.isCancelled {
-                // [T-search-folder-expand] A folder whose name matches brings
-                // all its members along — the folder is the reason they match.
-                // [T-search-multi-keyword] ... for any of the keywords, the
-                // same OR rule the sessions are matched by.
-                let terms = SearchKeywords.terms(query)
-                let folderHits = Set(folders.filter {
-                    SearchKeywords.firstHit(in: $0.name, terms: terms) != nil
-                }.map(\.id))
-                var ids = Set(results.map(\.session.id))
-                if !folderHits.isEmpty {
-                    ids.formUnion(sessions.filter { $0.folderId.map(folderHits.contains) == true }.map(\.id))
-                }
-                searchMatchedFolderIds = folderHits
-                searchFolderPages = [:]
-                searchMatchedIds = ids
+                searchMatchedIds = Set(results.map(\.session.id))
                 // [T-search-hit-line] sessionId → the line that holds the
                 // query, for every session with a message hit — including
                 // those whose title matched too, so the row shows where in the
@@ -60,12 +44,9 @@ extension ContentView {
     }
 
     func dismissSearch() {
-        showSearchBar = false  // FABSearchAnimation drives the visual swap.
         searchText = ""
         searchMatchedIds = nil
         searchMatchSnippets = [:]
-        searchMatchedFolderIds = []
-        searchFolderPages = [:]
         searchTask?.cancel()
         searchFocused = false
     }
@@ -76,21 +57,15 @@ extension ContentView {
     /// without searching used to leave the field revealed + focused on return,
     /// forcing a manual tap on the ✕. If there IS a non-blank query, we keep the
     /// search state intact so the user returns to their results. Whitespace-only
-    /// text counts as empty. No-op when the search bar isn't shown.
+    /// text counts as empty. No-op when the search bar isn't focused.
     func dismissSearchIfEmptyOnNavigate() {
-        guard showSearchBar || searchFocused else { return }
+        guard searchFocused else { return }
         guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         dismissSearch()
     }
 
-    /// Reveal the search bar (if hidden) and focus its text field. Bound to the
-    /// hardware ⌘F shortcut while the session list is on screen. Focusing inside
-    /// the reveal animation is unreliable, so set focus on the next runloop tick
-    /// once the field exists in the view tree.
+    /// Focus the home search field. Bound to the hardware ⌘F shortcut.
     func focusSearch() {
-        if !showSearchBar {
-            showSearchBar = true
-        }
         DispatchQueue.main.async { searchFocused = true }
     }
 }

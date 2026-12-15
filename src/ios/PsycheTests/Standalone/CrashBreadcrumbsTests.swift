@@ -184,15 +184,6 @@ let cv = source("Views/ContentView/ContentView.swift")
 check("ContentView: navigation depth, split selection (hashed), sheets and the terminal cover",
       cv.contains("CrashBreadcrumbs.record(\"nav\", detail: \"depth=\\(navigationPath.count)\")")
       && cv.contains("CrashBreadcrumbs.hash8($0)") && cv.contains(".onChange(of: activeToolSheet)") && cv.contains("detail: \"terminal\")"))
-let sidebar = source("Views/ContentView/Sidebar/SidebarIdentityTracer.swift")
-let structure = sidebar.components(separatedBy: "enum SidebarStructureCrumb").last ?? ""
-check("sidebar structure breadcrumb is Release-safe and counts-only",
-      sidebar.contains("#endif\n\n// MARK: - [T-crash-breadcrumbs] Release-safe structure breadcrumb")
-      && structure.contains("groups.reduce(0) { $0 + $1.ids.count }") && !structure.contains("flatMap"))
-let list = source("Views/ContentView/ContentView+SessionList.swift")
-check("both sidebar lists report outside #if DEBUG",
-      list.contains("let _ = SidebarStructureCrumb.note(groups, site: \"sidebar\")\n            #if DEBUG")
-      && list.contains("let _ = SidebarStructureCrumb.note(groups, site: \"selection\")\n            #if DEBUG"))
 
 print("")
 print(failures == 0 ? "✅ ALL PASSED" : "❌ \(failures) FAILURE(S)\n--- basic ---\n\(basic)\n--- inspect ---\n\(inspect)")

@@ -10,32 +10,21 @@
 //
 //    ContentView/ContentView.swift          this file: stored state (@State,
 //        @ObservedObject, ...), the draft-session id helpers, and `body`
-//        (layout switch, sheets, onChange / onReceive wiring)
+//        (navigation stack, sheets, onChange / onReceive wiring)
+//    ContentView/HomeBotListView.swift      Primary Bot roster, rooms, search
 //    ContentView/ContentView+<Concern>.swift  ContentView members by concern:
-//        Layout             split (iPad / wide) vs stack (iPhone) layout, detail
-//        SidebarGrouping    date / pinned / folder sections, folder collapse and
-//                           mini bar, the cheap-to-diff SidebarGroup projection
-//        SessionList        the List / ForEach of rows and folder sections
-//        SidebarToolbar     toolbar, sync subtitle and indicators
+//        Layout             NavigationStack root & destinations
+//        SessionList        homeListHost (Cmd-F search shortcut)
 //        Navigation         selection helpers, new chat, open / switch session,
 //                           quick-action and background navigation
-//        SessionMenu        row context menu label + action channel wiring
 //        RemoteSessions     sessions synced from other devices
 //        PendingShare       share-extension handoff
-//        EmptyState         first-run setup steps
-//        Search             search bar and search scheduling
-//        SessionRefresh     session list refresh / debounce
-//        FAB                floating new-chat and search buttons
-//        SectionHeaders     selectable rows, date and folder section headers,
-//                           folder actions
-//        SelectionToolbar   multi-select toolbar, force sync
-//        SessionActions     delete (with info), regenerate title
-//        Export             JSON / plain-text export
-//    ContentView/Sidebar/   types the list is built from: SidebarGroup model,
-//        row views (SessionRow, RemoteSessionRow), surfaces and modifiers,
-//        context menu, action channels, folder picker and alerts, FAB, sync
-//        indicators, DEBUG probes and tracer
-//    ContentView/Sheets/    delete confirmation, export preview, session edit
+//        Search             debounced search and focus helpers
+//        SessionRefresh     session list refresh / debounce + ID cache rebuild
+//        SessionActions     delete-elsewhere & teardown helpers
+//    ContentView/Sidebar/   shared home surfaces & modifiers: BotSheetsModifier,
+//        SessionRow, SidebarSurfaces, SyncStatusIndicators
+//    ContentView/Sheets/    BotEditorSheet, BotSegmentsSheet, SessionEditSheet
 //    ContentView/Support/   MacOS27GlassWorkaround (also used by AIChatView)
 //    Settings/SettingsSheet.swift, Settings/AppearanceSettingsView.swift
 //                           the settings screen opened from the toolbar
@@ -130,12 +119,6 @@ struct ContentView: View {
     // diff key (see sessionRowKeys) so the ForEach can't skip re-materializing
     // the row whose running state changed.
     @ObservedObject var sidebarActivityTracker = SessionActivityTracker.shared
-    // Folder-header aggregates (anyUnread / anyPaused) read the badge store
-    // during sidebarGroups; observing it here is what re-derives those
-    // aggregates when a badge flips. Row-level observation alone would only
-    // refresh the rows, not the header pass.
-    @ObservedObject var sidebarBadgeStore = SessionBadgeStore.shared
-    @ObservedObject var sidebarConcurrencyManager = SessionConcurrencyManager.shared
     /// WP-5: the Bot roster and multi-Bot rooms shown on Home.
     @ObservedObject var botStore = BotStore.shared
     @ObservedObject var botRoomStore = BotRoomStore.shared
@@ -183,27 +166,7 @@ struct ContentView: View {
         runningSessionIds.contains(id)
     }
 
-    /// [T-home-list-pass-trigger] The list inputs of this body pass, in
-    /// HomeListPassInputs.names order. Lives here because runningSessionIds is
-    /// private to this file. All O(1) except the small Set hashes.
-    var homeListPassInputs: HomeListPassInputs {
-        let sessionsIdentity = sessions.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) } ^ sessions.count
-        return HomeListPassInputs(values: [
-            sessionsIdentity,
-            runningSessionIds.hashValue,
-            navigationPath.count,
-            selectedSessionId?.hashValue ?? 0,
-            isSearching ? searchQuery.hashValue : 0,
-            isSelecting ? 1 &+ selectedIds.hashValue : 0,
-            offscreenFolderHeaderIds.hashValue,
-            collapsedFolderIds.hashValue,
-            regeneratingTitleSessionId?.hashValue ?? 0,
-            folders.count,
-        ])
-    }
-
     @State var sessions: [ChatSession] = []
-    @State var folders: [ChatFolder] = []
     // WP-5 Bot presentations. The sheets themselves live in
     // BotSheetsModifier so ContentView.body keeps its type-check budget.
     @State var showBotEditor = false
@@ -216,117 +179,9 @@ struct ContentView: View {
     @State var showNewRoomSheet: Bool = false
     @State var sideThreadsExpanded: Bool = true
     @State var roomLastMessagePreviews: [String: String] = [:]
-    /// Collapsed folder sections. Pure UI view-state: persisted locally, never
-    /// synced (like SessionBadgeStore's .unread — cross-device expand state is
-    /// noise, not signal).
-    @State var collapsedFolderIds: Set<String> =
-        Set(UserDefaults.standard.stringArray(forKey: "collapsedFolderIds") ?? [])
-    /// Folder ids whose EXPANDED header card is currently scrolled out above
-    /// the list's visible top — drives the floating mini-bar. A Set (not a
-    /// single id) because "expanded" is the DEFAULT folder state: before the
-    /// accordion ever runs, several folders can be expanded at once, so more
-    /// than one header can be offscreen. Display picks one deterministically.
-    @State var offscreenFolderHeaderIds: Set<String> = []
-    /// Global Y of the list's visible top edge (under the nav bar), measured
-    /// by the mini-bar overlay. The header probe compares its own global
-    /// frame against this to decide "scrolled out". Changes on rotation only.
-    @State var folderMiniBarTopY: CGFloat = 0
-    /// [T-ios-folder-accordion-scroll-anchor] Last observed global minY of each
-    /// folder header row, keyed by folder id. Written by a lightweight probe on
-    /// every header (collapsed ones included — the accordion needs the position
-    /// of the header ABOUT to expand, which by definition is still collapsed
-    /// when the tap lands). Read once per toggle to decide whether a scroll
-    /// correction is needed at all; never drives layout, so the per-frame writes
-    /// cost nothing but a dictionary store.
-    @State var folderHeaderTopY: [String: CGFloat] = [:]
-    /// The list's visible BOTTOM edge in global coords, the lower bound of the
-    /// "still on screen" test. Paired with `folderMiniBarTopY` (the top edge).
-    @State var folderListBottomY: CGFloat = 0
-    /// Memo for the sidebar grouping — see SidebarGroupsMemo. Keeps the
-    /// O(N) partition + per-folder aggregation off every AttributeGraph
-    /// flush (activity ticks during streaming re-eval this body at high
-    /// frequency, including mid-scroll).
-    @State var sidebarGroupsMemo = SidebarGroupsMemo()
-    /// Pending "move to folder" — non-nil presents the picker sheet. Shared by
-    /// the multi-select toolbar and the row context menu (single-selection is a
-    /// one-element set).
-    @State var folderPickerRequest: FolderPickerRequest?
-    /// Set when the picker applied a move that originated from multi-select;
-    /// selection mode is exited in the sheet's onDismiss (not in the apply
-    /// callback) to avoid the documented animation conflict.
-    @State private var folderMoveApplied = false
-    // Folder-header context-menu state (rename / dissolve / delete-all / new chat).
-    @State var folderToRename: ChatFolder?
-    @State var renameFolderText = ""
-    @State var renameFolderDesc = ""
-    @State var folderToDissolve: ChatFolder?
-    /// When delete-all runs for a folder, the (by then empty) folder row is
-    /// dropped after the sessions are gone. Cleared on cancel in onDismiss.
-    @State var pendingDeleteFolderId: String?
-    /// "New chat in folder": the folder intent rides with the DRAFT ID, not a
-    /// bare flag — a draft is promoted to a real row only on first message, so
-    /// folder_id can't be written at draft time, and keying on the draft id
-    /// means an abandoned draft never mis-files a later unrelated session.
-    @State var pendingFolderDraft: (draftId: String, folderId: String)?
-    /// Folder id currently hovered by a drag (empty string = the "ungroup"
-    /// target on a date-bucket header). Drives the drop highlight.
-    @State var dropTargetFolderId: String?
     /// [T-ios-session-list-equatable-jank] id → ChatSession lookup backing the
-    /// sidebar rows. Held in @State (not a per-body-eval computed `[String:
-    /// ChatSession]`) on purpose: a plain `let byId = computedDict` inside the
-    /// List builder was captured as an AttributeGraph node input, so EVERY
-    /// transaction flush deep-compared the whole dictionary
-    /// (Dictionary.== → ChatSession.== × N) — the dominant scroll-deceleration
-    /// CPU cost (HangDetector: flushTransactions → AGGraphSetOutputValue →
-    /// Dictionary.== → ChatSession.==; Instruments: app-update phase 60–587ms
-    /// spikes). @State is diffed by storage-box identity, not by deep value, so
-    /// reading it from the row closure costs nothing per frame. Rebuilt only
-    /// when `sessions` changes (see .onChange below).
+    /// home rows. Held in @State so reading it costs nothing per frame.
     @State var sessionsByIdCache: [String: ChatSession] = [:]
-    /// [T-sidebar-row-lookup-miss] Answers rows that miss the cache above
-    /// (the render pass before its `.onChange` rebuild) without a per-row scan.
-    @State var sessionRowLookupMemo = SessionRowLookupMemo()
-    /// Soul name shown as the sidebar title. Sourced from SOUL.md, falls
-    /// back to "Psyche". Refreshed whenever SoulStore posts .soulMdChanged.
-    @State var soulName: String = SoulStore.cachedMetadata.name.isEmpty
-        ? "Psyche" : SoulStore.cachedMetadata.name
-    /// Subtitle state shown under the "Psyche" sidebar title. nil hides the
-    /// row; otherwise it renders as small capsules per type or a single
-    /// status string. Refreshed by a 5s timer.
-    @State var migrationSubtitle: SyncSubtitleState?
-
-    enum SyncSubtitleState: Equatable {
-        case paused
-        case migrating(percent: Int, byType: [(label: String, count: Int)])
-        case syncing(byType: [(label: String, count: Int)])
-        case upToDate
-        /// Engine is not running yet (boot delay / transport still
-        /// connecting / coming back from background). Title shows a
-        /// neutral 'waiting' icon — not an error.
-        case waiting
-
-        static func == (a: SyncSubtitleState, b: SyncSubtitleState) -> Bool {
-            switch (a, b) {
-            case (.paused, .paused): return true
-            case (.upToDate, .upToDate): return true
-            case (.waiting, .waiting): return true
-            case (.migrating(let p1, let t1), .migrating(let p2, let t2)):
-                return p1 == p2 && t1.map { $0.label + "\($0.count)" } == t2.map { $0.label + "\($0.count)" }
-            case (.syncing(let t1), .syncing(let t2)):
-                return t1.map { $0.label + "\($0.count)" } == t2.map { $0.label + "\($0.count)" }
-            default: return false
-            }
-        }
-    }
-    // [T-ios-migration-timer-sessionlist-uaf-crash] The migration-subtitle
-    // refresh cadence used to be a process-lived `Timer.publish(every:5).autoconnect()`
-    // subscribed via `.onReceive` on the sidebar Group (see sessionList). A
-    // process-lived Combine publisher whose sink attribute AttributeGraph rebuilds
-    // on every body transaction is a use-after-free hazard: a 5s tick delivered into
-    // the sink while the graph tears down/rebuilds that attribute releases a dangling
-    // sink closure (crash below). Replaced with a `.task`-driven async loop whose
-    // lifetime SwiftUI owns and cancels deterministically — no graph-bound publisher.
-    // See migrationSubtitleRefreshInterval / migrationSubtitleLoop.
     @State var remoteDeviceSessions: [(device: SyncDevice, sessions: [ChatSession])] = []
     // showSettings consolidated into activeToolSheet (.settings)
     @State var showTerminal = false
@@ -339,16 +194,11 @@ struct ContentView: View {
     // resets to off on every app launch. iOS automatically clears
     // `isIdleTimerDisabled` when the app leaves the foreground, so this is
     // re-applied on scenePhase == .active below; "foreground only" falls out for
-    // free. Toggled from the DEBUG-only menu item in the sidebar more-menu.
+    // free. Toggled from the DEBUG-only menu item in the Home settings menu.
     @State var keepScreenAwake = false
     #endif
     @StateObject private var browserPool = BrowserTabPool()
     @State var selectedSessionId: String?
-    /// Shadow of the previously-selected session id, used to identify the
-    /// outgoing vm in `onChange(selectedSessionId)` so we can suspend it
-    /// for the AttributeGraph race window. SwiftUI's iOS 16 onChange API
-    /// only delivers `newValue`; we maintain the previous value ourselves.
-    @State private var previousSelectedSessionId: String?
     /// [T-ios-session-coldload-listsessions-block] Coalesces the delayed
     /// outgoing-session preview refresh so rapid session switching schedules
     /// one trailing listSessions() (after the incoming load settles) instead
@@ -381,61 +231,10 @@ struct ContentView: View {
     /// Whether the initial session load has completed.
     @State var didInitialLoad = false
 
-    /// FAB position preference: false = right (default), true = left.
-    @AppStorage("fabOnLeft") var fabOnLeft = false
-    /// Mirror of `SyncV2Bootstrap.isEnabled` so SwiftUI re-evaluates
-    /// the iCloud-gated menu entries (per-session Force Sync / Force
-    /// Pull and the multi-select Force Sync) the moment the user
-    /// flips the toggle in Settings — without this, calling the
-    /// static getter inline would only re-read on the next unrelated
-    /// state change. `SyncV2Bootstrap.setEnabled` writes the same key.
-    @AppStorage("cloudSync.v2.enabled") var iCloudSyncEnabled: Bool = false
-    /// Current drag offset of the FAB (reset to 0 on drop).
-    @State var fabDragOffset: CGFloat = 0
-
-    // Multi-select
-    @State var isSelecting = false
-    @State var selectedIds: Set<String> = []
-    /// Transient banner shown after a Force Sync action runs against
-    /// a selection. Cleared after a few seconds via DispatchQueue.
+    /// Transient banner shown after a Force Sync action runs.
     @State var forceSyncToast: String? = nil
-    @State var forceSyncInFlight = false
-    @State var scrollToId: String?
-    @State var showDeleteConfirm = false
-    @State var isComputingDelete = false
-    @State var showExportPreview = false
-    @State var isExporting = false
-    @State var exportFileURL: URL?
-    /// [T-export-preview-blank] The UNZIPPED payload backing `exportFileURL`, used
-    /// only to render the preview. `exportFileURL` is the artifact the user shares
-    /// or saves (a .zip), and zip bytes cannot be decoded as text — previewing it
-    /// produced a blank page. Nil when there is nothing text-previewable.
-    @State var exportPreviewURL: URL?
-    @State var exportProgress: (done: Int, total: Int)? = nil
-    @State var exportSummary: ExportSummary? = nil
-    @State var deleteInfo: DeleteInfo?
-
-    // Single delete
-    @State var sessionToDelete: ChatSession?
-    @State var singleDeleteInfo: DeleteInfo?
-
-    // Title regeneration
-    @State var regeneratingTitleSessionId: String?
-
-    // Edit session
-    @State var sessionToEdit: ChatSession?
-
-    // [T-ios-crash-contextmenu-uaf] Stable action relay for session context menus.
-    @State var menuActions = SessionMenuActionChannel()
-
-    // Custom sidebar long-press preview (row strip → transcript card).
-    @StateObject var sessionPreview = SessionPreviewController()
-
-    // [T-ios-crash-objectdestroy-fab-uaf] Same, for the draggable FABs.
-    @State var fabActions = FABActionChannel()
 
     // Search
-    @State var showSearchBar = false
     var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     @State var searchText = ""
     /// Session IDs that matched the current search query (nil = no active filter).
@@ -447,29 +246,11 @@ struct ContentView: View {
     /// `SessionListViewModel.searchSnippets` (commit 545d585).
     /// T-search-highlight 8edb74f2.
     @State var searchMatchSnippets: [String: String] = [:]
-    /// [T-search-folder-expand] Folders whose NAME matched the query. Their
-    /// members all count as results, and the folder card shows even when
-    /// empty, so a hit on the folder itself is visible.
-    @State var searchMatchedFolderIds: Set<String> = []
-    /// [T-search-folder-pages] Pages shown per search-expanded folder (folder
-    /// id → page count, default 1). Reset whenever a new result set arrives
-    /// or search ends, so every search starts at the first page.
-    @State var searchFolderPages: [String: Int] = [:]
     @State var searchTask: Task<Void, Never>?
-    /// [T-search-folder-expand] A search result set is on screen (not merely
-    /// text in the field: whitespace-only input and the debounce window keep
-    /// the normal list). Folders are shown expanded while this holds.
-    var searchResultsActive: Bool { isSearching && searchMatchedIds != nil }
     /// The query as the search ran it — the rows highlight this, so a
     /// trailing space in the field does not stop the highlight.
     var searchQuery: String { searchText.trimmingCharacters(in: .whitespaces) }
 
-    /// Width threshold below which the layout collapses to single-column (iPhone-style).
-    private let compactThreshold: CGFloat = 700
-    /// Whether the device is an iPad (iPhones always use stack layout regardless of width).
-    private let isIPad = UIDevice.current.userInterfaceIdiom == .pad
-    /// Whether the current window is wide enough for multi-column grids (e.g. Explore).
-    @State var isWideLayout = false
     @StateObject var novaKeyboard = PsycheKeyboardObserver()
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
@@ -589,35 +370,20 @@ struct ContentView: View {
     }
 
     private var contentWithToolPresentations: some View {
-        GeometryReader { geo in
-            let wide = isIPad && geo.size.width >= compactThreshold
-            homeNavigationLayout
-            .environmentObject(sessionPreview)
-            .overlay {
-                SessionPreviewOverlay(controller: sessionPreview)
+        homeNavigationLayout
+        .overlay(alignment: .top) {
+            if let toast = forceSyncToast {
+                ForceSyncToastBanner(text: toast)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.top, 8)
             }
-            .overlay(alignment: .top) {
-                if let toast = forceSyncToast {
-                    ForceSyncToastBanner(text: toast)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .padding(.top, 8)
-                }
-            }
-            .animation(.easeInOut(duration: 0.25), value: forceSyncToast)
-            .onChange(of: wide) { newWide in
-                isWideLayout = newWide
-            }
-            .onAppear {
-                isWideLayout = wide
-                wireMenuActions()
-                wireFABActions()
-            }
-            // [T-storage-session-cache] Sessions deleted from Settings › Storage:
-            // drop them from the list now and close the conversation if it is one
-            // of them, as deleting from the sidebar does. Settings is a sheet, so
-            // on iPhone that conversation can be open underneath it.
-            .onReceive(NotificationCenter.default.publisher(for: .sessionsDeletedElsewhere), perform: handleSessionsDeletedElsewhere)
         }
+        .animation(.easeInOut(duration: 0.25), value: forceSyncToast)
+        // [T-storage-session-cache] Sessions deleted from Settings › Storage:
+        // drop them from the list now and close the conversation if it is one
+        // of them, as deleting from the sidebar does. Settings is a sheet, so
+        // on iPhone that conversation can be open underneath it.
+        .onReceive(NotificationCenter.default.publisher(for: .sessionsDeletedElsewhere), perform: handleSessionsDeletedElsewhere)
         .onReceive(NotificationCenter.default.publisher(for: .newChatRequested)) { _ in
             handleNewChatRequest()
         }
@@ -813,160 +579,10 @@ struct ContentView: View {
             if activeToolSheet != nil { activeToolSheet = nil }
             if showTerminal { showTerminal = false }
         }
-        .sheet(item: $sessionToDelete) { session in
-            DeleteConfirmSheet(info: $singleDeleteInfo, isLoading: false) {
-                print("[DELETE] onDelete called for session: \(session.id)")
-                deleteSession(session)
-                sessionToDelete = nil
-                singleDeleteInfo = nil
-            }
-            .onAppear {
-                print("[DELETE] Sheet appeared. singleDeleteInfo is \(singleDeleteInfo == nil ? "nil" : "non-nil, sessionCount=\(singleDeleteInfo!.sessionCount)")")
-            }
-            .presentationDetents([.medium])
-        }
-        .sheet(item: $sessionToEdit) { session in
-            SessionEditSheet(session: session) { newTitle, newCategory in
-                // [T-ios-state-publish-offmain-crash] @MainActor so the @State
-                // write after the actor-hop await stays on the main thread.
-                Task { @MainActor in
-                    await ChatStore.shared.updateSessionTitle(session.id, title: newTitle, category: newCategory)
-                    refreshSessionList()
-                }
-                sessionToEdit = nil
-            }
-            .presentationDetents([.medium])
-        }
-        .sheet(isPresented: $showDeleteConfirm, onDismiss: {
-            if deleteInfo == nil {
-                // Deletion was performed — reset selection mode after sheet is fully dismissed
-                isSelecting = false
-                selectedIds.removeAll()
-            } else {
-                // Cancelled — a pending delete-folder-with-sessions must not
-                // linger and attach itself to a later unrelated delete.
-                pendingDeleteFolderId = nil
-            }
-        }) {
-            DeleteConfirmSheet(info: $deleteInfo, isLoading: isComputingDelete) {
-                deleteSelectedSessions()
-                showDeleteConfirm = false
-            }
-            .presentationDetents([.medium])
-        }
-        .sheet(isPresented: $showExportPreview) {
-            ExportPreviewSheet(fileURL: exportFileURL, previewURL: exportPreviewURL, summary: exportSummary)
-        }
-        .sheet(item: $folderPickerRequest, onDismiss: {
-            // Mirror the delete sheet's pattern (see the comment near
-            // computeDeleteInfo): selection state is reset only after the
-            // sheet is fully dismissed to avoid animation conflicts.
-            if folderMoveApplied {
-                folderMoveApplied = false
-                isSelecting = false
-                selectedIds.removeAll()
-            }
-        }) { req in
-            FolderPickerSheet(
-                items: folderPickerItems(),
-                sessionIds: Array(req.sessionIds),
-                anyFiled: req.anyFiled
-            ) { choice in
-                Task { @MainActor in
-                    switch choice {
-                    case .existing(let folderId):
-                        await ChatStore.shared.setFolder(folderId, forSessions: Array(req.sessionIds))
-                    case .create(let name, let desc):
-                        let folder = await ChatStore.shared.createFolder(name: name, desc: desc)
-                        await ChatStore.shared.setFolder(folder.id, forSessions: Array(req.sessionIds))
-                    case .removeFromFolder:
-                        await ChatStore.shared.setFolder(nil, forSessions: Array(req.sessionIds))
-                    }
-                    refreshSessionList()
-                }
-                if req.fromMultiSelect { folderMoveApplied = true }
-                folderPickerRequest = nil
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .modifier(FolderAlertsModifier(
-            folderToRename: $folderToRename,
-            renameFolderText: $renameFolderText,
-            renameFolderDesc: $renameFolderDesc,
-            folderToDissolve: $folderToDissolve,
-            allFolders: folders,
-            memberCount: { fid in sessions.filter { $0.folderId == fid }.count },
-            onRename: { folder, name, desc in
-                Task { @MainActor in
-                    // Always pass desc (empty clears): the dialog is seeded with
-                    // the stored value when it opens ([T-folder-rename-desc-wipe]),
-                    // so whatever is in the field on Rename is the user's
-                    // intended state.
-                    await ChatStore.shared.renameFolder(folder.id, name: name, desc: desc)
-                    refreshSessionList()
-                }
-            },
-            onDissolve: { folder in
-                Task { @MainActor in
-                    _ = await ChatStore.shared.dissolveFolder(folder.id)
-                    refreshSessionList()
-                }
-            },
-            // [T-folder-duplicate-name] Merge the renamed group into the
-            // existing same-named one: move its chats over, then dissolve the
-            // now-empty source. Dissolve (not delete) is deliberate — it only
-            // ever ungroups, so a mistake here can never cost a session.
-            onMergeInto: { source, target in
-                Task { @MainActor in
-                    let memberIds = sessions.filter { $0.folderId == source.id }.map(\.id)
-                    if !memberIds.isEmpty {
-                        await ChatStore.shared.setFolder(target.id, forSessions: memberIds)
-                    }
-                    _ = await ChatStore.shared.dissolveFolder(source.id)
-                    refreshSessionList()
-                }
-            }
-        ))
         .modifier(botSheetsModifier)
         .sheet(isPresented: $showNewRoomSheet) {
             QuickNewRoomSheet { createdRoom in
                 openRoom(createdRoom.id)
-            }
-        }
-        .overlay {
-            if isExporting {
-                ZStack {
-                    Color.black.opacity(0.3).ignoresSafeArea()
-                    VStack(spacing: 12) {
-                        // [T-ios-hud-spinner-contrast] Tint the spinner with the
-                        // adaptive label colour (GH#333).
-                        //
-                        // The card behind it is `.ultraThinMaterial`, which is
-                        // LIGHT in light mode. An untinted ProgressView takes
-                        // the ambient tint rather than the label colour, and
-                        // over a pale material that lands close to the
-                        // background — the reported "can't tell whether it is
-                        // loading". `UIColor.label` is dark on light and light
-                        // on dark, so this fixes light mode without touching
-                        // how dark mode looks today.
-                        ProgressView()
-                            .controlSize(.large)
-                            .tint(ChatColors.primaryText)
-                        if let p = exportProgress, p.total > 0 {
-                            Text(AppLocalized("Exporting… \(p.done) / \(p.total)"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text(AppLocalized("Exporting…"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(24)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                }
-                .transition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: isExporting)
             }
         }
         .task {
@@ -977,7 +593,6 @@ struct ContentView: View {
             // they are entered from their parent's helper block.
             sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
             ViewModelCache.noteSessionsLoaded(sessions)
-            folders = await ChatStore.shared.listFolders()
             let shareAlreadyHandled = shareCoordinator.bufferVersion > 0
             let workflowActive: Bool = {
                 if case .idle = QuickActionWorkflow.shared.state { return false }
@@ -1046,14 +661,12 @@ struct ContentView: View {
         }
         .onChange(of: selectedSessionId) { newValue in
             CrashBreadcrumbs.record("nav.select", detail: newValue.map { CrashBreadcrumbs.hash8($0) } ?? "none")
-            previousSelectedSessionId = newValue
             AlwaysOnController.shared.chatSelectionChanged(to: newValue)
         }
         .onChange(of: navigationPath) { _ in
             // [T-crash-breadcrumbs] Record the depth above the Home root.
             CrashBreadcrumbs.record("nav", detail: "depth=\(navigationPath.count)")
-            // [T-home-list-perf-diag] Push / pop marker.
-            HomeListPerf.nav("depth=\(navigationPath.count)")
+            HangDetector.mark("nav depth=\(navigationPath.count)")
             // [T-nav-stack-diag] Every change, with the running sessions and
             // whether the app itself wrote this path (see NavDiag).
             NavDiag.observe(navigationPath, currentTarget: currentStackSessionId)
@@ -1215,14 +828,6 @@ struct ContentView: View {
     // Used by ContentView+RemoteSessions.swift.
     let syncLog = AppLogger(category: "RemoteSync")
 
-    // Used by ContentView+FAB.swift (and the search field focus).
-    @State var fabDidDrag = false
+    // Search field focus (shared with HomeBotListView).
     @FocusState var searchFocused: Bool
-
-    @State var searchDragOffset: CGFloat = 0
-    @State var searchDidDrag = false
-
-    /// Namespace tying the search FAB and the expanded search bar together as one
-    /// glass fragment, so the two morph instead of cross-fading (iOS 26+).
-    @Namespace var fabGlassNamespace
 }

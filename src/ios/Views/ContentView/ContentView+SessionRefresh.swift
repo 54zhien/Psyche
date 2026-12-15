@@ -2,7 +2,7 @@
 //  ContentView+SessionRefresh.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  ContentView, session list refresh: reloading sessions and folders from
+//  ContentView, session list refresh: reloading sessions from
 //  ChatStore, coalesced and rate-limited, plus the deferred refresh after
 //  leaving a chat (kept off the incoming chat's load).
 //
@@ -77,7 +77,6 @@ extension ContentView {
             // runs on every list-affecting change, so the snapshot tracks the
             // sidebar rather than going stale after the first load.
             ViewModelCache.noteSessionsLoaded(sessions)
-            folders = await ChatStore.shared.listFolders()
             sessionRefreshInFlight = false
             lastRefreshFinishedAt = Date()
             if sessionRefreshPending {
@@ -87,5 +86,12 @@ extension ContentView {
                 refreshSessionList()
             }
         }
+    }
+
+    /// [T-ios-session-list-equatable-jank] Rebuild the id→ChatSession cache.
+    /// Called from `.onChange(of: sessions)` — NOT per body eval — so the
+    /// dictionary value is stable between session-list mutations.
+    func rebuildSessionsByIdCache() {
+        sessionsByIdCache = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 }

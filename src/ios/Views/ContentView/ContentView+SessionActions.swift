@@ -2,9 +2,8 @@
 //  ContentView+SessionActions.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  ContentView, session actions: what a delete removes (DeleteInfo), deleting
-//  one or many sessions (also when deleted elsewhere), and regenerating a
-//  session title.
+//  ContentView, session actions: closing deleted sessions (also when deleted
+//  elsewhere) and tearing down running jobs/view models on deletion.
 //
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
@@ -12,85 +11,7 @@
 import SwiftUI
 
 extension ContentView {
-    // MARK: - Delete Info
-
-    struct DeleteInfo {
-        let sessionCount: Int
-        /// [T-child-delete-storage] Hidden agent child sessions that go with
-        /// the selected ones — counted separately so the sheet can say so.
-        var childCount: Int = 0
-        let fileNames: [String]   // first 3 file names
-        let totalFileCount: Int
-        let totalSize: Int64      // bytes
-
-        var formattedSize: String {
-            ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)
-        }
-    }
-
-    /// [T-child-delete-storage] Expand the user's selection to everything
-    /// that will actually be deleted (descendant agent sessions included),
-    /// then measure. The database share uses the ALL-sessions count
-    /// (children included) as denominator for a numerator that also
-    /// includes children — one consistent basis.
-    static func computeDeleteInfoExpanded(for selected: Set<String>) async -> DeleteInfo {
-        let expanded = await ChatStore.shared.sessionIdsWithDescendants(selected)
-        let total = await ChatStore.shared.sessionCount()
-        let childCount = max(0, expanded.count - selected.count)
-        return await Task.detached {
-            var info = Self.computeDeleteInfo(for: Set(expanded), totalSessions: total)
-            info.childCount = childCount
-            return info
-        }.value
-    }
-
-    private nonisolated static func computeDeleteInfo(for ids: Set<String>, totalSessions: Int) -> DeleteInfo {
-        let fm = FileManager.default
-        let libBase = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        let psycheBase = libBase.appendingPathComponent("PsycheChat/psyche", isDirectory: true)
-        let dbPath = libBase.appendingPathComponent("PsycheChat/psyche.db")
-
-        var totalSize: Int64 = 0
-
-        // Estimate DB size contribution (rough: divide DB size by total sessions)
-        let totalSessions = max(totalSessions, 1)
-        if let dbAttrs = try? fm.attributesOfItem(atPath: dbPath.path),
-           let dbSize = dbAttrs[.size] as? Int64 {
-            totalSize += dbSize * Int64(ids.count) / Int64(totalSessions)
-        }
-
-        let m = SessionStorageCleanup.measure(ids, psycheBase: psycheBase)
-        totalSize += m.bytes
-
-        return DeleteInfo(
-            sessionCount: ids.count,
-            fileNames: m.sampleNames,
-            totalFileCount: m.fileCount,
-            totalSize: totalSize
-        )
-    }
-
     // MARK: - Actions
-
-    func deleteSession(_ session: ChatSession) {
-        // "Currently displayed" must use the same matching as the sidebar
-        // highlight (isSessionHighlighted): a session created from a draft this
-        // run keeps selectedSessionId at the DRAFT id while the sidebar row
-        // carries the real id (newSessionRealId). Comparing only
-        // selectedSessionId == session.id missed that case, so deleting the
-        // conversation being viewed left the detail pane showing dead content
-        // (user report: iPad/macOS split view). Clearing the selection resets
-        // the detail pane to the empty state; onChange(selectedSessionId)
-        // clears the draft tracking ids.
-        closeSessionsIfDeleted([session.id])
-        withAnimation {
-            sessions.removeAll { $0.id == session.id }
-        }
-        Task { @MainActor in
-            await Self.tearDownForDeletion([session.id])
-            await ChatStore.shared.deleteSession(session.id)
-        }
-    }
 
     /// [T-storage-session-cache] See `.sessionsDeletedElsewhere`.
     func handleSessionsDeletedElsewhere(_ note: Notification) {
@@ -134,57 +55,6 @@ extension ContentView {
             AgentJobRegistry.shared.cancelScheduled(createdBy: sid, reason: "sessionDeleted", silent: true)
             ViewModelCache.shared.remove(sessionId: sid)
             BrowserUseOffloadBridge.releasePool(forSession: sid)
-        }
-    }
-
-    func deleteSelectedSessions() {
-        let ids = selectedIds
-        // Same draft-id-aware matching as deleteSession: clear the selection
-        // when ANY deleted id is the one currently displayed (including a
-        // draft-created session whose selection id differs from its row id).
-        closeSessionsIfDeleted(ids)
-        withAnimation {
-            sessions.removeAll { ids.contains($0.id) }
-        }
-        // Clear deleteInfo to signal onDismiss that deletion occurred;
-        // isSelecting and selectedIds are reset in sheet's onDismiss to avoid animation conflicts.
-        deleteInfo = nil
-        let folderToDrop = pendingDeleteFolderId
-        pendingDeleteFolderId = nil
-        Task { @MainActor in
-            await Self.tearDownForDeletion(ids)
-            for id in ids {
-                await ChatStore.shared.deleteSession(id)
-            }
-            // Delete-all-in-folder: the folder is empty now; dissolving it
-            // just drops the row (and pushes the FolderV2 tombstone).
-            if let fid = folderToDrop {
-                _ = await ChatStore.shared.dissolveFolder(fid)
-                await MainActor.run { refreshSessionList() }
-            }
-        }
-    }
-
-    /// Remove persistent psyche files for a session (Library/PsycheChat/psyche/<sessionId>/).
-    func regenerateTitle(for session: ChatSession) {
-        regenerateTitle(sessionId: session.id)
-    }
-
-    func regenerateTitle(sessionId: String) {
-        guard regeneratingTitleSessionId == nil else { return }
-        regeneratingTitleSessionId = sessionId
-
-        // [T-ios-state-publish-offmain-crash] @MainActor for the @State writes
-        Task { @MainActor in
-            defer { regeneratingTitleSessionId = nil }
-            do {
-                try await AIChatViewModel.regenerateSessionTitle(sessionId: sessionId)
-                refreshSessionList()
-            } catch {
-                AppLogger(category: "RegenerateTitle").error(
-                    "session=\(sessionId) failed: \(error.localizedDescription) — \(String(describing: error))"
-                )
-            }
         }
     }
 }

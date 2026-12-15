@@ -15,14 +15,22 @@ enum OpenAIModelsAPI {
 
     private static let defaultBaseURL = "https://api.openai.com"
 
-    static func fetchModels(apiKey: String, baseURL: String? = nil, appendV1Suffix: Bool = true, forceRefresh: Bool = false, userAgent: String? = nil) async throws -> [LLMModel] {
-        if !forceRefresh, let cached = OpenAIModelsCache.load(credential: apiKey) {
+    static func fetchModels(
+        apiKey: String,
+        baseURL: String? = nil,
+        appendV1Suffix: Bool = true,
+        forceRefresh: Bool = false,
+        userAgent: String? = nil,
+        expectedProtocol: ModelListParsing.EndpointProtocol? = nil
+    ) async throws -> [LLMModel] {
+        let isCustomBase = baseURL != nil
+        let base = appendV1Suffix ? stripV1Suffix(baseURL ?? defaultBaseURL) : (baseURL ?? defaultBaseURL)
+        let cacheKey = "\(apiKey)|\(base)|\(expectedProtocol?.rawValue ?? "any")"
+        if !forceRefresh, let cached = OpenAIModelsCache.load(credential: cacheKey) {
             logger.info("Returning \(cached.count) cached models (API key)")
             return cached
         }
 
-        let isCustomBase = baseURL != nil
-        let base = appendV1Suffix ? stripV1Suffix(baseURL ?? defaultBaseURL) : (baseURL ?? defaultBaseURL)
         let v1Path = appendV1Suffix ? "/v1" : ""
         guard let url = URL(string: URLBuilding.join(base, v1Path, "/models")) else {
             throw LLMError.providerError(message: "Invalid base URL: \(base)")
@@ -31,9 +39,9 @@ enum OpenAIModelsAPI {
         request.httpMethod = "GET"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         if let ua = userAgent { request.setValue(ua, forHTTPHeaderField: "User-Agent") }
-        logger.info("Fetching OpenAI models (API key auth, custom base: \(isCustomBase), appendV1: \(appendV1Suffix))")
-        let models = try await performFetch(request, filterOpenAIOnly: !isCustomBase)
-        OpenAIModelsCache.save(models, credential: apiKey)
+        logger.info("Fetching OpenAI models (API key auth, custom base: \(isCustomBase), appendV1: \(appendV1Suffix), protocol: \(expectedProtocol?.rawValue ?? "any"))")
+        let models = try await performFetch(request, filterOpenAIOnly: !isCustomBase, expectedProtocol: expectedProtocol)
+        OpenAIModelsCache.save(models, credential: cacheKey)
         return models
     }
 
@@ -343,7 +351,11 @@ enum OpenAIModelsAPI {
         }
     }
 
-    private static func performFetch(_ request: URLRequest, filterOpenAIOnly: Bool = true) async throws -> [LLMModel] {
+    private static func performFetch(
+        _ request: URLRequest,
+        filterOpenAIOnly: Bool = true,
+        expectedProtocol: ModelListParsing.EndpointProtocol? = nil
+    ) async throws -> [LLMModel] {
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = response as? HTTPURLResponse
         let statusCode = http?.statusCode ?? -1
@@ -374,8 +386,13 @@ enum OpenAIModelsAPI {
         let chatPrefixes = ["gpt-", "o1", "o3", "o4-", "codex-", "chatgpt-"]
         let excludeSuffixes = ["-instruct", "-realtime", "-audio", "-transcribe", "-tts", "-embedding"]
 
+        var protocolFilteredCount = 0
         let models = modelsArray.compactMap { raw -> LLMModel? in
             guard let (id, item) = ModelListParsing.entry(raw) else { return nil }
+            guard ModelListParsing.isCompatible(entry: item, with: expectedProtocol) else {
+                protocolFilteredCount += 1
+                return nil
+            }
 
             if filterOpenAIOnly {
                 let isChatModel = chatPrefixes.contains { id.hasPrefix($0) }
@@ -455,6 +472,9 @@ enum OpenAIModelsAPI {
         }
 
         let enriched = ModelsDevAPI.enrichModels(models)
+        if protocolFilteredCount > 0 {
+            logger.info("Filtered \(protocolFilteredCount) model(s) incompatible with protocol \(expectedProtocol?.rawValue ?? "any")")
+        }
         logger.info("Fetched \(modelsArray.count) total models, \(enriched.count) returned (filterOpenAIOnly: \(filterOpenAIOnly))")
         if let first = modelsArray.first, JSONSerialization.isValidJSONObject(first),
            let debugData = try? JSONSerialization.data(withJSONObject: first, options: [.prettyPrinted, .sortedKeys]),
@@ -530,8 +550,16 @@ struct ModelListFetchError: LocalizedError {
 /// [T-ios-model-refresh-visible] Reading an OpenAI-compatible /models body.
 /// Mirrors Android `OpenAIModelsApi.modelArray()` / `errorSnippet()`.
 enum ModelListParsing {
+    enum EndpointProtocol: String, Equatable, Hashable {
+        case chatCompletions = "chat-completions"
+        case responses = "responses"
+        case messages = "messages"
+        case generateContent = "generate-content"
+    }
+
     private static let listKeys = ["data", "models", "items", "results", "result"]
     private static let idKeys = ["id", "model", "model_id", "name"]
+    private static let protocolKeys = ["protocol", "protocols", "supported_protocols", "api_protocol", "endpoints"]
 
     /// The model list inside a response body, or nil when there is none:
     /// `{data|models|items|results|result: [...]}`, the same one level down
@@ -639,6 +667,61 @@ enum ModelListParsing {
         }
         guard let v = value, v > 0 else { return nil }
         return v
+    }
+
+    static func supportedProtocols(of object: [String: Any]) -> Set<EndpointProtocol>? {
+        var rawValues: [String] = []
+
+        func collect(_ raw: Any?) {
+            if let s = raw as? String {
+                rawValues.append(s)
+            } else if let arr = raw as? [String] {
+                rawValues.append(contentsOf: arr)
+            } else if let arr = raw as? [Any] {
+                for element in arr {
+                    if let s = element as? String { rawValues.append(s) }
+                }
+            }
+        }
+
+        for key in protocolKeys {
+            collect(object[key])
+        }
+        if let api = object["api"] as? String {
+            rawValues.append(api)
+        } else if let apiDict = object["api"] as? [String: Any] {
+            for key in protocolKeys {
+                collect(apiDict[key])
+            }
+        }
+
+        var recognized = Set<EndpointProtocol>()
+        for raw in rawValues {
+            let norm = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: "_", with: "-")
+            guard !norm.isEmpty else { continue }
+            if norm == "chat-completions" || norm == "chat" || norm == "openai"
+                || norm == "openai-chat" || norm.hasSuffix("/chat/completions") {
+                recognized.insert(.chatCompletions)
+            } else if norm == "responses" || norm == "openai-responses"
+                || norm.hasSuffix("/responses") {
+                recognized.insert(.responses)
+            } else if norm == "messages" || norm == "anthropic"
+                || norm == "anthropic-messages" || norm.hasSuffix("/messages") {
+                recognized.insert(.messages)
+            } else if norm == "generate-content" || norm == "gemini"
+                || norm == "google" || norm.contains(":generatecontent") {
+                recognized.insert(.generateContent)
+            }
+        }
+        return recognized.isEmpty ? nil : recognized
+    }
+
+    static func isCompatible(entry object: [String: Any], with expected: EndpointProtocol?) -> Bool {
+        guard let expected else { return true }
+        guard let supported = supportedProtocols(of: object), !supported.isEmpty else { return true }
+        return supported.contains(expected)
     }
 }
 // END ModelListParsing
