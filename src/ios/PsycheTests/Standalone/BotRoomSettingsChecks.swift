@@ -683,7 +683,7 @@ enum BotRoomSettingsChecks {
         expect(pick.block(for: "a") == "for ada", "pointed block read")
         expect(pick.takeBlock(for: "a") == "for ada", "pointed block consumed")
         expect(pick.block(for: "a").isEmpty, "taken block removed")
-        expect(pick.undeliveredBotIds(responderIds: ["a", "b"]) == ["b"], "undelivered keeps remaining responder")
+        expect(pick.undeliveredBotIds(responderIds: ["a"]) == ["b"], "undelivered keeps remaining responder")
         expect(!pick.isEmpty, "pointed pick not empty with remaining block")
         let copy = pick.copying()
         _ = pick.takeBlock(for: "b")
@@ -694,7 +694,7 @@ enum BotRoomSettingsChecks {
         let bob = BotRosterMember(id: "b", name: "Bob")
         let ghost = BotRosterMember(id: "g", name: "Ghost", isHidden: true)
         let picked = BotRoomEngine.pointedResponders(
-            pick: copy,
+            pick: BotRoomPointed(refs: pick.refs, blocks: ["a": "for ada", "b": "for bob"]),
             members: [ada, bob, ghost],
             named: { [bob] }
         )

@@ -163,7 +163,7 @@ struct BotRoomPointed: Codable, Equatable, Sendable {
     }
 
     var isEmpty: Bool {
-        refs.isEmpty && blocks.isEmpty
+        blocks.isEmpty
     }
 
     func botIds() -> [String] {
