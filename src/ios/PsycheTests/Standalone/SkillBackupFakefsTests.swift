@@ -55,7 +55,13 @@ check("script is a file", !entries[2].1)
 
 print("\n▶️  source invariants")
 let root = "../../"
-func src(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func src(_ p: String) -> String {
+    if p == "Agent/Session/SkillStore.swift" {
+        let parts = ["SkillStore.swift", "SkillStore+DB.swift", "SkillStore+BundledSkills.swift", "SkillStore+SkillMD.swift", "SkillStore+Import.swift", "SkillStore+Files.swift", "SkillStore+Sync.swift", "SkillStore+Remote.swift", "SkillStore+CloudSync.swift", "SkillZipPackager.swift", "SkillStore+ZipReader.swift"]
+        return parts.map { (try? String(contentsOfFile: root + "Agent/Session/" + $0, encoding: .utf8)) ?? "" }.joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let coord = src("Agent/ISH/ISHExecutionCoordinator.swift")
 let importer = src("Agent/Backup/BackupImporter+Categories.swift")
 let store = src("Agent/Session/SkillStore.swift")

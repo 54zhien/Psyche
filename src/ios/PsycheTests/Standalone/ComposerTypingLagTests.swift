@@ -25,7 +25,7 @@ func src(_ rel: String) -> String {
     (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let loc = src("Shared/AppLocalization.swift")
-let store = src("Providers/ProviderConfigStore.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { src("Providers/" + $0) }.joined(separator: "\n")
 check("sources found", !loc.isEmpty && !store.isEmpty)
 
 print("\n▶️  1. plain literals resolve to the cached StaticString overload")
@@ -104,7 +104,7 @@ check("source: entry(for:) uses the index, no linear scans left",
       && !store.contains("config.modelEntries.first(where: { $0.legacyColonCompositeKey == entryId })"))
 
 print("\n▶️  4. FloatingToolBar takes one block snapshot per render")
-let bar = src("Views/Chat/ToolLiveSheet.swift")
+let bar = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { src($0) }.joined(separator: "\n")
 check("body snapshots once and hands it to collapsedBar",
       bar.contains("let facts = blockFacts\n        Group {\n            if runningAgentIdx(in: facts) != nil {")
       && bar.contains("collapsedBar(now: Date(), facts: facts)"))

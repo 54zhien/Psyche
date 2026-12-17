@@ -41,7 +41,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 let jsFile = source("Agent/BrowserUse/BrowserUseJavaScript.swift")
-let manager = source("Agent/BrowserUse/BrowserUseManager.swift")
+let manager = ["Agent/BrowserUse/BrowserUseManager.swift","Agent/BrowserUse/BrowserUseManager+Navigation.swift","Agent/BrowserUse/BrowserUseManager+CookiesAndJS.swift","Agent/BrowserUse/BrowserUseManager+InputAndEval.swift","Agent/BrowserUse/BrowserUseManager+Delegates.swift","Agent/BrowserUse/BrowserUseManager+Support.swift"].map { source($0) }.joined(separator: "\n")
 let debug = source("Debug/DebugJSONRPC.swift")
 check("sources readable", !jsFile.isEmpty && !manager.isEmpty && !debug.isEmpty)
 

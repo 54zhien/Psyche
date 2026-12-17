@@ -62,6 +62,11 @@ func checkEq<T: Equatable>(_ label: String, _ a: T, _ b: T) {
 }
 
 func source(_ rel: String) -> String {
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
@@ -298,7 +303,7 @@ do {
 
 print("\n▶️  7. shipping sources still carry both fixes")
 do {
-    let oai = codeOnly(source("Providers/OpenAI/OpenAIAgentProvider.swift"))
+    let oai = codeOnly(["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n"))
     let persist = codeOnly(source("Agent/Chat/AIChatViewModel+Persistence.swift"))
     let vm = codeOnly(chatViewModelSource())
     if oai.isEmpty || persist.isEmpty || vm.isEmpty {

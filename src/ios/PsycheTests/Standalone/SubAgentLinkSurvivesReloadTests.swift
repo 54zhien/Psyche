@@ -49,7 +49,7 @@ check("NEW: the mirror tick re-attaches the link → tap opens the child", run(r
 print("\n══ [2] source ══")
 let runner = source("Agent/Jobs/HelperRunner.swift")
 let reg = source("Agent/Jobs/AgentJobRegistry.swift")
-let tls = source("Views/Chat/ToolLiveSheet.swift")
+let tls = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
 let sheet = source("Views/Chat/HelperSheet.swift")
 check("re-attach helper exists and writes only on change",
       runner.contains("func reattachHelperBlock(toolUseId: String, childId: String, agentName: String?) {")

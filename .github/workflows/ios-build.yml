@@ -89,7 +89,8 @@ jobs:
       - name: Verify BotPromptBuilder (WP-6A)
         run: |
           set -euo pipefail
-          xcrun swiftc src/ios/Agent/Bots/BotPromptBuilder.swift \
+          xcrun swiftc src/ios/Agent/Bots/BotPromptGuidance.swift \
+            src/ios/Agent/Bots/BotPromptBuilder.swift \
             src/ios/PsycheTests/Standalone/BotPromptBuilderChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-prompt-builder-checks"
           "$RUNNER_TEMP/psyche-bot-prompt-builder-checks"
@@ -148,6 +149,115 @@ jobs:
             src/ios/PsycheTests/Standalone/BotRoomModelsChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-room-models-checks"
           "$RUNNER_TEMP/psyche-bot-room-models-checks"
+
+      - name: Verify Bot guides
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotGuides.swift \
+            src/ios/PsycheTests/Standalone/BotGuidesChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-guides-checks"
+          "$RUNNER_TEMP/psyche-bot-guides-checks"
+
+      - name: Verify Bot routines & proactivity
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotRoutineModels.swift \
+            src/ios/Agent/Bots/BotRoutineStore.swift \
+            src/ios/Agent/Bots/BotRoutineEngine.swift \
+            src/ios/Agent/Bots/BotRoutineTools.swift \
+            src/ios/Agent/Bots/BotProactivity.swift \
+            src/ios/PsycheTests/Standalone/BotRoutineChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-routine-checks"
+          "$RUNNER_TEMP/psyche-bot-routine-checks"
+
+      - name: Verify Bot approval & pause policy
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotModels.swift \
+            src/ios/Agent/Bots/BotApprovalPolicy.swift \
+            src/ios/Agent/Bots/BotPausePolicy.swift \
+            src/ios/PsycheTests/Standalone/BotApprovalChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-approval-checks"
+          "$RUNNER_TEMP/psyche-bot-approval-checks"
+
+      - name: Verify Bot memory upkeep
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotMemoryJournal.swift \
+            src/ios/Agent/Bots/BotAboutMe.swift \
+            src/ios/Agent/Bots/BotThreadNotes.swift \
+            src/ios/Agent/Bots/BotMemoryUpkeep.swift \
+            src/ios/PsycheTests/Standalone/BotMemoryUpkeepChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-memory-upkeep-checks"
+          "$RUNNER_TEMP/psyche-bot-memory-upkeep-checks"
+
+      - name: Verify Bot recall
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotSummaryCache.swift \
+            src/ios/Agent/Bots/BotRecallTool.swift \
+            src/ios/PsycheTests/Standalone/BotRecallChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-recall-checks"
+          "$RUNNER_TEMP/psyche-bot-recall-checks"
+
+      - name: Verify Bot webhook API
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotAPIAuth.swift \
+            src/ios/Agent/Bots/BotWebhookStore.swift \
+            src/ios/Agent/Bots/BotWebhookTrigger.swift \
+            src/ios/PsycheTests/Standalone/BotWebhookAPIChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-webhook-api-checks"
+          "$RUNNER_TEMP/psyche-bot-webhook-api-checks"
+
+      - name: Verify Bot API HTTP host & parser
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotAPIHTTP.swift \
+            src/ios/PsycheTests/Standalone/BotAPIHostChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-api-host-checks"
+          "$RUNNER_TEMP/psyche-bot-api-host-checks"
+
+      - name: Verify Bot API image staging
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotAPIAuth.swift \
+            src/ios/Agent/Bots/BotAPIImageStaging.swift \
+            src/ios/PsycheTests/Standalone/BotAPIImageStagingChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-api-image-checks"
+          "$RUNNER_TEMP/psyche-bot-api-image-checks"
+
+      - name: Verify Bot API thread store
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotAPIThreadStore.swift \
+            src/ios/PsycheTests/Standalone/BotAPITriggerDispatcherChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-api-thread-store-checks"
+          "$RUNNER_TEMP/psyche-bot-api-thread-store-checks"
+
+      - name: Verify Bot handoff tick, side questions & findings
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
+            src/ios/Agent/Bots/BotHandoffLedger.swift \
+            src/ios/Agent/Bots/BotHandoffTickRunner.swift \
+            src/ios/Agent/Bots/BotSideQuestions.swift \
+            src/ios/Agent/Bots/BotFindings.swift \
+            src/ios/PsycheTests/Standalone/BotHandoffTickChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-handoff-tick-checks"
+          "$RUNNER_TEMP/psyche-bot-handoff-tick-checks"
+
+      - name: Verify advanced Bot room settings
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
+            src/ios/Agent/Bots/BotRoomEngine.swift \
+            src/ios/Agent/Bots/BotRoomContext.swift \
+            src/ios/Agent/Bots/BotRoomModels.swift \
+            src/ios/Agent/Bots/BotRoomPlanStore.swift \
+            src/ios/PsycheTests/Standalone/BotRoomSettingsChecks.swift \
+            -o "$RUNNER_TEMP/psyche-bot-room-settings-checks"
+          "$RUNNER_TEMP/psyche-bot-room-settings-checks"
 
       - name: Verify Pure Bot Mode
         run: |

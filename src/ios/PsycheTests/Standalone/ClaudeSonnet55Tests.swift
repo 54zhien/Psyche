@@ -16,7 +16,14 @@ func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
 let root = FileManager.default.currentDirectoryPath + "/../../"
-func src(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func src(_ p: String) -> String {
+    if p == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { src("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let types = src("Providers/LLMTypes.swift")
 let catalog = src("Providers/ThinkingLevelCatalog.swift")
 let provider = src("Providers/Anthropic/AnthropicProvider.swift")

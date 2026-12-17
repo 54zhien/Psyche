@@ -207,7 +207,7 @@ check("no BPE anywhere in the offload scan or loop", !off.contains("BPETokenizer
 check("freed tokens use the context meter's calibration",
       off.contains("let calibrationRatio = contextCalibrationRatio(for: model.id)")
       && off.contains("let candidateTokens = ContextSizeMeter.calibrated(candidate.tokens, ratio: calibrationRatio)"))
-let pers = (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/AIChatViewModel+Persistence.swift"), encoding: .utf8)) ?? ""
+let pers = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"].map { (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/" + $0), encoding: .utf8)) ?? "" }.joined(separator: "\n")
 check("cache is emptied when the VM loads a session",
       pers.contains("func loadSession() async {\n        // [T-offload-scan-cache]") && pers.contains("offloadScanCache.removeAll()"))
 // An unfinished call (no tool_result yet) is neither offloaded nor cached: the

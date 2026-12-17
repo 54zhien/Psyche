@@ -27,6 +27,11 @@ func gap(_ l: String, _ closed: Bool) {
     if closed { print("  ✅ \(l) (gap closed)") } else { print("  ⚠️ KNOWN GAP: \(l)") }
 }
 func source(_ rel: String) -> String {
+    if rel == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { source("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""

@@ -307,7 +307,13 @@ func source(_ rel: String) -> String {
     var root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     while !FileManager.default.fileExists(atPath: root.appendingPathComponent(rel).path),
           root.pathComponents.count > 1 { root.deleteLastPathComponent() }
-    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    let direct = (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel.hasSuffix("Views/Providers/ProviderInstanceDetailView.swift") {
+        let sibling = root.appendingPathComponent(rel).deletingLastPathComponent().appendingPathComponent("ProviderInstanceDetailSheets.swift")
+        let extra = (try? String(contentsOf: sibling, encoding: .utf8)) ?? ""
+        return direct + "\n" + extra
+    }
+    return direct
 }
 let types = source("src/ios/Providers/ProviderTypes.swift")
 let llm = source("src/ios/Providers/LLMTypes.swift")

@@ -68,7 +68,8 @@ final class LocalSwiftBotRuntime: BotRuntime {
             request.prompt,
             origin: .job(jobId: "bot-\(request.initiator.rawValue)-\(turnId.prefix(8))"),
             silent: request.initiator != .person,
-            bypassContextPrompt: request.initiator != .person
+            bypassContextPrompt: request.initiator != .person,
+            attachmentURLs: request.attachments
         )
 
         if case .rejected(let reason) = outcome {

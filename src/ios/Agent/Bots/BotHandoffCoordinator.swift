@@ -14,6 +14,36 @@ extension Notification.Name {
     static let botHandoffsDidChange = Notification.Name("PsycheBotHandoffsDidChange")
 }
 
+/// Expiry policy applied by the adaptive handoff tick (upstream `runtime.ts`
+/// defaults: queue 24h, input wait infinite unless configured, stall 4h).
+struct BotHandoffTickPolicy: Equatable, Sendable {
+    /// A queued handoff that never started (or a resume never delivered) fails
+    /// as expired after this window. `0` disables queue expiry.
+    var queueExpiry: TimeInterval = 24 * 60 * 60
+    /// A `needs_input` child whose person never answered expires after this
+    /// window. `nil` (upstream default: infinite) waits however long it takes.
+    var inputExpiry: TimeInterval? = nil
+    /// Grace before an orphaned `.running` handoff (no in-flight task, no
+    /// active runtime turn, e.g. after the app was killed mid-turn) is failed
+    /// as interrupted. `0` checks immediately.
+    var orphanGrace: TimeInterval = 5
+    /// Grace before a stalled `.running` handoff fails. Currently only orphan
+    /// detection is applied; kept for parity with upstream turnStallMs.
+    var turnStall: TimeInterval = 20 * 60
+
+    init(
+        queueExpiry: TimeInterval = 24 * 60 * 60,
+        inputExpiry: TimeInterval? = nil,
+        orphanGrace: TimeInterval = 5,
+        turnStall: TimeInterval = 20 * 60
+    ) {
+        self.queueExpiry = queueExpiry
+        self.inputExpiry = inputExpiry
+        self.orphanGrace = orphanGrace
+        self.turnStall = turnStall
+    }
+}
+
 @MainActor
 final class BotHandoffCoordinator: ObservableObject {
     static let shared = BotHandoffCoordinator()
@@ -24,6 +54,11 @@ final class BotHandoffCoordinator: ObservableObject {
     /// `coordinate_bots` calls link onto the active parent assignment.
     private(set) var activeHandoffIdBySession: [String: String] = [:]
     private var runningTasks: [String: Task<Void, Never>] = [:]
+    /// Parents currently being resumed by `maybeResumeParent`, so a concurrent
+    /// tick does not compose a second resume for the same parent.
+    private var resumingParentIds: Set<String> = []
+    private var tickRunner: BotHandoffTickRunner?
+    private var tickPolicy = BotHandoffTickPolicy()
 
     private init() {}
 
@@ -40,6 +75,329 @@ final class BotHandoffCoordinator: ObservableObject {
     private func resolveBot(_ id: String) async -> BotProfile? {
         if let cached = BotStore.shared.bot(id: id) { return cached }
         return await ChatStore.shared.getBot(id)
+    }
+
+    // MARK: - Adaptive Tick Driver (handoff-ticks.ts / runtime.ts)
+
+    /// Starts the adaptive tick loop if needed, or kicks it so the next tick
+    /// re-evaluates pace after a handoff changed state. Safe to call at any
+    /// lifecycle point; a lone idle tick stops itself (`idleStopAfter == 0`).
+    func ensureTicking(now: TimeInterval? = nil) async {
+        if tickRunner == nil {
+            tickRunner = makeTickRunner()
+        }
+        guard let runner = tickRunner else { return }
+        let state = await runner.currentState()
+        if state.isRunning {
+            await runner.kick()
+        } else {
+            await runner.start(now: now)
+        }
+    }
+
+    /// Explicit start hook for the app lifecycle / tests.
+    func startTicking(now: TimeInterval? = nil) async {
+        await ensureTicking(now: now)
+    }
+
+    func stopTicking() async {
+        await tickRunner?.stop()
+    }
+
+    /// Background: the tick loop keeps running on the platform's background
+    /// execution budget (pass the remaining time when known).
+    func handleAppDidEnterBackground(now: TimeInterval? = nil) async {
+        await tickRunner?.enterBackground(now: now)
+    }
+
+    /// Foreground: lift background throttling; the loop resumes its pace on
+    /// the next tick (call `ensureTicking()` if the app may have been killed).
+    func handleAppWillEnterForeground() async {
+        await tickRunner?.enterForeground()
+    }
+
+    /// Test seam: the expiry policy applied by the tick.
+    func configureTickPolicy(_ policy: BotHandoffTickPolicy) {
+        tickPolicy = policy
+    }
+
+    func currentTickState() async -> BotHandoffTickState? {
+        await tickRunner?.currentState()
+    }
+
+    private func makeTickRunner() -> BotHandoffTickRunner {
+        BotHandoffTickRunner(
+            clock: .live,
+            budget: BotHandoffTickBudget(),
+            loadActive: {
+                await ChatStore.shared.listActiveHandoffs()
+            },
+            advance: { [weak self] records, now, budget in
+                guard let self else { return BotHandoffTickAdvanceResult() }
+                return await self.advanceHandoffTick(records: records, now: now, budget: budget)
+            }
+        )
+    }
+
+    private func kickTickingIfActive() async {
+        await tickRunner?.kick()
+    }
+
+    private func tickPriority(_ status: BotHandoffStatus) -> Int {
+        switch status {
+        case .queued, .resume:
+            return 0
+        case .waiting:
+            return 1
+        case .needsInput:
+            return 2
+        case .running:
+            return 3
+        case .completed, .failed, .cancelled:
+            return 4
+        }
+    }
+
+    /// One tick step: advances queued work, rechecks waiting parents, expires
+    /// abandoned handoffs, and reports what it did. Bounded by
+    /// `budget.maxActionsPerTick` so a ticked turn never runslides forever.
+    private func advanceHandoffTick(
+        records: [BotHandoffRecord],
+        now: TimeInterval,
+        budget: BotHandoffTickBudget
+    ) async -> BotHandoffTickAdvanceResult {
+        var result = BotHandoffTickAdvanceResult()
+        let actionLimit = max(0, budget.maxActionsPerTick)
+        var actions = 0
+
+        let ordered = records.sorted { lhs, rhs in
+            let lp = tickPriority(lhs.status)
+            let rp = tickPriority(rhs.status)
+            if lp != rp { return lp < rp }
+            if lhs.lastActivityAt != rhs.lastActivityAt {
+                return lhs.lastActivityAt < rhs.lastActivityAt
+            }
+            return lhs.id < rhs.id
+        }
+
+        for snapshot in ordered {
+            if actions >= actionLimit { break }
+            guard let record = await ChatStore.shared.getHandoff(snapshot.id),
+                  !record.status.isTerminal else {
+                continue
+            }
+
+            if record.status == .queued || record.status == .resume {
+                if let detail = queueExpiryDetail(for: record, now: now) {
+                    await expireHandoff(record, detail: detail, outcome: .expired, now: now)
+                    result.expired += 1
+                    result.advanced += 1
+                    actions += 1
+                    continue
+                }
+                if let refusal = await handoffAccessRefusal(for: record) {
+                    await expireHandoff(record, detail: refusal, outcome: .refused, now: now)
+                    result.expired += 1
+                    result.advanced += 1
+                    actions += 1
+                    continue
+                }
+                if runningTasks[record.id] != nil
+                    || activeHandoffIdBySession[record.assigneeThreadId] == record.id {
+                    result.skipped += 1
+                    continue
+                }
+                guard let targetBot = await resolveBot(record.assigneeBotId),
+                      let requesterBot = await resolveBot(record.requesterBotId) else {
+                    result.skipped += 1
+                    continue
+                }
+                var toDispatch = record
+                if toDispatch.status == .resume {
+                    toDispatch.status = .queued
+                    toDispatch.lastActivityAt = now
+                    await persistHandoff(toDispatch)
+                    result.resumed += 1
+                } else {
+                    result.advanced += 1
+                }
+                scheduleDispatch(toDispatch, targetBot: targetBot, requesterBot: requesterBot)
+                actions += 1
+                continue
+            }
+
+            switch record.status {
+            case .running:
+                if runningTasks[record.id] != nil
+                    || activeHandoffIdBySession[record.assigneeThreadId] == record.id {
+                    result.skipped += 1
+                    continue
+                }
+                if await isAssigneeRuntimeRunning(record) {
+                    result.skipped += 1
+                    continue
+                }
+                if let detail = orphanDetail(for: record, now: now) {
+                    await expireHandoff(record, detail: detail, outcome: .interrupted, now: now)
+                    result.expired += 1
+                    actions += 1
+                } else {
+                    result.skipped += 1
+                }
+
+            case .waiting:
+                guard record.reply == .resume,
+                      runningTasks[record.id] == nil,
+                      !resumingParentIds.contains(record.id),
+                      activeHandoffIdBySession[record.assigneeThreadId] != record.id else {
+                    result.skipped += 1
+                    continue
+                }
+                let children = await ChatStore.shared.listChildHandoffs(parentId: record.id)
+                let allSettled = BotHandoffLedger.allAwaitedChildrenSettled(of: record.id, in: children)
+                if allSettled {
+                    let settledChild = children.first {
+                        $0.reply == .resume && $0.status.isTerminal
+                    }
+                    if let settledChild {
+                        let hasUnreported = children.contains {
+                            $0.reply == .resume && $0.status.isTerminal && $0.reportedAt == nil
+                        }
+                        if !hasUnreported {
+                            // The app may have been interrupted after the children
+                            // were marked reported but before the parent resumed.
+                            // Clear the markers so `maybeResumeParent` rebuilds the
+                            // resume report instead of returning early forever.
+                            for var child in children where child.reply == .resume
+                                && child.status.isTerminal
+                                && child.reportedAt != nil {
+                                child.reportedAt = nil
+                                await persistHandoff(child)
+                            }
+                        }
+                        result.rechecked += 1
+                        result.resumed += 1
+                        actions += 1
+                        scheduleParentResumeFromTick(after: settledChild)
+                    } else {
+                        result.skipped += 1
+                    }
+                } else if let detail = inputExpiryDetail(for: record, children: children, now: now) {
+                    await expireHandoff(record, detail: detail, outcome: .expired, now: now)
+                    result.expired += 1
+                    actions += 1
+                } else {
+                    result.skipped += 1
+                }
+
+            case .needsInput:
+                if let detail = inputExpiryDetail(for: record, children: nil, now: now) {
+                    await expireHandoff(record, detail: detail, outcome: .expired, now: now)
+                    result.expired += 1
+                    actions += 1
+                } else {
+                    result.skipped += 1
+                }
+
+            default:
+                break
+            }
+        }
+        return result
+    }
+
+    private func scheduleDispatch(
+        _ record: BotHandoffRecord,
+        targetBot: BotProfile,
+        requesterBot: BotProfile
+    ) {
+        let task = Task { @MainActor in
+            await self.dispatchHandoff(record, targetBot: targetBot, requesterBot: requesterBot)
+        }
+        runningTasks[record.id] = task
+    }
+
+    private func queueExpiryDetail(for record: BotHandoffRecord, now: TimeInterval) -> String? {
+        guard tickPolicy.queueExpiry > 0 else { return nil }
+        let since = record.status == .queued ? record.createdAt : record.lastActivityAt
+        guard now - since >= tickPolicy.queueExpiry else { return nil }
+        return record.status == .queued
+            ? "The handoff expired because it never started."
+            : "The handoff expired because it was not resumed in time."
+    }
+
+    private func inputExpiryDetail(
+        for record: BotHandoffRecord,
+        children: [BotHandoffRecord]?,
+        now: TimeInterval
+    ) -> String? {
+        guard let window = tickPolicy.inputExpiry, window > 0 else { return nil }
+        // Upstream: only a handoff with a parentId waits on the person; a root
+        // bot asking the person never expires.
+        if record.status == .needsInput {
+            guard record.parentId != nil else { return nil }
+            let since = record.lastActivityAt
+            guard now - since >= window else { return nil }
+            return "The handoff expired because the person did not answer."
+        }
+        guard let children else { return nil }
+        let unanswered = children.filter { $0.reply == .resume && $0.status == .needsInput }
+        guard !unanswered.isEmpty else { return nil }
+        let openAwaited = children.filter { $0.reply == .resume && !$0.status.isTerminal }
+        let unansweredIds = Set(unanswered.map { $0.id })
+        let openIds = Set(openAwaited.map { $0.id })
+        // Only expire when the person's unanswered question is the sole reason
+        // the parent is still parked; work still in flight gets its chance.
+        guard openIds == unansweredIds else { return nil }
+        guard let oldest = unanswered.map({ $0.lastActivityAt }).min() else { return nil }
+        guard now - oldest >= window else { return nil }
+        return "The handoff expired because the person did not answer."
+    }
+
+    private func orphanDetail(for record: BotHandoffRecord, now: TimeInterval) -> String? {
+        let since = max(record.startedAt ?? record.lastActivityAt, record.lastActivityAt)
+        guard now - since >= max(0, tickPolicy.orphanGrace) else { return nil }
+        let prompt = record.brief.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = prompt.isEmpty ? "" : " It was working on: \(BotHandoffLedger.clipText(prompt, max: 160))"
+        return "The bot stopped before finishing (app closed or turn interrupted); this handoff did not complete.\(suffix)"
+    }
+
+    /// Re-evaluates roster reachability before a queued handoff starts, so a
+    /// bot that became private/hidden or was removed is refused at the next tick.
+    private func handoffAccessRefusal(for record: BotHandoffRecord) async -> String? {
+        guard let requester = await resolveBot(record.requesterBotId),
+              let assignee = await resolveBot(record.assigneeBotId) else {
+            return nil
+        }
+        let from = AIChatViewModel.rosterMember(for: requester)
+        let target = AIChatViewModel.rosterMember(for: assignee)
+        return BotPeerRoster.reachRefusal(from: from, target: target)
+    }
+
+    private func isAssigneeRuntimeRunning(_ record: BotHandoffRecord) async -> Bool {
+        let bot = await resolveBot(record.assigneeBotId)
+        let runtime = BotRuntimeRegistry.shared.runtime(for: bot?.executionTarget ?? .localIOS)
+            ?? LocalSwiftBotRuntime.shared
+        return runtime.isRunning(sessionId: record.assigneeThreadId)
+    }
+
+    private func expireHandoff(
+        _ record: BotHandoffRecord,
+        detail: String,
+        outcome: BotHandoffOutcome,
+        now: TimeInterval
+    ) async {
+        var expired = record
+        expired.status = .failed
+        expired.outcome = outcome
+        expired.outcomeDetail = BotHandoffLedger.clipText(detail, max: BotHandoffLimits.defaultLimits.detailMax)
+        expired.lastActivityAt = now
+        expired.finishedAt = now
+        await persistHandoff(expired)
+        runningTasks.removeValue(forKey: record.id)
+        if expired.parentId != nil {
+            scheduleParentResumeFromTick(after: expired)
+        }
     }
 
     // MARK: - Request & Receipt Types
@@ -373,14 +731,9 @@ final class BotHandoffCoordinator: ObservableObject {
         }
 
         for entry in toDispatch {
-            let record = entry.record
-            let targetBot = entry.target
-            let requesterBot = req.requesterBot
-            let task = Task { @MainActor in
-                await self.dispatchHandoff(record, targetBot: targetBot, requesterBot: requesterBot)
-            }
-            runningTasks[record.id] = task
+            scheduleDispatch(entry.record, targetBot: entry.target, requesterBot: req.requesterBot)
         }
+        await ensureTicking(now: now)
 
         let effectiveReply: BotHandoffReply = mode == .notify ? .none : req.reply
         let returnClause = Self.sameTurnReturnsNote(for: effectiveReply)
@@ -486,6 +839,7 @@ final class BotHandoffCoordinator: ObservableObject {
 
         await persistHandoff(current)
         await maybeResumeParent(after: current)
+        await ensureTicking()
     }
 
     // MARK: - Parent Settlement & Resume
@@ -493,7 +847,32 @@ final class BotHandoffCoordinator: ObservableObject {
     private func maybeResumeParent(after child: BotHandoffRecord) async {
         guard child.reply == .resume,
               let parentId = child.parentId,
-              var parent = await ChatStore.shared.getHandoff(parentId),
+              !resumingParentIds.contains(parentId) else {
+            return
+        }
+        resumingParentIds.insert(parentId)
+        defer { resumingParentIds.remove(parentId) }
+        await resumeParent(after: child, parentId: parentId)
+    }
+
+    /// Tick path: resume the parent on its own task so a long parent turn does
+    /// not hold the adaptive tick runner. The marker is set synchronously so
+    /// a following tick cannot compose a second resume for the same parent.
+    private func scheduleParentResumeFromTick(after child: BotHandoffRecord) {
+        guard child.reply == .resume,
+              let parentId = child.parentId,
+              !resumingParentIds.contains(parentId) else {
+            return
+        }
+        resumingParentIds.insert(parentId)
+        Task { @MainActor in
+            defer { resumingParentIds.remove(parentId) }
+            await self.resumeParent(after: child, parentId: parentId)
+        }
+    }
+
+    private func resumeParent(after child: BotHandoffRecord, parentId: String) async {
+        guard var parent = await ChatStore.shared.getHandoff(parentId),
               !parent.status.isTerminal else {
             return
         }
@@ -658,10 +1037,8 @@ final class BotHandoffCoordinator: ObservableObject {
         record.lastActivityAt = now
         await persistHandoff(record)
 
-        let task = Task { @MainActor in
-            await self.dispatchHandoff(record, targetBot: targetBot, requesterBot: requesterBot)
-        }
-        runningTasks[record.id] = task
+        scheduleDispatch(record, targetBot: targetBot, requesterBot: requesterBot)
+        await ensureTicking()
 
         let receipt = CoordinateReceipt(
             handoffId: record.id,
@@ -710,6 +1087,7 @@ final class BotHandoffCoordinator: ObservableObject {
         if record.parentId != nil {
             await maybeResumeParent(after: record)
         }
+        await kickTickingIfActive()
         return true
     }
 

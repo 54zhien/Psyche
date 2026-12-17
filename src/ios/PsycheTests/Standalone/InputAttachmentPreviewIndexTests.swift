@@ -35,7 +35,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(decoding: d, as: UTF8.self))
 }
 
-let bar = source("Views/Chat/ChatInputBar.swift")
+let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { source("Views/Chat/" + $0) }.joined(separator: "\n")
 guard let block = between(bar, "// BEGIN previewStartIndex", "// END previewStartIndex") else {
     print("❌ previewStartIndex block not found"); exit(1)
 }

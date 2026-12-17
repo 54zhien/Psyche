@@ -33,6 +33,11 @@ func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
 func source(_ rel: String) -> String {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if rel == "NativeOffloads/ModelUseOffloadBridge.swift" {
+        return ["ModelUseOffloadBridge.swift", "ModelUseOffloadBridge+Media.swift"]
+            .compactMap { try? String(contentsOf: root.appendingPathComponent("NativeOffloads/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func json(_ obj: Any) -> String {

@@ -15,7 +15,7 @@ let ios = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func read(_ rel: String) -> String { (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? "" }
 
-let sheet = read("Views/Chat/ToolLiveSheet.swift")
+let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { read($0) }.joined(separator: "\n")
 let toast = read("Views/Chat/Markdown/Support/PsycheToast.swift")
 let settings = read("Views/Settings/AppearanceSettingsView.swift")
 
@@ -31,7 +31,7 @@ check("the lift preview keeps the tile's rounded shape",
       mount.contains(".contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))"))
 check("the menu is NOT inside ToolPreviewThumbnail (it renders itself again for a sub agent)",
       {
-          guard let s = sheet.range(of: "private struct ToolPreviewThumbnail: View {") else { return false }
+          guard let s = sheet.range(of: "struct ToolPreviewThumbnail: View {") else { return false }
           let tail = sheet[s.upperBound...]
           let end = tail.range(of: "\n}\n").map { tail[..<$0.lowerBound] } ?? tail
           return !end.contains(".contextMenu")
@@ -52,9 +52,9 @@ check("the toast wraps instead of truncating a long hint", toast.contains("label
 
 // The status bar itself: long-press toggles the preview (the in-place way back).
 let barBody: String = {
-    guard let s = sheet.range(of: "private struct ToolStatusBar: View {") else { return "" }
+    guard let s = sheet.range(of: "struct ToolStatusBar: View {") else { return "" }
     let t = sheet[s.upperBound...]
-    return String(t[..<(t.range(of: "private func move(to idx: Int)")?.lowerBound ?? t.endIndex)])
+    return String(t[..<(t.range(of: "func move(to idx: Int)")?.lowerBound ?? t.endIndex)])
 }()
 check("the status bar's long-press menu toggles the preview window",
       barBody.contains(".contextMenu {") && barBody.contains("Toggle(isOn: FloatingToolBar.toolPreviewBinding)")

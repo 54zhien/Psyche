@@ -322,6 +322,24 @@ extension AIChatViewModel {
         if let behaviorFragment = model.agentBehaviorPromptFragment {
             parts.append(BotPromptPart(id: "model-behavior", label: "Model behavior", text: "\n\n" + behaviorFragment))
         }
+        // [T-bot-prompt-guidance] OpenBot-parity guidance (asking, grounding,
+        // sources, answer format, read_guide pointer, dates/state, GPT context
+        // gathering, subagents, unattended routine mode). Stable prefix; gated
+        // on the Bot's tool policy, user_ask exposure, run mode and model.
+        // The legacy "Current time (approximate)" fragment above stays in the
+        // base prompt unchanged so non-bot chats and tests keep their behavior.
+        let guidanceRunMode: BotPromptGuidance.RunMode =
+            sessionSource == "scheduled" ? .routine : .attended
+        parts.append(contentsOf: BotPromptBuilder.guidanceParts(
+            runMode: guidanceRunMode,
+            canAsk: userAskExposed && !isHelper,
+            canDelegate: effectiveSubAgentsToolEnabled && !isHelper,
+            readGuideAvailable: !isHelper,
+            browserEnabled: effectiveBrowserToolEnabled,
+            shellEnabled: effectiveShellToolEnabled,
+            modelID: model.id,
+            modelProvider: model.provider
+        ))
         var availabilityFragment: String? = nil
         if !bot.isPrivate {
             let members = currentRosterMembers()
@@ -367,7 +385,16 @@ extension AIChatViewModel {
         let defs = Self.botManagementToolDefinitions(for: bot)
             + Self.botCoordinationToolDefinitions(for: bot)
             + Self.botRoomToolDefinitions(for: bot)
+            + Self.botExtraToolDefinitions(for: bot)
         guard !defs.isEmpty else { return "" }
-        return defs.map { "- \($0.name): \($0.description)\n" }.joined()
+        let bullets = defs.map { "- \($0.name): \($0.description)\n" }.joined()
+        return bullets + """
+        Routine & proactivity rules:
+        - Offer a check-in (`offer_check_in`) only when there is something genuinely worth raising; keep offers spaced out and never spam.
+        - Keep `update_plan` steps short and mark exactly one step in progress; leave finished work marked done.
+        - `read_bot_findings` reads what other Bots found — use it before asking a Bot again.
+        - `recall_earlier_results` searches earlier (compacted) conversation history when you need a detail that fell out of context.
+        - `ask_side_question` is for a focused aside; it must not replace the main task.
+        """ + "\n"
     }
 }

@@ -19,6 +19,7 @@ struct BotEditorSheet: View {
     @ObservedObject private var botStore = BotStore.shared
     @ObservedObject private var providerStore = ProviderConfigStore.shared
     @ObservedObject private var mcpStore = MCPStore.shared
+    @ObservedObject private var skillStore = SkillStore.shared
 
     @State private var name: String
     @State private var icon: String
@@ -35,6 +36,16 @@ struct BotEditorSheet: View {
     @State private var subAgentsEnabled: Bool
     @State private var inheritAllMCPServers: Bool
     @State private var selectedMCPIds: Set<String>
+    @State private var inheritAllSkills: Bool
+    @State private var selectedSkillIds: Set<String>
+    @State private var selectedTemplateId: String?
+    @State private var approvalMode: BotApprovalMode
+    @State private var autoApproveRules: BotAutoApproveRules
+    @State private var alwaysAllow: [String]
+    @State private var newAlwaysAllowEntry: String
+    @State private var alwaysAllowError: String?
+    @State private var isPaused: Bool
+    @State private var pausedAt: Date?
     @State private var didLoadSoul = false
     @State private var isSaving = false
 
@@ -46,6 +57,7 @@ struct BotEditorSheet: View {
 
         let policy = existingBot?.toolPolicy ?? .default
         let allowedMCP = policy.allowedMCPServerIds
+        let allowedSkills = policy.allowedSkillIds
 
         _name = State(initialValue: existingBot?.name ?? "")
         _icon = State(initialValue: existingBot?.icon ?? "")
@@ -62,6 +74,16 @@ struct BotEditorSheet: View {
         _subAgentsEnabled = State(initialValue: policy.subAgentsEnabled)
         _inheritAllMCPServers = State(initialValue: allowedMCP == nil)
         _selectedMCPIds = State(initialValue: Set(allowedMCP ?? []))
+        _inheritAllSkills = State(initialValue: allowedSkills == nil)
+        _selectedSkillIds = State(initialValue: Set(allowedSkills ?? []))
+        _selectedTemplateId = State(initialValue: nil)
+        _approvalMode = State(initialValue: existingBot?.approvalMode ?? .defaultMode)
+        _autoApproveRules = State(initialValue: existingBot?.autoApproveRules ?? .default)
+        _alwaysAllow = State(initialValue: BotApprovalPolicy.normalizedAlwaysAllowList(existingBot?.alwaysAllow ?? []))
+        _newAlwaysAllowEntry = State(initialValue: "")
+        _alwaysAllowError = State(initialValue: nil)
+        _isPaused = State(initialValue: existingBot?.isPaused ?? false)
+        _pausedAt = State(initialValue: existingBot?.pausedAt)
     }
 
     private var isMain: Bool { existingBot?.isMain == true }
@@ -80,10 +102,15 @@ struct BotEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if existingBot == nil {
+                    templateSection
+                }
                 identitySection
                 personalitySection
                 modelSection
                 capabilitiesSection
+                approvalsSection
+                pauseSection
                 executionSection
             }
             .navigationTitle(Text(LocalizedStringKey(existingBot == nil ? "New Bot" : "Edit Bot")))
@@ -106,7 +133,93 @@ struct BotEditorSheet: View {
                 guard !inherit, selectedMCPIds.isEmpty else { return }
                 selectedMCPIds = Set(mcpStore.servers.filter(\.enabled).map(\.id))
             }
+            .onChange(of: inheritAllSkills) { inherit in
+                guard !inherit, selectedSkillIds.isEmpty else { return }
+                selectedSkillIds = Set(skillStore.skills.filter(\.isEnabled).map(\.id))
+            }
+            .onChange(of: selectedTemplateId) { templateId in
+                guard let id = templateId,
+                      let template = BotTemplates.template(id: id) else { return }
+                applyTemplate(template)
+            }
+            .onChange(of: isPaused) { paused in
+                if paused {
+                    if pausedAt == nil {
+                        pausedAt = existingBot?.pausedAt ?? Date()
+                    }
+                } else {
+                    pausedAt = nil
+                }
+            }
         }
+    }
+
+    // MARK: - Template
+
+    private var selectedTemplate: BotTemplate? {
+        guard let selectedTemplateId else { return nil }
+        return BotTemplates.template(id: selectedTemplateId)
+    }
+
+    private var templateSection: some View {
+        Section {
+            Picker("Start from", selection: $selectedTemplateId) {
+                Text("Blank").tag(String?.none)
+                ForEach(BotTemplates.all) { template in
+                    Text(verbatim: template.name).tag(Optional(template.id))
+                }
+            }
+        } header: {
+            Text("Template")
+        } footer: {
+            if let template = selectedTemplate {
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    Text(verbatim: template.summary)
+                    Text(verbatim: template.needs)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                }
+            } else {
+                Text("Choose a template to fill in the name, role, personality and icon. You can edit every field afterwards.")
+            }
+        }
+    }
+
+    private func applyTemplate(_ template: BotTemplate) {
+        name = template.name
+        roleSummary = template.summary
+        icon = Self.iconEmoji(for: template)
+        soulBody = Self.bodyFittingTokenLimit(template.instructions)
+    }
+
+    private static func iconEmoji(for template: BotTemplate) -> String {
+        switch template.icon {
+        case "IconChartBar": return "📊"
+        case "IconZoomQuestion": return "🔍"
+        case "IconUsersGroup": return "👥"
+        case "IconCalendarTime": return "🗓️"
+        case "IconListCheck": return "✅"
+        default: return template.icon.isEmpty ? "✨" : template.icon
+        }
+    }
+
+    /// Truncates a template's prompt on a word boundary so the SOUL.md body stays within the token cap.
+    private static func bodyFittingTokenLimit(_ body: String) -> String {
+        guard SoulStore.tokenCount(body) > SoulStore.bodyTokenLimit else { return body }
+        let words = body.split(whereSeparator: { $0.isWhitespace }).map { String($0) }
+        var low = 0
+        var high = words.count
+        var best = ""
+        while low <= high {
+            let mid = (low + high) / 2
+            let candidate = words.prefix(mid).joined(separator: " ")
+            if SoulStore.tokenCount(candidate) <= SoulStore.bodyTokenLimit {
+                best = candidate
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return best
     }
 
     // MARK: - Identity
@@ -249,6 +362,33 @@ struct BotEditorSheet: View {
                     }
                 }
             }
+
+            Toggle("Inherit All Enabled Skills", isOn: $inheritAllSkills)
+
+            if !inheritAllSkills {
+                if skillStore.skills.isEmpty {
+                    Text("No skills installed")
+                        .foregroundStyle(PsycheColors.textSecondary)
+                } else {
+                    ForEach(skillStore.skills) { skill in
+                        Toggle(isOn: skillBinding(for: skill.id)) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: skill.name)
+                                if !skill.description.isEmpty {
+                                    Text(verbatim: skill.description)
+                                        .font(.caption)
+                                        .foregroundStyle(PsycheColors.textTertiary)
+                                }
+                                if !skill.isEnabled {
+                                    Text("Globally disabled")
+                                        .font(.caption)
+                                        .foregroundStyle(PsycheColors.textTertiary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } header: {
             Text("Capabilities")
         } footer: {
@@ -267,6 +407,121 @@ struct BotEditorSheet: View {
                 }
             }
         )
+    }
+
+    private func skillBinding(for skillId: String) -> Binding<Bool> {
+        Binding(
+            get: { selectedSkillIds.contains(skillId) },
+            set: { isOn in
+                if isOn {
+                    selectedSkillIds.insert(skillId)
+                } else {
+                    selectedSkillIds.remove(skillId)
+                }
+            }
+        )
+    }
+
+    // MARK: - Approvals
+
+    private var approvalsSection: some View {
+        Section {
+            Picker("Approval Mode", selection: $approvalMode) {
+                ForEach(BotApprovalMode.allCases, id: \.self) { mode in
+                    Text(verbatim: mode.displayName).tag(mode)
+                }
+            }
+
+            if approvalMode != .full {
+                Toggle("Own-file reads", isOn: $autoApproveRules.ownFileReads)
+                if approvalMode != .ask {
+                    Toggle("Read-only shell commands", isOn: $autoApproveRules.readOnlyShell)
+                    Toggle("Read-only browser actions", isOn: $autoApproveRules.readOnlyBrowser)
+                    Toggle("Web search", isOn: $autoApproveRules.webSearch)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
+                HStack(spacing: PsycheSpacing.sm) {
+                    TextField("Tool name or pattern", text: $newAlwaysAllowEntry)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Add") {
+                        addAlwaysAllowEntry()
+                    }
+                    .disabled(newAlwaysAllowEntry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                Text(verbatim: "\(alwaysAllow.count) / \(BotApprovalPolicy.maxAlwaysAllowEntries)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(alwaysAllow.count >= BotApprovalPolicy.maxAlwaysAllowEntries ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
+
+                if let alwaysAllowError {
+                    Text(verbatim: alwaysAllowError)
+                        .font(.caption)
+                        .foregroundStyle(PsycheColors.statusErrorText)
+                }
+            }
+
+            if alwaysAllow.isEmpty {
+                Text("No always-allowed tools")
+                    .foregroundStyle(PsycheColors.textSecondary)
+            } else {
+                ForEach(alwaysAllow, id: \.self) { entry in
+                    HStack(spacing: PsycheSpacing.sm) {
+                        Text(verbatim: entry)
+                        Spacer(minLength: PsycheSpacing.sm)
+                        Button(role: .destructive) {
+                            removeAlwaysAllowEntry(entry)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: "Remove \(entry)"))
+                    }
+                }
+            }
+        } header: {
+            Text("Approvals")
+        } footer: {
+            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                Text(verbatim: approvalMode.detail)
+                Text("Always allow matches tool names or patterns (for example mcp__*__read_*). Up to 200 entries, normalized to lowercase. Entries can approve writes, destructive actions, or sends, but never a question to a person.")
+            }
+        }
+    }
+
+    private func addAlwaysAllowEntry() {
+        switch BotApprovalPolicy.addAlwaysAllowEntry(newAlwaysAllowEntry, to: alwaysAllow) {
+        case .success(let next):
+            alwaysAllow = next
+            newAlwaysAllowEntry = ""
+            alwaysAllowError = nil
+        case .failure(let error):
+            alwaysAllowError = error.message
+        }
+    }
+
+    private func removeAlwaysAllowEntry(_ entry: String) {
+        alwaysAllow.removeAll { $0 == entry }
+        alwaysAllowError = nil
+    }
+
+    // MARK: - Pause
+
+    private var pauseSection: some View {
+        Section {
+            Toggle("Pause this Bot", isOn: $isPaused)
+        } header: {
+            Text("Paused")
+        } footer: {
+            if isPaused {
+                Text("This Bot is paused: new messages, routines, and handoffs are held or skipped until you resume it. Existing conversations, memory, settings, and routines are kept.")
+                    .foregroundStyle(PsycheColors.statusErrorText)
+            } else {
+                Text("Pausing keeps conversations, memory, settings, and routines, and stops new work immediately. Turn this off to resume.")
+            }
+        }
     }
 
     // MARK: - Execution Target
@@ -308,8 +563,9 @@ struct BotEditorSheet: View {
             memoryEnabled: memoryEnabled,
             subAgentsEnabled: subAgentsEnabled,
             allowedMCPServerIds: inheritAllMCPServers ? nil : selectedMCPIds.sorted(),
-            allowedSkillIds: existingBot?.toolPolicy.allowedSkillIds
+            allowedSkillIds: inheritAllSkills ? nil : selectedSkillIds.sorted()
         )
+        let normalizedAlwaysAllow = BotApprovalPolicy.normalizedAlwaysAllowList(alwaysAllow)
 
         if let existingBot {
             var metadata = SoulStore.load(botId: existingBot.id)?.metadata ?? .default
@@ -327,12 +583,20 @@ struct BotEditorSheet: View {
             updated.modelGroupId = modelGroupId
             updated.thinkingLevelOverride = thinkingLevel
             updated.toolPolicy = policy
+            updated.approvalMode = approvalMode
+            updated.autoApproveRules = autoApproveRules
+            updated.alwaysAllow = normalizedAlwaysAllow
+            updated.pausedAt = isPaused ? (pausedAt ?? existingBot.pausedAt ?? Date()) : nil
 
             await botStore.updateBot(updated, soulFile: soulFile)
-            let saved = botStore.bot(id: updated.id) ?? updated
+            var saved = botStore.bot(id: updated.id) ?? updated
+            saved.approvalMode = updated.approvalMode
+            saved.autoApproveRules = updated.autoApproveRules
+            saved.alwaysAllow = updated.alwaysAllow
+            saved.pausedAt = updated.pausedAt
             onSaved(saved)
         } else {
-            let created = await botStore.createBot(
+            var created = await botStore.createBot(
                 name: trimmedName,
                 icon: icon,
                 roleSummary: roleSummary,
@@ -344,6 +608,24 @@ struct BotEditorSheet: View {
                 soulLang: soulLang,
                 soulBody: soulBody
             )
+            let desiredPausedAt = isPaused ? (pausedAt ?? Date()) : nil
+            let needsProfileUpdate = created.approvalMode != approvalMode
+                || created.autoApproveRules != autoApproveRules
+                || created.alwaysAllow != normalizedAlwaysAllow
+                || created.pausedAt != desiredPausedAt
+            if needsProfileUpdate {
+                created.approvalMode = approvalMode
+                created.autoApproveRules = autoApproveRules
+                created.alwaysAllow = normalizedAlwaysAllow
+                created.pausedAt = desiredPausedAt
+                await botStore.updateBot(created)
+                let reloaded = botStore.bot(id: created.id) ?? created
+                created = reloaded
+                created.approvalMode = approvalMode
+                created.autoApproveRules = autoApproveRules
+                created.alwaysAllow = normalizedAlwaysAllow
+                created.pausedAt = desiredPausedAt
+            }
             onSaved(created)
         }
         dismiss()

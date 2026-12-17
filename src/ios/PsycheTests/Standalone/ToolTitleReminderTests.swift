@@ -49,7 +49,14 @@ func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
 let root = FileManager.default.currentDirectoryPath + "/../../"
-func src(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func src(_ p: String) -> String {
+    if p == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let tools = src("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
 let detector = src("Agent/ToolLoopDetector.swift")
 let vm = chatViewModelSource()

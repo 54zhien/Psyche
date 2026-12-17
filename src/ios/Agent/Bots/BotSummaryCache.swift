@@ -63,7 +63,7 @@ enum BotContextSummary {
 
     /// How the summary starts in what the model is sent.
     static let summaryNoteStart =
-        "[The earlier part of this conversation was summarized to make room in the model's context window. Any earlier tool result can still be read with recall_earlier_results.]"
+        "[The earlier part of this conversation was summarized to make room in the model's context window. Work from this summary: an earlier tool result it covers is not put back whole. For one detail from one, call recall_earlier_results with a search for that detail.]"
 
     /// The summary, as the model is sent it in place of what it summarizes.
     static func summaryNote(_ summary: String) -> String {

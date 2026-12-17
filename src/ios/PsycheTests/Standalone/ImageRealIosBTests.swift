@@ -43,7 +43,19 @@ let iosRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deleti
 let repoRoot = iosRoot.deletingLastPathComponent().deletingLastPathComponent()
 let helperDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("ImageRealIosB")
 var drift: [String] = []
-func src(_ rel: String) -> String { (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? "" }
+func src(_ rel: String) -> String {
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Providers/OpenAI/OpenAIAgentProvider.swift" {
+        let baseOpenAI = (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+        let restOpenAI = ["OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { src("Providers/OpenAI/" + $0) }
+        return ([baseOpenAI] + restOpenAI).joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+}
 
 // MARK: - Named-declaration compiler input (Swift-aware brace matching)
 
@@ -119,7 +131,7 @@ func decl(_ file: String, _ name: String) -> String {
 }
 
 let CT = "Agent/Chat/AIChatViewModel+ConcurrentTools.swift"
-let BUM = "Agent/BrowserUse/BrowserUseManager.swift"
+let BUM = "Agent/BrowserUse/BrowserUseManager+Navigation.swift"
 let MISC = "Agent/Chat/AIChatViewModel+Misc.swift"
 let RB = "Agent/Chat/AIChatViewModel+RequestBudget.swift"
 let APA = "Agent/Chat/AIChatViewModel+AutoPlayAudio.swift"
@@ -178,10 +190,10 @@ emit(decl(VGR, "nonisolated static func attachmentPlaceholder(linuxPath: String?
 emit("final class OpenAIAgentProvider {\n    struct ProviderShim { var isMistral = false; var isCerebras = false; var customBaseURL: String? = nil }\n    let model: LLMModel\n    let provider = ProviderShim()\n    init(model: LLMModel) { self.model = model }")
 for n in ["static let encryptedReasoningMarker", "static let responsesAPIProviderKind", "var reasoningUpstreamIdentity: String {",
           "func convertMessagesResponsesAPI(_ messages: [AgentMessage]) -> [[String: Any]] {", "static func sanitizeResponsesToolPairing(",
-          "func flattenChatCompletionsMessages(", "private func convertSingleMessageChatCompletions(",
-          "private static func globallyDedupeToolCallIds(", "private static func sanitizeToolCallAdjacency(",
-          "private static func splitResponsesAPIIds(", "private static func capChatId(", "private static func capResponsesId(",
-          "private static let maxChatCompletionsIdLength", "private static let maxResponsesAPIIdLength"] { emit(decl(OAI, n)) }
+          "func flattenChatCompletionsMessages(", "func convertSingleMessageChatCompletions(",
+          "static func globallyDedupeToolCallIds(", "static func sanitizeToolCallAdjacency(",
+          "static func splitResponsesAPIIds(", "static func capChatId(", "static func capResponsesId(",
+          "static let maxChatCompletionsIdLength", "static let maxResponsesAPIIdLength"] { emit(decl(OAI, n)) }
 emit("}")
 emit("final class GeminiAgentProvider {\n    let model: LLMModel\n    var toolCallMetadataMap: [String: ToolCallMetadata] = [:]\n    init(model: LLMModel) { self.model = model }")
 for n in ["    func convertMessages(_ messages: [AgentMessage]) -> [[String: Any]] {", "    static func narratedToolCall(",

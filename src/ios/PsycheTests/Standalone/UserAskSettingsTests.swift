@@ -38,7 +38,16 @@ func check(_ label: String, _ cond: Bool) {
 }
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Views/Chat/UserAskCardView.swift" {
+        let askBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return ["Views/Chat/UserAskCardView.swift", "Views/Chat/UserAskSummaryView.swift"].compactMap { try? String(contentsOf: askBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
     guard let r1 = s.range(of: a), let r2 = s.range(of: b, range: r1.upperBound..<s.endIndex) else { return nil }
@@ -297,7 +306,7 @@ check("the lock-screen placeholder still follows iOS's preview setting",
 let delegate = source("Agent/Intents/SendPromptIntent.swift")
 check("the notification delegate routes user_ask responses first",
       delegate.contains("if userInfo[\"userAskRequestId\"] != nil {") && delegate.contains("UserAskCenter.shared.handleNotificationResponse(response)"))
-let callers = ["Agent/Background/BackgroundKeepAliveManager.swift", "Agent/Intents/SendPromptIntent.swift",
+let callers = ["Agent/Background/BackgroundKeepAliveManager+Notifications.swift", "Agent/Intents/SendPromptIntent.swift",
                "Agent/Intents/ShortcutRunTracker.swift", "Shared/Config/Confirm/ConfigConfirmationGate.swift"]
 check("every other feature registers categories through the shared registry (setNotificationCategories replaces the set)",
       callers.allSatisfy { let s = source($0); return s.contains("NotificationCategoryCenter.shared.register(") && !s.contains("center.setNotificationCategories(") })

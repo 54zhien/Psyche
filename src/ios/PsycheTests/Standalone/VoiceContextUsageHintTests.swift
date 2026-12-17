@@ -47,10 +47,15 @@ checkEq("plain text preserved", String(attributed.characters), text)
 
 print("\n▶️  source invariants")
 let root = "../../"
-func src(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func src(_ p: String) -> String {
+    if p == "Views/Chat/Voice/InlineVoiceInputView.swift" {
+        return ["Views/Chat/Voice/InlineVoiceInputView.swift", "Views/Chat/Voice/InlineVoiceInputSupport.swift"].compactMap { try? String(contentsOfFile: root + $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let voice = src("Views/Chat/Voice/InlineVoiceInputView.swift")
 let view = chatViewSource()
-let bar = src("Views/Chat/ChatInputBar.swift")
+let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { src("Views/Chat/" + $0) }.joined(separator: "\n")
 check("sources readable", !voice.isEmpty && !view.isEmpty && !bar.isEmpty)
 
 check("voice panel takes the hint as a parameter", voice.contains("    var contextUsageHint: ContextUsageHint? = nil"))

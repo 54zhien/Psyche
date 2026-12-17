@@ -44,7 +44,7 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let chat = chatViewSource()
-let input = (try? String(contentsOf: root.appendingPathComponent("Views/Chat/ChatInputBar.swift"), encoding: .utf8)) ?? ""
+let input = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].compactMap { try? String(contentsOf: root.appendingPathComponent("Views/Chat/" + $0), encoding: .utf8) }.joined(separator: "\n")
 let settings = contentViewSource()
 check("sources found", !chat.isEmpty && !input.isEmpty && !settings.isEmpty)
 

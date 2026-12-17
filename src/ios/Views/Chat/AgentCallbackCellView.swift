@@ -188,9 +188,11 @@ struct AgentCallbackCellView: View {
     /// [T-scheduled-next-fire] Parse the envelope's `next_fire_at`, ignoring a
     /// value already in the past — a card rendered from history would otherwise
     /// promise a firing that has since happened or been cancelled.
+    private static let isoFormatter = ISO8601DateFormatter()
+
     static func nextFireDate(_ iso: String?) -> Date? {
         guard let iso, !iso.isEmpty,
-              let date = ISO8601DateFormatter().date(from: iso),
+              let date = Self.isoFormatter.date(from: iso),
               date > Date() else { return nil }
         return date
     }
@@ -204,9 +206,15 @@ struct AgentCallbackCellView: View {
     /// "in 4 min" / "in 2 hr", localized by the system formatter. Reused rather
     /// than hand-rolled — `RelativeDateTimeFormatter` already covers every
     /// locale this app ships (ListSessionsIntent uses it the same way).
-    static func relativeLabel(_ date: Date) -> String {
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .short
+        return f
+    }()
+
+    static func relativeLabel(_ date: Date) -> String {
+        let f = relativeFormatter
+        f.locale = Locale.current
         return f.localizedString(for: date, relativeTo: Date())
     }
 

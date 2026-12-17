@@ -67,6 +67,17 @@ func check(_ label: String, _ ok: Bool) {
 
 let root = FileManager.default.currentDirectoryPath
 func source(_ rel: String) -> String {
+    if rel == "Views/Providers/UnifiedModelPicker.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Views/Providers/UnifiedModelPicker.swift"), encoding: .utf8)) ?? ""
+        let parts = ["UnifiedModelPickerChrome.swift"].map { source("Views/Providers/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
+    if rel == "Views/Chat/Voice/InlineVoiceInputView.swift" {
+        return ["Views/Chat/Voice/InlineVoiceInputView.swift", "Views/Chat/Voice/InlineVoiceInputSupport.swift"].compactMap { try? String(contentsOfFile: URL(fileURLWithPath: root).appendingPathComponent("src/ios/" + $0).path, encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Views/Providers/ProviderInstanceDetailView.swift" {
+        return ["Views/Providers/ProviderInstanceDetailView.swift", "Views/Providers/ProviderInstanceDetailSheets.swift"].compactMap { try? String(contentsOfFile: URL(fileURLWithPath: root).appendingPathComponent("src/ios/" + $0).path, encoding: .utf8) }.joined(separator: "\n")
+    }
     var dir = URL(fileURLWithPath: root)
     for _ in 0..<7 {
         let p = dir.appendingPathComponent("src/ios/" + rel).path
@@ -951,7 +962,7 @@ do {
           chatModelsSrc.contains("text += \" · \" + quota.text\n            pages.append(Page(text: quota.text, highlights: [quota.highlight], tier: quota.tier))"))
     check("composer hint: both renderers tint the quota figure by its own tier",
           chatModelsSrc.contains("Page(text: quota.text, highlights: [quota.highlight], tier: quota.tier)")
-          && source("Views/Chat/ChatInputBar.swift").contains("if let tone = page.tier.highlightColor {")
+          && (["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { source("Views/Chat/" + $0) }.joined(separator: "\n")).contains("if let tone = page.tier.highlightColor {")
           && source("Views/Chat/Voice/InlineVoiceInputView.swift").contains("usageTint(for: hint.quotaTier)"))
 }
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")

@@ -196,7 +196,7 @@ check("cross-session scan is opt-in only",
 check("every session candidate is containment-checked",
       manager.contains("PsycheURLScope.firstExisting(host: host, subPaths: subPaths, under: sessionRoot)"))
 
-let browser = read("src/ios/Agent/BrowserUse/BrowserUseManager.swift")
+let browser = ["src/ios/Agent/BrowserUse/BrowserUseManager.swift","src/ios/Agent/BrowserUse/BrowserUseManager+Navigation.swift","src/ios/Agent/BrowserUse/BrowserUseManager+CookiesAndJS.swift","src/ios/Agent/BrowserUse/BrowserUseManager+InputAndEval.swift","src/ios/Agent/BrowserUse/BrowserUseManager+Delegates.swift","src/ios/Agent/BrowserUse/BrowserUseManager+Support.swift"].map { read($0) }.joined(separator: "\n")
 check("handler carries a session scope", browser.contains("var sessionId: String?"))
 check("handler resolves with strict flags",
       browser.contains("sessionId: sessionId,")

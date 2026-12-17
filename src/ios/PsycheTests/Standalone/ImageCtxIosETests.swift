@@ -53,6 +53,21 @@ let equivBase = "f7d35419b786e49c4753ce939ec8800b70e763b7"
 var drift: [String] = []
 
 func source(_ rel: String) -> String {
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Providers/OpenAI/OpenAIAgentProvider.swift" {
+        let baseOpenAI = (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+        let restOpenAI = ["OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }
+        return ([baseOpenAI] + restOpenAI).joined(separator: "\n")
+    }
+    if rel == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { source("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
     guard let s = try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8) else {
         drift.append("cannot read \(rel)"); return ""
     }
@@ -134,7 +149,7 @@ let ATT = C + "AIChatViewModel+Attachments.swift", OFF = C + "AIChatViewModel+Of
 let TOOLS = C + "AIChatViewModel+ConcurrentTools.swift", BG = C + "AIChatViewModel+BackgroundTask.swift", AUDIO = C + "AIChatViewModel+AutoPlayAudio.swift"
 let CONV = C + "RawMessage+Conversion.swift", MODELS = C + "ChatModels.swift", MEDIA = C + "ChatStore+Media.swift", HELP = C + "ChatStore+Helpers.swift"
 let MSGS = C + "ChatStore+Messages.swift", DEL = C + "SessionDeletionSupport.swift", CPC = C + "ContentPart+ProviderConversion.swift"
-let BUM = "Agent/BrowserUse/BrowserUseManager.swift"
+let BUM = "Agent/BrowserUse/BrowserUseManager+Navigation.swift"
 let OAI = "Providers/OpenAI/OpenAIAgentProvider.swift", GEM = "Providers/Gemini/GeminiAgentProvider.swift", GEMP = "Providers/Gemini/GeminiProvider.swift"
 let AG = "Providers/Antigravity/AntigravityAgentProvider.swift", ANT = "Providers/Anthropic/AnthropicAgentProvider.swift"
 let ANTP = "Providers/Anthropic/AnthropicProvider.swift", OAUTH = "Providers/Anthropic/OAuthHTTPClient.swift", VGR = "Providers/VisionGroupResolver.swift"
@@ -353,9 +368,9 @@ func providers() -> String {
     """)
     for a in ["static let encryptedReasoningMarker", "static let responsesAPIProviderKind", "var reasoningUpstreamIdentity: String {",
               "func convertMessagesResponsesAPI(_ messages: [AgentMessage]) -> [[String: Any]] {", "static func sanitizeResponsesToolPairing(",
-              "func flattenChatCompletionsMessages(", "private func convertSingleMessageChatCompletions(", "private static func globallyDedupeToolCallIds(",
-              "private static func sanitizeToolCallAdjacency(", "private static func splitResponsesAPIIds(", "private static func capChatId(",
-              "private static func capResponsesId(", "private static let maxChatCompletionsIdLength", "private static let maxResponsesAPIIdLength"] {
+              "func flattenChatCompletionsMessages(", "func convertSingleMessageChatCompletions(", "static func globallyDedupeToolCallIds(",
+              "static func sanitizeToolCallAdjacency(", "static func splitResponsesAPIIds(", "static func capChatId(",
+              "static func capResponsesId(", "static let maxChatCompletionsIdLength", "static let maxResponsesAPIIdLength"] {
         emit(decl(OAI, a))
     }
     emit("}")

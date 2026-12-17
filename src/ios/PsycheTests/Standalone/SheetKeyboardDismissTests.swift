@@ -18,7 +18,12 @@ func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
 let root = FileManager.default.currentDirectoryPath + "/../../"
-func src(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func src(_ p: String) -> String {
+    if p == "Views/Providers/ProviderInstanceDetailView.swift" {
+        return ["Views/Providers/ProviderInstanceDetailView.swift", "Views/Providers/ProviderInstanceDetailSheets.swift"].compactMap { try? String(contentsOfFile: root + $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let detail = src("Views/Providers/ProviderInstanceDetailView.swift")
 let group = src("Views/Providers/ModelGroupDetailView.swift")
 check("sources readable", !detail.isEmpty && !group.isEmpty)

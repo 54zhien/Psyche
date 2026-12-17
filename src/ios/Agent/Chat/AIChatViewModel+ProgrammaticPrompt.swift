@@ -88,18 +88,56 @@ extension AIChatViewModel {
     ///     prompt is dropped when that alert is cancelled (or never seen and
     ///     cleared by the next loadSession). The agent loop's in-loop guard
     ///     compacts on its own, so nothing is lost by skipping the alert.
+    ///   - attachmentURLs: local files to attach to this turn (e.g. Bot API
+    ///     images staged by `BotAPIImageStaging`). Read into the attachment
+    ///     cache before the empty-prompt guard; an unreadable URL rejects the
+    ///     prompt with `attachments_not_ready` instead of sending the text
+    ///     alone. The source files are left untouched for the caller to clean up.
     @MainActor
     @discardableResult
     func submitProgrammaticPrompt(_ text: String,
                                   origin: ProgrammaticPromptOrigin,
                                   silent: Bool = true,
                                   presetToolCall: ScheduledPresetToolCallRequest? = nil,
-                                  bypassContextPrompt: Bool = false) -> ProgrammaticSubmitOutcome {
+                                  bypassContextPrompt: Bool = false,
+                                  attachmentURLs: [URL] = []) -> ProgrammaticSubmitOutcome {
         let tag = "📨[Programmatic] origin=\(origin.logLabel) vm=\(vmInstanceId) sid=\(sessionId?.prefix(8) ?? "nil")"
 
         guard remoteDeviceId == nil else {
             logger.warning("\(tag) REJECTED — read-only remote session")
             return .rejected(reason: "read_only_remote_session")
+        }
+        // Stage caller-supplied file URLs into the shared attachment cache
+        // BEFORE the empty-prompt guard, so a prompt with only an attachment
+        // passes the ready-attachment check. Loading is synchronous (reads the
+        // file into the caches directory as a `.ready` InputAttachment), which
+        // keeps this method's atomic check-and-hand-off contract intact.
+        if !attachmentURLs.isEmpty {
+            var loaded: [(data: Data, name: String)] = []
+            loaded.reserveCapacity(attachmentURLs.count)
+            for url in attachmentURLs {
+                guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
+                      values.isRegularFile == true,
+                      let data = try? Data(contentsOf: url),
+                      !data.isEmpty else {
+                    logger.warning("\(tag) REJECTED — attachment URL not loadable: \(url.lastPathComponent)")
+                    return .rejected(reason: "attachments_not_ready")
+                }
+                loaded.append((data: data, name: url.lastPathComponent))
+            }
+            let before = attachments.count
+            for item in loaded {
+                addDataAttachment(data: item.data, fileName: item.name)
+            }
+            let added = Array(attachments.dropFirst(before))
+            guard added.count == loaded.count, added.allSatisfy({ $0.loadState == .ready }) else {
+                // Roll back any partly cached files so a failed load never leaves
+                // orphan chips on the shared draft.
+                for attachment in added { removeAttachment(attachment) }
+                logger.warning("\(tag) REJECTED — failed to cache \(loaded.count) attachment(s)")
+                return .rejected(reason: "attachments_not_ready")
+            }
+            logger.info("\(tag) staged \(added.count) attachment URL(s) for this turn")
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // send() prunes non-ready attachments before its own guard, so a

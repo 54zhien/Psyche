@@ -25,6 +25,11 @@ func check(_ label: String, _ cond: Bool) {
 func source(_ rel: String) -> String {
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if rel == "NativeOffloads/ModelUseOffloadBridge.swift" {
+        return ["ModelUseOffloadBridge.swift", "ModelUseOffloadBridge+Media.swift"]
+            .compactMap { try? String(contentsOf: here.appendingPathComponent("NativeOffloads/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 

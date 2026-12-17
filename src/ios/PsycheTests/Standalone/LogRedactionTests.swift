@@ -13,7 +13,14 @@ import Foundation
 
 let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
-func source(_ rel: String) -> String { (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? "" }
+func source(_ rel: String) -> String {
+    if rel == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { source("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
+    return (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+}
 
 var failures = 0
 func check(_ label: String, _ ok: Bool) {

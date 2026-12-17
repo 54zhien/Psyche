@@ -19,7 +19,7 @@ func check(_ label: String, _ ok: Bool) {
 }
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let root = here.deletingLastPathComponent().deletingLastPathComponent()
-let bar = (try? String(contentsOf: root.appendingPathComponent("Views/Chat/ChatInputBar.swift"), encoding: .utf8)) ?? ""
+let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].compactMap { try? String(contentsOf: root.appendingPathComponent("Views/Chat/" + $0), encoding: .utf8) }.joined(separator: "\n")
 check("ChatInputBar.swift readable", !bar.isEmpty)
 
 // MARK: - [1] compile the shipped function

@@ -100,7 +100,7 @@ check("plain string reasoning is unchanged", run([#"{"reasoning":"x"}"#, #"{"rea
 
 let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-let provider = (try? String(contentsOf: root.appendingPathComponent("Providers/OpenAI/OpenAIAgentProvider.swift"), encoding: .utf8)) ?? ""
+let provider = (["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { (try? String(contentsOf: root.appendingPathComponent("Providers/OpenAI/" + $0), encoding: .utf8)) ?? "" }).joined(separator: "\n")
 
 print("\n▶️  3. sources")
 check("the double-count guard is as ported",

@@ -41,7 +41,10 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func src(_ rel: String) -> String {
-    (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Views/Chat/Voice/InlineVoiceInputView.swift" {
+        return ["Views/Chat/Voice/InlineVoiceInputView.swift", "Views/Chat/Voice/InlineVoiceInputSupport.swift"].compactMap { try? String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let panel = src("Views/Chat/Voice/VoiceInputPanel.swift")
 let inline = src("Views/Chat/Voice/InlineVoiceInputView.swift")

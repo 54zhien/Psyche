@@ -139,7 +139,7 @@ check("chat clears its document / share / picker presentations",
 for (label, path) in [
     ("image preview cover", "src/ios/Views/Chat/PsycheMediaViews.swift"),
     ("video player cover", "src/ios/Views/Chat/Media/VideoPlayer.swift"),
-    ("tool-sheet terminal cover", "src/ios/Views/Chat/ToolLiveSheet.swift"),
+    ("tool-sheet terminal cover", "src/ios/Views/Chat/ToolLiveSheet+TopNavAndLive.swift"),
 ] {
     check("\(label) listens for the lock's dismiss-all",
           read(path).contains("DismissImmersiveCoversListener"))

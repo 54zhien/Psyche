@@ -92,7 +92,15 @@ extension AIChatView {
                                 else if vm.showMentionMenu { vm.dismissMentionMenu() }
                             }
                     }
-                    composerStack
+                    // Pending per-Bot tool approvals (BotApprovalPolicy .ask)
+                    // ride directly above the composer, so the prompt is
+                    // always visible in the active session, follows the
+                    // keyboard, and never competes with the pinned top
+                    // banner stack. Empty when nothing is pending.
+                    VStack(spacing: 0) {
+                        BotApprovalBannerHost(sessionId: vm.sessionId)
+                        composerStack
+                    }
                     inputPopupOverlay
                         .padding(.bottom, inputBarHeight)
                 }

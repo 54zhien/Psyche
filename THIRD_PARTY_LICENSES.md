@@ -39,6 +39,17 @@ Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintain
 | [models.dev](https://github.com/sst/models.dev) catalogue snapshot | iOS bundle (`assets/models-dev-api.json`, an offline copy of `https://models.dev/api.json`, refreshed at run time) | **MIT** |
 | [tiktoken](https://github.com/openai/tiktoken) `cl100k_base` BPE ranks | iOS `src/ios/Shared/cl100k_base.tiktoken`; the tokenizer in `BPETokenizer.swift` is ported from tiktoken | **MIT** |
 
+## Upstream behavior ports
+
+Parts of Psyche's multi-bot runtime are adapted from open-source projects (source-code ports with modifications for Psyche's iOS architecture):
+
+| Project | License | Adapted areas |
+|---|---|---|
+| [OpenMausBot](https://github.com/milind-soni/OpenMausBot) — Copyright 2026 Milind Soni and OpenMausBot contributors | **Apache-2.0** (including its `NOTICE` attributions) | `src/ios/Agent/Bots/` (bot models, room engine, handoff ledger/coordinator, prompt builder, thread tools, compaction summary, context rebuild, main-thread runtime) and related chat-runtime integration |
+| [OpenBot](https://github.com/CopilotKit/OpenBot) — Copyright (c) 2026 CopilotKit | **MIT** | Bot prompt guidance, bot templates, bot guides/`read_guide`, context-summary helpers, and related chat-runtime integration in `src/ios/Agent/` |
+
+The upstream license texts are available at https://github.com/milind-soni/OpenMausBot/blob/main/LICENSE (and `NOTICE`) and https://github.com/CopilotKit/OpenBot/blob/main/LICENSE. These files were modified for Psyche; they are not unmodified upstream copies.
+
 ## Removed / historical
 
 - **swift-markdown-ui** (MIT) — formerly vendored under `deps/swift-markdown-ui`; no longer referenced by the Xcode project or imported by any source file, and is not part of the open-source tree.

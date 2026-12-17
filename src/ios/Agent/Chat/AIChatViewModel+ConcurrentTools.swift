@@ -457,6 +457,60 @@ extension AIChatViewModel {
             )
         }
 
+        // [BotApproval] Per-Bot approval policy gate (`BotApprovalPolicy`).
+        // Runs only for Bot-governed sessions (legacy sessions return
+        // `.proceed` immediately), after the hard policy denial above and
+        // before any tool side effect. An `.ask` call suspends here until the
+        // human taps Allow / Deny on the approval card; Deny (or a denied
+        // policy pattern) returns a refusal tool_result, and Stop/cancellation
+        // returns the synthetic cancellation result so the transcript stays
+        // paired. Questions (`asksPerson`) bypass the gate: user_ask has its
+        // own card and must not be gated into a second prompt.
+        switch await botApprovalGate(toolName: tu.name, args: toolArgs, toolUseId: tu.id) {
+        case .proceed:
+            break
+        case .denied(let uiMessage, let modelMessage, let logReason):
+            ctLogger.warning("[BotApproval] REFUSED tool=\(tu.name) id=\(tu.id) reason=\(logReason)")
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = tu.name == SubAgentDefinition.toolName ? modelMessage : uiMessage
+                messages[msgIdx].blocks[blockIdx].toolStatus = .failed(message: uiMessage)
+            }
+            toolLoopDetector.record(
+                toolName: tu.name, params: tu.args,
+                result: nil, errorMessage: modelMessage, toolCallId: tu.id
+            )
+            let approvalDeniedSnap = ToolSnapshot(type: .text, text: modelMessage, mediaRef: nil, duration: nil)
+            let approvalDeniedItem = ToolSnapshotItem(
+                id: tu.id, toolName: tu.name, snapshot: approvalDeniedSnap,
+                mediaResolver: await ChatStore.shared.mediaFileURLResolver()
+            )
+            return ToolExecOutcome(
+                toolId: tu.id, toolName: tu.name,
+                resultPart: .toolResult(id: tu.id, name: tu.name, content: modelMessage, isError: true),
+                snapshotEntry: (toolName: tu.name, snapshot: approvalDeniedSnap),
+                snapshotItem: approvalDeniedItem,
+                cancelled: false
+            )
+        case .cancelled(let content):
+            ctLogger.warning("[BotApproval] CANCELLED tool=\(tu.name) id=\(tu.id)")
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].toolStatus = .cancelled
+                messages[msgIdx].blocks[blockIdx].content = content
+            }
+            let approvalCancelSnap = ToolSnapshot(type: .text, text: content, mediaRef: nil, duration: nil)
+            let approvalCancelItem = ToolSnapshotItem(
+                id: tu.id, toolName: tu.name, snapshot: approvalCancelSnap,
+                mediaResolver: await ChatStore.shared.mediaFileURLResolver()
+            )
+            return ToolExecOutcome(
+                toolId: tu.id, toolName: tu.name,
+                resultPart: .toolResult(id: tu.id, name: tu.name, content: content, isError: true),
+                snapshotEntry: (toolName: tu.name, snapshot: approvalCancelSnap),
+                snapshotItem: approvalCancelItem,
+                cancelled: true
+            )
+        }
+
         let argsJson: String = {
             if let data = try? JSONSerialization.data(withJSONObject: toolArgs),
                let str = String(data: data, encoding: .utf8) {
@@ -1106,6 +1160,21 @@ extension AIChatViewModel {
             toolOutput = roomResult.output
             toolSuccess = roomResult.success
 
+        case BotGuides.toolName:
+            // [BotGuides] On-demand guide text. `computer: true` because every
+            // Psyche Bot holds a Linux shell (iSH) and the built-in browser;
+            // the flag only picks the `artifacts` guide's wording for making
+            // real files.
+            let topic = (toolArgs["topic"] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let guide = BotGuides.readGuide(topic: topic, computer: true)
+            toolOutput = guide.text
+            toolSuccess = !guide.isError
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = toolOutput
+            }
+
         case UserAskTool.name:
             // [T-user-ask] Waits for the user: card in the chat, a notification
             // with answer actions when backgrounded, wall-clock timeout. A run
@@ -1173,8 +1242,16 @@ extension AIChatViewModel {
             }
 
         default:
-            toolOutput = "Error: Unknown tool '\(tu.name)'"
-            toolSuccess = false
+            if let extra = await executeBotExtraTool(name: tu.name, args: toolArgs) {
+                toolOutput = extra.output
+                toolSuccess = extra.success
+                if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                    messages[msgIdx].blocks[blockIdx].content = extra.output
+                }
+            } else {
+                toolOutput = "Error: Unknown tool '\(tu.name)'"
+                toolSuccess = false
+            }
         }
         } catch is CancellationError {
             let cancelContent = "<system-reminder>The user cancelled this operation. The returned result may be incomplete.</system-reminder>"

@@ -51,6 +51,11 @@ func check(_ label: String, _ ok: Bool, _ detail: @autoclosure () -> String = ""
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let iosRoot = here.deletingLastPathComponent().deletingLastPathComponent()
 func src(_ rel: String) -> String {
+    if rel == "Agent/Sync/V2/ICloudSharedZoneTransport.swift" {
+        return ["ICloudSharedZoneTransport.swift", "ICloudSharedZoneTransport+CKSyncEngineDelegate.swift"]
+            .map { (try? String(contentsOfFile: iosRoot.appendingPathComponent("Agent/Sync/V2/" + $0).path, encoding: .utf8)) ?? "" }
+            .joined(separator: "\n")
+    }
     let p = iosRoot.appendingPathComponent(rel).path
     guard let s = try? String(contentsOfFile: p, encoding: .utf8) else {
         print("❌ cannot read \(p)"); exit(1)

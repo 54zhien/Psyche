@@ -37,7 +37,8 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
 
 let appDelegate = source("AppDelegate.swift")
 let crashReporter = source("Diagnostics/CrashReporter.swift")
-let keepAlive = source("Agent/Background/BackgroundKeepAliveManager.swift")
+let keepAliveSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let keepAlive = keepAliveSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n")
 let psycheApp = source("PsycheApp.swift")
 
 guard !appDelegate.isEmpty else { print("❌ AppDelegate.swift not found"); exit(1) }

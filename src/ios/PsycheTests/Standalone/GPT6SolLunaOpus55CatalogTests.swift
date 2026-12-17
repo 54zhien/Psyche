@@ -45,6 +45,11 @@ func checkEq<T: Equatable>(_ label: String, _ a: T, _ b: T) {
 }
 
 func source(_ rel: String) -> String {
+    if rel == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { source("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
@@ -137,7 +142,7 @@ do {
     check("the ceiling is .max, not .ultra",
           !catalog.contains("hasPrefix(\"gpt-6-sol\") || $0.hasPrefix(\"gpt-6-luna\") }, .ultra)"))
     check("the shared ultra→max wire clamp is intact",
-          codeOnly(source("Providers/OpenAI/OpenAIAgentProvider.swift"))
+          codeOnly(["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n"))
               .contains("case .max, .ultra: \"max\""))
 }
 

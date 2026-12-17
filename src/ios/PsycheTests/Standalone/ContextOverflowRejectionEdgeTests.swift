@@ -67,9 +67,12 @@ enum Port {
         "上下文长度", "超出最大长度", "内容过长",
     ]
 
+    static let statusCodeRegex = try? NSRegularExpression(pattern: #"\[(\d{3})\]"#)
+    static let tokenRegex = try? NSRegularExpression(pattern: #"\d{4,}"#)
+
     static func isContextOverflow(_ text: String) -> Bool {
         let lower = text.lowercased()
-        let codes = (try? NSRegularExpression(pattern: #"\[(\d{3})\]"#))?
+        let codes = Self.statusCodeRegex?
             .matches(in: lower, range: NSRange(lower.startIndex..., in: lower))
             .compactMap { Range($0.range(at: 1), in: lower).flatMap { Int(lower[$0]) } } ?? []
         if !codes.isEmpty && !codes.contains(where: { $0 == 400 || $0 == 413 }) { return false }
@@ -84,9 +87,8 @@ enum Port {
 
     static func requestedTokens(inOverflowMessage text: String) -> Int? {
         let cleaned = text.replacingOccurrences(of: #"(?<=\d),(?=\d{3})"#, with: "", options: .regularExpression)
-        let regex = try? NSRegularExpression(pattern: #"\d{4,}"#)
         let range = NSRange(cleaned.startIndex..., in: cleaned)
-        let values = regex?.matches(in: cleaned, range: range).compactMap {
+        let values = Self.tokenRegex?.matches(in: cleaned, range: range).compactMap {
             Range($0.range, in: cleaned).flatMap { Int(cleaned[$0]) }
         } ?? []
         return values.filter { $0 >= 1000 }.max()

@@ -248,7 +248,14 @@ do {
 print("\n▶️  source invariants")
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let iosRoot = here.deletingLastPathComponent().deletingLastPathComponent()
-func src(_ rel: String) -> String { (try? String(contentsOfFile: iosRoot.appendingPathComponent(rel).path, encoding: .utf8)) ?? "" }
+func src(_ rel: String) -> String {
+    if rel == "Agent/Sync/V2/ICloudSharedZoneTransport.swift" {
+        return ["ICloudSharedZoneTransport.swift", "ICloudSharedZoneTransport+CKSyncEngineDelegate.swift"]
+            .map { (try? String(contentsOfFile: iosRoot.appendingPathComponent("Agent/Sync/V2/" + $0).path, encoding: .utf8)) ?? "" }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: iosRoot.appendingPathComponent(rel).path, encoding: .utf8)) ?? ""
+}
 let core = src("Agent/Sync/V2/SyncCore.swift")
 let transport = src("Agent/Sync/V2/ICloudSharedZoneTransport.swift")
 let chatStore = chatStoreSource()

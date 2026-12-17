@@ -23,6 +23,10 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
+    if rel == "Views/Chat/UserAskCardView.swift" {
+        let askBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return ["Views/Chat/UserAskCardView.swift", "Views/Chat/UserAskSummaryView.swift"].compactMap { try? String(contentsOf: askBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {

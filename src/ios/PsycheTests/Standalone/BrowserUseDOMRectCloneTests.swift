@@ -24,7 +24,7 @@ let sourcePath: String = {
     return here.deletingLastPathComponent()      // Standalone
         .deletingLastPathComponent()             // PsycheTests
         .deletingLastPathComponent()             // ios
-        .appendingPathComponent("Agent/BrowserUse/BrowserUseManager.swift").path
+        .appendingPathComponent("Agent/BrowserUse/BrowserUseManager+InputAndEval.swift").path
 }()
 
 /// Pulls the `"""…"""` literal out of `wrapExecuteJSReturn` in the real source.

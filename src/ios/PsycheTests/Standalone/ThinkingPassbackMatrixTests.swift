@@ -40,6 +40,11 @@ func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
     if a == b { print("  ✅ \(l)") } else { print("  ❌ \(l)\n     expected: \(b)\n     actual:   \(a)"); failures += 1 }
 }
 func source(_ rel: String) -> String {
+    if rel == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { source("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
@@ -449,7 +454,7 @@ do {
 
 print("▶️  7. shipping sources still carry the pinned lines")
 do {
-    let oai = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+    let oai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     let anth = source("Providers/Anthropic/AnthropicAgentProvider.swift")
     let http = source("Providers/Anthropic/OAuthHTTPClient.swift")
     let ap = source("Providers/Anthropic/AnthropicProvider.swift")

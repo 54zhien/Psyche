@@ -52,7 +52,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 let fallback = source("Agent/Chat/AIChatViewModel+Fallback.swift")
 let loop = source("Agent/Chat/AIChatViewModel+AgentLoop.swift")
 let factory = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
-let storeSrc = source("Providers/ProviderConfigStore.swift")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 let router = source("Providers/ModelGroupRouter.swift")
 let strings = source("Localizable.xcstrings")
 guard let block = between(fallback, "// BEGIN ProviderAvailabilityRules", "// END ProviderAvailabilityRules") else {

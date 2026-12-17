@@ -32,7 +32,15 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Views/Providers/ProviderInstanceDetailView.swift" {
+        return ["Views/Providers/ProviderInstanceDetailView.swift", "Views/Providers/ProviderInstanceDetailSheets.swift"].compactMap { try? String(contentsOf: iosRoot.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Providers/ProviderConfigDB.swift" {
+        return ["ProviderConfigDB.swift", "ProviderConfigDB+ThinkingRules.swift"]
+            .compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Providers/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
     guard let r0 = s.range(of: a), let r1 = s.range(of: b, range: r0.upperBound..<s.endIndex) else { return nil }
@@ -47,7 +55,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 let agentProvider = source("Providers/AgentProvider.swift")
-let openaiAgent = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+let openaiAgent = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let openaiProvider = source("Providers/OpenAI/OpenAIProvider.swift")
 let sse = source("Agent/Chat/AIChatViewModel+SSEStream.swift")
 let detail = source("Views/Providers/ProviderInstanceDetailView.swift")

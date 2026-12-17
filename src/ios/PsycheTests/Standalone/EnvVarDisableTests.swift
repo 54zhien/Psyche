@@ -32,7 +32,14 @@ func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
 let root = FileManager.default.currentDirectoryPath + "/../../"
-func read(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func read(_ p: String) -> String {
+    if p == "Agent/Sync/V2/ICloudSharedZoneTransport.swift" {
+        return ["ICloudSharedZoneTransport.swift", "ICloudSharedZoneTransport+CKSyncEngineDelegate.swift"]
+            .map { (try? String(contentsOfFile: root + "Agent/Sync/V2/" + $0, encoding: .utf8)) ?? "" }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let storeSrc = read("Shared/EnvVarStore.swift")
 check("EnvVarStore.swift readable", !storeSrc.isEmpty)
 guard let s = storeSrc.range(of: "struct EnvVarEntry: Identifiable, Codable {"),
@@ -178,7 +185,7 @@ let hyd = read("Agent/Sync/V2/ChatStoreSyncHydrators.swift")
 let chatStore = chatStoreSource()
 let transport = read("Agent/Sync/V2/ICloudSharedZoneTransport.swift")
 let policy = read("Agent/Sync/V2/UploadPolicy.swift")
-let engine = read("Agent/Sync/CloudSyncEngine.swift")
+let engine = ["CloudSyncEngine.swift","CloudSyncLog.swift","CloudSyncEngine+DevicePrefs.swift","CloudSyncEngine+Lifecycle.swift","CloudSyncEngine+ZoneRecord.swift","CloudSyncEngine+RecordMapping.swift","CloudSyncEngine+RemoteRecords.swift","CloudSyncEngine+State.swift","CloudSyncEngine+Secrets.swift","CloudSyncEngine+ConfigMerge.swift","CloudSyncEngine+SessionCache.swift","CloudSyncEngine+Delegate.swift"].map { read("Agent/Sync/" + $0) }.joined(separator: "\n")
 let providers = read("Shared/Config/Collections/ProvidersCollection.swift")
 let coll = read("Shared/Config/Collections/EnvVarsCollection.swift")
 let builtins = read("Shared/Config/ConfigRegistry+Builtins.swift")

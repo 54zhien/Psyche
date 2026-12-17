@@ -196,7 +196,12 @@ let repo = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func read(_ rel: String) -> String {
-    (try? String(contentsOf: repo.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "src/ios/Agent/BrowserUse/BrowserTabPool.swift" {
+        let base = (try? String(contentsOf: repo.appendingPathComponent("src/ios/Agent/BrowserUse/BrowserTabPool.swift"), encoding: .utf8)) ?? ""
+        let parts = ["src/ios/Agent/BrowserUse/BrowserTabPoolRegistry.swift"].map { read($0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
+    return (try? String(contentsOf: repo.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 /// Text from `start` up to the next line starting with `end` (a function body).
 func body(_ src: String, from start: String, to end: String = "\n    }\n") -> String {

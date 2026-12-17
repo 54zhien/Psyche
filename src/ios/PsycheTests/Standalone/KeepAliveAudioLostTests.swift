@@ -41,7 +41,8 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(decoding: d, as: UTF8.self))
 }
 
-let manager = source("Agent/Background/BackgroundKeepAliveManager.swift")
+let managerSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let manager = managerSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n")
 let reporter = source("Diagnostics/CrashReporter.swift")
 let bgTask = source("Agent/Chat/AIChatViewModel+BackgroundTask.swift")
 guard let policy = between(manager, "// BEGIN SilentAudioWatchdog", "// END SilentAudioWatchdog"),

@@ -19,6 +19,16 @@ import os.log
 // MARK: - UI Conversion
 
 extension RawMessage {
+    private static let attachmentISO8601Formatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let attachmentFileRegex = try? NSRegularExpression(
+        pattern: #"<file\s+path="([^"]*)"(?:\s+url="([^"]*)")?(?:\s+size="([^"]*)")?(?:\s+modified="([^"]*)")?\s*/>"#
+    )
+
     /// Convert to ChatMessage for UI display.
     /// Images render from file URL — no base64 loading needed.
     func toChatMessage(mediaResolver: (MediaRef) -> URL, showThinking: Bool = true) -> ChatMessage {
@@ -28,10 +38,6 @@ extension RawMessage {
         var textContent = ""
         var blocks: [AssistantBlock] = []
         var userAttachments: [AttachmentMeta] = []
-
-        // ISO8601 parser for attachment metadata
-        let isoFormatter = ISO8601DateFormatter()
-        isoFormatter.formatOptions = [.withInternetDateTime]
 
         /// Track the last known browser URL across tool blocks so actions like
         /// get_readable (which don't carry a url arg) can inherit it.
@@ -90,11 +96,8 @@ extension RawMessage {
 
                             if body.contains("<file ") {
                                 // New XML format: <file path="..." url="..." size="..." modified="..." />
-                                let filePattern = try? NSRegularExpression(
-                                    pattern: #"<file\s+path="([^"]*)"(?:\s+url="([^"]*)")?(?:\s+size="([^"]*)")?(?:\s+modified="([^"]*)")?\s*/>"#
-                                )
                                 let nsBody = body as NSString
-                                let matches = filePattern?.matches(in: body, range: NSRange(location: 0, length: nsBody.length)) ?? []
+                                let matches = Self.attachmentFileRegex?.matches(in: body, range: NSRange(location: 0, length: nsBody.length)) ?? []
                                 for match in matches {
                                     let path = match.range(at: 1).location != NSNotFound ? nsBody.substring(with: match.range(at: 1)) : ""
                                     let sizeStr = match.range(at: 3).location != NSNotFound ? nsBody.substring(with: match.range(at: 3)) : "0"
@@ -103,7 +106,7 @@ extension RawMessage {
                                         userAttachments.append(AttachmentMeta(
                                             path: path,
                                             size: Int(sizeStr) ?? 0,
-                                            modified: isoFormatter.date(from: modStr) ?? self.createdAt
+                                            modified: Self.attachmentISO8601Formatter.date(from: modStr) ?? self.createdAt
                                         ))
                                     }
                                 }
@@ -128,7 +131,7 @@ extension RawMessage {
                                     } else if trimmed.hasPrefix("size: ") {
                                         currentSize = Int(trimmed.dropFirst("size: ".count))
                                     } else if trimmed.hasPrefix("modified: ") {
-                                        currentModified = isoFormatter.date(from: String(trimmed.dropFirst("modified: ".count)))
+                                        currentModified = Self.attachmentISO8601Formatter.date(from: String(trimmed.dropFirst("modified: ".count)))
                                     }
                                 }
                                 if let path = currentPath {
@@ -301,6 +304,10 @@ extension RawMessage {
                 case AIChatViewModel.createRoomToolName:
                     kind = .memoryTool(action: tu.name)
                     content = "Creating group room..."
+                case BotGuides.toolName:
+                    let topic = extractStringParam("topic", from: tu.input)
+                    kind = .memoryTool(action: tu.name)
+                    content = topic.isEmpty ? "Reading guide..." : "Reading guide: \(topic)"
                 case SubAgentDefinition.toolName:
                     kind = .delegateTool(title: tu.description ?? "")
                     content = "Delegating..."

@@ -33,7 +33,12 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Agent/Session/SkillStore.swift" {
+        let base = iosRoot.appendingPathComponent("Agent/Session")
+        let parts = ["SkillStore.swift", "SkillStore+DB.swift", "SkillStore+BundledSkills.swift", "SkillStore+SkillMD.swift", "SkillStore+Import.swift", "SkillStore+Files.swift", "SkillStore+Sync.swift", "SkillStore+Remote.swift", "SkillStore+CloudSync.swift", "SkillZipPackager.swift", "SkillStore+ZipReader.swift"]
+        return parts.compactMap { try? String(contentsOf: base.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func code(_ src: String) -> String {
     src.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
@@ -294,7 +299,7 @@ if failures == 0 {
 
 print("\n2. Wiring in the shipping sources")
 let hydrators = source("Agent/Sync/V2/ChatStoreSyncHydrators.swift")
-let engine = source("Agent/Sync/CloudSyncEngine.swift")
+let engine = ["CloudSyncEngine.swift","CloudSyncLog.swift","CloudSyncEngine+DevicePrefs.swift","CloudSyncEngine+Lifecycle.swift","CloudSyncEngine+ZoneRecord.swift","CloudSyncEngine+RecordMapping.swift","CloudSyncEngine+RemoteRecords.swift","CloudSyncEngine+State.swift","CloudSyncEngine+Secrets.swift","CloudSyncEngine+ConfigMerge.swift","CloudSyncEngine+SessionCache.swift","CloudSyncEngine+Delegate.swift"].map { source("Agent/Sync/" + $0) }.joined(separator: "\n")
 
 let entry = between(store, "    nonisolated static func skillZipFile(skillId: String, skillDir: URL) async -> URL? {", "    /// SKILL.md of the skill at `skillDir`")
 check("SkillStore's entry point is nonisolated and packs on a detached background task",

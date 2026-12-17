@@ -89,7 +89,7 @@ func markdownModuleSource() -> String {
 let infra = code(source("Agent/MessageList/MessageListInfrastructure.swift"))
 let markdown = code(markdownModuleSource())
 let chatView = code(chatViewSource())
-let toolSheet = code(source("Views/Chat/ToolLiveSheet.swift"))
+let toolSheet = code(["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n"))
 
 // MARK: - A. scroll-to-top
 

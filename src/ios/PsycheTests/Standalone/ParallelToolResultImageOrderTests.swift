@@ -397,14 +397,14 @@ func sourceOf(_ rel: String) -> String {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
-let src = sourceOf("Providers/OpenAI/OpenAIAgentProvider.swift")
+let src = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { sourceOf("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 check("OpenAIAgentProvider read", !src.isEmpty)
 check("flatten ends with the adjacency pass (what keeps the run contiguous)",
       src.contains("return Self.sanitizeToolCallAdjacency(Self.globallyDedupeToolCallIds(result))"))
 check("flatten emits the image carrier per result (relies on the pass above)",
       src.contains("// Attach the image (if any) as a synthetic user message\n                    // right after the tool reply."))
 check("the pass pulls tool replies out and re-inserts them after their tool_calls", {
-    guard let fn = src.range(of: "private static func sanitizeToolCallAdjacency") else { return false }
+    guard let fn = src.range(of: "static func sanitizeToolCallAdjacency") else { return false }
     let body = src[fn.upperBound...].prefix(3000)
     return body.contains("pendingToolReplies[id] = msg") && body.contains("if let reply = pendingToolReplies.removeValue(forKey: id) {")
 }())

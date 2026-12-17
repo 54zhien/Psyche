@@ -60,7 +60,17 @@ let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let repo = root.deletingLastPathComponent().deletingLastPathComponent()
 func src(_ rel: String) -> String {
-    (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Providers/Anthropic/OAuthHTTPClient.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Providers/Anthropic/OAuthHTTPClient.swift"), encoding: .utf8)) ?? ""
+        let parts = ["RequestBodyPatcher.swift"].map { src("Providers/Anthropic/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func repoSrc(_ rel: String) -> String {
     (try? String(contentsOf: repo.appendingPathComponent(rel), encoding: .utf8)) ?? ""
@@ -74,7 +84,7 @@ func slice(_ text: String, from start: String, to end: String) -> String {
 let persistSrc = src("Agent/Chat/AIChatViewModel+Persistence.swift")
 let vmSrc = chatViewModelSource()
 let sseSrc = src("Agent/Chat/AIChatViewModel+SSEStream.swift")
-let openaiSrc = src("Providers/OpenAI/OpenAIAgentProvider.swift")
+let openaiSrc = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { src("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let coordSrc = src("Agent/ISH/ISHExecutionCoordinator.swift")
 let oauthSrc = src("Providers/Anthropic/OAuthHTTPClient.swift")
 

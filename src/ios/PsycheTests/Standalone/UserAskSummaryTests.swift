@@ -24,6 +24,10 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
+    if rel == "Views/Chat/UserAskCardView.swift" {
+        let askBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return ["Views/Chat/UserAskCardView.swift", "Views/Chat/UserAskSummaryView.swift"].compactMap { try? String(contentsOf: askBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
@@ -33,7 +37,7 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
 
 let card = source("Views/Chat/UserAskCardView.swift")
 let core = source("Agent/Chat/UserAskCore.swift")
-let sheet = source("Views/Chat/ToolLiveSheet.swift")
+let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
 let fontSettings = source("Shared/FontSettings.swift")
 guard let summaryBlock = between(card, "// BEGIN UserAskSummary", "// END UserAskSummary"),
       let typeBlock = between(card, "// BEGIN UserAskTypography", "// END UserAskTypography"),
@@ -207,7 +211,7 @@ check("fit: 3 rows in 5 slots → all shown", r["fit_all"] == "3,0")
 check("fit: 6 rows in 5 slots → 4 shown + \"+2\"", r["fit_overflow"] == "4,2")
 
 print("\n4. Source guards")
-let thumbBody = between(sheet, "private struct ToolPreviewThumbnail: View {", "/// Text preview from snapshot data") ?? ""
+let thumbBody = between(sheet, "struct ToolPreviewThumbnail: View {", "/// Text preview from snapshot data") ?? ""
 let askBranch = thumbBody.range(of: "} else if case .userAskTool = block.kind {")
 let snapBranch = thumbBody.range(of: "} else if let snapshot, let snapshotImage = loadSnapshotImage(snapshot) {")
 check("the tile routes user_ask to the summary, ahead of the snapshot branches",
@@ -215,7 +219,7 @@ check("the tile routes user_ask to the summary, ahead of the snapshot branches",
       && thumbBody.contains("UserAskSummaryView(block: block, compact: true)"))
 check("previewHeader names user_ask \"Question for you\"",
       sheet.contains("case .userAskTool: return AppLocalized(\"Question for you\")"))
-let live = between(sheet, "private var liveContent: some View {", "} else if isLive {") ?? ""
+let live = between(sheet, "var liveContent: some View {", "} else if isLive {") ?? ""
 check("the tool sheet shows the same digest first",
       live.contains("if case .userAskTool = block.kind {") && live.contains("UserAskSummaryView(block: block, compact: false)"))
 check("other tools keep their tiles (100x65 text / diff / browser previews unchanged)",

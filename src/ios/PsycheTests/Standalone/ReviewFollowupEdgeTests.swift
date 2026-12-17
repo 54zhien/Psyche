@@ -41,7 +41,12 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func src(_ rel: String) -> String {
-    (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
 /// The markdown renderer module (Views/Chat/Markdown/, formerly the single file
@@ -60,7 +65,7 @@ let compaction = src("Agent/Chat/AIChatViewModel+Compaction.swift")
 let persist = src("Agent/Chat/AIChatViewModel+Persistence.swift")
 let vm = chatViewModelSource()
 let markdown = markdownModuleSource()
-let toolSheet = src("Views/Chat/ToolLiveSheet.swift")
+let toolSheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { src($0) }.joined(separator: "\n")
 check("sources found", !compaction.isEmpty && !persist.isEmpty && !vm.isEmpty && !markdown.isEmpty && !toolSheet.isEmpty)
 
 // MARK: - [1] warm-up trim cache

@@ -126,9 +126,9 @@ do {
 // MARK: - Source invariants
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
-let bar = (try? String(contentsOf: root.appendingPathComponent("Views/Chat/ChatInputBar.swift"), encoding: .utf8)) ?? ""
+let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].compactMap { try? String(contentsOf: root.appendingPathComponent("Views/Chat/" + $0), encoding: .utf8) }.joined(separator: "\n")
 print("▶️  source invariants")
-check("allowance is Coordinator state", bar.contains("private(set) var hasProtectedFirstFocus = false"))
+check("allowance is Coordinator state", bar.contains("var hasProtectedFirstFocus = false"))
 check("reset when a new generation is claimed", bar.contains("hasUnconsumedTransientHint = true\n            hasProtectedFirstFocus = false"))
 check("first focus spends it and yields", bar.contains("guard hasProtectedFirstFocus else {\n                    hasProtectedFirstFocus = true"))
 check("second focus retires the line", bar.contains("hintLog.info(\"[rotate] second focus — retiring usage line") && bar.contains("hasUnconsumedTransientHint = false\n                transientHint = nil\n                transientHintApplied = false\n                hasProtectedFirstFocus = false"))
@@ -141,7 +141,7 @@ check("VoiceOver pins the label; Reduce Motion swaps instantly",
       && bar.contains("if animated, !UIAccessibility.isReduceMotionEnabled {"))
 // [T-composer-hint-in-rotation] the context / quota lines are focus-rotation entries
 check("usage pages join the focus rotation pool after the text entries",
-      bar.contains("private var rotationPoolCount: Int { placeholderPool.count + usagePoolPages.count }")
+      bar.contains("var rotationPoolCount: Int { placeholderPool.count + usagePoolPages.count }")
       && bar.contains("guard let hint = parent.contextUsageHint else { return [] }")
       && bar.contains("var next = Int.random(in: 0..<count)\n            while next == placeholderPoolIndex { next = Int.random(in: 0..<count) }"))
 check("a usage entry is drawn like the usage line and kept across re-renders",

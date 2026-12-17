@@ -71,6 +71,11 @@ func checkEq<T: Equatable>(_ label: String, _ a: T, _ b: T) {
 }
 
 func source(_ rel: String) -> String {
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
@@ -350,7 +355,7 @@ do {
 
 print("\n══ [5] shipping sources still carry the fix ══")
 do {
-    let agent = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+    let agent = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     let proto = source("Providers/AgentProvider.swift")
     let row = source("Views/Chat/ChatMessageViews.swift")
     let banner = chatViewSource()
@@ -557,7 +562,7 @@ print("\n══ [8] id-only echo items are kept, not discarded ══")
 // pushed the turn onto the placeholder path. What such an item carries is the
 // real id — measured 200 when replayed under store:false.
 do {
-    let agent = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+    let agent = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     check("the drop-if-empty filter is gone",
           !agent.contains("if encrypted == nil && summary.isEmpty { return nil }"))
     check("…while a missing id still disqualifies an item (no id = nothing to replay)",

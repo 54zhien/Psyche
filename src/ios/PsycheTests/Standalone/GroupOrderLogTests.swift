@@ -31,7 +31,22 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Debug/DebugRPCProviderChat.swift" {
+        return ["DebugRPCProviderChatHelpers.swift", "DebugRPCProvider.swift", "DebugRPCChat.swift"]
+            .compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Debug/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
+    if rel == "Views/Providers/UnifiedModelPicker.swift" {
+        return ["UnifiedModelPicker.swift", "UnifiedModelPickerChrome.swift"]
+            .compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Views/Providers/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
+    if rel == "Providers/ProviderConfigDB.swift" {
+        return ["ProviderConfigDB.swift", "ProviderConfigDB+ThinkingRules.swift"]
+            .compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Providers/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func code(_ src: String) -> String {
     src.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
@@ -213,8 +228,8 @@ if failures == 0 {
 // MARK: - 2. Wiring
 
 print("\n2a. The inbound sync path cannot change an order silently")
-let store = source("Providers/ProviderConfigStore.swift")
-let engine = source("Agent/Sync/CloudSyncEngine.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+let engine = ["CloudSyncEngine.swift","CloudSyncLog.swift","CloudSyncEngine+DevicePrefs.swift","CloudSyncEngine+Lifecycle.swift","CloudSyncEngine+ZoneRecord.swift","CloudSyncEngine+RecordMapping.swift","CloudSyncEngine+RemoteRecords.swift","CloudSyncEngine+State.swift","CloudSyncEngine+Secrets.swift","CloudSyncEngine+ConfigMerge.swift","CloudSyncEngine+SessionCache.swift","CloudSyncEngine+Delegate.swift"].map { source("Agent/Sync/" + $0) }.joined(separator: "\n")
 let hydrators = source("Agent/Sync/V2/ChatStoreSyncHydrators.swift")
 let detail = source("Views/Providers/ModelGroupDetailView.swift")
 let picker = source("Views/Providers/UnifiedModelPicker.swift")
@@ -305,8 +320,8 @@ check("each whole-config line is written BEFORE the assignment it describes",
 
 print("\n2d. Nobody else writes a member list")
 let writer = try! NSRegularExpression(pattern: #"memberEntryIds\s*(=[^=]|\.(append|remove|insert|move|swapAt|sort|removeAll|replaceSubrange)\b)|memberEntryIds\[[^\]]+\]\s*="#)
-let known: Set<String> = ["ProviderConfigStore.swift", "ModelGroup.swift", "CloudSyncEngine.swift", "GroupsCollection.swift",
-                          "ModelGroupDetailView.swift", "UnifiedModelPicker.swift", "DebugRPCProviderChat.swift"]
+let known: Set<String> = ["ProviderConfigStore.swift", "ProviderConfigStore+Instances.swift", "ProviderConfigStore+Entries.swift", "ProviderConfigStore+BulkUpdate.swift", "ModelGroup.swift", "CloudSyncEngine.swift", "GroupsCollection.swift",
+                          "ModelGroupDetailView.swift", "UnifiedModelPicker.swift", "DebugRPCProvider.swift"]
 var writers = Set<String>()
 if let walker = FileManager.default.enumerator(at: iosRoot, includingPropertiesForKeys: nil) {
     for case let url as URL in walker where url.pathExtension == "swift" && !url.path.contains("/PsycheTests/") {

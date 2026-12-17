@@ -131,7 +131,8 @@ check("an interrupted turn never flips the Live Activity to completed",
 check("scheduled runs keep their in-place path first",
       end.contains("if keptBySchedule {\n                    BackgroundKeepAliveManager.shared.updateLiveActivityIfNeeded(source: \"scheduledRunEnded\")\n                } else if outcome == .interrupted {"))
 
-let manager = source("Agent/Background/BackgroundKeepAliveManager.swift")
+let managerSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let manager = managerSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n")
 check("titles: failed / paused / completed marks by outcome",
       manager.contains("case .interrupted: mark = \"⏸\"") && manager.contains("case .failed: mark = \"❌\"") && manager.contains("case .completed: mark = \"✅\""))
 check("privacy mode has neutral paused variants",

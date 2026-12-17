@@ -19,6 +19,10 @@ final class BotRoomOrchestrator: ObservableObject {
 
     let memberLock = BotRoomMemberLock()
     let contextTracker = BotRoomContextTracker()
+    let activityLog = BotRoomActivityLog()
+    let turnLevels = BotRoomTurnLevelTracker()
+    let pendingThreadCloses = BotRoomPendingThreadClose()
+    let planStore = BotRoomPlanStore.shared
 
     private var runningRounds: [String: Task<Void, Never>] = [:]
 
@@ -74,6 +78,33 @@ final class BotRoomOrchestrator: ObservableObject {
         )
         await BotRoomStore.shared.appendMessage(humanMessage)
 
+        // A person's line reopens a thread closed by a bot and cancels any
+        // pending close requested during the previous turn.
+        pendingThreadCloses.cancel(threadId: roomId)
+        if var latest = await resolveRoom(roomId) {
+            var reopened = false
+            if room.threadClosed || latest.threadClosed {
+                latest.threadClosed = false
+                latest.threadClosedAt = nil
+                latest.threadClosedByBotId = nil
+                latest.threadClosedByName = nil
+                reopened = true
+            }
+            let since = BotRoomFeedSincePolicy.resolvedSince(existing: latest.feedSince, now: now.timeIntervalSince1970)
+            if latest.feedSince != since {
+                latest.feedSince = since
+                reopened = true
+            }
+            if reopened {
+                latest.updatedAt = Date()
+                await ChatStore.shared.upsertRoom(latest)
+                await BotRoomStore.shared.reload()
+                room = latest
+            } else {
+                room = latest
+            }
+        }
+
         if BotRoomEngine.isStopCommand(text) {
             stopRound(roomId: roomId)
             return RoomRoundSummary(
@@ -103,13 +134,28 @@ final class BotRoomOrchestrator: ObservableObject {
         let priorMessages = await ChatStore.shared.listRoomMessages(roomId: roomId, limit: 40)
             .filter { $0.id != humanMessage.id }
         let heldIds = Set(room.holds.keys)
-        let responders = BotRoomEngine.selectResponders(
+        var responders = BotRoomEngine.selectResponders(
             messageText: text,
             members: memberRoster,
             heldIds: heldIds,
             defaultResponder: room.defaultResponder,
             history: priorMessages.map { $0.asHistoryEntry() }
         )
+        // A steer addressee narrows an unnamed human line to that member and
+        // is consumed once the line has been aimed.
+        if let steerId = room.steerAddressee,
+           let steerMember = memberRoster.first(where: { $0.id == steerId && !$0.isPrivate && !$0.isHidden }),
+           !heldIds.contains(steerId) {
+            if mentionedBotIds.isEmpty || mentionedBotIds.contains(steerId) {
+                responders = [steerMember]
+                var cleared = room
+                cleared.steerAddressee = nil
+                cleared.updatedAt = Date()
+                await ChatStore.shared.upsertRoom(cleared)
+                await BotRoomStore.shared.reload()
+                room = cleared
+            }
+        }
 
         let steps = BotRoomEngine.roundSteps(
             responders: responders.map(\.id),
@@ -158,6 +204,10 @@ final class BotRoomOrchestrator: ObservableObject {
                 let latestRoom = await self.resolveRoom(roomId) ?? room
                 if latestRoom.holds[bot.id] != nil {
                     continue
+                }
+                if let budget = latestRoom.turnBudget {
+                    let postedByBot = accumulator.respondedBotIds.filter { $0 == bot.id }.count
+                    if postedByBot >= budget { continue }
                 }
 
                 let outcome = await self.executeRoomTurn(
@@ -220,6 +270,18 @@ final class BotRoomOrchestrator: ObservableObject {
         }
 
         let now = Date().timeIntervalSince1970
+        // A bot's reply reopens a closed thread, matching upstream
+        // room-thread-close semantics.
+        if room.threadClosed {
+            room.threadClosed = false
+            room.threadClosedAt = nil
+            room.threadClosedByBotId = nil
+            room.threadClosedByName = nil
+        }
+        let since = BotRoomFeedSincePolicy.resolvedSince(existing: room.feedSince, now: now)
+        if room.feedSince != since {
+            room.feedSince = since
+        }
         let lastHumanAt = await ChatStore.shared.lastHumanMessageTimestamp(roomId: roomId)
         let decision = BotRoomEngine.decideRoomPost(
             budget: room.postBudget,
@@ -260,6 +322,7 @@ final class BotRoomOrchestrator: ObservableObject {
             createdAt: Date(timeIntervalSince1970: now)
         )
         await BotRoomStore.shared.appendMessage(message)
+        await recordActivity(roomId: roomId, botId: fromBot.id, activity: .working, note: "Posted to room")
 
         if triggerResponders {
             let heldIds = Set(room.holds.keys)
@@ -308,6 +371,60 @@ final class BotRoomOrchestrator: ObservableObject {
         let cancelled: Bool
     }
 
+    private final class TimeoutFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        func mark() {
+            lock.lock()
+            value = true
+            lock.unlock()
+        }
+
+        var fired: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+    }
+
+    private func contextSettings(for room: BotRoom) -> BotRoomContextSettings {
+        let prefs = room.contextSettings
+        return BotRoomContextSettings(
+            autoCompact: prefs.autoCompact,
+            roomCompactAt: prefs.roomCompactAt,
+            roomSessions: prefs.roomSessions
+        )
+    }
+
+    private func recordActivity(
+        roomId: String,
+        botId: String,
+        threadId: String = "",
+        activity: BotRoomActivity,
+        note: String? = nil
+    ) async {
+        _ = activityLog.set(roomId: roomId, botId: botId, threadId: threadId, activity: activity)
+        _ = await BotRoomStore.shared.recordRoomActivity(
+            roomId: roomId,
+            botId: botId,
+            activity: activity,
+            threadId: threadId,
+            note: note
+        )
+    }
+
+    private func consumePointedContext(roomId: String, botId: String) async -> String {
+        guard var current = await resolveRoom(roomId) else { return "" }
+        guard var pick = current.pointed, !pick.isEmpty else { return "" }
+        let text = pick.takeBlock(for: botId)
+        current.pointed = pick.isEmpty ? nil : pick
+        current.updatedAt = Date()
+        await ChatStore.shared.upsertRoom(current)
+        await BotRoomStore.shared.reload()
+        return text
+    }
+
     private func executeRoomTurn(
         room: BotRoom,
         bot: BotProfile,
@@ -320,13 +437,32 @@ final class BotRoomOrchestrator: ObservableObject {
         guard !bot.isPrivate else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
+        // A thread closed by a bot stays silent until a person or another bot
+        // reopens it.
+        guard !room.threadClosed else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
+        }
+        if let missingMessage = BotRoomFolderPolicy.missingFolderMessage(for: room.workingDirectory ?? room.folder) {
+            await recordActivity(roomId: room.id, botId: bot.id, activity: .noSignal, note: missingMessage)
+            return StepExecutionOutcome(posted: false, passed: true, cancelled: false)
+        }
 
         activeSpeakerByRoom[room.id] = bot.id
         memberLock.claim(botId: bot.id, threadId: room.id)
+        let releaseTurnLevel = turnLevels.dispatched(
+            threadId: room.id,
+            botId: bot.id,
+            level: room.turnLevel ?? "default"
+        )
+        await recordActivity(roomId: room.id, botId: bot.id, activity: .working)
         defer {
+            releaseTurnLevel()
             memberLock.release(botId: bot.id, threadId: room.id)
             if activeSpeakerByRoom[room.id] == bot.id {
                 activeSpeakerByRoom.removeValue(forKey: room.id)
+            }
+            Task { @MainActor [weak self] in
+                await self?.recordActivity(roomId: room.id, botId: bot.id, activity: .idle)
             }
         }
 
@@ -348,16 +484,6 @@ final class BotRoomOrchestrator: ObservableObject {
             turnsPerMember: room.turnsPerMember,
             isFinalPass: isFinalPass
         )
-        let prompt = BotRoomEngine.formatRoomTurnPrompt(
-            roomName: room.name,
-            roomTopic: room.topic,
-            selfBot: selfMember,
-            members: memberRoster,
-            outsidePeers: outsidePeers,
-            recentMessages: historyTranscript,
-            triggeringMessage: triggerMsg.asTranscriptMessage(),
-            finalTurnNotice: finalNotice
-        )
 
         let modelId = BotStore.shared.resolvedDefaultModelId(for: bot)
         let roomSession = await ChatStore.shared.ensureBotRoomSession(
@@ -369,12 +495,87 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let runtime = BotRuntimeRegistry.shared.runtime(for: bot.executionTarget)
             ?? LocalSwiftBotRuntime.shared
-        _ = contextTracker.dispatch(
+        let dispatch = contextTracker.dispatch(
             threadId: room.id,
             botId: bot.id,
             engineId: runtime.targetKindKey,
-            settings: nil
+            settings: contextSettings(for: room),
+            waitForPlanHandoff: true
         )
+        let needsPlanHandoff = dispatch.reset?.planHandoff == true
+        let resetNotice: String = {
+            guard let reset = dispatch.reset, !reset.planHandoff else { return "" }
+            return "Your room context is being reset (\(reset.reason.rawValue), \(reset.percent)%)."
+        }()
+
+        let planSnapshot = planStore.snapshot(roomId: room.id)
+        var planContext = BotRoomPlanPrompt.prompt(
+            room: room,
+            snapshot: planSnapshot,
+            toolGuidance: true,
+            handoffReminder: needsPlanHandoff
+        )
+        if !resetNotice.isEmpty {
+            planContext += "\n" + resetNotice
+        }
+        if needsPlanHandoff {
+            planContext += BotRoomPlanPrompt.reminder(room: room, snapshot: planSnapshot, nearReset: true)
+        }
+
+        let pickText = await consumePointedContext(roomId: room.id, botId: bot.id)
+        var steerNotice = ""
+        if let steer = room.steerAddressee {
+            steerNotice = steer == bot.id
+                ? "The human aimed the current line at you."
+                : "The human aimed the current line at @\(steer)."
+        }
+        if !pickText.isEmpty {
+            let pointed = "Pointed context:\n\(pickText)"
+            steerNotice = steerNotice.isEmpty ? pointed : steerNotice + "\n\n" + pointed
+        }
+        if let budget = room.turnBudget {
+            let line = "Turn budget: up to \(budget) room post\(budget == 1 ? "" : "s") from you in this round."
+            steerNotice = steerNotice.isEmpty ? line : steerNotice + "\n" + line
+        }
+        if let level = turnLevels.activeLevel(threadId: room.id, botId: bot.id), !level.isEmpty {
+            let line = "Turn level: \(level)."
+            steerNotice = steerNotice.isEmpty ? line : steerNotice + "\n" + line
+        }
+
+        let prompt = BotRoomEngine.formatRoomTurnPrompt(
+            roomName: room.name,
+            roomTopic: room.topic,
+            selfBot: selfMember,
+            members: memberRoster,
+            outsidePeers: outsidePeers,
+            recentMessages: historyTranscript,
+            triggeringMessage: triggerMsg.asTranscriptMessage(),
+            finalTurnNotice: finalNotice,
+            roomGoal: room.goal,
+            planContext: planContext,
+            steerNotice: steerNotice,
+            workingDirectory: room.workingDirectory ?? room.folder
+        )
+
+        let effectiveTimeoutMinutes = BotRoomTurnTimeout.effectiveRoomTurnTimeoutMinutes(
+            global: nil,
+            override: room.turnTimeoutMinutes
+        )
+        let timeoutMs = BotRoomTurnTimeout.roomTurnTimeoutMs(minutes: effectiveTimeoutMinutes)
+        let timeoutFlag = TimeoutFlag()
+        var timeoutTask: Task<Void, Never>?
+        if let timeoutMs {
+            timeoutTask = Task { @MainActor in
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(timeoutMs) * 1_000_000)
+                    timeoutFlag.mark()
+                    runtime.cancel(sessionId: roomSession.id)
+                } catch {
+                    // Cancelled because the turn finished first.
+                }
+            }
+        }
+        defer { timeoutTask?.cancel() }
 
         let stream = runtime.sendTurn(BotTurnRequest(
             botId: bot.id,
@@ -404,7 +605,17 @@ final class BotRoomOrchestrator: ObservableObject {
                 wasCancelled = true
             }
         }
+        timeoutTask?.cancel()
 
+        if timeoutFlag.fired {
+            await recordActivity(
+                roomId: room.id,
+                botId: bot.id,
+                activity: .noSignal,
+                note: effectiveTimeoutMinutes.map { BotRoomTurnTimeout.timeoutMessage(botName: bot.name, minutes: $0) } ?? "Timed out"
+            )
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
+        }
         if wasCancelled || Task.isCancelled {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
@@ -457,6 +668,15 @@ final class BotRoomOrchestrator: ObservableObject {
             createdAt: Date(timeIntervalSince1970: now)
         )
         await BotRoomStore.shared.appendMessage(botMessage)
+
+        // A thread close requested by a bot takes effect at the end of its turn.
+        if let close = pendingThreadCloses.take(threadId: room.id) {
+            _ = await BotRoomStore.shared.closeRoomThread(
+                roomId: room.id,
+                byBotId: close.byBotId,
+                byBotName: close.byBotName
+            )
+        }
         return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
     }
 

@@ -194,10 +194,11 @@ checkEq("and still flushes what was buffered before the throw", thrower.emitted.
 print("\n▶️  the once-init path is clean in the real source")
 
 func read(_ p: String) -> String? { try? String(contentsOfFile: p, encoding: .utf8) }
+let cloudSyncSource = ["CloudSyncEngine.swift","CloudSyncLog.swift","CloudSyncEngine+DevicePrefs.swift","CloudSyncEngine+Lifecycle.swift","CloudSyncEngine+ZoneRecord.swift","CloudSyncEngine+RecordMapping.swift","CloudSyncEngine+RemoteRecords.swift","CloudSyncEngine+State.swift","CloudSyncEngine+Secrets.swift","CloudSyncEngine+ConfigMerge.swift","CloudSyncEngine+SessionCache.swift","CloudSyncEngine+Delegate.swift"].compactMap { read("../../Agent/Sync/" + $0) }.joined(separator: "\n")
 guard let chatStore = Optional(chatStoreSource()), !chatStore.isEmpty,
       let appLogger = read("../../Shared/AppLogger.swift"),
       let psycheApp = read("../../PsycheApp.swift"),
-      let cloudSync = read("../../Agent/Sync/CloudSyncEngine.swift") else {
+      !cloudSyncSource.isEmpty else {
     print("  ❌ could not read sources"); failures += 1; exit(1)
 }
 
@@ -267,7 +268,7 @@ check("deferral state is thread-local, not process-global",
 // CloudSyncEngine.shared: same once-token hazard, its legacy-cache delete and
 // log are off the init thread now.
 check("CloudSyncEngine defers its legacy-cache cleanup",
-      cloudSync.contains("DispatchQueue.global(qos: .utility).async { [logger] in"))
+      cloudSyncSource.contains("DispatchQueue.global(qos: .utility).async { [logger] in"))
 
 print("\n" + String(repeating: "─", count: 60))
 if failures == 0 {

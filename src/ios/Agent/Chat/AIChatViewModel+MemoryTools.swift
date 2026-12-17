@@ -43,6 +43,60 @@ extension AIChatViewModel {
         return fragments.joined(separator: "\n\n")
     }
 
+    // MARK: - About me / thread notes helpers (upkeep parity)
+
+    /// User-level shared About me directory (`<appGroup>/profile/`). Deliberately
+    /// outside `bots/<botId>/memory` so preferences can be shared across Bots;
+    /// Private Bots never read it.
+    nonisolated static var botAboutMeDirectoryURL: URL {
+        psycheAppGroupRoot.appendingPathComponent("profile", isDirectory: true)
+    }
+
+    /// Prompt fragment for the shared About me profile. Returns nil for a
+    /// Private Bot (memory isolation) or when there is nothing to inject.
+    nonisolated static func loadBotAboutMeFragment(person: String?, isPrivate: Bool, directoryURL: URL? = nil) -> String? {
+        guard !isPrivate else { return nil }
+        let store = BotAboutMe(directoryURL: directoryURL ?? botAboutMeDirectoryURL)
+        return store.promptFragment(person: person)
+    }
+
+    /// Save an explicit About me preference. Shared across non-private Bots.
+    @discardableResult
+    nonisolated static func saveBotAboutMePreference(_ text: String, today: String, directoryURL: URL? = nil) -> BotAboutMeSaveOutcome {
+        let store = BotAboutMe(directoryURL: directoryURL ?? botAboutMeDirectoryURL)
+        return store.savePreference(text, today: today)
+    }
+
+    /// Per-thread notes store rooted at a Bot's own memory directory.
+    nonisolated static func botThreadNotes(botId: String, memoryRoot: URL? = nil) -> BotThreadNotes? {
+        guard BotDirectoryLayout.isValidBotId(botId) else { return nil }
+        return BotThreadNotes(memoryRoot: memoryRoot ?? BotDirectoryLayout.memoryDir(for: botId))
+    }
+
+    /// Prompt fragment for one conversation's thread notes. Nil when notes are
+    /// disabled, the conversation is not scoped to notes, or there is no content.
+    nonisolated static func loadBotThreadNotesFragment(botId: String, threadId: String, today: String, scoped: Bool = true, enabled: Bool = true, fileTools: Bool? = nil, writesRefused: Bool = false) -> String? {
+        guard enabled, scoped, let notes = botThreadNotes(botId: botId) else { return nil }
+        let fragment = notes.promptFragment(threadId: threadId, today: today, scoped: scoped, enabled: enabled, managedWrites: true, fileTools: fileTools, writesRefused: writesRefused)
+        return fragment.isEmpty ? nil : fragment
+    }
+
+    /// Append/update a thread note without requiring a model tool round-trip.
+    @discardableResult
+    nonisolated static func updateBotThreadNote(botId: String, threadId: String, summary: String, today: String, journal: BotMemoryJournal? = nil) -> Bool {
+        guard let notes = botThreadNotes(botId: botId) else { return false }
+        let result = notes.updateFromSummary(threadId: threadId, summary: summary, today: today, botId: botId, journal: journal)
+        if case .ok = result { return true }
+        return false
+    }
+
+    /// Prompt-loading helpers for memory upkeep (kept side-effect free so the
+    /// agent loop can call them from any isolation domain).
+    nonisolated static func botMemoryWorkspaceStore(botId: String, memoryRoot: URL? = nil) -> BotMemoryWorkspaceStore? {
+        guard BotDirectoryLayout.isValidBotId(botId) else { return nil }
+        return BotMemoryWorkspaceStore(rootDirectory: memoryRoot ?? BotDirectoryLayout.memoryDir(for: botId))
+    }
+
     /// Load the 3 most recent daily memory logs that have content, for system prompt injection (first 200 lines each).
     /// With a `botId`, the Bot's own `memory/` directory is read instead of the global one.
     nonisolated static func loadRecentDailyMemoryFragment(botId: String? = nil) -> String? {

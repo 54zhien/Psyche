@@ -32,6 +32,11 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
+    if rel == "Agent/BrowserUse/BrowserTabPool.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/BrowserUse/BrowserTabPool.swift"), encoding: .utf8)) ?? ""
+        let parts = ["BrowserTabPoolRegistry.swift"].map { source("Agent/BrowserUse/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
     (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 /// The declaration starting at `marker`, through its matching closing brace.
@@ -57,7 +62,7 @@ func line(_ src: String, containing needle: String) -> String {
 
 let pool = source("Agent/BrowserUse/BrowserTabPool.swift")
 let actions = source("Agent/BrowserUse/BrowserUseActions.swift")
-let manager = source("Agent/BrowserUse/BrowserUseManager.swift")
+let manager = ["Agent/BrowserUse/BrowserUseManager.swift","Agent/BrowserUse/BrowserUseManager+Navigation.swift","Agent/BrowserUse/BrowserUseManager+CookiesAndJS.swift","Agent/BrowserUse/BrowserUseManager+InputAndEval.swift","Agent/BrowserUse/BrowserUseManager+Delegates.swift","Agent/BrowserUse/BrowserUseManager+Support.swift"].map { source($0) }.joined(separator: "\n")
 let sheet = source("Agent/BrowserUse/BrowserSheetView.swift")
 let settingsView = source("Agent/BrowserUse/BrowserManagementView.swift")
 let config = source("Shared/Config/ConfigRegistry+Builtins.swift")

@@ -229,7 +229,7 @@ do {
 
 print("▶️  6. shipping sources still carry the pinned lines")
 do {
-    let oai = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+    let oai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     if oai.isEmpty { print("  ⏭  source not readable") } else {
         check("accumulator keyed by index", oai.contains("var toolCallAccum: [Int: (id: String, name: String, json: String)] = [:]"))
         check("index is required", oai.contains("guard let index = tc[\"index\"] as? Int else { continue }"))

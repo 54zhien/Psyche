@@ -22,6 +22,11 @@ func check(_ label: String, _ cond: Bool, _ detail: @autoclosure () -> String = 
 func source(_ rel: String) -> String {
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if rel == "Agent/Session/SkillStore.swift" {
+        let base = here.appendingPathComponent("Agent/Session")
+        let parts = ["SkillStore.swift", "SkillStore+DB.swift", "SkillStore+BundledSkills.swift", "SkillStore+SkillMD.swift", "SkillStore+Import.swift", "SkillStore+Files.swift", "SkillStore+Sync.swift", "SkillStore+Remote.swift", "SkillStore+CloudSync.swift", "SkillZipPackager.swift", "SkillStore+ZipReader.swift"]
+        return parts.compactMap { try? String(contentsOf: base.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 

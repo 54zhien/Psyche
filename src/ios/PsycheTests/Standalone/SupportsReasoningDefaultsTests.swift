@@ -311,12 +311,18 @@ func source(_ rel: String) -> String {
     var root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     while !FileManager.default.fileExists(atPath: root.appendingPathComponent(rel).path),
           root.pathComponents.count > 1 { root.deleteLastPathComponent() }
-    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    let direct = (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel.hasSuffix("Views/Providers/ProviderInstanceDetailView.swift") {
+        let sibling = root.appendingPathComponent(rel).deletingLastPathComponent().appendingPathComponent("ProviderInstanceDetailSheets.swift")
+        let extra = (try? String(contentsOf: sibling, encoding: .utf8)) ?? ""
+        return direct + "\n" + extra
+    }
+    return direct
 }
 let vm = chatViewModelSource()
-let openai = source("src/ios/Providers/OpenAI/OpenAIAgentProvider.swift")
+let openai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("src/ios/Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let anthropic = source("src/ios/Providers/Anthropic/AnthropicAgentProvider.swift")
-let storeSrc = source("src/ios/Providers/ProviderConfigStore.swift")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
 let entrySrc = source("src/ios/Providers/ModelEntry.swift")
 let detail = source("src/ios/Views/Providers/ProviderInstanceDetailView.swift")
 for (n, s) in [("AIChatViewModel", vm), ("OpenAIAgentProvider", openai),

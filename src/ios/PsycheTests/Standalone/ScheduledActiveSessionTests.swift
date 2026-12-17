@@ -102,13 +102,21 @@ func check(_ label: String, _ ok: Bool) {
     if !ok { failures += 1 }
 }
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-func src(_ rel: String) -> String { (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? "" }
+func src(_ rel: String) -> String {
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+}
 func count(_ hay: String, _ needle: String) -> Int { hay.components(separatedBy: needle).count - 1 }
 
 let registry = src("Agent/Jobs/AgentJobRegistry.swift")
 let runner = src("Agent/Jobs/ScheduledJobRunner.swift")
 let tracker = src("Agent/Chat/ChatLifecycleSupport.swift")
-let bka = src("Agent/Background/BackgroundKeepAliveManager.swift")
+let bkaSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let bka = bkaSplit.map { src("Agent/Background/" + $0) }.joined(separator: "\n")
 let bgTask = src("Agent/Chat/AIChatViewModel+BackgroundTask.swift")
 let content = contentViewSource()
 let chatView = chatViewSource()
@@ -294,7 +302,7 @@ let loopOnly: [(String, String)] = [
     ("Shortcuts completion", "Agent/Intents/ShortcutRunTracker.swift"),
     ("Shortcuts session status", "Agent/Intents/GetSessionStatusIntent.swift"),
     ("Resume banner", "Agent/MessageList/CollectionViewMessageListV3/"),
-    ("load-time interrupted check", "Agent/Chat/AIChatViewModel+Persistence.swift"),
+    ("load-time interrupted check", "Agent/Chat/AIChatViewModel+Persistence+HistoryRecovery.swift"),
     ("iCloud send hold", "Agent/Chat/AIChatViewModel.swift"),
 ]
 for (name, path) in loopOnly {

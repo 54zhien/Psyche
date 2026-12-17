@@ -22,7 +22,12 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Debug/DebugRPCProviderChat.swift" {
+        return ["DebugRPCProviderChatHelpers.swift", "DebugRPCProvider.swift", "DebugRPCChat.swift"]
+            .compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Debug/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
     guard let r0 = s.range(of: a), let r1 = s.range(of: b, range: r0.upperBound..<s.endIndex) else { return nil }

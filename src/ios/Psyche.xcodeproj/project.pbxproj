@@ -17,6 +17,7 @@
 		489FD1413F4EE806C3F0C713 /* VoiceProviderResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86DD7E40E65177AB39C55882 /* VoiceProviderResolver.swift */; };
 		52535805A60BA4B26902EAFA /* VoiceInputModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535D58AA5C4B7B563E4C8821 /* VoiceInputModels.swift */; };
 		52F76965817EDFB2E37E8220 /* InlineVoiceInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D1A2B7331C508B0D3E77D28 /* InlineVoiceInputView.swift */; };
+		E5IVS0001 /* InlineVoiceInputSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5IVR0001 /* InlineVoiceInputSupport.swift */; };
 		57E63023C8A9A3C505DF411B /* VoiceActivityDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E2CB0D0D63E6D6FDB45568 /* VoiceActivityDetector.swift */; };
 		5EF8347C1EAA0066EFF631F8 /* GroupVoiceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ED149397BEA7E0408C92688 /* GroupVoiceModelsView.swift */; };
 		77BB9741AB0EFC449FDBDFED /* VoiceWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16FF3462D09402F14B610CD6 /* VoiceWaveformView.swift */; };
@@ -42,6 +43,7 @@
 		AA26CCBA2F31080100AECF2D /* ISHKernel.m in Sources */ = {isa = PBXBuildFile; fileRef = AA26CCBB2F31080100AECF2D /* ISHKernel.m */; };
 		AA26CCBC2F31080100AECF2D /* ISHTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA26CCBD2F31080100AECF2D /* ISHTerminalView.swift */; };
 		AA26CCBC2F324FE400AECF2D /* FileBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA26CCBB2F324FE400AECF2D /* FileBrowserView.swift */; };
+		E5FBS0001 /* FileBrowserSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FBR0001 /* FileBrowserSupport.swift */; };
 		AA26CCBE2F31080100AECF2D /* RootfsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA26CCBF2F31080100AECF2D /* RootfsManager.swift */; };
 		AA26CCC12F31090000AECF2D /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA26CCC22F31090000AECF2D /* SystemConfiguration.framework */; };
 		AA26CCC32F31090100AECF2D /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = AA26CCC42F31090100AECF2D /* libresolv.tbd */; };
@@ -80,6 +82,8 @@
 		BKP000114 /* BackupDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000214 /* BackupDelivery.swift */; };
 		BKP000115 /* BackupSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000215 /* BackupSettingsView.swift */; };
 		BKP000116 /* BackupRestoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000216 /* BackupRestoreView.swift */; };
+		E5BKV0001 /* BackupRestoreServerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5BKR0001 /* BackupRestoreServerViews.swift */; };
+		E5BKPV001 /* BotAPISettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5BKPR001 /* BotAPISettingsView.swift */; };
 		BKP000117 /* BackupOpenRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000217 /* BackupOpenRouter.swift */; };
 		BKP000118 /* BackupSecretsImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000218 /* BackupSecretsImporter.swift */; };
 		BKP000119 /* BackupRestoreJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000219 /* BackupRestoreJournal.swift */; };
@@ -105,6 +109,7 @@
 		E52000004 /* AnthropicProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52000014 /* AnthropicProvider.swift */; };
 		E52000005 /* SwiftAnthropic in Frameworks */ = {isa = PBXBuildFile; productRef = E52000021 /* SwiftAnthropic */; };
 		E52000006 /* OAuthHTTPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52000015 /* OAuthHTTPClient.swift */; };
+		E5RBP0001 /* RequestBodyPatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5RBR0001 /* RequestBodyPatcher.swift */; };
 		E52000007 /* ClaudeOAuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52000016 /* ClaudeOAuthManager.swift */; };
 		E52000009 /* AnthropicModelsAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52000018 /* AnthropicModelsAPI.swift */; };
 		E53000001 /* AIChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53000011 /* AIChatViewModel.swift */; };
@@ -114,11 +119,19 @@
 		E54000001 /* DebugServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000011 /* DebugServer.swift */; };
 		E54000002 /* DebugViewInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000012 /* DebugViewInspector.swift */; };
 		E54000003 /* DebugJSONRPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000013 /* DebugJSONRPC.swift */; };
+		E5D3AB010000000000000000 /* DebugJSONRPC+Handlers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D3AA010000000000000000 /* DebugJSONRPC+Handlers.swift */; };
+		E5D3AB020000000000000000 /* DebugJSONRPC+SyncAndBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D3AA020000000000000000 /* DebugJSONRPC+SyncAndBrowser.swift */; };
+		E5D3AB030000000000000000 /* DebugJSONRPC+FileSystemAndShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D3AA030000000000000000 /* DebugJSONRPC+FileSystemAndShell.swift */; };
+		E5D3AB040000000000000000 /* DebugJSONRPC+TouchAndSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D3AA040000000000000000 /* DebugJSONRPC+TouchAndSheets.swift */; };
+		E5D3AB050000000000000000 /* DebugJSONRPC+ResponsesEnvDB.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D3AA050000000000000000 /* DebugJSONRPC+ResponsesEnvDB.swift */; };
 		E54000004 /* AgentRequestTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000014 /* AgentRequestTrace.swift */; };
 		E54000005 /* BrowserBenchTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000015 /* BrowserBenchTestView.swift */; };
 		E54000006 /* AutoTouch.m in Sources */ = {isa = PBXBuildFile; fileRef = E54000017 /* AutoTouch.m */; };
 		E54000007 /* DebugMethodRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000018 /* DebugMethodRegistry.swift */; };
-		E54000009 /* DebugRPCProviderChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000019 /* DebugRPCProviderChat.swift */; };
+		E5DMR0001 /* DebugMethodRegistry+ProviderMethods.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DMR0002 /* DebugMethodRegistry+ProviderMethods.swift */; };
+		E54000009 /* DebugRPCProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54000019 /* DebugRPCProvider.swift */; };
+		E5DRQ0002 /* DebugRPCProviderChatHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DRR0002 /* DebugRPCProviderChatHelpers.swift */; };
+		E5DRQ0001 /* DebugRPCChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DRR0001 /* DebugRPCChat.swift */; };
 		E5400000A /* HangDetector.m in Sources */ = {isa = PBXBuildFile; fileRef = E5400001A /* HangDetector.m */; };
 		E5400000C /* DebugRPCHangDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5400001C /* DebugRPCHangDetector.swift */; };
 		E5400000D /* StreamingHangLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5400001D /* StreamingHangLogger.swift */; };
@@ -137,10 +150,16 @@
 		E57000001 /* BrowserUseActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000011 /* BrowserUseActions.swift */; };
 		E57000002 /* BrowserUseJavaScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000012 /* BrowserUseJavaScript.swift */; };
 		E57000003 /* BrowserUseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000013 /* BrowserUseManager.swift */; };
+		E5D5AB010000000000000000 /* BrowserUseManager+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA010000000000000000 /* BrowserUseManager+Navigation.swift */; };
+		E5D5AB020000000000000000 /* BrowserUseManager+CookiesAndJS.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA020000000000000000 /* BrowserUseManager+CookiesAndJS.swift */; };
+		E5D5AB030000000000000000 /* BrowserUseManager+InputAndEval.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA030000000000000000 /* BrowserUseManager+InputAndEval.swift */; };
+		E5D5AB040000000000000000 /* BrowserUseManager+Delegates.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA040000000000000000 /* BrowserUseManager+Delegates.swift */; };
+		E5D5AB050000000000000000 /* BrowserUseManager+Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA050000000000000000 /* BrowserUseManager+Support.swift */; };
 		E57000004 /* BrowserWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000014 /* BrowserWebView.swift */; };
 		E57000005 /* BrowserSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000015 /* BrowserSheetView.swift */; };
 		E57000006 /* BrowserManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000016 /* BrowserManagementView.swift */; };
 		E57000007 /* BrowserTabPool.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000017 /* BrowserTabPool.swift */; };
+		E5BTP0001 /* BrowserTabPoolRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5BTR0001 /* BrowserTabPoolRegistry.swift */; };
 		E57000008 /* BrowserHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000018 /* BrowserHistory.swift */; };
 		E58000001 /* GeminiProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E58000011 /* GeminiProvider.swift */; };
 		E58000002 /* GeminiModelsAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E58000012 /* GeminiModelsAPI.swift */; };
@@ -172,6 +191,16 @@
 		E5BSH0004 /* bashism_rules.json in Resources */ = {isa = PBXBuildFile; fileRef = E5BSH0014 /* bashism_rules.json */; };
 		E5BSH0005 /* bashism_test_vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = E5BSH0015 /* bashism_test_vectors.json */; };
 		E5C000001 /* OpenAIProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000011 /* OpenAIProvider.swift */; };
+		E5C1AA01 /* OpenAIAgentProvider+ChatCompletions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB01 /* OpenAIAgentProvider+ChatCompletions.swift */; };
+		E5C1AA02 /* OpenAIAgentProvider+ResponsesAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB02 /* OpenAIAgentProvider+ResponsesAPI.swift */; };
+		E5C1AA03 /* OpenAIAgentProvider+PromptCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB03 /* OpenAIAgentProvider+PromptCache.swift */; };
+		E5C1AA04 /* OpenAIAgentProvider+Thinking.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB04 /* OpenAIAgentProvider+Thinking.swift */; };
+		E5C1AA05 /* OpenAIAgentProvider+ChatConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB05 /* OpenAIAgentProvider+ChatConversion.swift */; };
+		E5C1AA06 /* OpenAIAgentProvider+ResponsesConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB06 /* OpenAIAgentProvider+ResponsesConversion.swift */; };
+		E5C1AA07 /* OpenAIAgentProvider+Tools.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB07 /* OpenAIAgentProvider+Tools.swift */; };
+		E5C1AA08 /* OpenAIAgentProvider+ThinkTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB08 /* OpenAIAgentProvider+ThinkTags.swift */; };
+		E5C1AA09 /* OpenAIAgentProvider+Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB09 /* OpenAIAgentProvider+Helpers.swift */; };
+		E5C1AA10 /* ResponsesFunctionCallAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C1AB10 /* ResponsesFunctionCallAssembler.swift */; };
 		E5C000002 /* OpenAIAgentProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000012 /* OpenAIAgentProvider.swift */; };
 		E5C000003 /* OpenAIModelsAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000013 /* OpenAIModelsAPI.swift */; };
 		E5C000004 /* CodexOAuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C000014 /* CodexOAuthManager.swift */; };
@@ -241,12 +270,23 @@
 		E5D00003 /* ModelEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00013 /* ModelEntry.swift */; };
 		E5D00004 /* ModelGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00014 /* ModelGroup.swift */; };
 		E5D00005 /* ProviderConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00015 /* ProviderConfigStore.swift */; };
+		E5D1AB010000000000000000 /* ProviderConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA010000000000000000 /* ProviderConfig.swift */; };
+		E5D1AB020000000000000000 /* ProviderConfigStore+Instances.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA020000000000000000 /* ProviderConfigStore+Instances.swift */; };
+		E5D1AB030000000000000000 /* ProviderConfigStore+Entries.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA030000000000000000 /* ProviderConfigStore+Entries.swift */; };
+		E5D1AB040000000000000000 /* ProviderConfigStore+Groups.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA040000000000000000 /* ProviderConfigStore+Groups.swift */; };
+		E5D1AB050000000000000000 /* ProviderConfigStore+BulkUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA050000000000000000 /* ProviderConfigStore+BulkUpdate.swift */; };
+		E5D1AB060000000000000000 /* ProviderConfigStore+ShadowVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA060000000000000000 /* ProviderConfigStore+ShadowVoice.swift */; };
+		E5D1AB070000000000000000 /* ProviderConfigStore+ModelRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA070000000000000000 /* ProviderConfigStore+ModelRefresh.swift */; };
+		E5D1AB080000000000000000 /* ProviderConfigStore+ThinkingRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA080000000000000000 /* ProviderConfigStore+ThinkingRules.swift */; };
+		E5D1AB090000000000000000 /* ModelRefreshSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA090000000000000000 /* ModelRefreshSupport.swift */; };
+		E5D1AB100000000000000000 /* ProviderKeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA100000000000000000 /* ProviderKeychainHelper.swift */; };
 		E5D00006 /* ModelGroupRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00016 /* ModelGroupRouter.swift */; };
 		E5D00007 /* ProviderMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00017 /* ProviderMigration.swift */; };
 		E5D00008 /* ModelsDevAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00018 /* ModelsDevAPI.swift */; };
 		E5D00009 /* URLBuilding.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00019 /* URLBuilding.swift */; };
 		E5D00020 /* ProviderInstancesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00030 /* ProviderInstancesView.swift */; };
 		E5D00021 /* ProviderInstanceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00031 /* ProviderInstanceDetailView.swift */; };
+		E5PDS0001 /* ProviderInstanceDetailSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5PDR0001 /* ProviderInstanceDetailSheets.swift */; };
 		E5D00022 /* AddProviderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00032 /* AddProviderView.swift */; };
 		E5D00023 /* ModelGroupsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00033 /* ModelGroupsView.swift */; };
 		E5D00024 /* ModelGroupDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00034 /* ModelGroupDetailView.swift */; };
@@ -255,6 +295,7 @@
 		E5D00037 /* AgentLoopModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00038 /* AgentLoopModelsView.swift */; };
 		E5D00050 /* models-dev-api.json in Resources */ = {isa = PBXBuildFile; fileRef = E5D00060 /* models-dev-api.json */; };
 		E5D00099 /* ProviderConfigDB.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00199 /* ProviderConfigDB.swift */; };
+		E5DBP0001 /* ProviderConfigDB+ThinkingRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DBR0001 /* ProviderConfigDB+ThinkingRules.swift */; };
 		E5D000F1 /* SwipeEditDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D000F2 /* SwipeEditDestination.swift */; };
 		E5D0A101 /* ModelReleaseIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D0A102 /* ModelReleaseIndex.swift */; };
 		E5DA0001 /* VisionGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DA0002 /* VisionGroupResolver.swift */; };
@@ -281,6 +322,10 @@
 		E5F200003 /* AssistantBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F200013 /* AssistantBlockView.swift */; };
 		E5F200004 /* ChatMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F200014 /* ChatMessageViews.swift */; };
 		E5F200005 /* ChatInputBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F200015 /* ChatInputBar.swift */; };
+		E5D6AA01 /* ChatInputBar+PastableUITextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D6AB01 /* ChatInputBar+PastableUITextView.swift */; };
+		E5D6AA02 /* ChatInputBar+PastableTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D6AB02 /* ChatInputBar+PastableTextView.swift */; };
+		E5D6AA03 /* ChatInputBar+Coordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D6AB03 /* ChatInputBar+Coordinator.swift */; };
+		E5D6AA04 /* ChatInputBar+Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D6AB04 /* ChatInputBar+Support.swift */; };
 		E5F200006 /* ModelSelectionEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F200016 /* ModelSelectionEntity.swift */; };
 		E5F2000FA /* TextFadeAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F2000FB /* TextFadeAnimator.swift */; };
 		E5F2009A1 /* EquatableContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F2009B1 /* EquatableContextMenu.swift */; };
@@ -295,6 +340,20 @@
 		E5FP00200 /* FPSyncTraceLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FP00201 /* FPSyncTraceLog.swift */; };
 		E5FPBH01 /* FileProviderBootHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FPBH03 /* FileProviderBootHealth.swift */; };
 		E5FPBH02 /* FileProviderBootHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FPBH03 /* FileProviderBootHealth.swift */; };
+		E5G1AA01 /* BackgroundKeepAliveManager+Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB01 /* BackgroundKeepAliveManager+Setup.swift */; };
+		E5G1AA02 /* BackgroundKeepAliveManager+LocationAndEvaluate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB02 /* BackgroundKeepAliveManager+LocationAndEvaluate.swift */; };
+		E5G1AA03 /* BackgroundKeepAliveManager+Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB03 /* BackgroundKeepAliveManager+Notifications.swift */; };
+		E5G1AA04 /* BackgroundKeepAliveManager+LocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB04 /* BackgroundKeepAliveManager+LocationSession.swift */; };
+		E5G1AA05 /* BackgroundKeepAliveManager+SilentAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB05 /* BackgroundKeepAliveManager+SilentAudio.swift */; };
+		E5G1AA06 /* BackgroundKeepAliveManager+LiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB06 /* BackgroundKeepAliveManager+LiveActivity.swift */; };
+		E5G1AA07 /* BackgroundInterruptionTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB07 /* BackgroundInterruptionTracker.swift */; };
+		E5G1AA08 /* BackgroundInterruptionBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB08 /* BackgroundInterruptionBanner.swift */; };
+		E5G1AA09 /* BackgroundTaskNotificationID.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB09 /* BackgroundTaskNotificationID.swift */; };
+		E5G1AA10 /* BackgroundKeepAliveManager+ContinuedProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB10 /* BackgroundKeepAliveManager+ContinuedProcessing.swift */; };
+		E5G1AA11 /* UserAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB11 /* UserAttention.swift */; };
+		E5G1AA12 /* BackgroundKeepAliveManager+DebugProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB12 /* BackgroundKeepAliveManager+DebugProfile.swift */; };
+		E5G1AA13 /* Watchdogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB13 /* Watchdogs.swift */; };
+		E5G1AA14 /* ContinuedCardStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G1AB14 /* ContinuedCardStatus.swift */; };
 		E5G000001 /* BackgroundKeepAliveManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G000011 /* BackgroundKeepAliveManager.swift */; };
 		E5G000002 /* AgentLiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G000012 /* AgentLiveActivityManager.swift */; };
 		E5G000003 /* EnhancedBackgroundSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5G000013 /* EnhancedBackgroundSettingsView.swift */; };
@@ -353,6 +412,7 @@
 		E5L2000E4 /* PlayerOffloadBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5L2000E3 /* PlayerOffloadBridge.swift */; };
 		E5L2000F2 /* ModelUseOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L2000F1 /* ModelUseOffload.m */; };
 		E5L2000F4 /* ModelUseOffloadBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5L2000F3 /* ModelUseOffloadBridge.swift */; };
+		E5MUO0001 /* ModelUseOffloadBridge+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5MUR0001 /* ModelUseOffloadBridge+Media.swift */; };
 		E5L200102 /* RemindersOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200101 /* RemindersOffload.m */; };
 		E5L200BT2 /* BluetoothOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200BT1 /* BluetoothOffload.m */; };
 		E5L200BU2 /* BrowserUseOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200BU1 /* BrowserUseOffload.m */; };
@@ -382,6 +442,16 @@
 		E5MSC0001 /* MarkdownSnapshotCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5MSC0011 /* MarkdownSnapshotCollector.swift */; };
 		E5MSS0001 /* ModelSearchScorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5MSS0011 /* ModelSearchScorer.swift */; };
 		E5N0000012F3B941A00049557 /* SkillStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5N0000112F3B941A00049557 /* SkillStore.swift */; };
+		E5SKA001 /* SkillStore+DB.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB001 /* SkillStore+DB.swift */; };
+		E5SKA002 /* SkillStore+BundledSkills.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB002 /* SkillStore+BundledSkills.swift */; };
+		E5SKA003 /* SkillStore+SkillMD.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB003 /* SkillStore+SkillMD.swift */; };
+		E5SKA004 /* SkillStore+Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB004 /* SkillStore+Import.swift */; };
+		E5SKA005 /* SkillStore+Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB005 /* SkillStore+Files.swift */; };
+		E5SKA006 /* SkillStore+Sync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB006 /* SkillStore+Sync.swift */; };
+		E5SKA007 /* SkillStore+Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB007 /* SkillStore+Remote.swift */; };
+		E5SKA008 /* SkillStore+CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB008 /* SkillStore+CloudSync.swift */; };
+		E5SKA009 /* SkillZipPackager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB009 /* SkillZipPackager.swift */; };
+		E5SKA010 /* SkillStore+ZipReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SKB010 /* SkillStore+ZipReader.swift */; };
 		E5N0000022F3B941A00049557 /* SessionSkillsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5N0000122F3B941A00049557 /* SessionSkillsView.swift */; };
 		E5N0000032F3B941A00049557 /* SkillsManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5N0000132F3B941A00049557 /* SkillsManagementView.swift */; };
 		E5N0000042F3B941A00049557 /* MemoryManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5N0000142F3B941A00049557 /* MemoryManagementView.swift */; };
@@ -420,6 +490,17 @@
 		E5RSD0001 /* ResourceDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5RSD0011 /* ResourceDiagnostics.swift */; };
 		E5S000001 /* DeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5S000011 /* DeviceIdentity.swift */; };
 		E5S000002 /* CloudSyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5S000012 /* CloudSyncEngine.swift */; };
+		E5D2AB010000000000000000 /* CloudSyncLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA010000000000000000 /* CloudSyncLog.swift */; };
+		E5D2AB020000000000000000 /* CloudSyncEngine+DevicePrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA020000000000000000 /* CloudSyncEngine+DevicePrefs.swift */; };
+		E5D2AB030000000000000000 /* CloudSyncEngine+Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA030000000000000000 /* CloudSyncEngine+Lifecycle.swift */; };
+		E5D2AB040000000000000000 /* CloudSyncEngine+ZoneRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA040000000000000000 /* CloudSyncEngine+ZoneRecord.swift */; };
+		E5D2AB050000000000000000 /* CloudSyncEngine+RecordMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA050000000000000000 /* CloudSyncEngine+RecordMapping.swift */; };
+		E5D2AB060000000000000000 /* CloudSyncEngine+RemoteRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA060000000000000000 /* CloudSyncEngine+RemoteRecords.swift */; };
+		E5D2AB070000000000000000 /* CloudSyncEngine+State.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA070000000000000000 /* CloudSyncEngine+State.swift */; };
+		E5D2AB080000000000000000 /* CloudSyncEngine+Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA080000000000000000 /* CloudSyncEngine+Secrets.swift */; };
+		E5D2AB090000000000000000 /* CloudSyncEngine+ConfigMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA090000000000000000 /* CloudSyncEngine+ConfigMerge.swift */; };
+		E5D2AB100000000000000000 /* CloudSyncEngine+SessionCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA100000000000000000 /* CloudSyncEngine+SessionCache.swift */; };
+		E5D2AB110000000000000000 /* CloudSyncEngine+Delegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2AA110000000000000000 /* CloudSyncEngine+Delegate.swift */; };
 		E5S000003 /* SessionForkManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5S000013 /* SessionForkManager.swift */; };
 		E5S000004 /* CloudSyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5S000014 /* CloudSyncSettingsView.swift */; };
 		E5S000005 /* CloudKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E5S000015 /* CloudKit.framework */; };
@@ -484,10 +565,12 @@
 		E5U000002 /* KaTeX in Resources */ = {isa = PBXBuildFile; fileRef = E5U000012 /* KaTeX */; };
 		E5UAM0001 /* UserActivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5UAM0011 /* UserActivityMonitor.swift */; };
 		E5UMP0001 /* UnifiedModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5UMP0011 /* UnifiedModelPicker.swift */; };
+		E5UMQ0001 /* UnifiedModelPickerChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5UMR0001 /* UnifiedModelPickerChrome.swift */; };
 		AE15AC5407FE4DBBB622CF11 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = AE15AC5407FE4DBBB622CE11 /* AppIcon.icon */; };
 		AE15AC5407FE4DBBB622CF12 /* AppIcon-Light.icon in Resources */ = {isa = PBXBuildFile; fileRef = AE15AC5407FE4DBBB622CE12 /* AppIcon-Light.icon */; };
 		AE15AC5407FE4DBBB622CF13 /* AppIcon-Dark.icon in Resources */ = {isa = PBXBuildFile; fileRef = AE15AC5407FE4DBBB622CE13 /* AppIcon-Dark.icon */; };
 		E5V100001 /* MessageListLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5V100011 /* MessageListLayout.swift */; };
+		E5MLS0001 /* MessageListLayoutSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5MLR0001 /* MessageListLayoutSupport.swift */; };
 		E5VC00001 /* VoiceCorrectionDB.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VC00011 /* VoiceCorrectionDB.swift */; };
 		E5VC00002 /* PhoneticNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VC00012 /* PhoneticNormalizer.swift */; };
 		E5VC00003 /* SentenceSplitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VC00013 /* SentenceSplitter.swift */; };
@@ -527,6 +610,13 @@
 		E5VMC0003 /* AIChatViewModel+Offloading.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VMC0013 /* AIChatViewModel+Offloading.swift */; };
 		E5VMC0004 /* AIChatViewModel+SSEStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VMC0014 /* AIChatViewModel+SSEStream.swift */; };
 		E5VMC0005 /* AIChatViewModel+Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VMC0015 /* AIChatViewModel+Persistence.swift */; };
+		E5P1AA01 /* AIChatViewModel+Persistence+LoadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB01 /* AIChatViewModel+Persistence+LoadSession.swift */; };
+		E5P1AA02 /* AIChatViewModel+Persistence+HistoryRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB02 /* AIChatViewModel+Persistence+HistoryRecovery.swift */; };
+		E5P1AA03 /* AIChatViewModel+Persistence+SessionSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB03 /* AIChatViewModel+Persistence+SessionSetup.swift */; };
+		E5P1AA04 /* AIChatViewModel+Persistence+MessageEncoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB04 /* AIChatViewModel+Persistence+MessageEncoding.swift */; };
+		E5P1AA05 /* AIChatViewModel+Persistence+PersonaReminder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB05 /* AIChatViewModel+Persistence+PersonaReminder.swift */; };
+		E5P1AA06 /* AIChatViewModel+Persistence+EffectiveHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB06 /* AIChatViewModel+Persistence+EffectiveHistory.swift */; };
+		E5P1AA07 /* AIChatViewModel+Persistence+ImageParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5P1AB07 /* AIChatViewModel+Persistence+ImageParts.swift */; };
 		E5VMC0006 /* AIChatViewModel+BackgroundTask.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VMC0016 /* AIChatViewModel+BackgroundTask.swift */; };
 		E5VMC0007 /* AIChatViewModel+ConcurrentTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VMC0017 /* AIChatViewModel+ConcurrentTools.swift */; };
 		E5VMD0001 /* PsycheURLPathDecoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VMD0011 /* PsycheURLPathDecoding.swift */; };
@@ -555,6 +645,7 @@
 		E5W000007 /* SyncCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5W000017 /* SyncCore.swift */; };
 		E5W000008 /* SyncCoreHydrators.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5W000018 /* SyncCoreHydrators.swift */; };
 		E5W000009 /* ICloudSharedZoneTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5W000019 /* ICloudSharedZoneTransport.swift */; };
+		E5ICS0001 /* ICloudSharedZoneTransport+CKSyncEngineDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5ICR0001 /* ICloudSharedZoneTransport+CKSyncEngineDelegate.swift */; };
 		E5W00000A /* MigrationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5W00001A /* MigrationEngine.swift */; };
 		E5W00000B /* TombstoneManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5W00001B /* TombstoneManager.swift */; };
 		E5W00000C /* SyncV2Bootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5W00001C /* SyncV2Bootstrap.swift */; };
@@ -600,6 +691,11 @@
 		F1MCPSTOREB /* MCPStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1MCPSTORE /* MCPStore.swift */; };
 		F1S00012 /* ChatSessionIdEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1S00011 /* ChatSessionIdEnvironment.swift */; };
 		F1T00011 /* ToolLiveSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1T00010 /* ToolLiveSheet.swift */; };
+		E5D4AB010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */; };
+		E5D4AB020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift */; };
+		E5D4AB030000000000000000 /* ToolLiveSheet+BottomBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA030000000000000000 /* ToolLiveSheet+BottomBar.swift */; };
+		E5D4AB040000000000000000 /* ToolLiveSheet+PreviewViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA040000000000000000 /* ToolLiveSheet+PreviewViews.swift */; };
+		E5D4AB050000000000000000 /* ToolLiveSheet+StatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA050000000000000000 /* ToolLiveSheet+StatusBar.swift */; };
 		F1VMCPB1 /* MCPIntegrationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1VMCP01 /* MCPIntegrationsView.swift */; };
 		F1VMCPB2 /* MCPFormSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1VMCP02 /* MCPFormSheet.swift */; };
 		F1VMCPB3 /* MCPJSONImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1VMCP03 /* MCPJSONImportSheet.swift */; };
@@ -612,6 +708,7 @@
 		F1W0E101 /* WebLoadError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1W0E100 /* WebLoadError.swift */; };
 		FDD896F80E0A14A7B60B12EF /* VoiceLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28E23EA0E199D6D50EBC76F2 /* VoiceLog.swift */; };
 		FE115F74BE2709CEB6B7837F /* UserAskCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 791847408A92CF0D2161F33A /* UserAskCardView.swift */; };
+		E5UAS0001 /* UserAskSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5UAR0001 /* UserAskSummaryView.swift */; };
 		LOC00001 /* AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = LOC00002 /* AppLocalization.swift */; };
 		RCL000010 /* Rclone.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = RCL000020 /* Rclone.xcframework */; };
 		RCL000110 /* RcloneBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = RCL000210 /* RcloneBridge.swift */; };
@@ -736,11 +833,13 @@
 		2BB45FC87D39AE9AB4495BE9 /* VoiceProvider+Vendors.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "VoiceProvider+Vendors.swift"; sourceTree = "<group>"; };
 		424510790AF3FB2452D3CCE3 /* VoiceOutputPlayer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceOutputPlayer.swift; sourceTree = "<group>"; };
 		4D1A2B7331C508B0D3E77D28 /* InlineVoiceInputView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InlineVoiceInputView.swift; sourceTree = "<group>"; };
+		E5IVR0001 /* InlineVoiceInputSupport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "InlineVoiceInputSupport.swift"; sourceTree = "<group>"; };
 		4D7227A3A4F8E20ED979981C /* NotificationCategoryCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationCategoryCenter.swift; sourceTree = "<group>"; };
 		5340160943C17EA292203242 /* AIChatViewModel+UserAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+UserAsk.swift"; sourceTree = "<group>"; };
 		535D58AA5C4B7B563E4C8821 /* VoiceInputModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceInputModels.swift; sourceTree = "<group>"; };
 		5F3D1138DBE516F31D76ABF4 /* VoiceProviderTemplate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceProviderTemplate.swift; sourceTree = "<group>"; };
 		791847408A92CF0D2161F33A /* UserAskCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAskCardView.swift; sourceTree = "<group>"; };
+		E5UAR0001 /* UserAskSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UserAskSummaryView.swift"; sourceTree = "<group>"; };
 		7A302B074A0BE0AFED8EC7E9 /* SpeechPlayerControl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpeechPlayerControl.swift; sourceTree = "<group>"; };
 		7F0DF01D0B /* ToolFoldPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolFoldPlanner.swift; sourceTree = "<group>"; };
 		84758F712C9B9178FA9D0EF2 /* VoiceProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceProvider.swift; sourceTree = "<group>"; };
@@ -820,6 +919,7 @@
 		AA26CCB82F31070A00AECF2D /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		AA26CCBB2F31080100AECF2D /* ISHKernel.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ISHKernel.m; sourceTree = "<group>"; };
 		AA26CCBB2F324FE400AECF2D /* FileBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileBrowserView.swift; sourceTree = "<group>"; };
+		E5FBR0001 /* FileBrowserSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FileBrowserSupport.swift"; sourceTree = "<group>"; };
 		AA26CCBD2F31080100AECF2D /* ISHTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISHTerminalView.swift; sourceTree = "<group>"; };
 		AA26CCBF2F31080100AECF2D /* RootfsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootfsManager.swift; sourceTree = "<group>"; };
 		AA26CCC02F31080100AECF2D /* ISHKernel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ISHKernel.h; sourceTree = "<group>"; };
@@ -855,6 +955,8 @@
 		BKP000214 /* BackupDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupDelivery.swift; sourceTree = "<group>"; };
 		BKP000215 /* BackupSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSettingsView.swift; sourceTree = "<group>"; };
 		BKP000216 /* BackupRestoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRestoreView.swift; sourceTree = "<group>"; };
+		E5BKR0001 /* BackupRestoreServerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupRestoreServerViews.swift"; sourceTree = "<group>"; };
+		E5BKPR001 /* BotAPISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotAPISettingsView.swift; sourceTree = "<group>"; };
 		BKP000217 /* BackupOpenRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupOpenRouter.swift; sourceTree = "<group>"; };
 		BKP000218 /* BackupSecretsImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSecretsImporter.swift; sourceTree = "<group>"; };
 		BKP000219 /* BackupRestoreJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRestoreJournal.swift; sourceTree = "<group>"; };
@@ -881,6 +983,7 @@
 		E52000013 /* LLMProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMProvider.swift; sourceTree = "<group>"; };
 		E52000014 /* AnthropicProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicProvider.swift; sourceTree = "<group>"; };
 		E52000015 /* OAuthHTTPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthHTTPClient.swift; sourceTree = "<group>"; };
+		E5RBR0001 /* RequestBodyPatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RequestBodyPatcher.swift"; sourceTree = "<group>"; };
 		E52000016 /* ClaudeOAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeOAuthManager.swift; sourceTree = "<group>"; };
 		E52000018 /* AnthropicModelsAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicModelsAPI.swift; sourceTree = "<group>"; };
 		E53000011 /* AIChatViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatViewModel.swift; sourceTree = "<group>"; };
@@ -895,7 +998,10 @@
 		E54000016 /* AutoTouch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AutoTouch.h; sourceTree = "<group>"; };
 		E54000017 /* AutoTouch.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AutoTouch.m; sourceTree = "<group>"; };
 		E54000018 /* DebugMethodRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugMethodRegistry.swift; sourceTree = "<group>"; };
-		E54000019 /* DebugRPCProviderChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCProviderChat.swift; sourceTree = "<group>"; };
+		E5DMR0002 /* DebugMethodRegistry+ProviderMethods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DebugMethodRegistry+ProviderMethods.swift"; sourceTree = "<group>"; };
+		E54000019 /* DebugRPCProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCProvider.swift; sourceTree = "<group>"; };
+		E5DRR0002 /* DebugRPCProviderChatHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCProviderChatHelpers.swift; sourceTree = "<group>"; };
+		E5DRR0001 /* DebugRPCChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCChat.swift; sourceTree = "<group>"; };
 		E5400001A /* HangDetector.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HangDetector.m; sourceTree = "<group>"; };
 		E5400001B /* HangDetector.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HangDetector.h; sourceTree = "<group>"; };
 		E5400001C /* DebugRPCHangDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCHangDetector.swift; sourceTree = "<group>"; };
@@ -920,6 +1026,7 @@
 		E57000015 /* BrowserSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSheetView.swift; sourceTree = "<group>"; };
 		E57000016 /* BrowserManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserManagementView.swift; sourceTree = "<group>"; };
 		E57000017 /* BrowserTabPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTabPool.swift; sourceTree = "<group>"; };
+		E5BTR0001 /* BrowserTabPoolRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BrowserTabPoolRegistry.swift"; sourceTree = "<group>"; };
 		E57000018 /* BrowserHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserHistory.swift; sourceTree = "<group>"; };
 		E58000011 /* GeminiProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiProvider.swift; sourceTree = "<group>"; };
 		E58000012 /* GeminiModelsAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiModelsAPI.swift; sourceTree = "<group>"; };
@@ -953,6 +1060,16 @@
 		E5BSH0015 /* bashism_test_vectors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = bashism_test_vectors.json; path = ../shared/bashism/bashism_test_vectors.json; sourceTree = SOURCE_ROOT; };
 		E5C000011 /* OpenAIProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIProvider.swift; sourceTree = "<group>"; };
 		E5C000012 /* OpenAIAgentProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIAgentProvider.swift; sourceTree = "<group>"; };
+		E5C1AB01 /* OpenAIAgentProvider+ChatCompletions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+ChatCompletions.swift"; sourceTree = "<group>"; };
+		E5C1AB02 /* OpenAIAgentProvider+ResponsesAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+ResponsesAPI.swift"; sourceTree = "<group>"; };
+		E5C1AB03 /* OpenAIAgentProvider+PromptCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+PromptCache.swift"; sourceTree = "<group>"; };
+		E5C1AB04 /* OpenAIAgentProvider+Thinking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+Thinking.swift"; sourceTree = "<group>"; };
+		E5C1AB05 /* OpenAIAgentProvider+ChatConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+ChatConversion.swift"; sourceTree = "<group>"; };
+		E5C1AB06 /* OpenAIAgentProvider+ResponsesConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+ResponsesConversion.swift"; sourceTree = "<group>"; };
+		E5C1AB07 /* OpenAIAgentProvider+Tools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+Tools.swift"; sourceTree = "<group>"; };
+		E5C1AB08 /* OpenAIAgentProvider+ThinkTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+ThinkTags.swift"; sourceTree = "<group>"; };
+		E5C1AB09 /* OpenAIAgentProvider+Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OpenAIAgentProvider+Helpers.swift"; sourceTree = "<group>"; };
+		E5C1AB10 /* ResponsesFunctionCallAssembler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ResponsesFunctionCallAssembler.swift"; sourceTree = "<group>"; };
 		E5C000013 /* OpenAIModelsAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIModelsAPI.swift; sourceTree = "<group>"; };
 		E5C000014 /* CodexOAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexOAuthManager.swift; sourceTree = "<group>"; };
 		E5C0DE9B1 /* OpenCodeChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeChannel.swift; sourceTree = "<group>"; };
@@ -1023,12 +1140,23 @@
 		E5D00013 /* ModelEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelEntry.swift; sourceTree = "<group>"; };
 		E5D00014 /* ModelGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroup.swift; sourceTree = "<group>"; };
 		E5D00015 /* ProviderConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore.swift; sourceTree = "<group>"; };
+		E5D1AA010000000000000000 /* ProviderConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfig.swift; sourceTree = "<group>"; };
+		E5D1AA020000000000000000 /* ProviderConfigStore+Instances.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+Instances.swift; sourceTree = "<group>"; };
+		E5D1AA030000000000000000 /* ProviderConfigStore+Entries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+Entries.swift; sourceTree = "<group>"; };
+		E5D1AA040000000000000000 /* ProviderConfigStore+Groups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+Groups.swift; sourceTree = "<group>"; };
+		E5D1AA050000000000000000 /* ProviderConfigStore+BulkUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+BulkUpdate.swift; sourceTree = "<group>"; };
+		E5D1AA060000000000000000 /* ProviderConfigStore+ShadowVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+ShadowVoice.swift; sourceTree = "<group>"; };
+		E5D1AA070000000000000000 /* ProviderConfigStore+ModelRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+ModelRefresh.swift; sourceTree = "<group>"; };
+		E5D1AA080000000000000000 /* ProviderConfigStore+ThinkingRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore+ThinkingRules.swift; sourceTree = "<group>"; };
+		E5D1AA090000000000000000 /* ModelRefreshSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelRefreshSupport.swift; sourceTree = "<group>"; };
+		E5D1AA100000000000000000 /* ProviderKeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderKeychainHelper.swift; sourceTree = "<group>"; };
 		E5D00016 /* ModelGroupRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupRouter.swift; sourceTree = "<group>"; };
 		E5D00017 /* ProviderMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderMigration.swift; sourceTree = "<group>"; };
 		E5D00018 /* ModelsDevAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelsDevAPI.swift; sourceTree = "<group>"; };
 		E5D00019 /* URLBuilding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLBuilding.swift; sourceTree = "<group>"; };
 		E5D00030 /* ProviderInstancesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderInstancesView.swift; sourceTree = "<group>"; };
 		E5D00031 /* ProviderInstanceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderInstanceDetailView.swift; sourceTree = "<group>"; };
+		E5PDR0001 /* ProviderInstanceDetailSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderInstanceDetailSheets.swift"; sourceTree = "<group>"; };
 		E5D00032 /* AddProviderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddProviderView.swift; sourceTree = "<group>"; };
 		E5D00033 /* ModelGroupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupsView.swift; sourceTree = "<group>"; };
 		E5D00034 /* ModelGroupDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupDetailView.swift; sourceTree = "<group>"; };
@@ -1038,6 +1166,7 @@
 		E5D00060 /* models-dev-api.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "models-dev-api.json"; path = "Resources/models-dev-api.json"; sourceTree = "<group>"; };
 		E5D000F2 /* SwipeEditDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeEditDestination.swift; sourceTree = "<group>"; };
 		E5D00199 /* ProviderConfigDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigDB.swift; sourceTree = "<group>"; };
+		E5DBR0001 /* ProviderConfigDB+ThinkingRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigDB+ThinkingRules.swift"; sourceTree = "<group>"; };
 		E5D0A102 /* ModelReleaseIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelReleaseIndex.swift; sourceTree = "<group>"; };
 		E5DA0002 /* VisionGroupResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionGroupResolver.swift; sourceTree = "<group>"; };
 		E5DRC0020 /* DebugRPCConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCConfig.swift; sourceTree = "<group>"; };
@@ -1064,6 +1193,10 @@
 		E5F200013 /* AssistantBlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantBlockView.swift; sourceTree = "<group>"; };
 		E5F200014 /* ChatMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessageViews.swift; sourceTree = "<group>"; };
 		E5F200015 /* ChatInputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInputBar.swift; sourceTree = "<group>"; };
+		E5D6AB01 /* ChatInputBar+PastableUITextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatInputBar+PastableUITextView.swift"; sourceTree = "<group>"; };
+		E5D6AB02 /* ChatInputBar+PastableTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatInputBar+PastableTextView.swift"; sourceTree = "<group>"; };
+		E5D6AB03 /* ChatInputBar+Coordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatInputBar+Coordinator.swift"; sourceTree = "<group>"; };
+		E5D6AB04 /* ChatInputBar+Support.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatInputBar+Support.swift"; sourceTree = "<group>"; };
 		E5F200016 /* ModelSelectionEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSelectionEntity.swift; sourceTree = "<group>"; };
 		E5F2000FB /* TextFadeAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextFadeAnimator.swift; sourceTree = "<group>"; };
 		E5F2009B1 /* EquatableContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquatableContextMenu.swift; sourceTree = "<group>"; };
@@ -1080,6 +1213,20 @@
 		E5FP00201 /* FPSyncTraceLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FPSyncTraceLog.swift; sourceTree = "<group>"; };
 		E5FPBH03 /* FileProviderBootHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileProviderBootHealth.swift; sourceTree = "<group>"; };
 		E5G000011 /* BackgroundKeepAliveManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeepAliveManager.swift; sourceTree = "<group>"; };
+		E5G1AB01 /* BackgroundKeepAliveManager+Setup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+Setup.swift"; sourceTree = "<group>"; };
+		E5G1AB02 /* BackgroundKeepAliveManager+LocationAndEvaluate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+LocationAndEvaluate.swift"; sourceTree = "<group>"; };
+		E5G1AB03 /* BackgroundKeepAliveManager+Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+Notifications.swift"; sourceTree = "<group>"; };
+		E5G1AB04 /* BackgroundKeepAliveManager+LocationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+LocationSession.swift"; sourceTree = "<group>"; };
+		E5G1AB05 /* BackgroundKeepAliveManager+SilentAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+SilentAudio.swift"; sourceTree = "<group>"; };
+		E5G1AB06 /* BackgroundKeepAliveManager+LiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+LiveActivity.swift"; sourceTree = "<group>"; };
+		E5G1AB07 /* BackgroundInterruptionTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundInterruptionTracker.swift"; sourceTree = "<group>"; };
+		E5G1AB08 /* BackgroundInterruptionBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundInterruptionBanner.swift"; sourceTree = "<group>"; };
+		E5G1AB09 /* BackgroundTaskNotificationID.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundTaskNotificationID.swift"; sourceTree = "<group>"; };
+		E5G1AB10 /* BackgroundKeepAliveManager+ContinuedProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+ContinuedProcessing.swift"; sourceTree = "<group>"; };
+		E5G1AB11 /* UserAttention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UserAttention.swift"; sourceTree = "<group>"; };
+		E5G1AB12 /* BackgroundKeepAliveManager+DebugProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackgroundKeepAliveManager+DebugProfile.swift"; sourceTree = "<group>"; };
+		E5G1AB13 /* Watchdogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Watchdogs.swift"; sourceTree = "<group>"; };
+		E5G1AB14 /* ContinuedCardStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ContinuedCardStatus.swift"; sourceTree = "<group>"; };
 		E5G000012 /* AgentLiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLiveActivityManager.swift; sourceTree = "<group>"; };
 		E5G000013 /* EnhancedBackgroundSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnhancedBackgroundSettingsView.swift; sourceTree = "<group>"; };
 		E5G000014 /* AgentActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActivityAttributes.swift; sourceTree = "<group>"; };
@@ -1179,6 +1326,7 @@
 		E5L2000F0 /* ModelUseOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ModelUseOffload.h; sourceTree = "<group>"; };
 		E5L2000F1 /* ModelUseOffload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ModelUseOffload.m; sourceTree = "<group>"; };
 		E5L2000F3 /* ModelUseOffloadBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelUseOffloadBridge.swift; sourceTree = "<group>"; };
+		E5MUR0001 /* ModelUseOffloadBridge+Media.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModelUseOffloadBridge+Media.swift"; sourceTree = "<group>"; };
 		E5L200100 /* RemindersOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RemindersOffload.h; sourceTree = "<group>"; };
 		E5L200101 /* RemindersOffload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RemindersOffload.m; sourceTree = "<group>"; };
 		E5L200BT0 /* BluetoothOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BluetoothOffload.h; sourceTree = "<group>"; };
@@ -1212,6 +1360,16 @@
 		E5MSC0011 /* MarkdownSnapshotCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownSnapshotCollector.swift; sourceTree = "<group>"; };
 		E5MSS0011 /* ModelSearchScorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSearchScorer.swift; sourceTree = "<group>"; };
 		E5N0000112F3B941A00049557 /* SkillStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillStore.swift; sourceTree = "<group>"; };
+		E5SKB001 /* SkillStore+DB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+DB.swift"; sourceTree = "<group>"; };
+		E5SKB002 /* SkillStore+BundledSkills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+BundledSkills.swift"; sourceTree = "<group>"; };
+		E5SKB003 /* SkillStore+SkillMD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+SkillMD.swift"; sourceTree = "<group>"; };
+		E5SKB004 /* SkillStore+Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+Import.swift"; sourceTree = "<group>"; };
+		E5SKB005 /* SkillStore+Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+Files.swift"; sourceTree = "<group>"; };
+		E5SKB006 /* SkillStore+Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+Sync.swift"; sourceTree = "<group>"; };
+		E5SKB007 /* SkillStore+Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+Remote.swift"; sourceTree = "<group>"; };
+		E5SKB008 /* SkillStore+CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+CloudSync.swift"; sourceTree = "<group>"; };
+		E5SKB009 /* SkillZipPackager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillZipPackager.swift"; sourceTree = "<group>"; };
+		E5SKB010 /* SkillStore+ZipReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SkillStore+ZipReader.swift"; sourceTree = "<group>"; };
 		E5N0000122F3B941A00049557 /* SessionSkillsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSkillsView.swift; sourceTree = "<group>"; };
 		E5N0000132F3B941A00049557 /* SkillsManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsManagementView.swift; sourceTree = "<group>"; };
 		E5N0000142F3B941A00049557 /* MemoryManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryManagementView.swift; sourceTree = "<group>"; };
@@ -1250,6 +1408,17 @@
 		E5RSD0011 /* ResourceDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceDiagnostics.swift; sourceTree = "<group>"; };
 		E5S000011 /* DeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceIdentity.swift; sourceTree = "<group>"; };
 		E5S000012 /* CloudSyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine.swift; sourceTree = "<group>"; };
+		E5D2AA010000000000000000 /* CloudSyncLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncLog.swift; sourceTree = "<group>"; };
+		E5D2AA020000000000000000 /* CloudSyncEngine+DevicePrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+DevicePrefs.swift; sourceTree = "<group>"; };
+		E5D2AA030000000000000000 /* CloudSyncEngine+Lifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+Lifecycle.swift; sourceTree = "<group>"; };
+		E5D2AA040000000000000000 /* CloudSyncEngine+ZoneRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+ZoneRecord.swift; sourceTree = "<group>"; };
+		E5D2AA050000000000000000 /* CloudSyncEngine+RecordMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+RecordMapping.swift; sourceTree = "<group>"; };
+		E5D2AA060000000000000000 /* CloudSyncEngine+RemoteRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+RemoteRecords.swift; sourceTree = "<group>"; };
+		E5D2AA070000000000000000 /* CloudSyncEngine+State.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+State.swift; sourceTree = "<group>"; };
+		E5D2AA080000000000000000 /* CloudSyncEngine+Secrets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+Secrets.swift; sourceTree = "<group>"; };
+		E5D2AA090000000000000000 /* CloudSyncEngine+ConfigMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+ConfigMerge.swift; sourceTree = "<group>"; };
+		E5D2AA100000000000000000 /* CloudSyncEngine+SessionCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+SessionCache.swift; sourceTree = "<group>"; };
+		E5D2AA110000000000000000 /* CloudSyncEngine+Delegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncEngine+Delegate.swift; sourceTree = "<group>"; };
 		E5S000013 /* SessionForkManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionForkManager.swift; sourceTree = "<group>"; };
 		E5S000014 /* CloudSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncSettingsView.swift; sourceTree = "<group>"; };
 		E5S000015 /* CloudKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CloudKit.framework; path = System/Library/Frameworks/CloudKit.framework; sourceTree = SDKROOT; };
@@ -1313,10 +1482,12 @@
 		E5U000012 /* KaTeX */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KaTeX; path = Resources/KaTeX; sourceTree = "<group>"; };
 		E5UAM0011 /* UserActivityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserActivityMonitor.swift; sourceTree = "<group>"; };
 		E5UMP0011 /* UnifiedModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedModelPicker.swift; sourceTree = "<group>"; };
+		E5UMR0001 /* UnifiedModelPickerChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UnifiedModelPickerChrome.swift"; sourceTree = "<group>"; };
 		AE15AC5407FE4DBBB622CE11 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = Resources/AppIcon.icon; sourceTree = "<group>"; };
 		AE15AC5407FE4DBBB622CE12 /* AppIcon-Light.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon-Light.icon; path = Resources/AppIcon-Light.icon; sourceTree = "<group>"; };
 		AE15AC5407FE4DBBB622CE13 /* AppIcon-Dark.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon-Dark.icon; path = Resources/AppIcon-Dark.icon; sourceTree = "<group>"; };
 		E5V100011 /* MessageListLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageListLayout.swift; sourceTree = "<group>"; };
+		E5MLR0001 /* MessageListLayoutSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MessageListLayoutSupport.swift"; sourceTree = "<group>"; };
 		E5VC00011 /* VoiceCorrectionDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCorrectionDB.swift; sourceTree = "<group>"; };
 		E5VC00012 /* PhoneticNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneticNormalizer.swift; sourceTree = "<group>"; };
 		E5VC00013 /* SentenceSplitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceSplitter.swift; sourceTree = "<group>"; };
@@ -1355,6 +1526,13 @@
 		E5VMC0013 /* AIChatViewModel+Offloading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Offloading.swift"; sourceTree = "<group>"; };
 		E5VMC0014 /* AIChatViewModel+SSEStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+SSEStream.swift"; sourceTree = "<group>"; };
 		E5VMC0015 /* AIChatViewModel+Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence.swift"; sourceTree = "<group>"; };
+		E5P1AB01 /* AIChatViewModel+Persistence+LoadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+LoadSession.swift"; sourceTree = "<group>"; };
+		E5P1AB02 /* AIChatViewModel+Persistence+HistoryRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+HistoryRecovery.swift"; sourceTree = "<group>"; };
+		E5P1AB03 /* AIChatViewModel+Persistence+SessionSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+SessionSetup.swift"; sourceTree = "<group>"; };
+		E5P1AB04 /* AIChatViewModel+Persistence+MessageEncoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+MessageEncoding.swift"; sourceTree = "<group>"; };
+		E5P1AB05 /* AIChatViewModel+Persistence+PersonaReminder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+PersonaReminder.swift"; sourceTree = "<group>"; };
+		E5P1AB06 /* AIChatViewModel+Persistence+EffectiveHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+EffectiveHistory.swift"; sourceTree = "<group>"; };
+		E5P1AB07 /* AIChatViewModel+Persistence+ImageParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+Persistence+ImageParts.swift"; sourceTree = "<group>"; };
 		E5VMC0016 /* AIChatViewModel+BackgroundTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+BackgroundTask.swift"; sourceTree = "<group>"; };
 		E5VMC0017 /* AIChatViewModel+ConcurrentTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIChatViewModel+ConcurrentTools.swift"; sourceTree = "<group>"; };
 		E5VMD0011 /* PsycheURLPathDecoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PsycheURLPathDecoding.swift; sourceTree = "<group>"; };
@@ -1383,6 +1561,7 @@
 		E5W000017 /* SyncCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCore.swift; sourceTree = "<group>"; };
 		E5W000018 /* SyncCoreHydrators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoreHydrators.swift; sourceTree = "<group>"; };
 		E5W000019 /* ICloudSharedZoneTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSharedZoneTransport.swift; sourceTree = "<group>"; };
+		E5ICR0001 /* ICloudSharedZoneTransport+CKSyncEngineDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ICloudSharedZoneTransport+CKSyncEngineDelegate.swift"; sourceTree = "<group>"; };
 		E5W00001A /* MigrationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MigrationEngine.swift; sourceTree = "<group>"; };
 		E5W00001B /* TombstoneManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TombstoneManager.swift; sourceTree = "<group>"; };
 		E5W00001C /* SyncV2Bootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncV2Bootstrap.swift; sourceTree = "<group>"; };
@@ -1560,6 +1739,7 @@
 				16FF3462D09402F14B610CD6 /* VoiceWaveformView.swift */,
 				E8AB343B6D865C37CC5E9EDB /* VoiceInputPanel.swift */,
 				4D1A2B7331C508B0D3E77D28 /* InlineVoiceInputView.swift */,
+				E5IVR0001 /* InlineVoiceInputSupport.swift */,
 				7A302B074A0BE0AFED8EC7E9 /* SpeechPlayerControl.swift */,
 			);
 			path = Voice;
@@ -1789,7 +1969,18 @@
 				E5SUB0010 /* SubAgentStore.swift */,
 				E5TWS002 /* ThinkingRuleResolver.swift */,
 				E5D00015 /* ProviderConfigStore.swift */,
+				E5D1AA010000000000000000 /* ProviderConfig.swift */,
+				E5D1AA020000000000000000 /* ProviderConfigStore+Instances.swift */,
+				E5D1AA030000000000000000 /* ProviderConfigStore+Entries.swift */,
+				E5D1AA040000000000000000 /* ProviderConfigStore+Groups.swift */,
+				E5D1AA050000000000000000 /* ProviderConfigStore+BulkUpdate.swift */,
+				E5D1AA060000000000000000 /* ProviderConfigStore+ShadowVoice.swift */,
+				E5D1AA070000000000000000 /* ProviderConfigStore+ModelRefresh.swift */,
+				E5D1AA080000000000000000 /* ProviderConfigStore+ThinkingRules.swift */,
+				E5D1AA090000000000000000 /* ModelRefreshSupport.swift */,
+				E5D1AA100000000000000000 /* ProviderKeychainHelper.swift */,
 				E5D00199 /* ProviderConfigDB.swift */,
+				E5DBR0001 /* ProviderConfigDB+ThinkingRules.swift */,
 				E5D00016 /* ModelGroupRouter.swift */,
 				E5DA0002 /* VisionGroupResolver.swift */,
 				E5D00017 /* ProviderMigration.swift */,
@@ -1813,6 +2004,7 @@
 				E52000014 /* AnthropicProvider.swift */,
 				E59000012 /* AnthropicAgentProvider.swift */,
 				E52000015 /* OAuthHTTPClient.swift */,
+				E5RBR0001 /* RequestBodyPatcher.swift */,
 				E52000018 /* AnthropicModelsAPI.swift */,
 				E52000032 /* OAuth */,
 			);
@@ -1865,10 +2057,18 @@
 				E54000051 /* PsycheDebugLogReader.swift */,
 				E54000012 /* DebugViewInspector.swift */,
 				E54000013 /* DebugJSONRPC.swift */,
+				E5D3AA010000000000000000 /* DebugJSONRPC+Handlers.swift */,
+				E5D3AA020000000000000000 /* DebugJSONRPC+SyncAndBrowser.swift */,
+				E5D3AA030000000000000000 /* DebugJSONRPC+FileSystemAndShell.swift */,
+				E5D3AA040000000000000000 /* DebugJSONRPC+TouchAndSheets.swift */,
+				E5D3AA050000000000000000 /* DebugJSONRPC+ResponsesEnvDB.swift */,
 				E54000018 /* DebugMethodRegistry.swift */,
+				E5DMR0002 /* DebugMethodRegistry+ProviderMethods.swift */,
 				E5MSC0011 /* MarkdownSnapshotCollector.swift */,
 				E5DVO0011 /* DebugViewOverlay.swift */,
-				E54000019 /* DebugRPCProviderChat.swift */,
+				E54000019 /* DebugRPCProvider.swift */,
+				E5DRR0002 /* DebugRPCProviderChatHelpers.swift */,
+				E5DRR0001 /* DebugRPCChat.swift */,
 				E5DRC0020 /* DebugRPCConfig.swift */,
 				E5VC00014 /* VoiceCorrectionDebugRPC.swift */,
 				E5VCTR002 /* VoiceCorrectionTrace.swift */,
@@ -1906,10 +2106,16 @@
 				E57000011 /* BrowserUseActions.swift */,
 				E57000012 /* BrowserUseJavaScript.swift */,
 				E57000013 /* BrowserUseManager.swift */,
+				E5D5AA010000000000000000 /* BrowserUseManager+Navigation.swift */,
+				E5D5AA020000000000000000 /* BrowserUseManager+CookiesAndJS.swift */,
+				E5D5AA030000000000000000 /* BrowserUseManager+InputAndEval.swift */,
+				E5D5AA040000000000000000 /* BrowserUseManager+Delegates.swift */,
+				E5D5AA050000000000000000 /* BrowserUseManager+Support.swift */,
 				E57000014 /* BrowserWebView.swift */,
 				E57000015 /* BrowserSheetView.swift */,
 				E57000016 /* BrowserManagementView.swift */,
 				E57000017 /* BrowserTabPool.swift */,
+				E5BTR0001 /* BrowserTabPoolRegistry.swift */,
 				E57000018 /* BrowserHistory.swift */,
 				E5CKB0002 /* CookieBackupStore.swift */,
 				E5CAL0002 /* CookieAuditLogger.swift */,
@@ -1988,6 +2194,16 @@
 				E5C0DE9B1 /* OpenCodeChannel.swift */,
 				E5SPDT0011 /* SpeedTier.swift */,
 				E5C000012 /* OpenAIAgentProvider.swift */,
+				E5C1AB01 /* OpenAIAgentProvider+ChatCompletions.swift */,
+				E5C1AB02 /* OpenAIAgentProvider+ResponsesAPI.swift */,
+				E5C1AB03 /* OpenAIAgentProvider+PromptCache.swift */,
+				E5C1AB04 /* OpenAIAgentProvider+Thinking.swift */,
+				E5C1AB05 /* OpenAIAgentProvider+ChatConversion.swift */,
+				E5C1AB06 /* OpenAIAgentProvider+ResponsesConversion.swift */,
+				E5C1AB07 /* OpenAIAgentProvider+Tools.swift */,
+				E5C1AB08 /* OpenAIAgentProvider+ThinkTags.swift */,
+				E5C1AB09 /* OpenAIAgentProvider+Helpers.swift */,
+				E5C1AB10 /* ResponsesFunctionCallAssembler.swift */,
 				E5C000013 /* OpenAIModelsAPI.swift */,
 				E5C000031 /* OAuth */,
 			);
@@ -2215,6 +2431,7 @@
 				E5L200100 /* RemindersOffload.h */,
 				E5L200101 /* RemindersOffload.m */,
 				E5L2000F3 /* ModelUseOffloadBridge.swift */,
+				E5MUR0001 /* ModelUseOffloadBridge+Media.swift */,
 			);
 			path = NativeOffloads;
 			sourceTree = "<group>";
@@ -2398,6 +2615,13 @@
 				E5VMC0013 /* AIChatViewModel+Offloading.swift */,
 				E5VMC0014 /* AIChatViewModel+SSEStream.swift */,
 				E5VMC0015 /* AIChatViewModel+Persistence.swift */,
+				E5P1AB01 /* AIChatViewModel+Persistence+LoadSession.swift */,
+				E5P1AB02 /* AIChatViewModel+Persistence+HistoryRecovery.swift */,
+				E5P1AB03 /* AIChatViewModel+Persistence+SessionSetup.swift */,
+				E5P1AB04 /* AIChatViewModel+Persistence+MessageEncoding.swift */,
+				E5P1AB05 /* AIChatViewModel+Persistence+PersonaReminder.swift */,
+				E5P1AB06 /* AIChatViewModel+Persistence+EffectiveHistory.swift */,
+				E5P1AB07 /* AIChatViewModel+Persistence+ImageParts.swift */,
 				E5VMC0016 /* AIChatViewModel+BackgroundTask.swift */,
 				E5VMC0017 /* AIChatViewModel+ConcurrentTools.swift */,
 				E53000014 /* ChatStore.swift */,
@@ -2438,6 +2662,7 @@
 				E5V3SYNC00000000000000A1 /* CollectionViewMessageListV3 */,
 				F1A00021 /* MessageListInfrastructure.swift */,
 				E5V100011 /* MessageListLayout.swift */,
+				E5MLR0001 /* MessageListLayoutSupport.swift */,
 				7F0DF01D0B /* ToolFoldPlanner.swift */,
 			);
 			path = MessageList;
@@ -2458,6 +2683,17 @@
 			isa = PBXGroup;
 			children = (
 				E5S000012 /* CloudSyncEngine.swift */,
+				E5D2AA010000000000000000 /* CloudSyncLog.swift */,
+				E5D2AA020000000000000000 /* CloudSyncEngine+DevicePrefs.swift */,
+				E5D2AA030000000000000000 /* CloudSyncEngine+Lifecycle.swift */,
+				E5D2AA040000000000000000 /* CloudSyncEngine+ZoneRecord.swift */,
+				E5D2AA050000000000000000 /* CloudSyncEngine+RecordMapping.swift */,
+				E5D2AA060000000000000000 /* CloudSyncEngine+RemoteRecords.swift */,
+				E5D2AA070000000000000000 /* CloudSyncEngine+State.swift */,
+				E5D2AA080000000000000000 /* CloudSyncEngine+Secrets.swift */,
+				E5D2AA090000000000000000 /* CloudSyncEngine+ConfigMerge.swift */,
+				E5D2AA100000000000000000 /* CloudSyncEngine+SessionCache.swift */,
+				E5D2AA110000000000000000 /* CloudSyncEngine+Delegate.swift */,
 				E5R000011 /* ICloudBackupManager.swift */,
 				E5S000016 /* SyncDirtyScanner.swift */,
 				F1A00099 /* V2 */,
@@ -2470,6 +2706,20 @@
 			children = (
 				E5G000012 /* AgentLiveActivityManager.swift */,
 				E5G000011 /* BackgroundKeepAliveManager.swift */,
+				E5G1AB01 /* BackgroundKeepAliveManager+Setup.swift */,
+				E5G1AB02 /* BackgroundKeepAliveManager+LocationAndEvaluate.swift */,
+				E5G1AB03 /* BackgroundKeepAliveManager+Notifications.swift */,
+				E5G1AB04 /* BackgroundKeepAliveManager+LocationSession.swift */,
+				E5G1AB05 /* BackgroundKeepAliveManager+SilentAudio.swift */,
+				E5G1AB06 /* BackgroundKeepAliveManager+LiveActivity.swift */,
+				E5G1AB07 /* BackgroundInterruptionTracker.swift */,
+				E5G1AB08 /* BackgroundInterruptionBanner.swift */,
+				E5G1AB09 /* BackgroundTaskNotificationID.swift */,
+				E5G1AB10 /* BackgroundKeepAliveManager+ContinuedProcessing.swift */,
+				E5G1AB11 /* UserAttention.swift */,
+				E5G1AB12 /* BackgroundKeepAliveManager+DebugProfile.swift */,
+				E5G1AB13 /* Watchdogs.swift */,
+				E5G1AB14 /* ContinuedCardStatus.swift */,
 				E53000016 /* CacheKeepAliveManager.swift */,
 			);
 			path = Background;
@@ -2482,6 +2732,16 @@
 				E5LOCK101 /* SessionLockStore.swift */,
 				E5APOL101 /* AppLockPolicy.swift */,
 				E5N0000112F3B941A00049557 /* SkillStore.swift */,
+				E5SKB001 /* SkillStore+DB.swift */,
+				E5SKB002 /* SkillStore+BundledSkills.swift */,
+				E5SKB003 /* SkillStore+SkillMD.swift */,
+				E5SKB004 /* SkillStore+Import.swift */,
+				E5SKB005 /* SkillStore+Files.swift */,
+				E5SKB006 /* SkillStore+Sync.swift */,
+				E5SKB007 /* SkillStore+Remote.swift */,
+				E5SKB008 /* SkillStore+CloudSync.swift */,
+				E5SKB009 /* SkillZipPackager.swift */,
+				E5SKB010 /* SkillStore+ZipReader.swift */,
 				F1MCPSTORE /* MCPStore.swift */,
 				F1MCPOAUTH /* MCPOAuthController.swift */,
 				F1MCPDCR /* MCPOAuthDiscovery.swift */,
@@ -2542,6 +2802,7 @@
 				E5W000018 /* SyncCoreHydrators.swift */,
 				E5W000180 /* ForceSyncHelper.swift */,
 				E5W000019 /* ICloudSharedZoneTransport.swift */,
+				E5ICR0001 /* ICloudSharedZoneTransport+CKSyncEngineDelegate.swift */,
 				E5W00001A /* MigrationEngine.swift */,
 				E5W00001B /* TombstoneManager.swift */,
 				E5W00001C /* SyncV2Bootstrap.swift */,
@@ -2580,10 +2841,15 @@
 				E5F200012 /* PsycheMediaViews.swift */,
 				E5F200013 /* AssistantBlockView.swift */,
 				791847408A92CF0D2161F33A /* UserAskCardView.swift */,
+				E5UAR0001 /* UserAskSummaryView.swift */,
 				E5F200014 /* ChatMessageViews.swift */,
 				E5F2009B1 /* EquatableContextMenu.swift */,
 				E5F200AB1 /* MemoryWriteRevoker.swift */,
 				E5F200015 /* ChatInputBar.swift */,
+				E5D6AB01 /* ChatInputBar+PastableUITextView.swift */,
+				E5D6AB02 /* ChatInputBar+PastableTextView.swift */,
+				E5D6AB03 /* ChatInputBar+Coordinator.swift */,
+				E5D6AB04 /* ChatInputBar+Support.swift */,
 				E5F2000FB /* TextFadeAnimator.swift */,
 				E5I000012 /* AudioWaveformView.swift */,
 				E5M000017 /* MarkdownRenderView.swift */,
@@ -2598,6 +2864,11 @@
 				E5N0000152F3B941A00049557 /* SessionMemoryView.swift */,
 				E5N0000122F3B941A00049557 /* SessionSkillsView.swift */,
 				F1T00010 /* ToolLiveSheet.swift */,
+				E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */,
+				E5D4AA020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift */,
+				E5D4AA030000000000000000 /* ToolLiveSheet+BottomBar.swift */,
+				E5D4AA040000000000000000 /* ToolLiveSheet+PreviewViews.swift */,
+				E5D4AA050000000000000000 /* ToolLiveSheet+StatusBar.swift */,
 				E5AOV0011 /* AlwaysOnOverlay.swift */,
 				E5AJR0014 /* HelperSheet.swift */,
 				E5HBV0011 /* HelperBlockView.swift */,
@@ -2639,6 +2910,8 @@
 				RCL000221 /* BackupHUD.swift */,
 				RCL000216 /* BackupDestinationDetailView.swift */,
 				BKP000216 /* BackupRestoreView.swift */,
+				E5BKR0001 /* BackupRestoreServerViews.swift */,
+				E5BKPR001 /* BotAPISettingsView.swift */,
 				E5MNT0101 /* MountedFoldersManager.swift */,
 				E5MNT0102 /* MountedFolderCoordinator.swift */,
 				E5MNT0103 /* MountedFoldersSettingsView.swift */,
@@ -2668,6 +2941,7 @@
 				E5QT00011 /* ModelQuickTestSheet.swift */,
 				E5D00036 /* OnboardingModelSelectionView.swift */,
 				E5D00031 /* ProviderInstanceDetailView.swift */,
+				E5PDR0001 /* ProviderInstanceDetailSheets.swift */,
 				E5QTA06F /* ProviderQuotaSection.swift */,
 				E5QTA07F /* QuotaPickerHints.swift */,
 				E5QTA08F /* QuotaDetailSheet.swift */,
@@ -2677,6 +2951,7 @@
 				E5SVP0031 /* ShadowVoiceProviderDetailView.swift */,
 				E5D00035 /* SessionModelPicker.swift */,
 				E5UMP0011 /* UnifiedModelPicker.swift */,
+				E5UMR0001 /* UnifiedModelPickerChrome.swift */,
 				E5MSS0011 /* ModelSearchScorer.swift */,
 				E5MDT0011 /* ModelDisplayTraits.swift */,
 				0ED149397BEA7E0408C92688 /* GroupVoiceModelsView.swift */,
@@ -2689,6 +2964,7 @@
 			isa = PBXGroup;
 			children = (
 				AA26CCBB2F324FE400AECF2D /* FileBrowserView.swift */,
+				E5FBR0001 /* FileBrowserSupport.swift */,
 				AA26CCBD2F31080100AECF2D /* ISHTerminalView.swift */,
 				AA0838FE2F3B941A00049557 /* MirrorSpeedTestView.swift */,
 				AA0838BE2F3B941A00049557 /* RootfsManagementView.swift */,
@@ -3147,6 +3423,7 @@
 				AA0838D02F3B941A00049557 /* CurrentRoot.m in Sources */,
 				AA26CCBC2F31080100AECF2D /* ISHTerminalView.swift in Sources */,
 				AA26CCBC2F324FE400AECF2D /* FileBrowserView.swift in Sources */,
+				E5FBS0001 /* FileBrowserSupport.swift in Sources */,
 				AA26CCBE2F31080100AECF2D /* RootfsManager.swift in Sources */,
 				E51000001 /* PsycheApp.swift in Sources */,
 				E5FPBH02 /* FileProviderBootHealth.swift in Sources */,
@@ -3170,6 +3447,7 @@
 				E5F00001 /* LLMProviderFactory.swift in Sources */,
 				E52000004 /* AnthropicProvider.swift in Sources */,
 				E52000006 /* OAuthHTTPClient.swift in Sources */,
+				E5RBP0001 /* RequestBodyPatcher.swift in Sources */,
 				E52000007 /* ClaudeOAuthManager.swift in Sources */,
 				E5OARC001 /* ClaudeOAuthRefreshCoordinator.swift in Sources */,
 				E5OARC021 /* OAuthRefreshCoordinator.swift in Sources */,
@@ -3252,6 +3530,13 @@
 				E5VMC0003 /* AIChatViewModel+Offloading.swift in Sources */,
 				E5VMC0004 /* AIChatViewModel+SSEStream.swift in Sources */,
 				E5VMC0005 /* AIChatViewModel+Persistence.swift in Sources */,
+				E5P1AA01 /* AIChatViewModel+Persistence+LoadSession.swift in Sources */,
+				E5P1AA02 /* AIChatViewModel+Persistence+HistoryRecovery.swift in Sources */,
+				E5P1AA03 /* AIChatViewModel+Persistence+SessionSetup.swift in Sources */,
+				E5P1AA04 /* AIChatViewModel+Persistence+MessageEncoding.swift in Sources */,
+				E5P1AA05 /* AIChatViewModel+Persistence+PersonaReminder.swift in Sources */,
+				E5P1AA06 /* AIChatViewModel+Persistence+EffectiveHistory.swift in Sources */,
+				E5P1AA07 /* AIChatViewModel+Persistence+ImageParts.swift in Sources */,
 				E5VMC0006 /* AIChatViewModel+BackgroundTask.swift in Sources */,
 				E5VMC0007 /* AIChatViewModel+ConcurrentTools.swift in Sources */,
 				E5LD00001 /* ToolLoopDetector.swift in Sources */,
@@ -3260,10 +3545,15 @@
 				E5F200002 /* PsycheMediaViews.swift in Sources */,
 				E5F200003 /* AssistantBlockView.swift in Sources */,
 				FE115F74BE2709CEB6B7837F /* UserAskCardView.swift in Sources */,
+				E5UAS0001 /* UserAskSummaryView.swift in Sources */,
 				E5F200004 /* ChatMessageViews.swift in Sources */,
 				E5F2009A1 /* EquatableContextMenu.swift in Sources */,
 				E5F200AA1 /* MemoryWriteRevoker.swift in Sources */,
 				E5F200005 /* ChatInputBar.swift in Sources */,
+				E5D6AA01 /* ChatInputBar+PastableUITextView.swift in Sources */,
+				E5D6AA02 /* ChatInputBar+PastableTextView.swift in Sources */,
+				E5D6AA03 /* ChatInputBar+Coordinator.swift in Sources */,
+				E5D6AA04 /* ChatInputBar+Support.swift in Sources */,
 				E5F2000FA /* TextFadeAnimator.swift in Sources */,
 				F1M00012 /* AudioPlayback.swift in Sources */,
 				F1M00014 /* VideoPlayer.swift in Sources */,
@@ -3278,12 +3568,18 @@
 				A11Y0001 /* ChatAccessibilityAnnouncer.swift in Sources */,
 				F1W0E101 /* WebLoadError.swift in Sources */,
 				F1T00011 /* ToolLiveSheet.swift in Sources */,
+				E5D4AB010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift in Sources */,
+				E5D4AB020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift in Sources */,
+				E5D4AB030000000000000000 /* ToolLiveSheet+BottomBar.swift in Sources */,
+				E5D4AB040000000000000000 /* ToolLiveSheet+PreviewViews.swift in Sources */,
+				E5D4AB050000000000000000 /* ToolLiveSheet+StatusBar.swift in Sources */,
 				E5AOV0001 /* AlwaysOnOverlay.swift in Sources */,
 				F1A00020 /* MessageListInfrastructure.swift in Sources */,
 				7F0DF01D0A /* ToolFoldPlanner.swift in Sources */,
 				E54100001 /* SessionDataSimulator.swift in Sources */,
 				E54200001 /* MessageListTestView.swift in Sources */,
 				E5V100001 /* MessageListLayout.swift in Sources */,
+				E5MLS0001 /* MessageListLayoutSupport.swift in Sources */,
 				E5T000001 /* SessionEntity.swift in Sources */,
 				E5T000002 /* ListSessionsIntent.swift in Sources */,
 				E5SEV0001 /* SaveEnvVarIntent.swift in Sources */,
@@ -3356,10 +3652,16 @@
 				E57000001 /* BrowserUseActions.swift in Sources */,
 				E57000002 /* BrowserUseJavaScript.swift in Sources */,
 				E57000003 /* BrowserUseManager.swift in Sources */,
+				E5D5AB010000000000000000 /* BrowserUseManager+Navigation.swift in Sources */,
+				E5D5AB020000000000000000 /* BrowserUseManager+CookiesAndJS.swift in Sources */,
+				E5D5AB030000000000000000 /* BrowserUseManager+InputAndEval.swift in Sources */,
+				E5D5AB040000000000000000 /* BrowserUseManager+Delegates.swift in Sources */,
+				E5D5AB050000000000000000 /* BrowserUseManager+Support.swift in Sources */,
 				E57000004 /* BrowserWebView.swift in Sources */,
 				E57000005 /* BrowserSheetView.swift in Sources */,
 				E57000006 /* BrowserManagementView.swift in Sources */,
 				E57000007 /* BrowserTabPool.swift in Sources */,
+				E5BTP0001 /* BrowserTabPoolRegistry.swift in Sources */,
 				E57000008 /* BrowserHistory.swift in Sources */,
 				E5CKB0001 /* CookieBackupStore.swift in Sources */,
 				E55000001 /* ISHShellExecutor.m in Sources */,
@@ -3398,6 +3700,7 @@
 				E5L2000F2 /* ModelUseOffload.m in Sources */,
 				E5L200102 /* RemindersOffload.m in Sources */,
 				E5L2000F4 /* ModelUseOffloadBridge.swift in Sources */,
+				E5MUO0001 /* ModelUseOffloadBridge+Media.swift in Sources */,
 				E5D00037 /* AgentLoopModelsView.swift in Sources */,
 				E54000001 /* DebugServer.swift in Sources */,
 				E54000AB1 /* DebugAuth.swift in Sources */,
@@ -3405,10 +3708,18 @@
 				E54000050 /* PsycheDebugLogReader.swift in Sources */,
 				E54000002 /* DebugViewInspector.swift in Sources */,
 				E54000003 /* DebugJSONRPC.swift in Sources */,
+				E5D3AB010000000000000000 /* DebugJSONRPC+Handlers.swift in Sources */,
+				E5D3AB020000000000000000 /* DebugJSONRPC+SyncAndBrowser.swift in Sources */,
+				E5D3AB030000000000000000 /* DebugJSONRPC+FileSystemAndShell.swift in Sources */,
+				E5D3AB040000000000000000 /* DebugJSONRPC+TouchAndSheets.swift in Sources */,
+				E5D3AB050000000000000000 /* DebugJSONRPC+ResponsesEnvDB.swift in Sources */,
 				E5MSC0001 /* MarkdownSnapshotCollector.swift in Sources */,
 				E5DVO0001 /* DebugViewOverlay.swift in Sources */,
 				E54000007 /* DebugMethodRegistry.swift in Sources */,
-				E54000009 /* DebugRPCProviderChat.swift in Sources */,
+				E5DMR0001 /* DebugMethodRegistry+ProviderMethods.swift in Sources */,
+				E54000009 /* DebugRPCProvider.swift in Sources */,
+				E5DRQ0002 /* DebugRPCProviderChatHelpers.swift in Sources */,
+				E5DRQ0001 /* DebugRPCChat.swift in Sources */,
 				E5DRC0010 /* DebugRPCConfig.swift in Sources */,
 				E5400009A /* DebugRPCMCP.swift in Sources */,
 				E54000004 /* AgentRequestTrace.swift in Sources */,
@@ -3435,6 +3746,16 @@
 				E5C0DE9A1 /* OpenCodeChannel.swift in Sources */,
 				E5SPDT0001 /* SpeedTier.swift in Sources */,
 				E5C000002 /* OpenAIAgentProvider.swift in Sources */,
+				E5C1AA01 /* OpenAIAgentProvider+ChatCompletions.swift in Sources */,
+				E5C1AA02 /* OpenAIAgentProvider+ResponsesAPI.swift in Sources */,
+				E5C1AA03 /* OpenAIAgentProvider+PromptCache.swift in Sources */,
+				E5C1AA04 /* OpenAIAgentProvider+Thinking.swift in Sources */,
+				E5C1AA05 /* OpenAIAgentProvider+ChatConversion.swift in Sources */,
+				E5C1AA06 /* OpenAIAgentProvider+ResponsesConversion.swift in Sources */,
+				E5C1AA07 /* OpenAIAgentProvider+Tools.swift in Sources */,
+				E5C1AA08 /* OpenAIAgentProvider+ThinkTags.swift in Sources */,
+				E5C1AA09 /* OpenAIAgentProvider+Helpers.swift in Sources */,
+				E5C1AA10 /* ResponsesFunctionCallAssembler.swift in Sources */,
 				E5C000003 /* OpenAIModelsAPI.swift in Sources */,
 				E5C000004 /* CodexOAuthManager.swift in Sources */,
 				EXA000001 /* xAIModelsAPI.swift in Sources */,
@@ -3452,7 +3773,18 @@
 				E5TWR001 /* ThinkingRule.swift in Sources */,
 				E5TWS001 /* ThinkingRuleResolver.swift in Sources */,
 				E5D00005 /* ProviderConfigStore.swift in Sources */,
+				E5D1AB010000000000000000 /* ProviderConfig.swift in Sources */,
+				E5D1AB020000000000000000 /* ProviderConfigStore+Instances.swift in Sources */,
+				E5D1AB030000000000000000 /* ProviderConfigStore+Entries.swift in Sources */,
+				E5D1AB040000000000000000 /* ProviderConfigStore+Groups.swift in Sources */,
+				E5D1AB050000000000000000 /* ProviderConfigStore+BulkUpdate.swift in Sources */,
+				E5D1AB060000000000000000 /* ProviderConfigStore+ShadowVoice.swift in Sources */,
+				E5D1AB070000000000000000 /* ProviderConfigStore+ModelRefresh.swift in Sources */,
+				E5D1AB080000000000000000 /* ProviderConfigStore+ThinkingRules.swift in Sources */,
+				E5D1AB090000000000000000 /* ModelRefreshSupport.swift in Sources */,
+				E5D1AB100000000000000000 /* ProviderKeychainHelper.swift in Sources */,
 				E5D00099 /* ProviderConfigDB.swift in Sources */,
+				E5DBP0001 /* ProviderConfigDB+ThinkingRules.swift in Sources */,
 				E5D00006 /* ModelGroupRouter.swift in Sources */,
 				E5DA0001 /* VisionGroupResolver.swift in Sources */,
 				E5D00007 /* ProviderMigration.swift in Sources */,
@@ -3461,6 +3793,7 @@
 				E5D00009 /* URLBuilding.swift in Sources */,
 				E5D00020 /* ProviderInstancesView.swift in Sources */,
 				E5D00021 /* ProviderInstanceDetailView.swift in Sources */,
+				E5PDS0001 /* ProviderInstanceDetailSheets.swift in Sources */,
 				E5QTA01B /* QuotaModels.swift in Sources */,
 				E5QTA02B /* QuotaRules.swift in Sources */,
 				E5QTA03B /* QuotaAdapters.swift in Sources */,
@@ -3480,6 +3813,7 @@
 				E5D00024 /* ModelGroupDetailView.swift in Sources */,
 				E5D00025 /* SessionModelPicker.swift in Sources */,
 				E5UMP0001 /* UnifiedModelPicker.swift in Sources */,
+				E5UMQ0001 /* UnifiedModelPickerChrome.swift in Sources */,
 				E5MSS0001 /* ModelSearchScorer.swift in Sources */,
 				E5MDT0001 /* ModelDisplayTraits.swift in Sources */,
 				E5D00026 /* OnboardingModelSelectionView.swift in Sources */,
@@ -3488,6 +3822,20 @@
 				E5E000008 /* ShareCoordinator.swift in Sources */,
 				E5E0000A1 /* ExternalFileImporter.swift in Sources */,
 				E5G000001 /* BackgroundKeepAliveManager.swift in Sources */,
+				E5G1AA01 /* BackgroundKeepAliveManager+Setup.swift in Sources */,
+				E5G1AA02 /* BackgroundKeepAliveManager+LocationAndEvaluate.swift in Sources */,
+				E5G1AA03 /* BackgroundKeepAliveManager+Notifications.swift in Sources */,
+				E5G1AA04 /* BackgroundKeepAliveManager+LocationSession.swift in Sources */,
+				E5G1AA05 /* BackgroundKeepAliveManager+SilentAudio.swift in Sources */,
+				E5G1AA06 /* BackgroundKeepAliveManager+LiveActivity.swift in Sources */,
+				E5G1AA07 /* BackgroundInterruptionTracker.swift in Sources */,
+				E5G1AA08 /* BackgroundInterruptionBanner.swift in Sources */,
+				E5G1AA09 /* BackgroundTaskNotificationID.swift in Sources */,
+				E5G1AA10 /* BackgroundKeepAliveManager+ContinuedProcessing.swift in Sources */,
+				E5G1AA11 /* UserAttention.swift in Sources */,
+				E5G1AA12 /* BackgroundKeepAliveManager+DebugProfile.swift in Sources */,
+				E5G1AA13 /* Watchdogs.swift in Sources */,
+				E5G1AA14 /* ContinuedCardStatus.swift in Sources */,
 				E5G000002 /* AgentLiveActivityManager.swift in Sources */,
 				E5G000003 /* EnhancedBackgroundSettingsView.swift in Sources */,
 				E5G000004 /* AgentActivityAttributes.swift in Sources */,
@@ -3511,6 +3859,16 @@
 				E5X000001 /* SwiftMathRenderer.swift in Sources */,
 				E5Y000001 /* MathRenderScheduler.swift in Sources */,
 				E5N0000012F3B941A00049557 /* SkillStore.swift in Sources */,
+				E5SKA001 /* SkillStore+DB.swift in Sources */,
+				E5SKA002 /* SkillStore+BundledSkills.swift in Sources */,
+				E5SKA003 /* SkillStore+SkillMD.swift in Sources */,
+				E5SKA004 /* SkillStore+Import.swift in Sources */,
+				E5SKA005 /* SkillStore+Files.swift in Sources */,
+				E5SKA006 /* SkillStore+Sync.swift in Sources */,
+				E5SKA007 /* SkillStore+Remote.swift in Sources */,
+				E5SKA008 /* SkillStore+CloudSync.swift in Sources */,
+				E5SKA009 /* SkillZipPackager.swift in Sources */,
+				E5SKA010 /* SkillStore+ZipReader.swift in Sources */,
 				F1MCPSTOREB /* MCPStore.swift in Sources */,
 				F1MCPOAUTHB /* MCPOAuthController.swift in Sources */,
 				F1MCPDCRB /* MCPOAuthDiscovery.swift in Sources */,
@@ -3573,6 +3931,17 @@
 				E5R000002 /* ICloudBackupView.swift in Sources */,
 				E5S000001 /* DeviceIdentity.swift in Sources */,
 				E5S000002 /* CloudSyncEngine.swift in Sources */,
+				E5D2AB010000000000000000 /* CloudSyncLog.swift in Sources */,
+				E5D2AB020000000000000000 /* CloudSyncEngine+DevicePrefs.swift in Sources */,
+				E5D2AB030000000000000000 /* CloudSyncEngine+Lifecycle.swift in Sources */,
+				E5D2AB040000000000000000 /* CloudSyncEngine+ZoneRecord.swift in Sources */,
+				E5D2AB050000000000000000 /* CloudSyncEngine+RecordMapping.swift in Sources */,
+				E5D2AB060000000000000000 /* CloudSyncEngine+RemoteRecords.swift in Sources */,
+				E5D2AB070000000000000000 /* CloudSyncEngine+State.swift in Sources */,
+				E5D2AB080000000000000000 /* CloudSyncEngine+Secrets.swift in Sources */,
+				E5D2AB090000000000000000 /* CloudSyncEngine+ConfigMerge.swift in Sources */,
+				E5D2AB100000000000000000 /* CloudSyncEngine+SessionCache.swift in Sources */,
+				E5D2AB110000000000000000 /* CloudSyncEngine+Delegate.swift in Sources */,
 				E5S000003 /* SessionForkManager.swift in Sources */,
 				E5S000004 /* CloudSyncSettingsView.swift in Sources */,
 				E5S000006 /* SyncDirtyScanner.swift in Sources */,
@@ -3582,6 +3951,8 @@
 				BKP000118 /* BackupSecretsImporter.swift in Sources */,
 				BKP000117 /* BackupOpenRouter.swift in Sources */,
 				BKP000116 /* BackupRestoreView.swift in Sources */,
+				E5BKV0001 /* BackupRestoreServerViews.swift in Sources */,
+				E5BKPV001 /* BotAPISettingsView.swift in Sources */,
 				BKP000114 /* BackupDelivery.swift in Sources */,
 				BKP000130 /* BackupDestinations.swift in Sources */,
 				BKP000131 /* BackupActivityLock.swift in Sources */,
@@ -3627,6 +3998,7 @@
 				E5W000008 /* SyncCoreHydrators.swift in Sources */,
 				E5W000080 /* ForceSyncHelper.swift in Sources */,
 				E5W000009 /* ICloudSharedZoneTransport.swift in Sources */,
+				E5ICS0001 /* ICloudSharedZoneTransport+CKSyncEngineDelegate.swift in Sources */,
 				E5W00000A /* MigrationEngine.swift in Sources */,
 				E5W00000B /* TombstoneManager.swift in Sources */,
 				E5W00000C /* SyncV2Bootstrap.swift in Sources */,
@@ -3649,6 +4021,7 @@
 				30390D7AA90818BD4BDCE784 /* VoiceProviderTemplate.swift in Sources */,
 				5EF8347C1EAA0066EFF631F8 /* GroupVoiceModelsView.swift in Sources */,
 				52F76965817EDFB2E37E8220 /* InlineVoiceInputView.swift in Sources */,
+				E5IVS0001 /* InlineVoiceInputSupport.swift in Sources */,
 				4123A4B6761EBBE587AE11C6 /* GroupSlotPicker.swift in Sources */,
 				FDD896F80E0A14A7B60B12EF /* VoiceLog.swift in Sources */,
 				8B886DA8A270E8FB58A9A1FA /* SpeechPlayerControl.swift in Sources */,

@@ -36,7 +36,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(decoding: d, as: UTF8.self))
 }
 
-let provider = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+let provider = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 guard let block = between(provider, "// BEGIN ResponsesFunctionCallAssembler", "// END ResponsesFunctionCallAssembler") else {
     print("❌ ResponsesFunctionCallAssembler block not found"); exit(1)
 }

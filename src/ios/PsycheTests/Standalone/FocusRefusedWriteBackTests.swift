@@ -45,7 +45,7 @@ for writeBack in [false, true] {
 }
 
 print("\nsource")
-let bar = source("Views/Chat/ChatInputBar.swift")
+let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { source("Views/Chat/" + $0) }.joined(separator: "\n")
 check("refusal writes the binding back",
       bar.contains("if coordinator.parent.isFocused { coordinator.parent.isFocused = false }\n                        coordinator.lastRequestedFocus = false"))
 check("a cancelled swipe restores binding + request before refocusing",

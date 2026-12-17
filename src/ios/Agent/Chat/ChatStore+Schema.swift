@@ -354,9 +354,27 @@ extension ChatStore {
                 tool_policy_json        TEXT NOT NULL,
                 active_session_id       TEXT,
                 created_at              REAL NOT NULL,
-                updated_at              REAL NOT NULL
+                updated_at              REAL NOT NULL,
+                title                   TEXT NOT NULL DEFAULT '',
+                description             TEXT NOT NULL DEFAULT '',
+                approval_mode           TEXT NOT NULL DEFAULT 'full',
+                auto_approve_rules_json TEXT,
+                always_allow_json       TEXT,
+                tools_off_json          TEXT,
+                paused_at               REAL,
+                playbooks_json          TEXT,
+                max_threads             INTEGER
             )
         """)
+        addColumnIfMissing(table: "bots", column: "title", definition: "TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(table: "bots", column: "description", definition: "TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(table: "bots", column: "approval_mode", definition: "TEXT NOT NULL DEFAULT 'full'")
+        addColumnIfMissing(table: "bots", column: "auto_approve_rules_json", definition: "TEXT")
+        addColumnIfMissing(table: "bots", column: "always_allow_json", definition: "TEXT")
+        addColumnIfMissing(table: "bots", column: "tools_off_json", definition: "TEXT")
+        addColumnIfMissing(table: "bots", column: "paused_at", definition: "REAL")
+        addColumnIfMissing(table: "bots", column: "playbooks_json", definition: "TEXT")
+        addColumnIfMissing(table: "bots", column: "max_threads", definition: "INTEGER")
         exec("CREATE INDEX IF NOT EXISTS idx_bots_updated_at ON bots(updated_at DESC)")
         // P2-2: Bot-to-Bot Call & Return Handoff Ledger.
         exec("""

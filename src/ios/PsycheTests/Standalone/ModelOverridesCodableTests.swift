@@ -335,7 +335,7 @@ ck("backup/sync (Codable) DO carry maxThinkingLevel",
 
 print("\n[10] Export/import source invariants")
 
-let storeSrc = source("Providers/ProviderConfigStore.swift")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 if storeSrc.isEmpty {
     print("  ⏭  ProviderConfigStore not readable from this sandbox")
 } else {

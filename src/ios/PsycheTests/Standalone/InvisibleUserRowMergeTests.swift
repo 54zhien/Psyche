@@ -20,7 +20,7 @@ func check(_ label: String, _ ok: Bool) {
     if !ok { failures += 1 }
 }
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-let src = (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/AIChatViewModel+Persistence.swift"), encoding: .utf8)) ?? ""
+let src = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"].map { (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/" + $0), encoding: .utf8)) ?? "" }.joined(separator: "\n")
 check("source readable", !src.isEmpty)
 
 print("▶️  merge loop order")

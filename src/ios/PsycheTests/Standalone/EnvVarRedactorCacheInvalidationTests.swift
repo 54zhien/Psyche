@@ -55,7 +55,7 @@ func body(of signature: String, in src: String) -> String {
 
 let store = source("Shared/EnvVarStore.swift")
 let redactor = source("Shared/EnvVarRedactor.swift")
-let cloud = source("Agent/Sync/CloudSyncEngine.swift")
+let cloud = ["CloudSyncEngine.swift","CloudSyncLog.swift","CloudSyncEngine+DevicePrefs.swift","CloudSyncEngine+Lifecycle.swift","CloudSyncEngine+ZoneRecord.swift","CloudSyncEngine+RecordMapping.swift","CloudSyncEngine+RemoteRecords.swift","CloudSyncEngine+State.swift","CloudSyncEngine+Secrets.swift","CloudSyncEngine+ConfigMerge.swift","CloudSyncEngine+SessionCache.swift","CloudSyncEngine+Delegate.swift"].map { source("Agent/Sync/" + $0) }.joined(separator: "\n")
 
 // MARK: - 1. The named write paths invalidate
 

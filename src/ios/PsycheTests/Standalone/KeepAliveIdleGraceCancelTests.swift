@@ -56,7 +56,8 @@ do {
 }
 
 print("\n══ [2] source ══")
-let src = source("Agent/Background/BackgroundKeepAliveManager.swift")
+let srcSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let src = srcSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n")
 check("grace cancelled whenever shouldPlay, ahead of both play branches",
       src.contains("        if shouldPlay {\n") && src.contains("cancelIdleGrace(reason: \"work resumed (shouldPlay)\")"))
 if let a = src.range(of: "cancelIdleGrace(reason: \"work resumed (shouldPlay)\")"),

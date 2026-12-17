@@ -203,7 +203,7 @@ func sourceOf(_ rel: String) -> String {
 }
 let resolver = sourceOf("Providers/Thinking/ThinkingRuleResolver.swift")
 let vision = sourceOf("Providers/VisionGroupResolver.swift")
-let openai = sourceOf("Providers/OpenAI/OpenAIAgentProvider.swift")
+let openai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { sourceOf("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let types = sourceOf("Providers/LLMTypes.swift")
 check("ThinkingRuleResolver read", !resolver.isEmpty)
 check("VisionGroupResolver read", !vision.isEmpty)

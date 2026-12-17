@@ -173,7 +173,7 @@ do {
     let api = source("Providers/ModelsDevAPI.swift")
     let op = source("Providers/OpenAI/OpenAIProvider.swift")
     let types = source("Providers/LLMTypes.swift")
-    let oai = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+    let oai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     if res.isEmpty || api.isEmpty || op.isEmpty || types.isEmpty || oai.isEmpty { print("  ⏭  sources not readable") } else {
         check("skip condition is xAI && !unified && affirmative-none && !declaresEffort", res.contains("if ctx.isXAI, !ctx.usesUnifiedReasoningEffort,\n               ctx.declaresNoEffortTiers, !declaresEffort {"))
         check("…ordered AFTER the family list", res.range(of: "[\"deepseek\", \"glm\", \"kimi\", \"minimax\"].contains(where: { lid.contains($0) })")!.lowerBound < res.range(of: "id: \"xai-no-effort-tiers\"")!.lowerBound)

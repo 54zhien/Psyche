@@ -491,7 +491,12 @@ do {
 print("\n▶️  8. source guards")
 let iosRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Agent/Chat/AIChatViewModel+Persistence.swift" {
+        let persistBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Agent/Chat")
+        let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
+        return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String {
     guard let r1 = s.range(of: a), let r2 = s.range(of: b, range: r1.upperBound..<s.endIndex) else { return "" }
@@ -557,7 +562,7 @@ let allowed: [String: Int] = [
 check("every user-bubble creation site is on the allowlist (new site? link it, then list it) — found \(creations)",
       creations == allowed)
 check("toChatMessage is only called by loadSession (link 5) — found \(loadCalls)",
-      loadCalls == ["Agent/Chat/AIChatViewModel+Persistence.swift": 3])
+      loadCalls == ["Agent/Chat/AIChatViewModel+Persistence+LoadSession.swift": 3])
 check("queued bubbles (enqueue / compact-and-send) carry the queuedPromptId the drain links by",
       source("Agent/Chat/AIChatViewModel+Misc.swift").contains("chatMsg.queuedPromptId = prompt.id")
       && source("Agent/Chat/AIChatViewModel+Compaction.swift").contains("chatMsg.queuedPromptId ="))

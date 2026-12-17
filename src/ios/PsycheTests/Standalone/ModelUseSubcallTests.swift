@@ -390,6 +390,11 @@ print("\n[5] Shipping sources match these ports")
 func source(_ rel: String) -> String {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if rel == "NativeOffloads/ModelUseOffloadBridge.swift" {
+        return ["ModelUseOffloadBridge.swift", "ModelUseOffloadBridge+Media.swift"]
+            .compactMap { try? String(contentsOf: root.appendingPathComponent("NativeOffloads/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let cli = source("NativeOffloads/ModelUseOffload.m")

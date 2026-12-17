@@ -134,11 +134,194 @@ final class BotRoomStore: ObservableObject {
         updated.defaultResponder = sanitizedDefaultResponder(room.defaultResponder, acceptedIds: validation.accepted)
         updated.turnsPerMember = BotRoomEngine.sanitizedTurnsPerMember(room.turnsPerMember)
         updated.holds = room.holds.filter { acceptedSet.contains($0.key) }
+        updated.contextSettings = BotRoomContextPreferences(
+            autoCompact: room.contextSettings.autoCompact,
+            roomCompactAt: room.contextSettings.roomCompactAt,
+            roomSessions: room.contextSettings.roomSessions
+        )
+        updated.goal = room.goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.planSummary = room.planSummary
+        updated.planRevision = room.planRevision.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.activities = Array(room.activities.suffix(BotRoom.maxActivityEntries))
+        updated.steerAddressee = room.steerAddressee.flatMap { acceptedSet.contains($0) ? $0 : nil }
+        updated.turnLevel = BotRoom.normalizedOptional(room.turnLevel)
+        updated.turnBudget = BotRoom.sanitizedTurnBudget(room.turnBudget)
+        updated.turnTimeoutMinutes = BotRoomTurnTimeout.sanitizedMinutes(room.turnTimeoutMinutes)
+        if room.threadClosed {
+            updated.threadClosed = true
+            let closer = room.threadClosedByBotId.flatMap { acceptedSet.contains($0) ? $0 : nil }
+            updated.threadClosedByBotId = closer
+            updated.threadClosedByName = closer == nil ? nil : BotRoom.normalizedOptional(room.threadClosedByName)
+            updated.threadClosedAt = BotRoom.sanitizedTimestamp(room.threadClosedAt)
+        } else {
+            updated.threadClosed = false
+            updated.threadClosedAt = nil
+            updated.threadClosedByBotId = nil
+            updated.threadClosedByName = nil
+        }
+        updated.workingDirectory = BotRoom.normalizedOptional(room.workingDirectory)
+        updated.folder = BotRoom.normalizedOptional(room.folder)
+        updated.feedSince = BotRoom.sanitizedTimestamp(room.feedSince)
+        if var pointed = room.pointed {
+            pointed.blocks = pointed.blocks.filter { acceptedSet.contains($0.key) }
+            updated.pointed = pointed.isEmpty ? nil : pointed
+        } else {
+            updated.pointed = nil
+        }
         updated.updatedAt = Date()
 
         await ChatStore.shared.upsertRoom(updated)
         await reload()
         return .success(updated)
+    }
+
+    // MARK: - Advanced Room Settings & Planning Mutations
+
+    /// Applies an arbitrary update block to an existing room through the same
+    /// Private-Bot-safe validation path as `updateRoom`.
+    func mutateRoom(
+        roomId: String,
+        _ mutate: (inout BotRoom) -> Void
+    ) async -> Result<BotRoom, RoomStoreError> {
+        guard var targetRoom = await resolveRoom(roomId: roomId) else {
+            return .failure(.roomNotFound)
+        }
+        mutate(&targetRoom)
+        return await updateRoom(targetRoom)
+    }
+
+    func updateRoomContextSettings(
+        roomId: String,
+        settings: BotRoomContextPreferences
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.contextSettings = BotRoomContextPreferences(
+                autoCompact: settings.autoCompact,
+                roomCompactAt: settings.roomCompactAt,
+                roomSessions: settings.roomSessions
+            )
+        }
+    }
+
+    func updateRoomPlan(
+        roomId: String,
+        goal: String? = nil,
+        summary: String? = nil,
+        revision: String? = nil
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            if let goal { room.goal = goal }
+            if let summary { room.planSummary = summary }
+            if let revision { room.planRevision = revision }
+        }
+    }
+
+    func recordRoomActivity(
+        roomId: String,
+        botId: String,
+        activity: BotRoomActivity,
+        threadId: String = "",
+        note: String? = nil
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.recordActivity(BotRoomActivityEntry(
+                botId: botId,
+                threadId: threadId,
+                activity: activity,
+                note: note
+            ))
+        }
+    }
+
+    func setRoomSteerAddressee(
+        roomId: String,
+        botId: String?
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.steerAddressee = BotRoom.normalizedOptional(botId)
+        }
+    }
+
+    func setRoomTurnLevel(
+        roomId: String,
+        level: String?
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.turnLevel = BotRoom.normalizedOptional(level)
+        }
+    }
+
+    func setRoomTurnBudget(
+        roomId: String,
+        budget: Int?
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.turnBudget = BotRoom.sanitizedTurnBudget(budget)
+        }
+    }
+
+    func setRoomTurnTimeout(
+        roomId: String,
+        minutes: Int?
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.turnTimeoutMinutes = BotRoomTurnTimeout.sanitizedMinutes(minutes)
+        }
+    }
+
+    func closeRoomThread(
+        roomId: String,
+        byBotId: String,
+        byBotName: String
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.threadClosed = true
+            room.threadClosedAt = Date().timeIntervalSince1970
+            room.threadClosedByBotId = BotRoom.normalizedOptional(byBotId)
+            room.threadClosedByName = BotRoom.normalizedOptional(byBotName)
+        }
+    }
+
+    func reopenRoomThread(roomId: String) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.threadClosed = false
+            room.threadClosedAt = nil
+            room.threadClosedByBotId = nil
+            room.threadClosedByName = nil
+        }
+    }
+
+    func updateRoomFolder(
+        roomId: String,
+        workingDirectory: String?,
+        folder: String? = nil
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            if let workingDirectory {
+                room.workingDirectory = BotRoom.normalizedOptional(workingDirectory)
+            }
+            if let folder {
+                room.folder = BotRoom.normalizedOptional(folder)
+            }
+        }
+    }
+
+    func setRoomFeedSince(
+        roomId: String,
+        since: Double?
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.feedSince = BotRoom.sanitizedTimestamp(since)
+        }
+    }
+
+    func setRoomPointed(
+        roomId: String,
+        pointed: BotRoomPointed?
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await mutateRoom(roomId: roomId) { room in
+            room.pointed = pointed
+        }
     }
 
     private func resolveRoom(_ roomId: String) async -> BotRoom? {
@@ -175,6 +358,11 @@ final class BotRoomStore: ObservableObject {
 
         targetRoom.memberBotIds.removeAll { $0 == botId }
         targetRoom.holds.removeValue(forKey: botId)
+        if targetRoom.steerAddressee == botId { targetRoom.steerAddressee = nil }
+        if var pointed = targetRoom.pointed {
+            pointed.blocks.removeValue(forKey: botId)
+            targetRoom.pointed = pointed.isEmpty ? nil : pointed
+        }
         if targetRoom.memberBotIds.isEmpty {
             return .failure(.noValidMembers)
         }
@@ -183,6 +371,7 @@ final class BotRoomStore: ObservableObject {
 
     func deleteRoom(id: String) async {
         await ChatStore.shared.deleteRoom(id)
+        BotRoomPlanStore.shared.removeRoomPlan(roomId: id)
         await reload()
     }
 

@@ -121,7 +121,7 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let models = source("Providers/Copilot/CopilotModelsAPI.swift")
-let agent  = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+let agent  = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let view   = source("Views/Chat/AssistantBlockView.swift")
 
 if models.isEmpty || agent.isEmpty { print("  ⏭  sources not readable") } else {
@@ -153,7 +153,7 @@ if models.isEmpty || agent.isEmpty { print("  ⏭  sources not readable") } else
 
     // Claims from the Android commit that do NOT apply to iOS. Pinned so the
     // next reader does not "fix" a bug this platform never had.
-    let store = source("Providers/ProviderConfigStore.swift")
+    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     check("iOS model fetch dispatches on (type, credential) — no apiKey gate",
           store.contains("case (.githubCopilot, _):")
           && store.contains("CopilotOAuthManager.shared.validSessionToken"))

@@ -44,7 +44,7 @@ enum PureBotModeChecks {
         let contentView = readRepoFile("src/ios/Views/ContentView/ContentView.swift")
         let layout = readRepoFile("src/ios/Views/ContentView/ContentView+Layout.swift")
         let homeBotList = readRepoFile("src/ios/Views/ContentView/HomeBotListView.swift")
-        let persistence = readRepoFile("src/ios/Agent/Chat/AIChatViewModel+Persistence.swift")
+        let persistence = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"].map { readRepoFile("src/ios/Agent/Chat/" + $0) }.joined(separator: "\n")
         let chatStoreBots = readRepoFile("src/ios/Agent/Chat/ChatStore+Bots.swift")
         let botStore = readRepoFile("src/ios/Agent/Bots/BotStore.swift")
         let trailingMenu = readRepoFile("src/ios/Views/Chat/AIChatView/AIChatView+TrailingMenu.swift")

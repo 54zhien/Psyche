@@ -245,9 +245,11 @@ check("corrupt bytes -> nil", collapsingDuplicateModelEntries(in: Data("{\"model
 print("\n▶️  source invariants")
 let here = URL(fileURLWithPath: #filePath)
 let iosRoot = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-guard let store = try? String(contentsOf: iosRoot.appendingPathComponent("Providers/ProviderConfigStore.swift"), encoding: .utf8) else {
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Providers/" + $0), encoding: .utf8) }.joined(separator: "\n")
+guard !storeSrc.isEmpty else {
     print("  ❌ could not read ProviderConfigStore.swift"); exit(1)
 }
+let store = storeSrc
 check("replaceEntries merges existing copies first",
       store.contains("let existing = Self.collapsingRepeatedEntries(\n            config.modelEntries.filter { $0.providerInstanceId == instanceId })"))
 check("voice pass skips what absence-grace already kept",

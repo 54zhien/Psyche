@@ -32,7 +32,14 @@ func source(_ rel: String) -> String {
     var dir = URL(fileURLWithPath: root)
     for _ in 0..<7 {
         let p = dir.appendingPathComponent("src/ios/" + rel).path
-        if let s = try? String(contentsOfFile: p, encoding: .utf8) { return s }
+        if let s = try? String(contentsOfFile: p, encoding: .utf8) {
+            if rel == "Views/Chat/Voice/InlineVoiceInputView.swift" {
+                let sib = dir.appendingPathComponent("src/ios/Views/Chat/Voice/InlineVoiceInputSupport.swift").path
+                let extra = (try? String(contentsOfFile: sib, encoding: .utf8)) ?? ""
+                return s + "\n" + extra
+            }
+            return s
+        }
         dir = dir.deletingLastPathComponent()
     }
     fatalError("source not found: \(rel)")

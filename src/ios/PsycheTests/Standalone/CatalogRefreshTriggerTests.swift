@@ -272,11 +272,17 @@ func source(_ rel: String) -> String {
     var root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     while !FileManager.default.fileExists(atPath: root.appendingPathComponent(rel).path),
           root.pathComponents.count > 1 { root.deleteLastPathComponent() }
-    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    let direct = (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel.hasSuffix("Views/Providers/ProviderInstanceDetailView.swift") {
+        let sibling = root.appendingPathComponent(rel).deletingLastPathComponent().appendingPathComponent("ProviderInstanceDetailSheets.swift")
+        let extra = (try? String(contentsOf: sibling, encoding: .utf8)) ?? ""
+        return direct + "\n" + extra
+    }
+    return direct
 }
 let types = source("src/ios/Providers/ProviderTypes.swift")
 let inst = source("src/ios/Providers/ProviderInstance.swift")
-let store = source("src/ios/Providers/ProviderConfigStore.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
 let detail = source("src/ios/Views/Providers/ProviderInstanceDetailView.swift")
 check("ProviderTypes read", !types.isEmpty)
 check("ProviderInstance read", !inst.isEmpty)

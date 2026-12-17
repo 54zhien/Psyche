@@ -482,7 +482,15 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             guard let self else { return }
             Task { @MainActor in
                 guard let botId = self.activeBotId else { return }
-                self.activeBotProfile = BotStore.shared.bot(id: botId)
+                let previousProfile = self.activeBotProfile
+                let refreshedProfile = BotStore.shared.bot(id: botId)
+                self.activeBotProfile = refreshedProfile
+                // A pending approval was classified against the old profile.
+                // Dismiss it when this Bot actually changed so a stale policy
+                // answer is never honoured; the waiting tool returns a denial.
+                if previousProfile != refreshedProfile {
+                    BotApprovalCenter.shared.cancelPending(botId: botId, reason: "bot profile changed")
+                }
                 if let sid = self.fsSessionId, let bot = self.activeBotProfile {
                     PsycheFsRouter.shared.registerBotBinding(
                         sessionId: sid,
@@ -1968,6 +1976,14 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// injection), so the dispatcher must refuse it here rather than rely on
     /// the tool list alone. Returns a reason when `toolName` is blocked.
     func botPolicyDenial(forTool toolName: String, args: [String: Any] = [:]) -> String? {
+        if let profile = policyBotProfile {
+            if BotPausePolicy.isPaused(profile) {
+                return BotPausePolicy.pausedMessage
+            }
+            if profile.toolsOff.contains(toolName) {
+                return "\"\(toolName)\" is turned off for this Bot"
+            }
+        }
         guard let policy = policyBotProfile?.toolPolicy else { return nil }
         switch toolName {
         case "shell_execute" where !policy.shellEnabled:

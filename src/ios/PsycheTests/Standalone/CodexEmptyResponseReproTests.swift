@@ -286,7 +286,7 @@ let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()   // PsycheTests
     .deletingLastPathComponent()   // ios
 let vm = chatViewModelSource()
-let persistence = (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/AIChatViewModel+Persistence.swift"), encoding: .utf8)) ?? ""
+let persistence = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"].map { (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/" + $0), encoding: .utf8)) ?? "" }.joined(separator: "\n")
 
 check("AIChatViewModel.swift was read", !vm.isEmpty)
 check("AIChatViewModel+Persistence.swift was read", !persistence.isEmpty)

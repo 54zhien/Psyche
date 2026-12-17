@@ -315,7 +315,7 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let resolver = source("src/ios/Providers/VisionGroupResolver.swift")
-let storeSrc = source("src/ios/Providers/ProviderConfigStore.swift")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
 let entrySrc = source("src/ios/Providers/ModelEntry.swift")
 check("VisionGroupResolver read", !resolver.isEmpty)
 check("ProviderConfigStore read", !storeSrc.isEmpty)

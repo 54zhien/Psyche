@@ -46,7 +46,14 @@ check("an empty id has none", providerEditTarget(forSectionInstanceId: "", store
 // MARK: - Sources
 
 let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-func read(_ rel: String) -> String { (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? "" }
+func read(_ rel: String) -> String {
+    if rel == "Views/Providers/UnifiedModelPicker.swift" {
+        return ["UnifiedModelPicker.swift", "UnifiedModelPickerChrome.swift"]
+            .map { (try? String(contentsOf: ios.appendingPathComponent("Views/Providers/" + $0), encoding: .utf8)) ?? "" }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+}
 let picker = read("Views/Providers/UnifiedModelPicker.swift")
 let xc = read("Localizable.xcstrings")
 check("picker source read", !picker.isEmpty)

@@ -312,7 +312,7 @@ check("it is the only place the buffer is drained by consumption",
         && vm.components(separatedBy: "pastedTexts.removeAll").count - 1 == 0)
 check("every send entry (send / programmatic / queued) consumes at the draft boundary",
       vm.components(separatedBy: "consumePastedDraft(").count - 1 >= 3)
-let requestPathFiles = [vm, rb, compaction, fallback, sourceOf("Providers/OpenAI/OpenAIAgentProvider.swift"), sourceOf("Providers/Anthropic/AnthropicAgentProvider.swift")]
+let requestPathFiles = [vm, rb, compaction, fallback, ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { sourceOf("Providers/OpenAI/" + $0) }.joined(separator: "\n"), sourceOf("Providers/Anthropic/AnthropicAgentProvider.swift")]
 check("no request-time expansion function is called anywhere on the request path",
       requestPathFiles.contains { $0.contains("resolveHistoryForOutbound(") || $0.contains("expandPastedPlaceholdersForRequest(") || $0.contains("PastePlaceholder.expand(") }, false)
 check("applyRequestImageBudget does not touch pasted text", !rb.contains("Pasted"))

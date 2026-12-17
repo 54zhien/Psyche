@@ -161,7 +161,7 @@ func code(_ s: String) -> String {
 let vm = chatViewModelSource()
 let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
 let factory = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
-let store = source("Providers/ProviderConfigStore.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 let picker = source("Views/Providers/SessionModelPicker.swift")
 
 guard !vm.isEmpty, !fb.isEmpty, !factory.isEmpty, !store.isEmpty, !picker.isEmpty else {

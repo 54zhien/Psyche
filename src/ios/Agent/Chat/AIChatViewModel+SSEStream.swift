@@ -574,7 +574,8 @@ extension AIChatViewModel {
                          AIChatViewModel.handoffStatusToolName,
                          AIChatViewModel.listRoomsToolName,
                          AIChatViewModel.postToRoomToolName,
-                         AIChatViewModel.createRoomToolName:
+                         AIChatViewModel.createRoomToolName,
+                         BotGuides.toolName:
                         .memoryTool(action: name)
                     case SubAgentDefinition.toolName: .delegateTool(title: "")
                     case UserAskTool.name: .userAskTool  // [T-user-ask]

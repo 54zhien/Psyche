@@ -50,7 +50,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 
 let ct = source("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
 let loop = source("Agent/Chat/AIChatViewModel+AgentLoop.swift")
-let sheet = source("Views/Chat/ToolLiveSheet.swift")
+let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
 guard let order = between(ct, "// BEGIN BatchToolOrder", "// END BatchToolOrder"),
       let failText = between(ct, "// BEGIN ReadImageFailureText", "// END ReadImageFailureText") else {
     print("❌ blocks not found"); exit(1)
@@ -115,7 +115,7 @@ check("failure text comes from readImageFailureText", failBranch.contains("toolO
 check("failure writes the reason into the block the sheet renders",
       ordered(failBranch, ["toolSuccess = false", "messages[msgIdx].blocks[blockIdx].content = toolOutput"]))
 check("old vague message is gone", !ct.contains("Verify the path exists and is a valid image file."))
-let card = between(sheet, "private func readImageResultContent(_ text: String) -> some View {", "private func fileEditorContent(") ?? ""
+let card = between(sheet, "func readImageResultContent(_ text: String) -> some View {", "func fileEditorContent(") ?? ""
 check("read-image card exists", !card.isEmpty)
 check("card matches the file editor card: title bar, divider, monospaced body, rounded border",
       card.contains("Divider()") && card.contains(".font(.system(size: 13, design: .monospaced))")

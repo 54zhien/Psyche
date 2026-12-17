@@ -41,7 +41,7 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
 // MARK: - A. Shipping rule, compiled and exercised
 
 print("A. ProviderConfigTombstone.survivingRestore (compiled from shipping source)")
-let store = source("Providers/ProviderConfigStore.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 let structSrc = between(store, "struct ProviderConfigTombstone: Codable, Hashable {", "\n}\n").map {
     "struct ProviderConfigTombstone: Codable, Hashable {" + $0 + "\n}\n"
 }
@@ -104,7 +104,7 @@ if let structSrc, let ruleSrc {
 // MARK: - B. Wiring
 
 print("B. Restore paths use the rule")
-let engine = source("Agent/Sync/CloudSyncEngine.swift")
+let engine = ["CloudSyncEngine.swift","CloudSyncLog.swift","CloudSyncEngine+DevicePrefs.swift","CloudSyncEngine+Lifecycle.swift","CloudSyncEngine+ZoneRecord.swift","CloudSyncEngine+RecordMapping.swift","CloudSyncEngine+RemoteRecords.swift","CloudSyncEngine+State.swift","CloudSyncEngine+Secrets.swift","CloudSyncEngine+ConfigMerge.swift","CloudSyncEngine+SessionCache.swift","CloudSyncEngine+Delegate.swift"].map { source("Agent/Sync/" + $0) }.joined(separator: "\n")
 let body = between(engine, "private static func mergeProviderConfigBody(", "private static func mergeTombstones(") ?? ""
 check("merge body located", !body.isEmpty)
 let restoreBranch = between(body, "if isRestore {\n            mergedInstanceTombstones", "} else {") ?? ""

@@ -49,6 +49,11 @@ func check(_ label: String, _ cond: Bool, _ expected: Bool = true) {
 }
 
 func sourceOf(_ rel: String) -> String {
+    if rel == "Views/Providers/UnifiedModelPicker.swift" {
+        let base = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Views/Providers/UnifiedModelPicker.swift"), encoding: .utf8)) ?? ""
+        let parts = ["UnifiedModelPickerChrome.swift"].map { sourceOf("Views/Providers/" + $0) }
+        return ([base] + parts).joined(separator: "\n")
+    }
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
@@ -147,7 +152,7 @@ let nilReturns = openAIBranch.components(separatedBy: "return nil").count - 1
 check("make's OpenAI family has exactly ONE `return nil` (xfyun); found \(nilReturns)",
       nilReturns == 1)
 
-let store = sourceOf("Providers/ProviderConfigStore.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { sourceOf("Providers/" + $0) }.joined(separator: "\n")
 check("shadowVoiceProviders uses the probe, not make",
       store.contains("VoiceProviderFactory.supportsVoice(for: inst)"))
 check("shadowVoiceProviders no longer builds a provider to test nil",

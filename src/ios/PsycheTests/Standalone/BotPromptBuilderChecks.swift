@@ -3,7 +3,8 @@
 //  PsycheTests - standalone WP-6A BotPromptBuilder checks
 //
 //  Runs with:
-//    xcrun swiftc src/ios/Agent/Bots/BotPromptBuilder.swift \
+//    xcrun swiftc src/ios/Agent/Bots/BotPromptGuidance.swift \
+//      src/ios/Agent/Bots/BotPromptBuilder.swift \
 //      src/ios/PsycheTests/Standalone/BotPromptBuilderChecks.swift \
 //      -o /tmp/psyche-bot-prompt-builder-checks
 //
@@ -31,6 +32,7 @@ enum BotPromptBuilderChecks {
         checkBuildSystemPromptStableAndVolatile()
         checkHeavyPromptBoundary()
         checkBotPersona()
+        checkBotPromptGuidance()
 
         if failures > 0 {
             print("\(failures) BotPromptBuilder check(s) failed.")
@@ -228,5 +230,114 @@ enum BotPromptBuilderChecks {
                "threadsPrompt describes start_thread")
         expect(BotPromptBuilder.threadsPrompt.contains("never the Main thread"),
                "threadsPrompt protects Main thread")
+    }
+
+    // MARK: - BotPromptGuidance
+
+    private static func checkBotPromptGuidance() {
+        expect(BotPromptGuidance.asParagraphs(["a", "", "b"]) == "a\n\nb",
+               "asParagraphs keeps paragraph breaks")
+        expect(BotPromptGuidance.promptSection("role", "  \n ").isEmpty,
+               "promptSection drops a blank body")
+        expect(BotPromptGuidance.promptSection("role", " Be helpful. ") == ["<role>\nBe helpful.\n</role>"],
+               "promptSection trims and tags a body")
+
+        expect(BotPromptGuidance.runModeGuidance(.attended) == "",
+               "attended run mode adds no run_mode guidance")
+        let routine = BotPromptGuidance.runModeGuidance(.routine)
+        expect(routine.hasPrefix("Nobody is watching this run"),
+               "routine run mode says nobody is watching")
+        expect(routine.contains("carry them out without asking"),
+               "routine run mode says to carry out the steps")
+
+        let asking = BotPromptGuidance.askingGuidance(canAsk: true)
+        expect(asking.contains("user_ask"), "asking guidance names user_ask when it is exposed")
+        expect(!BotPromptGuidance.askingGuidance(canAsk: false).contains("user_ask"),
+               "asking guidance omits user_ask when the tool is not exposed")
+        expect(BotPromptGuidance.askingGuidance(canAsk: false, runMode: .routine)
+            .contains("You cannot ask the person during this run"),
+               "routine asking guidance says the person cannot be asked")
+        expect(BotPromptGuidance.isGPTFamily(modelID: "gpt-6.1-sol"), "gpt model is GPT family")
+        expect(BotPromptGuidance.isGPTFamily(modelID: "openai/gpt-6.1-sol", provider: nil),
+               "routed gpt model is GPT family")
+        expect(BotPromptGuidance.isGPTFamily(modelID: "o4-mini"), "o-series model is GPT family")
+        expect(BotPromptGuidance.isGPTFamily(modelID: "some-model", provider: "openai"),
+               "OpenAI provider is GPT family")
+        expect(!BotPromptGuidance.isGPTFamily(modelID: "claude-opus-5-5"),
+               "Claude model is not GPT family")
+        expect(!BotPromptGuidance.isGPTFamily(modelID: "gemini-3.8-flash"),
+               "Gemini model is not GPT family")
+
+        let defaultGrounding = BotPromptGuidance.groundingGuidance()
+        expect(defaultGrounding.contains("never a subset"), "default grounding asks for every source")
+        let gptGrounding = BotPromptGuidance.groundingGuidance(gpt: true)
+        expect(!gptGrounding.contains("never a subset"), "GPT grounding softens the every-source order")
+        expect(gptGrounding.contains("already returned"), "GPT grounding trusts returned values")
+        expect(BotPromptGuidance.provenanceGuidance().contains("Say where an answer came from"),
+               "provenance guidance asks to cite sources")
+
+        let epoch = Date(timeIntervalSince1970: 0)
+        let utc = BotPromptGuidance.todayGuidance(now: epoch, timeZone: nil)
+        expect(utc.contains("Today is Thursday, 1970-01-01 (UTC)"),
+               "today guidance formats the UTC date deterministically")
+        expect(utc.contains("between 00:00 and 01:00"), "today guidance gives an hour span")
+        if let pacific = TimeZone(identifier: "America/Los_Angeles") {
+            let local = BotPromptGuidance.todayGuidance(now: epoch, timeZone: pacific)
+            expect(local.contains("Wednesday, 1969-12-31"),
+                   "today guidance uses the person's zone date")
+            expect(local.contains("America/Los_Angeles") && local.contains("UTC-08:00"),
+                   "today guidance names the zone and its offset")
+        }
+
+        let full = BotPromptBuilder.guidanceParts(
+            runMode: .attended,
+            canAsk: true,
+            canDelegate: true,
+            readGuideAvailable: true,
+            browserEnabled: true,
+            shellEnabled: true,
+            modelID: "gpt-6.1-sol",
+            modelProvider: "openai"
+        )
+        let fullIds = Set(full.map(\.id))
+        expect(fullIds.contains("guidance-asking"), "guidance parts include asking")
+        expect(fullIds.contains("guidance-grounding"), "guidance parts include grounding")
+        expect(fullIds.contains("guidance-sources"), "guidance parts include sources")
+        expect(fullIds.contains("guidance-answer-format"), "guidance parts include answer format")
+        expect(fullIds.contains("guidance-guides"), "guidance parts include guides when read_guide is available")
+        expect(fullIds.contains("guidance-dates-and-state"), "guidance parts include dates and state")
+        expect(fullIds.contains("guidance-subagents"), "guidance parts include subagents when canDelegate")
+        expect(fullIds.contains("guidance-context-gathering"),
+               "GPT guidance parts include context gathering")
+        expect(!fullIds.contains("guidance-run-mode"), "attended guidance parts omit run mode")
+
+        let trimmed = BotPromptBuilder.guidanceParts(
+            runMode: .routine,
+            canAsk: false,
+            canDelegate: false,
+            readGuideAvailable: false,
+            browserEnabled: false,
+            shellEnabled: false,
+            modelID: "claude-opus-5-5",
+            modelProvider: "anthropic"
+        )
+        let trimmedIds = Set(trimmed.map(\.id))
+        expect(trimmedIds.contains("guidance-run-mode"), "routine guidance parts include run mode")
+        expect(!trimmedIds.contains("guidance-subagents"), "no subagents section without subagent_task")
+        expect(!trimmedIds.contains("guidance-guides"), "no guides section without read_guide")
+        expect(!trimmedIds.contains("guidance-context-gathering"),
+               "non-GPT guidance parts omit context gathering")
+
+        let built = BotPromptBuilder.buildSystemPrompt(
+            persona: "You are Kiwi.",
+            soul: "Be helpful.",
+            parts: full
+        )
+        for needle in ["<asking>", "<grounding>", "<sources>", "<answer_format>", "<context_gathering>"] {
+            expect(built.stable.contains(needle), "guidance section \(needle) stays in the stable prefix")
+            expect(!built.volatile.contains(needle), "guidance section \(needle) is not volatile")
+        }
+        expect(BotPromptBuilder.guidanceSectionIds.isDisjoint(with: BotPromptBuilder.volatileSectionIds),
+               "guidance section ids are never volatile")
     }
 }

@@ -224,6 +224,10 @@ struct SettingsSheet: View {
             PsycheSettingsNovaNavRow("Environment Variables", icon: .navEnvironment) {
                 EnvironmentVariablesView()
             }
+            PsycheSettingsNovaDivider(leadingInset: 54)
+            PsycheSettingsNovaNavRow("Bot API", icon: .globe) {
+                BotAPISettingsView()
+            }
         }
     }
 

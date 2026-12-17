@@ -114,9 +114,9 @@ func source(_ rel: String) -> String {
 }
 /// The body of streamChatCompletions only — the Responses branch below has
 /// its own `[DONE]` handling and must not satisfy these checks.
-let provider = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+let provider = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let chatBody: String = {
-    guard let a = provider.range(of: "private func streamChatCompletions("),
+    guard let a = provider.range(of: "func streamChatCompletions("),
           let b = provider.range(of: "continuation.onTermination", range: a.upperBound..<provider.endIndex)
     else { return "" }
     return String(provider[a.lowerBound..<b.lowerBound])

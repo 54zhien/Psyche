@@ -16,8 +16,31 @@ private let logger = AppLogger(category: "ChatStore")
 extension ChatStore {
     private static let roomSelectColumns = """
         id, name, topic, icon, default_responder_json, turns_per_member,
-        holds_json, post_budget_json, pinned_at, created_at, updated_at
+        holds_json, post_budget_json, pinned_at, created_at, updated_at,
+        room_settings_json
         """
+
+    /// Adds the nullable advanced-settings column to pre-existing databases.
+    /// Old rows keep NULL and decode with model defaults.
+    private func ensureRoomSettingsColumn() {
+        var infoStmt: OpaquePointer?
+        var hasColumn = false
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(bot_rooms)", -1, &infoStmt, nil) == SQLITE_OK {
+            while sqlite3_step(infoStmt) == SQLITE_ROW {
+                if Self.colText(infoStmt, 1) == "room_settings_json" {
+                    hasColumn = true
+                    break
+                }
+            }
+        }
+        sqlite3_finalize(infoStmt)
+        guard !hasColumn else { return }
+        let alter = "ALTER TABLE bot_rooms ADD COLUMN room_settings_json TEXT"
+        if sqlite3_exec(db, alter, nil, nil, nil) != SQLITE_OK {
+            let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
+            logger.error("[Rooms] room_settings_json migration failed: \(err)")
+        }
+    }
 
     private static let roomMessageSelectColumns = """
         id, room_id, sender_kind, sender_id, sender_name, text,
@@ -27,6 +50,7 @@ extension ChatStore {
     // MARK: - Room Reads
 
     func listRooms() -> [BotRoom] {
+        ensureRoomSettingsColumn()
         let sql = """
             SELECT \(Self.roomSelectColumns)
             FROM bot_rooms
@@ -58,6 +82,7 @@ extension ChatStore {
     }
 
     func getRoom(_ id: String) -> BotRoom? {
+        ensureRoomSettingsColumn()
         let sql = """
             SELECT \(Self.roomSelectColumns)
             FROM bot_rooms
@@ -84,10 +109,12 @@ extension ChatStore {
     // MARK: - Room Writes
 
     func upsertRoom(_ room: BotRoom) {
+        ensureRoomSettingsColumn()
         let defaultResponderJSON = Self.encodeRoomJSON(room.defaultResponder)
             ?? "{\"auto\":{}}"
         let holdsJSON = Self.encodeRoomJSON(room.holds) ?? "{}"
         let postBudgetJSON = Self.encodeRoomJSON(room.postBudget) ?? "{\"posts\":[]}"
+        let settingsJSON = Self.encodeRoomJSON(BotRoomSettingsPayload(room: room)) ?? "{}"
         let sanitizedTurns = BotRoomEngine.sanitizedTurnsPerMember(room.turnsPerMember)
 
         exec("SAVEPOINT upsert_bot_room")
@@ -95,7 +122,7 @@ extension ChatStore {
         let upsertSQL = """
             INSERT INTO bot_rooms (
                 \(Self.roomSelectColumns)
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 topic = excluded.topic,
@@ -105,7 +132,8 @@ extension ChatStore {
                 holds_json = excluded.holds_json,
                 post_budget_json = excluded.post_budget_json,
                 pinned_at = excluded.pinned_at,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                room_settings_json = excluded.room_settings_json
             """
 
         var stmt: OpaquePointer?
@@ -121,6 +149,7 @@ extension ChatStore {
             bindOptionalRoomDouble(stmt, index: 9, value: room.pinnedAt?.timeIntervalSince1970)
             sqlite3_bind_double(stmt, 10, room.createdAt.timeIntervalSince1970)
             sqlite3_bind_double(stmt, 11, room.updatedAt.timeIntervalSince1970)
+            bindText(stmt, index: 12, value: settingsJSON)
             if sqlite3_step(stmt) != SQLITE_DONE {
                 let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
                 logger.error("[Rooms] upsertRoom step failed for \(room.id): \(err)")
@@ -224,20 +253,40 @@ extension ChatStore {
             default:
                 break
             }
+            if room.steerAddressee == botId {
+                room.steerAddressee = nil
+                changed = true
+            }
+            if room.turnLevel != nil || room.turnBudget != nil {
+                room.turnLevel = nil
+                room.turnBudget = nil
+                changed = true
+            }
+            if room.threadClosedByBotId == botId {
+                room.threadClosedByBotId = nil
+                room.threadClosedByName = nil
+                changed = true
+            }
+            if var pointed = room.pointed, pointed.blocks.removeValue(forKey: botId) != nil {
+                room.pointed = pointed.isEmpty ? nil : pointed
+                changed = true
+            }
             if changed {
                 room.updatedAt = Date()
                 let defaultResponderJSON = Self.encodeRoomJSON(room.defaultResponder) ?? "{\"auto\":{}}"
                 let holdsJSON = Self.encodeRoomJSON(room.holds) ?? "{}"
+                let settingsJSON = Self.encodeRoomJSON(BotRoomSettingsPayload(room: room)) ?? "{}"
                 var uStmt: OpaquePointer?
                 if sqlite3_prepare_v2(
                     db,
-                    "UPDATE bot_rooms SET default_responder_json = ?, holds_json = ?, updated_at = ? WHERE id = ?",
+                    "UPDATE bot_rooms SET default_responder_json = ?, holds_json = ?, room_settings_json = ?, updated_at = ? WHERE id = ?",
                     -1, &uStmt, nil
                 ) == SQLITE_OK {
                     bindText(uStmt, index: 1, value: defaultResponderJSON)
                     bindText(uStmt, index: 2, value: holdsJSON)
-                    sqlite3_bind_double(uStmt, 3, room.updatedAt.timeIntervalSince1970)
-                    bindText(uStmt, index: 4, value: room.id)
+                    bindText(uStmt, index: 3, value: settingsJSON)
+                    sqlite3_bind_double(uStmt, 4, room.updatedAt.timeIntervalSince1970)
+                    bindText(uStmt, index: 5, value: room.id)
                     sqlite3_step(uStmt)
                 }
                 sqlite3_finalize(uStmt)
@@ -467,7 +516,7 @@ extension ChatStore {
         let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 9))
         let updatedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 10))
 
-        return BotRoom(
+        var room = BotRoom(
             id: id,
             name: Self.colText(stmt, 1),
             topic: Self.colText(stmt, 2),
@@ -481,6 +530,12 @@ extension ChatStore {
             createdAt: createdAt,
             updatedAt: updatedAt
         )
+        let settingsJSON = Self.colText(stmt, 11)
+        if !settingsJSON.isEmpty,
+           let payload = Self.decodeRoomJSON(BotRoomSettingsPayload.self, from: settingsJSON) {
+            payload.applying(to: &room)
+        }
+        return room
     }
 
     private func decodeRoomMessageRow(_ stmt: OpaquePointer?) -> BotRoomMessage? {

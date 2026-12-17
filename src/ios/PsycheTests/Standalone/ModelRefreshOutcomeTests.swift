@@ -26,7 +26,15 @@ func check(_ label: String, _ cond: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Views/Providers/ProviderInstanceDetailView.swift" {
+        return ["Views/Providers/ProviderInstanceDetailView.swift", "Views/Providers/ProviderInstanceDetailSheets.swift"].compactMap { try? String(contentsOf: iosRoot.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Debug/DebugRPCProviderChat.swift" {
+        return ["DebugRPCProviderChatHelpers.swift", "DebugRPCProvider.swift", "DebugRPCChat.swift"]
+            .compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Debug/" + $0), encoding: .utf8) }
+            .joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
     guard let r0 = s.range(of: a), let r1 = s.range(of: b, range: r0.upperBound..<s.endIndex) else { return nil }
@@ -41,7 +49,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 let api = source("Providers/OpenAI/OpenAIModelsAPI.swift")
-let store = source("Providers/ProviderConfigStore.swift")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 guard let parsing = between(api, "// BEGIN ModelListParsing", "// END ModelListParsing"),
       let outcomeBlock = between(store, "// BEGIN ModelRefreshOutcome", "// END ModelRefreshOutcome") else {
     print("❌ ModelListParsing / ModelRefreshOutcome block not found"); exit(1)

@@ -21,7 +21,12 @@ func check(_ label: String, _ ok: Bool) {
 let iosRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    if rel == "Agent/Session/SkillStore.swift" {
+        let base = iosRoot.appendingPathComponent("Agent/Session")
+        let parts = ["SkillStore.swift", "SkillStore+DB.swift", "SkillStore+BundledSkills.swift", "SkillStore+SkillMD.swift", "SkillStore+Import.swift", "SkillStore+Files.swift", "SkillStore+Sync.swift", "SkillStore+Remote.swift", "SkillStore+CloudSync.swift", "SkillZipPackager.swift", "SkillStore+ZipReader.swift"]
+        return parts.compactMap { try? String(contentsOf: base.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
     guard let r0 = s.range(of: a), let r1 = s.range(of: b, range: r0.upperBound..<s.endIndex) else { return nil }

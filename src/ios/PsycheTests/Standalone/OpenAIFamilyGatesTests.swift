@@ -275,7 +275,7 @@ do {
 print("▶️  6. shipping sources still carry the pinned lines")
 do {
     let op = source("Providers/OpenAI/OpenAIProvider.swift")
-    let agent = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+    let agent = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     let res = source("Providers/Thinking/ThinkingRuleResolver.swift")
     let view = chatViewSource()
     if op.isEmpty || agent.isEmpty || res.isEmpty || view.isEmpty { print("  ⏭  sources not readable") } else {

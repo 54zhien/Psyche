@@ -198,11 +198,11 @@ check("another tier chosen → nothing to log", r["NOTE_FAST"] == "nil")
 check("non-gpt ids (xAI has its own priority path) → nothing to log", r["NOTE_GROK"] == "nil")
 check("both Responses builders log the note",
       source("Providers/OpenAI/OpenAIProvider.swift").contains("SpeedTierSettings.ultrafastUnsupportedNote(")
-      && source("Providers/OpenAI/OpenAIAgentProvider.swift").contains("SpeedTierSettings.ultrafastUnsupportedNote("))
+      && ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n").contains("SpeedTierSettings.ultrafastUnsupportedNote("))
 
 print("\n▶️  6. source guards")
 let op = source("Providers/OpenAI/OpenAIProvider.swift")
-let agent = source("Providers/OpenAI/OpenAIAgentProvider.swift")
+let agent = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let view = chatViewSource()
 let factory = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
 let tiers = source("Providers/OpenAI/SpeedTier.swift")

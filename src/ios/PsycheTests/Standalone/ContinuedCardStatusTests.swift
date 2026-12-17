@@ -34,7 +34,8 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(decoding: d, as: UTF8.self))
 }
 
-let bka = source("Agent/Background/BackgroundKeepAliveManager.swift")
+let bkaSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let bka = bkaSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n")
 guard let block = between(bka, "// BEGIN ContinuedCardStatus", "// END ContinuedCardStatus") else {
     print("❌ ContinuedCardStatus block not found"); exit(1)
 }

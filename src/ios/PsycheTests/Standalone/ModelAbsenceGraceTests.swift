@@ -180,12 +180,22 @@ ck("and are NOT marked absent (they never were listed)",
 // MARK: - 6. Source invariants
 
 print("\n▶️  source invariants")
-func read(_ p: String) -> String? { try? String(contentsOfFile: p, encoding: .utf8) }
-guard let store = read("../../Providers/ProviderConfigStore.swift"),
+func read(_ p: String) -> String? {
+    if p.hasSuffix("Views/Providers/UnifiedModelPicker.swift") {
+        let base = String(p.dropLast("UnifiedModelPicker.swift".count))
+        let parts = ["UnifiedModelPicker.swift", "UnifiedModelPickerChrome.swift"]
+            .compactMap { try? String(contentsOfFile: base + $0, encoding: .utf8) }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+    return try? String(contentsOfFile: p, encoding: .utf8)
+}
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].compactMap { read("../../Providers/" + $0) }.joined(separator: "\n")
+guard !storeSrc.isEmpty,
       let entryS = read("../../Providers/ModelEntry.swift"),
       let picker = read("../../Views/Providers/UnifiedModelPicker.swift") else {
     print("  ❌ could not read sources"); failures += 1; exit(1)
 }
+let store = storeSrc
 
 ck("the field exists", entryS.contains("var absentSince: Date?"))
 ck("and a readable accessor", entryS.contains("var isUnavailableFromProvider: Bool { absentSince != nil }"))

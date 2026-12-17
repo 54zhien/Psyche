@@ -293,7 +293,7 @@ do {
         check("the list never reads the current selection", !entry.components(separatedBy: "var selectableThinkingLevels").last!.prefix(1500).contains("thinkingLevel"))
         check("scope matching normalises dots", rule.contains("replacingOccurrences(of: \".\", with: \"-\")"))
         check("user rules are evaluated before built-ins", res.contains("let rules = ctx.userRules + builtInRules(for: ctx)"))
-        check("OpenAI path loads per-instance user rules", source("Providers/OpenAI/OpenAIAgentProvider.swift").contains("ThinkingRuleCache.shared.rules(for: $0)"))
+        check("OpenAI path loads per-instance user rules", ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n").contains("ThinkingRuleCache.shared.rules(for: $0)"))
     }
 }
 

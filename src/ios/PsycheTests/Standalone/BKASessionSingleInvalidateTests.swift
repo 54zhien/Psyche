@@ -56,7 +56,8 @@ func body(of signature: String, in text: String) -> String {
 }
 func count(_ needle: String, in text: String) -> Int { text.components(separatedBy: needle).count - 1 }
 
-let bka = code(source("Agent/Background/BackgroundKeepAliveManager.swift"))
+let bkaSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
+let bka = code(bkaSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n"))
 let appDelegate = code(source("AppDelegate.swift"))
 
 print("══ [1] the sources were found ══")

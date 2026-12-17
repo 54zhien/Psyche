@@ -262,6 +262,26 @@ extension AIChatViewModel {
             tools.append(Self.userAskToolDefinition)
         }
 
+        // [BotGuides] Progressive-disclosure guides for Bot runs: the model reads
+        // one with read_guide when it is about to act on a page, build a
+        // document/deck/sheet, or draw an HTML interface, instead of carrying
+        // all of that prose in every prompt.
+        if (activeBotId != nil || activeBotProfile != nil) && !isHelper {
+            tools.append(AgentToolDefinition(
+                name: BotGuides.toolName,
+                description: BotGuides.description,
+                parameters: [
+                    "topic": AgentToolParam(
+                        type: .string,
+                        description: "Which guide to read: one of \(BotGuides.topics.joined(separator: ", ")).",
+                        enumValues: BotGuides.topics
+                    ),
+                ],
+                required: ["topic"],
+                propertyOrdering: ["topic"]
+            ))
+        }
+
         if activeBotId != nil && !isHelper {
             tools.append(contentsOf: Self.botThreadToolDefinitions)
         }
@@ -269,6 +289,7 @@ extension AIChatViewModel {
             tools.append(contentsOf: Self.botManagementToolDefinitions(for: bot))
             tools.append(contentsOf: Self.botCoordinationToolDefinitions(for: bot))
             tools.append(contentsOf: Self.botRoomToolDefinitions(for: bot))
+            tools.append(contentsOf: Self.botExtraToolDefinitions(for: bot))
         }
 
         return tools

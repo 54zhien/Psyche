@@ -30,7 +30,15 @@ func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
 let root = FileManager.default.currentDirectoryPath + "/../../"
-func read(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
+func read(_ p: String) -> String {
+    if p == "Agent/MessageList/MessageListLayout.swift" {
+        return ["Agent/MessageList/MessageListLayout.swift", "Agent/MessageList/MessageListLayoutSupport.swift"].compactMap { try? String(contentsOfFile: root + $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+    if p == "Views/Chat/UserAskCardView.swift" {
+        return ["Views/Chat/UserAskCardView.swift", "Views/Chat/UserAskSummaryView.swift"].compactMap { try? String(contentsOfFile: root + $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+    return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
+}
 let v3 = messageListV3Source()
 let card = read("Views/Chat/UserAskCardView.swift")
 check("sources readable", !v3.isEmpty && !card.isEmpty)

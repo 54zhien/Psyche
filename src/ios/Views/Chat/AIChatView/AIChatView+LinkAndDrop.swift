@@ -26,6 +26,8 @@ import WebKit
 private let psycheLogger = AppLogger(category: "PsycheURL")
 
 extension AIChatView {
+    private static let markdownImageRegex = try? NSRegularExpression(pattern: #"!\[([^\]]*)\]\(([^)\s]+)\)"#)
+
     // MARK: - Input Bar
 
     // MARK: - Drag & Drop Import
@@ -85,7 +87,7 @@ extension AIChatView {
         // message's text blocks, in chronological order. Tool-call blocks
         // are skipped. Video/audio extensions are filtered out so the
         // gallery only contains still images.
-        let imagePattern = try? NSRegularExpression(pattern: #"!\[([^\]]*)\]\(([^)\s]+)\)"#)
+        let imagePattern = Self.markdownImageRegex
         struct MarkdownImageRef {
             let messageId: UUID
             let source: String

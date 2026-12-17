@@ -87,7 +87,7 @@ func source(_ rel: String) -> String {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
-let src = source("Views/Chat/ChatInputBar.swift")
+let src = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { source("Views/Chat/" + $0) }.joined(separator: "\n")
 if src.isEmpty {
     // Run under `simctl spawn`, the source tree is outside the simulator's
     // sandbox and #filePath cannot be read. Skip rather than report a failure

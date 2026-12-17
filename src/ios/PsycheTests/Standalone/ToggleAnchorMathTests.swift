@@ -37,6 +37,14 @@ func check(_ label: String, _ cond: Bool) {
     if !cond { failures += 1 }
 }
 func source(_ rel: String) -> String {
+    if rel == "Views/Chat/UserAskCardView.swift" {
+        let askBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return ["Views/Chat/UserAskCardView.swift", "Views/Chat/UserAskSummaryView.swift"].compactMap { try? String(contentsOf: askBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+    if rel == "Agent/MessageList/MessageListLayout.swift" {
+        let mlBase = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return ["Agent/MessageList/MessageListLayout.swift", "Agent/MessageList/MessageListLayoutSupport.swift"].compactMap { try? String(contentsOf: mlBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""

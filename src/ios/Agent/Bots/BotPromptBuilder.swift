@@ -5,9 +5,9 @@
 //  1:1 port of OpenMausBot/server/system-prompt.ts + server/bot-folder.ts
 //  (`soulSystemPrompt`), adapted for Psyche iOS Bots.
 //
-//  Foundation-only on purpose: this file must compile standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotPromptBuilder.swift ...` without UIKit,
-//  SwiftUI, SQLite3, or LLMTypes.
+//  Foundation-only on purpose: this file must compile standalone beside
+//  BotPromptGuidance.swift via `xcrun swiftc ...` without UIKit, SwiftUI,
+//  SQLite3, or LLMTypes.
 //
 
 import Foundation
@@ -80,6 +80,21 @@ enum BotPromptBuilder {
     ]
 
     static let rosterSectionId = "roster"
+
+    /// Stable guidance sections supplied by `BotPromptGuidance` (guidance
+    /// kit ported from OpenBot shared/bot-prompt/*). They sort into the stable
+    /// prefix like the other non-volatile sections so the cache layout holds.
+    static let guidanceSectionIds: Set<String> = [
+        "guidance-run-mode",
+        "guidance-asking",
+        "guidance-grounding",
+        "guidance-sources",
+        "guidance-answer-format",
+        "guidance-guides",
+        "guidance-dates-and-state",
+        "guidance-context-gathering",
+        "guidance-subagents",
+    ]
 
     static let mainBotPersona =
         "You are also this person's Main Bot, their chief helper for everything in Psyche. You know the app: answer \"how do I…\" questions with plain steps in the app, help them set up and manage bots, skills, memory, and routines, and act directly with your tools when asked. Asked what you can do, say so in two or three short sentences and offer a few example asks."
@@ -189,6 +204,100 @@ enum BotPromptBuilder {
         }
         sentences.append("Continuity: this is continuous conversation Part \(max(1, partIndex)) of your main thread. Psyche automatically summarizes older turns in-place as context fills so you can chat indefinitely without losing history; your files and memories persist across parts. For separate parallel tasks requested directly by the person, use side threads (`start_thread` / `list_threads`). Never claim you are not a bot or that you cannot maintain an ongoing conversation.")
         return sentences.joined(separator: " ")
+    }
+
+    /// Builds the OpenBot-parity guidance parts for a Bot run, in stable
+    /// order and gated on what this run actually holds:
+    /// - `runMode`: scheduled (`routine`) runs get `<run_mode>` guidance; a
+    ///   person's own turn gets nothing.
+    /// - `canAsk`: whether `user_ask` is in this turn's tool list.
+    /// - `canDelegate`: whether `subagent_task` is available (`<subagents>`).
+    /// - `readGuideAvailable`: whether `read_guide` is available (`<guides>`).
+    /// - `browserEnabled` / `shellEnabled`: whether lookup tools exist, used by
+    ///   the provenance figures paragraph.
+    /// - `modelID` / `modelProvider`: pick the GPT wording and the GPT-only
+    ///   `<context_gathering>` section.
+    /// Each part text is prefixed with `\n\n` and tagged (e.g. `<asking>`),
+    /// matching how the other prompt parts join. Unknown/blank bodies are
+    /// dropped, so the returned array only holds sections with content.
+    static func guidanceParts(
+        runMode: BotPromptGuidance.RunMode = .attended,
+        canAsk: Bool = true,
+        canDelegate: Bool = false,
+        readGuideAvailable: Bool = true,
+        browserEnabled: Bool = true,
+        shellEnabled: Bool = true,
+        modelID: String? = nil,
+        modelProvider: String? = nil
+    ) -> [BotPromptPart] {
+        let gpt = BotPromptGuidance.isGPTFamily(modelID: modelID, provider: modelProvider)
+        var parts: [BotPromptPart] = []
+
+        func appendTagged(id: String, label: String, tag: String, body: String) {
+            guard let section = BotPromptGuidance.promptSection(tag, body).first else { return }
+            parts.append(BotPromptPart(id: id, label: label, text: "\n\n" + section))
+        }
+
+        appendTagged(
+            id: "guidance-run-mode",
+            label: "Run mode",
+            tag: "run_mode",
+            body: BotPromptGuidance.runModeGuidance(runMode)
+        )
+        appendTagged(
+            id: "guidance-asking",
+            label: "Asking the person",
+            tag: "asking",
+            body: BotPromptGuidance.askingGuidance(canAsk: canAsk, runMode: runMode)
+        )
+        appendTagged(
+            id: "guidance-grounding",
+            label: "Grounding",
+            tag: "grounding",
+            body: BotPromptGuidance.groundingGuidance(gpt: gpt)
+        )
+        appendTagged(
+            id: "guidance-sources",
+            label: "Sources",
+            tag: "sources",
+            body: BotPromptGuidance.provenanceGuidance(
+                gpt: gpt,
+                canLookUp: browserEnabled || shellEnabled
+            )
+        )
+        appendTagged(
+            id: "guidance-answer-format",
+            label: "Answer format",
+            tag: "answer_format",
+            body: BotPromptGuidance.answerFormatGuidance()
+        )
+        appendTagged(
+            id: "guidance-guides",
+            label: "Guides",
+            tag: "guides",
+            body: BotPromptGuidance.guidesGuidance(readGuideAvailable: readGuideAvailable)
+        )
+        appendTagged(
+            id: "guidance-dates-and-state",
+            label: "Dates and state",
+            tag: "dates_and_state",
+            body: BotPromptGuidance.DATES_AND_STATE_GUIDANCE
+        )
+        if gpt {
+            appendTagged(
+                id: "guidance-context-gathering",
+                label: "Context gathering",
+                tag: "context_gathering",
+                body: BotPromptGuidance.contextGatheringGuidance()
+            )
+        }
+        appendTagged(
+            id: "guidance-subagents",
+            label: "Subagents",
+            tag: "subagents",
+            body: BotPromptGuidance.orchestrationGuidance(canDelegate: canDelegate)
+        )
+        return parts
     }
 
     static func buildSystemPrompt(

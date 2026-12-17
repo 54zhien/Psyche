@@ -47,6 +47,9 @@ func checkEq<T: Equatable>(_ label: String, _ a: T, _ b: T) {
 func source(_ rel: String) -> String {
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if rel == "Views/Providers/ProviderInstanceDetailView.swift" {
+        return ["Views/Providers/ProviderInstanceDetailView.swift", "Views/Providers/ProviderInstanceDetailSheets.swift"].compactMap { try? String(contentsOf: here.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 func codeOnly(_ src: String) -> String {

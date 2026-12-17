@@ -750,6 +750,11 @@ extension ChatStore {
                 return cap("create_room: " + name)
             }
             return "create_room"
+        case BotGuides.toolName:
+            if let topic = str("topic") {
+                return cap("read_guide: " + topic)
+            }
+            return "read_guide"
         default:
             break
         }

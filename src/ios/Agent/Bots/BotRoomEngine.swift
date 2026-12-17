@@ -1372,7 +1372,12 @@ enum BotRoomEngine {
         outsidePeers: [BotRosterMember],
         recentMessages: [BotRoomTranscriptMessage],
         triggeringMessage: BotRoomTranscriptMessage,
-        finalTurnNotice: String = ""
+        finalTurnNotice: String = "",
+        roomGoal: String = "",
+        planContext: String = "",
+        steerNotice: String = "",
+        activityContext: String = "",
+        workingDirectory: String? = nil
     ) -> String {
         let safeSelfName = BotPeerRoster.peerName(selfBot.name)
         let safeRoomName = BotPeerRoster.peerName(roomName)
@@ -1405,6 +1410,26 @@ enum BotRoomEngine {
         if !recentMessages.isEmpty {
             let transcript = recentMessages.map(formatTranscriptLine).joined(separator: "\n")
             sections.append("Recent room messages:\n\(transcript)")
+        }
+
+        let trimmedGoal = roomGoal.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedGoal.isEmpty {
+            sections.append("Room goal:\n\(escapeNotes(trimmedGoal))")
+        }
+        let trimmedPlan = planContext.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedPlan.isEmpty {
+            sections.append(trimmedPlan)
+        }
+        let trimmedSteer = steerNotice.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSteer.isEmpty {
+            sections.append(trimmedSteer)
+        }
+        let trimmedActivity = activityContext.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedActivity.isEmpty {
+            sections.append(trimmedActivity)
+        }
+        if let workingDirectory, !workingDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            sections.append("Room working folder: \(escapeNotes(workingDirectory))")
         }
 
         let triggerLine = formatTranscriptLine(triggeringMessage)

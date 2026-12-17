@@ -27,7 +27,7 @@ func check(_ l: String, _ ok: Bool) {
 }
 let root = FileManager.default.currentDirectoryPath + "/../../"
 func src(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
-let bar = src("Views/Chat/ChatInputBar.swift")
+let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { src("Views/Chat/" + $0) }.joined(separator: "\n")
 let view = chatViewSource()
 check("sources readable", !bar.isEmpty && !view.isEmpty)
 

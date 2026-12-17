@@ -95,6 +95,129 @@ struct BotToolPolicy: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Per-Bot approval level. Raw values and ordering mirror the upstream
+/// OpenMausBot `APPROVAL_MODES` wire choices. `defaultMode` matches upstream's
+/// `DEFAULT_APPROVAL_MODE` (Full access). Unknown persisted values fail closed
+/// to `.ask` in `init(from:)`.
+enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case ask
+    case edits
+    case auto
+    case full
+    case custom
+
+    /// Upstream `DEFAULT_APPROVAL_MODE` for a Bot that has never chosen a level.
+    static let defaultMode: BotApprovalMode = .full
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        self = BotApprovalMode(rawValue: raw) ?? .ask
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    var displayName: String {
+        switch self {
+        case .ask: return "Ask every time"
+        case .edits: return "Auto-accept edits"
+        case .auto: return "Approve for me"
+        case .full: return "Full access"
+        case .custom: return "Custom"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .ask:
+            return "Ask before every action except safe reads of this Bot's own files."
+        case .edits:
+            return "Upstream auto-accept-edits level. Psyche still asks before writes; the safe read rules below apply."
+        case .auto:
+            return "Automatically approve only the safe read-only operations enabled below. Writes, destructive shell commands, and network sends still ask unless always allowed."
+        case .full:
+            return "Automatically approve safe read-only operations. Writes, destructive actions, and network sends still ask unless listed under Always allow."
+        case .custom:
+            return "Apply the safe read rules below. Every other action asks unless explicitly always allowed."
+        }
+    }
+
+    /// Rank matches upstream `APPROVAL_RANK` (greater is more permissive).
+    var rank: Int {
+        switch self {
+        case .ask: return 0
+        case .edits: return 1
+        case .auto: return 2
+        case .full: return 3
+        case .custom: return 4
+        }
+    }
+}
+
+/// Granular safe-operation auto-approval rules for a Bot. Mirrors upstream's
+/// conservative grants: own-file reads and web search are on by default;
+/// shell and browser read-only rules are opt-in because they can reach data
+/// outside the Bot's workspace.
+struct BotAutoApproveRules: Codable, Equatable, Hashable, Sendable {
+    var ownFileReads: Bool
+    var readOnlyShell: Bool
+    var readOnlyBrowser: Bool
+    var webSearch: Bool
+
+    static let `default` = BotAutoApproveRules(
+        ownFileReads: true,
+        readOnlyShell: false,
+        readOnlyBrowser: false,
+        webSearch: true
+    )
+
+    init(
+        ownFileReads: Bool = true,
+        readOnlyShell: Bool = false,
+        readOnlyBrowser: Bool = false,
+        webSearch: Bool = true
+    ) {
+        self.ownFileReads = ownFileReads
+        self.readOnlyShell = readOnlyShell
+        self.readOnlyBrowser = readOnlyBrowser
+        self.webSearch = webSearch
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ownFileReads
+        case readOnlyShell
+        case readOnlyBrowser
+        case webSearch
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ownFileReads = try c.decodeIfPresent(Bool.self, forKey: .ownFileReads) ?? true
+        readOnlyShell = try c.decodeIfPresent(Bool.self, forKey: .readOnlyShell) ?? false
+        readOnlyBrowser = try c.decodeIfPresent(Bool.self, forKey: .readOnlyBrowser) ?? false
+        webSearch = try c.decodeIfPresent(Bool.self, forKey: .webSearch) ?? true
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ownFileReads, forKey: .ownFileReads)
+        try c.encode(readOnlyShell, forKey: .readOnlyShell)
+        try c.encode(readOnlyBrowser, forKey: .readOnlyBrowser)
+        try c.encode(webSearch, forKey: .webSearch)
+    }
+}
+
+/// Sharing level for profile metadata. Derived from the existing `isPrivate`
+/// flag so old records stay single-source-of-truth; upstream uses the same
+/// `public` / `private` wire choices.
+enum BotVisibility: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case `private`
+    case `public`
+}
+
 /// First-class persistent Bot entity persisted in SQLite `bots` table.
 struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// Stable ID of the auto-migrated default Main Bot (Chief).
@@ -126,7 +249,40 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     let createdAt: Date
     var updatedAt: Date
 
+    // MARK: Per-Bot approval policy (defaults preserve old Codable/init call sites)
+
+    /// Approval level for tool calls; raw values mirror upstream APPROVAL_MODES.
+    var approvalMode: BotApprovalMode
+    /// Safe-operation auto-approval rules (own-file reads, read-only shell/browser, web search).
+    var autoApproveRules: BotAutoApproveRules
+    /// Explicit tool-name / glob-pattern grants. Normalized and capped at 200
+    /// by `BotApprovalPolicy` (upstream MAX_ALWAYS_ALLOW).
+    var alwaysAllow: [String]
+    /// Tool names / patterns that are turned off for this Bot; evaluated as deny.
+    var toolsOff: [String]
+
+    // MARK: Pause and conservative profile metadata
+
+    /// Non-nil while the Bot is paused. Resume clears it; assigning a new pause
+    /// preserves the original timestamp until resumed.
+    var pausedAt: Date?
+    /// Short subtitle under the Bot's name (may be empty).
+    var title: String
+    /// Longer profile description distinct from the one-line `roleSummary`.
+    var description: String
+    /// Named playbooks this Bot may run; empty means none configured.
+    var playbooks: [String]
+    /// Optional cap on concurrent threads; nil means the app default.
+    var maxThreads: Int?
+
     var isPinned: Bool { pinnedAt != nil }
+
+    var isPaused: Bool { pausedAt != nil }
+
+    var visibility: BotVisibility {
+        get { isPrivate ? .private : .public }
+        set { isPrivate = (newValue == .private) }
+    }
 
     var displayIcon: String { icon.isEmpty ? "✨" : icon }
 
@@ -146,7 +302,16 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         toolPolicy: BotToolPolicy = .default,
         activeSessionId: String? = nil,
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        approvalMode: BotApprovalMode = .defaultMode,
+        autoApproveRules: BotAutoApproveRules = .default,
+        alwaysAllow: [String] = [],
+        toolsOff: [String] = [],
+        pausedAt: Date? = nil,
+        title: String = "",
+        description: String = "",
+        playbooks: [String] = [],
+        maxThreads: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -164,6 +329,103 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.activeSessionId = activeSessionId
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.approvalMode = approvalMode
+        self.autoApproveRules = autoApproveRules
+        self.alwaysAllow = alwaysAllow
+        self.toolsOff = toolsOff
+        self.pausedAt = pausedAt
+        self.title = title
+        self.description = description
+        self.playbooks = playbooks
+        self.maxThreads = maxThreads
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case icon
+        case accentHex
+        case roleSummary
+        case isMain
+        case isPrivate
+        case pinnedAt
+        case executionTarget
+        case modelGroupId
+        case modelIdOverride
+        case thinkingLevelOverrideRaw
+        case toolPolicy
+        case activeSessionId
+        case createdAt
+        case updatedAt
+        case approvalMode
+        case autoApproveRules
+        case alwaysAllow
+        case toolsOff
+        case pausedAt
+        case title
+        case description
+        case playbooks
+        case maxThreads
+    }
+
+    /// Custom decoding keeps old persisted JSON (missing approval/pause/profile
+    /// metadata keys) source-compatible by filling in defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
+        accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex)
+        roleSummary = try c.decodeIfPresent(String.self, forKey: .roleSummary) ?? ""
+        isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
+        isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        pinnedAt = try c.decodeIfPresent(Date.self, forKey: .pinnedAt)
+        executionTarget = try c.decodeIfPresent(BotExecutionTarget.self, forKey: .executionTarget) ?? .localIOS
+        modelGroupId = try c.decodeIfPresent(String.self, forKey: .modelGroupId)
+        modelIdOverride = try c.decodeIfPresent(String.self, forKey: .modelIdOverride)
+        thinkingLevelOverrideRaw = try c.decodeIfPresent(String.self, forKey: .thinkingLevelOverrideRaw)
+        toolPolicy = try c.decodeIfPresent(BotToolPolicy.self, forKey: .toolPolicy) ?? .default
+        activeSessionId = try c.decodeIfPresent(String.self, forKey: .activeSessionId)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        approvalMode = try c.decodeIfPresent(BotApprovalMode.self, forKey: .approvalMode) ?? .defaultMode
+        autoApproveRules = try c.decodeIfPresent(BotAutoApproveRules.self, forKey: .autoApproveRules) ?? .default
+        alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow) ?? []
+        toolsOff = try c.decodeIfPresent([String].self, forKey: .toolsOff) ?? []
+        pausedAt = try c.decodeIfPresent(Date.self, forKey: .pausedAt)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        playbooks = try c.decodeIfPresent([String].self, forKey: .playbooks) ?? []
+        maxThreads = try c.decodeIfPresent(Int.self, forKey: .maxThreads)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(icon, forKey: .icon)
+        try c.encodeIfPresent(accentHex, forKey: .accentHex)
+        try c.encode(roleSummary, forKey: .roleSummary)
+        try c.encode(isMain, forKey: .isMain)
+        try c.encode(isPrivate, forKey: .isPrivate)
+        try c.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
+        try c.encode(executionTarget, forKey: .executionTarget)
+        try c.encodeIfPresent(modelGroupId, forKey: .modelGroupId)
+        try c.encodeIfPresent(modelIdOverride, forKey: .modelIdOverride)
+        try c.encodeIfPresent(thinkingLevelOverrideRaw, forKey: .thinkingLevelOverrideRaw)
+        try c.encode(toolPolicy, forKey: .toolPolicy)
+        try c.encodeIfPresent(activeSessionId, forKey: .activeSessionId)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(approvalMode, forKey: .approvalMode)
+        try c.encode(autoApproveRules, forKey: .autoApproveRules)
+        try c.encode(alwaysAllow, forKey: .alwaysAllow)
+        try c.encode(toolsOff, forKey: .toolsOff)
+        try c.encodeIfPresent(pausedAt, forKey: .pausedAt)
+        try c.encode(title, forKey: .title)
+        try c.encode(description, forKey: .description)
+        try c.encode(playbooks, forKey: .playbooks)
+        try c.encodeIfPresent(maxThreads, forKey: .maxThreads)
     }
 
     // Cheap Equatable/Hashable following [T-ios-session-list-equatable-jank]:
@@ -183,6 +445,15 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
             && lhs.thinkingLevelOverrideRaw == rhs.thinkingLevelOverrideRaw
             && lhs.toolPolicy == rhs.toolPolicy
             && lhs.activeSessionId == rhs.activeSessionId
+            && lhs.approvalMode == rhs.approvalMode
+            && lhs.autoApproveRules == rhs.autoApproveRules
+            && lhs.alwaysAllow == rhs.alwaysAllow
+            && lhs.toolsOff == rhs.toolsOff
+            && lhs.pausedAt == rhs.pausedAt
+            && lhs.title == rhs.title
+            && lhs.description == rhs.description
+            && lhs.playbooks == rhs.playbooks
+            && lhs.maxThreads == rhs.maxThreads
     }
 
     func hash(into hasher: inout Hasher) {
