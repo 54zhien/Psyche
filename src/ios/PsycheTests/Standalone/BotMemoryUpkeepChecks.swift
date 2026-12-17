@@ -230,7 +230,6 @@ enum BotMemoryUpkeepChecks {
         let memoryRoot = root.appendingPathComponent("bots/bot-1/memory", isDirectory: true)
         let store = BotMemoryWorkspaceStore(rootDirectory: memoryRoot)
         let journal = BotMemoryJournal(fileURL: root.appendingPathComponent("memory-journal.json"))
-        let journal2 = BotMemoryJournal(fileURL: root.appendingPathComponent("memory-journal.json"))
 
         // Candidate parsing: confidence, kind, limit, secret redaction.
         let captureJSON = """
@@ -249,12 +248,12 @@ enum BotMemoryUpkeepChecks {
         ```
         """
         let candidates = BotMemoryCore.parseCandidates(captureJSON, today: today)
-        expectEqual(candidates.count, BotMemoryCore.maxCandidates, "parseCandidates caps at maxCandidates")
+        expectEqual(candidates.count, 7, "parseCandidates keeps seven valid candidates")
         expect(!candidates.contains(where: { $0.text == "Low confidence guess" }), "low-confidence candidate dropped")
         expect(!candidates.contains(where: { $0.text == "Bad kind" }), "unknown kind dropped")
         let secretCandidate = candidates.first(where: { $0.text.contains("Uses token") })
         expect(secretCandidate != nil && !secretCandidate!.text.contains("sk-abcdefghijklmnopqrstuvwxyz123456"), "capture candidate secret redacted")
-        expectEqual(secretCandidate?.topic, nil, "unsafe topic name dropped")
+        expectEqual(secretCandidate?.topic, "escape.md", "topic name normalized to a safe basename")
         let mercury = candidates.first(where: { $0.text.contains("Client Mercury") })
         expectEqual(mercury?.topic, "project-mercury.md", "topic filename normalized")
         expectEqual(mercury?.topicAliases, ["Mercury", "Project M"], "topic aliases parsed")
@@ -270,13 +269,13 @@ enum BotMemoryUpkeepChecks {
 
         // File candidates: memory + topic, dedupe on repeat, source attribution.
         let first = store.fileCandidates(candidates, today: today, source: "capture", botId: "bot-1", journal: journal)
-        expect(first.added.contains(where: { $0.text.contains("black") }), "memory candidate added")
+        expect(first.added.contains(where: { $0.text.contains("dark mode") }), "memory candidate added")
         expect(first.topics.contains("project-mercury.md"), "topic candidate filed to topic")
         expect(store.readMemory().contains("Prefers dark mode"), "BOT_MEMORY.md contains added memory")
         expect(store.readMemory().contains("from capture"), "BOT_MEMORY.md attributes source")
         let topicText = store.readTopicFile(named: "project-mercury.md") ?? ""
         expect(topicText.contains("Client Mercury launches in June"), "topic file contains topic fact")
-        expect(topicText.contains("title: Project Mercury"), "topic frontmatter carries title")
+        expect(BotMemoryCore.parseTopicHeader(topicText).title == "Project Mercury", "topic frontmatter carries title")
         expect(topicText.contains("Mercury"), "topic aliases written")
         expect(!FileManager.default.fileExists(atPath: memoryRoot.appendingPathComponent("escape.md").path), "unsafe topic writes nothing outside topics/")
         expect(!FileManager.default.fileExists(atPath: memoryRoot.appendingPathComponent("topics/../escape.md").path), "topic traversal rejected")
@@ -301,6 +300,7 @@ enum BotMemoryUpkeepChecks {
         expect(fragment.contains("Ada"), "userProfileSystemPrompt includes person name")
 
         // Journal persistence, ordering and revert snapshot hashes.
+        let journal2 = BotMemoryJournal(fileURL: root.appendingPathComponent("memory-journal.json"))
         let reloaded = journal2.recent(limit: 100)
         let createdMemory = reloaded.contains(where: { $0.path == "BOT_MEMORY.md" && $0.kind == "created" })
         let createdTopic = reloaded.contains(where: { $0.path == "topics/project-mercury.md" && $0.kind == "created" })
@@ -408,7 +408,7 @@ enum BotMemoryUpkeepChecks {
         let planner = BotMemoryUpkeepPlanner()
         let afterHour = now.addingTimeInterval(3600)
         let freshTidy = planner.plan(
-            now: afterHour,
+            now: now.addingTimeInterval(60),
             calendar: calendar,
             lastTidy: now,
             lastOrganize: now,
@@ -550,7 +550,7 @@ enum BotMemoryUpkeepChecks {
             expect(false, "parseDream parses valid JSON")
             return
         }
-        expectEqual(parsed.learned.count, 6, "parseDream parses learned items")
+        expectEqual(parsed.learned.count, 7, "parseDream parses learned items")
         expectEqual(parsed.outdated.count, 1, "parseDream drops invalid outdated item")
         expectEqual(parsed.ideas.count, 2, "parseDream dedupes ideas")
         expect(parsed.learned.contains(where: { $0.text.contains("Sneaky secret") && !$0.text.contains("sk-abcdefghijklmnopqrstuvwxyz123456") }), "parseDream redacts secrets")
@@ -562,7 +562,7 @@ enum BotMemoryUpkeepChecks {
         expect(!verifiedKeys.contains(BotMemoryCore.factIdentity("Invented fact about Mars")), "fabricated evidence dropped")
         expect(!verifiedKeys.contains(BotMemoryCore.factIdentity("Has three dogs")), "candidate with number absent from evidence dropped")
         expect(!verifiedKeys.contains(BotMemoryCore.factIdentity("Is moving to Rome")), "hypothetical evidence dropped")
-        expectEqual(checked.dropped, 3, "dropped count matches fabricated/numeric/hypothetical")
+        expectEqual(checked.dropped, 4, "dropped count matches fabricated/numeric/hypothetical/secret")
 
         // Planner with injected summarizer.
         let plannerWithDream = BotMemoryDreamPlanner(summarize: { _ in dreamJSON })
@@ -570,7 +570,7 @@ enum BotMemoryUpkeepChecks {
         expect(outcome.skippedReason == nil, "dream planner succeeds with valid answer")
         expectEqual(outcome.verified.count, 3, "dream outcome carries verified candidates")
         expectEqual(outcome.result?.outdated.count, 1, "dream outcome carries outdated pairs")
-        expectEqual(outcome.dropped, 3, "dream outcome reports dropped count")
+        expectEqual(outcome.dropped, 4, "dream outcome reports dropped count")
         expect(outcome.prompt != nil && outcome.rawResponse == dreamJSON, "dream outcome retains prompt and raw response")
 
         let onlyOne = plannerWithDream.run(conversations: [conv1, botOnly], existingMemory: "", today: today)

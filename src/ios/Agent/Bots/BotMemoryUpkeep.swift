@@ -668,6 +668,7 @@ enum BotMemoryDream {
 
     private static let jsonObjectRE = try? NSRegularExpression(pattern: #"```(?:json)?\s*([\s\S]*?)```"#, options: [])
     private static let numberRE = try? NSRegularExpression(pattern: #"\d+(?:[.,]\d+)?"#, options: [])
+    private static let numberWordRE = try? NSRegularExpression(pattern: #"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b"#, options: [.caseInsensitive])
 
     /// A conversation counts for dreaming when the person themself wrote in it
     /// (not another bot, not a room peer, not a peer ask).
@@ -803,12 +804,14 @@ enum BotMemoryDream {
     }
 
     static func numberTokens(_ text: String) -> [String] {
-        guard let re = numberRE else { return [] }
         let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
         var out: [String] = []
-        for match in re.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
-            let token = ns.substring(with: match.range(at: 0))
-            if !token.isEmpty && !out.contains(token) { out.append(token) }
+        for re in [numberRE, numberWordRE].compactMap({ $0 }) {
+            for match in re.matches(in: text, options: [], range: range) {
+                let token = ns.substring(with: match.range(at: 0)).lowercased()
+                if !token.isEmpty && !out.contains(token) { out.append(token) }
+            }
         }
         return out
     }
@@ -819,7 +822,6 @@ enum BotMemoryDream {
     static func verifyDreamFacts(_ result: BotMemoryDreamResult, conversations: [BotMemoryDreamConversation]) -> (learned: [BotMemoryCore.Candidate], dropped: Int) {
         let messages = conversations.flatMap { $0.messages }
         let foldedMessages = messages.map { BotMemoryCore.foldForMatch($0.text) }
-        let corpus = foldedMessages.joined(separator: "\n")
         var kept: [BotMemoryCore.Candidate] = []
         var dropped = 0
         for candidate in result.learned {
@@ -845,7 +847,7 @@ enum BotMemoryDream {
                 }
             }
             let numbers = numberTokens(candidate.text)
-            if numbers.contains(where: { !corpus.contains($0) }) {
+            if numbers.contains(where: { !evidence.contains($0) }) {
                 dropped += 1
                 continue
             }
