@@ -10,7 +10,7 @@ import Foundation
 extension AIChatViewModel {
 
     /// Compact JSON string used by Bot tool handlers.
-    nonisolated static func jsonString(_ object: [String: Any]) -> String {
+    nonisolated static func botJSONString(_ object: [String: Any]) -> String {
         guard JSONSerialization.isValidJSONObject(object),
               let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let string = String(data: data, encoding: .utf8) else {
@@ -152,7 +152,7 @@ extension AIChatViewModel {
     ) async -> (output: String, success: Bool)? {
         if toolName.hasPrefix("routine_") {
             guard let botId = activeBotId ?? activeBotProfile?.id else {
-                return (Self.jsonString(["ok": false, "error": "Routines are only available in a Bot conversation."]), false)
+                return (Self.botJSONString(["ok": false, "error": "Routines are only available in a Bot conversation."]), false)
             }
             let result = await BotRoutineToolHandlers.handle(
                 name: toolName,
@@ -166,15 +166,15 @@ extension AIChatViewModel {
         switch toolName {
         case BotProactivityToolNames.offerCheckIn:
             guard let offer = BotCheckInOffer.parse(args: args) else {
-                return (Self.jsonString(["ok": false, "error": "`subject` is required."]), false)
+                return (Self.botJSONString(["ok": false, "error": "`subject` is required."]), false)
             }
             var payload = offer.dictionary
             payload["ok"] = true
-            return (Self.jsonString(payload), true)
+            return (Self.botJSONString(payload), true)
 
         case BotProactivityToolNames.updatePlan:
-            guard let statuses = BotPlan.statusesOf(args: args), !statuses.isEmpty else {
-                return (Self.jsonString(["ok": false, "error": "`steps` must be a non-empty array."]), false)
+            guard let statuses = BotPlanReminder.statusesOf(args: args), !statuses.isEmpty else {
+                return (Self.botJSONString(["ok": false, "error": "`steps` must be a non-empty array."]), false)
             }
             let steps = (args["steps"] as? [Any] ?? []).map { raw -> [String: Any] in
                 let dict = raw as? [String: Any] ?? [:]
@@ -183,12 +183,12 @@ extension AIChatViewModel {
                     "status": dict["status"] as? String ?? "pending",
                 ]
             }
-            let payload: [String: Any] = ["ok": true, "steps": steps, "unfinished": BotPlan.unfinished(statuses)]
-            return (Self.jsonString(payload), true)
+            let payload: [String: Any] = ["ok": true, "steps": steps, "unfinished": BotPlanReminder.unfinished(statuses)]
+            return (Self.botJSONString(payload), true)
 
         case BotFindingsTool.readToolName, BotFindingsTool.upstreamReadToolName:
             guard let bot = activeBotProfile else {
-                return (Self.jsonString(["ok": false, "error": "read_bot_findings is only available in a Bot conversation."]), false)
+                return (Self.botJSONString(["ok": false, "error": "read_bot_findings is only available in a Bot conversation."]), false)
             }
             let members = currentRosterMembers()
             let selfMember = members.first(where: { $0.id == bot.id }) ?? Self.rosterMember(for: bot)

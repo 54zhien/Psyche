@@ -142,6 +142,6 @@ final class BotAppServices {
 
     private func resolveBot(_ id: String) async -> BotProfile? {
         if let cached = BotStore.shared.bot(id: id) { return cached }
-        return ChatStore.shared.getBot(id)
+        return await ChatStore.shared.getBot(id)
     }
 }

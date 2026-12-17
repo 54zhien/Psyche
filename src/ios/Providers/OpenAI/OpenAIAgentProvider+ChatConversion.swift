@@ -2,6 +2,8 @@ import Foundation
 import CryptoKit
 import os.log
 
+private let logger = AppLogger(category: "OpenAIAgent")
+
 extension OpenAIAgentProvider {
     // MARK: - DashScope Cache Control
 

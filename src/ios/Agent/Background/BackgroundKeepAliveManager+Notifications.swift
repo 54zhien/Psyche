@@ -78,12 +78,6 @@ extension BackgroundKeepAliveManager {
 
     // MARK: - User Attention (Mac frontmost)
 
-    /// [T-mac-dock-badge] Mac only: whether Psyche is the frontmost app. See
-    /// `UserAttention` for why UIKit's own state cannot answer this on a Mac.
-    /// Starts true: a launch normally brings the app to the front, and the
-    /// first activate/resign notification corrects it.
-    var macAppIsFrontmost = true
-
     /// Whether the user is not looking at Psyche — the gate for "tell them when
     /// it is done" notifications and the badge.
     var userIsAway: Bool {

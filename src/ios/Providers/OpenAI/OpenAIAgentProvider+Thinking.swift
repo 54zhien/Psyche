@@ -2,6 +2,8 @@ import Foundation
 import CryptoKit
 import os.log
 
+private let thinkingLogger = AppLogger(category: "Thinking")
+
 extension OpenAIAgentProvider {
     // MARK: - Thinking Config
 

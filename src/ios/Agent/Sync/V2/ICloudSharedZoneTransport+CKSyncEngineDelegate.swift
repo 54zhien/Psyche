@@ -453,7 +453,7 @@ extension ICloudSharedZoneTransport: CKSyncEngineDelegate {
     /// cursor. `stamp` is the FETCH time (not now), so records that arrived
     /// on the server during a long apply are still inside the next window.
     /// Monotonic: never moves the cursor backwards if two runs overlap.
-    private func commitRecentFetchCursor(_ stamp: TimeInterval) {
+    func commitRecentFetchCursor(_ stamp: TimeInterval) {
         let prev = UserDefaults.standard.object(forKey: Self.recentFetchLastKey) as? Double ?? 0
         guard stamp > prev else { return }
         UserDefaults.standard.set(stamp, forKey: Self.recentFetchLastKey)

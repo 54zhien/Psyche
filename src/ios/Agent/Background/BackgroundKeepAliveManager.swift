@@ -205,6 +205,10 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
 
     /// Timer for periodic Live Activity updates.
     var updateTimer: Timer?
+    /// GCD timer for background audio updates.
+    var audioUpdateTimer: DispatchSourceTimer?
+    /// Mac only: whether Psyche is frontmost (see `observeMacFrontmost`).
+    var macAppIsFrontmost = true
     var cancellables = Set<AnyCancellable>()
     /// [T-ios-scene-create-watchdog-corelocation] `lazy`, not a stored `let`:
     /// allocating a CLLocationManager opens a connection to locationd, so a

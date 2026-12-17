@@ -414,14 +414,14 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         if let cached = BotStore.shared.bot(id: id) {
             return cached
         }
-        if let fromChat = ChatStore.shared.getBot(id) {
+        if let fromChat = await ChatStore.shared.getBot(id) {
             return fromChat
         }
         await BotStore.shared.reload()
         if let reloaded = BotStore.shared.bot(id: id) {
             return reloaded
         }
-        return ChatStore.shared.getBot(id)
+        return await ChatStore.shared.getBot(id)
     }
 
     // MARK: - ChatStore session fallback / warm cache

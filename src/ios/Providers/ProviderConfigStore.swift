@@ -101,8 +101,8 @@ final class ProviderConfigStore: ObservableObject {
 
     // [T-provider-sync-apply-interaction-defer] Deferral plumbing for
     // applyMergedConfigFromSync — see the gate comment in ProviderConfigStore+BulkUpdate.swift.
-    private var pendingSyncApply: ProviderConfig?
-    private var syncApplyRetryTimer: Timer?
+    var pendingSyncApply: ProviderConfig?
+    var syncApplyRetryTimer: Timer?
     var syncApplyForegroundObserver: NSObjectProtocol?
     var lastDidBecomeActiveAt: Date = .distantPast
 

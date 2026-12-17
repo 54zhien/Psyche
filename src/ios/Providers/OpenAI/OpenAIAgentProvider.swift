@@ -2,12 +2,12 @@ import Foundation
 import CryptoKit
 import os.log
 
-let logger = AppLogger(category: "OpenAIAgent")
+private let logger = AppLogger(category: "OpenAIAgent")
 
 /// [T-thinking-rules-phase1] Separate category so the resolution trace can be grepped
 /// on its own — "which rule produced this request" is the first question in any
 /// thinking-parameter report (design §8).
-let thinkingLogger = AppLogger(category: "Thinking")
+private let thinkingLogger = AppLogger(category: "Thinking")
 
 /// AgentProvider implementation that wraps OpenAIProvider for the unified agent loop.
 /// Handles both Chat Completions (API key) and Responses API (OAuth/Codex) formats.

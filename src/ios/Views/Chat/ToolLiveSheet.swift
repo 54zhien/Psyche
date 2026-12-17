@@ -400,7 +400,7 @@ struct FloatingToolBar: View {
     /// runs, means the derivation below touches no publisher at all. It also
     /// makes the math consistent: it previously re-read `kind`/`toolStatus`
     /// several times per body pass and could see them change mid-computation.
-    private struct BlockFacts {
+    struct BlockFacts {
         let id: UUID
         let isAgent: Bool
         let isActive: Bool

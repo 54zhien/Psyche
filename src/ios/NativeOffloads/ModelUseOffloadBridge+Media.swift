@@ -15,7 +15,7 @@ extension ModelUseOffloadBridge {
 
     /// Build the standard result dict from an LLMResponse that contains media attachments.
     /// Shared by the /images/generations path and the regular sendMessage path.
-    private static func buildMediaResult(
+    static func buildMediaResult(
         response: LLMResponse,
         entry: ModelEntry,
         outputHostPath: String?,
@@ -310,7 +310,7 @@ extension ModelUseOffloadBridge {
     /// fallback branch regardless of where the file actually went — so a media
     /// file saved next to a `--output` in workspace was announced under
     /// attachments and read back as "file not found".
-    private static func guestLogicalPath(forSavedFile filePath: String, callerSid: String) -> String {
+    static func guestLogicalPath(forSavedFile filePath: String, callerSid: String) -> String {
         // Case 2 first: file already under rootfs dataPath → direct strip.
         let direct = toLinuxPath(filePath)
         if direct != filePath {
@@ -354,7 +354,7 @@ extension ModelUseOffloadBridge {
         return mimeType.lowercased()
     }
 
-    private static func fileExtension(for mimeType: String) -> String {
+    static func fileExtension(for mimeType: String) -> String {
         switch baseMimeType(mimeType) {
         case "image/png": return "png"
         case "image/jpeg", "image/jpg": return "jpg"
@@ -371,7 +371,7 @@ extension ModelUseOffloadBridge {
 
     /// Convert media data to match the target file extension if needed.
     /// e.g. model returns JPEG but --output asks for .png → re-encode as PNG via UIImage.
-    private static func convertMediaIfNeeded(data: Data, sourceMime: String, targetExtension: String) -> Data {
+    static func convertMediaIfNeeded(data: Data, sourceMime: String, targetExtension: String) -> Data {
         let baseMime = baseMimeType(sourceMime)
         let sourceExt = fileExtension(for: sourceMime)
         // No conversion needed if formats match or target is generic
@@ -455,7 +455,7 @@ extension ModelUseOffloadBridge {
     }
 
     /// Map file extension → MIME type (inverse of fileExtension(for:))
-    private static func mimeType(for ext: String) -> String? {
+    static func mimeType(for ext: String) -> String? {
         switch ext.lowercased() {
         case "png": return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
@@ -469,7 +469,7 @@ extension ModelUseOffloadBridge {
         }
     }
 
-    private static func isMediaExtension(_ ext: String) -> Bool {
+    static func isMediaExtension(_ ext: String) -> Bool {
         isImageExtension(ext) || isAudioExtension(ext) || isVideoExtension(ext)
     }
 
@@ -496,7 +496,7 @@ extension ModelUseOffloadBridge {
     }
 
     /// Write structured output (JSON or YAML) containing text + media file references.
-    private static func writeStructuredOutput(text: String,
+    static func writeStructuredOutput(text: String,
                                                mediaFiles: [[String: Any]],
                                                model: LLMModel,
                                                usage: LLMUsage?,
@@ -554,7 +554,7 @@ extension ModelUseOffloadBridge {
         }
     }
 
-    private static func writeOutputFile(text: String, path: String) throws {
+    static func writeOutputFile(text: String, path: String) throws {
         // Ensure parent directory exists
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -571,6 +571,25 @@ extension ModelUseOffloadBridge {
             try data.write(to: URL(fileURLWithPath: path))
         } else {
             try text.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+}
+
+// MARK: - Errors
+
+enum ModelUseError: LocalizedError {
+    case modelNotFound(String)
+    case invalidInput(String)
+    case modalityNotSupported(model: String, required: String, supported: [String])
+
+    var errorDescription: String? {
+        switch self {
+        case .modelNotFound(let id):
+            return "Model '\(id)' not found. Use 'cody-model-use list' to see available models."
+        case .invalidInput(let msg):
+            return msg
+        case .modalityNotSupported(let model, let required, let supported):
+            return "Model '\(model)' does not support \(required). Supported modalities: \(supported.joined(separator: ", ")). Use 'cody-model-use list' to find a model with the required capability."
         }
     }
 }

@@ -84,7 +84,8 @@ struct Skill: Identifiable {
 final class SkillStore: ObservableObject {
     static let shared = SkillStore()
 
-    @Published private(set) var skills: [Skill] = []
+    @Published var skills: [Skill] = []
+    @Published var sessionOverrideVersion: Int = 0
 
     let fm = FileManager.default
     var db: OpaquePointer?

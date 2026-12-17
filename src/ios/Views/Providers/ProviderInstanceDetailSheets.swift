@@ -747,7 +747,7 @@ struct ModelEntryDetailSheet: View {
 
 // MARK: - Share Sheet
 
-private struct ProviderShareSheet: UIViewControllerRepresentable {
+struct ProviderShareSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)

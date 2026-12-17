@@ -154,7 +154,6 @@ extension SkillStore {
     }
 
     /// A counter that increments on every session override change to trigger SwiftUI updates.
-    @Published private(set) var sessionOverrideVersion: Int = 0
 
     func setSessionOverride(skillId: String, sessionId: String, enabled: Bool) {
         let defaultEnabled = skills.first(where: { $0.id == skillId })?.isEnabled ?? true

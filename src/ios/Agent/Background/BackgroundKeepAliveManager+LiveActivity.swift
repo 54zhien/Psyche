@@ -130,10 +130,6 @@ extension BackgroundKeepAliveManager {
 
     // MARK: - Background Audio Update Timer
 
-    /// A GCD timer that fires even when the main RunLoop is suspended,
-    /// as long as the process stays alive (via audio or location background mode).
-    var audioUpdateTimer: DispatchSourceTimer?
-
     func startAudioUpdateTimer() {
         stopAudioUpdateTimer()
         stopUpdateTimer()

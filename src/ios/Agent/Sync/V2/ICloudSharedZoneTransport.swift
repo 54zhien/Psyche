@@ -1,7 +1,7 @@
 import Foundation
 import CloudKit
 
-let logger = AppLogger(category: "SyncTransport")
+private let logger = AppLogger(category: "SyncTransport")
 
 /// CloudKit transport for v2. All same-Apple-ID devices share three
 /// fixed zones in the private database (no per-device zones — that's
@@ -185,7 +185,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     /// split in handleSentRecordZoneChanges. Resets on app launch (we
     /// don't want a 437k-entry Set persisted to UserDefaults).
     /// Persistent dedup for pushedCumulative is a separate change.
-    nonisolated(unsafe) private static var observedSavedRecordIDs: Set<String> = []
+    nonisolated(unsafe) static var observedSavedRecordIDs: Set<String> = []
     /// [OwnEchoSkip transport-level] recordName → timestamp of our last
     /// successful save. Used by handleFetchedZoneChanges to drop modifications
     /// whose recordName matches a save we made in the last `echoTTL` seconds —
@@ -1490,7 +1490,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     /// [T-ios-fetchrecent-main-thread] Marked `nonisolated` so fetchRecentV2's
     /// detached decode task can call it without hopping back to the MainActor.
     /// Reads only the CKRecord + registry (no instance state), so this is safe.
-    func toPortable(_ record: CKRecord, registry: SyncableTypeRegistry) -> PortableRecord? {
+    nonisolated func toPortable(_ record: CKRecord, registry: SyncableTypeRegistry) -> PortableRecord? {
         guard let metadata = registry.metadata(for: record.recordType) else { return nil }
         let knownKeys = metadata.knownCloudKeys
         var fields: [String: PortableFieldValue] = [:]

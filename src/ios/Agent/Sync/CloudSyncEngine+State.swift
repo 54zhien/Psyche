@@ -55,7 +55,7 @@ extension CloudSyncEngine {
     /// uploaded again because nothing re-marks them dirty. See
     /// T-icloudsync-diag (8 messages lost between iPad and iPhone after a
     /// 12:19:21 NSURLErrorDomain -1200 batch).
-    nonisolated private static func isTransientCKError(_ error: CKError) -> Bool {
+    nonisolated static func isTransientCKError(_ error: CKError) -> Bool {
         switch error.code {
         case .networkUnavailable,
              .networkFailure,

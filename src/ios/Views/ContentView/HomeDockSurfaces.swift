@@ -7,7 +7,7 @@ import SwiftUI
 
 // MARK: - Dock Surfaces & Running Indicator
 
-private struct HomeBotRunningDot: View {
+struct HomeBotRunningDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulsing = false
 
@@ -32,7 +32,7 @@ private struct HomeBotRunningDot: View {
     }
 }
 
-private struct HomeDockGlassCapsule: ViewModifier {
+struct HomeDockGlassCapsule: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
@@ -54,7 +54,7 @@ private struct HomeDockGlassCapsule: ViewModifier {
     }
 }
 
-private struct HomeNewBotGlassCapsule: ViewModifier {
+struct HomeNewBotGlassCapsule: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder

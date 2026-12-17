@@ -183,7 +183,7 @@ final class BotRoomStore: ObservableObject {
         roomId: String,
         _ mutate: (inout BotRoom) -> Void
     ) async -> Result<BotRoom, RoomStoreError> {
-        guard var targetRoom = await resolveRoom(roomId: roomId) else {
+        guard var targetRoom = await resolveRoom(roomId) else {
             return .failure(.roomNotFound)
         }
         mutate(&targetRoom)

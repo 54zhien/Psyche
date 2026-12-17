@@ -12,7 +12,7 @@ let pasteLog = AppLogger(category: "PastableTV")
 /// hand-off point logs, so a missing line can be placed on a timeline.
 let hintLog = AppLogger(category: "ContextUsageHint")
 
-let psycheLogger = AppLogger(category: "PsycheURL")
+private let psycheLogger = AppLogger(category: "PsycheURL")
 struct SwipeToSendHint: View {
     let progress: CGFloat
     let armFraction: CGFloat

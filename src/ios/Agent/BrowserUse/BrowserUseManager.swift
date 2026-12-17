@@ -32,9 +32,9 @@ final class BrowserUseManager: NSObject, ObservableObject {
 
     // MARK: - Internal
 
-    private(set) var webView: WKWebView
+    var webView: WKWebView
     var navigationContinuation: CheckedContinuation<Void, Error>?
-    @Published private(set) var currentProfile: UserAgentProfile = .mobileSafari
+    @Published var currentProfile: UserAgentProfile = .mobileSafari
 
     /// Called when a page requests a new window (target="_blank" / window.open).
     /// The pool creates a new tab using the provided configuration to share the session.
@@ -69,7 +69,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
     /// Drained into the next tool result so the model learns the page tried to
     /// open one. Per-tab because the manager is per-tab; in-memory only, like
     /// the other diagnostics on this class.
-    private(set) var pendingDialogEvents: [InterceptedDialog] = []
+    var pendingDialogEvents: [InterceptedDialog] = []
 
     /// A single `alert()` / `confirm()` / `prompt()` the agent browser answered
     /// with a default instead of showing.
@@ -127,7 +127,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
 
     /// Current effective viewport. Defaults track the UA profile; the pool
     /// rebuilds the webView via `setViewport(...)` when a custom size is set.
-    private(set) var currentViewport: (width: Int, height: Int) = (390, 844)
+    var currentViewport: (width: Int, height: Int) = (390, 844)
 
     /// [T-ios-psycheurl-cross-session-isolation] This tab's `psyche://` handler.
     /// Reused across viewport/UA rebuilds so the scope survives a webView swap.
