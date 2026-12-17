@@ -3,6 +3,8 @@ import WebKit
 import UIKit
 import os.log
 
+private let logger = AppLogger(category: "BrowserUseManager")
+
 // MARK: - WKNavigationDelegate
 
 extension BrowserUseManager: WKNavigationDelegate {
