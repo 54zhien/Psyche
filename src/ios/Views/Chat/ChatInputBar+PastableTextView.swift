@@ -725,5 +725,10 @@ struct PastableTextView: UIViewRepresentable {
         /// pausing off screen, so coming back does not start the rounds over.
         var hintPageTurns = 0
         var hintCarouselFinished = false
+
+        deinit {
+            contextHintDebounce?.cancel()
+            hintPageTimer?.invalidate()
+        }
     }
 }

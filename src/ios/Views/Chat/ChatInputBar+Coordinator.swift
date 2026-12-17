@@ -247,11 +247,6 @@ extension PastableTextView.Coordinator {
             return attributed
         }
 
-        deinit {
-            contextHintDebounce?.cancel()
-            hintPageTimer?.invalidate()
-        }
-
         /// Rotate to a random pool entry on focus gain. Called from
         /// `textViewDidBeginEditing`, which is the only place that knows focus
         /// was actually acquired.
