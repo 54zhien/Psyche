@@ -908,7 +908,7 @@ enum BotRoutineChecks {
             let result = try await engine.tick(now: base)
             expectEqual(await recorder.count(), 0, "missing poster does not fall back to bot fire")
             expectEqual(result.firedRuns.first?.status, .needsAttention, "missing poster needs attention")
-            expect(result?.firedRuns.first?.attention?.contains("No room poster is configured") == true, "missing poster message")
+            expect(result.firedRuns.first?.attention?.contains("No room poster is configured") == true, "missing poster message")
             let after = await engine.routine(id: created.id)
             expectEqual(after?.heldFor, "setup", "missing poster held for setup")
         }
@@ -1174,9 +1174,11 @@ enum BotRoutineChecks {
             defer { cleanup(fixture.dir) }
             let box = EngineBox()
             let evals = WaitEvalBox(result: .failed("network down"))
+            let recorder = FireRecorder()
             let engine = BotRoutineEngine(
                 store: fixture.store,
                 fire: { request in
+                    _ = try await recorder.fire(request)
                     if let engine = await box.get() {
                         _ = try await engine.registerWait(
                             runId: request.run.id,
@@ -1222,8 +1224,8 @@ enum BotRoutineChecks {
         let routine = sampleRoutine(
             name: "Persisted",
             prompt: "Persist me.",
-            schedule: BotRoutineSchedule.daily(time: BotRoutineTimeOfDay(hour: 9, minute: 0), weekdays: []),
-            botId: "bot_persist"
+            botId: "bot_persist",
+            schedule: BotRoutineSchedule.daily(time: BotRoutineTimeOfDay(hour: 9, minute: 0), weekdays: [])
         )
         let created = try await engine.createRoutine(routine, now: base)
         _ = try await engine.tick(now: date("2026-01-01T09:00:00Z"))
