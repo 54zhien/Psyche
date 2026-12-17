@@ -559,7 +559,7 @@ actor BotRoutineEngine {
             createdAt: now,
             expiresAt: now.addingTimeInterval(BotRoutineLimits.undoTTLSeconds)
         )
-        guard await store.removeRoutine(id: id) != nil else { return nil }
+        guard try await store.removeRoutine(id: id) != nil else { return nil }
         let openWaits = await store.listWaits().filter { $0.routineId == id && $0.endedAt == nil }
         for var wait in openWaits {
             wait.endedAt = now
