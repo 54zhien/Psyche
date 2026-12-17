@@ -295,7 +295,7 @@ enum BotPromptBuilder {
             id: "guidance-subagents",
             label: "Subagents",
             tag: "subagents",
-            body: BotPromptGuidance.orchestrationGuidance(canDelegate: canDelegate)
+            body: BotPromptGuidance.subagentsGuidance(canDelegate: canDelegate)
         )
         return parts
     }
