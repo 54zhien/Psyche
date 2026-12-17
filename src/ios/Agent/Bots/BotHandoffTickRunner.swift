@@ -221,8 +221,9 @@ actor BotHandoffTickRunner {
         lastPace = nil
         lastReport = nil
         lastScheduledDelayMs = BotHandoffPace.busy.tickIntervalMs
-        let task = Task { [weak self] in
-            await self?.runLoop(generation: gen)
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.runLoop(generation: gen)
         }
         loopTask = task
     }
@@ -340,8 +341,8 @@ actor BotHandoffTickRunner {
             return
         }
         let clock = self.clock
-        let task = Task {
-            try? await clock.sleep(milliseconds)
+        let task = Task<Void, Never> {
+            _ = try? await clock.sleep(milliseconds)
         }
         sleepTask = task
         await task.value
