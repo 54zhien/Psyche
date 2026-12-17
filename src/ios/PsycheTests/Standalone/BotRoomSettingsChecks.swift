@@ -470,8 +470,8 @@ enum BotRoomSettingsChecks {
             title: "Handoff",
             kind: "handoff",
             content: "Where we got to",
-            continuesFrom: "plan",
-            botId: "a"
+            botId: "a",
+            continuesFrom: "plan"
         ) else {
             expect(false, "handoff write must succeed")
             return
