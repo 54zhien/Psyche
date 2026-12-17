@@ -1386,7 +1386,7 @@ enum BotMemoryCore {
             return []
         }
         var out: [Candidate] = []
-        let limit = max(0, min(max, maxCandidates))
+        let limit = Swift.max(0, min(max, maxCandidates))
         for item in rawItems {
             if out.count >= limit { break }
             guard let dict = item as? [String: Any] else { continue }
