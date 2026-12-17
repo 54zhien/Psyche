@@ -938,7 +938,7 @@ extension BotMemoryWorkspaceStore {
     }
 
     /// Convenience: run an injected dream summarizer, then apply its verified result.
-    func runDream(conversations: [BotMemoryDreamConversation], today: String, summarize: (String) -> String?, since: Date? = nil, excludingThreadId: String? = nil, maxConversations: Int = 8, source: String = "dream", aboutMe: BotAboutMe? = nil, bot: BotAboutMeBot? = nil, botId: String = "bot", actor: String = "bot", journal: BotMemoryJournal? = nil) -> (outcome: BotMemoryDreamOutcome, applied: BotMemoryDreamApplyResult?) {
+    func runDream(conversations: [BotMemoryDreamConversation], today: String, summarize: @escaping (String) -> String?, since: Date? = nil, excludingThreadId: String? = nil, maxConversations: Int = 8, source: String = "dream", aboutMe: BotAboutMe? = nil, bot: BotAboutMeBot? = nil, botId: String = "bot", actor: String = "bot", journal: BotMemoryJournal? = nil) -> (outcome: BotMemoryDreamOutcome, applied: BotMemoryDreamApplyResult?) {
         let planner = BotMemoryDreamPlanner(summarize: summarize, maxConversations: maxConversations)
         let outcome = planner.run(conversations: conversations, existingMemory: readMemory(), today: today, since: since, excludingThreadId: excludingThreadId)
         if outcome.result == nil {
