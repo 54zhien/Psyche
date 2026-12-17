@@ -95,7 +95,7 @@ actor BotRoutineStore {
         return directory.appendingPathComponent("\(fileURL.lastPathComponent).corrupt-\(stamp)")
     }
 
-    private func persist() throws {
+    private func persist(_ snapshot: BotRoutineDatabase) throws {
         if let readOnlyReason = readOnlyReason {
             throw BotRoutineStoreError.unreadableArchive(readOnlyReason)
         }
@@ -107,7 +107,7 @@ actor BotRoutineStore {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .secondsSince1970
-            let data = try encoder.encode(database)
+            let data = try encoder.encode(snapshot)
             try data.write(to: fileURL, options: [.atomic])
         } catch {
             throw BotRoutineStoreError.writeFailed(error.localizedDescription)
@@ -154,20 +154,24 @@ actor BotRoutineStore {
 
     func upsertRoutine(_ routine: BotRoutine) throws {
         ensureLoaded()
-        if let index = database.routines.firstIndex(where: { $0.id == routine.id }) {
-            database.routines[index] = routine
+        var next = database
+        if let index = next.routines.firstIndex(where: { $0.id == routine.id }) {
+            next.routines[index] = routine
         } else {
-            database.routines.append(routine)
+            next.routines.append(routine)
         }
-        try persist()
+        try persist(next)
+        database = next
     }
 
     @discardableResult
     func removeRoutine(id: String) throws -> BotRoutine? {
         ensureLoaded()
         guard let index = database.routines.firstIndex(where: { $0.id == id }) else { return nil }
-        let removed = database.routines.remove(at: index)
-        try persist()
+        var next = database
+        let removed = next.routines.remove(at: index)
+        try persist(next)
+        database = next
         return removed
     }
 
@@ -175,12 +179,14 @@ actor BotRoutineStore {
 
     func recordRun(_ run: BotRoutineRun) throws {
         ensureLoaded()
-        if let index = database.runs.firstIndex(where: { $0.id == run.id }) {
-            database.runs[index] = run
+        var next = database
+        if let index = next.runs.firstIndex(where: { $0.id == run.id }) {
+            next.runs[index] = run
         } else {
-            database.runs.append(run)
+            next.runs.append(run)
         }
-        try persist()
+        try persist(next)
+        database = next
     }
 
     func updateRun(_ run: BotRoutineRun) throws {
@@ -230,8 +236,10 @@ actor BotRoutineStore {
         }
         let trimmed = database.runs.filter { keptIds.contains($0.id) }
         guard trimmed.count != database.runs.count else { return }
-        database.runs = trimmed
-        try persist()
+        var next = database
+        next.runs = trimmed
+        try persist(next)
+        database = next
     }
 
     // MARK: Waits
@@ -251,20 +259,24 @@ actor BotRoutineStore {
 
     func upsertWait(_ wait: BotRoutineWait) throws {
         ensureLoaded()
-        if let index = database.waits.firstIndex(where: { $0.id == wait.id }) {
-            database.waits[index] = wait
+        var next = database
+        if let index = next.waits.firstIndex(where: { $0.id == wait.id }) {
+            next.waits[index] = wait
         } else {
-            database.waits.append(wait)
+            next.waits.append(wait)
         }
-        try persist()
+        try persist(next)
+        database = next
     }
 
     @discardableResult
     func removeWait(id: String) throws -> Bool {
         ensureLoaded()
         guard let index = database.waits.firstIndex(where: { $0.id == id }) else { return false }
-        database.waits.remove(at: index)
-        try persist()
+        var next = database
+        next.waits.remove(at: index)
+        try persist(next)
+        database = next
         return true
     }
 
@@ -272,17 +284,19 @@ actor BotRoutineStore {
 
     func addUndo(_ record: BotRoutineUndoRecord) throws {
         ensureLoaded()
-        database.undos.removeAll { $0.token == record.token }
-        database.undos.append(record)
-        database.undos.removeAll { $0.expiresAt <= record.createdAt }
-        if database.undos.count > BotRoutineLimits.maxUndoRecords {
-            database.undos.sort { lhs, rhs in
+        var next = database
+        next.undos.removeAll { $0.token == record.token }
+        next.undos.append(record)
+        next.undos.removeAll { $0.expiresAt <= record.createdAt }
+        if next.undos.count > BotRoutineLimits.maxUndoRecords {
+            next.undos.sort { lhs, rhs in
                 if lhs.createdAt != rhs.createdAt { return lhs.createdAt > rhs.createdAt }
                 return lhs.token > rhs.token
             }
-            database.undos = Array(database.undos.prefix(BotRoutineLimits.maxUndoRecords))
+            next.undos = Array(next.undos.prefix(BotRoutineLimits.maxUndoRecords))
         }
-        try persist()
+        try persist(next)
+        database = next
     }
 
     func undoRecord(token: String) -> BotRoutineUndoRecord? {
@@ -294,16 +308,21 @@ actor BotRoutineStore {
     func removeUndo(token: String) throws -> Bool {
         ensureLoaded()
         guard let index = database.undos.firstIndex(where: { $0.token == token }) else { return false }
-        database.undos.remove(at: index)
-        try persist()
+        var next = database
+        next.undos.remove(at: index)
+        try persist(next)
+        database = next
         return true
     }
 
     func pruneUndos(now: Date) throws {
         ensureLoaded()
         let before = database.undos.count
-        database.undos.removeAll { $0.expiresAt <= now }
-        guard database.undos.count != before else { return }
-        try persist()
+        let remaining = database.undos.filter { $0.expiresAt > now }
+        guard remaining.count != before else { return }
+        var next = database
+        next.undos = remaining
+        try persist(next)
+        database = next
     }
 }

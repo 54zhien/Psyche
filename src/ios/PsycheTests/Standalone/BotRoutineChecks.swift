@@ -1501,7 +1501,7 @@ enum BotRoutineChecks {
         expect(!BotLookState.waitsOnYou(activeLook), "active look does not wait")
         expect(BotLookState.isRunning(activeLook), "active look is running")
         expect(!BotLookState.waitsOnYou(nil), "nil look does not wait")
-        expectEqual(BotLookState.activityLookRun(outcomeState: "running", pausedRunId: "run_2"), pausedLook, "activity look mapping")
+        expectEqual(BotLookState.activityLookRun(outcomeState: "running", pausedRunId: "run_1"), pausedLook, "activity look mapping")
 
         // Looking state & badge.
         expectEqual(BotProactivityState.lookingState(on: false, offForAll: true, paused: true), .off, "look off wins")
