@@ -85,7 +85,7 @@ enum BotHandoffTickChecks {
             lock.unlock()
         }
 
-        func nextId(prefix: String) -> String {
+        func nextId(_ prefix: String) -> String {
             lock.lock()
             defer { lock.unlock() }
             _counter += 1
