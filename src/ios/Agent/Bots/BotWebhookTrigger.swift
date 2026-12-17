@@ -1434,7 +1434,7 @@ enum BotWaitScheduler {
         }
         let expired = now >= wait.expiresAt
         guard let verdict else {
-            if expired && now < wait.nextCheckAt {
+            if expired {
                 return expiredNotice(for: wait)
             }
             return nil
@@ -1457,7 +1457,7 @@ enum BotWaitScheduler {
             }
             return nil
         case .unchecked:
-            if expired && now < wait.nextCheckAt {
+            if expired {
                 return expiredNotice(for: wait)
             }
             return nil
