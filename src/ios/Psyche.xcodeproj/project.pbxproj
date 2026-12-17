@@ -1634,6 +1634,21 @@
 		RCL000219 /* BackupHistoryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupHistoryDetailView.swift; sourceTree = "<group>"; };
 		RCL000220 /* BackupCategoryIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCategoryIcon.swift; sourceTree = "<group>"; };
 		RCL000221 /* BackupHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupHUD.swift; sourceTree = "<group>"; };
+		E5D3AA010000000000000000 /* DebugJSONRPC+Handlers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DebugJSONRPC+Handlers.swift"; sourceTree = "<group>"; };
+		E5D3AA020000000000000000 /* DebugJSONRPC+SyncAndBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DebugJSONRPC+SyncAndBrowser.swift"; sourceTree = "<group>"; };
+		E5D3AA030000000000000000 /* DebugJSONRPC+FileSystemAndShell.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DebugJSONRPC+FileSystemAndShell.swift"; sourceTree = "<group>"; };
+		E5D3AA040000000000000000 /* DebugJSONRPC+TouchAndSheets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DebugJSONRPC+TouchAndSheets.swift"; sourceTree = "<group>"; };
+		E5D3AA050000000000000000 /* DebugJSONRPC+ResponsesEnvDB.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DebugJSONRPC+ResponsesEnvDB.swift"; sourceTree = "<group>"; };
+		E5D5AA010000000000000000 /* BrowserUseManager+Navigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+Navigation.swift"; sourceTree = "<group>"; };
+		E5D5AA020000000000000000 /* BrowserUseManager+CookiesAndJS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+CookiesAndJS.swift"; sourceTree = "<group>"; };
+		E5D5AA030000000000000000 /* BrowserUseManager+InputAndEval.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+InputAndEval.swift"; sourceTree = "<group>"; };
+		E5D5AA040000000000000000 /* BrowserUseManager+Delegates.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+Delegates.swift"; sourceTree = "<group>"; };
+		E5D5AA050000000000000000 /* BrowserUseManager+Support.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+Support.swift"; sourceTree = "<group>"; };
+		E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+TopNavAndLive.swift"; sourceTree = "<group>"; };
+		E5D4AA020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+DiffAndBrowser.swift"; sourceTree = "<group>"; };
+		E5D4AA030000000000000000 /* ToolLiveSheet+BottomBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+BottomBar.swift"; sourceTree = "<group>"; };
+		E5D4AA040000000000000000 /* ToolLiveSheet+PreviewViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+PreviewViews.swift"; sourceTree = "<group>"; };
+		E5D4AA050000000000000000 /* ToolLiveSheet+StatusBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+StatusBar.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
