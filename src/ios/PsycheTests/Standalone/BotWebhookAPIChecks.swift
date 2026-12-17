@@ -1588,11 +1588,7 @@ enum BotWebhookAPIChecks {
             expired == BotWaitNotice(status: .expired, text: "Stopped waiting for Check site after 2 hours."),
             "expired notice format"
         )
-        let expiredOneHour = BotWaitScheduler.ending(
-            for: shortWait,
-            verdict: nil,
-            now: baseTime.addingTimeInterval(3600)
-        )
+        let expiredOneHour = BotWaitScheduler.expiredNotice(for: shortWait)
         expect(
             expiredOneHour == BotWaitNotice(status: .expired, text: "Stopped waiting for File after 1 hour."),
             "expired notice uses singular hour"
