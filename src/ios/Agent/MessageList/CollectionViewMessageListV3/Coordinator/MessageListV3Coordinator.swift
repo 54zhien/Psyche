@@ -31,6 +31,7 @@ extension CollectionViewMessageListV3 {
         case userBrowsing
     }
 
+    @objc(PsycheMessageListV3Coordinator)
     final class Coordinator: NSObject, UICollectionViewDelegate, UIScrollViewDelegate, UICollectionViewDataSourcePrefetching {
         // Callbacks
         var onRetryMessage: ((UUID) -> Void)?

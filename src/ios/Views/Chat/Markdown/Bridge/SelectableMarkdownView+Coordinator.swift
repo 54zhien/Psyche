@@ -23,6 +23,7 @@ import UIKit
 extension SelectableMarkdownView {
     // MARK: Coordinator
 
+    @objc(PsycheSelectableMarkdownCoordinator)
     final class Coordinator: NSObject, UITextViewDelegate {
         var lastMarkdown: String = ""
         var lastRenderedContentHash: Int? = nil
