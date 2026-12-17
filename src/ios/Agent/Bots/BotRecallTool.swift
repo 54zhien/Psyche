@@ -285,7 +285,7 @@ enum BotRecallTool {
         guard let record = records.first(where: { $0.callId == query }) else {
             return "No earlier result in this conversation has call_id \"\(query)\"."
         }
-        return format(record)
+        return cut(format(record))
     }
 
     /// Up to three matching earlier results, newest first, joined and cut at
