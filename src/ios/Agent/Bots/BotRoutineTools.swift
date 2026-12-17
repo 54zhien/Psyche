@@ -259,23 +259,23 @@ enum BotRoutineToolHandlers {
         defaultBotId: String = "",
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let name = trimmedString(args, "name"), !name.isEmpty else {
+        guard let name = BotRoutineToolArgs.trimmedString(args, "name"), !name.isEmpty else {
             return BotRoutineToolResult.error("`name` is required.")
         }
-        guard let prompt = trimmedString(args, "prompt"), !prompt.isEmpty else {
+        guard let prompt = BotRoutineToolArgs.trimmedString(args, "prompt"), !prompt.isEmpty else {
             return BotRoutineToolResult.error("`prompt` is required.")
         }
-        let targetRaw = string(args, "target") ?? "bot"
+        let targetRaw = BotRoutineToolArgs.string(args, "target") ?? "bot"
         guard let kind = BotRoutineTargetKind.parse(targetRaw) else {
             return BotRoutineToolResult.error("Unknown target '\(targetRaw)'. Use bot, room_goal, or room_message.")
         }
         let fallbackBot = defaultBotId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let explicitBot = trimmedString(args, "bot_id")
+        let explicitBot = BotRoutineToolArgs.trimmedString(args, "bot_id")
         let ownerBotId = explicitBot ?? (fallbackBot.isEmpty ? "" : fallbackBot)
         if kind == .bot && ownerBotId.isEmpty {
             return BotRoutineToolResult.error("Bot routines need `bot_id` (or a current Bot).")
         }
-        let roomId = trimmedString(args, "room_id")
+        let roomId = BotRoutineToolArgs.trimmedString(args, "room_id")
         if kind != .bot && (roomId ?? "").isEmpty {
             return BotRoutineToolResult.error("Room routines need `room_id`.")
         }
@@ -298,7 +298,7 @@ enum BotRoutineToolHandlers {
             return BotRoutineToolResult.error(BotRoutineToolArgs.message(for: error))
         }
         let overlap: BotRoutineOverlapPolicy
-        if let rawOverlap = string(args, "overlap") {
+        if let rawOverlap = BotRoutineToolArgs.string(args, "overlap") {
             guard let parsed = BotRoutineOverlapPolicy.parse(rawOverlap) else {
                 return BotRoutineToolResult.error("Unknown overlap '\(rawOverlap)'. Use skip or queue.")
             }
@@ -306,15 +306,15 @@ enum BotRoutineToolHandlers {
         } else {
             overlap = .skip
         }
-        let timeoutMinutes = int(args, "timeout_minutes")
+        let timeoutMinutes = BotRoutineToolArgs.int(args, "timeout_minutes")
         if let timeoutMinutes = timeoutMinutes, timeoutMinutes <= 0 {
             return BotRoutineToolResult.error("`timeout_minutes` must be greater than 0.")
         }
-        let durationMinutes = int(args, "duration_minutes") ?? BotRoutineLimits.defaultDurationMinutes
+        let durationMinutes = BotRoutineToolArgs.int(args, "duration_minutes") ?? BotRoutineLimits.defaultDurationMinutes
         if durationMinutes <= 0 {
             return BotRoutineToolResult.error("`duration_minutes` must be greater than 0.")
         }
-        let mentions = stringArray(args, "mentions") ?? []
+        let mentions = BotRoutineToolArgs.stringArray(args, "mentions") ?? []
         let target = BotRoutineTarget(
             kind: kind,
             botId: kind == .bot ? ownerBotId : nil,
@@ -327,19 +327,19 @@ enum BotRoutineToolHandlers {
             prompt: prompt,
             target: target,
             botId: ownerBotId,
-            enabled: bool(args, "enabled") ?? true,
+            enabled: BotRoutineToolArgs.bool(args, "enabled") ?? true,
             schedule: schedule,
-            timeZone: string(args, "timezone") ?? string(args, "time_zone"),
+            timeZone: BotRoutineToolArgs.string(args, "timezone") ?? BotRoutineToolArgs.string(args, "time_zone"),
             durationMinutes: durationMinutes,
             timeoutMinutes: timeoutMinutes,
             overlap: overlap,
-            runOnStartup: bool(args, "run_on_startup") ?? false,
+            runOnStartup: BotRoutineToolArgs.bool(args, "run_on_startup") ?? false,
             checks: checks,
             checkState: nil,
-            deliverToRoomId: trimmedString(args, "deliver_to_room_id"),
-            pushLine: trimmedString(args, "push_line"),
-            continuity: bool(args, "continuity") ?? false,
-            sameConversation: bool(args, "same_conversation") ?? false,
+            deliverToRoomId: BotRoutineToolArgs.trimmedString(args, "deliver_to_room_id"),
+            pushLine: BotRoutineToolArgs.trimmedString(args, "push_line"),
+            continuity: BotRoutineToolArgs.bool(args, "continuity") ?? false,
+            sameConversation: BotRoutineToolArgs.bool(args, "same_conversation") ?? false,
             nextRunAt: nil,
             lastRunAt: nil,
             failureStreak: 0,
@@ -362,8 +362,8 @@ enum BotRoutineToolHandlers {
 
     static func list(args: [String: Any], engine: BotRoutineEngine) async -> BotRoutineToolResult {
         let routines = await engine.listRoutines(
-            botId: trimmedString(args, "bot_id"),
-            roomId: trimmedString(args, "room_id")
+            botId: BotRoutineToolArgs.trimmedString(args, "bot_id"),
+            roomId: BotRoutineToolArgs.trimmedString(args, "room_id")
         )
         return BotRoutineToolResult.ok([
             "count": routines.count,
@@ -376,31 +376,31 @@ enum BotRoutineToolHandlers {
         engine: BotRoutineEngine,
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let routineId = trimmedString(args, "routine_id"), !routineId.isEmpty else {
+        guard let routineId = BotRoutineToolArgs.trimmedString(args, "routine_id"), !routineId.isEmpty else {
             return BotRoutineToolResult.error("`routine_id` is required.")
         }
         guard let existing = await engine.routine(id: routineId) else {
             return BotRoutineToolResult.error("No routine with id '\(routineId)'.")
         }
         var updated = existing
-        if let rawName = string(args, "name") {
+        if let rawName = BotRoutineToolArgs.string(args, "name") {
             let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else {
                 return BotRoutineToolResult.error("`name` cannot be empty.")
             }
             updated.name = name
         }
-        if let rawPrompt = string(args, "prompt") {
+        if let rawPrompt = BotRoutineToolArgs.string(args, "prompt") {
             let prompt = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !prompt.isEmpty else {
                 return BotRoutineToolResult.error("`prompt` cannot be empty.")
             }
             updated.prompt = prompt
         }
-        if let enabled = bool(args, "enabled") {
+        if let enabled = BotRoutineToolArgs.bool(args, "enabled") {
             updated.enabled = enabled
         }
-        if let duration = int(args, "duration_minutes") {
+        if let duration = BotRoutineToolArgs.int(args, "duration_minutes") {
             guard duration > 0 else {
                 return BotRoutineToolResult.error("`duration_minutes` must be greater than 0.")
             }
@@ -409,35 +409,35 @@ enum BotRoutineToolHandlers {
         if args["timeout_minutes"] != nil || args["timeout_minutes"] is NSNull {
             if args["timeout_minutes"] is NSNull {
                 updated.timeoutMinutes = nil
-            } else if let timeout = int(args, "timeout_minutes") {
+            } else if let timeout = BotRoutineToolArgs.int(args, "timeout_minutes") {
                 guard timeout > 0 else {
                     return BotRoutineToolResult.error("`timeout_minutes` must be greater than 0.")
                 }
                 updated.timeoutMinutes = timeout
             }
         }
-        if let rawOverlap = string(args, "overlap") {
+        if let rawOverlap = BotRoutineToolArgs.string(args, "overlap") {
             guard let parsed = BotRoutineOverlapPolicy.parse(rawOverlap) else {
                 return BotRoutineToolResult.error("Unknown overlap '\(rawOverlap)'. Use skip or queue.")
             }
             updated.overlap = parsed
         }
-        if let runOnStartup = bool(args, "run_on_startup") {
+        if let runOnStartup = BotRoutineToolArgs.bool(args, "run_on_startup") {
             updated.runOnStartup = runOnStartup
         }
-        if let continuity = bool(args, "continuity") {
+        if let continuity = BotRoutineToolArgs.bool(args, "continuity") {
             updated.continuity = continuity
         }
-        if let sameConversation = bool(args, "same_conversation") {
+        if let sameConversation = BotRoutineToolArgs.bool(args, "same_conversation") {
             updated.sameConversation = sameConversation
         }
-        if let deliver = trimmedString(args, "deliver_to_room_id") {
+        if let deliver = BotRoutineToolArgs.trimmedString(args, "deliver_to_room_id") {
             updated.deliverToRoomId = deliver
         }
-        if let pushLine = string(args, "push_line") {
+        if let pushLine = BotRoutineToolArgs.string(args, "push_line") {
             updated.pushLine = pushLine
         }
-        if let timeZone = string(args, "timezone") ?? string(args, "time_zone") {
+        if let timeZone = BotRoutineToolArgs.string(args, "timezone") ?? BotRoutineToolArgs.string(args, "time_zone") {
             updated.timeZone = timeZone.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if args["checks"] != nil {
@@ -449,7 +449,7 @@ enum BotRoutineToolHandlers {
         }
         if args["target"] != nil || args["room_id"] != nil || args["mentions"] != nil || args["bot_id"] != nil {
             let kind: BotRoutineTargetKind
-            if let rawTarget = string(args, "target") {
+            if let rawTarget = BotRoutineToolArgs.string(args, "target") {
                 guard let parsed = BotRoutineTargetKind.parse(rawTarget) else {
                     return BotRoutineToolResult.error("Unknown target '\(rawTarget)'. Use bot, room_goal, or room_message.")
                 }
@@ -457,21 +457,21 @@ enum BotRoutineToolHandlers {
             } else {
                 kind = existing.target.kind
             }
-            let ownerBotId = trimmedString(args, "bot_id") ?? existing.botId
+            let ownerBotId = BotRoutineToolArgs.trimmedString(args, "bot_id") ?? existing.botId
             let targetBotId: String?
             if kind == .bot {
-                targetBotId = trimmedString(args, "bot_id") ?? existing.target.botId ?? existing.botId
+                targetBotId = BotRoutineToolArgs.trimmedString(args, "bot_id") ?? existing.target.botId ?? existing.botId
                 if (targetBotId ?? "").isEmpty {
                     return BotRoutineToolResult.error("Bot routines need `bot_id`.")
                 }
             } else {
                 targetBotId = nil
             }
-            let roomId = trimmedString(args, "room_id") ?? existing.target.roomId
+            let roomId = BotRoutineToolArgs.trimmedString(args, "room_id") ?? existing.target.roomId
             if kind != .bot && (roomId ?? "").isEmpty {
                 return BotRoutineToolResult.error("Room routines need `room_id`.")
             }
-            let mentions = stringArray(args, "mentions") ?? existing.target.mentions
+            let mentions = BotRoutineToolArgs.stringArray(args, "mentions") ?? existing.target.mentions
             updated.botId = ownerBotId
             updated.target = BotRoutineTarget(
                 kind: kind,
@@ -498,7 +498,7 @@ enum BotRoutineToolHandlers {
         engine: BotRoutineEngine,
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let routineId = trimmedString(args, "routine_id"), !routineId.isEmpty else {
+        guard let routineId = BotRoutineToolArgs.trimmedString(args, "routine_id"), !routineId.isEmpty else {
             return BotRoutineToolResult.error("`routine_id` is required.")
         }
         let resumeAt: Date?
@@ -510,8 +510,8 @@ enum BotRoutineToolHandlers {
         } else {
             resumeAt = nil
         }
-        let by = trimmedString(args, "by") ?? "person"
-        let reason = trimmedString(args, "reason")
+        let by = BotRoutineToolArgs.trimmedString(args, "by") ?? "person"
+        let reason = BotRoutineToolArgs.trimmedString(args, "reason")
         do {
             guard let paused = try await engine.pause(
                 routineId: routineId,
@@ -536,7 +536,7 @@ enum BotRoutineToolHandlers {
         engine: BotRoutineEngine,
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let routineId = trimmedString(args, "routine_id"), !routineId.isEmpty else {
+        guard let routineId = BotRoutineToolArgs.trimmedString(args, "routine_id"), !routineId.isEmpty else {
             return BotRoutineToolResult.error("`routine_id` is required.")
         }
         do {
@@ -556,7 +556,7 @@ enum BotRoutineToolHandlers {
         engine: BotRoutineEngine,
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let routineId = trimmedString(args, "routine_id"), !routineId.isEmpty else {
+        guard let routineId = BotRoutineToolArgs.trimmedString(args, "routine_id"), !routineId.isEmpty else {
             return BotRoutineToolResult.error("`routine_id` is required.")
         }
         do {
@@ -576,7 +576,7 @@ enum BotRoutineToolHandlers {
         engine: BotRoutineEngine,
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let routineId = trimmedString(args, "routine_id"), !routineId.isEmpty else {
+        guard let routineId = BotRoutineToolArgs.trimmedString(args, "routine_id"), !routineId.isEmpty else {
             return BotRoutineToolResult.error("`routine_id` is required.")
         }
         do {
@@ -598,7 +598,7 @@ enum BotRoutineToolHandlers {
         engine: BotRoutineEngine,
         now: Date = Date()
     ) async -> BotRoutineToolResult {
-        guard let token = trimmedString(args, "token"), !token.isEmpty else {
+        guard let token = BotRoutineToolArgs.trimmedString(args, "token"), !token.isEmpty else {
             return BotRoutineToolResult.error("`token` is required.")
         }
         do {
@@ -614,8 +614,8 @@ enum BotRoutineToolHandlers {
     }
 
     static func runs(args: [String: Any], engine: BotRoutineEngine) async -> BotRoutineToolResult {
-        let limit = min(100, max(1, int(args, "limit") ?? 20))
-        let history = await engine.runs(routineId: trimmedString(args, "routine_id"), limit: limit)
+        let limit = min(100, max(1, BotRoutineToolArgs.int(args, "limit") ?? 20))
+        let history = await engine.runs(routineId: BotRoutineToolArgs.trimmedString(args, "routine_id"), limit: limit)
         return BotRoutineToolResult.ok([
             "count": history.count,
             "runs": history.map { BotRoutineToolJSON.run($0) },
@@ -632,7 +632,7 @@ enum BotRoutineToolArgs {
     }
 
     static func trimmedString(_ args: [String: Any], _ key: String) -> String? {
-        guard let value = string(args, key) else { return nil }
+        guard let value = BotRoutineToolArgs.string(args, key) else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -824,7 +824,7 @@ enum BotRoutineToolArgs {
         ]
         let hasAny = scheduleKeys.contains { args[$0] != nil }
         if !hasAny { return nil }
-        let rawType = string(args, "schedule_type") ?? string(args, "schedule")
+        let rawType = BotRoutineToolArgs.string(args, "schedule_type") ?? BotRoutineToolArgs.string(args, "schedule")
         let type = (rawType ?? existing?.typeName ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
@@ -840,7 +840,7 @@ enum BotRoutineToolArgs {
             }
             return .once(at: at)
         case "interval":
-            var every: Int? = int(args, "every_minutes")
+            var every: Int? = BotRoutineToolArgs.int(args, "every_minutes")
             if every == nil, case .interval(let existingEvery, _, _, _, _)? = existing {
                 every = existingEvery
             }
@@ -852,14 +852,14 @@ enum BotRoutineToolArgs {
                 anchor = existingAnchor
             }
             let resolvedAnchor = anchor ?? now
-            var weekdays: [Int] = intArray(args, "weekdays") ?? []
+            var weekdays: [Int] = BotRoutineToolArgs.intArray(args, "weekdays") ?? []
             if args["weekdays"] == nil, case .interval(_, _, let existingDays, _, _)? = existing {
                 weekdays = existingDays
             }
             var window: BotRoutineDailyWindow? = nil
             if args["window_start"] != nil || args["window_end"] != nil {
-                guard let startRaw = string(args, "window_start"),
-                      let endRaw = string(args, "window_end"),
+                guard let startRaw = BotRoutineToolArgs.string(args, "window_start"),
+                      let endRaw = BotRoutineToolArgs.string(args, "window_end"),
                       let start = BotRoutineTimeOfDay.parse(startRaw),
                       let end = BotRoutineTimeOfDay.parse(endRaw) else {
                     throw BotRoutineEngineError.invalidInput("`window_start` and `window_end` must both be HH:MM times.")
@@ -881,7 +881,7 @@ enum BotRoutineToolArgs {
             )
         case "daily", "weekly":
             let time: BotRoutineTimeOfDay
-            if let rawTime = string(args, "time") {
+            if let rawTime = BotRoutineToolArgs.string(args, "time") {
                 guard let parsed = BotRoutineTimeOfDay.parse(rawTime) else {
                     throw BotRoutineScheduleValidationError.invalidTime(rawTime)
                 }
@@ -893,7 +893,7 @@ enum BotRoutineToolArgs {
             } else {
                 throw BotRoutineEngineError.invalidInput("A \(type) schedule needs `time` as HH:MM.")
             }
-            var weekdays: [Int] = intArray(args, "weekdays") ?? []
+            var weekdays: [Int] = BotRoutineToolArgs.intArray(args, "weekdays") ?? []
             if args["weekdays"] == nil {
                 if case .daily(_, let existingDays)? = existing {
                     weekdays = existingDays
@@ -909,14 +909,14 @@ enum BotRoutineToolArgs {
             }
             return .daily(time: time, weekdays: weekdays)
         case "cron":
-            var expr: String? = string(args, "expr") ?? string(args, "cron")
+            var expr: String? = BotRoutineToolArgs.string(args, "expr") ?? BotRoutineToolArgs.string(args, "cron")
             if expr == nil, case .cron(let existingExpr, _)? = existing {
                 expr = existingExpr
             }
             guard let cronExpr = expr?.trimmingCharacters(in: .whitespacesAndNewlines), !cronExpr.isEmpty else {
                 throw BotRoutineEngineError.invalidInput("A cron schedule needs `expr` (5 fields: minute hour day-of-month month day-of-week).")
             }
-            var timeZone = string(args, "timezone") ?? string(args, "time_zone")
+            var timeZone = BotRoutineToolArgs.string(args, "timezone") ?? BotRoutineToolArgs.string(args, "time_zone")
             if timeZone == nil, case .cron(_, let existingZone)? = existing {
                 timeZone = existingZone
             }
