@@ -338,7 +338,7 @@ enum BotAPIHostChecks {
         let sanitized = BotHTTPResponseSerializer.serialize(
             status: 400,
             headers: ["X-Evil": "a\r\nInjected: b"],
-            body: data()
+            body: data("")
         )
         let sanitizedText = String(decoding: sanitized, as: UTF8.self)
         expect(sanitizedText.contains("Content-Type: application/json; charset=utf-8\r\n"), "default content type")
