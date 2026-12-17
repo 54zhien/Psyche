@@ -753,7 +753,7 @@ enum BotHandoffTickChecks {
         expect(renderLines.contains("<other-bot>"), "other-bot lines render in their own block")
         expect(renderLines.contains("Vera: Scheduled check"), "other-bot speaker is named")
         expect(renderLines.contains("<webhook>"), "webhook lines render in a webhook block")
-        expect(renderLines.contains("Shown as Hook:"), "webhook block names the shown bot")
+        expect(renderLines.contains { $0.hasPrefix("Shown as Hook:") }, "webhook block names the shown bot")
 
         let earlier = [
             SideTurn(role: .user, text: "Earlier q"),

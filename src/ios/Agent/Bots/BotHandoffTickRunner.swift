@@ -215,8 +215,6 @@ actor BotHandoffTickRunner {
         stopReason = nil
         sessionStartedAt = startedAt
         idleSince = nil
-        backgroundSince = nil
-        backgroundTicks = 0
         kickPending = false
         lastPace = nil
         lastReport = nil
