@@ -19,11 +19,11 @@
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.42
+        "opacity": 0.5
       },
       "translucency": {
         "enabled": true,
-        "value": 0.08
+        "value": 0.5
       },
       "specular": true,
       "lighting": "individual"
@@ -37,15 +37,11 @@
   },
   "fill-specializations": [
     {
-      "value": {
-        "solid": "srgb:0.00000000,0.00000000,0.00000000,1.00000000"
-      }
+      "value": "system-dark"
     },
     {
       "appearance": "dark",
-      "value": {
-        "solid": "srgb:0.00000000,0.00000000,0.00000000,1.00000000"
-      }
+      "value": "system-dark"
     }
   ]
 }
