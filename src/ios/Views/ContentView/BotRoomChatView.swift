@@ -322,6 +322,8 @@ struct BotRoomChatView: View {
 
     private var bottomOverlayStack: some View {
         VStack(spacing: PsycheSpacing.sm) {
+            roomApprovalBanners
+
             if isRoundActive {
                 liveSpeakerBanner
                     .padding(.horizontal, PsycheSpacing.lg)
@@ -340,6 +342,17 @@ struct BotRoomChatView: View {
         .padding(.top, PsycheSpacing.xs)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isRoundActive)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: activeMentionMatch?.query)
+    }
+
+    /// Pending tool-approval cards for member bots' room sessions.
+    /// Room turns run in `room-<roomId>-<botId>` sessions, and an `.ask` tool
+    /// call suspends inside `BotApprovalCenter` until someone approves or
+    /// denies it. Without this host the room shows "… is replying…" forever
+    /// with no visible way to answer the request.
+    private var roomApprovalBanners: some View {
+        ForEach(room?.memberBotIds ?? [], id: \.self) { botId in
+            BotApprovalBannerHost(sessionId: "room-\(roomId)-\(botId)")
+        }
     }
 
     private var liveSpeakerBanner: some View {
