@@ -11,6 +11,15 @@
 
 import Foundation
 
+// Standalone compile shim for the app-localization helper used by BotWebhookStore.
+func AppLocalized(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String {
+    String(localized: key)
+}
+
+func AppLocalized(_ key: StaticString, comment: StaticString? = nil) -> String {
+    key.description
+}
+
 final class CheckClock: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Date
