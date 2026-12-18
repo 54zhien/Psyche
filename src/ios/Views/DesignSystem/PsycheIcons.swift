@@ -1086,7 +1086,6 @@ struct PsycheAppIconPreview: View {
             Image("PsycheSereneIconDark")
                 .resizable()
                 .scaledToFit()
-                .scaleEffect(1.2)
                 .background(Color.black)
                 .clipped()
         } else if let light = UIImage(named: "AppIcon60x60") {

@@ -5,66 +5,28 @@
         {
           "glass": true,
           "hidden": false,
-          "image-name": "PsycheSerene-Light.svg",
-          "name": "Psyche Serene (Light)",
+          "image-name": "PsycheButterfly.png",
+          "name": "Psyche Butterfly",
           "position": {
-            "scale": 1.2,
+            "scale": 1,
             "translation-in-points": [
               0,
               0
             ]
           },
-          "opacity": 1,
-          "fill-specializations": [
-            {
-              "value": {
-                "solid": "srgb:0.14509804,0.13725490,0.15686275,1.00000000"
-              }
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.14509804,0.13725490,0.15686275,1.00000000"
-              }
-            }
-          ]
+          "opacity": 1
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.24
+        "opacity": 0.42
       },
       "translucency": {
         "enabled": true,
-        "value": 0.22
+        "value": 0.08
       },
       "specular": true,
       "lighting": "individual"
-    },
-    {
-      "layers": [
-        {
-          "glass": false,
-          "hidden": false,
-          "image-name": "Light-Lavender-Halo.png",
-          "name": "Lavender Halo",
-          "hidden-specializations": [
-            {
-              "appearance": "tinted",
-              "value": true
-            }
-          ]
-        }
-      ],
-      "shadow": {
-        "kind": "none",
-        "opacity": 0
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      },
-      "specular": false
     }
   ],
   "supported-platforms": {
@@ -76,13 +38,13 @@
   "fill-specializations": [
     {
       "value": {
-        "solid": "srgb:0.96078431,0.95686275,0.94901961,1.00000000"
+        "solid": "srgb:1.00000000,1.00000000,1.00000000,1.00000000"
       }
     },
     {
       "appearance": "dark",
       "value": {
-        "solid": "srgb:0.96078431,0.95686275,0.94901961,1.00000000"
+        "solid": "srgb:1.00000000,1.00000000,1.00000000,1.00000000"
       }
     }
   ]

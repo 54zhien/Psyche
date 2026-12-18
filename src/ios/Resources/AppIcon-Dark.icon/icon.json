@@ -5,10 +5,10 @@
         {
           "glass": true,
           "hidden": false,
-          "image-name": "PsycheSerene-Dark-Lavender.png",
-          "name": "Psyche Serene (Dark)",
+          "image-name": "PsycheButterfly.png",
+          "name": "Psyche Butterfly",
           "position": {
-            "scale": 1.2,
+            "scale": 1,
             "translation-in-points": [
               0,
               0
@@ -19,11 +19,11 @@
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.24
+        "opacity": 0.42
       },
       "translucency": {
         "enabled": true,
-        "value": 0.22
+        "value": 0.08
       },
       "specular": true,
       "lighting": "individual"
