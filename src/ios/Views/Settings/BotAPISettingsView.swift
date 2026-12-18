@@ -49,7 +49,7 @@ struct BotAPISettingsView: View {
                         Text("Endpoint storage is unreadable")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(PsycheColors.statusErrorText)
-                        Text(service.store.loadErrorDescription ?? "The saved endpoints file could not be decoded. New endpoints cannot be saved until it is repaired or removed.")
+                        Text(verbatim: service.store.loadErrorDescription ?? AppLocalized("The saved endpoints file could not be decoded. New endpoints cannot be saved until it is repaired or removed."))
                             .font(.caption)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
@@ -147,7 +147,7 @@ struct BotAPISettingsView: View {
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
                 Spacer(minLength: 8)
-                Text(service.statusDescription)
+                Text(verbatim: service.statusDescription)
                     .font(.footnote)
                     .foregroundStyle(service.isRunning ? Color.green : PsycheColors.textSecondary)
                     .multilineTextAlignment(.trailing)
@@ -173,7 +173,7 @@ struct BotAPISettingsView: View {
                     .font(.footnote.weight(.semibold))
                 }
                 if let portError {
-                    Text(portError)
+                    Text(verbatim: portError)
                         .font(.caption)
                         .foregroundStyle(PsycheColors.statusErrorText)
                 }
@@ -243,7 +243,7 @@ struct BotAPISettingsView: View {
                 }
 
                 if let actionError {
-                    Text(actionError)
+                    Text(verbatim: actionError)
                         .font(.caption)
                         .foregroundStyle(PsycheColors.statusErrorText)
                         .settingsSectionFooter()
@@ -252,16 +252,16 @@ struct BotAPISettingsView: View {
         } header: {
             Text("Endpoints")
         } footer: {
-            Text(endpointsFooter(endpoints))
+            Text(verbatim: endpointsFooter(endpoints))
                 .settingsSectionFooter()
         }
     }
 
     private func endpointsFooter(_ endpoints: [BotWebhookEndpoint]) -> String {
         if endpoints.count > 1 {
-            return "Multiple endpoints exist for this Bot; the router authenticates with the first one only. Delete the extra endpoints."
+            return AppLocalized("Multiple endpoints exist for this Bot; the router authenticates with the first one only. Delete the extra endpoints.")
         }
-        return "Each Bot has one API endpoint. The key is stored only as a hash and is shown a single time when created or rotated. Clients send it as `Authorization: Bearer <key>`."
+        return AppLocalized("Each Bot has one API endpoint. The key is stored only as a hash and is shown a single time when created or rotated. Clients send it as `Authorization: Bearer <key>`.")
     }
 
     private func endpointCard(_ endpoint: BotWebhookEndpoint, bot: BotProfile) -> some View {
@@ -271,7 +271,7 @@ struct BotAPISettingsView: View {
                     Text(endpoint.name)
                         .font(PsycheTypography.bodyLarge.weight(.semibold))
                         .foregroundStyle(PsycheColors.textPrimary)
-                    Text(endpoint.enabled ? "Enabled" : "Disabled")
+                    Text(verbatim: endpoint.enabled ? AppLocalized("Enabled") : AppLocalized("Disabled"))
                         .font(.caption)
                         .foregroundStyle(endpoint.enabled ? Color.green : PsycheColors.textSecondary)
                 }
@@ -287,13 +287,13 @@ struct BotAPISettingsView: View {
                 .tint(.green)
             }
 
-            Text("ID: \(endpoint.id)")
+            Text(verbatim: AppLocalized("ID: \(endpoint.id)"))
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(PsycheColors.textSecondary)
                 .textSelection(.enabled)
 
             if let lastCalledAt = endpoint.lastCalledAt {
-                Text("Last called \(lastCalledAt.formatted(date: .abbreviated, time: .shortened)) · \(endpoint.callCount) calls")
+                Text(verbatim: AppLocalized("Last called \(lastCalledAt.formatted(date: .abbreviated, time: .shortened)) · \(endpoint.callCount) calls"))
                     .font(.caption)
                     .foregroundStyle(PsycheColors.textSecondary)
             }
@@ -319,9 +319,9 @@ struct BotAPISettingsView: View {
 
     private func requestURLsSection(bot: BotProfile) -> some View {
         Section {
-            urlRow(title: "Base URL", value: service.baseURL(), field: "base")
-            urlRow(title: "Messages (POST send / GET poll)", value: service.messagesURL(botId: bot.id), field: "messages")
-            urlRow(title: "Status", value: service.statusURL(botId: bot.id), field: "status")
+            urlRow(title: AppLocalized("Base URL"), value: service.baseURL(), field: "base")
+            urlRow(title: AppLocalized("Messages (POST send / GET poll)"), value: service.messagesURL(botId: bot.id), field: "messages")
+            urlRow(title: AppLocalized("Status"), value: service.statusURL(botId: bot.id), field: "status")
         } header: {
             Text("Request URLs")
         } footer: {
@@ -333,7 +333,7 @@ struct BotAPISettingsView: View {
     private func urlRow(title: String, value: String, field: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(verbatim: title)
                     .font(.caption)
                     .foregroundStyle(PsycheColors.textSecondary)
                 Text(verbatim: value)
@@ -348,7 +348,7 @@ struct BotAPISettingsView: View {
             Button {
                 copyToPasteboard(value, field: field)
             } label: {
-                Text(copiedField == field ? "Copied" : "Copy")
+                Text(verbatim: copiedField == field ? AppLocalized("Copied") : AppLocalized("Copy"))
                     .font(.caption.weight(.semibold))
             }
             .buttonStyle(.borderless)
@@ -368,12 +368,12 @@ struct BotAPISettingsView: View {
             } else {
                 ForEach(attempts, id: \.id) { attempt in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(attempt.method) \(attempt.path)")
+                        Text(verbatim: "\(attempt.method) \(attempt.path)")
                             .font(.system(.footnote, design: .monospaced))
                             .foregroundStyle(PsycheColors.textPrimary)
                             .lineLimit(2)
                             .truncationMode(.middle)
-                        Text("\(attempt.status) · \(attempt.outcome.rawValue.capitalized) · \(attempt.timestamp.formatted(date: .abbreviated, time: .shortened))")
+                        Text(verbatim: "\(attempt.status) · \(attemptOutcomeLabel(attempt.outcome)) · \(attempt.timestamp.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption)
                             .foregroundStyle(PsycheColors.textSecondary)
                         if let note = attempt.note, !note.isEmpty {
@@ -400,12 +400,12 @@ struct BotAPISettingsView: View {
         guard let value = Int(trimmed),
               let port = UInt16(exactly: value),
               BotAPIConfiguration.isValidPort(port) else {
-            portError = "Enter a port between 1024 and 65535"
+            portError = AppLocalized("Enter a port between 1024 and 65535")
             return
         }
         portError = nil
         if !service.setPort(port) {
-            portError = "Enter a port between 1024 and 65535"
+            portError = AppLocalized("Enter a port between 1024 and 65535")
         }
         portFocused = false
     }
@@ -467,6 +467,19 @@ struct BotAPISettingsView: View {
         refreshTick += 1
     }
 
+    private func attemptOutcomeLabel(_ outcome: BotWebhookAttemptOutcome) -> String {
+        switch outcome {
+        case .accepted:
+            return AppLocalized("Accepted")
+        case .rejected:
+            return AppLocalized("Rejected")
+        case .ignored:
+            return AppLocalized("Ignored")
+        case .duplicate:
+            return AppLocalized("Duplicate request")
+        }
+    }
+
     private func copyToPasteboard(_ value: String, field: String) {
         UIPasteboard.general.string = value
         copiedField = field
@@ -518,7 +531,7 @@ private struct BotAPIKeyRevealSheet: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            Text(copied ? "Copied" : "Copy Key")
+                            Text(verbatim: copied ? AppLocalized("Copied") : AppLocalized("Copy Key"))
                             Spacer()
                         }
                         .font(PsycheTypography.bodyLarge)

@@ -65,6 +65,10 @@ struct BridgedWholeMessageV3: View {
         // measured against the padded width, and the height precalc
         // (`measureUserBubbleHeight`, :3756) documents that same geometry.
         .padding(.horizontal, message.agentCallback != nil ? AgentCallbackCellView.horizontalInset : 0)
+        // [bot-handoff-card] The delegation card is a full-width system card,
+        // so it gets the same inset outside the cap (callback and handoff are
+        // mutually exclusive, so at most one of the two lines applies).
+        .padding(.horizontal, message.botHandoffEnvelope != nil ? AgentCallbackCellView.horizontalInset : 0)
         // [T-in-chat-search] Compacted rows are drawn at half opacity; their
         // search highlights use stronger colours to stay visible.
         .environment(\.chatSearchDimmed, message.isCompactedHistory)

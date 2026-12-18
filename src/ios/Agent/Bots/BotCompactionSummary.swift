@@ -213,3 +213,70 @@ enum BotCompactionSummary {
         return BotContextRebuild.boundedContextText(combined, limit: BotContextRebuild.maxSummaryBytes)
     }
 }
+
+/// Lightweight description of one earlier Bot part, used when seeding a new part.
+struct BotPartDescriptor: Equatable, Sendable {
+    let index: Int
+    let title: String
+    let sessionId: String
+    let isArchived: Bool
+
+    init(index: Int, title: String, sessionId: String, isArchived: Bool) {
+        self.index = index
+        self.title = title
+        self.sessionId = sessionId
+        self.isArchived = isArchived
+    }
+}
+
+extension BotCompactionSummary {
+    static let handoffRecentMessageCount = 6
+    static let handoffMaxRecentChars = 4_500
+
+    /// Builds the handoff package seeded into the next part. `recentEntries` is
+    /// the previous part's replay history (usually ending with the last reply).
+    static func handoffText(
+        summary: String,
+        recentEntries: [BotReplayEntry],
+        previousPartIndex: Int,
+        earlierParts: [BotPartDescriptor] = []
+    ) -> String {
+        var sections: [String] = []
+        let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSummary.isEmpty {
+            sections.append(BotContextRebuild.boundedContextText(trimmedSummary, limit: BotContextRebuild.maxSummaryBytes))
+        }
+
+        let conversational = recentEntries.filter { entry in
+            let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return false }
+            if entry.id == "prior-summary" { return false }
+            if text.hasPrefix("[Tool ") || text.hasPrefix("[Result") { return false }
+            if text.hasPrefix("<bot-handoff>") || text.hasPrefix("<context-summary>") { return false }
+            return true
+        }
+        let recent = Array(conversational.suffix(handoffRecentMessageCount))
+        if !recent.isEmpty {
+            let lines = recent.map { entry -> String in
+                let label = entry.role == .user ? "User" : "Assistant"
+                let bounded = BotContextRebuild.boundedContextText(entry.text.trimmingCharacters(in: .whitespacesAndNewlines), limit: 1_200)
+                return "\(label): \(bounded)"
+            }
+            let block = "Recent messages from Part \(max(1, previousPartIndex)) (most recent last):\n" + lines.joined(separator: "\n")
+            sections.append(BotContextRebuild.boundedContextText(block, limit: handoffMaxRecentChars))
+        }
+
+        if !earlierParts.isEmpty {
+            let lines = earlierParts.map { part -> String in
+                let title = part.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let label = title.isEmpty ? "Part \(part.index)" : "Part \(part.index) — \(title)"
+                let archivedSuffix = part.isArchived ? " [archived]" : ""
+                return "- \(label) (session \(part.sessionId))\(archivedSuffix)"
+            }
+            sections.append("Earlier parts:\n" + lines.joined(separator: "\n"))
+        }
+
+        sections.append("Earlier parts are saved in full. This Bot can call `read_own_chat` with a query to search its own earlier parts, side threads, and condensed messages whenever it needs details no longer shown above.")
+        return sections.joined(separator: "\n\n")
+    }
+}

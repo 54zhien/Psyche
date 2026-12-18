@@ -567,6 +567,7 @@ extension AIChatViewModel {
                          AIChatViewModel.startThreadToolName,
                          AIChatViewModel.listThreadsToolName,
                          AIChatViewModel.closeThreadToolName,
+                         AIChatViewModel.readOwnChatToolName,
                          AIChatViewModel.listBotsToolName,
                          AIChatViewModel.createBotToolName,
                          AIChatViewModel.updateBotProfileToolName,

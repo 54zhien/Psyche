@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld / %lld characters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld 个字符"
+          }
+        }
+      }
+    },
+    "%@ wants to use %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wants to use %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 想要使用 %@"
+          }
+        }
+      }
+    },
     "128000" : {
 
     },
@@ -19286,6 +19320,23 @@
         }
       }
     },
+    "A new API key will be generated and shown once. Clients authenticate with it as a Bearer token." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new API key will be generated and shown once. Clients authenticate with it as a Bearer token."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将生成一个新的 API 密钥并仅显示一次。客户端使用它作为 Bearer token 进行身份验证。"
+          }
+        }
+      }
+    },
     "A new chat for each run" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21671,6 +21722,74 @@
         }
       }
     },
+    "About Me is shared across your non-private Bots. %@ reads it in every conversation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Me is shared across your non-private Bots. %@ reads it in every conversation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“关于我”在你的非私密 Bot 之间共享。%@ 会在每次对话中读取它。"
+          }
+        }
+      }
+    },
+    "About Me is shared across your Bots. %@ is private, so it never reads it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Me is shared across your Bots. %@ is private, so it never reads it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“关于我”在你的 Bot 之间共享。%@ 是私密 Bot，因此永远不会读取它。"
+          }
+        }
+      }
+    },
+    "About Me is over the character limit. Shorten it and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Me is over the character limit. Shorten it and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“关于我”已超出字符上限，请缩短后重试。"
+          }
+        }
+      }
+    },
+    "About Me" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Me"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于我"
+          }
+        }
+      }
+    },
     "About Psyche" : {
       "localizations" : {
         "de" : {
@@ -22003,6 +22122,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "高於服務商上報的 %lld 上限 — API 可能會拒絕請求。"
+          }
+        }
+      }
+    },
+    "Accepted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accepted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已接受"
           }
         }
       }
@@ -30236,6 +30372,40 @@
         }
       }
     },
+    "Allow runs the tool call once for this request. Deny refuses it and tells the Bot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow runs the tool call once for this request. Deny refuses it and tells the Bot."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许会为此请求运行一次工具调用；拒绝会拒绝该调用并告知 Bot。"
+          }
+        }
+      }
+    },
+    "Allow tool call once" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow tool call once"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许工具调用一次"
+          }
+        }
+      }
+    },
     "Allow writes" : {
       "localizations" : {
         "de" : {
@@ -31629,6 +31799,40 @@
         }
       }
     },
+    "Always allow is limited to 200 entries." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow is limited to 200 entries."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总是允许最多 200 条。"
+          }
+        }
+      }
+    },
+    "Always allow matches tool names or patterns (for example mcp__*__read_*). Up to 200 entries, normalized to lowercase. Entries can approve writes, destructive actions, or sends, but never a question to a person." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow matches tool names or patterns (for example mcp__*__read_*). Up to 200 entries, normalized to lowercase. Entries can approve writes, destructive actions, or sends, but never a question to a person."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总是允许会匹配工具名称或模式（例如 mcp__*__read_*）。最多 200 条，并规范化为小写。条目可以批准写入、破坏性操作或发送，但绝不会批准向人提问。"
+          }
+        }
+      }
+    },
     "Always allowed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32526,6 +32730,23 @@
         }
       }
     },
+    "Analytics" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analytics"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分析"
+          }
+        }
+      }
+    },
     "Analyze Sleep" : {
       "localizations" : {
         "de" : {
@@ -32942,6 +33163,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已回答：%@"
+          }
+        }
+      }
+    },
+    "Answers questions about your business data with figures, charts and tables, and shows where each number came from." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answers questions about your business data with figures, charts and tables, and shows where each number came from."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用数字、图表和表格回答关于你的业务数据的问题，并展示每个数字的来源。"
           }
         }
       }
@@ -34299,6 +34537,108 @@
         }
       }
     },
+    "Approvals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审批"
+          }
+        }
+      }
+    },
+    "Approval Mode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval Mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准模式"
+          }
+        }
+      }
+    },
+    "Apply the safe read rules below. Every other action asks unless explicitly always allowed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply the safe read rules below. Every other action asks unless explicitly always allowed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用下方的安全读取规则。其他每个操作都会询问，除非明确设为总是允许。"
+          }
+        }
+      }
+    },
+    "Approve for me" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve for me"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动为我批准"
+          }
+        }
+      }
+    },
+    "Approval prompt unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval prompt unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授权提示不可用"
+          }
+        }
+      }
+    },
+    "Approval request cancelled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval request cancelled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授权请求已取消"
+          }
+        }
+      }
+    },
     "Archive" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34363,6 +34703,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已归档（%lld）"
+          }
+        }
+      }
+    },
+    "Archived finding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived finding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已归档"
           }
         }
       }
@@ -35431,6 +35788,57 @@
         }
       }
     },
+    "Ask about your business in plain words and get the number, what changed and why. It reads your data app without changing anything, works out every figure in a query, and draws the answer as a headline figure, a chart and a table beside the conversation. Each answer names its source, dates and filters, so anyone can check it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask about your business in plain words and get the number, what changed and why. It reads your data app without changing anything, works out every figure in a query, and draws the answer as a headline figure, a chart and a table beside the conversation. Each answer names its source, dates and filters, so anyone can check it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用平实的语言询问你的业务，即可获得数字、变化及其原因。它会读取你的数据应用而不做任何更改，在查询中计算每个数字，并把答案以核心数字、图表和表格的形式展示在对话旁。每个答案都会注明来源、日期和筛选条件，任何人都能核查。"
+          }
+        }
+      }
+    },
+    "Ask before every action except safe reads of this Bot's own files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask before every action except safe reads of this Bot's own files."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除安全读取此 Bot 自身文件外，每个操作前都会询问。"
+          }
+        }
+      }
+    },
+    "Ask every time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask every time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次都询问"
+          }
+        }
+      }
+    },
     "Ask for confirmation when you tap the stop button while a task is running, so an accidental tap does not end a long run." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35473,6 +35881,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "任務執行時點按停止按鈕會先要求確認，避免誤觸中斷長時間執行的任務。預設關閉。也可以長按停止按鈕切換。"
+          }
+        }
+      }
+    },
+    "Asked: \"%@\"" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asked: \"%@\""
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "询问：\"%@\""
+          }
+        }
+      }
+    },
+    "Ask it anything that needs more than one search: which option to pick, what is true, what changed. It checks the scope with you when a question is open to more than one reading, shows its plan, reads widely and compares the options. The brief opens beside the chat with the answer, how sure it is, the key findings and a comparison table, and the full report is saved with every source linked." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask it anything that needs more than one search: which option to pick, what is true, what changed. It checks the scope with you when a question is open to more than one reading, shows its plan, reads widely and compares the options. The brief opens beside the chat with the answer, how sure it is, the key findings and a comparison table, and the full report is saved with every source linked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以向它询问任何需要不止一次搜索的问题：该选哪个方案、事实是什么、发生了什么变化。当问题可能有多种理解时，它会与你确认范围，展示计划，广泛阅读并比较各个选项。简报会在对话旁打开，包含答案、确信程度、关键发现和对比表格，完整报告会被保存并链接每个来源。"
           }
         }
       }
@@ -38584,6 +39026,23 @@
         }
       }
     },
+    "Auto-accept edits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-accept edits"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动接受编辑"
+          }
+        }
+      }
+    },
     "Auto-focus input after reply" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39325,6 +39784,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動重試"
+          }
+        }
+      }
+    },
+    "Automatically approve safe read-only operations. Writes, destructive actions, and network sends still ask unless listed under Always allow." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically approve safe read-only operations. Writes, destructive actions, and network sends still ask unless listed under Always allow."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动批准安全只读操作。写入、破坏性操作和网络发送仍会询问，除非已列在“总是允许”下。"
+          }
+        }
+      }
+    },
+    "Automatically approve only the safe read-only operations enabled below. Writes, destructive shell commands, and network sends still ask unless always allowed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically approve only the safe read-only operations enabled below. Writes, destructive shell commands, and network sends still ask unless always allowed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅自动批准下方启用的安全只读操作。写入、破坏性 shell 命令和网络发送仍会询问，除非已设为总是允许。"
           }
         }
       }
@@ -42449,6 +42942,23 @@
         }
       }
     },
+    "Base URL" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Base URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础 URL"
+          }
+        }
+      }
+    },
     "Base URL: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42854,6 +43364,23 @@
         }
       }
     },
+    "Before a meeting, it reads your calendar, email, notes and CRM and draws a brief beside the conversation: the people, their company, your history with them, and talking points to tick off. After it, it writes up the decisions and action items with owners, and drafts the follow-up email and CRM updates for you to approve. It can brief every meeting with people outside your company an hour before it starts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before a meeting, it reads your calendar, email, notes and CRM and draws a brief beside the conversation: the people, their company, your history with them, and talking points to tick off. After it, it writes up the decisions and action items with owners, and drafts the follow-up email and CRM updates for you to approve. It can brief every meeting with people outside your company an hour before it starts."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会议前，它会读取你的日历、邮件、笔记和 CRM，在对话旁生成简报：参会者、其公司、你与他们的往来历史，以及可逐项勾选的谈话要点。会议后，它会整理决策和带负责人的行动项，并起草后续邮件和 CRM 更新供你批准。它可以在每个有外部人员参会的会议开始前一小时生成简报。"
+          }
+        }
+      }
+    },
     "Bind this session to a group for automatic fallback or load balancing." : {
       "localizations" : {
         "de" : {
@@ -43075,6 +43602,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "生物辨識"
+          }
+        }
+      }
+    },
+    "Blank" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blank"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空白"
+          }
+        }
+      }
+    },
+    "Blocked by Bot tool policy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked by Bot tool policy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "被 Bot 工具策略阻止"
           }
         }
       }
@@ -43558,6 +44119,23 @@
         }
       }
     },
+    "Bot API" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot API"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot API"
+          }
+        }
+      }
+    },
     "Bot Collaboration" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43592,6 +44170,23 @@
         }
       }
     },
+    "Bot needs your approval" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot needs your approval"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 需要你的授权"
+          }
+        }
+      }
+    },
     "Bots" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43622,6 +44217,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把想法拆解成清晰、可执行的步骤。"
+          }
+        }
+      }
+    },
+    "Briefs you on your next meeting with people outside your company." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Briefs you on your next meeting with people outside your company."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为你介绍下一次有外部人员参会的会议。"
+          }
+        }
+      }
+    },
+    "Brief me on every external meeting an hour before it starts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brief me on every external meeting an hour before it starts."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在每个外部会议开始前一小时为我生成简报。"
+          }
+        }
+      }
+    },
+    "Briefs you on who's coming to a meeting and what to get out of it, then writes up the decisions and follow-ups." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Briefs you on who's coming to a meeting and what to get out of it, then writes up the decisions and follow-ups."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为你介绍会议参会者及会议目标，然后整理决策和后续事项。"
+          }
+        }
+      }
+    },
+    "Briefs you on your day across your calendar, email and tasks, plans it with time to focus, and drafts replies for you to send." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Briefs you on your day across your calendar, email and tasks, plans it with time to focus, and drafts replies for you to send."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根据你的日历、邮件和任务为你简述当天安排，规划专注时间，并起草供你发送的回复。"
           }
         }
       }
@@ -45214,6 +45877,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "內建範例"
+          }
+        }
+      }
+    },
+    "Business Intelligence" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Business Intelligence"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "商业智能"
           }
         }
       }
@@ -50676,6 +51356,40 @@
         }
       }
     },
+    "Check-in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查"
+          }
+        }
+      }
+    },
+    "Check the sources" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the sources"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核查来源"
+          }
+        }
+      }
+    },
     "Checked %d sub agent(s)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50878,6 +51592,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在檢查內容…"
+          }
+        }
+      }
+    },
+    "Checks every claim in the last brief against its source and fixes what doesn't hold." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks every claim in the last brief against its source and fixes what doesn't hold."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对照来源核查上次简报中的每个论断，并修正不成立的部分。"
           }
         }
       }
@@ -52721,6 +53452,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择一种开始方式，也可以直接输入消息。"
+          }
+        }
+      }
+    },
+    "Choose a template to fill in the name, role, personality and icon. You can edit every field afterwards." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a template to fill in the name, role, personality and icon. You can edit every field afterwards."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一个模板来填充名称、角色、个性和图标。之后你可以编辑每个字段。"
           }
         }
       }
@@ -57116,6 +57864,23 @@
         }
       }
     },
+    "Clients using this endpoint's key will stop working immediately. This cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clients using this endpoint's key will stop working immediately. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此端点密钥的客户端将立即停止工作。此操作无法撤销。"
+          }
+        }
+      }
+    },
     "Clipboard" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -57468,6 +58233,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭菜单"
+          }
+        }
+      }
+    },
+    "Closed finding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed finding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭"
           }
         }
       }
@@ -58874,6 +59656,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "壓縮摘要"
+          }
+        }
+      }
+    },
+    "Compare the top three project management tools for a 20-person agency on price, integrations and client access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare the top three project management tools for a 20-person agency on price, integrations and client access."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从价格、集成和客户访问方面比较适合 20 人机构的三大项目管理工具。"
           }
         }
       }
@@ -61563,6 +62362,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連續的工具呼叫會合併為一行顯示。輕點即可查看每次呼叫。"
+          }
+        }
+      }
+    },
+    "Consultation from @%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consultation from @%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 @%@ 的咨询"
           }
         }
       }
@@ -65482,6 +66298,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製 JSON"
+          }
+        }
+      }
+    },
+    "Copy Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制密钥"
           }
         }
       }
@@ -69573,6 +70406,23 @@
         }
       }
     },
+    "Couldn't mark this finding as resolved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't mark this finding as resolved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将此发现标记为已解决。"
+          }
+        }
+      }
+    },
     "Couldn't parse that as JSON." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -69954,6 +70804,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新整理失敗：%@。已保留目前列表。"
+          }
+        }
+      }
+    },
+    "Couldn't save About Me. Check the character limit and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't save About Me. Check the character limit and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存“关于我”。请检查字符上限后重试。"
           }
         }
       }
@@ -70500,6 +71367,40 @@
         }
       }
     },
+    "Create Endpoint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Endpoint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建端点"
+          }
+        }
+      }
+    },
+    "Create Bot API Endpoint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Bot API Endpoint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建 Bot API 端点"
+          }
+        }
+      }
+    },
     "Create Group" : {
       "localizations" : {
         "de" : {
@@ -70629,6 +71530,23 @@
         }
       }
     },
+    "Create a Bot first, then come back to generate an API endpoint for it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a Bot first, then come back to generate an API endpoint for it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先创建一个 Bot，然后返回此处为它生成 API 端点。"
+          }
+        }
+      }
+    },
     "Create a Multi-Bot Room" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -70659,6 +71577,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建私密 Bot"
+          }
+        }
+      }
+    },
+    "Create a routine to have this Bot check or do something on a schedule." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a routine to have this Bot check or do something on a schedule."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建例行任务，让此 Bot 按计划检查或执行任务。"
+          }
+        }
+      }
+    },
+    "Create a routine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a routine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建例行任务"
           }
         }
       }
@@ -71408,6 +72360,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "憑證來自"
+          }
+        }
+      }
+    },
+    "Cron: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cron: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cron：%@"
           }
         }
       }
@@ -73030,6 +73999,23 @@
         }
       }
     },
+    "Daily at %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily at %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天 %@"
+          }
+        }
+      }
+    },
     "Danger Zone" : {
       "localizations" : {
         "de" : {
@@ -73751,6 +74737,23 @@
         }
       }
     },
+    "Days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "星期"
+          }
+        }
+      }
+    },
     "Decide nothing, cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -73883,6 +74886,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在解密…"
+          }
+        }
+      }
+    },
+    "Deep Research" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deep Research"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深度研究"
           }
         }
       }
@@ -75479,6 +76499,23 @@
         }
       }
     },
+    "Delegated by @%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delegated by @%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 @%@ 委派"
+          }
+        }
+      }
+    },
     "Delete" : {
       "localizations" : {
         "de" : {
@@ -76537,6 +77574,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除此 Bot？"
+          }
+        }
+      }
+    },
+    "Delete Endpoint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Endpoint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除端点"
+          }
+        }
+      }
+    },
+    "Delete Endpoint?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Endpoint?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除端点？"
           }
         }
       }
@@ -78580,6 +79651,40 @@
         }
       }
     },
+    "Delete routine?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete routine?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除例行任务？"
+          }
+        }
+      }
+    },
+    "Delete routine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete routine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除例行任务"
+          }
+        }
+      }
+    },
     "Delete row" : {
       "localizations" : {
         "de" : {
@@ -80183,6 +81288,40 @@
         }
       }
     },
+    "Denied by user" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denied by user"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户已拒绝"
+          }
+        }
+      }
+    },
+    "Deny" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝"
+          }
+        }
+      }
+    },
     "Deny in Session" : {
       "localizations" : {
         "de" : {
@@ -80291,6 +81430,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在本次工作階段中拒絕"
+          }
+        }
+      }
+    },
+    "Deny tool call" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny tool call"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝工具调用"
           }
         }
       }
@@ -83116,6 +84272,23 @@
         }
       }
     },
+    "Dismissed finding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismissed finding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已忽略"
+          }
+        }
+      }
+    },
     "Display Name" : {
       "localizations" : {
         "de" : {
@@ -85297,6 +86470,23 @@
         }
       }
     },
+    "Draft a leadership update for the last two weeks that I can email." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft a leadership update for the last two weeks that I can email."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起草一份可以邮件发送的过去两周管理层更新。"
+          }
+        }
+      }
+    },
     "Draft, revise, or brainstorm something new." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -85764,6 +86954,23 @@
         }
       }
     },
+    "Duplicate request" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicate request"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重复请求"
+          }
+        }
+      }
+    },
     "Duration" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -85986,6 +87193,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Psyche 任務中,Agent 會調用這些模型來完成生圖、總結等子任務 —— 也就是它自身模型做不到的工作。也可通過終端 psyche-model-use 命令調用。僅這些對 Agent 可見。"
+          }
+        }
+      }
+    },
+    "Each Bot has one API endpoint. The key is stored only as a hash and is shown a single time when created or rotated. Clients send it as `Authorization: Bearer <key>`." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each Bot has one API endpoint. The key is stored only as a hash and is shown a single time when created or rotated. Clients send it as `Authorization: Bearer <key>`."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个 Bot 有一个 API 端点。密钥仅以哈希形式存储，并在创建或轮换时显示一次。客户端以 `Authorization: Bearer <key>` 发送它。"
           }
         }
       }
@@ -89569,6 +90793,23 @@
         }
       }
     },
+    "Enable Bot API Server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable Bot API Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用 Bot API 服务器"
+          }
+        }
+      }
+    },
     "Enable Fast Mode" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -90904,6 +92145,57 @@
         }
       }
     },
+    "Endpoints" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoints"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端点"
+          }
+        }
+      }
+    },
+    "Endpoint name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoint name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端点名称"
+          }
+        }
+      }
+    },
+    "Endpoint storage is unreadable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoint storage is unreadable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取端点存储"
+          }
+        }
+      }
+    },
     "Engine" : {
       "localizations" : {
         "de" : {
@@ -92076,6 +93368,23 @@
         }
       }
     },
+    "Enter a port between 1024 and 65535" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a port between 1024 and 65535"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入 1024 到 65535 之间的端口"
+          }
+        }
+      }
+    },
     "Enter a single emoji to use as the icon." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -92185,6 +93494,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入一個 Emoji 作為圖示。"
+          }
+        }
+      }
+    },
+    "Enter a tool name or pattern." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a tool name or pattern."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入工具名称或模式。"
           }
         }
       }
@@ -93728,6 +95054,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每 %@ 一次 · 不限次數"
+          }
+        }
+      }
+    },
+    "Every %lld minutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld minutes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每 %lld 分钟"
+          }
+        }
+      }
+    },
+    "Every Monday at 9, draft this week's status for the project channel." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every Monday at 9, draft this week's status for the project channel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每周一 9 点，为项目频道起草本周状态。"
           }
         }
       }
@@ -95832,6 +97192,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解释"
+          }
+        }
+      }
+    },
+    "Explain a figure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explain a figure"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解释一个数字"
           }
         }
       }
@@ -98723,6 +100100,23 @@
         }
       }
     },
+    "Failed run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed run"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行失败"
+          }
+        }
+      }
+    },
     "Failed to edit" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -99553,6 +100947,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快速模式"
+          }
+        }
+      }
+    },
+    "Features" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Features"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "功能"
           }
         }
       }
@@ -102272,6 +103683,23 @@
         }
       }
     },
+    "Find me two hours of focus time tomorrow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find me two hours of focus time tomorrow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮我找明天两小时的专注时间"
+          }
+        }
+      }
+    },
     "Find the cause and work toward a fix." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -102285,6 +103713,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找出问题原因，并一起找到修复方法。"
+          }
+        }
+      }
+    },
+    "Findings are things this Bot flagged for you while it worked." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Findings are things this Bot flagged for you while it worked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发现是此 Bot 在工作时为你标记的事项。"
+          }
+        }
+      }
+    },
+    "Findings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Findings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发现"
           }
         }
       }
@@ -103706,6 +105168,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已使用 %2$@ 向 %1$@ 傳送跟進訊息。"
+          }
+        }
+      }
+    },
+    "Follows one blocker through every app: who owns it, what it waits on and each time it was chased." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follows one blocker through every app: who owns it, what it waits on and each time it was chased."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跨所有应用追踪单个阻塞项：负责人、等待对象以及每次催办记录。"
           }
         }
       }
@@ -106043,6 +107522,23 @@
         }
       }
     },
+    "Fri" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周五"
+          }
+        }
+      }
+    },
     "Friendly name shown to your other Psyche devices." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -106484,6 +107980,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完整許可證文字"
+          }
+        }
+      }
+    },
+    "Full access" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完全访问"
           }
         }
       }
@@ -107675,6 +109188,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub 拒绝了已保存的登录信息,请重新登录。"
+          }
+        }
+      }
+    },
+    "Give it your issue tracker. A code host and your chat app make the status fuller." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give it your issue tracker. A code host and your chat app make the status fuller."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为它提供你的问题跟踪器。代码托管平台和聊天应用可以让状态更完整。"
+          }
+        }
+      }
+    },
+    "Give it your calendar and email apps. Your CRM, meeting notes and chat apps make its briefs better." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give it your calendar and email apps. Your CRM, meeting notes and chat apps make its briefs better."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为它提供你的日历和邮件应用。你的 CRM、会议笔记和聊天应用可以让简报更完善。"
+          }
+        }
+      }
+    },
+    "Give it your calendar and email apps. A task app is optional." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give it your calendar and email apps. A task app is optional."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为它提供你的日历和邮件应用。任务应用可选。"
+          }
+        }
+      }
+    },
+    "Give it the app that holds your data." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give it the app that holds your data."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为它提供保存你数据的应用。"
           }
         }
       }
@@ -109254,6 +110835,23 @@
         }
       }
     },
+    "Handoff" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handoff"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交接"
+          }
+        }
+      }
+    },
     "Have a backup? Restore from it" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -109724,6 +111322,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "健康"
+          }
+        }
+      }
+    },
+    "Heat pump or gas boiler for a 1930s house in a cold climate: running costs, upfront costs and grants." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heat pump or gas boiler for a 1930s house in a cold climate: running costs, upfront costs and grants."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寒冷气候下 1930 年代房屋选热泵还是燃气锅炉：运行成本、前期成本和补贴。"
           }
         }
       }
@@ -110762,6 +112377,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏值"
+          }
+        }
+      }
+    },
+    "Hide full delegation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide full delegation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起完整委派内容"
           }
         }
       }
@@ -111888,6 +113520,23 @@
         }
       }
     },
+    "How have sales moved quarter by quarter over the last two years?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How have sales moved quarter by quarter over the last two years?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过去两年中销售额逐季度如何变化？"
+          }
+        }
+      }
+    },
     "How long after leaving the app before the lock re-engages." : {
       "localizations" : {
         "de" : {
@@ -112530,6 +114179,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "我已了解,继续"
+          }
+        }
+      }
+    },
+    "ID: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID：%@"
           }
         }
       }
@@ -113207,6 +114873,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果這發生在寫入大檔案時，多半不是網路斷了，而是請求在生成過程中中斷了：整個檔案會先作為工具參數生成完，才開始寫入。可以讓它分成多次追加寫入，或改為用一小段指令稿來生成。"
+          }
+        }
+      }
+    },
+    "Ignored" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignored"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已忽略"
           }
         }
       }
@@ -115890,6 +117573,23 @@
         }
       }
     },
+    "Imported" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入"
+          }
+        }
+      }
+    },
     "Imported provider \"%@\" successfully." : {
       "localizations" : {
         "de" : {
@@ -117079,6 +118779,23 @@
         }
       }
     },
+    "Information only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Information only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅供参考"
+          }
+        }
+      }
+    },
     "Inherit All Enabled MCP Servers" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -117092,6 +118809,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "继承全部已启用的 MCP 服务"
+          }
+        }
+      }
+    },
+    "Inherit All Enabled Skills" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inherit All Enabled Skills"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继承所有已启用的技能"
           }
         }
       }
@@ -118704,6 +120438,23 @@
         }
       }
     },
+    "Interval" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interval"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "间隔"
+          }
+        }
+      }
+    },
     "Interval: %@ms" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -119307,6 +121058,40 @@
         }
       }
     },
+    "It reads a project's issues, pull requests and chat for a period and sorts the work into shipped, in progress, blocked and at risk, with a link for every item. The status opens beside the chat as figures and a table, and they update when you change the project or the period. It drafts the update for a channel or an email and posts only when you say so. It remembers your usual project and audience, says what changed since last time, and can run every week." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It reads a project's issues, pull requests and chat for a period and sorts the work into shipped, in progress, blocked and at risk, with a link for every item. The status opens beside the chat as figures and a table, and they update when you change the project or the period. It drafts the update for a channel or an email and posts only when you say so. It remembers your usual project and audience, says what changed since last time, and can run every week."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它会读取某个项目在一段时间内的问题、拉取请求和聊天，把工作分为已交付、进行中、受阻和有风险，并为每一项附上链接。状态会以数字和表格的形式在对话旁打开，当你更改项目或时间段时它们会更新。它会为频道或邮件起草更新，且仅在你要求时才发布。它会记住你常用的项目和受众，说明自上次以来的变化，并且可以每周运行。"
+          }
+        }
+      }
+    },
+    "It reads your calendar, email and tasks and tells you what needs you today, and why. It lays out a realistic plan around your meetings, with time to focus, and draws it as a brief beside the conversation. It drafts replies, responses and calendar moves, and nothing is sent or changed until you choose it. It can run every weekday morning, and it remembers your working hours." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It reads your calendar, email and tasks and tells you what needs you today, and why. It lays out a realistic plan around your meetings, with time to focus, and draws it as a brief beside the conversation. It drafts replies, responses and calendar moves, and nothing is sent or changed until you choose it. It can run every weekday morning, and it remembers your working hours."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它会读取你的日历、邮件和任务，告诉你今天有哪些事需要你以及为什么。它会围绕你的会议制定切实可行的计划，留出专注时间，并在对话旁呈现简报。它会起草回复、答复和日历调整，在你选择之前不会发送或更改任何内容。它可以在每个工作日早晨运行，并记住你的工作时间。"
+          }
+        }
+      }
+    },
     "It relies on interfaces that are not published for this use. They may change or stop working at any time, and this feature may stop working with them." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -119455,6 +121240,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "備份中的項目會合併到你現有的資料中。不會刪除任何內容，你較近期修改的內容也會保留。"
+          }
+        }
+      }
+    },
+    "Items raised" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items raised"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提出的事项数"
           }
         }
       }
@@ -120669,6 +122471,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保持螢幕常亮"
+          }
+        }
+      }
+    },
+    "Keep entries to 128 characters or fewer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep entries to 128 characters or fewer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "条目请保持在 128 个字符以内。"
           }
         }
       }
@@ -122188,6 +124007,23 @@
         }
       }
     },
+    "Last called %@ · %lld calls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last called %@ · %lld calls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次调用 %@ · %lld 次调用"
+          }
+        }
+      }
+    },
     "Last chance. Permanently deleting this zone removes every record and asset Apple holds for it. There is no recovery — even Apple cannot restore this data." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -122631,6 +124467,23 @@
         }
       }
     },
+    "Last proactive run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last proactive run"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次主动运行"
+          }
+        }
+      }
+    },
     "Last refresh failed: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -122650,6 +124503,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次重新整理失敗：%@"
+          }
+        }
+      }
+    },
+    "Last run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次运行"
           }
         }
       }
@@ -123014,6 +124884,23 @@
         }
       }
     },
+    "Latest 20 requests for this Bot. Keys and request bodies are never logged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest 20 requests for this Bot. Keys and request bodies are never logged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 最近的 20 个请求。密钥和请求正文绝不会记录日志。"
+          }
+        }
+      }
+    },
     "Latest output" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -123227,6 +125114,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟動頁面"
+          }
+        }
+      }
+    },
+    "Learned from %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Learned from %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "学习自 %@"
+          }
+        }
+      }
+    },
+    "Learned facts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Learned facts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已学习的事实"
           }
         }
       }
@@ -125879,6 +127800,23 @@
         }
       }
     },
+    "Listening on port %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listening on port %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在监听端口 %lld"
+          }
+        }
+      }
+    },
     "Listening…" : {
       "comment" : "Voice tip: steady recording",
       "extractionState" : "stale",
@@ -125983,6 +127921,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聆聽中…"
+          }
+        }
+      }
+    },
+    "Listens on all local network interfaces while Psyche is in the foreground. Turning the server off or sending the app to the background closes the listener; endpoint keys stay saved. Changing the port restarts the listener." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listens on all local network interfaces while Psyche is in the foreground. Turning the server off or sending the app to the background closes the listener; endpoint keys stay saved. Changing the port restarts the listener."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在前台运行 Psyche 时监听所有本地网络接口。关闭服务器或将应用退到后台会关闭监听；端点密钥会保留。更改端口会重启监听。"
           }
         }
       }
@@ -130030,6 +131985,23 @@
         }
       }
     },
+    "Look into a blocker" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look into a blocker"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排查阻塞项"
+          }
+        }
+      }
+    },
     "Looking for backups…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -130139,6 +132111,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在尋找備份…"
+          }
+        }
+      }
+    },
+    "Looks over your next five working days: load, prep, deadlines and focus time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looks over your next five working days: load, prep, deadlines and focus time."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "概览你接下来的五个工作日：工作量、准备事项、截止日期和专注时间。"
           }
         }
       }
@@ -131100,6 +133089,40 @@
         }
       }
     },
+    "Manual" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动"
+          }
+        }
+      }
+    },
+    "Manage the scheduled work, approvals, and reports for this Bot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage the scheduled work, approvals, and reports for this Bot."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理此 Bot 的定时任务、审批和报告。"
+          }
+        }
+      }
+    },
     "Manual Bearer Token" : {
       "localizations" : {
         "de" : {
@@ -131412,6 +133435,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將模型對應到額度池…"
+          }
+        }
+      }
+    },
+    "Mark Resolved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark Resolved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记为已解决"
           }
         }
       }
@@ -132922,6 +134962,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中等"
+          }
+        }
+      }
+    },
+    "Meetings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meetings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会议"
+          }
+        }
+      }
+    },
+    "Meeting Briefing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting Briefing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会议简报"
           }
         }
       }
@@ -134617,6 +136691,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訊息"
+          }
+        }
+      }
+    },
+    "Messages (POST send / GET poll)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages (POST send / GET poll)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息 (POST 发送 / GET 轮询)"
           }
         }
       }
@@ -137597,6 +139688,23 @@
         }
       }
     },
+    "Mon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周一"
+          }
+        }
+      }
+    },
     "Monthly" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -137841,6 +139949,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多選項"
+          }
+        }
+      }
+    },
+    "More pending approvals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More pending approvals"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多待处理的授权请求"
           }
         }
       }
@@ -139451,6 +141576,23 @@
         }
       }
     },
+    "Move my 3pm to later this week and draft a note to the attendees" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move my 3pm to later this week and draft a note to the attendees"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把我下午 3 点的会议改到本周稍晚，并给参会者起草一份说明"
+          }
+        }
+      }
+    },
     "Move to Group" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -139897,6 +142039,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "多個操作正在同時作用於瀏覽器分頁 %lld，未能及時取得它。請開啟一個新分頁（action: new_tab，或傳入不同的 tab_id）並在那裡重試此操作，以便並行執行。"
+          }
+        }
+      }
+    },
+    "Multiple endpoints exist for this Bot; the router authenticates with the first one only. Delete the extra endpoints." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiple endpoints exist for this Bot; the router authenticates with the first one only. Delete the extra endpoints."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 存在多个端点；路由器只会使用第一个端点进行身份验证。请删除多余的端点。"
           }
         }
       }
@@ -141516,6 +143675,23 @@
         }
       }
     },
+    "New" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建"
+          }
+        }
+      }
+    },
     "New Bot" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -142096,6 +144272,23 @@
         }
       }
     },
+    "New Group Chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Group Chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建群聊"
+          }
+        }
+      }
+    },
     "New Group Name" : {
       "localizations" : {
         "de" : {
@@ -142333,6 +144526,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建群聊"
+          }
+        }
+      }
+    },
+    "New Routine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Routine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建例行任务"
           }
         }
       }
@@ -143387,6 +145597,23 @@
         }
       }
     },
+    "Next run: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next run: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次运行：%@"
+          }
+        }
+      }
+    },
     "Nextcloud, ownCloud, Synology, alist" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -144432,6 +146659,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到備份"
+          }
+        }
+      }
+    },
+    "No Bots Yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Bots Yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有 Bot"
+          }
+        }
+      }
+    },
+    "No Bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Bots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无 Bot"
           }
         }
       }
@@ -145511,6 +147772,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有群聊"
+          }
+        }
+      }
+    },
+    "No always-allowed tools" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No always-allowed tools"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无总是允许的工具"
           }
         }
       }
@@ -147170,6 +149448,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有下載項目"
+          }
+        }
+      }
+    },
+    "No findings yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No findings yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无发现"
           }
         }
       }
@@ -149218,6 +151513,23 @@
         }
       }
     },
+    "No open findings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open findings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无未解决的发现"
+          }
+        }
+      }
+    },
     "No orphaned session files were found." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -149579,6 +151891,57 @@
         }
       }
     },
+    "No proactive run yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No proactive run yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未主动运行"
+          }
+        }
+      }
+    },
+    "No pending approvals for this Bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pending approvals for this Bot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 暂无待审批请求"
+          }
+        }
+      }
+    },
+    "No pending approvals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pending approvals"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无待审批请求"
+          }
+        }
+      }
+    },
     "No providers configured" : {
       "localizations" : {
         "de" : {
@@ -149803,6 +152166,23 @@
         }
       }
     },
+    "No requests recorded yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No requests recorded yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未记录任何请求。"
+          }
+        }
+      }
+    },
     "No result" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -149993,6 +152373,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本次任務目前還沒有重試。"
+          }
+        }
+      }
+    },
+    "No routines yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No routines yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无例行任务"
+          }
+        }
+      }
+    },
+    "No routine results yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No routine results yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无例行任务结果"
           }
         }
       }
@@ -153538,6 +155952,23 @@
         }
       }
     },
+    "Not running: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not running: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未运行：%@"
+          }
+        }
+      }
+    },
     "Not set" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -154148,6 +156579,23 @@
         }
       }
     },
+    "Nothing has been recorded for this Bot yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has been recorded for this Bot yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 尚无任何记录。"
+          }
+        }
+      }
+    },
     "Nothing here." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -154261,6 +156709,23 @@
         }
       }
     },
+    "Nothing learned yet. As you chat, your Bots may record stable preferences here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing learned yet. As you chat, your Bots may record stable preferences here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未学习到任何内容。聊天时，你的 Bot 可能会在此记录稳定的偏好。"
+          }
+        }
+      }
+    },
     "Nothing to share in the selected messages." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -154280,6 +156745,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所選訊息中沒有可分享的內容。"
+          }
+        }
+      }
+    },
+    "Nothing to start: it searches the web. Add your own files to its workspace or connect a source that holds them to research your own documents too." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to start: it searches the web. Add your own files to its workspace or connect a source that holds them to research your own documents too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需任何准备即可开始：它会搜索网页。把你自己文件添加到它的工作区，或连接保存这些文件的来源，也能研究你自己的文档。"
           }
         }
       }
@@ -155865,6 +158347,23 @@
         }
       }
     },
+    "On behalf of the user" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On behalf of the user"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代表用户"
+          }
+        }
+      }
+    },
     "On it — opening Psyche." : {
       "localizations" : {
         "de" : {
@@ -156651,6 +159150,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已開啟，已靜音"
+          }
+        }
+      }
+    },
+    "Once at %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once at %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次，于 %@"
+          }
+        }
+      }
+    },
+    "Once" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次"
           }
         }
       }
@@ -158166,6 +160699,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查看代理任務記錄"
+          }
+        }
+      }
+    },
+    "Open findings from this Bot's routines and check-ins appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open findings from this Bot's routines and check-ins appear here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 的例行任务和检查产生的未解决发现会显示在这里。"
+          }
+        }
+      }
+    },
+    "Open findings also appear in Findings, where you can mark them resolved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open findings also appear in Findings, where you can mark them resolved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未解决的发现也会出现在“发现”中，你可以在那里将其标记为已解决。"
+          }
+        }
+      }
+    },
+    "Open findings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open findings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未解决的发现"
+          }
+        }
+      }
+    },
+    "Open finding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open finding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未解决"
           }
         }
       }
@@ -160810,6 +163411,23 @@
         }
       }
     },
+    "Outcome" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outcome"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果"
+          }
+        }
+      }
+    },
     "Output" : {
       "localizations" : {
         "de" : {
@@ -162109,6 +164727,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "概覽"
+          }
+        }
+      }
+    },
+    "Own-file reads" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Own-file reads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取自身文件"
           }
         }
       }
@@ -164568,6 +167203,23 @@
         }
       }
     },
+    "Pause this Bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause this Bot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停此 Bot"
+          }
+        }
+      }
+    },
     "Paused" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -164610,6 +167262,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已手動暫停至 %@"
+          }
+        }
+      }
+    },
+    "Paused while in background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused while in background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台时已暂停"
           }
         }
       }
@@ -164743,6 +167412,23 @@
         }
       }
     },
+    "Pausing keeps conversations, memory, settings, and routines, and stops new work immediately. Turn this off to resume." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausing keeps conversations, memory, settings, and routines, and stops new work immediately. Turn this off to resume."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停会保留对话、记忆、设置和例行任务，并立即停止新工作。关闭此项即可恢复。"
+          }
+        }
+      }
+    },
     "Peak:" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -164852,6 +167538,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "峰值："
+          }
+        }
+      }
+    },
+    "Pending approvals wait only while the app is running. If the app restarts, the waiting tool call is gone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending approvals wait only while the app is running. If the app restarts, the waiting tool call is gone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待审批仅在应用运行期间存在。应用重启后，等待中的工具调用将消失。"
+          }
+        }
+      }
+    },
+    "Pending approvals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending approvals"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待审批"
           }
         }
       }
@@ -165767,6 +168487,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "權限請求"
+          }
+        }
+      }
+    },
+    "Permission needed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permission needed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要授权"
           }
         }
       }
@@ -167727,6 +170464,57 @@
         }
       }
     },
+    "Plan my day" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan my day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规划我的一天"
+          }
+        }
+      }
+    },
+    "Plan My Day" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan My Day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规划我的一天"
+          }
+        }
+      }
+    },
+    "Plan summary (optional)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan summary (optional)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "计划摘要（可选）"
+          }
+        }
+      }
+    },
     "Play" : {
       "localizations" : {
         "de" : {
@@ -168199,6 +170987,40 @@
         }
       }
     },
+    "Port" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口"
+          }
+        }
+      }
+    },
+    "Port (1024–65535)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port (1024–65535)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口 (1024–65535)"
+          }
+        }
+      }
+    },
     "Pre-v2 messages stay on this device only. Requesting migration uploads them to iCloud so other devices can download. Once finished, this device's old v1 zone is freed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -168649,6 +171471,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "高級"
+          }
+        }
+      }
+    },
+    "Prep a meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prep a meeting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备会议"
+          }
+        }
+      }
+    },
+    "Prep me for my next customer meeting." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prep me for my next customer meeting."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮我准备下一次客户会议。"
           }
         }
       }
@@ -170631,6 +173487,108 @@
         }
       }
     },
+    "Proactive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proactive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动"
+          }
+        }
+      }
+    },
+    "Private Bots never read the About Me profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private Bots never read the About Me profile."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私密 Bot 永远不会读取“关于我”资料。"
+          }
+        }
+      }
+    },
+    "Proactivity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proactivity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动性"
+          }
+        }
+      }
+    },
+    "Proactivity off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proactivity off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动功能已关闭"
+          }
+        }
+      }
+    },
+    "Proactivity paused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proactivity paused"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动性已暂停"
+          }
+        }
+      }
+    },
+    "Proactivity on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proactivity on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动性已开启"
+          }
+        }
+      }
+    },
     "Product: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -170815,6 +173773,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "進度回報"
+          }
+        }
+      }
+    },
+    "Projects" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projects"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "项目"
           }
         }
       }
@@ -177285,6 +180260,23 @@
         }
       }
     },
+    "Quiet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quiet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无新事项"
+          }
+        }
+      }
+    },
     "Quota" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -178085,6 +181077,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "README 和文檔"
+          }
+        }
+      }
+    },
+    "Raised items" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raised items"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提出事项"
           }
         }
       }
@@ -180662,6 +183671,23 @@
         }
       }
     },
+    "Read-only browser actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only browser actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只读浏览器操作"
+          }
+        }
+      }
+    },
     "Read-only from the Files app. The app itself can always read and write." : {
       "localizations" : {
         "de" : {
@@ -180883,6 +183909,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "來自其他設備的只讀工作階段"
+          }
+        }
+      }
+    },
+    "Read-only shell commands" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only shell commands"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只读 shell 命令"
           }
         }
       }
@@ -181483,6 +184526,40 @@
         }
       }
     },
+    "Recap a meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recap a meeting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总结会议"
+          }
+        }
+      }
+    },
+    "Recap this morning's call and draft the follow-up email." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recap this morning's call and draft the follow-up email."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总结今天上午的通话并起草后续邮件。"
+          }
+        }
+      }
+    },
     "Received %lld bytes (couldn't decode preview)" : {
       "localizations" : {
         "de" : {
@@ -181817,6 +184894,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近"
+          }
+        }
+      }
+    },
+    "Recent routines" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent routines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近例行任务"
+          }
+        }
+      }
+    },
+    "Recent proactive runs and open items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent proactive runs and open items."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的主动运行和未解决事项。"
+          }
+        }
+      }
+    },
+    "Recent Attempts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Attempts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近尝试"
           }
         }
       }
@@ -183476,6 +186604,23 @@
         }
       }
     },
+    "Refuses this tool call and tells the Bot it was denied." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refuses this tool call and tells the Bot it was denied."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝此工具调用并告知 Bot 它已被拒绝。"
+          }
+        }
+      }
+    },
     "Regenerate Title" : {
       "localizations" : {
         "de" : {
@@ -184674,6 +187819,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除"
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %@"
           }
         }
       }
@@ -188261,6 +191423,23 @@
         }
       }
     },
+    "Request URLs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request URLs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求 URL"
+          }
+        }
+      }
+    },
     "Request failed (HTTP %lld)" : {
       "comment" : "Voice provider HTTP error",
       "localizations" : {
@@ -189455,6 +192634,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "研究"
+          }
+        }
+      }
+    },
+    "Researches a question across the web and your documents, and writes a brief with a clear answer and a source for every claim." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Researches a question across the web and your documents, and writes a brief with a clear answer and a source for every claim."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跨网页和你的文档研究一个问题，撰写包含明确答案且每个论断都有来源的简报。"
           }
         }
       }
@@ -191280,6 +194476,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "處理時間"
+          }
+        }
+      }
+    },
+    "Resolved findings stay here until the store trims old items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolved findings stay here until the store trims old items."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已解决的发现会保留在此，直到存储清理旧条目。"
+          }
+        }
+      }
+    },
+    "Resolved finding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolved finding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已解决"
           }
         }
       }
@@ -197477,6 +200707,23 @@
         }
       }
     },
+    "Room Goal & Plan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Room Goal & Plan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天室目标与计划"
+          }
+        }
+      }
+    },
     "Room Settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -197490,6 +200737,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "群聊设置"
+          }
+        }
+      }
+    },
+    "Room goal (optional)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Room goal (optional)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天室目标（可选）"
           }
         }
       }
@@ -198009,6 +201273,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rootfs 已重設，備份已創建"
+          }
+        }
+      }
+    },
+    "Routines run this Bot on a schedule, even when you are not in the chat." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routines run this Bot on a schedule, even when you are not in the chat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例行任务会按计划运行此 Bot，即使你不在聊天中。"
+          }
+        }
+      }
+    },
+    "Routine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routine"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例行任务"
+          }
+        }
+      }
+    },
+    "Routines" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例行任务"
+          }
+        }
+      }
+    },
+    "Rotate Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotate Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轮换密钥"
           }
         }
       }
@@ -199126,6 +202458,23 @@
         }
       }
     },
+    "Run at" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run at"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行时间"
+          }
+        }
+      }
+    },
     "Run history" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -199632,6 +202981,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "作為子任務執行，結果回傳本對話"
+          }
+        }
+      }
+    },
+    "Runs repeatedly at this interval, starting when you create it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs repeatedly at this interval, starting when you create it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从此任务创建时开始，按此间隔重复运行。"
+          }
+        }
+      }
+    },
+    "Runs once at the selected time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs once at the selected time."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在所选时间运行一次。"
+          }
+        }
+      }
+    },
+    "Runs on the selected days at this time. Pick at least one day." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs on the selected days at this time. Pick at least one day."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在所选星期的此时间运行。请至少选择一天。"
+          }
+        }
+      }
+    },
+    "Runs every day at this time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs every day at this time."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天在此时间运行。"
+          }
+        }
+      }
+    },
+    "Runs the research again and shows only what changed since the last brief." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs the research again and shows only what changed since the last brief."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新运行研究，仅展示自上次简报以来的变化。"
+          }
+        }
+      }
+    },
+    "Runs on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行于"
+          }
+        }
+      }
+    },
+    "Runs this tool call once. It does not change always-allow settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs this tool call once. It does not change always-allow settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行此工具调用一次。不会更改总是允许设置。"
           }
         }
       }
@@ -200760,6 +204228,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "與解析模型一致"
+          }
+        }
+      }
+    },
+    "Sat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周六"
           }
         }
       }
@@ -202849,6 +206334,23 @@
         }
       }
     },
+    "Schedule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "计划"
+          }
+        }
+      }
+    },
     "Scheduled Tasks Planned" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -203021,6 +206523,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "定時任務只在本次應用程式執行期間有效，重新啟動後不會自動恢復。"
+          }
+        }
+      }
+    },
+    "Scheduled tasks this Bot runs on its own." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled tasks this Bot runs on its own."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 自行运行的定时任务。"
           }
         }
       }
@@ -205816,6 +209335,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 ${prompt} 傳送到 Psyche"
+          }
+        }
+      }
+    },
+    "Send JSON like {\"message\":\"Hello\",\"wait\":30} to the Messages URL with `Content-Type: application/json` and `Authorization: Bearer <key>`. Poll with GET ?thread=<thread>. Use your Mac/PC on the same Wi-Fi network; the address shown is this device's current local IP." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send JSON like {\"message\":\"Hello\",\"wait\":30} to the Messages URL with `Content-Type: application/json` and `Authorization: Bearer <key>`. Poll with GET ?thread=<thread>. Use your Mac/PC on the same Wi-Fi network; the address shown is this device's current local IP."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将类似 {\"message\":\"Hello\",\"wait\":30} 的 JSON 发送到消息 URL，并带上 `Content-Type: application/json` 和 `Authorization: Bearer <key>`。使用 GET ?thread=<thread> 轮询。请使用同一 Wi-Fi 网络中的 Mac/PC；显示的地址是此设备当前的本地 IP。"
           }
         }
       }
@@ -212872,6 +216408,23 @@
         }
       }
     },
+    "Show approvals for all Bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show approvals for all Bots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示所有 Bot 的审批"
+          }
+        }
+      }
+    },
     "Show in Files" : {
       "comment" : "Completed download row hint",
       "extractionState" : "stale",
@@ -213539,6 +217092,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "展開"
+          }
+        }
+      }
+    },
+    "Show resolved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show resolved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已解决"
           }
         }
       }
@@ -214482,6 +218052,23 @@
         }
       }
     },
+    "Shows how a figure was worked out, with the query and filters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows how a figure was worked out, with the query and filters."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展示一个数字是如何计算出来的，包括查询和筛选条件。"
+          }
+        }
+      }
+    },
     "Shows quota details" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -214501,6 +218088,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查看額度詳情"
+          }
+        }
+      }
+    },
+    "Shows what got done and what's open, and plans the open items into tomorrow." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows what got done and what's open, and plans the open items into tomorrow."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展示已完成和未完成的事项，并把未完成事项排入明天。"
           }
         }
       }
@@ -221090,6 +224694,23 @@
         }
       }
     },
+    "Standup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "站会"
+          }
+        }
+      }
+    },
     "Start" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -221649,6 +225270,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始對話"
+          }
+        }
+      }
+    },
+    "Start from" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start from"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从模板开始"
           }
         }
       }
@@ -222768,6 +226406,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "狀態"
+          }
+        }
+      }
+    },
+    "Status Update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status Update"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态更新"
           }
         }
       }
@@ -225532,6 +229187,23 @@
         }
       }
     },
+    "Succeeded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Succeeded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
+          }
+        }
+      }
+    },
     "Success" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -225777,6 +229449,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已勾選修改彙總"
+          }
+        }
+      }
+    },
+    "Sun" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sun"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周日"
           }
         }
       }
@@ -232619,6 +236308,23 @@
         }
       }
     },
+    "Template" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Template"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模板"
+          }
+        }
+      }
+    },
     "Temporary Files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -234076,6 +237782,23 @@
         }
       }
     },
+    "That tool or pattern is already always allowed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That tool or pattern is already always allowed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该工具或模式已在总是允许列表中。"
+          }
+        }
+      }
+    },
     "The API key was rejected. Update the key to see the balance." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -234095,6 +237818,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API Key 被拒絕，請更新 Key 後查看餘額。"
+          }
+        }
+      }
+    },
+    "The Bot API webhook store could not be saved: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Bot API webhook store could not be saved: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存 Bot API Webhook 存储：%@"
+          }
+        }
+      }
+    },
+    "The Bot API webhook store could not be read; refusing to overwrite it" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Bot API webhook store could not be read; refusing to overwrite it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 Bot API Webhook 存储；已拒绝写入以避免覆盖"
           }
         }
       }
@@ -235203,6 +238960,23 @@
         }
       }
     },
+    "The bot id isn't valid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The bot id isn't valid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot ID 无效"
+          }
+        }
+      }
+    },
     "The built-in sub agent's name and description are fixed. You can still change its model and instructions." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -235796,6 +239570,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前的回覆和正在執行的工具都將被停止。"
+          }
+        }
+      }
+    },
+    "The endpoint name must be 1 to 80 characters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The endpoint name must be 1 to 80 characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端点名称长度必须为 1 到 80 个字符"
           }
         }
       }
@@ -236734,6 +240525,40 @@
         }
       }
     },
+    "The prompt is what %@ receives each time this routine runs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The prompt is what %@ receives each time this routine runs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示词是此例行任务每次运行时 %@ 收到的内容。"
+          }
+        }
+      }
+    },
+    "The profile your Bots read about you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The profile your Bots read about you."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Bot 读取的关于你的资料。"
+          }
+        }
+      }
+    },
     "The provider %@ is disabled, so %@ cannot be used. Enable it in Settings or choose another model to continue." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -237134,6 +240959,23 @@
         }
       }
     },
+    "The room goal and current plan are shared with members on every turn." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The room goal and current plan are shared with members on every turn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天室目标和当前计划会在每轮对话中共享给成员。"
+          }
+        }
+      }
+    },
     "The rootfs contains the Alpine Linux filesystem. Resetting will delete all data and restore to factory state." : {
       "localizations" : {
         "de" : {
@@ -237259,6 +241101,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法验证已保存的授权。"
+          }
+        }
+      }
+    },
+    "The saved endpoints file could not be decoded. New endpoints cannot be saved until it is repaired or removed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved endpoints file could not be decoded. New endpoints cannot be saved until it is repaired or removed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法解码已保存的端点文件。在修复或移除该文件之前，无法保存新端点。"
           }
         }
       }
@@ -238638,6 +242497,23 @@
         }
       }
     },
+    "Their own request" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Their own request"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其自身请求"
+          }
+        }
+      }
+    },
     "Theme" : {
       "localizations" : {
         "de" : {
@@ -239112,6 +242988,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這段指令用於所有未指定子代理任務的委派。自訂的子代理任務使用它們各自的指令。"
+          }
+        }
+      }
+    },
+    "Things this Bot flagged for your attention." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Things this Bot flagged for your attention."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 标记出来需要你关注的事项。"
           }
         }
       }
@@ -239778,6 +243671,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第三方 AI 服務商"
+          }
+        }
+      }
+    },
+    "This Bot is paused: new messages, routines, and handoffs are held or skipped until you resume it. Existing conversations, memory, settings, and routines are kept." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Bot is paused: new messages, routines, and handoffs are held or skipped until you resume it. Existing conversations, memory, settings, and routines are kept."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Bot 已暂停：在恢复之前，新消息、例行任务和交接会被暂缓或跳过。现有对话、记忆、设置和例行任务都会保留。"
           }
         }
       }
@@ -240940,6 +244850,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個備份建立時未包含 API 金鑰，因此還原的服務商沒有憑證。使用前請重新輸入各項 API 金鑰或再次登入。"
+          }
+        }
+      }
+    },
+    "This build has no separate proactivity switch. A Bot is active unless it is paused; its routines and check-ins drive proactive work." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This build has no separate proactivity switch. A Bot is active unless it is paused; its routines and check-ins drive proactive work."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本没有独立的主动性开关。Bot 只要未暂停即为活跃；其例行任务和检查驱动主动工作。"
           }
         }
       }
@@ -242262,6 +246189,23 @@
         }
       }
     },
+    "This iPhone (Local iSH + Native)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone (Local iSH + Native)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone（本地 iSH + 原生）"
+          }
+        }
+      }
+    },
     "This is a core system package: if it breaks, no program in the Shell Container can start. Psyche first downloads the installed build for a rollback and does a dry run, stops without changing anything if other packages would be affected, and rolls back if the install fails. Back up files you cannot lose before continuing. The next apk upgrade may replace the restored build again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -242304,6 +246248,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這是一項非官方的相容性實驗，未獲得 GitHub 的授權、認可或支援，Psyche 與 GitHub 並無任何從屬關係。"
+          }
+        }
+      }
+    },
+    "This key is shown only once and is stored as a hash on this device. Use it as `Authorization: Bearer <key>` on every request." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This key is shown only once and is stored as a hash on this device. Use it as `Authorization: Bearer <key>` on every request."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此密钥仅显示一次，并以此设备上的哈希形式存储。请在每次请求中将其作为 `Authorization: Bearer <key>` 使用。"
           }
         }
       }
@@ -244083,6 +248044,23 @@
         }
       }
     },
+    "This removes %@ and stops its upcoming runs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This removes %@ and stops its upcoming runs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会移除 %@ 并停止其即将进行的运行。"
+          }
+        }
+      }
+    },
     "This removes the record from this list. The backup files already saved to your destinations are not deleted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -244401,6 +248379,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本登入方式未獲官方授權。Psyche 與 GitHub 無隸屬關係，未獲其認可或支援，本接入亦未經 GitHub 審核或批准。"
+          }
+        }
+      }
+    },
+    "This step is paused until you decide. Allow runs this tool call once; Deny refuses it and tells the Bot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This step is paused until you decide. Allow runs this tool call once; Deny refuses it and tells the Bot."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你做出决定前，此步骤会暂停。允许会运行一次此工具调用；拒绝会拒绝它并告知 Bot。"
           }
         }
       }
@@ -247025,6 +251020,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已限制 · %lld秒"
+          }
+        }
+      }
+    },
+    "Time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时间"
+          }
+        }
+      }
+    },
+    "Thu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周四"
           }
         }
       }
@@ -250901,6 +254930,40 @@
         }
       }
     },
+    "Tool calls waiting for your Allow or Deny." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool calls waiting for your Allow or Deny."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待你允许或拒绝的工具调用。"
+          }
+        }
+      }
+    },
+    "Tool name or pattern" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool name or pattern"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具名称或模式"
+          }
+        }
+      }
+    },
     "Tool preview" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -253129,6 +257192,23 @@
         }
       }
     },
+    "Tue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周二"
+          }
+        }
+      }
+    },
     "Turn" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -253520,6 +257600,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每轮每人发言次数：%lld"
+          }
+        }
+      }
+    },
+    "Turns your issue tracker, code host and chat into a status: what shipped, what's in progress, what's blocked and what changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns your issue tracker, code host and chat into a status: what shipped, what's in progress, what's blocked and what changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把你的问题跟踪器、代码托管平台和聊天整理成状态：已交付、进行中、受阻和发生变化的内容。"
           }
         }
       }
@@ -259225,6 +263322,23 @@
         }
       }
     },
+    "Upstream auto-accept-edits level. Psyche still asks before writes; the safe read rules below apply." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upstream auto-accept-edits level. Psyche still asks before writes; the safe read rules below apply."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对应上游的自动接受编辑级别。Psyche 在写入前仍会询问；以下安全读取规则仍然适用。"
+          }
+        }
+      }
+    },
     "Usage" : {
       "localizations" : {
         "de" : {
@@ -260074,6 +264188,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请使用 Kimi Coding API 密钥。"
+          }
+        }
+      }
+    },
+    "Use a single tool name or pattern without spaces or control characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a single tool name or pattern without spaces or control characters."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用单个工具名称或模式，不要包含空格或控制字符。"
           }
         }
       }
@@ -262372,6 +266503,23 @@
         }
       }
     },
+    "Using our planning docs and the web, how do our competitors price their team plans?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using our planning docs and the web, how do our competitors price their team plans?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结合我们的规划文档和网页，竞争对手如何为其团队方案定价？"
+          }
+        }
+      }
+    },
     "V1 sync (legacy) · another device's pre-v2 backup. Safe to delete if that device has migrated to V2." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -264341,6 +268489,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "視圖"
+          }
+        }
+      }
+    },
+    "View full delegation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View full delegation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看完整委派内容"
           }
         }
       }
@@ -267325,6 +271490,23 @@
         }
       }
     },
+    "Web search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页搜索"
+          }
+        }
+      }
+    },
     "WebDAV" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -267438,6 +271620,40 @@
         }
       }
     },
+    "Wed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周三"
+          }
+        }
+      }
+    },
+    "Week ahead" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Week ahead"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未来一周"
+          }
+        }
+      }
+    },
     "Weekly" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -267457,6 +271673,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每週"
+          }
+        }
+      }
+    },
+    "Weekly at %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly at %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每周 %@"
           }
         }
       }
@@ -267609,6 +271842,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改了什麼"
+          }
+        }
+      }
+    },
+    "What changed in data privacy rules this year that affects a small online shop in the EU?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What changed in data privacy rules this year that affects a small online shop in the EU?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今年数据隐私规则有哪些变化会影响欧盟的小型网店？"
           }
         }
       }
@@ -267884,6 +272134,23 @@
         }
       }
     },
+    "What were our sales last quarter?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What were our sales last quarter?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我们上个季度的销售额是多少？"
+          }
+        }
+      }
+    },
     "What would you like to ask Psyche?" : {
       "localizations" : {
         "de" : {
@@ -267992,6 +272259,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "您想問 Psyche 什麼？"
+          }
+        }
+      }
+    },
+    "What's blocked right now, and on whom?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's blocked right now, and on whom?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在有什么受阻，卡在谁那里？"
+          }
+        }
+      }
+    },
+    "What's the status of the payments project this week?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's the status of the payments project this week?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支付项目本周的状态如何？"
           }
         }
       }
@@ -268106,6 +272407,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用期間"
+          }
+        }
+      }
+    },
+    "When a Bot needs your permission to run a tool, the request waits here until you allow or deny it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When a Bot needs your permission to run a tool, the request waits here until you allow or deny it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当 Bot 需要你的许可才能运行工具时，请求会在此等待，直到你允许或拒绝。"
           }
         }
       }
@@ -270040,6 +274358,74 @@
         }
       }
     },
+    "Who's coming to Thursday's 2pm, and what have we promised them?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who's coming to Thursday's 2pm, and what have we promised them?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周四下午 2 点的会议谁来参加，我们向他们承诺过什么？"
+          }
+        }
+      }
+    },
+    "Who's waiting on me, and for how long?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who's waiting on me, and for how long?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "谁在等我，等了多久？"
+          }
+        }
+      }
+    },
+    "Which products are growing and which are shrinking, compared with last year?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which products are growing and which are shrinking, compared with last year?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与去年相比，哪些产品在增长，哪些在萎缩？"
+          }
+        }
+      }
+    },
+    "Which region sold the most last quarter?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which region sold the most last quarter?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上个季度哪个地区的销售额最高？"
+          }
+        }
+      }
+    },
     "Wi-Fi" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -271463,6 +275849,23 @@
         }
       }
     },
+    "Wrap up my day" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wrap up my day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总结我的一天"
+          }
+        }
+      }
+    },
     "Wrapped to the first result" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -271861,6 +276264,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "寫入檔案"
+          }
+        }
+      }
+    },
+    "Writes your standup from yesterday's work: done, today, and what's blocking you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes your standup from yesterday's work: done, today, and what's blocking you."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "根据你昨天的工作撰写站会内容：已完成、今天计划和受阻事项。"
+          }
+        }
+      }
+    },
+    "Writes up decisions and action items, and drafts the follow-up." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes up decisions and action items, and drafts the follow-up."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整理决策和行动项，并起草后续跟进。"
           }
         }
       }

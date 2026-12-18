@@ -616,6 +616,8 @@ struct BotRoomSettingsSheet: View {
 
     @State private var name: String
     @State private var topic: String
+    @State private var goal: String
+    @State private var planSummary: String
     @State private var selectedBotIds: Set<String>
     @State private var holds: [String: BotRoomHold]
     @State private var responderChoice: DefaultResponderChoice
@@ -630,6 +632,8 @@ struct BotRoomSettingsSheet: View {
         self.onDeleted = onDeleted
         _name = State(initialValue: room.name)
         _topic = State(initialValue: room.topic)
+        _goal = State(initialValue: room.goal)
+        _planSummary = State(initialValue: room.planSummary)
         _selectedBotIds = State(initialValue: Set(room.memberBotIds))
         _holds = State(initialValue: room.holds)
         _turnsPerMember = State(initialValue: min(max(room.turnsPerMember, 1), 4))
@@ -689,6 +693,17 @@ struct BotRoomSettingsSheet: View {
                     TextField("Room name", text: $name)
                     TextField("Topic (optional)", text: $topic, axis: .vertical)
                         .lineLimit(1...4)
+                }
+
+                Section {
+                    TextField("Room goal (optional)", text: $goal, axis: .vertical)
+                        .lineLimit(1...4)
+                    TextField("Plan summary (optional)", text: $planSummary, axis: .vertical)
+                        .lineLimit(2...8)
+                } header: {
+                    Text("Room Goal & Plan")
+                } footer: {
+                    Text("The room goal and current plan are shared with members on every turn.")
                 }
 
                 Section {
@@ -834,6 +849,8 @@ struct BotRoomSettingsSheet: View {
         var updated = botRoomStore.room(id: room.id) ?? room
         updated.name = name
         updated.topic = topic
+        updated.goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.planSummary = planSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.memberBotIds = orderedSelectedIds
         updated.defaultResponder = resolvedDefaultResponder
         updated.turnsPerMember = turnsPerMember

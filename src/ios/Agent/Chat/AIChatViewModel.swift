@@ -1341,6 +1341,14 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     var pendingSendIsFromComposer = false
     /// When true, skip the needsCompactBeforeSend check (used after compactAndSend to avoid loop).
     var skipCompactCheck = false
+    /// [WP-6C] True while a Bot main-thread rollover is creating the next part
+    /// and seeding its handoff. Reads of `send()` during this window are held
+    /// in `deferredRolloverSends` instead of racing a duplicate rollover or
+    /// duplicate send. Cleared by a `defer` in the rollover Task.
+    var isRollingOverBotPart = false
+    /// Sends held while `isRollingOverBotPart` is true; each is delivered to
+    /// the new part in order once its handoff is seeded.
+    var deferredRolloverSends: [(text: String, attachments: [InputAttachment], fromComposer: Bool)] = []
     /// When false, memory_write tool calls are skipped (returns "Memory disabled") in this session.
     @Published var memoryEnabled = true
 

@@ -98,6 +98,11 @@ extension ContentView {
                         await botRoomStore.deleteRoom(id: room.id)
                     }
                 },
+                onRoomSettings: { room in
+                    searchFocused = false
+                    dismissNovaKeyboard()
+                    roomSettingsRoom = room
+                },
                 onOpenThread: { sid in
                     switchToSession(sid, animated: true)
                 },
@@ -187,6 +192,16 @@ extension ContentView {
                                 )
                         )
 
+                    homeNewGroupChatButton
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .move(edge: .leading).combined(with: .opacity),
+                                    removal: .move(edge: .leading).combined(with: .opacity)
+                                )
+                        )
+
                     Spacer(minLength: 0)
                 } else {
                     Spacer(minLength: 0)
@@ -234,6 +249,33 @@ extension ContentView {
         .buttonStyle(PsychePressableButtonStyle())
         .contextMenu { homeProfileMenu }
         .accessibilityLabel(Text("Settings"))
+    }
+
+    private var homeNewGroupChatButton: some View {
+        Button {
+            searchFocused = false
+            dismissNovaKeyboard()
+            showNewRoomSheet = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "plus.bubble")
+                    .font(.system(size: 14, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("New Group Chat")
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(height: HomeDockMetrics.topBarControlSize)
+            .modifier(PsycheFloatingGlassSurface(
+                shape: Capsule(),
+                tint: HomeDockMetrics.psycheViolet,
+                interactive: true
+            ))
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityLabel(Text("New Group Chat"))
     }
 
     private func homeFilterCapsule(_ kind: HomeFilterKind) -> some View {
@@ -432,6 +474,7 @@ private struct HomeBotListScrollBody: View {
     let onOpenRoom: (String) -> Void
     let onNewRoom: () -> Void
     let onDeleteRoom: (BotRoom) -> Void
+    let onRoomSettings: (BotRoom) -> Void
     let onOpenThread: (String) -> Void
     let onArchiveThread: (ChatSession, BotProfile) -> Void
     let onOpenRemoteSession: (String) -> Void
@@ -528,9 +571,7 @@ private struct HomeBotListScrollBody: View {
                             mainBotSection
                             secondaryBotsSection(bots: secondaryBots)
 
-                            if !botRoomStore.rooms.isEmpty {
-                                roomsSection
-                            }
+                            roomsSection
 
                             activeSideThreadsSection
 
@@ -666,7 +707,7 @@ private struct HomeBotListScrollBody: View {
             Button(action: onNewRoom) {
                 HStack(spacing: 4) {
                     PsycheIconView(.plus, size: 11)
-                    Text("New Room")
+                    Text("New Group Chat")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .foregroundStyle(HomeDockMetrics.psycheViolet)
@@ -683,15 +724,13 @@ private struct HomeBotListScrollBody: View {
 
         let rooms = botRoomStore.rooms
         if rooms.isEmpty {
-            if activeHomeFilter == .rooms {
-                homeEmptyCard(
-                    icon: .chatBubbles,
-                    title: "No Rooms Yet",
-                    subtitle: "Bring multiple Bots together in a shared conversation room.",
-                    buttonTitle: "Create a Multi-Bot Room"
-                ) {
-                    onNewRoom()
-                }
+            homeEmptyCard(
+                icon: .chatBubbles,
+                title: "No Rooms Yet",
+                subtitle: "Bring multiple Bots together in a shared conversation room.",
+                buttonTitle: "Create a Multi-Bot Room"
+            ) {
+                onNewRoom()
             }
         } else {
             roomGroupedCard(rooms, highlightQuery: nil)
@@ -711,6 +750,7 @@ private struct HomeBotListScrollBody: View {
                     lastPreview: roomLastMessagePreviews[room.id],
                     highlightQuery: highlightQuery,
                     onOpen: { onOpenRoom(room.id) },
+                    onSettings: { onRoomSettings(room) },
                     onDelete: { onDeleteRoom(room) }
                 )
             }
@@ -1485,6 +1525,7 @@ private struct HomeRoomListRow: View {
     let lastPreview: String?
     var highlightQuery: String? = nil
     let onOpen: () -> Void
+    let onSettings: () -> Void
     let onDelete: () -> Void
 
     @ObservedObject private var fontSettings = FontSettings.shared
@@ -1535,6 +1576,10 @@ private struct HomeRoomListRow: View {
         }
         .buttonStyle(PsychePressableButtonStyle())
         .contextMenu {
+            Button(action: onSettings) {
+                PsycheLabel("Room Settings", icon: .pencil)
+            }
+            Divider()
             Button(role: .destructive, action: onDelete) {
                 PsycheLabel("Delete Room", icon: .trash)
             }

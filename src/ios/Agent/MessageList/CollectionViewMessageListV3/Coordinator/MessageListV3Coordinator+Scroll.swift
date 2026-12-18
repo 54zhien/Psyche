@@ -150,6 +150,10 @@ extension CollectionViewMessageListV3.Coordinator {
                     if let callback = m.agentCallback {
                         // Written by the system, not typed: its title only.
                         kind = .tool; text = callback.title
+                    } else if let handoff = m.botHandoffEnvelope {
+                        // Peer-bot handoff prompt, not typed by the user: do not
+                        // feed the raw envelope into the user's typed vocabulary.
+                        kind = .tool; text = handoff.senderName
                     } else if m.role == .user {
                         kind = .user; text = TypedVocabularyBuilder.stripAttachmentMarkup(m.content)
                     } else if m.role == .assistant {

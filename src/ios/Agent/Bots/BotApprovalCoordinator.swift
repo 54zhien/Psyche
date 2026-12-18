@@ -278,8 +278,8 @@ final class BotApprovalCenter: ObservableObject {
                 return
             }
             let content = UNMutableNotificationContent()
-            content.title = "Bot needs your approval"
-            content.body = "\(botName) wants to use \(toolName)"
+            content.title = AppLocalized("Bot needs your approval")
+            content.body = AppLocalized("\(botName) wants to use \(toolName)")
             content.sound = .default
             let notificationRequest = UNNotificationRequest(
                 identifier: identifier,

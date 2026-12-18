@@ -426,25 +426,14 @@ extension AIChatViewModel {
         case "new-part":
             // [WP-4] Input + menu are already cleared above, matching /clear
             // and /compact. Never split a live turn into a new segment.
-            if isProcessing || isCompacting {
+            if isProcessing || isCompacting || isRollingOverBotPart {
                 errorMessage = "Wait for the current reply to finish before starting a new part."
                 return
             }
             if let botId = activeBotId {
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if let newSession = await BotStore.shared.startNewSegment(for: botId) {
-                        self.botSegmentSwitchedSignal.send(newSession)
-                        // WP-5: ContentView listens on this notification and
-                        // swaps the visible conversation in both layouts, so
-                        // `/new-part` navigates on iPhone as well as iPad.
-                        NotificationCenter.default.post(
-                            name: .openBotSegmentSession,
-                            object: nil,
-                            userInfo: ["sessionId": newSession.id]
-                        )
-                    }
-                }
+                let entries = botReplayEntries(from: agentHistory, previousSummary: cachedLatestMarker?.summary)
+                let summary = (try? BotCompactionSummary.deterministicSummary(entries)) ?? ""
+                createBotPartWithHandoff(botId: botId, entries: entries, summary: summary)
             }
         case "compact":
             compactAll()

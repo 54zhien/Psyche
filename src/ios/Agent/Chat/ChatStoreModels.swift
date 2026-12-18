@@ -565,6 +565,20 @@ struct RawMessage: Identifiable, Codable, Hashable {
         return internalUserNudgeTexts.contains { trimmed == $0 }
     }
 
+    /// [WP-6C] Bot part handoff rows are LLM context only, like the internal
+    /// bridge rows above. The user row carries the `<bot-handoff>` envelope;
+    /// the assistant row is the synthetic acknowledgement that follows it.
+    /// Neither should surface as a chat bubble after reload.
+    static let botHandoffAckPrefix = "Handoff received. Continuing from Part "
+
+    static func isBotHandoffUserText(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<bot-handoff>")
+    }
+
+    static func isBotHandoffAckText(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(botHandoffAckPrefix)
+    }
+
     /// True when `text` is any known internal-bridge string. Shared by
     /// RawMessage and ChatMessage so every layer recognizes the same rows.
     static func isInternalBridgeText(_ text: String) -> Bool {
@@ -595,9 +609,9 @@ struct RawMessage: Identifiable, Codable, Hashable {
     var isInternalBridge: Bool {
         guard parts.count == 1, case .text(let s) = parts[0] else { return false }
         switch role {
-        case .assistant: return Self.isInternalBridgeText(s)
+        case .assistant: return Self.isInternalBridgeText(s) || Self.isBotHandoffAckText(s)
         // [T-scheduled-preempt] The hidden resume nudge is a user row.
-        case .user: return Self.isInternalUserNudgeText(s)
+        case .user: return Self.isInternalUserNudgeText(s) || Self.isBotHandoffUserText(s)
         }
     }
 }

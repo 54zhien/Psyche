@@ -68,6 +68,9 @@ final class ChatMessage: Identifiable, ObservableObject {
     @Published var isAwaitingModelResponse = false
     /// True when this message is queued but not yet injected into the agent loop.
     @Published var isQueued = false
+    /// UI-only disclosure state for a peer-bot handoff card (never persisted;
+    /// the raw content stays intact for the model and storage).
+    @Published var isBotHandoffExpanded = false
     /// True if this message is from the compacted history zone (read-only, no actions).
     @Published var isCompactedHistory = false
     /// True when this compact divider is still loading (LLM generating summary).
@@ -144,6 +147,15 @@ final class ChatMessage: Identifiable, ObservableObject {
         return AgentCallback.parse(content)
     }
 
+    /// [bot-handoff-card] A user-role message that is really a peer-bot
+    /// handoff envelope (`BotHandoffLedger.composeEnvelope`); rendered as a
+    /// delegation card instead of a user bubble. Parsed on demand — the
+    /// prefix test rejects ordinary messages in O(1).
+    var botHandoffEnvelope: BotHandoffEnvelope? {
+        guard role == .user, content.hasPrefix("[From @") else { return nil }
+        return BotHandoffEnvelope.parse(content)
+    }
+
     /// [T-sub-agents-turn-anchor] A turn the USER actually started, and can
     /// still see — what "jump to the previous turn" should land on.
     ///
@@ -156,7 +168,7 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// it scrolls to something the user does not recognise as the start of a
     /// turn, or to a row that is not rendered at all.
     var isUserTurnAnchor: Bool {
-        role == .user && agentCallback == nil && !isQueued && !isCompactedHistory
+        role == .user && agentCallback == nil && botHandoffEnvelope == nil && !isQueued && !isCompactedHistory
     }
 
     var isInternalBridge: Bool {

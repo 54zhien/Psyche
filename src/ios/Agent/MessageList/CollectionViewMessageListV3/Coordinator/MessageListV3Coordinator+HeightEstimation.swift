@@ -166,6 +166,14 @@ extension CollectionViewMessageListV3.Coordinator {
         /// must never cross between the collapsed and expanded row, the same
         /// hazard behind [T-thinking-collapse-blank].
         func itemContentKey(for item: MessageListItem, messages: [ChatMessage]) -> String {
+            // [bot-handoff-card] Include the disclosure state so collapsed and
+            // expanded cutouts never share a memoized height or content key.
+            if case .wholeMessage(let id) = item,
+               let i = messageIndex[id], i < messages.count,
+               messages[i].botHandoffEnvelope != nil {
+                let base = Self.contentKey(for: item, messages: messages, messageIndex: messageIndex)
+                return base + (messages[i].isBotHandoffExpanded ? ":h1" : ":h0")
+            }
             guard case .toolGroup(let mid, let first) = item else {
                 return Self.contentKey(for: item, messages: messages, messageIndex: messageIndex)
             }
@@ -189,8 +197,10 @@ extension CollectionViewMessageListV3.Coordinator {
                 // [T-queued-bubble-height-after-drain] Queued and sent wrap at
                 // different widths - never share a cross-load height.
                 let queued = m.isQueued
-                signature = (content.utf8.count &* 31 &+ attachments) &* 2 &+ (queued ? 1 : 0)
-                build = { "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
+                // [bot-handoff-card] Collapsed/expanded cards differ in height.
+                let handoffExpanded = m.botHandoffEnvelope != nil && m.isBotHandoffExpanded
+                signature = ((content.utf8.count &* 31 &+ attachments) &* 2 &+ (queued ? 1 : 0)) &* 2 &+ (handoffExpanded ? 1 : 0)
+                build = { "w|\(queued ? "q|" : "")\(handoffExpanded ? "h|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
             case .assistantBlock(let mid, let bid):
                 guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
                 let expanded: Bool

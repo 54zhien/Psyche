@@ -223,6 +223,38 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
             }
 
+            if botHandoffToggleSub == nil {
+                botHandoffToggleSub = NotificationCenter.default.publisher(for: .botHandoffDisclosureToggled)
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] notification in
+                        let hlog = AppLogger(category: "BotHandoffCard")
+                        guard let self,
+                              let msgId = notification.object as? UUID,
+                              let cv = self.viewController?.collectionView,
+                              let layout = self.viewController?.messageListLayout,
+                              let ds = self.dataSource else { return }
+                        // Targeted, O(1) — same two-layer invalidation as the
+                        // attachment-mount / thinking-collapse handlers: clear
+                        // the layout's index cache AND the cell's width-matched
+                        // cache, then reconfigure so UIHostingConfiguration
+                        // re-measures the card at its new fixed height.
+                        let snapshot = ds.snapshot()
+                        let item = MessageListItem.wholeMessage(msgId)
+                        guard let idx = snapshot.itemIdentifiers.firstIndex(of: item) else {
+                            hlog.info("[BotHandoffCard] msg=\(msgId.uuidString.prefix(8)) not in snapshot — nothing to invalidate")
+                            return
+                        }
+                        let ip = IndexPath(item: idx, section: 0)
+                        (cv.cellForItem(at: ip) as? SelfSizingCell)?.clearCachedHeight()
+                        layout.invalidateHeight(at: idx)
+                        var snap = snapshot
+                        snap.reconfigureItems([item])
+                        ds.apply(snap, animatingDifferences: false)
+                        layout.invalidateLayout()
+                        hlog.info("[BotHandoffCard] msg=\(msgId.uuidString.prefix(8)) idx=\(idx) invalidated + reconfigured")
+                    }
+            }
+
             if thinkingToggleSub == nil {
                 thinkingToggleSub = NotificationCenter.default.publisher(for: .thinkingBlockToggled)
                     .receive(on: DispatchQueue.main)

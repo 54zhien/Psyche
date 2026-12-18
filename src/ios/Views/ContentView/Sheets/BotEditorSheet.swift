@@ -11,6 +11,16 @@
 
 import SwiftUI
 
+private enum BotFeatureDestination: String, Identifiable {
+    case routines
+    case approvals
+    case aboutMe
+    case findings
+    case proactivity
+
+    var id: String { rawValue }
+}
+
 struct BotEditorSheet: View {
     let existingBot: BotProfile?
     let onSaved: (BotProfile) -> Void
@@ -48,6 +58,7 @@ struct BotEditorSheet: View {
     @State private var pausedAt: Date?
     @State private var didLoadSoul = false
     @State private var isSaving = false
+    @State private var presentedFeature: BotFeatureDestination?
 
     private static let quickIcons = ["✨", "🤖", "💻", "📚", "🎨", "🔍", "🔒", "⚡️"]
 
@@ -110,6 +121,9 @@ struct BotEditorSheet: View {
                 modelSection
                 capabilitiesSection
                 approvalsSection
+                if existingBot != nil {
+                    featuresSection
+                }
                 pauseSection
                 executionSection
             }
@@ -128,6 +142,9 @@ struct BotEditorSheet: View {
             }
             .task {
                 loadSoulIfNeeded()
+            }
+            .sheet(item: $presentedFeature) { feature in
+                featureSheet(feature)
             }
             .onChange(of: inheritAllMCPServers) { inherit in
                 guard !inherit, selectedMCPIds.isEmpty else { return }
@@ -166,7 +183,7 @@ struct BotEditorSheet: View {
             Picker("Start from", selection: $selectedTemplateId) {
                 Text("Blank").tag(String?.none)
                 ForEach(BotTemplates.all) { template in
-                    Text(verbatim: template.name).tag(Optional(template.id))
+                    Text(verbatim: template.localizedName).tag(Optional(template.id))
                 }
             }
         } header: {
@@ -174,8 +191,8 @@ struct BotEditorSheet: View {
         } footer: {
             if let template = selectedTemplate {
                 VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                    Text(verbatim: template.summary)
-                    Text(verbatim: template.needs)
+                    Text(verbatim: template.localizedSummary)
+                    Text(verbatim: template.localizedNeeds)
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
             } else {
@@ -185,8 +202,8 @@ struct BotEditorSheet: View {
     }
 
     private func applyTemplate(_ template: BotTemplate) {
-        name = template.name
-        roleSummary = template.summary
+        name = template.localizedName
+        roleSummary = template.localizedSummary
         icon = Self.iconEmoji(for: template)
         soulBody = Self.bodyFittingTokenLimit(template.instructions)
     }
@@ -292,7 +309,7 @@ struct BotEditorSheet: View {
                     .font(.footnote)
                     .foregroundStyle(PsycheColors.textSecondary)
                 Spacer(minLength: PsycheSpacing.sm)
-                Text(verbatim: "\(tokenCount) / \(SoulStore.bodyTokenLimit) tokens")
+                Text(verbatim: AppLocalized("\(tokenCount) / \(SoulStore.bodyTokenLimit) tokens"))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(isOverTokenLimit ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
             }
@@ -428,7 +445,7 @@ struct BotEditorSheet: View {
         Section {
             Picker("Approval Mode", selection: $approvalMode) {
                 ForEach(BotApprovalMode.allCases, id: \.self) { mode in
-                    Text(verbatim: mode.displayName).tag(mode)
+                    Text(verbatim: mode.localizedDisplayName).tag(mode)
                 }
             }
 
@@ -477,7 +494,7 @@ struct BotEditorSheet: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: "Remove \(entry)"))
+                        .accessibilityLabel(Text(verbatim: AppLocalized("Remove \(entry)")))
                     }
                 }
             }
@@ -485,7 +502,7 @@ struct BotEditorSheet: View {
             Text("Approvals")
         } footer: {
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                Text(verbatim: approvalMode.detail)
+                Text(verbatim: approvalMode.localizedDetail)
                 Text("Always allow matches tool names or patterns (for example mcp__*__read_*). Up to 200 entries, normalized to lowercase. Entries can approve writes, destructive actions, or sends, but never a question to a person.")
             }
         }
@@ -498,13 +515,103 @@ struct BotEditorSheet: View {
             newAlwaysAllowEntry = ""
             alwaysAllowError = nil
         case .failure(let error):
-            alwaysAllowError = error.message
+            alwaysAllowError = AppLocalized(String.LocalizationValue(stringLiteral: error.message))
         }
     }
 
     private func removeAlwaysAllowEntry(_ entry: String) {
         alwaysAllow.removeAll { $0 == entry }
         alwaysAllowError = nil
+    }
+
+    // MARK: - Features
+
+    private var featuresSection: some View {
+        Section {
+            featureButton(
+                title: "Routines",
+                subtitle: "Scheduled tasks this Bot runs on its own.",
+                systemName: "clock.arrow.circlepath",
+                feature: .routines
+            )
+            featureButton(
+                title: "Approvals",
+                subtitle: "Tool calls waiting for your Allow or Deny.",
+                systemName: "hand.raised",
+                feature: .approvals
+            )
+            featureButton(
+                title: "About Me",
+                subtitle: "The profile your Bots read about you.",
+                systemName: "person.text.rectangle",
+                feature: .aboutMe
+            )
+            featureButton(
+                title: "Findings",
+                subtitle: "Things this Bot flagged for your attention.",
+                systemName: "list.bullet.rectangle",
+                feature: .findings
+            )
+            featureButton(
+                title: "Proactivity",
+                subtitle: "Recent proactive runs and open items.",
+                systemName: "bolt",
+                feature: .proactivity
+            )
+        } header: {
+            Text("Features")
+        } footer: {
+            Text("Manage the scheduled work, approvals, and reports for this Bot.")
+        }
+    }
+
+    private func featureButton(
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey,
+        systemName: String,
+        feature: BotFeatureDestination
+    ) -> some View {
+        Button {
+            presentedFeature = feature
+        } label: {
+            HStack(spacing: PsycheSpacing.smPlus) {
+                PsycheIconView(systemName: systemName, size: 16, fallbackWeight: .medium)
+                    .foregroundStyle(PsycheColors.iconAccent)
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    Text(title)
+                        .font(PsycheTypography.bodyMedium)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                    Text(subtitle)
+                        .font(PsycheTypography.bodySmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PsycheColors.textTertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func featureSheet(_ feature: BotFeatureDestination) -> some View {
+        if let bot = existingBot {
+            switch feature {
+            case .routines:
+                BotRoutineListView(botId: bot.id, botName: bot.name)
+            case .approvals:
+                BotApprovalInboxView(botId: bot.id, botName: bot.name)
+            case .aboutMe:
+                BotAboutMeView(botName: bot.name, isPrivate: bot.isPrivate)
+            case .findings:
+                BotFindingsView(botId: bot.id, botName: bot.name)
+            case .proactivity:
+                BotProactivityView(botId: bot.id, botName: bot.name)
+            }
+        }
     }
 
     // MARK: - Pause
@@ -528,7 +635,7 @@ struct BotEditorSheet: View {
 
     private var executionSection: some View {
         Section {
-            LabeledContent("Runs on", value: "This iPhone (Local iSH + Native)")
+            LabeledContent("Runs on", value: AppLocalized("This iPhone (Local iSH + Native)"))
         } header: {
             Text("Execution Target")
         } footer: {
@@ -629,5 +736,55 @@ struct BotEditorSheet: View {
             onSaved(created)
         }
         dismiss()
+    }
+}
+
+// MARK: - Localized display
+
+// BotTemplates and BotModels stay Foundation-only so their standalone
+// typechecks keep passing; localized display values live at the UI layer.
+extension BotTemplate {
+    var localizedName: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: name))
+    }
+
+    var localizedSummary: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: summary))
+    }
+
+    var localizedDescription: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: description))
+    }
+
+    var localizedCategory: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: category))
+    }
+
+    var localizedNeeds: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: needs))
+    }
+
+    var localizedExamples: [String] {
+        examples.map { AppLocalized(String.LocalizationValue(stringLiteral: $0)) }
+    }
+}
+
+extension BotTemplateSkill {
+    var localizedTitle: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: title))
+    }
+
+    var localizedSummary: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: summary))
+    }
+}
+
+extension BotApprovalMode {
+    var localizedDisplayName: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: displayName))
+    }
+
+    var localizedDetail: String {
+        AppLocalized(String.LocalizationValue(stringLiteral: detail))
     }
 }

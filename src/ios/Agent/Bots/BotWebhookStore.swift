@@ -9,13 +9,13 @@ enum BotWebhookStoreError: Error, Equatable, Sendable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidBotId:
-            return "The bot id isn't valid"
+            return AppLocalized("The bot id isn't valid")
         case .invalidName(let reason):
             return reason
         case .unreadable:
-            return "The Bot API webhook store could not be read; refusing to overwrite it"
+            return AppLocalized("The Bot API webhook store could not be read; refusing to overwrite it")
         case .writeFailed(let reason):
-            return "The Bot API webhook store could not be saved: \(reason)"
+            return AppLocalized("The Bot API webhook store could not be saved: \(reason)")
         }
     }
 }
@@ -204,7 +204,7 @@ final class BotWebhookStore: @unchecked Sendable {
         if let name {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, trimmed.count <= 80 else {
-                throw BotWebhookStoreError.invalidName("The endpoint name must be 1 to 80 characters")
+                throw BotWebhookStoreError.invalidName(AppLocalized("The endpoint name must be 1 to 80 characters"))
             }
             resolvedName = trimmed
         } else {
@@ -251,7 +251,7 @@ final class BotWebhookStore: @unchecked Sendable {
         if let name {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, trimmed.count <= 80 else {
-                throw BotWebhookStoreError.invalidName("The endpoint name must be 1 to 80 characters")
+                throw BotWebhookStoreError.invalidName(AppLocalized("The endpoint name must be 1 to 80 characters"))
             }
             trimmedName = trimmed
         } else {

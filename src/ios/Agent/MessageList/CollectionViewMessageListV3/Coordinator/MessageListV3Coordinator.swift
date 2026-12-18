@@ -204,6 +204,11 @@ extension CollectionViewMessageListV3 {
         // already-inserted user message; see .psycheUserAttachmentsMounted.
         var attachMountSub: AnyCancellable?
 
+        // === Peer-bot handoff card disclosure ===
+        // [bot-handoff-card] Re-measure the card row when its inline raw
+        // envelope expands/collapses; see .botHandoffDisclosureToggled.
+        var botHandoffToggleSub: AnyCancellable?
+
         // === Async attachment size invalidate ===
         // [T-attachment-size-invalidate 2026-05-21] Image / video / thumbnail
         // async loads cause cell SwiftUI body to grow from placeholder to fit

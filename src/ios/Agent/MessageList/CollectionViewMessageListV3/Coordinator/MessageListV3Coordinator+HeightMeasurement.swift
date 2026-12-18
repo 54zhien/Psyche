@@ -88,6 +88,12 @@ extension CollectionViewMessageListV3.Coordinator {
                                             cache: inout [String: CGFloat]) -> CGFloat? {
             // [T-p3-agent-callback-cell] Callback cards have a fixed height.
             if message.agentCallback != nil { return AgentCallbackCellView.rowHeight }
+            // [bot-handoff-card] Delegation cards have a fixed height per
+            // disclosure state (same metrics the SwiftUI card uses), so the
+            // precalc needs no TextKit measurement.
+            if message.botHandoffEnvelope != nil {
+                return BotHandoffCardMetrics.rowHeight(expanded: message.isBotHandoffExpanded)
+            }
             // The same text the bubble shows (userDisplayText), so the
             // measured height matches it. [T-user-bubble-reminder-strip]
             let text = SystemReminderStripper.userBubbleText(message.content)

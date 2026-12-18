@@ -85,7 +85,7 @@ struct QuickNewRoomSheet: View {
                     }
                 }
             }
-            .navigationTitle("New Room")
+            .navigationTitle("New Group Chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

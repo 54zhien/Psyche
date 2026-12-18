@@ -108,6 +108,7 @@ jobs:
           set -euo pipefail
           xcrun swiftc src/ios/Agent/Bots/BotContextRebuild.swift \
             src/ios/Agent/Bots/BotCompactionSummary.swift \
+            src/ios/Agent/Bots/BotChatSearch.swift \
             src/ios/Agent/Bots/BotSummaryCache.swift \
             src/ios/PsycheTests/Standalone/BotCompactionChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-compaction-checks"

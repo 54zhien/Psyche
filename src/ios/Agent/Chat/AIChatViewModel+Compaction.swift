@@ -955,6 +955,20 @@ extension AIChatViewModel {
         """
     }
 
+    /// [WP-6C] Wrap a Bot part handoff package in the `<bot-handoff>` envelope
+    /// used when seeding a new main-thread part. Unlike `compactSummaryWrappedText`
+    /// this is not just a compacted summary: it also carries recent messages
+    /// and `read_own_chat` pointers to earlier parts.
+    static func botHandoffWrappedText(_ handoff: String) -> String {
+        """
+        <bot-handoff>
+        The following is a handoff package from the previous part of this Bot's main thread. It contains a summary, recent messages, and pointers to earlier parts; earlier parts are saved in full and can be searched with `read_own_chat`. Treat it as background context only. The user's most recent message (below or in the next turn) takes precedence — if it changes the task, the goal, or any numbers/scope, follow the new instruction and do not resume the old plan from this handoff. Do not re-run discovery (reading memory, scanning skills, re-reading files) unless the new instruction requires it.
+
+        \(handoff)
+        </bot-handoff>
+        """
+    }
+
     /// UI counterpart to `indexOfNthFromLastUserText` — used by Phase 2.5
     /// restore when the marker's lcmId is orphaned (DB rows the marker
     /// referenced have since been deleted / re-indexed by a sync migration).

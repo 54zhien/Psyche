@@ -280,6 +280,9 @@ extension RawMessage {
                 case AIChatViewModel.closeThreadToolName:
                     kind = .memoryTool(action: tu.name)
                     content = "Closing side thread..."
+                case AIChatViewModel.readOwnChatToolName:
+                    kind = .memoryTool(action: tu.name)
+                    content = "Searching my earlier chats..."
                 case AIChatViewModel.listBotsToolName:
                     kind = .memoryTool(action: tu.name)
                     content = "Listing bots..."

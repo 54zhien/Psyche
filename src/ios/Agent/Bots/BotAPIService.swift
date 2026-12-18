@@ -230,14 +230,14 @@ final class BotAPIService: ObservableObject {
 
     /// Human-readable state for settings rows.
     var statusDescription: String {
-        if !isEnabled { return "Off" }
+        if !isEnabled { return AppLocalized("Off") }
         if let lastErrorDescription {
-            return "Not running: \(lastErrorDescription)"
+            return AppLocalized("Not running: \(lastErrorDescription)")
         }
         if isRunning {
-            return "Listening on port \(displayedPort)"
+            return AppLocalized("Listening on port \(displayedPort)")
         }
-        return isForeground ? "Starting…" : "Paused while in background"
+        return isForeground ? AppLocalized("Starting…") : AppLocalized("Paused while in background")
     }
 
     // MARK: - Host bridge

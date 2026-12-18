@@ -177,6 +177,7 @@ struct ContentView: View {
     @State var activeHomeFilter: HomeFilterKind? = nil
     @State var isFilterBarExpanded: Bool = false
     @State var showNewRoomSheet: Bool = false
+    @State var roomSettingsRoom: BotRoom? = nil
     @State var sideThreadsExpanded: Bool = true
     @State var roomLastMessagePreviews: [String: String] = [:]
     /// [T-ios-session-list-equatable-jank] id → ChatSession lookup backing the
@@ -583,6 +584,11 @@ struct ContentView: View {
         .sheet(isPresented: $showNewRoomSheet) {
             QuickNewRoomSheet { createdRoom in
                 openRoom(createdRoom.id)
+            }
+        }
+        .sheet(item: $roomSettingsRoom) { room in
+            BotRoomSettingsSheet(room: room) {
+                roomSettingsRoom = nil
             }
         }
         .task {

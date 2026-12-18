@@ -68,6 +68,26 @@ extension AIChatViewModel {
         #else
         logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] send() text=\(text.count)ch attachments=\(pendingAttachments.count) isProcessing=\(self.isProcessing) sessionId=\(self.sessionId ?? "nil") draftId=\(self.draftId ?? "nil")")
         #endif
+        // [WP-6C] A Bot main-thread rollover is creating the next part. Hold
+        // this send instead of racing a second rollover / dropping it, and
+        // deliver it to the new part once its handoff has been seeded.
+        if isRollingOverBotPart {
+            if !text.isEmpty || !pendingAttachments.isEmpty {
+                deferredRolloverSends.append((
+                    text: text,
+                    attachments: pendingAttachments,
+                    fromComposer: usingComposer
+                ))
+                if usingComposer {
+                    inputText = ""
+                }
+                attachments = []
+                logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] send() deferred while Bot part rollover is in flight")
+            } else {
+                logger.warning("🔑DRAFT [vm=\(self.vmInstanceId)] send() ignored while Bot part rollover is in flight (empty)")
+            }
+            return
+        }
         guard !text.isEmpty || !pendingAttachments.isEmpty, !isProcessing else {
             logger.warning("🔑DRAFT [vm=\(self.vmInstanceId)] send() GUARD FAILED — text.isEmpty=\(text.isEmpty) attachments.isEmpty=\(pendingAttachments.isEmpty) isProcessing=\(self.isProcessing)")
             return
@@ -119,6 +139,18 @@ extension AIChatViewModel {
             case .ok:
                 break
             case .needsCompact:
+                if !isHelper, let botId = activeBotId, sessionSource == "bot" {
+                    // DS-Bot parity: a Bot main thread switches to a fresh part
+                    // with a handoff package instead of compacting in place.
+                    logger.info("[Context] Near capacity on Bot main thread — rolling over to next part")
+                    pendingSendText = text
+                    pendingSendAttachments = pendingAttachments
+                    pendingSendIsFromComposer = usingComposer
+                    if usingComposer { inputText = "" }
+                    attachments = []
+                    rolloverBotSegmentOnExhaustedAndSend(botId: botId)
+                    return
+                }
                 if sessionSource == "shortcut" || autoCompactEnabled || (!isHelper && activeBotId != nil) {
                     // Shortcut sessions can't show UI prompts; auto-compact
                     // opt-in [T-chat-auto-compact-opt-in] and Bot sessions [WP-6C]
@@ -150,6 +182,16 @@ extension AIChatViewModel {
                     let errMsg = ChatMessage(role: .assistant, content: "", blocks: [])
                     errMsg.error = AppLocalized("Context full. Start a new session to continue.")
                     messages.append(errMsg)
+                    return
+                }
+                if !isHelper, let botId = activeBotId, sessionSource == "bot" {
+                    pendingSendText = text
+                    pendingSendAttachments = pendingAttachments
+                    pendingSendIsFromComposer = usingComposer
+                    if usingComposer { inputText = "" }
+                    attachments = []
+                    logger.info("[Context] Exhausted on Bot main thread — rolling over to next part")
+                    rolloverBotSegmentOnExhaustedAndSend(botId: botId)
                     return
                 }
                 if !isHelper, let botId = activeBotId {
@@ -1103,7 +1145,7 @@ extension AIChatViewModel {
             case .text(let t):
                 let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.isEmpty { continue }
-                if trimmed.hasPrefix("<system-reminder>") || trimmed.hasPrefix("[Browser takeover]") {
+                if trimmed.hasPrefix("<system-reminder>") || trimmed.hasPrefix("[Browser takeover]") || trimmed.hasPrefix("<bot-handoff>") {
                     hasSyntheticText = true
                 } else {
                     hasVisibleText = true
@@ -1221,8 +1263,9 @@ extension AIChatViewModel {
         }
     }
 
-    /// [WP-6C] Roll over a Bot session when `.exhausted` fires with no compactable
-    /// turns in-thread, seeding the next segment with a deterministic handoff summary.
+    /// [WP-6C] Roll over a Bot session when context is near capacity / exhausted,
+    /// seeding the next part with a deterministic summary, recent messages, and
+    /// a pointer to earlier parts (DS-Bot handoff-package parity).
     private func rolloverBotSegmentOnExhaustedAndSend(botId: String) {
         let text = pendingSendText ?? ""
         let atts = pendingSendAttachments
@@ -1232,16 +1275,115 @@ extension AIChatViewModel {
         pendingSendIsFromComposer = false
 
         let entries = botReplayEntries(from: agentHistory, previousSummary: cachedLatestMarker?.summary)
-        let handoffSummary = (try? BotCompactionSummary.deterministicSummary(entries)) ?? ""
+        let summary = (try? BotCompactionSummary.deterministicSummary(entries)) ?? ""
+        createBotPartWithHandoff(
+            botId: botId,
+            entries: entries,
+            summary: summary,
+            sendText: text,
+            attachments: atts,
+            fromComposer: fromComposer,
+            restoreDraftOnFailure: true
+        )
+    }
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard let newSession = await BotStore.shared.startNewSegment(for: botId) else {
+    /// Shared path for automatic rollover and manual `/new-part`: creates the
+    /// next main segment, seeds the handoff package, navigates to it, and
+    /// optionally sends the pending composer text there.
+    @MainActor
+    func createBotPartWithHandoff(
+        botId: String,
+        entries: [BotReplayEntry],
+        summary: String,
+        sendText: String? = nil,
+        attachments atts: [InputAttachment] = [],
+        fromComposer: Bool = false,
+        restoreDraftOnFailure: Bool = false
+    ) {
+        // [WP-6C] One rollover at a time. This flag is also checked by
+        // send() so a tap that lands while the next part is being created is
+        // deferred instead of racing another rollover / duplicate send.
+        if isRollingOverBotPart {
+            if restoreDraftOnFailure {
                 if fromComposer {
-                    self.inputText = text
+                    self.inputText = sendText ?? ""
                     self.attachments = atts
                 }
-                self.showContextExhaustedPrompt = true
+            } else {
+                self.errorMessage = "A new part is already being created. Please wait a moment."
+            }
+            return
+        }
+        isRollingOverBotPart = true
+        let previousSessionId = sessionId
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isRollingOverBotPart = false }
+            let existing = await BotStore.shared.listSegments(for: botId)
+            // Parts are main segments only; side threads use "bot-side" /
+            // "bot-self-thread" and must never be listed as earlier parts.
+            let mainSegments = existing.filter { $0.source == "bot" }
+            let matchedPrevious = previousSessionId.flatMap { id in
+                mainSegments.first { $0.id == id }
+            }
+            let previous = matchedPrevious
+                ?? mainSegments.max { $0.effectiveSegmentIndex < $1.effectiveSegmentIndex }
+            let previousIndex = previous?.effectiveSegmentIndex ?? 1
+            let descriptors = mainSegments
+                .filter { $0.effectiveSegmentIndex <= previousIndex }
+                .sorted { $0.effectiveSegmentIndex < $1.effectiveSegmentIndex }
+                .map { segment in
+                    BotPartDescriptor(
+                        index: segment.effectiveSegmentIndex,
+                        title: segment.title ?? "",
+                        sessionId: segment.id,
+                        isArchived: segment.isArchivedBotSegment
+                    )
+                }
+            let handoff = BotCompactionSummary.handoffText(
+                summary: summary,
+                recentEntries: entries,
+                previousPartIndex: previousIndex,
+                earlierParts: descriptors
+            )
+
+            guard let newSession = await BotStore.shared.startNewSegment(for: botId) else {
+                if restoreDraftOnFailure {
+                    self.showContextExhaustedPrompt = true
+                } else {
+                    self.errorMessage = "Could not start a new part. Please try again."
+                }
+                // A send that arrived while rollover was in flight must not
+                // be lost if the new part could not be created. Restore the
+                // original prompt, every deferred send in order, and any
+                // draft still in the composer — merged, never auto-sent.
+                let deferredSends = self.deferredRolloverSends
+                self.deferredRolloverSends.removeAll()
+                var restoredTexts: [String] = []
+                var restoredAttachments: [InputAttachment] = []
+                let originalText = (sendText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !originalText.isEmpty {
+                    restoredTexts.append(originalText)
+                }
+                restoredAttachments.append(contentsOf: atts)
+                for deferred in deferredSends {
+                    let deferredText = deferred.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !deferredText.isEmpty {
+                        restoredTexts.append(deferredText)
+                    }
+                    restoredAttachments.append(contentsOf: deferred.attachments)
+                }
+                let existingText = self.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !existingText.isEmpty {
+                    restoredTexts.append(existingText)
+                }
+                restoredAttachments.append(contentsOf: self.attachments)
+                if !restoredTexts.isEmpty {
+                    self.inputText = restoredTexts.joined(separator: "\n")
+                }
+                if !restoredAttachments.isEmpty {
+                    self.attachments = restoredAttachments
+                }
                 return
             }
 
@@ -1249,34 +1391,81 @@ extension AIChatViewModel {
             if isNew {
                 await newVM.loadSession()
             }
-            if !handoffSummary.isEmpty {
-                newVM.appendSystemInfo(
-                    "Continued from previous part with deterministic context summary.",
-                    icon: "arrow.down.right.and.arrow.up.left"
-                )
-                newVM.agentHistory.append(AgentMessage(
-                    role: .user,
-                    parts: [.text(Self.compactSummaryWrappedText(handoffSummary))]
-                ))
-                newVM.agentHistory.append(AgentMessage(
-                    role: .assistant,
-                    parts: [.text("Continuing from the previous part summary.")]
-                ))
+            await newVM.seedBotHandoff(handoff, newPartIndex: newSession.effectiveSegmentIndex)
+
+            let trimmed = (sendText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty || !atts.isEmpty {
+                newVM.attachments = atts
+                newVM.skipCompactCheck = true
+                if fromComposer {
+                    newVM.inputText = trimmed
+                    newVM.send()
+                } else {
+                    newVM.send(overrideText: trimmed)
+                }
             }
-            newVM.attachments = atts
-            newVM.skipCompactCheck = true
-            if fromComposer {
-                newVM.inputText = text
-                newVM.send()
-            } else {
-                newVM.send(overrideText: text)
+
+            // Deliver sends that were held while rollover was in flight, in
+            // order, using the normal queued-prompt path once the first
+            // message is processing; otherwise send the next one directly.
+            let deferredSends = self.deferredRolloverSends
+            self.deferredRolloverSends.removeAll()
+            for deferred in deferredSends {
+                let deferredText = deferred.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !deferredText.isEmpty || !deferred.attachments.isEmpty else { continue }
+                if newVM.isProcessing {
+                    newVM.attachments = deferred.attachments
+                    newVM.enqueuePrompt(overrideText: deferredText)
+                } else {
+                    newVM.attachments = deferred.attachments
+                    newVM.skipCompactCheck = true
+                    if deferred.fromComposer {
+                        newVM.inputText = deferredText
+                        newVM.send()
+                    } else {
+                        newVM.send(overrideText: deferredText)
+                    }
+                }
             }
+
             self.botSegmentSwitchedSignal.send(newSession)
             NotificationCenter.default.post(
                 name: .openBotSegmentSession,
                 object: nil,
                 userInfo: ["sessionId": newSession.id]
             )
+        }
+    }
+
+    /// Seeds the new part's initial history with the handoff package. Shows a
+    /// system-info row in the UI and persists both handoff rows into `agentHistory`
+    /// and ChatStore so they replay as the first context of the new part even
+    /// after reload / app restart / VM eviction.
+    @MainActor
+    func seedBotHandoff(_ handoff: String, newPartIndex: Int) async {
+        let trimmed = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        appendSystemInfo(
+            "Continued as Part \(newPartIndex) with a handoff from the previous part. Earlier parts are searchable with read_own_chat.",
+            icon: "arrow.down.right.and.arrow.up.left"
+        )
+        let handoffMessage = AgentMessage(
+            role: .user,
+            parts: [.text(Self.botHandoffWrappedText(trimmed))]
+        )
+        agentHistory.append(handoffMessage)
+        if let persistedId = await persistAgentMessage(handoffMessage),
+           let i = agentHistory.firstIndex(where: { $0.anchorId == handoffMessage.anchorId }) {
+            agentHistory[i].dbMessageId = persistedId
+        }
+        let ackMessage = AgentMessage(
+            role: .assistant,
+            parts: [.text("\(RawMessage.botHandoffAckPrefix)\(max(1, newPartIndex - 1)).")]
+        )
+        agentHistory.append(ackMessage)
+        if let persistedId = await persistAgentMessage(ackMessage),
+           let i = agentHistory.firstIndex(where: { $0.anchorId == ackMessage.anchorId }) {
+            agentHistory[i].dbMessageId = persistedId
         }
     }
 }

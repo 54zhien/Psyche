@@ -1096,6 +1096,14 @@ extension AIChatViewModel {
             toolOutput = threadResult.output
             toolSuccess = threadResult.success
 
+        case Self.readOwnChatToolName:
+            let threadResult = await executeReadOwnChat(args: toolArgs)
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = threadResult.output
+            }
+            toolOutput = threadResult.output
+            toolSuccess = threadResult.success
+
         case Self.listBotsToolName:
             let botResult = await executeListBots(args: toolArgs)
             if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
