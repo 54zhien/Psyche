@@ -1204,11 +1204,11 @@ struct InlineVoiceInputView: View {
                     if showCancelIcon {
                         PsycheIconView(systemName: "xmark")
                             .font(.system(size: expanded ? 22 : 16, weight: .semibold))
-                            .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
+                            .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
                     } else {
                         PsycheIconView(systemName: "mic.fill")
                             .font(.system(size: expanded ? 24 : 18, weight: .medium))
-                            .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
+                            .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
                     }
                 }
             }
@@ -1231,9 +1231,12 @@ struct InlineVoiceInputView: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: micDiameter, height: micDiameter)
+            } else if viewModel.state == .recording {
+                PsycheCreamSurface(shape: Circle())
+                    .frame(width: micDiameter, height: micDiameter)
             } else {
                 Circle()
-                    .fill(viewModel.state == .recording ? PsycheColors.interactivePrimaryBg : PsycheColors.bgListIcon)
+                    .fill(PsycheColors.bgListIcon)
                     .frame(width: micDiameter, height: micDiameter)
                     .overlay {
                         Circle().strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)

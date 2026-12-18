@@ -660,11 +660,13 @@ struct UnifiedModelPicker: View {
                                         .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary)
                                         .padding(.horizontal, PsycheSpacing.md)
                                         .frame(minHeight: PsycheControlHeight.sm)
-                                        .background(
-                                            isSelected ? PsycheColors.interactivePrimaryBg :
-                                                (usesSettingsChrome ? PsycheSettingsHairline.cardFill : PsycheColors.bgSecondary),
-                                            in: Capsule()
-                                        )
+                                        .background {
+                                            if isSelected {
+                                                PsycheCreamSurface(shape: Capsule())
+                                            } else {
+                                                Capsule().fill(usesSettingsChrome ? PsycheSettingsHairline.cardFill : PsycheColors.bgSecondary)
+                                            }
+                                        }
                                         .overlay {
                                             if usesSettingsChrome && !isSelected {
                                                 Capsule().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
@@ -1004,7 +1006,7 @@ struct UnifiedModelPicker: View {
 
         HStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
-                .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
+                .foregroundStyle(isSelected ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
                 .accessibilityHidden(true)
             PsycheIconView(.navModelGroups)
                 .font(PsycheTypography.bodySmall)
@@ -1270,7 +1272,7 @@ struct UnifiedModelPicker: View {
 
         HStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(systemName: isActive ? "checkmark.circle.fill" : "circle", size: 17)
-                .foregroundStyle(isActive ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
+                .foregroundStyle(isActive ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
                 .accessibilityHidden(true)
 
             providerDot(entry.model.provider)
@@ -1599,7 +1601,7 @@ struct UnifiedModelPicker: View {
         // taps in SwiftUI.
         return HStack(spacing: PsycheSpacing.smPlus) {
                 PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
-                    .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
+                    .foregroundStyle(isSelected ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
                     .accessibilityHidden(true)
 
                 PsycheIconView(systemName: traits.iconSymbol, size: 11)

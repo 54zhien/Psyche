@@ -210,7 +210,7 @@ extension AIChatView {
                         .transition(.opacity)
                 }
             }
-            .foregroundStyle(on ? PsycheCategoryTint.blue.color : PsycheColors.iconSecondary)
+            .foregroundStyle(on ? PsycheColors.iconAccent : PsycheColors.iconSecondary)
             .padding(.horizontal, showReadAloudLabel ? PsycheSpacing.smPlus : 0)
             .frame(minWidth: PsycheMetrics.Composer.buttonVisualSize, minHeight: PsycheMetrics.Composer.buttonVisualSize)
             .background(Capsule().fill(on ? PsycheColors.bgSecondary : PsycheColors.bgListIcon))

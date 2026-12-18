@@ -43,7 +43,7 @@ struct FaceIDProtectionSettingsView: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                 }
-                .tint(.green)
+                .tint(PsycheColors.toggleOn)
                 .settingsNovaControlRow()
             }
 
@@ -79,7 +79,7 @@ struct FaceIDProtectionSettingsView: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                 }
-                .tint(.green)
+                .tint(PsycheColors.toggleOn)
                 .onChange(of: enabled) { newValue in
                     guard newValue else { return }
                     Task { @MainActor in

@@ -240,13 +240,7 @@ struct ProviderInstancesView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+                    .background { PsycheCreamSurface(shape: Capsule()) }
                     .padding(.top, PsycheSpacing.sm)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

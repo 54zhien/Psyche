@@ -226,7 +226,7 @@ struct MountDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .tint(.green)
+            .tint(PsycheColors.toggleOn)
             .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
         }
     }
@@ -243,7 +243,7 @@ struct MountDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .tint(.green)
+            .tint(PsycheColors.toggleOn)
             .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
             if context.isReadOnlyFromFiles {
                 PsycheSettingsNovaDivider(leadingInset: 18)

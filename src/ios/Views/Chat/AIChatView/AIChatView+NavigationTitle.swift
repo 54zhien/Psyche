@@ -487,8 +487,11 @@ struct NovaComposerModelSheet: View {
                                 .padding(.horizontal, PsycheSpacing.md)
                                 .frame(minHeight: 34)
                                 .background {
-                                    Capsule()
-                                        .fill(isSelected ? PsycheColors.interactivePrimaryBg : PsycheSettingsHairline.cardFill)
+                                    if isSelected {
+                                        PsycheCreamSurface(shape: Capsule())
+                                    } else {
+                                        Capsule().fill(PsycheSettingsHairline.cardFill)
+                                    }
                                 }
                                 .overlay {
                                     if !isSelected {

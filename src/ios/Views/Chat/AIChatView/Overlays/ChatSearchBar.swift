@@ -163,7 +163,7 @@ struct ChatSearchBar: View {
                 .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                 .padding(.horizontal, PsycheSpacing.md)
                 .padding(.vertical, PsycheSpacing.xsPlus)
-                .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                .background { PsycheCreamSurface(shape: Capsule()) }
                 .transition(reduceMotion ? .identity : .opacity)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

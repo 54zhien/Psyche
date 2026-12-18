@@ -210,7 +210,7 @@ struct AddAgentLoopGroupsSheet: View {
                 } label: {
                     HStack(spacing: PsycheSpacing.smPlus) {
                         PsycheIconView(systemName: selectedGroupIds.contains(group.id) ? "checkmark.circle.fill" : "circle", size: 20)
-                            .foregroundStyle(selectedGroupIds.contains(group.id) ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
+                            .foregroundStyle(selectedGroupIds.contains(group.id) ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
                             .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {

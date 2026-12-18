@@ -259,7 +259,7 @@ extension AIChatView {
                     PsycheLabel("Fork to Continue", icon: .routeSplit, iconSize: 15)
                         .font(.subheadline.weight(.medium))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PsycheCreamProminentButtonStyle())
                 .controlSize(.small)
             }
             .padding(.horizontal, 16)

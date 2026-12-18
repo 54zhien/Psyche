@@ -187,7 +187,7 @@ struct SyncMigrationDetailView: View {
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                                         .frame(width: PsycheSpacing.xxxl, height: PsycheSpacing.xxxl)
-                                        .background(PsycheColors.interactivePrimaryBg, in: Circle())
+                                        .background { PsycheCreamSurface(shape: Circle()) }
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel(Text("Resume"))

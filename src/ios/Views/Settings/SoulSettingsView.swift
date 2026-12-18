@@ -146,7 +146,7 @@ struct SoulSettingsView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .background { PsycheCreamSurface(shape: Capsule()) }
                     .padding(.bottom, PsycheSpacing.xxl)
                     .transition(reduceMotion ? .identity : .opacity)
             }

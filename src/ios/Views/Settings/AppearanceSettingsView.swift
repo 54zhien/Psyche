@@ -427,7 +427,7 @@ struct AppearanceSettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
             control()
-                .tint(.green)
+                .tint(PsycheColors.toggleOn)
             Text(description)
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
@@ -476,7 +476,7 @@ struct SettingsKeepAwakeSection: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection("Keep Screen Awake") {
                 Toggle(AppLocalized("Keep Screen Awake"), isOn: $keepScreenAwakeDuringTasks)
-                    .tint(.green)
+                    .tint(PsycheColors.toggleOn)
                     .settingsNovaControlRow()
                 if keepScreenAwakeDuringTasks {
                     Picker(AppLocalized("Screen Saver"), selection: $alwaysOnIdleSeconds) {

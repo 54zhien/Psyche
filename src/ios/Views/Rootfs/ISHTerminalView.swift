@@ -547,24 +547,24 @@ private struct QuickCommandCapsuleSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .glassEffect(isActive ? .regular.tint(.blue).interactive() : .regular.interactive(), in: .capsule)
+                .glassEffect(isActive ? .regular.tint(PsycheColors.interactivePrimaryLabel).interactive() : .regular.interactive(), in: .capsule)
                 .contentShape(Capsule())
         } else {
             content
                 .background {
                     if reduceTransparency {
-                        Capsule().fill(isActive ? Color.blue : Color(white: 0.22))
+                        Capsule().fill(isActive ? PsycheColors.interactivePrimaryLabel : Color(white: 0.22))
                     } else {
                         Capsule()
                             .fill(.ultraThinMaterial)
                             .overlay {
-                                Capsule().fill(isActive ? Color.blue.opacity(0.65) : Color.white.opacity(0.08))
+                                Capsule().fill(isActive ? PsycheColors.interactivePrimaryLabel.opacity(0.65) : Color.white.opacity(0.08))
                             }
                     }
                 }
                 .overlay {
                     Capsule()
-                        .strokeBorder(isActive ? Color.blue.opacity(0.75) : Color.white.opacity(0.18), lineWidth: PsycheSpacing.px)
+                        .strokeBorder(isActive ? PsycheColors.interactivePrimaryLabel.opacity(0.75) : Color.white.opacity(0.18), lineWidth: PsycheSpacing.px)
                         .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.28), radius: 6, y: 2)

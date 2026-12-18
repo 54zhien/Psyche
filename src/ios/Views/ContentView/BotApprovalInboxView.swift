@@ -112,7 +112,7 @@ struct BotApprovalInboxView: View {
                 Button("Allow") {
                     center.approve(id: request.id)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PsycheCreamProminentButtonStyle())
 
                 Spacer(minLength: 0)
             }

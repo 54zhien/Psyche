@@ -156,7 +156,7 @@ struct LogManagementView: View {
                 : "When enabled, all console output is captured to daily log files."
         ) {
             Toggle("Enable Logging", isOn: $loggingManager.isEnabled)
-                .tint(.green)
+                .tint(PsycheColors.toggleOn)
                 .settingsNovaControlRow()
             if loggingManager.isEnabled {
                 PsycheSettingsNovaDivider(leadingInset: 18)

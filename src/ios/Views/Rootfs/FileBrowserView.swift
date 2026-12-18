@@ -247,7 +247,7 @@ struct FileBrowserView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .background { PsycheCreamSurface(shape: Capsule()) }
                     .padding(.bottom, PsycheSpacing.xxxl)
                     .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }

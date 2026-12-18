@@ -278,18 +278,18 @@ struct OnboardingModelSelectionView: View {
                 Spacer(minLength: PsycheSpacing.sm)
                 ZStack {
                     Circle()
-                        .fill(isSelected ? PsycheColors.interactivePrimaryBg : Color.clear)
+                        .fill(isSelected ? PsycheColors.iconAccent : Color.clear)
                         .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
                     Circle()
                         .strokeBorder(
-                            isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.borderHeavy,
+                            isSelected ? PsycheColors.iconAccent : PsycheColors.borderHeavy,
                             lineWidth: 1.5
                         )
                         .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
                     if isSelected {
                         PsycheIconView(systemName: "checkmark")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                            .foregroundStyle(PsycheColors.textInverse)
                     }
                 }
                 .accessibilityHidden(true)

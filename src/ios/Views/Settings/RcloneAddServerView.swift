@@ -186,7 +186,7 @@ struct RcloneAddServerView: View {
                         PsycheIconView(systemName: b.icon, size: 14)
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
-                            .background(backend?.type == b.type ? Color.blue : Color.gray,
+                            .background(backend?.type == b.type ? PsycheColors.interactivePrimaryLabel : Color.gray,
                                         in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(b.title).foregroundStyle(.primary)
@@ -196,7 +196,7 @@ struct RcloneAddServerView: View {
                         }
                         Spacer()
                         if backend?.type == b.type {
-                            PsycheIconView(systemName: "checkmark").foregroundStyle(.blue)
+                            PsycheIconView(systemName: "checkmark").foregroundStyle(PsycheColors.iconAccent)
                         }
                     }
                 }

@@ -1090,10 +1090,13 @@ private struct UserAskButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .frame(minWidth: 72, maxWidth: fill ? .infinity : nil, minHeight: UserAskTypography.minTapHeight)
             .foregroundStyle(kind == .primary ? PsycheColors.interactivePrimaryLabel : tint)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(kind == .primary ? PsycheColors.interactivePrimaryBg : PsycheColors.interactiveSecondaryBg)
-            )
+            .background {
+                if kind == .primary {
+                    PsycheCreamSurface(shape: Capsule(style: .continuous))
+                } else {
+                    Capsule(style: .continuous).fill(PsycheColors.interactiveSecondaryBg)
+                }
+            }
             .contentShape(Capsule(style: .continuous))
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }

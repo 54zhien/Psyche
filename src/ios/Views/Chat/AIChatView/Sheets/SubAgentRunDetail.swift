@@ -603,7 +603,7 @@ struct SubAgentActionsCard: View {
                         } label: {
                             PsycheIconView(systemName: "arrow.up.circle.fill")
                                 .font(.system(size: 28))
-                                .foregroundStyle(isBlank ? PsycheColors.interactiveControlDefault : PsycheColors.interactivePrimaryBg)
+                                .foregroundStyle(isBlank ? PsycheColors.interactiveControlDefault : PsycheColors.iconAccent)
                                 .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
                                 .contentShape(Circle())
                         }

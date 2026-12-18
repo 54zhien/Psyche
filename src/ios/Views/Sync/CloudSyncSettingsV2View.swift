@@ -94,7 +94,7 @@ struct CloudSyncSettingsV2View: View {
         )
         return PsycheSettingsNovaSection(footer: "Toggle takes effect on next app launch.") {
             PsycheSettingsNovaToggleRow("Enable iCloud Sync", systemImage: nil, isOn: enabled)
-                .tint(.green)
+                .tint(PsycheColors.toggleOn)
                 .accessibilityRepresentation {
                     Toggle("Enable iCloud Sync", isOn: enabled)
                 }
@@ -172,7 +172,7 @@ struct CloudSyncSettingsV2View: View {
             }
         )
         return PsycheSettingsNovaToggleRow(title, systemImage: nil, isOn: enabled)
-            .tint(.green)
+            .tint(PsycheColors.toggleOn)
             .accessibilityRepresentation {
                 Toggle(title, isOn: enabled)
             }

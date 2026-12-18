@@ -29,14 +29,10 @@ struct SwipeToSendHint: View {
             let capsuleStart = max(0, armFraction - 0.4)
             let capsuleSpan = max(0.0001, armFraction - capsuleStart)
             let capsuleAlpha = max(0, min(1, (progress - capsuleStart) / capsuleSpan))
-            // `ChatColors.sendButton == UIColor.label` (auto-inverts:
-            // black in light, white in dark). For this floating hint we
-            // need a clearly-contrasting *glyph on top of the circle* and
-            // *text on top of the capsule* — both must use the inverse
-            // (`UIColor.systemBackground`), otherwise dark mode renders
-            // white-on-white and the indicator vanishes (bug 2026-05-18).
+            // Cream primary surface + deep gold foreground keeps the floating
+            // send hint readable in both light and dark appearances.
             let chipBg = ChatColors.sendButton
-            let chipFg = Color(UIColor.systemBackground)
+            let chipFg = PsycheColors.interactivePrimaryLabel
             HStack(spacing: 8) {
                 PsycheIconView(.arrowUpCircleFilled, size: 34)
                     .foregroundStyle(chipBg)
@@ -49,7 +45,7 @@ struct SwipeToSendHint: View {
                     .foregroundStyle(chipFg)
                     .padding(.horizontal, 14)
                     .frame(height: 34)
-                    .background(Capsule().fill(chipBg))
+                    .background { PsycheCreamSurface(shape: Capsule()) }
                     .shadow(color: Color.black.opacity(0.15), radius: 5, y: 2)
                     .opacity(Double(capsuleAlpha))
             }
@@ -390,7 +386,7 @@ private struct AttachmentChip: View {
                         PsycheIconView(.play, size: 11)
                             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                             .padding(PsycheSpacing.xs)
-                            .background(Circle().fill(PsycheColors.interactivePrimaryBg))
+                            .background { PsycheCreamSurface(shape: Circle()) }
                             .padding(PsycheSpacing.xs)
                     }
                 }

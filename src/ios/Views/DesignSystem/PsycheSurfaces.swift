@@ -43,6 +43,35 @@ struct PsychePressableButtonStyle: ButtonStyle {
     }
 }
 
+/// Warm ivory primary-action surface: a subtle cream gradient, a fine gold
+/// rim, and a soft warm shadow so it stays distinct on white/light canvases.
+struct PsycheCreamSurface<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        shape
+            .fill(
+                LinearGradient(
+                    colors: [PsycheColors.interactiveCreamTop, PsycheColors.interactiveCreamBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .overlay {
+                shape.strokeBorder(PsycheColors.interactiveCreamBorder, lineWidth: PsycheSpacing.px)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: PsycheColors.interactiveCreamShadow, radius: 4, x: 0, y: 2)
+    }
+}
+
+extension View {
+    /// Puts a `PsycheCreamSurface` behind the receiver using `shape`.
+    func psycheCreamSurface<S: InsettableShape>(in shape: S) -> some View {
+        background { PsycheCreamSurface(shape: shape) }
+    }
+}
+
 struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,8 +83,35 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
             .padding(.horizontal, PsycheSpacing.lg)
             .padding(.vertical, PsycheSpacing.smPlus)
             .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
-            .background(shape.fill(PsycheColors.interactivePrimaryBg))
-            .clipShape(shape)
+            .background { PsycheCreamSurface(shape: shape) }
+            .contentShape(shape)
+            .modifier(PsychePressFeedback(
+                isPressed: configuration.isPressed,
+                isEnabled: isEnabled,
+                reduceMotion: reduceMotion
+            ))
+    }
+}
+
+/// Drop-in replacement for `.borderedProminent` that keeps the system
+/// control-size rhythm while rendering the gold-on-cream primary treatment.
+struct PsycheCreamProminentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlSize) private var controlSize
+
+    private var isCompact: Bool { controlSize == .small || controlSize == .mini }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(
+            cornerRadius: isCompact ? PsycheRadius.sm : PsycheRadius.control,
+            style: .continuous
+        )
+        configuration.label
+            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+            .padding(.horizontal, isCompact ? PsycheSpacing.smPlus : PsycheSpacing.md)
+            .padding(.vertical, isCompact ? PsycheSpacing.xs : PsycheSpacing.sm)
+            .background { PsycheCreamSurface(shape: shape) }
             .contentShape(shape)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,

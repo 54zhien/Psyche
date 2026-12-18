@@ -317,7 +317,7 @@ private struct MemoryContentView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .background { PsycheCreamSurface(shape: Capsule()) }
                     .padding(.bottom, PsycheSpacing.lg)
                     .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }
@@ -434,7 +434,7 @@ private struct MemoryWriteDetailView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .background { PsycheCreamSurface(shape: Capsule()) }
                     .padding(.bottom, PsycheSpacing.lg)
                     .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }

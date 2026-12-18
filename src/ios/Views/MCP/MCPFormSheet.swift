@@ -187,7 +187,7 @@ struct MCPFormSheet: View {
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                         .padding(.horizontal, PsycheSpacing.lg)
                         .padding(.vertical, PsycheSpacing.smPlus)
-                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                        .background { PsycheCreamSurface(shape: Capsule()) }
                         .padding(.bottom, PsycheSpacing.xxxl)
                         .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -346,7 +346,7 @@ struct MCPFormSheet: View {
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                         .padding(.horizontal, PsycheSpacing.md)
                         .padding(.vertical, PsycheSpacing.xsPlus)
-                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                        .background { PsycheCreamSurface(shape: Capsule()) }
                     }
                     .disabled(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty)
                     .opacity(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty ? PsycheMotion.disabledOpacity : 1)

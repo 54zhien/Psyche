@@ -239,9 +239,11 @@ struct ChatSendButton: View {
     /// there (see below). ⌘Return keeps sending: through a hidden button on
     /// iOS 26, since a keyboard shortcut on a Menu would open the menu.
     private func actionGlyph(_ icon: PsycheIcon, enabled: Bool = true) -> some View {
-        PsycheIconView(icon, size: 25)
-            .foregroundStyle(enabled ? PsycheColors.iconPrimary : PsycheColors.iconTertiary.opacity(0.65))
+        PsycheIconView(icon, size: 22)
+            .foregroundStyle(enabled ? PsycheColors.interactivePrimaryLabel : PsycheColors.interactivePrimaryLabel.opacity(0.45))
             .frame(width: Self.visualSize, height: Self.visualSize)
+            .background { PsycheCreamSurface(shape: Circle()) }
+            .opacity(enabled ? 1 : 0.55)
             .contentShape(ComposerControlHitShape())
     }
 

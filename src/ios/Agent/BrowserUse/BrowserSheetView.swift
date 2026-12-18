@@ -555,7 +555,6 @@ private struct BrowserAddressBarIcon: View {
 private struct AgentBrowsingOverlay: View {
     var onTakeover: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var breathing = false
 
     var body: some View {
@@ -594,19 +593,7 @@ private struct AgentBrowsingOverlay: View {
             }
             .padding(.horizontal, PsycheSpacing.xl)
             .padding(.vertical, PsycheSpacing.md)
-            .background(
-                Capsule()
-                    .fill(
-                        reduceTransparency
-                            ? PsycheColors.interactivePrimaryBg
-                            : PsycheColors.interactivePrimaryBg.opacity(0.88)
-                    )
-            )
-            .overlay {
-                Capsule()
-                    .strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
+            .background { PsycheCreamSurface(shape: Capsule()) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle()) // capture all touches
