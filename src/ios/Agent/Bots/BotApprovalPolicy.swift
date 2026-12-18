@@ -5,15 +5,21 @@
 //  Foundation-only pure policy: no SwiftUI/SQLite/Providers dependencies so it
 //  can be typechecked and exercised by standalone checks.
 //
-//  Conservative rules mirror upstream OpenMausBot where it makes sense:
+//  Mirrors upstream OpenMausBot's approval levels:
 //  - a Bot's questions (`user_ask` / `ask_user` / `AskUserQuestion`) always
 //    reach a person and can never be auto-approved;
+//  - tools turned off for a Bot are always denied;
+//  - Full access (`.full`) is upstream's literal grant: it auto-approves every
+//    residual tool call, including writes, destructive commands, network sends
+//    and sandbox widening;
 //  - saved always-allow grants match tool names or `*` / `?` glob patterns,
 //    are normalized (trimmed, lowercased, deduplicated), and capped at 200;
-//  - safe auto-approval only covers the Bot's own file reads, opt-in read-only
-//    shell commands, opt-in read-only browser actions, and web search;
-//  - writes, destructive shell commands, unknown tools, and network sends are
-//    never auto-approved unless the person explicitly added an always-allow
+//  - below Full access, auto-accept edits approves file writes/edits, and the
+//    remaining safe rules cover the Bot's own file reads, opt-in read-only
+//    shell commands, opt-in read-only browser actions, web search, and safe
+//    local reads;
+//  - below Full access, writes, destructive shell commands, unknown tools, and
+//    network sends ask unless the person explicitly added an always-allow
 //    entry for that tool/pattern.
 //
 
@@ -29,6 +35,8 @@ enum BotApprovalReason: String, Codable, Equatable, Hashable, Sendable {
     case asksPerson = "asks-a-person"
     case toolDisabled = "tool-off"
     case explicitApprovalRequired = "explicit-approval-required"
+    case fullAccess = "full-access"
+    case fileEdit = "file-edit"
     case alwaysAllowed = "always-allow"
     case ownFilesRead = "own-files-read"
     case readOnlyShell = "read-only-shell"
@@ -55,7 +63,8 @@ struct BotApprovalContext: Equatable, Sendable {
     /// paths in read tools/shell commands must resolve inside one of them.
     var workspaceRoots: [String]
     /// The provider requires an explicit approval (for example, a sandbox
-    /// widening); only a person should answer it.
+    /// widening). Only Full access answers it automatically; every lower level
+    /// asks a person, and always-allow grants do not answer it.
     var requiresExplicitApproval: Bool
 
     init(
@@ -132,6 +141,11 @@ enum BotApprovalPolicy {
     static let browserToolNames: Set<String> = [
         "browser_use",
         "browser"
+    ]
+
+    static let fileEditToolNames: Set<String> = [
+        "file_write",
+        "file_edit"
     ]
 
     static let safeLocalReadToolNames: Set<String> = [
@@ -296,6 +310,11 @@ enum BotApprovalPolicy {
     private static func isLocalFileReadTool(_ toolName: String) -> Bool {
         let candidates = toolNameCandidates(toolName)
         return candidates.contains { localFileReadToolNames.contains($0) }
+    }
+
+    static func isFileEditTool(_ toolName: String) -> Bool {
+        let candidates = toolNameCandidates(toolName)
+        return candidates.contains { fileEditToolNames.contains($0) }
     }
 
     private static func isShellTool(_ toolName: String) -> Bool {
@@ -704,22 +723,32 @@ enum BotApprovalPolicy {
             return assessment(.ask, .asksPerson, toolName: toolName)
         }
 
-        // Provider-requested sandbox widening is never silently auto-approved.
+        let mode = profile.approvalMode
+
+        // Upstream Full access is a literal grant: it answers every residual
+        // permission request, including writes, destructive commands, network
+        // sends, and sandbox widening. Only questions to a person and tools
+        // turned off for the Bot still stop it.
+        if mode == .full {
+            return assessment(.allow, .fullAccess, toolName: toolName)
+        }
+
+        // Provider-requested sandbox widening needs a person below Full
+        // access; saved always-allow grants do not answer it.
         if context.requiresExplicitApproval {
             return assessment(.ask, .explicitApprovalRequired, toolName: toolName)
         }
 
-        // Saved explicit grants are the only way risky actions skip asking.
+        // Saved explicit grants let lower levels skip asking.
         let grants = normalizedAlwaysAllowList(profile.alwaysAllow)
         if matchesAny(grants, toolName: toolName) {
             return assessment(.allow, .alwaysAllowed, toolName: toolName)
         }
 
-        let mode = profile.approvalMode
         let rules = profile.autoApproveRules
 
         if isOwnFileRead(toolName: toolName, args: args, context: context),
-           rules.ownFileReads || mode == .full {
+           rules.ownFileReads {
             return assessment(.allow, .ownFilesRead, toolName: toolName)
         }
 
@@ -727,17 +756,23 @@ enum BotApprovalPolicy {
             return assessment(.ask, .requiresApproval, toolName: toolName)
         }
 
+        // Auto-accept edits approves file writes and edits only; shell and
+        // other side effects still follow the safe rules or ask.
+        if mode == .edits, isFileEditTool(toolName) {
+            return assessment(.allow, .fileEdit, toolName: toolName)
+        }
+
         if isReadOnlyShellCall(toolName: toolName, args: args, context: context),
-           rules.readOnlyShell || mode == .full {
+           rules.readOnlyShell {
             return assessment(.allow, .readOnlyShell, toolName: toolName)
         }
 
         if isReadOnlyBrowserCall(toolName: toolName, args: args, context: context),
-           rules.readOnlyBrowser || mode == .full {
+           rules.readOnlyBrowser {
             return assessment(.allow, .readOnlyBrowser, toolName: toolName)
         }
 
-        if isWebSearchTool(toolName), rules.webSearch || mode == .full {
+        if isWebSearchTool(toolName), rules.webSearch {
             return assessment(.allow, .webSearch, toolName: toolName)
         }
 

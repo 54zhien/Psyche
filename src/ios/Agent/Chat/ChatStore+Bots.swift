@@ -101,7 +101,14 @@ extension ChatStore {
             ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7)) : nil
         let pausedAt: Date? = sqlite3_column_type(stmt, 22) != SQLITE_NULL
             ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 22)) : nil
-        let approvalMode = BotApprovalMode(rawValue: Self.colText(stmt, 18)) ?? .defaultMode
+        let rawApprovalMode = Self.colText(stmt, 18)
+        let approvalMode: BotApprovalMode
+        if let decoded = BotApprovalMode(rawValue: rawApprovalMode) {
+            approvalMode = decoded
+        } else {
+            logger.error("[Bots] approval_mode decode failed for bot \(id) — falling back to .ask")
+            approvalMode = .ask
+        }
         let autoApproveRules = Self.decodeBotJSON(BotAutoApproveRules.self, from: Self.colText(stmt, 19)) ?? .default
         let alwaysAllow = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 20)) ?? []
         let toolsOff = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 21)) ?? []

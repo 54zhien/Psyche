@@ -135,11 +135,11 @@ enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendab
         case .ask:
             return "Ask before every action except safe reads of this Bot's own files."
         case .edits:
-            return "Upstream auto-accept-edits level. Psyche still asks before writes; the safe read rules below apply."
+            return "Automatically approves file writes and edits. Other actions follow the safe read rules below and otherwise ask."
         case .auto:
             return "Automatically approve only the safe read-only operations enabled below. Writes, destructive shell commands, and network sends still ask unless always allowed."
         case .full:
-            return "Automatically approve safe read-only operations. Writes, destructive actions, and network sends still ask unless listed under Always allow."
+            return "Approves every tool call automatically, including writes, destructive actions, network sends, and sandbox widening. Questions to a person still reach you, and tools turned off for this Bot stay disabled."
         case .custom:
             return "Apply the safe read rules below. Every other action asks unless explicitly always allowed."
         }

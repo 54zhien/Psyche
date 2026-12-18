@@ -34639,6 +34639,23 @@
         }
       }
     },
+    "Approves every tool call automatically, including writes, destructive actions, network sends, and sandbox widening. Questions to a person still reach you, and tools turned off for this Bot stay disabled." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approves every tool call automatically, including writes, destructive actions, network sends, and sandbox widening. Questions to a person still reach you, and tools turned off for this Bot stay disabled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动批准所有工具调用，包括写入、破坏性操作、网络发送和扩大沙箱范围。向人提问仍会交给你确认，此 Bot 关闭的工具保持禁用。"
+          }
+        }
+      }
+    },
     "Archive" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39818,6 +39835,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅自动批准下方启用的安全只读操作。写入、破坏性 shell 命令和网络发送仍会询问，除非已设为总是允许。"
+          }
+        }
+      }
+    },
+    "Automatically approves file writes and edits. Other actions follow the safe read rules below and otherwise ask." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically approves file writes and edits. Other actions follow the safe read rules below and otherwise ask."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动批准文件写入和编辑。其他操作按下方安全读取规则处理，否则会询问。"
           }
         }
       }

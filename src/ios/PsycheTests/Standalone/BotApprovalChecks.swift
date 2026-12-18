@@ -255,7 +255,8 @@ enum BotApprovalChecks {
             "traversal outside workspace root asks"
         )
 
-        // Writes/destructive/unknown are never auto-approved by safe rules.
+        // Below Full access, writes/destructive/unknown ask unless edits mode
+        // is auto-accepting files or the person saved an always-allow grant.
         expect(
             BotApprovalPolicy.evaluate(toolName: "file_write", args: ["path": "notes.txt"], profile: defaultAuto) == .ask,
             "file write asks in auto mode"
@@ -264,16 +265,14 @@ enum BotApprovalChecks {
             BotApprovalPolicy.evaluate(toolName: "file_edit", args: ["path": "notes.txt"], profile: defaultAuto) == .ask,
             "file edit asks in auto mode"
         )
-        for mode in BotApprovalMode.allCases {
-            let profile = makeProfile(
-                mode: mode,
-                rules: BotAutoApproveRules(
-                    ownFileReads: true,
-                    readOnlyShell: true,
-                    readOnlyBrowser: true,
-                    webSearch: true
-                )
-            )
+        let allSafeRules = BotAutoApproveRules(
+            ownFileReads: true,
+            readOnlyShell: true,
+            readOnlyBrowser: true,
+            webSearch: true
+        )
+        for mode in [BotApprovalMode.ask, .auto, .custom] {
+            let profile = makeProfile(mode: mode, rules: allSafeRules)
             expect(
                 BotApprovalPolicy.evaluate(toolName: "file_write", args: ["path": "notes.txt"], profile: profile) == .ask,
                 "\(mode.rawValue): file write asks without explicit always-allow"
@@ -283,6 +282,31 @@ enum BotApprovalChecks {
                 "\(mode.rawValue): unknown/destructive tool asks without always-allow"
             )
         }
+
+        // Auto-accept edits approves file writes/edits and nothing else.
+        let editsProfile = makeProfile(mode: .edits, rules: allSafeRules)
+        expect(
+            BotApprovalPolicy.evaluate(toolName: "file_write", args: ["path": "notes.txt"], profile: editsProfile) == .allow,
+            "edits mode auto-approves file writes"
+        )
+        expect(
+            BotApprovalPolicy.evaluate(toolName: "file_edit", args: ["path": "notes.txt"], profile: editsProfile) == .allow,
+            "edits mode auto-approves file edits"
+        )
+        let editsAssessment = BotApprovalPolicy.assess(
+            toolName: "file_edit",
+            args: ["path": "notes.txt"],
+            profile: editsProfile
+        )
+        expect(editsAssessment.reason == .fileEdit, "edits mode reports the file-edit reason")
+        expect(
+            BotApprovalPolicy.evaluate(toolName: "shell_execute", args: ["command": "rm -rf notes.txt"], profile: editsProfile) == .ask,
+            "edits mode still asks before destructive shell commands"
+        )
+        expect(
+            BotApprovalPolicy.evaluate(toolName: "mcp__gmail__send_message", args: [:], profile: editsProfile) == .ask,
+            "edits mode still asks before network sends"
+        )
 
         // Ask mode: safe reads only; always-allow grants still work.
         let askProfile = makeProfile(mode: .ask)
@@ -413,7 +437,9 @@ enum BotApprovalChecks {
             "web search respects its safe rule toggle"
         )
 
-        // Full access stays conservative about writes/destructive/network sends.
+        // Full access is upstream's literal grant: every residual permission
+        // request is auto-approved, including writes, destructive commands,
+        // network sends, and sandbox widening.
         let full = makeProfile(
             mode: .full,
             rules: BotAutoApproveRules(ownFileReads: false, readOnlyShell: false, readOnlyBrowser: false, webSearch: false)
@@ -422,14 +448,31 @@ enum BotApprovalChecks {
             BotApprovalPolicy.evaluate(toolName: "shell_execute", args: ["command": "ls"], profile: full) == .allow,
             "full access auto-approves read-only safe operations regardless of toggles"
         )
+        let fullWrite = BotApprovalPolicy.assess(
+            toolName: "file_write",
+            args: ["path": "notes.txt"],
+            profile: full
+        )
+        expect(fullWrite.decision == .allow && fullWrite.reason == .fullAccess, "full access auto-approves writes with the full-access reason")
         expect(
-            BotApprovalPolicy.evaluate(toolName: "file_write", args: ["path": "notes.txt"], profile: full) == .ask,
-            "full access still asks before writes without explicit always-allow"
+            BotApprovalPolicy.evaluate(toolName: "file_edit", args: ["path": "notes.txt"], profile: full) == .allow,
+            "full access auto-approves file edits"
         )
         expect(
-            BotApprovalPolicy.evaluate(toolName: "mcp__gmail__send_message", args: [:], profile: full) == .ask,
-            "network send still asks without explicit always-allow"
+            BotApprovalPolicy.evaluate(toolName: "shell_execute", args: ["command": "rm -rf notes.txt"], profile: full) == .allow,
+            "full access auto-approves destructive shell commands"
         )
+        expect(
+            BotApprovalPolicy.evaluate(toolName: "mcp__gmail__send_message", args: [:], profile: full) == .allow,
+            "full access auto-approves network sends"
+        )
+        let fullExplicit = BotApprovalPolicy.assess(
+            toolName: "file_write",
+            args: ["path": "notes.txt"],
+            profile: full,
+            context: BotApprovalContext(requiresExplicitApproval: true)
+        )
+        expect(fullExplicit.decision == .allow && fullExplicit.reason == .fullAccess, "full access answers explicit sandbox-widening requests")
 
         // Network sends and explicit always-allow.
         expect(
@@ -455,7 +498,8 @@ enum BotApprovalChecks {
             expect(assessment.decision == .ask && assessment.reason == .asksPerson, "\(askTool) always reaches a person")
         }
 
-        // toolsOff denies even with full access and always-allow; explicit approval context asks.
+        // toolsOff denies even with full access and always-allow; explicit
+        // approval context asks below Full access and blocks saved grants too.
         let off = makeProfile(mode: .full, alwaysAllow: ["shell_execute"], toolsOff: ["shell_*"])
         let offAssessment = BotApprovalPolicy.assess(toolName: "shell_execute", args: ["command": "ls"], profile: off)
         expect(offAssessment.decision == .deny && offAssessment.reason == .toolDisabled, "toolsOff denies tool calls")
@@ -463,10 +507,10 @@ enum BotApprovalChecks {
         let explicitAssessment = BotApprovalPolicy.assess(
             toolName: "file_write",
             args: ["path": "notes.txt"],
-            profile: makeProfile(mode: .full, alwaysAllow: ["file_write"]),
+            profile: makeProfile(mode: .auto, alwaysAllow: ["file_write"]),
             context: explicitContext
         )
-        expect(explicitAssessment.decision == .ask && explicitAssessment.reason == .explicitApprovalRequired, "requiresExplicitApproval blocks grants")
+        expect(explicitAssessment.decision == .ask && explicitAssessment.reason == .explicitApprovalRequired, "requiresExplicitApproval blocks grants below full access")
 
         // Local memory read is a safe read in non-ask modes.
         expect(

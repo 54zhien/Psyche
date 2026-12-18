@@ -71,6 +71,24 @@ def esc(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
+def read_catalog(path: pathlib.Path) -> str:
+    """Read exact bytes as UTF-8 without platform newline translation."""
+    try:
+        with open(path, encoding="utf-8", newline="") as fh:
+            return fh.read()
+    except OSError as e:
+        sys.exit(f"could not read catalog: {path} ({e})")
+
+
+def write_catalog(path: pathlib.Path, text: str) -> None:
+    """Write UTF-8 with LF newlines on every platform (no CRLF rewrite)."""
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    except OSError as e:
+        sys.exit(f"could not write catalog: {path} ({e})")
+
+
 def render_entry(key: str, locales: dict) -> str:
     """One catalog entry in Xcode's exact formatting."""
     body = [f'    {esc(key)} : {{', '      "extractionState" : "manual",',
@@ -91,7 +109,7 @@ def render_entry(key: str, locales: dict) -> str:
 
 
 def load_input(path: str) -> dict:
-    raw = sys.stdin.read() if path == "-" else pathlib.Path(path).read_text()
+    raw = sys.stdin.read() if path == "-" else pathlib.Path(path).read_text(encoding="utf-8")
     data = json.loads(raw)
     if not isinstance(data, dict):
         sys.exit("input must be a JSON object of {key: {locale: value}}")
@@ -120,7 +138,7 @@ def main() -> int:
         sys.exit(f"catalog not found: {catalog}")
 
     wanted = load_input(args.input)
-    original = catalog.read_text()
+    original = read_catalog(catalog)
     before = json.loads(original)["strings"]
 
     new = [k for k in wanted if k not in before]
@@ -159,13 +177,13 @@ def main() -> int:
     for off, chunk in sorted(inserts, key=lambda t: -t[0]):   # back-to-front
         text = text[:off] + chunk + text[off:]
 
-    catalog.write_text(text)
+    write_catalog(catalog, text)
 
     # ---- verify, and roll back on any surprise -------------------------------
     try:
-        after = json.loads(catalog.read_text())["strings"]
+        after = json.loads(read_catalog(catalog))["strings"]
     except Exception as e:
-        catalog.write_text(original)
+        write_catalog(catalog, original)
         sys.exit(f"FAILED: result is not valid JSON ({e}). Original restored.")
 
     lost = sorted(set(before) - set(after))
@@ -184,7 +202,7 @@ def main() -> int:
         problems.append(f"expected {len(new)} additions, found {len(added)}")
 
     if problems:
-        catalog.write_text(original)
+        write_catalog(catalog, original)
         print("\nFAILED — original restored:", file=sys.stderr)
         for p in problems:
             print("  ✗ " + p, file=sys.stderr)
