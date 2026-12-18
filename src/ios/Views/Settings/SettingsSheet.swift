@@ -58,6 +58,7 @@ struct SettingsSheet: View {
                 }
             }
             .environment(\.psycheSettingsShowsLeadingIcons, true)
+            .environment(\.psycheSettingsDividerBleedsTrailing, true)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .modifier(SettingsNavBarChromeModifier())
@@ -127,6 +128,7 @@ struct SettingsSheet: View {
                     }
                 }
                 .environment(\.psycheSettingsShowsLeadingIcons, false)
+                .environment(\.psycheSettingsDividerBleedsTrailing, false)
             }
             .onAppear {
                 applyPendingDeepLink()
@@ -299,7 +301,7 @@ struct SettingsSheet: View {
     private func value(_ text: Text) -> some View {
         text
             .font(PsycheTypography.bodyLarge)
-            .foregroundStyle(PsycheColors.themeGold)
+            .foregroundStyle(PsycheColors.themeGoldText)
             .multilineTextAlignment(.trailing)
     }
 
@@ -528,7 +530,7 @@ struct SettingsNovaPickerLabel: View {
         PsycheSettingsNovaRowContent(title: title, subtitle: nil, systemImage: nil, tint: nil, showsDisclosure: false) {
             value
                 .font(PsycheTypography.bodyLarge)
-                .foregroundStyle(PsycheColors.themeGold)
+                .foregroundStyle(PsycheColors.themeGoldText)
                 .multilineTextAlignment(.trailing)
             SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
         }

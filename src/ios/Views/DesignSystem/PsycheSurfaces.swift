@@ -72,7 +72,7 @@ extension View {
         environment(\.psycheThemeSelected, isSelected)
     }
 
-    /// Honey-gold label on cream; flips to white while pressed or selected.
+    /// Deep palace-gold label on porcelain glass; flips to white while pressed or selected.
     func psycheThemeLabel(isEnabled: Bool = true) -> some View {
         modifier(PsycheThemeLabelModifier(isEnabled: isEnabled))
     }
@@ -97,9 +97,9 @@ private struct PsycheThemeLabelModifier: ViewModifier {
     }
 }
 
-/// Shared cream/honey-gold theme button style. `isSelected` keeps a chip in
-/// its selected (deep gold + white) appearance; presses flip the surface and
-/// label for the duration of the touch.
+/// Shared porcelain-glass/gilded-gold theme button style. `isSelected` keeps
+/// a chip in its selected (palace-gold glass + white) appearance; presses flip
+/// the surface and label for the duration of the touch.
 struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     let shape: S
     var isSelected: Bool = false
@@ -128,15 +128,18 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     }
 }
 
-/// Warm ivory primary-action surface: a subtle cream gradient, a fine gold
-/// rim, and a soft warm shadow so it stays distinct on white/light canvases.
-/// Pressed/selected buttons swap to the deep honey-gold fill with white labels.
+/// Unified Liquid Glass theme surface used by every theme button and
+/// selectable chip. Idle renders warm jade-porcelain glass (#FAF8F3 → #EFECE3)
+/// with a white specular top, porcelain rim, soft warm-grey lift, and a deep
+/// palace-gold label. Pressed/selected swaps to gilded gold glass
+/// (#F3D98B → #D8A83A → #B07F22) with a bright rim and white label.
 struct PsycheCreamSurface<S: InsettableShape>: View {
     let shape: S
     var isActive: Bool? = nil
 
     @Environment(\.psycheThemePressed) private var isPressed
     @Environment(\.psycheThemeSelected) private var isSelected
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(shape: S, isActive: Bool? = nil) {
         self.shape = shape
@@ -146,31 +149,111 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
     private var active: Bool { isActive ?? (isPressed || isSelected) }
 
     var body: some View {
-        Group {
-            if active {
-                shape
-                    .fill(PsycheColors.interactiveSelectedBg)
-                    .overlay {
-                        shape.strokeBorder(PsycheColors.interactiveSelectedBorder, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: PsycheColors.interactiveSelectedShadow, radius: 4, x: 0, y: 2)
-            } else {
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [PsycheColors.interactiveCreamTop, PsycheColors.interactiveCreamBottom],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay {
-                        shape.strokeBorder(PsycheColors.interactiveCreamBorder, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: PsycheColors.interactiveCreamShadow, radius: 4, x: 0, y: 2)
+        surfaceView
+            .shadow(
+                color: active ? PsycheColors.interactiveSelectedShadow : PsycheColors.interactiveCreamShadow,
+                radius: active ? 9 : 8,
+                x: 0,
+                y: active ? 4 : 3
+            )
+    }
+
+    @ViewBuilder
+    private var surfaceView: some View {
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
+            shape
+                .fill(Color.clear)
+                .glassEffect(resolvedGlass, in: shape)
+                .overlay { tintLayer }
+                .overlay { specularLayer }
+                .overlay { rimLayer }
+        } else if reduceTransparency {
+            ZStack {
+                shape.fill(active ? PsycheColors.themeGoldDeep : PsycheColors.interactiveCreamTop)
+                tintLayer
+                specularLayer
+                rimLayer
+            }
+        } else {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                tintLayer
+                specularLayer
+                rimLayer
             }
         }
+    }
+
+    @ViewBuilder
+    private var tintLayer: some View {
+        if active {
+            shape.fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: PsycheColors.themeGoldHighlight.opacity(0.55), location: 0.0),
+                        .init(color: PsycheColors.interactiveSelectedBg.opacity(0.58), location: 0.26),
+                        .init(color: PsycheColors.themeGoldDeep.opacity(0.88), location: 0.68),
+                        .init(color: PsycheColors.themeGoldText.opacity(0.92), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        } else {
+            shape.fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.86), location: 0.0),
+                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.74), location: 0.46),
+                        .init(color: PsycheColors.interactiveCreamBottom.opacity(0.82), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        }
+    }
+
+    private var specularLayer: some View {
+        shape.fill(
+            LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(active ? 0.46 : 0.55), location: 0.0),
+                    .init(color: Color.white.opacity(0.0), location: active ? 0.34 : 0.42),
+                    .init(color: Color.white.opacity(0.0), location: 0.72),
+                    .init(
+                        color: (active ? PsycheColors.interactiveSelectedBorder : PsycheColors.interactiveCreamBorder)
+                            .opacity(active ? 0.40 : 0.55),
+                        location: 1.0
+                    )
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+        .allowsHitTesting(false)
+    }
+
+    private var rimLayer: some View {
+        shape.strokeBorder(
+            LinearGradient(
+                colors: active
+                    ? [PsycheColors.themeGoldHighlight.opacity(0.95), PsycheColors.themeGoldDeep.opacity(0.72)]
+                    : [Color.white.opacity(0.92), PsycheColors.interactiveCreamBorder.opacity(0.95)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            lineWidth: active ? 1 : 0.75
+        )
+        .allowsHitTesting(false)
+    }
+
+    @available(iOS 26.0, *)
+    private var resolvedGlass: Glass {
+        let tint = active
+            ? PsycheColors.themeGoldDeep.opacity(0.55)
+            : PsycheColors.interactiveCreamTop.opacity(0.45)
+        return Glass.regular.tint(tint).interactive()
     }
 }
 
@@ -204,7 +287,7 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
 }
 
 /// Drop-in replacement for `.borderedProminent` that keeps the system
-/// control-size rhythm while rendering the honey-gold-on-cream primary treatment.
+/// control-size rhythm while rendering the palace-gold-on-porcelain-glass treatment.
 struct PsycheCreamProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

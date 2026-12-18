@@ -296,7 +296,7 @@ struct AppearanceSettingsView: View {
                     .accessibilityHidden(true)
                 Text(LocalizedStringKey(current.title))
                     .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.themeGold)
+                    .foregroundStyle(PsycheColors.themeGoldText)
                 SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
             }
         }
@@ -334,7 +334,7 @@ struct AppearanceSettingsView: View {
             PsycheSettingsNovaRowContent(title: "App Language", subtitle: nil, systemImage: nil, tint: nil) {
                 Text(verbatim: languageLabel)
                     .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.themeGold)
+                    .foregroundStyle(PsycheColors.themeGoldText)
             }
         }
         .buttonStyle(PsychePressableButtonStyle())
