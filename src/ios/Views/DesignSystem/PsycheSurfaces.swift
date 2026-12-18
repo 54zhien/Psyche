@@ -35,6 +35,91 @@ struct PsychePressableButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .environment(\.psycheThemePressed, configuration.isPressed)
+            .modifier(PsychePressFeedback(
+                isPressed: configuration.isPressed,
+                isEnabled: isEnabled,
+                reduceMotion: reduceMotion
+            ))
+    }
+}
+
+// MARK: - Theme Button State
+
+private struct PsycheThemePressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct PsycheThemeSelectedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var psycheThemePressed: Bool {
+        get { self[PsycheThemePressedKey.self] }
+        set { self[PsycheThemePressedKey.self] = newValue }
+    }
+
+    var psycheThemeSelected: Bool {
+        get { self[PsycheThemeSelectedKey.self] }
+        set { self[PsycheThemeSelectedKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Marks a theme button/chip as selected (persistent gold surface).
+    func psycheThemeSelected(_ isSelected: Bool) -> some View {
+        environment(\.psycheThemeSelected, isSelected)
+    }
+
+    /// Honey-gold label on cream; flips to white while pressed or selected.
+    func psycheThemeLabel(isEnabled: Bool = true) -> some View {
+        modifier(PsycheThemeLabelModifier(isEnabled: isEnabled))
+    }
+}
+
+private struct PsycheThemeLabelModifier: ViewModifier {
+    var isEnabled: Bool = true
+    @Environment(\.psycheThemePressed) private var isPressed
+    @Environment(\.psycheThemeSelected) private var isSelected
+
+    func body(content: Content) -> some View {
+        let active = isPressed || isSelected
+        let color: Color
+        if !isEnabled {
+            color = active
+                ? PsycheColors.interactiveSelectedLabel.opacity(0.55)
+                : PsycheColors.interactivePrimaryLabel.opacity(0.45)
+        } else {
+            color = active ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel
+        }
+        return content.foregroundStyle(color)
+    }
+}
+
+/// Shared cream/honey-gold theme button style. `isSelected` keeps a chip in
+/// its selected (deep gold + white) appearance; presses flip the surface and
+/// label for the duration of the touch.
+struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
+    let shape: S
+    var isSelected: Bool = false
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(shape: S, isSelected: Bool = false) {
+        self.shape = shape
+        self.isSelected = isSelected
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let active = isSelected || configuration.isPressed
+        configuration.label
+            .foregroundStyle(active ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel)
+            .background {
+                PsycheCreamSurface(shape: shape, isActive: active)
+            }
+            .contentShape(shape)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,
                 isEnabled: isEnabled,
@@ -45,23 +130,47 @@ struct PsychePressableButtonStyle: ButtonStyle {
 
 /// Warm ivory primary-action surface: a subtle cream gradient, a fine gold
 /// rim, and a soft warm shadow so it stays distinct on white/light canvases.
+/// Pressed/selected buttons swap to the deep honey-gold fill with white labels.
 struct PsycheCreamSurface<S: InsettableShape>: View {
     let shape: S
+    var isActive: Bool? = nil
+
+    @Environment(\.psycheThemePressed) private var isPressed
+    @Environment(\.psycheThemeSelected) private var isSelected
+
+    init(shape: S, isActive: Bool? = nil) {
+        self.shape = shape
+        self.isActive = isActive
+    }
+
+    private var active: Bool { isActive ?? (isPressed || isSelected) }
 
     var body: some View {
-        shape
-            .fill(
-                LinearGradient(
-                    colors: [PsycheColors.interactiveCreamTop, PsycheColors.interactiveCreamBottom],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .overlay {
-                shape.strokeBorder(PsycheColors.interactiveCreamBorder, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
+        Group {
+            if active {
+                shape
+                    .fill(PsycheColors.interactiveSelectedBg)
+                    .overlay {
+                        shape.strokeBorder(PsycheColors.interactiveSelectedBorder, lineWidth: PsycheSpacing.px)
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: PsycheColors.interactiveSelectedShadow, radius: 4, x: 0, y: 2)
+            } else {
+                shape
+                    .fill(
+                        LinearGradient(
+                            colors: [PsycheColors.interactiveCreamTop, PsycheColors.interactiveCreamBottom],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay {
+                        shape.strokeBorder(PsycheColors.interactiveCreamBorder, lineWidth: PsycheSpacing.px)
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: PsycheColors.interactiveCreamShadow, radius: 4, x: 0, y: 2)
             }
-            .shadow(color: PsycheColors.interactiveCreamShadow, radius: 4, x: 0, y: 2)
+        }
     }
 }
 
@@ -79,12 +188,13 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.pill, style: .continuous)
         configuration.label
-            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+            .psycheThemeLabel()
             .padding(.horizontal, PsycheSpacing.lg)
             .padding(.vertical, PsycheSpacing.smPlus)
             .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
             .background { PsycheCreamSurface(shape: shape) }
             .contentShape(shape)
+            .environment(\.psycheThemePressed, configuration.isPressed)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,
                 isEnabled: isEnabled,
@@ -94,7 +204,7 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
 }
 
 /// Drop-in replacement for `.borderedProminent` that keeps the system
-/// control-size rhythm while rendering the gold-on-cream primary treatment.
+/// control-size rhythm while rendering the honey-gold-on-cream primary treatment.
 struct PsycheCreamProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -108,11 +218,12 @@ struct PsycheCreamProminentButtonStyle: ButtonStyle {
             style: .continuous
         )
         configuration.label
-            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+            .psycheThemeLabel()
             .padding(.horizontal, isCompact ? PsycheSpacing.smPlus : PsycheSpacing.md)
             .padding(.vertical, isCompact ? PsycheSpacing.xs : PsycheSpacing.sm)
             .background { PsycheCreamSurface(shape: shape) }
             .contentShape(shape)
+            .environment(\.psycheThemePressed, configuration.isPressed)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,
                 isEnabled: isEnabled,

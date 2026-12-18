@@ -206,7 +206,7 @@ struct BotApprovalCardView: View {
             } label: {
                 Text(AppLocalized("Allow"))
                     .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheThemeLabel()
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: PsycheControlHeight.standard)
                     .background {

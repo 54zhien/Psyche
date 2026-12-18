@@ -185,11 +185,12 @@ struct SyncMigrationDetailView: View {
                                 } label: {
                                     PsycheIconView(systemName: "play.fill")
                                         .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                                        .psycheThemeLabel()
                                         .frame(width: PsycheSpacing.xxxl, height: PsycheSpacing.xxxl)
                                         .background { PsycheCreamSurface(shape: Circle()) }
+                                        .contentShape(Circle())
                                 }
-                                .buttonStyle(.borderless)
+                                .buttonStyle(PsychePressableButtonStyle())
                                 .accessibilityLabel(Text("Resume"))
                             } else {
                                 Button {

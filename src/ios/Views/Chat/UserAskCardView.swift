@@ -1083,22 +1083,24 @@ private struct UserAskButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let isPrimary = kind == .primary
+        let active = isPrimary && configuration.isPressed
         configuration.label
             .font(.system(size: fontSize, weight: .semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 16)
             .frame(minWidth: 72, maxWidth: fill ? .infinity : nil, minHeight: UserAskTypography.minTapHeight)
-            .foregroundStyle(kind == .primary ? PsycheColors.interactivePrimaryLabel : tint)
+            .foregroundStyle(isPrimary ? (active ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel) : tint)
             .background {
-                if kind == .primary {
-                    PsycheCreamSurface(shape: Capsule(style: .continuous))
+                if isPrimary {
+                    PsycheCreamSurface(shape: Capsule(style: .continuous), isActive: active)
                 } else {
                     Capsule(style: .continuous).fill(PsycheColors.interactiveSecondaryBg)
                 }
             }
             .contentShape(Capsule(style: .continuous))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
     }
 }
 

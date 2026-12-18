@@ -240,7 +240,7 @@ struct ChatSendButton: View {
     /// iOS 26, since a keyboard shortcut on a Menu would open the menu.
     private func actionGlyph(_ icon: PsycheIcon, enabled: Bool = true) -> some View {
         PsycheIconView(icon, size: 22)
-            .foregroundStyle(enabled ? PsycheColors.interactivePrimaryLabel : PsycheColors.interactivePrimaryLabel.opacity(0.45))
+            .psycheThemeLabel(isEnabled: enabled)
             .frame(width: Self.visualSize, height: Self.visualSize)
             .background { PsycheCreamSurface(shape: Circle()) }
             .opacity(enabled ? 1 : 0.55)
@@ -252,6 +252,7 @@ struct ChatSendButton: View {
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
+                .environment(\.psycheThemePressed, configuration.isPressed)
                 .opacity(configuration.isPressed ? PsycheMotion.pressedOpacity : 1)
                 .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: configuration.isPressed)
         }

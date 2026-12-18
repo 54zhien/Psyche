@@ -26,11 +26,12 @@ enum PsycheUIColors {
 
     // MARK: - Brand
 
-    /// Champagne gold sampled from the butterfly logo. Decorative brand
-    /// accent only; use the darker `textAccent`/`iconAccent` for legible
-    /// foregrounds on light surfaces.
-    static let brandGold = dynamic(light: 0xC9A15A, dark: 0xD9B96F)
-    static let toggleOn = dynamic(light: 0xA87422, dark: 0xE8C27A)
+    /// Honey gold: the single theme color used for accents, icons, and
+    /// labels on cream surfaces in both light and dark appearances.
+    static let themeGold = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
+    static let themeGoldDeep = dynamic(light: 0xB8862F, dark: 0xB8862F)
+    static let brandGold = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
+    static let toggleOn = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
 
     // MARK: - Surfaces
 
@@ -49,7 +50,7 @@ enum PsycheUIColors {
     static let bgCodeBlock = dynamic(light: 0xF8F8F8, dark: 0x212121)
     static let bgInlineCode = dynamic(light: 0xF2F2F7, dark: 0x3A3A3C)
     static let bgScrim = dynamic(light: 0xE3E3E3, lightAlpha: 0.50, dark: 0x0D0D0D, darkAlpha: 0.50)
-    static let bgProgressTrack = dynamic(light: 0xA87422, lightAlpha: 0.16, dark: 0xE8C27A, darkAlpha: 0.18)
+    static let bgProgressTrack = dynamic(light: 0xC99A3E, lightAlpha: 0.18, dark: 0xC99A3E, darkAlpha: 0.22)
 
     // MARK: - Borders and separators
 
@@ -66,26 +67,33 @@ enum PsycheUIColors {
     static let textSecondary = dynamic(light: 0x5D5D5D, dark: 0xCDCDCD)
     static let textTertiary = dynamic(light: 0x8F8F8F, dark: 0xAFAFAF)
     static let textInverse = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
-    static let textAccent = dynamic(light: 0x8A5B14, dark: 0xE8C27A)
-    static let textLink = dynamic(light: 0x8A5B14, dark: 0xE8C27A)
+    static let textAccent = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
+    static let textLink = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
     static let iconPrimary = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let iconSecondary = dynamic(light: 0x5D5D5D, dark: 0xCDCDCD)
     static let iconTertiary = dynamic(light: 0x8F8F8F, dark: 0xAFAFAF)
-    static let iconAccent = dynamic(light: 0xA87422, dark: 0xE8C27A)
+    static let iconAccent = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
     static let iconDisclosure = dynamic(light: 0x8A8A8E, dark: 0x9F9FA5)
 
     // MARK: - Interactive
 
+    // Theme buttons share one cream/honey-gold face in light and dark mode:
+    // idle = cream surface + honey gold label; pressed/selected = deep gold
+    // surface + white label.
     static let interactivePrimaryBg = dynamic(light: 0xFFFBF2, dark: 0xFFFBF2)
-    static let interactivePrimaryLabel = dynamic(light: 0x7A4E0C, dark: 0x7A4E0C)
+    static let interactivePrimaryLabel = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
+    static let interactiveSelectedBg = dynamic(light: 0xB8862F, dark: 0xB8862F)
+    static let interactiveSelectedLabel = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
+    static let interactiveSelectedBorder = dynamic(light: 0xA97828, dark: 0xA97828)
+    static let interactiveSelectedShadow = dynamic(light: 0xB8862F, lightAlpha: 0.30, dark: 0x000000, darkAlpha: 0.32)
     static let interactiveCreamTop = dynamic(light: 0xFFFBF2, dark: 0xFFFBF2)
-    static let interactiveCreamBottom = dynamic(light: 0xF8EAD0, dark: 0xF8EAD0)
-    static let interactiveCreamBorder = dynamic(light: 0xC9A15A, lightAlpha: 0.60, dark: 0xD9B96F, darkAlpha: 0.75)
-    static let interactiveCreamShadow = dynamic(light: 0x8A5B14, lightAlpha: 0.16, dark: 0x000000, darkAlpha: 0.30)
+    static let interactiveCreamBottom = dynamic(light: 0xFFF8EC, dark: 0xFFF8EC)
+    static let interactiveCreamBorder = dynamic(light: 0xD9B96F, lightAlpha: 0.55, dark: 0xD9B96F, darkAlpha: 0.55)
+    static let interactiveCreamShadow = dynamic(light: 0xB8862F, lightAlpha: 0.18, dark: 0x000000, darkAlpha: 0.32)
     static let interactiveSecondaryBg = dynamic(light: 0xF3F3F3, dark: 0x303030)
     static let interactiveRowPress = dynamic(light: 0xF9F9F9, dark: 0x181818)
     static let interactiveControlDefault = dynamic(light: 0xCDCDCD, dark: 0x414141)
-    static let interactiveProgressFill = dynamic(light: 0xA87422, dark: 0xE8C27A)
+    static let interactiveProgressFill = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
 
     // MARK: - Status
 
@@ -96,7 +104,7 @@ enum PsycheUIColors {
     static let statusWarningBg = dynamic(light: 0xFFF5F0, dark: 0x4A2206)
     static let statusWarningText = dynamic(light: 0xE25507, dark: 0xFF9E6C)
     static let connectionReady = dynamic(light: 0x1AC27D, dark: 0x1AC27D)
-    static let streamingHighlight = dynamic(light: 0x8A5B14, dark: 0xE8C27A)
+    static let streamingHighlight = dynamic(light: 0xC99A3E, dark: 0xC99A3E)
     static let thinkingNeutral = dynamic(light: 0x8F8F8F, dark: 0xAFAFAF)
 
     // MARK: - Loading
@@ -110,6 +118,8 @@ enum PsycheUIColors {
 enum PsycheColors {
     // MARK: - Brand
 
+    static let themeGold = Color(uiColor: PsycheUIColors.themeGold)
+    static let themeGoldDeep = Color(uiColor: PsycheUIColors.themeGoldDeep)
     static let brandGold = Color(uiColor: PsycheUIColors.brandGold)
     static let toggleOn = Color(uiColor: PsycheUIColors.toggleOn)
 
@@ -159,6 +169,10 @@ enum PsycheColors {
 
     static let interactivePrimaryBg = Color(uiColor: PsycheUIColors.interactivePrimaryBg)
     static let interactivePrimaryLabel = Color(uiColor: PsycheUIColors.interactivePrimaryLabel)
+    static let interactiveSelectedBg = Color(uiColor: PsycheUIColors.interactiveSelectedBg)
+    static let interactiveSelectedLabel = Color(uiColor: PsycheUIColors.interactiveSelectedLabel)
+    static let interactiveSelectedBorder = Color(uiColor: PsycheUIColors.interactiveSelectedBorder)
+    static let interactiveSelectedShadow = Color(uiColor: PsycheUIColors.interactiveSelectedShadow)
     static let interactiveCreamTop = Color(uiColor: PsycheUIColors.interactiveCreamTop)
     static let interactiveCreamBottom = Color(uiColor: PsycheUIColors.interactiveCreamBottom)
     static let interactiveCreamBorder = Color(uiColor: PsycheUIColors.interactiveCreamBorder)

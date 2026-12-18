@@ -343,14 +343,15 @@ struct MCPFormSheet: View {
                                     .font(PsycheTypography.labelMedium)
                             }
                         }
-                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                        .psycheThemeLabel()
                         .padding(.horizontal, PsycheSpacing.md)
                         .padding(.vertical, PsycheSpacing.xsPlus)
                         .background { PsycheCreamSurface(shape: Capsule()) }
+                        .contentShape(Capsule())
                     }
                     .disabled(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty)
                     .opacity(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty ? PsycheMotion.disabledOpacity : 1)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(PsychePressableButtonStyle())
                 }
                 .psycheGroupedRow()
                 if let oauthError {

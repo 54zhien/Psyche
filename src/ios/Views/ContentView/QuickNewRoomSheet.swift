@@ -64,7 +64,7 @@ struct QuickNewRoomSheet: View {
                                 }
                                 Spacer(minLength: 0)
                                 PsycheIconView(isSelected ? .checkCircleFilled : .circle, size: 20)
-                                    .foregroundStyle(isSelected ? HomeDockMetrics.psycheViolet : PsycheColors.textTertiary)
+                                    .foregroundStyle(isSelected ? PsycheColors.themeGold : PsycheColors.textTertiary)
                             }
                         }
                         .buttonStyle(.plain)

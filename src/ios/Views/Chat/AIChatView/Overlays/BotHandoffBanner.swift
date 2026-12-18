@@ -5,8 +5,6 @@
 
 import SwiftUI
 
-private let handoffPsycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
-
 struct BotHandoffBanner: View {
     let sessionId: String
 
@@ -38,7 +36,7 @@ struct BotHandoffBanner: View {
     }
 
     private var dotColor: Color {
-        needsInputHandoffs.isEmpty ? handoffPsycheViolet : .orange
+        needsInputHandoffs.isEmpty ? PsycheColors.themeGold : .orange
     }
 
     var body: some View {
@@ -203,13 +201,13 @@ private struct BotHandoffRowCard: View {
         case .queued:
             return (AppLocalized("Queued"), PsycheColors.textSecondary, PsycheColors.bgTertiary)
         case .running:
-            return (AppLocalized("Running"), handoffPsycheViolet, handoffPsycheViolet.opacity(0.14))
+            return (AppLocalized("Running"), PsycheColors.themeGold, PsycheColors.themeGold.opacity(0.14))
         case .waiting:
             return (AppLocalized("Waiting"), PsycheColors.textSecondary, PsycheColors.bgTertiary)
         case .needsInput:
             return (AppLocalized("Needs Input"), PsycheColors.statusWarningText, PsycheColors.statusWarningBg)
         case .resume:
-            return (AppLocalized("Resuming"), handoffPsycheViolet, handoffPsycheViolet.opacity(0.14))
+            return (AppLocalized("Resuming"), PsycheColors.themeGold, PsycheColors.themeGold.opacity(0.14))
         case .completed:
             return (AppLocalized("Completed"), PsycheColors.statusSuccessText, PsycheColors.statusSuccessBg)
         case .failed:

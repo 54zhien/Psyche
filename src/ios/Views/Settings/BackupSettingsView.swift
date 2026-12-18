@@ -649,19 +649,37 @@ struct BackupSettingsView: View {
             let t = Task { await runExport() }
             BackupRunController.shared.started(task: t)
         } label: {
-            HStack(spacing: PsycheSpacing.sm) {
-                PsycheInlineIcon(runController.isRunning ? "stop.fill" : "externaldrive.badge.timemachine")
-                    .accessibilityHidden(true)
-                Text(runController.isRunning ? "Stop Backup" : "Start Backup")
-            }
-            .font(PsycheTypography.titleMedium)
-            .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard - 2 * PsycheSpacing.smPlus)
-            .foregroundStyle(runController.isRunning ? PsycheColors.statusErrorText : PsycheColors.interactivePrimaryLabel)
-            .contentShape(Rectangle())
+            BackupActionButtonLabel(isRunning: runController.isRunning)
         }
         // Stop stays available even when a requirement for starting is no longer met.
         .disabled(!runController.isRunning && (selected.isEmpty || !passphraseValid || !hasDestination))
         .padding(.vertical, PsycheSpacing.xs)
+    }
+
+    private struct BackupActionButtonLabel: View {
+        let isRunning: Bool
+
+        @Environment(\.psycheThemePressed) private var isPressed
+
+        init(isRunning: Bool) {
+            self.isRunning = isRunning
+        }
+
+        var body: some View {
+            HStack(spacing: PsycheSpacing.sm) {
+                PsycheInlineIcon(isRunning ? "stop.fill" : "externaldrive.badge.timemachine")
+                    .accessibilityHidden(true)
+                Text(isRunning ? "Stop Backup" : "Start Backup")
+            }
+            .font(PsycheTypography.titleMedium)
+            .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard - 2 * PsycheSpacing.smPlus)
+            .foregroundStyle(
+                isRunning
+                    ? PsycheColors.statusErrorText
+                    : (isPressed ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel)
+            )
+            .contentShape(Rectangle())
+        }
     }
 
     private var deviceNameSection: some View {

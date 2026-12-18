@@ -54,21 +54,3 @@ struct HomeDockGlassCapsule: ViewModifier {
     }
 }
 
-struct HomeNewBotGlassCapsule: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            content
-                .glassEffect(.regular.tint(HomeDockMetrics.psycheViolet).interactive(), in: .capsule)
-                .contentShape(Capsule())
-        } else {
-            content
-                .background(HomeDockMetrics.psycheViolet, in: Capsule())
-                .shadow(color: HomeDockMetrics.psycheViolet.opacity(0.28), radius: 10, y: 4)
-                .contentShape(Capsule())
-        }
-    }
-}
-

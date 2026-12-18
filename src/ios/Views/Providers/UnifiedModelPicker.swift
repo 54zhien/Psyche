@@ -657,21 +657,12 @@ struct UnifiedModelPicker: View {
                                 } label: {
                                     Text(filter.title)
                                         .font(PsycheTypography.labelMedium)
-                                        .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary)
+                                        .psycheThemeLabel()
                                         .padding(.horizontal, PsycheSpacing.md)
                                         .frame(minHeight: PsycheControlHeight.sm)
-                                        .background {
-                                            if isSelected {
-                                                PsycheCreamSurface(shape: Capsule())
-                                            } else {
-                                                Capsule().fill(usesSettingsChrome ? PsycheSettingsHairline.cardFill : PsycheColors.bgSecondary)
-                                            }
-                                        }
-                                        .overlay {
-                                            if usesSettingsChrome && !isSelected {
-                                                Capsule().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                                            }
-                                        }
+                                        .background { PsycheCreamSurface(shape: Capsule()) }
+                                        .contentShape(Capsule())
+                                        .psycheThemeSelected(isSelected)
                                 }
                                 .buttonStyle(PsychePressableButtonStyle())
                             }

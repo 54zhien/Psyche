@@ -497,7 +497,7 @@ extension AIChatView {
                                 .font(.system(size: 8, weight: .bold))
                         }
                     }
-                    .foregroundStyle(isClampedHighlight ? PsycheColors.statusWarningText : (isHighlighted ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary))
+                    .foregroundStyle(isClampedHighlight ? PsycheColors.statusWarningText : (isHighlighted ? PsycheColors.interactiveSelectedLabel : PsycheColors.textSecondary))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                     .background {
@@ -506,7 +506,7 @@ extension AIChatView {
                             if isClampedHighlight {
                                 shape.fill(PsycheColors.statusWarningBg)
                             } else {
-                                PsycheCreamSurface(shape: shape)
+                                shape.fill(PsycheColors.interactiveSelectedBg)
                             }
                         }
                     }

@@ -5,7 +5,6 @@
 
 import SwiftUI
 
-private let roomPsycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
 
 struct BotRoomChatView: View {
     let roomId: String
@@ -243,10 +242,11 @@ struct BotRoomChatView: View {
                         Text("Ask @everyone")
                             .font(PsycheTypography.labelLarge)
                     }
-                    .foregroundStyle(.white)
+                    .psycheThemeLabel()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(roomPsycheViolet, in: Capsule())
+                    .background { PsycheCreamSurface(shape: Capsule()) }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(PsychePressableButtonStyle())
 
@@ -363,7 +363,7 @@ struct BotRoomChatView: View {
             }
             ProgressView()
                 .controlSize(.small)
-                .tint(roomPsycheViolet)
+                .tint(PsycheColors.themeGold)
 
             Text("\(activeSpeakerName) is replying…")
                 .font(PsycheTypography.labelMedium)
@@ -401,10 +401,11 @@ struct BotRoomChatView: View {
                             Text("@everyone")
                                 .font(PsycheTypography.labelMedium)
                         }
-                        .foregroundStyle(.white)
+                        .psycheThemeLabel()
                         .padding(.horizontal, PsycheSpacing.md)
                         .padding(.vertical, PsycheSpacing.xsPlus)
-                        .background(roomPsycheViolet, in: Capsule())
+                        .background { PsycheCreamSurface(shape: Capsule()) }
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                 }
@@ -463,14 +464,9 @@ struct BotRoomChatView: View {
                     sendDraft()
                 } label: {
                     PsycheIconView(systemName: "arrow.up", size: 15, fallbackWeight: .bold)
-                        .foregroundStyle(.white)
                         .frame(width: 34, height: 34)
-                        .background(
-                            trimmedDraft.isEmpty ? PsycheColors.interactiveControlDefault : roomPsycheViolet,
-                            in: Circle()
-                        )
                 }
-                .buttonStyle(PsychePressableButtonStyle())
+                .buttonStyle(PsycheThemeButtonStyle(shape: Circle()))
                 .disabled(trimmedDraft.isEmpty)
                 .accessibilityLabel(Text("Send Message"))
             }
@@ -741,7 +737,7 @@ struct BotRoomSettingsSheet: View {
                                     }
                                     Spacer(minLength: 0)
                                     PsycheIconView(systemName: isMember ? "checkmark.circle.fill" : "circle", size: 20)
-                                        .foregroundStyle(isMember ? roomPsycheViolet : PsycheColors.textTertiary)
+                                        .foregroundStyle(isMember ? PsycheColors.themeGold : PsycheColors.textTertiary)
                                 }
                                 .contentShape(Rectangle())
                             }

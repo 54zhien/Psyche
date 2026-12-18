@@ -483,24 +483,12 @@ struct NovaComposerModelSheet: View {
                         } label: {
                             Text(level.displayName)
                                 .font(PsycheTypography.labelMedium)
-                                .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textPrimary)
+                                .psycheThemeLabel()
                                 .padding(.horizontal, PsycheSpacing.md)
                                 .frame(minHeight: 34)
-                                .background {
-                                    if isSelected {
-                                        PsycheCreamSurface(shape: Capsule())
-                                    } else {
-                                        Capsule().fill(PsycheSettingsHairline.cardFill)
-                                    }
-                                }
-                                .overlay {
-                                    if !isSelected {
-                                        Capsule()
-                                            .strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                                            .allowsHitTesting(false)
-                                    }
-                                }
+                                .background { PsycheCreamSurface(shape: Capsule()) }
                                 .contentShape(Capsule())
+                                .psycheThemeSelected(isSelected)
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(isSelected ? .isSelected : [])

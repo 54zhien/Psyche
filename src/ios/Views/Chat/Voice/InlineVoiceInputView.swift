@@ -1195,9 +1195,9 @@ struct InlineVoiceInputView: View {
 
                 switch viewModel.state {
                 case .recording:
-                    VoiceWaveformView(
+                    InlineVoiceWaveformGlyph(
                         levels: Array(viewModel.waveformLevels.suffix(7)),
-                        tint: viewModel.isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
+                        isTranscribing: viewModel.isTranscribing,
                         height: expanded ? PsycheSpacing.xxl : 18
                     )
                 default:
@@ -1245,6 +1245,32 @@ struct InlineVoiceInputView: View {
             }
         }
         .shadow(color: .black.opacity(0.14), radius: expanded ? 7 : 5, y: 2)
+    }
+
+    // MARK: - Theme-press waveform
+
+    private struct InlineVoiceWaveformGlyph: View {
+        let levels: [Float]
+        let isTranscribing: Bool
+        let height: CGFloat
+
+        @Environment(\.psycheThemePressed) private var isPressed
+
+        init(levels: [Float], isTranscribing: Bool, height: CGFloat) {
+            self.levels = levels
+            self.isTranscribing = isTranscribing
+            self.height = height
+        }
+
+        var body: some View {
+            VoiceWaveformView(
+                levels: levels,
+                tint: isTranscribing
+                    ? .black
+                    : (isPressed ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel),
+                height: height
+            )
+        }
     }
 
     // MARK: - [T-ios-context-usage-hint] Usage line in the status row
