@@ -22,7 +22,7 @@ struct SharedFoldersSettingsView: View {
             ) {
                 ForEach(model.entries) { entry in
                     if entry.id != model.entries.first?.id {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                     }
                     NavigationLink {
                         MountDetailView(

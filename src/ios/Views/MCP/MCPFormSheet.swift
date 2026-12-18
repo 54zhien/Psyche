@@ -104,7 +104,7 @@ struct MCPFormSheet: View {
                         .disabled(isEditing)   // id is the key; renaming = delete+add
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Picker(AppLocalized("Transport"), selection: $transport) {
                         ForEach(Transport.allCases) { t in
                             Text(t.rawValue).tag(t)
@@ -112,7 +112,7 @@ struct MCPFormSheet: View {
                     }
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
 
                 if transport == .stdio {
@@ -126,13 +126,13 @@ struct MCPFormSheet: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                         .lineLimit(1...4)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text(AppLocalized("Note (shown to the agent)"))
                         .settingsSectionHeading()
                 }
             }
-            .psycheGroupedFormCanvas()
+            .psycheSettingsFlatFormCanvas()
             .navigationTitle(Text(isEditing ? "Edit Server" : "Add Server"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -177,7 +177,7 @@ struct MCPFormSheet: View {
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.md)
                 }
-                .background(PsycheColors.bgGrouped)
+                .background(PsycheColors.bgCanvas)
             }
             // Self-dismissing "Copied" capsule, mirroring FileBrowserView.
             .overlay(alignment: .bottom) {
@@ -214,7 +214,7 @@ struct MCPFormSheet: View {
                     // token segment); header/env values join with a space.
                     envReferenceMenu(into: $url, separator: "")
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } header: {
                 Text(AppLocalized("Server URL"))
                     .settingsSectionHeading()
@@ -248,12 +248,12 @@ struct MCPFormSheet: View {
             }
             .font(PsycheTypography.bodyLarge)
             .foregroundStyle(PsycheColors.textPrimary)
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
             // [T-mcp-oauth-dcr] Browser path: nothing to fill in. Everything
             // below the button is discovered from the server.
             if authMode == .oauthBrowser {
                 browserAuthRows
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             }
             if authMode == .oauthStatic {
                 TextField(AppLocalized("Client ID"), text: $oauthClientId)
@@ -261,7 +261,7 @@ struct MCPFormSheet: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 SecureField(AppLocalized("Client Secret (optional)"), text: $oauthClientSecret)
                     // [T-provider-label-keyboard] Same AutoFill opt-out as the
                     // provider form. This is the textbook trigger shape: a
@@ -274,27 +274,27 @@ struct MCPFormSheet: View {
                     .autocorrectionDisabled()
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 TextField(AppLocalized("Authorization Endpoint (https://…/authorize)"), text: $oauthAuthEndpoint)
                     .font(PsycheTypography.code)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 TextField(AppLocalized("Token Endpoint (https://…/token)"), text: $oauthTokenEndpoint)
                     .font(PsycheTypography.code)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 TextField(AppLocalized("Scopes (space-separated)"), text: $oauthScopes)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 // [T-mcp-oauth-loopback] Default is the standardized loopback
                 // address — shown as the placeholder; leave empty to use it.
                 // Editable for providers that need a different port/path or a
@@ -306,7 +306,7 @@ struct MCPFormSheet: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                 HStack(spacing: PsycheSpacing.sm) {
                     if isAuthorized {
@@ -353,12 +353,12 @@ struct MCPFormSheet: View {
                     .opacity(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty ? PsycheMotion.disabledOpacity : 1)
                     .buttonStyle(PsychePressableButtonStyle())
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
                 if let oauthError {
                     Text(oauthError)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 }
             }
         } header: {
@@ -529,13 +529,13 @@ struct MCPFormSheet: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 TextField(AppLocalized("Arguments (space-separated)"), text: $argsText)
                     .font(PsycheTypography.code)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } header: {
                 Text(AppLocalized("Command"))
                     .settingsSectionHeading()
@@ -560,7 +560,7 @@ struct MCPFormSheet: View {
                     .monospacedDigit()
                     .foregroundStyle(PsycheColors.textPrimary)
                     .keyboardType(.numberPad)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } header: {
                 Text("Startup timeout (seconds)")
                     .settingsSectionHeading()
@@ -658,7 +658,7 @@ struct MCPFormSheet: View {
                     .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard, alignment: .trailing)
                     .accessibilityLabel(Text("Delete row"))
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
             .onDelete { offsets in
                 pairs.wrappedValue.remove(atOffsets: offsets)
@@ -671,7 +671,7 @@ struct MCPFormSheet: View {
                     .foregroundStyle(PsycheColors.textAccent)
             }
             .buttonStyle(PsychePressableButtonStyle())
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         }
         .confirmationDialog(
             Text("Delete this environment variable?"),

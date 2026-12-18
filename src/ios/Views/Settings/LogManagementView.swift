@@ -99,7 +99,7 @@ struct LogManagementView: View {
                     CrashDiagnosticsView()
                 }
                 if #available(iOS 17.0, *) {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     PsycheSettingsNovaNavRow("iCloud Sync Logs", systemImage: nil) {
                         Text(SyncLogStore.shared.entries.count, format: .number)
                             .font(PsycheTypography.bodySmall.monospacedDigit())
@@ -159,7 +159,7 @@ struct LogManagementView: View {
                 .tint(PsycheColors.toggleOn)
                 .settingsNovaControlRow()
             if loggingManager.isEnabled {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 Menu {
                     Picker("Detail Level", selection: $loggingManager.level) {
                         Text("Info").tag(AppLogger.Level.info)
@@ -185,7 +185,7 @@ struct LogManagementView: View {
             } else {
                 ForEach(files) { file in
                     if file.id != files.first?.id {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                     }
                     HStack(spacing: 0) {
                         PsycheSettingsNovaNavRow(

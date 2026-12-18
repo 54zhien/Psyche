@@ -17,9 +17,9 @@ enum PsycheSettingsHairline {
     static let dividerColor = Color(
         uiColor: PsycheUIColors.dynamic(
             light: 0x000000,
-            lightAlpha: 0.08,
+            lightAlpha: 0.14,
             dark: 0xFFFFFF,
-            darkAlpha: 0.10
+            darkAlpha: 0.18
         )
     )
 
@@ -31,6 +31,19 @@ enum PsycheSettingsHairline {
     )
 
     static let capsuleRadius: CGFloat = 27
+}
+
+/// Whether Settings rows should render their optional leading icon. Only the Settings root opts in;
+/// secondary pages and deeper destinations inherit `false` and render clean text-first rows.
+private struct PsycheSettingsShowsLeadingIconsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var psycheSettingsShowsLeadingIcons: Bool {
+        get { self[PsycheSettingsShowsLeadingIconsKey.self] }
+        set { self[PsycheSettingsShowsLeadingIconsKey.self] = newValue }
+    }
 }
 
 /// Full-page ScrollView host for Nova Settings screens over a clean pure canvas (`bgCanvas`),
@@ -82,27 +95,18 @@ struct PsycheSettingsNovaSection<Content: View>: View {
                 Text(title)
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.bottom, 8)
                     .accessibilityAddTraits(.isHeader)
             }
 
-            let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
             VStack(spacing: 0) {
                 content()
-            }
-            .background(shape.fill(PsycheSettingsHairline.cardFill))
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
             }
 
             if let footer {
                 Text(footer)
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.top, PsycheSpacing.sm)
             }
         }
@@ -131,12 +135,11 @@ struct PsycheSettingsCapsuleGroup<Content: View>: View {
                 Text(title)
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.bottom, 8)
                     .accessibilityAddTraits(.isHeader)
             }
 
-            VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 content()
             }
 
@@ -144,7 +147,6 @@ struct PsycheSettingsCapsuleGroup<Content: View>: View {
                 Text(footer)
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.top, PsycheSpacing.sm)
             }
         }
@@ -176,7 +178,7 @@ extension View {
 /// Delicate 0.5pt hairline divider inside a multi-row outlined capsule section.
 /// Pass `leadingInset: 54` when rows have leading monochrome icons, or `18` when rows are text-only.
 struct PsycheSettingsNovaDivider: View {
-    var leadingInset: CGFloat = 54
+    var leadingInset: CGFloat = 0
 
     var body: some View {
         Rectangle()
@@ -220,7 +222,7 @@ struct PsycheSettingsNovaNavRow<Destination: View, Trailing: View>: View {
     }
 
     var body: some View {
-        NavigationLink(destination: destination) {
+        NavigationLink(destination: destination().environment(\.psycheSettingsShowsLeadingIcons, false)) {
             PsycheSettingsNovaRowContent(
                 title: title,
                 subtitle: subtitle,
@@ -356,11 +358,13 @@ struct PsycheSettingsNovaToggleRow: View {
         self._isOn = isOn
     }
 
+    @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
+
     var body: some View {
         HStack(spacing: 14) {
-            if let systemImage {
+            if showsLeadingIcons, let systemImage {
                 PsycheIconView(systemName: systemImage, size: 25)
-                    .foregroundStyle(PsycheColors.iconPrimary)
+                    .foregroundStyle(PsycheColors.themeGold)
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }
@@ -378,7 +382,6 @@ struct PsycheSettingsNovaToggleRow: View {
             Toggle("", isOn: $isOn)
                 .labelsHidden()
         }
-        .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .frame(
             maxWidth: .infinity,
@@ -395,10 +398,32 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
     let subtitle: LocalizedStringKey?
     let systemImage: String?
     let tint: PsycheCategoryTint?
-    var icon: PsycheIcon? = nil
-    var titleColor: Color = PsycheColors.textPrimary
-    var showsDisclosure: Bool = true
+    var icon: PsycheIcon?
+    var titleColor: Color
+    var showsDisclosure: Bool
     @ViewBuilder let trailing: () -> Trailing
+
+    @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
+
+    init(
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey? = nil,
+        systemImage: String? = nil,
+        tint: PsycheCategoryTint? = nil,
+        icon: PsycheIcon? = nil,
+        titleColor: Color = PsycheColors.textPrimary,
+        showsDisclosure: Bool = true,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+        self.tint = tint
+        self.icon = icon
+        self.titleColor = titleColor
+        self.showsDisclosure = showsDisclosure
+        self.trailing = trailing
+    }
 
     private var leadingIcon: PsycheIconView? {
         if let icon { return PsycheIconView(icon, size: 25) }
@@ -407,9 +432,9 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            if let leadingIcon {
+            if showsLeadingIcons, let leadingIcon {
                 leadingIcon
-                    .foregroundStyle(titleColor == PsycheColors.statusErrorText ? PsycheColors.statusErrorText : PsycheColors.iconPrimary)
+                    .foregroundStyle(titleColor == PsycheColors.statusErrorText ? PsycheColors.statusErrorText : PsycheColors.themeGold)
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }
@@ -435,7 +460,6 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 18)
         .padding(.vertical, subtitle == nil ? 16 : 14)
         .frame(
             maxWidth: .infinity,
@@ -454,7 +478,6 @@ struct PsycheSettingsProfileCard<Avatar: View, Destination: View>: View {
     @ViewBuilder let destination: () -> Destination
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
         NavigationLink(destination: destination) {
             HStack(spacing: 14) {
                 avatar()
@@ -479,16 +502,9 @@ struct PsycheSettingsProfileCard<Avatar: View, Destination: View>: View {
                     .foregroundStyle(PsycheColors.iconDisclosure.opacity(0.75))
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 18)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(shape.fill(PsycheSettingsHairline.cardFill))
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(shape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PsychePressableButtonStyle())
     }

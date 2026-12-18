@@ -222,7 +222,7 @@ struct UsageStatsView: View {
                         title: "Usage",
                         subtitle: "No usage data yet. Start a conversation to see token statistics here."
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } else if vm.isLoaded {
                 // Grand totals
@@ -252,7 +252,7 @@ struct UsageStatsView: View {
                             PsycheProgressBar(progress: grandHitRate)
                         }
                         .padding(.vertical, PsycheSpacing.xxs)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 } header: {
                     Text("Total Usage")
@@ -297,7 +297,7 @@ struct UsageStatsView: View {
                                 }
                                 .padding(.vertical, PsycheSpacing.xxs)
                             }
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         }
                     } header: {
                         HStack {
@@ -313,7 +313,7 @@ struct UsageStatsView: View {
                 }
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Usage")
         .task {
             await vm.load()
@@ -331,7 +331,7 @@ struct UsageStatsView: View {
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
         }
-        .psycheGroupedRow()
+        .psycheSettingsFlatRow()
     }
 
     @ViewBuilder

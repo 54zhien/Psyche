@@ -25,7 +25,7 @@ struct MCPJSONImportSheet: View {
                         .font(PsycheTypography.code)
                         .foregroundStyle(PsycheColors.textPrimary)
                         .scrollContentBackground(.hidden)
-                        .background(PsycheColors.bgGroupedSurface)
+                        .background(PsycheColors.bgCanvas)
                         .frame(minHeight: 220)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -33,7 +33,7 @@ struct MCPJSONImportSheet: View {
                             parsed = []
                             errorMessage = nil
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text(AppLocalized("Paste MCP JSON"))
                         .settingsSectionHeading()
@@ -44,7 +44,7 @@ struct MCPJSONImportSheet: View {
                         Text(errorMessage)
                             .font(PsycheTypography.bodySmall)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                 }
 
@@ -53,7 +53,7 @@ struct MCPJSONImportSheet: View {
                         Text(String(format: AppLocalized("Found %d server(s)"), parsed.count))
                             .font(PsycheTypography.labelLarge)
                             .foregroundStyle(PsycheColors.textPrimary)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         ForEach(parsed) { server in
                             HStack(spacing: PsycheSpacing.md) {
                                 PsycheSettingsIconBadge(
@@ -69,7 +69,7 @@ struct MCPJSONImportSheet: View {
                                     tone: .neutral
                                 )
                             }
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         }
                     } header: {
                         Text(AppLocalized("Preview"))
@@ -77,7 +77,7 @@ struct MCPJSONImportSheet: View {
                     }
                 }
             }
-            .psycheGroupedFormCanvas()
+            .psycheSettingsFlatFormCanvas()
             .navigationTitle(Text("Import JSON"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

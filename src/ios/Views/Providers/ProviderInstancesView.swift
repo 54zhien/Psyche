@@ -38,7 +38,7 @@ struct ProviderInstancesView: View {
                             } label: {
                                 InstanceRow(instance: instance)
                             }
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                             // [T-provider-group-swipe-actions] Swipe actions and
                             // `.onMove` coexist without extra work: UIKit routes a
                             // horizontal drag to the row's swipe actions and a
@@ -92,7 +92,7 @@ struct ProviderInstancesView: View {
                                 .font(PsycheTypography.bodySmall)
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                     ForEach(shadows) { shadow in
                         NavigationLink {
@@ -100,7 +100,7 @@ struct ProviderInstancesView: View {
                         } label: {
                             ShadowVoiceRow(shadow: shadow)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 } header: {
                     Text("Voice Services")
@@ -123,11 +123,11 @@ struct ProviderInstancesView: View {
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Providers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

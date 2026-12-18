@@ -99,7 +99,7 @@ struct CloudSyncSettingsV2View: View {
                     Toggle("Enable iCloud Sync", isOn: enabled)
                 }
             if !statusText.isEmpty {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 PsycheSettingsNovaNavRow("Status", systemImage: nil) {
                     Text(verbatim: AppLocalized(String.LocalizationValue(statusText)))
                         .font(PsycheTypography.bodySmall)
@@ -133,12 +133,12 @@ struct CloudSyncSettingsV2View: View {
         ) {
             ForEach(UploadPolicy.Category.allCases, id: \.self) { category in
                 if category != UploadPolicy.Category.allCases.first {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                 }
                 uploadToggle(category)
             }
             if categoriesEnabled[.sessionFiles] ?? true {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 Menu {
                     Picker("Max Per-File Size", selection: $maxFileSizeMB) {
                         Text("256 KB").tag(0)
@@ -191,7 +191,7 @@ struct CloudSyncSettingsV2View: View {
             } else {
                 ForEach(remoteDevices, id: \.id) { device in
                     if device.id != remoteDevices.first?.id {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                     }
                     remoteDeviceRow(device)
                 }

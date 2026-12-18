@@ -43,7 +43,7 @@ struct MCPIntegrationsView: View {
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } else {
                 Section {
@@ -54,7 +54,7 @@ struct MCPIntegrationsView: View {
                             row(for: server)
                         }
                         .buttonStyle(PsychePressableButtonStyle())
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                         // [T-mcp-tools-refresh] Per-server tools entry: opens the
                         // sheet, which force-reconnects + re-pulls tools/list.
                         .contextMenu {
@@ -80,7 +80,7 @@ struct MCPIntegrationsView: View {
                 }
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle(Text("MCP Integrations"))
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-mcp-list-reload-on-appear] Re-read servers.json on appear so a
@@ -196,7 +196,7 @@ struct MCPToolsSheet: View {
                             .font(PsycheTypography.bodyMedium)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } else if let errorText {
                     Section {
                         HStack(alignment: .top, spacing: PsycheSpacing.sm) {
@@ -207,13 +207,13 @@ struct MCPToolsSheet: View {
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 } else if tools.isEmpty {
                     Text("The server reported no tools.")
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } else {
                     Section {
                         ForEach(tools) { tool in
@@ -229,7 +229,7 @@ struct MCPToolsSheet: View {
                                 }
                             }
                             .padding(.vertical, PsycheSpacing.xxs)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         }
                     } footer: {
                         Text("Fetched live from the server just now.")
@@ -237,7 +237,7 @@ struct MCPToolsSheet: View {
                     }
                 }
             }
-            .psycheGroupedListCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle(Text(verbatim: serverName))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

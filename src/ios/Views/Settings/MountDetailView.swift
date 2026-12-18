@@ -246,7 +246,7 @@ struct MountDetailView: View {
             .tint(PsycheColors.toggleOn)
             .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
             if context.isReadOnlyFromFiles {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 Text("Read-only from the Files app. The app itself can always read and write.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

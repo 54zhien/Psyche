@@ -189,7 +189,7 @@ struct CrashDiagnosticsView: View {
             } else {
                 ForEach(rows) { item in
                     if item.id != rows.first?.id {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                     }
                     NavigationLink {
                         CrashDiagnosticTextView(id: item.id, title: item.title)
@@ -245,8 +245,6 @@ private struct CrashDiagnosticTextView: View {
                 .foregroundStyle(PsycheColors.textPrimary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(PsycheSpacing.lg)
-                .psycheSettingsCapsulePill()
                 .padding(.horizontal, PsycheSpacing.lg)
                 .padding(.vertical, PsycheSpacing.md)
         }

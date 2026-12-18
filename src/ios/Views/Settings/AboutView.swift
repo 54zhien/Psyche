@@ -73,21 +73,21 @@ struct AboutView: View {
             brandingHeader
             PsycheSettingsNovaSection {
                 detailsRow("Version", value: appVersion)
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 detailsRow("Built", value: buildDate)
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 detailsRow("Environment", value: environmentLine)
             }
             PsycheSettingsNovaSection("Licenses") {
                 externalLink("Psyche License", url: "https://github.com/54zhien/Psyche/blob/main/LICENSE")
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 externalLink("Third-Party Licenses", url: "https://github.com/54zhien/Psyche/blob/main/THIRD_PARTY_LICENSES.md")
             }
             PsycheSettingsNovaSection("Links") {
                 externalLink("GitHub Repository", url: "https://github.com/54zhien/Psyche")
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 externalLink("Report an Issue", url: "https://github.com/54zhien/Psyche/issues")
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 externalLink("Privacy Policy", url: "https://54zhien.github.io/Psyche/privacy-policy.html")
             }
         }

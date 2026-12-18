@@ -260,7 +260,7 @@ struct AppearanceSettingsView: View {
             .buttonStyle(PsychePressableButtonStyle())
 
             if UIApplication.shared.supportsAlternateIcons {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 appIconPicker
             }
         }
@@ -295,8 +295,8 @@ struct AppearanceSettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous))
                     .accessibilityHidden(true)
                 Text(LocalizedStringKey(current.title))
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
+                    .font(PsycheTypography.bodyLarge)
+                    .foregroundStyle(PsycheColors.themeGold)
                 SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
             }
         }
@@ -333,8 +333,8 @@ struct AppearanceSettingsView: View {
         } label: {
             PsycheSettingsNovaRowContent(title: "App Language", subtitle: nil, systemImage: nil, tint: nil) {
                 Text(verbatim: languageLabel)
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
+                    .font(PsycheTypography.bodyLarge)
+                    .foregroundStyle(PsycheColors.themeGold)
             }
         }
         .buttonStyle(PsychePressableButtonStyle())
@@ -362,14 +362,14 @@ struct AppearanceSettingsView: View {
         ) {
             FontScaleRow(label: "Chat Input", level: $fontSettings.chatInputScale)
                 .settingsNovaControlRow()
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             FontScaleRow(label: "Message Text", level: $fontSettings.messageBaseScale)
                 .settingsNovaControlRow()
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             FontScaleRow(label: "App Base", level: $fontSettings.appBaseScale)
                 .settingsNovaControlRow()
             if fontSettings.isModified {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 PsycheSettingsNovaActionRow("Reset to Defaults", isDestructive: true) {
                     fontSettings.resetToDefaults()
                 }
@@ -395,23 +395,23 @@ struct AppearanceSettingsView: View {
     private var displaySection: some View {
         PsycheSettingsNovaSection(footer: "Override the display language for this app. \"System\" follows your device language.") {
             languagePicker
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             displayToggle(description: "When on, the keyboard pops up automatically after the model finishes replying so the input is ready for a follow-up. On by default; turn off if you prefer to read the response without an unexpected keyboard.") {
                 Toggle(AppLocalized("Auto-Focus Input After Reply"), isOn: $autoFocusAfterReply)
             }
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             displayToggle(description: "Ask for confirmation when you tap the stop button while a task is running, so an accidental tap does not end a long run. Off by default. You can also long-press the stop button to switch.") {
                 Toggle(AppLocalized("Confirm Before Stopping"), isOn: $confirmBeforeStopping)
             }
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             displayToggle(description: "Show a live preview thumbnail alongside the tool status bar during agent execution.") {
                 Toggle(AppLocalized("Tool Preview Window"), isOn: $toolPreviewEnabled)
             }
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             displayToggle(description: "When on, a new thinking block expands automatically while the model is reasoning and collapses when it finishes. When off, thinking blocks stay collapsed — tap one to read it.") {
                 Toggle(AppLocalized("Expand Thinking While Streaming"), isOn: $autoExpandThinking)
             }
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             displayToggle(description: "Consecutive tool calls are shown as one line. Tap it to see each call.") {
                 Toggle(AppLocalized("Fold Consecutive Tool Calls"), isOn: $foldConsecutiveTools)
                     .onChange(of: foldConsecutiveTools) { _ in
@@ -497,7 +497,7 @@ struct SettingsKeepAwakeSection: View {
                     }
                     .settingsNovaControlRow()
                     .overlay(alignment: .top) {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                     }
                 }
             }

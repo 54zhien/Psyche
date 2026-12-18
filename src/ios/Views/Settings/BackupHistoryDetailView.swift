@@ -18,12 +18,15 @@ struct BackupHistoryDetailView: View {
     }
 
     var body: some View {
-        Form {
+        List {
             if isLive { liveControlsSection }
             summarySection
             if !record.destinations.isEmpty { destinationsSection }
             logSection
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .navigationTitle(record.startedAt.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { keepScreenAwake = BackupScreenAwake.isEnabled }

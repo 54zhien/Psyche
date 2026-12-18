@@ -14,7 +14,7 @@ struct OffloadPermissionSettingsView: View {
                     EnhancedBackgroundSettingsView()
                 }
                 if BiometricAuth.isAvailable {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     PsycheSettingsNovaNavRow(
                         "\(BiometricAuth.biometryDisplayName) Protection",
                         systemImage: nil
@@ -36,7 +36,7 @@ struct OffloadPermissionSettingsView: View {
             PsycheSettingsNovaSection("Privacy") {
                 ForEach(settingsCommands, id: \.name) { cmd in
                     if cmd.name != settingsCommands.first?.name {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                     }
                     CommandPermissionRow(command: cmd)
                         .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
@@ -52,7 +52,7 @@ struct OffloadPermissionSettingsView: View {
                        isOn: $correctionConsent.isEnabled)
                     .tint(PsycheColors.toggleOn)
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 PsycheSettingsNovaActionRow("Clear Collected Data", systemImage: nil, isDestructive: true) {
                     showClearCorrectionConfirm = true
                 }

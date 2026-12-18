@@ -170,7 +170,7 @@ struct ToolsSettingsView: View {
     private var userAskControls: some View {
         if userAskEnabled {
             VStack(spacing: 0) {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 HStack {
                     Text(AppLocalized("Wait for an answer")).padding(.leading, Self.subRowIndent)
                     Spacer(minLength: PsycheSpacing.sm)
@@ -184,7 +184,7 @@ struct ToolsSettingsView: View {
                     .tint(PsycheColors.textSecondary)
                 }
                 .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 Toggle(isOn: $userAskNotify) {
                     Text(AppLocalized("Notify when in the background")).padding(.leading, Self.subRowIndent)
                 }

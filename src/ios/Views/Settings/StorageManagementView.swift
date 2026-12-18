@@ -595,18 +595,18 @@ struct StorageManagementView: View {
                 footer: "Total is the app's full container size and should match the figure iOS Settings shows for Psyche. \"Other\" covers everything not itemized above, so the categories always add up to the total."
             ) {
                 storageRow(label: "Shell Container", value: vm.format(vm.shellContainerSize))
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 storageRow(label: "Chat Database", value: vm.format(vm.chatDatabaseSize))
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 storageRow(label: "Session Files", value: vm.format(vm.totalSessionSize))
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 storageRow(label: "Logs & Caches", value: vm.format(vm.logsAndCachesSize))
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 storageRow(label: "Temporary Files", value: vm.format(vm.temporarySize))
                 conditionalOverviewRows
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 storageRow(label: "Other", value: vm.format(vm.otherSize))
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent {
                     Text(vm.format(vm.containerTotalSize))
                         .font(PsycheTypography.titleMedium.monospacedDigit())
@@ -737,16 +737,16 @@ struct StorageManagementView: View {
         // Only shown when non-zero: these two are failure residue, and a
         // permanent "0 bytes" row would read as a normal part of the app.
         if vm.orphanedSessionSize > 0 {
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             storageRow(label: "Orphaned Session Files", value: vm.format(vm.orphanedSessionSize))
         }
         if vm.staleRootfsSize > 0 {
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             storageRow(label: "Stale Shell Leftovers", value: vm.format(vm.staleRootfsSize))
         }
         // [T-storage-orphan-cleanup] Was folded into "orphaned".
         if vm.sharedDataSize > 0 {
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             storageRow(label: "Skills, Memory & Shared Files", value: vm.format(vm.sharedDataSize))
         }
     }
@@ -910,7 +910,7 @@ struct StorageManagementView: View {
                 .buttonStyle(PsychePressableButtonStyle())
                 .disabled(selection.isEmpty || !vm.processingIds.isEmpty)
             }
-            .padding(.horizontal, PsycheSpacing.xl)
+            .padding(.horizontal, PsycheSpacing.lg)
             .padding(.vertical, PsycheSpacing.md)
             if !selection.isEmpty {
                 Text("\(selection.count) selected · \(vm.format(selectedBytes))")
@@ -919,8 +919,6 @@ struct StorageManagementView: View {
                     .padding(.bottom, PsycheSpacing.sm)
             }
         }
-        .psycheSettingsCapsulePill()
-        .padding(.horizontal, PsycheSpacing.lg)
         .padding(.vertical, PsycheSpacing.xs)
         .background(PsycheColors.bgCanvas)
     }

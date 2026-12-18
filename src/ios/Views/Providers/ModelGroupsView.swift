@@ -34,7 +34,7 @@ struct ModelGroupsView: View {
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             }
 
@@ -46,7 +46,7 @@ struct ModelGroupsView: View {
                         } label: {
                             GroupRow(group: group)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                         // [T-provider-group-swipe-actions] Explicit swipe
                         // actions REPLACE the previous `.onDelete`, which gave
                         // a swipe-to-delete with NO confirmation: a group can
@@ -97,7 +97,7 @@ struct ModelGroupsView: View {
                             set: { store.defaultPrimaryGroupId = $0 }
                         )
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     GroupSlotPicker(
                         label: "Default Sub",
                         selection: Binding(
@@ -105,7 +105,7 @@ struct ModelGroupsView: View {
                             set: { store.defaultSubGroupId = $0 }
                         )
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     GroupSlotPicker(
                         label: "Voice Input",
                         selection: Binding(
@@ -114,7 +114,7 @@ struct ModelGroupsView: View {
                         ),
                         voiceDirection: .input
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     GroupSlotPicker(
                         label: "Voice Output",
                         selection: Binding(
@@ -123,7 +123,7 @@ struct ModelGroupsView: View {
                         ),
                         voiceDirection: .output
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     GroupSlotPicker(
                         label: "Vision Input",
                         selection: Binding(
@@ -132,7 +132,7 @@ struct ModelGroupsView: View {
                         ),
                         isVision: true
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } header: {
                     Text("Defaults")
                         .psycheSectionHeaderText()
@@ -145,7 +145,7 @@ struct ModelGroupsView: View {
             AgentLoopModelsSection(showAddModels: $showAddAgentModels,
                                    showAddGroups: $showAddAgentGroups)
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Model Groups")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddAgentModels) {

@@ -210,7 +210,7 @@ struct BackupSettingsView: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection("Include") {
                 ForEach(BackupCategory.backupable, id: \.self) { category in
-                    if category != BackupCategory.backupable.first { PsycheSettingsNovaDivider(leadingInset: 18) }
+                    if category != BackupCategory.backupable.first { PsycheSettingsNovaDivider() }
                     Toggle(isOn: binding(for: category)) {
                         Text(displayName(category))
                     }
@@ -222,7 +222,7 @@ struct BackupSettingsView: View {
                 // actually carries files is selected — with only DB-backed
                 // categories on, nothing would ever hit it.
                 if selected.contains(where: \.carriesFileTree) {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     // Ordered smallest to largest, with "no files at all" at
                     // the top as the extreme of the same axis.
                     Menu {
@@ -375,7 +375,7 @@ struct BackupSettingsView: View {
             transferRows
 
             if let errorText {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 Text(errorText)
                     .font(PsycheTypography.sectionHeader)
                     .foregroundStyle(PsycheColors.statusErrorText)
@@ -390,7 +390,7 @@ struct BackupSettingsView: View {
                 LabeledContent("Size", value: byteText(result.totalBytes))
                     .settingsNovaControlRow()
                 if result.skippedFiles > 0 {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     // §3.4: a size-capped export has gaps, and the user is
                     // told here rather than discovering it at restore time.
                     // "too large" would be wrong when files were left out
@@ -426,11 +426,11 @@ struct BackupSettingsView: View {
                 // footer states the local copy was kept, so the package is
                 // still reachable from Files (Psyche ▸ Backups).
                 if shareURL != nil, deliveryResults.isEmpty {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     PsycheSettingsNovaActionRow("Share…", systemImage: nil) {
                         showShare = true
                     }
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     PsycheSettingsNovaActionRow("Save to Files…", systemImage: nil) {
                         showSaveToFiles = true
                     }
@@ -440,7 +440,7 @@ struct BackupSettingsView: View {
                 // than as one combined status: "2 of 3 saved" is only
                 // actionable if the user can see WHICH one failed.
                 ForEach(deliveryResults) { r in
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         PsycheInlineIcon(r.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(r.succeeded ? PsycheColors.statusSuccessText : PsycheColors.statusWarningText)
@@ -543,7 +543,7 @@ struct BackupSettingsView: View {
         // otherwise only move when the byte counter did.
         let _ = transfer.tick
         ForEach(transfer.destinations) { d in
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     PsycheInlineIcon(d.error != nil ? "exclamationmark.triangle.fill" : d.finishedAt != nil ? "checkmark.circle.fill" : "arrow.up.circle")
@@ -574,7 +574,7 @@ struct BackupSettingsView: View {
         }
 
         if let note = transfer.cleanupNote {
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             Label {
                 Text(note).font(PsycheTypography.bodySmall)
             } icon: {
@@ -711,7 +711,7 @@ struct BackupSettingsView: View {
         if !history.records.isEmpty {
             PsycheSettingsNovaSection("Backup History", footer: "Records from the past month. Older ones are removed automatically.") {
                 ForEach(history.records) { record in
-                    if record.id != history.records.first?.id { PsycheSettingsNovaDivider(leadingInset: 18) }
+                    if record.id != history.records.first?.id { PsycheSettingsNovaDivider() }
                     HStack(spacing: 0) {
                         NavigationLink {
                             BackupHistoryDetailView(record: record)
@@ -752,23 +752,23 @@ struct BackupSettingsView: View {
         ) {
             ForEach(remotes) { remote in
                 remoteDestinationRow(remote)
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
             }
             ForEach(eligible) { folder in
                 folderDestinationRow(folder)
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
             }
             if eligible.isEmpty && remotes.isEmpty {
                 Text("No destinations yet — add one to back up.")
                     .foregroundStyle(PsycheColors.textSecondary)
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
             }
             PsycheSettingsNovaActionRow("Add Backup Destination…", systemImage: nil) {
                 showAddDestination = true
             }
             if let destinationWarning {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 Text(destinationWarning)
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.statusWarningText)

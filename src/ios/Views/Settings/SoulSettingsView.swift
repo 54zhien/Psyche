@@ -88,7 +88,7 @@ struct SoulSettingsView: View {
                 }
 
                 if #available(iOS 17.0, *), iCloudSyncEnabled {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     PsycheSettingsNovaActionRow("Force iCloud Sync", systemImage: nil, action: {
                         Task { await forceSyncSoul() }
                     }) {

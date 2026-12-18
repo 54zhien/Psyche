@@ -35,12 +35,12 @@ struct AddCustomModelSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onChange(of: modelId) { _ in duplicateError = nil }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
 
                     TextField("Display name (optional)", text: $displayName)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Model")
                         .psycheSectionHeaderText()
@@ -63,9 +63,9 @@ struct AddCustomModelSheet: View {
                             .monospacedDigit()
                             .frame(maxWidth: 120)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     Toggle(AppLocalized("Thinking"), isOn: $supportsThinking)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text(AppLocalized("Capabilities"))
                         .psycheSectionHeaderText()
@@ -75,13 +75,13 @@ struct AddCustomModelSheet: View {
 
                 Section {
                     Toggle("Image input", isOn: $imageInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("PDF input", isOn: $pdfInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("Audio input", isOn: $audioInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("Video input", isOn: $videoInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
@@ -91,9 +91,9 @@ struct AddCustomModelSheet: View {
 
                 Section {
                     Toggle("Image output", isOn: $imageOutput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("Audio output", isOn: $audioOutput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
@@ -101,7 +101,7 @@ struct AddCustomModelSheet: View {
                     Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
                 }
             }
-            .psycheGroupedListCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Add Custom Model")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -254,7 +254,7 @@ struct ModelEntryDetailSheet: View {
                                 .textSelection(.enabled)
                         }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                     HStack {
                         Text("Display Name")
@@ -265,7 +265,7 @@ struct ModelEntryDetailSheet: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                     HStack {
                         Text("Provider")
@@ -274,7 +274,7 @@ struct ModelEntryDetailSheet: View {
                         Text(providerDisplayName)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                     if entry.isCustom {
                         HStack {
@@ -283,7 +283,7 @@ struct ModelEntryDetailSheet: View {
                             Spacer()
                             PsycheStatusPill("Custom", tone: .warning)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 } header: {
                     Text("Identity")
@@ -301,11 +301,11 @@ struct ModelEntryDetailSheet: View {
                                 .monospacedDigit()
                                 .frame(maxWidth: 120)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                         maxTokensField()
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         Toggle(AppLocalized("Thinking"), isOn: $supportsThinking)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     } header: {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
@@ -326,10 +326,10 @@ struct ModelEntryDetailSheet: View {
                             .monospacedDigit()
                             .frame(maxWidth: 120)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
 
                         maxTokensField()
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
 
                         HStack {
                             Text(AppLocalized("Thinking"))
@@ -351,7 +351,7 @@ struct ModelEntryDetailSheet: View {
                                 .controlSize(.mini)
                             }
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     } header: {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
@@ -362,20 +362,20 @@ struct ModelEntryDetailSheet: View {
 
                 Section {
                     Toggle("Hidden", isOn: $isHidden)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } footer: {
                     Text("Hidden models won't appear in the model picker.")
                 }
 
                 Section {
                     Toggle("Image input", isOn: $imageInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("PDF input", isOn: $pdfInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("Audio input", isOn: $audioInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("Video input", isOn: $videoInput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
@@ -385,9 +385,9 @@ struct ModelEntryDetailSheet: View {
 
                 Section {
                     Toggle("Image output", isOn: $imageOutput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     Toggle("Audio output", isOn: $audioOutput)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
@@ -406,7 +406,7 @@ struct ModelEntryDetailSheet: View {
                             }
                             .foregroundStyle(PsycheColors.statusErrorText)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     } footer: {
                         Text(AppLocalized("Clear your customizations and restore the values reported by the provider."))
                     }
@@ -433,12 +433,12 @@ struct ModelEntryDetailSheet: View {
                         }
                     }
                     .buttonStyle(.borderless)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } footer: {
                     Text(AppLocalized("Run a quick test matching this model's main capability."))
                 }
             }
-            .psycheGroupedListCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Model Details")
             .navigationBarTitleDisplayMode(.inline)
             // [T-ipad-sheet-keyboard-crash] `.immediately`, NOT `.interactively`.

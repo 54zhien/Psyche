@@ -55,7 +55,7 @@ struct ModelQuickTestSheet: View {
                 .padding(PsycheSpacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(PsycheColors.bgGrouped)
+            .background(PsycheColors.bgCanvas)
             .navigationTitle("Quick Test")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -391,7 +391,7 @@ private struct TestCard: View {
         }
         .padding(PsycheSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardShape.fill(PsycheColors.bgGroupedSurface))
+        .background(cardShape.fill(PsycheColors.bgCanvas))
         .overlay {
             cardShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                 .allowsHitTesting(false)

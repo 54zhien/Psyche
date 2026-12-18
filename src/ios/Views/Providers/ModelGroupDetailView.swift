@@ -125,7 +125,7 @@ struct ModelGroupDetailView: View {
                         .foregroundStyle(PsycheColors.textAccent)
                     }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } header: {
                 Text("Name")
                     .psycheSectionHeaderText()
@@ -154,7 +154,7 @@ struct ModelGroupDetailView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } header: {
                 Text("Routing Strategy")
                     .psycheSectionHeaderText()
@@ -190,7 +190,7 @@ struct ModelGroupDetailView: View {
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } header: {
                     Text("Fallback Strategy")
                         .psycheSectionHeaderText()
@@ -209,7 +209,7 @@ struct ModelGroupDetailView: View {
                     Text("No models in this group")
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } else {
                     ForEach(group.memberEntryIds, id: \.self) { entryId in
                         // System engine member ids ("__builtin_system_speech__/…")
@@ -217,13 +217,13 @@ struct ModelGroupDetailView: View {
                         // check them first or they'd render as stale.
                         if let sysEntry = UnifiedModelPicker.systemEntry(for: entryId) {
                             systemMemberRow(entry: sysEntry)
-                                .psycheGroupedRow()
+                                .psycheSettingsFlatRow()
                         } else if let entry = store.entry(for: entryId) {
                             memberRow(entry: entry, group: group)
-                                .psycheGroupedRow()
+                                .psycheSettingsFlatRow()
                         } else {
                             staleMemberRow(entryId: entryId, group: group)
-                                .psycheGroupedRow()
+                                .psycheSettingsFlatRow()
                         }
                     }
                     .onMove { from, to in
@@ -241,7 +241,7 @@ struct ModelGroupDetailView: View {
                         .font(PsycheTypography.bodyMedium.weight(.medium))
                         .foregroundStyle(PsycheColors.textAccent)
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } header: {
                 HStack {
                     Text("Models")
@@ -278,7 +278,7 @@ struct ModelGroupDetailView: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                     }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
 
                 if group.defaultThinkingLevel != nil {
                     let maxLevel = groupMaxThinkingLevel(group)
@@ -308,7 +308,7 @@ struct ModelGroupDetailView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
 
                 // Context Limit
@@ -340,7 +340,7 @@ struct ModelGroupDetailView: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                     }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
 
                 if group.contextLimitTokens != nil {
                     ContextLimitSlider(
@@ -356,7 +356,7 @@ struct ModelGroupDetailView: View {
                             }
                         )
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } header: {
                 Text("Session Defaults")
@@ -371,10 +371,10 @@ struct ModelGroupDetailView: View {
                     showDeleteConfirm = true
                 }
                 .foregroundStyle(PsycheColors.statusErrorText)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         // [T-ipad-sheet-keyboard-crash] `.immediately`, not `.interactively`:
         // this page lives inside the Settings sheet, where an interactive
         // keyboard drag and the sheet's drag-to-dismiss can share one gesture —

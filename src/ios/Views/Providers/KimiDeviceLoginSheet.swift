@@ -67,7 +67,7 @@ struct KimiDeviceLoginSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(PsycheSpacing.lg)
-            .background(PsycheColors.bgGrouped)
+            .background(PsycheColors.bgCanvas)
             .navigationTitle(AppLocalized("Kimi Code Login"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

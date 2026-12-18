@@ -60,7 +60,7 @@ struct ConfigAuditView: View {
                         .buttonStyle(PsychePressableButtonStyle())
 
                         if entry.status == .applied {
-                            PsycheSettingsNovaDivider(leadingInset: 18)
+                            PsycheSettingsNovaDivider()
                             Button {
                                 revert(entry)
                             } label: {

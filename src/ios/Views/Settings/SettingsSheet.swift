@@ -47,11 +47,17 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             PsycheSettingsScrollPage {
-                accountSection
-                capabilitiesSection
-                dataSection
-                diagnosticsSection
+                PsycheSettingsNovaSection {
+                    accountSection
+                    PsycheSettingsNovaDivider()
+                    capabilitiesSection
+                    PsycheSettingsNovaDivider()
+                    dataSection
+                    PsycheSettingsNovaDivider()
+                    diagnosticsSection
+                }
             }
+            .environment(\.psycheSettingsShowsLeadingIcons, true)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .modifier(SettingsNavBarChromeModifier())
@@ -70,54 +76,57 @@ struct SettingsSheet: View {
                 }
             }
             .navigationDestination(for: SettingsDestination.self) { dest in
-                switch dest {
-                case .providers:
-                    ProviderInstancesView()
-                case .providerDetail(let id):
-                    ProviderInstanceDetailView(instanceId: id)
-                case .modelGroups:
-                    ModelGroupsView()
-                case .modelGroupDetail(let id):
-                    ModelGroupDetailView(groupId: id)
-                case .usage:
-                    UsageStatsView()
-                case .skills:
-                    SkillsManagementView()
-                case .tools:
-                    ToolsSettingsView()
-                case .memory:
-                    MemoryManagementView()
-                case .storage:
-                    StorageManagementView()
-                case .mountedFolders:
-                    MountedFoldersSettingsView()
-                case .sharedFolders:
-                    SharedFoldersSettingsView()
-                case .logs:
-                    // Pull a one-shot tab hint from the deep link router
-                    // (e.g. `?tab=config-audit`). LogManagementView clears
-                    // its local state independently; the published value
-                    // here is consumed once and reset to nil.
-                    LogManagementView(initialTab: deepLink.pendingLogsTab ?? "logs")
-                        .onAppear { deepLink.pendingLogsTab = nil }
-                case .appearance:
-                    AppearanceSettingsView()
-                case .background:
-                    EnhancedBackgroundSettingsView()
-                case .about:
-                    AboutView()
-                case .environments:
-                    EnvironmentVariablesView()
-                case .permissions:
-                    OffloadPermissionSettingsView()
-                // [T-mcp-oauth-deeplink] Detail = the list view told to open
-                // the server's edit sheet on appear; a deleted/unknown server
-                // just lands on the list (no crash, sensible fallback).
-                case .mcpIntegrations:
-                    MCPIntegrationsView()
-                case .mcpServerDetail(let serverId):
-                    MCPIntegrationsView(initialEditServerId: serverId)
+                Group {
+                    switch dest {
+                    case .providers:
+                        ProviderInstancesView()
+                    case .providerDetail(let id):
+                        ProviderInstanceDetailView(instanceId: id)
+                    case .modelGroups:
+                        ModelGroupsView()
+                    case .modelGroupDetail(let id):
+                        ModelGroupDetailView(groupId: id)
+                    case .usage:
+                        UsageStatsView()
+                    case .skills:
+                        SkillsManagementView()
+                    case .tools:
+                        ToolsSettingsView()
+                    case .memory:
+                        MemoryManagementView()
+                    case .storage:
+                        StorageManagementView()
+                    case .mountedFolders:
+                        MountedFoldersSettingsView()
+                    case .sharedFolders:
+                        SharedFoldersSettingsView()
+                    case .logs:
+                        // Pull a one-shot tab hint from the deep link router
+                        // (e.g. `?tab=config-audit`). LogManagementView clears
+                        // its local state independently; the published value
+                        // here is consumed once and reset to nil.
+                        LogManagementView(initialTab: deepLink.pendingLogsTab ?? "logs")
+                            .onAppear { deepLink.pendingLogsTab = nil }
+                    case .appearance:
+                        AppearanceSettingsView()
+                    case .background:
+                        EnhancedBackgroundSettingsView()
+                    case .about:
+                        AboutView()
+                    case .environments:
+                        EnvironmentVariablesView()
+                    case .permissions:
+                        OffloadPermissionSettingsView()
+                    // [T-mcp-oauth-deeplink] Detail = the list view told to open
+                    // the server's edit sheet on appear; a deleted/unknown server
+                    // just lands on the list (no crash, sensible fallback).
+                    case .mcpIntegrations:
+                        MCPIntegrationsView()
+                    case .mcpServerDetail(let serverId):
+                        MCPIntegrationsView(initialEditServerId: serverId)
+                    }
                 }
+                .environment(\.psycheSettingsShowsLeadingIcons, false)
             }
             .onAppear {
                 applyPendingDeepLink()
@@ -174,111 +183,107 @@ struct SettingsSheet: View {
         }
     }
 
+    @ViewBuilder
     private var accountSection: some View {
-        PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
-                value(Text(providers.instances.count, format: .number))
-                    .accessibilityLabel(Text("\(providers.instances.count) providers"))
-            } destination: {
-                ProviderInstancesView()
-            }
+        PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
+            value(Text(providers.instances.count, format: .number))
+                .accessibilityLabel(Text("\(providers.instances.count) providers"))
+        } destination: {
+            ProviderInstancesView()
         }
     }
 
+    @ViewBuilder
     private var capabilitiesSection: some View {
-        PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("Appearance", icon: .navAppearance) {
-                value(Text(appearanceLabel))
-            } destination: {
-                AppearanceSettingsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Model Groups", icon: .navModelGroups) {
-                ModelGroupsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Token Usage", icon: .navUsage) {
-                UsageStatsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Agent Tools", icon: .navTools) {
-                ToolsSettingsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents) {
-                HelperSettingsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Skills", icon: .navSkills) {
-                SkillsManagementView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Global Shared Memory", icon: .navMemory) {
-                MemoryManagementView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("MCP Integrations", icon: .navMcp) {
-                MCPIntegrationsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Environment Variables", icon: .navEnvironment) {
-                EnvironmentVariablesView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Bot API", icon: .globe) {
-                BotAPISettingsView()
-            }
+        PsycheSettingsNovaNavRow("Appearance", icon: .navAppearance) {
+            value(Text(appearanceLabel))
+        } destination: {
+            AppearanceSettingsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Model Groups", icon: .navModelGroups) {
+            ModelGroupsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Token Usage", icon: .navUsage) {
+            UsageStatsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Agent Tools", icon: .navTools) {
+            ToolsSettingsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents) {
+            HelperSettingsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Skills", icon: .navSkills) {
+            SkillsManagementView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Global Shared Memory", icon: .navMemory) {
+            MemoryManagementView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("MCP Integrations", icon: .navMcp) {
+            MCPIntegrationsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Environment Variables", icon: .navEnvironment) {
+            EnvironmentVariablesView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Bot API", icon: .globe) {
+            BotAPISettingsView()
         }
     }
 
+    @ViewBuilder
     private var dataSection: some View {
-        PsycheSettingsNovaSection {
-            if #available(iOS 17.0, *) {
-                PsycheSettingsNovaNavRow("iCloud Sync", icon: .navCloudSync) {
-                    CloudSyncSettingsV2View()
-                }
-                PsycheSettingsNovaDivider(leadingInset: 54)
+        if #available(iOS 17.0, *) {
+            PsycheSettingsNovaNavRow("iCloud Sync", icon: .navCloudSync) {
+                CloudSyncSettingsV2View()
             }
-            PsycheSettingsNovaNavRow("Backup & Restore", icon: .navBackup) {
-                BackupAndRestoreView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Storage", icon: .navStorage) {
-                StorageManagementView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Shared Folders", icon: .navFiles) {
-                SharedFoldersSettingsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Mount External Folders", icon: .navStorage) {
-                MountedFoldersSettingsView()
-            }
+            PsycheSettingsNovaDivider()
+        }
+        PsycheSettingsNovaNavRow("Backup & Restore", icon: .navBackup) {
+            BackupAndRestoreView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Storage", icon: .navStorage) {
+            StorageManagementView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Shared Folders", icon: .navFiles) {
+            SharedFoldersSettingsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Mount External Folders", icon: .navStorage) {
+            MountedFoldersSettingsView()
         }
     }
 
+    @ViewBuilder
     private var diagnosticsSection: some View {
-        PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
-                EnhancedBackgroundSettingsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Permissions", icon: .lock) {
-                OffloadPermissionSettingsView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaNavRow("Diagnostic Logs", icon: .textAlignLeft) {
-                LogManagementView()
-            }
-            PsycheSettingsNovaDivider(leadingInset: 54)
-            PsycheSettingsNovaActionRow(
-                "Linux Terminal",
-                icon: .navTerminal
-            ) {
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    showTerminal = true
-                }
+        PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
+            EnhancedBackgroundSettingsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Permissions", icon: .lock) {
+            OffloadPermissionSettingsView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaNavRow("Diagnostic Logs", icon: .textAlignLeft) {
+            LogManagementView()
+        }
+        PsycheSettingsNovaDivider()
+        PsycheSettingsNovaActionRow(
+            "Linux Terminal",
+            icon: .navTerminal
+        ) {
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                showTerminal = true
             }
         }
     }
@@ -293,8 +298,8 @@ struct SettingsSheet: View {
 
     private func value(_ text: Text) -> some View {
         text
-            .font(PsycheTypography.bodySmall)
-            .foregroundStyle(PsycheColors.textSecondary)
+            .font(PsycheTypography.bodyLarge)
+            .foregroundStyle(PsycheColors.themeGold)
             .multilineTextAlignment(.trailing)
     }
 
@@ -363,10 +368,9 @@ struct SettingsSheet: View {
 }
 
 extension View {
-    /// Inset a native control or custom label inside a Nova section.
+    /// Inset a native control or custom label inside a flat Nova settings section.
     func settingsNovaControlRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
         self
-            .padding(.horizontal, 18)
             .padding(.vertical, PsycheSpacing.sm)
             .font(PsycheTypography.bodyLarge)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
@@ -378,28 +382,26 @@ extension View {
             Text(title)
                 .font(.footnote)
                 .foregroundStyle(PsycheColors.textSecondary)
-                .padding(.leading, 18)
                 .accessibilityHidden(true)
             self
                 .accessibilityLabel(Text(title))
                 .foregroundStyle(PsycheColors.textPrimary)
-                .padding(.horizontal, 18)
                 .padding(.vertical, PsycheSpacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .psycheSettingsCapsulePill()
+                .contentShape(Rectangle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Card surface for rows that still need SwiftUI's native List gestures.
+    /// Flat edge-to-edge row for pages that still need SwiftUI's native List gestures.
     func settingsNovaListCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
-        PsycheSettingsNovaSection {
-            settingsNovaControlRow(minHeight: minHeight)
-        }
-        .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
-                                 bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+        self
+            .settingsNovaControlRow(minHeight: minHeight)
+            .listRowInsets(EdgeInsets(top: 0, leading: PsycheSpacing.lg,
+                                     bottom: 0, trailing: PsycheSpacing.lg))
+            .listRowSeparator(.visible)
+            .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
+            .listRowBackground(PsycheColors.bgCanvas)
     }
 
     func settingsNovaFooter() -> some View {
@@ -407,11 +409,35 @@ extension View {
             .font(PsycheTypography.bodySmall)
             .foregroundStyle(PsycheColors.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
+    }
+
+    /// Plain, full-bleed canvas for Settings-owned List pages (no grouped card capsules).
+    func psycheSettingsFlatListCanvas() -> some View {
+        self
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(PsycheColors.bgCanvas.ignoresSafeArea())
+    }
+
+    func psycheSettingsFlatFormCanvas() -> some View {
+        self
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(PsycheColors.bgCanvas.ignoresSafeArea())
+    }
+
+    /// Removes grouped card chrome from a Settings List row and draws a hairline divider instead.
+    func psycheSettingsFlatRow(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
+        self
+            .listRowInsets(EdgeInsets(top: top, leading: PsycheSpacing.lg, bottom: bottom, trailing: PsycheSpacing.lg))
+            .listRowBackground(PsycheColors.bgCanvas)
+            .listRowSeparator(.visible)
+            .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
     }
 
     func settingsGroupedCanvas() -> some View {
         self
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
     }
@@ -436,8 +462,9 @@ extension View {
     }
 
     func settingsRowSurface() -> some View {
-        listRowSeparator(.hidden)
-            .listRowBackground(PsycheSettingsHairline.cardFill)
+        listRowSeparator(.visible)
+            .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
+            .listRowBackground(PsycheColors.bgCanvas)
     }
 }
 
@@ -500,8 +527,8 @@ struct SettingsNovaPickerLabel: View {
     var body: some View {
         PsycheSettingsNovaRowContent(title: title, subtitle: nil, systemImage: nil, tint: nil, showsDisclosure: false) {
             value
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
+                .font(PsycheTypography.bodyLarge)
+                .foregroundStyle(PsycheColors.themeGold)
                 .multilineTextAlignment(.trailing)
             SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
         }

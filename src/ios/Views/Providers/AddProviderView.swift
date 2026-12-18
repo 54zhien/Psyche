@@ -93,7 +93,7 @@ struct AIDataSharingConsentView: View {
                 }
                 .padding(PsycheSpacing.lg)
             }
-            .background(PsycheColors.bgGrouped)
+            .background(PsycheColors.bgCanvas)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: PsycheSpacing.smPlus) {
                     Button {
@@ -115,7 +115,7 @@ struct AIDataSharingConsentView: View {
                 .padding(PsycheSpacing.lg)
                 .background {
                     if reduceTransparency {
-                        PsycheColors.bgGroupedSurface
+                        PsycheColors.bgCanvas
                     } else {
                         Rectangle().fill(.bar)
                     }
@@ -132,7 +132,7 @@ struct AIDataSharingConsentView: View {
         return content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(PsycheSpacing.lg)
-            .background(shape.fill(PsycheColors.bgGroupedSurface))
+            .background(shape.fill(PsycheColors.bgCanvas))
             .overlay {
                 shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                     .allowsHitTesting(false)
@@ -322,7 +322,7 @@ struct AddProviderView: View {
         List {
             steppedContent
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: currentStep)
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -546,7 +546,7 @@ struct AddProviderView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         } header: {
             Text("Choose Provider")
@@ -579,7 +579,7 @@ struct AddProviderView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } footer: {
             Text("Import a provider configuration that was exported from another device.")
         }
@@ -619,7 +619,7 @@ struct AddProviderView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         } header: {
             Text("Voice Chat Providers")
@@ -687,7 +687,7 @@ struct AddProviderView: View {
                                     .accessibilityHidden(true)
                             }
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 }
             } header: {
@@ -761,7 +761,7 @@ struct AddProviderView: View {
                         }
                         labelEdited = true
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } header: {
                 Text("Label")
                     .psycheSectionHeaderText()
@@ -835,7 +835,7 @@ struct AddProviderView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(showApiKeyPlaintext ? AppLocalized("Hide") : AppLocalized("Show"))
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } header: {
                     Text("API Key")
                         .psycheSectionHeaderText()
@@ -854,7 +854,7 @@ struct AddProviderView: View {
                         Text("Chat Completions").tag(false)
                         Text("Responses API").tag(true)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } footer: {
                     Text(useResponsesAPI
                         ? "Uses /v1/responses endpoint format. Required for some Responses-API-only services."
@@ -895,7 +895,7 @@ struct AddProviderView: View {
                     PsycheStatusPill(localized: AppLocalized("Authenticated"), tone: .success, dotColor: PsycheColors.connectionReady)
                     Spacer()
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
 
                 if let masked = oauthMaskedToken {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -915,7 +915,7 @@ struct AddProviderView: View {
                                     .allowsHitTesting(false)
                             }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
 
                 if let authTime = oauthAuthTime {
@@ -931,7 +931,7 @@ struct AddProviderView: View {
                             .font(PsycheTypography.bodySmall.monospacedDigit())
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } else {
                 Button {
@@ -979,7 +979,7 @@ struct AddProviderView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                 SecureField("Bearer Token", text: $manualOAuthTokenInput)
                     .font(PsycheTypography.code)
@@ -988,7 +988,7 @@ struct AddProviderView: View {
                     // the Label field and would otherwise trigger the identical
                     // username/password pairing.
                     .textContentType(.oneTimeCode)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                 Button {
                     saveManualOAuthInstance()
@@ -1041,11 +1041,11 @@ struct AddProviderView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
 
             if !enteredViaVoiceTemplate, selectedType != .gemini {
                 Toggle("Auto Append \"/v1\"", isOn: $appendV1SuffixInput)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             }
         } header: {
             Text("Custom API Base (Optional)")

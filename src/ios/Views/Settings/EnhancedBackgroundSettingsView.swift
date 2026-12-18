@@ -104,7 +104,7 @@ struct EnhancedBackgroundSettingsView: View {
                 }
                 .settingsNovaControlRow()
 
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Pitch")
@@ -119,7 +119,7 @@ struct EnhancedBackgroundSettingsView: View {
                 }
                 .settingsNovaControlRow()
 
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Volume")
@@ -138,7 +138,7 @@ struct EnhancedBackgroundSettingsView: View {
             PsycheSettingsNovaSection("Voice", footer: "Choose a specific voice for each language. Download more voices in Settings > Accessibility > Spoken Content > Voices.") {
                 voicePicker(label: "English Voice", language: "en", selection: $keepAlive.speechVoiceEn)
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 voicePicker(label: "中文语音", language: "zh", selection: $keepAlive.speechVoiceZh)
                     .settingsNovaControlRow()
             }
@@ -147,7 +147,7 @@ struct EnhancedBackgroundSettingsView: View {
                 PsycheSettingsNovaActionRow("Reset to Defaults") {
                     keepAlive.resetSpeechSettings()
                 }
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 PsycheSettingsNovaActionRow("Preview", systemImage: nil) {
                     previewSpeech()
                 }
@@ -192,7 +192,7 @@ struct EnhancedBackgroundSettingsView: View {
                 }
                 .settingsNovaControlRow()
 
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 HStack {
                     Text("Location Permission")
                     Spacer()

@@ -90,7 +90,7 @@ struct ThinkingRuleEditorView: View {
                 Section {
                     TextField("Rule name", text: $label)
                         .autocorrectionDisabled()
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Name")
                         .psycheSectionHeaderText()
@@ -98,13 +98,13 @@ struct ThinkingRuleEditorView: View {
 
                 Section {
                     Toggle("All models", isOn: $scopeIsAllModels)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     if !scopeIsAllModels {
                         TextField("Model pattern (e.g. deepseek-v4*)", text: $pattern)
                             .font(PsycheTypography.code)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                 } header: {
                     Text("Applies to")
@@ -124,13 +124,13 @@ struct ThinkingRuleEditorView: View {
                             Text(c.title).tag(c)
                         }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     Text(choice.explanation)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     formatFields
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("What to send")
                         .psycheSectionHeaderText()
@@ -149,7 +149,7 @@ struct ThinkingRuleEditorView: View {
                             previewShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                                 .allowsHitTesting(false)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Request preview")
                         .psycheSectionHeaderText()
@@ -157,7 +157,7 @@ struct ThinkingRuleEditorView: View {
                     Text("The thinking fields this rule adds to a request at the High level.")
                 }
             }
-            .psycheGroupedFormCanvas()
+            .psycheSettingsFlatFormCanvas()
             .navigationTitle(existing == nil ? Text("New Rule") : Text("Edit Rule"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -138,12 +138,12 @@ struct ProviderInstanceDetailView: View {
                             .textContentType(.oneTimeCode)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     } footer: {
                         Text("Paste the bearer token. Whitespace and newlines will be stripped automatically.")
                     }
                 }
-                .psycheGroupedFormCanvas()
+                .psycheSettingsFlatFormCanvas()
                 .navigationTitle("Manual Bearer Token")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -223,7 +223,7 @@ struct ProviderInstanceDetailView: View {
                     .onAppear { editingLabel = instance.label }
                     .onSubmit { saveLabel(instance) }
                     .onChange(of: editingLabel) { _ in saveLabel(instance) }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } header: {
                 Text("Label")
                     .psycheSectionHeaderText()
@@ -232,7 +232,7 @@ struct ProviderInstanceDetailView: View {
             // MARK: Credential
             Section {
                 credentialSection(instance)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } header: {
                 Text("Credential")
                     .psycheSectionHeaderText()
@@ -298,7 +298,7 @@ struct ProviderInstanceDetailView: View {
                         Text("Chat Completions").tag(false)
                         Text("Responses API").tag(true)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } footer: {
                     Text(instance.providerType == .openAIResponses
                         ? "Uses /v1/responses endpoint format."
@@ -347,7 +347,7 @@ struct ProviderInstanceDetailView: View {
                         store.updateInstance(updated)
                     }
                 ))
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } header: {
                 Text("Status")
                     .psycheSectionHeaderText()
@@ -450,7 +450,7 @@ struct ProviderInstanceDetailView: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textAccent)
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
 
             // MARK: Voice Service (shadow)
@@ -470,7 +470,7 @@ struct ProviderInstanceDetailView: View {
                             }
                         }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } footer: {
                     Text("Manage ASR/TTS models and Voice Services visibility.",
                          comment: "Voice service section footer")
@@ -483,10 +483,10 @@ struct ProviderInstanceDetailView: View {
                     showDeleteConfirm = true
                 }
                 .foregroundStyle(PsycheColors.statusErrorText)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .sheet(isPresented: $showExportShare) {
             if let json = store.exportInstanceJSON(instanceId) {
                 let label = store.instance(for: instanceId).map(\.label) ?? "provider"
@@ -713,7 +713,7 @@ struct ProviderInstanceDetailView: View {
                 .onAppear { editingCustomBaseURL = instance.customBaseURL ?? "" }
                 .onSubmit { saveCustomBaseURL(instance) }
                 .onDisappear { saveCustomBaseURL(instance) }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
 
             // [T-mimo-shadow-voice] /v1 toggle always shown — instances are no
             // longer classified voice-only; this is a normal endpoint setting.
@@ -725,7 +725,7 @@ struct ProviderInstanceDetailView: View {
                     store.updateInstance(updated)
                 }
             ))
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } header: {
             Text("Custom API Base")
                 .psycheSectionHeaderText()
@@ -753,7 +753,7 @@ struct ProviderInstanceDetailView: View {
                     store.updateInstance(updated)
                 }
             ))
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } footer: {
             Text(AppLocalized("Use Azure OpenAI authentication (api-key header). Paste your full Azure endpoint into Custom API Base above, including the ?api-version=… query. Works with both API formats."))
         }
@@ -768,7 +768,7 @@ struct ProviderInstanceDetailView: View {
                 .onAppear { editingCustomUserAgent = instance.customUserAgent ?? "" }
                 .onSubmit { saveCustomUserAgent(instance) }
                 .onDisappear { saveCustomUserAgent(instance) }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
         } header: {
             Text(AppLocalized("Custom User-Agent"))
                 .psycheSectionHeaderText()
@@ -812,7 +812,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 Text(AppLocalized("Custom…")).tag(Self.responseIdleCustomTag)
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
             if responseIdleIsCustom {
                 HStack {
                     Text(AppLocalized("Seconds (30–3600)"))
@@ -826,7 +826,7 @@ struct ProviderInstanceDetailView: View {
                         .onDisappear { saveCustomResponseIdle(instance) }
                         .onChange(of: responseIdleCustomText) { _ in saveCustomResponseIdle(instance) }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         } header: {
             Text(AppLocalized("Response idle timeout"))
@@ -883,7 +883,7 @@ struct ProviderInstanceDetailView: View {
             } label: {
                 Text(AppLocalized("Image Endpoint"))
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } header: {
             Text(AppLocalized("Image Generation"))
                 .psycheSectionHeaderText()
@@ -931,7 +931,7 @@ struct ProviderInstanceDetailView: View {
                     Spacer()
                     PsycheStatusPill("Configured", tone: .success, dotColor: PsycheColors.connectionReady)
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
 
                 HStack(spacing: PsycheSpacing.md) {
                     Button("Change Token") {
@@ -950,7 +950,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } else {
                 Button("Set Manual Bearer Token") {
                     manualTokenInputText = ""
@@ -958,7 +958,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 .font(PsycheTypography.labelLarge)
                 .foregroundStyle(PsycheColors.textAccent)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         } header: {
             Text("Manual Token")
@@ -989,12 +989,12 @@ struct ProviderInstanceDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, PsycheSpacing.sm)
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         }
 
         ForEach(entries) { entry in
             modelEntryRow(entry, isHidden: entry.isHidden)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
         }
     }
 

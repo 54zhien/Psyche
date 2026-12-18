@@ -144,7 +144,7 @@ struct MountedFoldersSettingsView: View {
         ) {
             ForEach(model.entries) { entry in
                 if entry.id != model.entries.first?.id {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                 }
                 HStack(spacing: 0) {
                     NavigationLink {
@@ -171,7 +171,7 @@ struct MountedFoldersSettingsView: View {
                     .padding(.trailing, PsycheSpacing.sm)
                 }
             }
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             LabeledContent("Mounted Folders") {
                 Text("\(model.entries.count) / \(MountedFoldersManager.maxMountCount)")
                     .monospacedDigit()

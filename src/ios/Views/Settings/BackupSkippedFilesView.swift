@@ -79,6 +79,9 @@ struct BackupSkippedFilesView: View {
                 }
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .navigationTitle("Excluded Files")
         .navigationBarTitleDisplayMode(.inline)
     }

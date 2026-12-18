@@ -68,7 +68,7 @@ struct HelperSettingsView: View {
         ) {
             ForEach(roster) { definition in
                 if definition.id != roster.first?.id {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                 }
                 HStack(spacing: 0) {
                     Button {
@@ -90,7 +90,7 @@ struct HelperSettingsView: View {
                     }
                 }
             }
-            if !roster.isEmpty { PsycheSettingsNovaDivider(leadingInset: 18) }
+            if !roster.isEmpty { PsycheSettingsNovaDivider() }
             PsycheSettingsNovaActionRow("Add Sub Agent", systemImage: nil) {
                 editorTarget = SubAgentEditorTarget(definition: nil)
             }
@@ -322,7 +322,7 @@ struct SubAgentEditorView: View {
                     .settingsNovaControlRow()
 
                     if thinkingOverride != nil {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                         let levels = overrideThinkingLevels
                         Picker(AppLocalized("Intensity"), selection: Binding(
                             get: {

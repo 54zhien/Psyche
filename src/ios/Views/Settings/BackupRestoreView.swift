@@ -156,7 +156,7 @@ struct BackupRestoreView: View {
         if !folders.isEmpty || !remotes.isEmpty {
             PsycheSettingsNovaSection("Backup Destinations", footer: "Tap a destination to browse its folders and pick a backup.") {
                 ForEach(folders) { folder in
-                    if folder.id != folders.first?.id { PsycheSettingsNovaDivider(leadingInset: 18) }
+                    if folder.id != folders.first?.id { PsycheSettingsNovaDivider() }
                     NavigationLink {
                         FolderPackageListView(folder: folder, onPicked: load)
                     } label: {
@@ -170,7 +170,7 @@ struct BackupRestoreView: View {
                     .disabled(isWorking)
                 }
                 ForEach(remotes) { r in
-                    if !folders.isEmpty || r.id != remotes.first?.id { PsycheSettingsNovaDivider(leadingInset: 18) }
+                    if !folders.isEmpty || r.id != remotes.first?.id { PsycheSettingsNovaDivider() }
                     NavigationLink {
                         ServerPackageListView(remote: r, onPicked: load)
                     } label: {
@@ -219,7 +219,7 @@ struct BackupRestoreView: View {
             }
             .disabled(isWorking)
 
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             PsycheSettingsNovaActionRow("Browse Other Servers…", systemImage: nil) {
                 showServerPicker = true
             }
@@ -299,7 +299,7 @@ struct BackupRestoreView: View {
             }
             .settingsNovaControlRow()
 
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             LabeledContent("Created",
                            value: m.createdAt.formatted(date: .abbreviated, time: .shortened))
                 .settingsNovaControlRow()
@@ -308,16 +308,16 @@ struct BackupRestoreView: View {
             // not in the package, and the user should see that before
             // deciding this is the backup they want.
             if let snapshotAt = m.snapshotAt, snapshotAt != m.createdAt {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("Data as of",
                                value: snapshotAt.formatted(date: .abbreviated, time: .shortened))
                     .settingsNovaControlRow()
             }
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             LabeledContent("From", value: "\(m.deviceName) · \(m.app.platform) \(m.app.version)")
                 .settingsNovaControlRow()
             if m.encryption != nil {
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("Encrypted", value: AppLocalized("Yes"))
                     .settingsNovaControlRow()
             }
@@ -326,14 +326,14 @@ struct BackupRestoreView: View {
                 // can restore conversations but none of their attachments.
                 // Saying "size limit" here would be misleading — nothing was
                 // too big, the user chose to leave files out.
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("File contents",
                                value: "Not included (\(m.limits.skippedFiles) file(s) listed)")
                     .settingsNovaControlRow()
             } else if let limits = m.limits.maxFileBytes, limits > 0 {
                 // §3.4 — the package is known-incomplete, and the user should
                 // learn that here rather than after restoring.
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("Excluded (size limit)",
                                value: "\(m.limits.skippedFiles) file(s)")
                     .settingsNovaControlRow()
@@ -342,7 +342,7 @@ struct BackupRestoreView: View {
             // Escape hatch, kept with the thing it replaces rather than in the
             // pickers below: having chosen the wrong package, "choose another"
             // is the next action, and it should be where the user is looking.
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             PsycheSettingsNovaActionRow("Choose a Different Backup", systemImage: nil) {
                 clearSelection()
             }
@@ -438,7 +438,7 @@ struct BackupRestoreView: View {
         PsycheSettingsNovaSection("Restore", footer: "Merge: items are matched by id. Existing items are only replaced when the backup's copy is newer. Nothing is deleted.") {
             let categories = availableCategories(m)
             ForEach(categories, id: \.self) { category in
-                if category != categories.first { PsycheSettingsNovaDivider(leadingInset: 18) }
+                if category != categories.first { PsycheSettingsNovaDivider() }
                 Toggle(isOn: binding(for: category)) {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                         Text(displayName(category))
@@ -508,7 +508,7 @@ struct BackupRestoreView: View {
     /// literal a `LocalizedStringKey`.
     private func restoreNotice(_ text: Text) -> some View {
         VStack(spacing: 0) {
-            PsycheSettingsNovaDivider(leadingInset: 18)
+            PsycheSettingsNovaDivider()
             Label {
                 text
             } icon: {
@@ -527,23 +527,23 @@ struct BackupRestoreView: View {
                 LabeledContent("Restored", value: "\(r.totalImported)")
                     .settingsNovaControlRow()
                 if r.totalUpdated > 0 {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     LabeledContent("Updated", value: "\(r.totalUpdated)")
                         .settingsNovaControlRow()
                 }
                 // "Skipped" is the expected outcome for anything already present,
                 // so it is labelled as such rather than looking like a failure.
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("Already up to date", value: "\(r.totalSkipped)")
                     .settingsNovaControlRow()
                 if r.totalUnreadable > 0 {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     LabeledContent("Unreadable", value: "\(r.totalUnreadable)")
                         .settingsNovaControlRow()
                 }
                 let credsRestored = r.categories.reduce(0) { $0 + $1.credentialsRestored }
                 if credsRestored > 0 {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     LabeledContent("API keys restored", value: "\(credsRestored)")
                         .settingsNovaControlRow()
                 }
@@ -557,7 +557,7 @@ struct BackupRestoreView: View {
                 // gone fine.
                 ForEach(r.categories, id: \.category) { c in
                     if let failed = c.failed {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                         Text("\(displayNameRaw(c.category)): \(failed)")
                             .font(.caption)
                             .foregroundStyle(.red)

@@ -75,14 +75,14 @@ struct SkillsManagementView: View {
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } else if filteredSkills.isEmpty {
                 Section {
                     Text(AppLocalized("No skills match \"\(searchQuery)\"."))
                         .foregroundStyle(PsycheColors.textSecondary)
                         .font(PsycheTypography.bodyMedium)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 }
             }
 
@@ -115,7 +115,7 @@ struct SkillsManagementView: View {
                     }
                     .padding(.vertical, PsycheSpacing.xxs)
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
                 .modifier(SkillSourceURLContextMenu(url: skill.importSource.copyableURL) {
                     showToast(AppLocalized("Source URL copied"))
                 })
@@ -125,7 +125,7 @@ struct SkillsManagementView: View {
                 for id in ids { store.deleteSkill(id) }
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Skills")
         .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(AppLocalized("Search skills")))
@@ -311,7 +311,7 @@ private struct ImportSkillSheet: View {
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .tint(PsycheColors.textAccent)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     } header: {
                         Text("GitHub URL")
                             .settingsSectionHeading()
@@ -323,9 +323,9 @@ private struct ImportSkillSheet: View {
                             .font(PsycheTypography.code)
                             .foregroundStyle(PsycheColors.textPrimary)
                             .scrollContentBackground(.hidden)
-                            .background(PsycheColors.bgGroupedSurface)
+                            .background(PsycheColors.bgCanvas)
                             .frame(minHeight: 200)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     } header: {
                         Text("SKILL.md Content")
                             .settingsSectionHeading()
@@ -339,7 +339,7 @@ private struct ImportSkillSheet: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textAccent)
                         .buttonStyle(PsychePressableButtonStyle())
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     } footer: {
                         Text(AppLocalized("Supports SKILL.md, .skill, and .zip files."))
                             .settingsSectionFooter()
@@ -351,11 +351,11 @@ private struct ImportSkillSheet: View {
                         Text(errorMessage)
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .font(PsycheTypography.bodySmall)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                 }
             }
-            .psycheGroupedFormCanvas()
+            .psycheSettingsFlatFormCanvas()
             .navigationTitle(AppLocalized("Import Skill"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -606,15 +606,15 @@ private struct SkillDetailView: View {
                             .accessibilityLabel(Text("Edit"))
                         }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     LabeledContent("Version", value: skill.version)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     if let modDate = latestFileModDate {
                         LabeledContent("Last Modified") {
                             Text(Self.relativeTime(modDate))
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                     LabeledContent("Source") {
                         switch skill.importSource {
@@ -637,7 +637,7 @@ private struct SkillDetailView: View {
                             Text(AppLocalized("Session created")).foregroundStyle(PsycheColors.textSecondary)
                         }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     // [T-skill-copy-source-url] Long-press the Source row; the
                     // URL itself is truncated to one line, so copying is the
                     // only way to get all of it.
@@ -655,7 +655,7 @@ private struct SkillDetailView: View {
                         let freq = store.usageFrequency(for: skill.id)
                         PsycheStatusPill(localized: usageFrequencyLabel(freq), tone: usageFrequencyTone(freq))
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
 
                 // ── Update actions ────────────────────────────────────
@@ -683,7 +683,7 @@ private struct SkillDetailView: View {
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .disabled(isUpdating)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
 
                     Button { showFilePicker = true } label: {
@@ -696,7 +696,7 @@ private struct SkillDetailView: View {
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                     Button {
                         store.rescanFromDisk(skillId)
@@ -720,7 +720,7 @@ private struct SkillDetailView: View {
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
 
                     // Same iCloud-toggle gate the parent SkillsManagementView
                     // plus-menu uses (47fd61ef). Hide the button outright
@@ -750,7 +750,7 @@ private struct SkillDetailView: View {
                             }
                         }
                         .buttonStyle(PsychePressableButtonStyle())
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 }
 
@@ -761,7 +761,7 @@ private struct SkillDetailView: View {
                             .font(PsycheTypography.code)
                             .foregroundStyle(PsycheColors.textSecondary)
                             .lineLimit(nil)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     } header: {
                         Text("Description")
                             .settingsSectionHeading()
@@ -782,7 +782,7 @@ private struct SkillDetailView: View {
                                 PsycheSettingsIconBadge(systemImage: fileIcon(for: relativePath), tint: .neutral)
                             }
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 } header: {
                     Text("Files")
@@ -794,7 +794,7 @@ private struct SkillDetailView: View {
                         Text(updateError)
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .font(PsycheTypography.bodySmall)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                 }
 
@@ -812,16 +812,16 @@ private struct SkillDetailView: View {
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } else {
                 Text(AppLocalized("Skill not found."))
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle(skill?.name ?? "Skill")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1035,9 +1035,9 @@ private struct SkillFileDetailView: View {
             .font(PsycheTypography.code)
             .foregroundStyle(PsycheColors.textPrimary)
             .scrollContentBackground(.hidden)
-            .background(PsycheColors.bgGroupedSurface)
+            .background(PsycheColors.bgCanvas)
             .padding(.horizontal, PsycheSpacing.sm)
-            .background(PsycheColors.bgGrouped)
+            .background(PsycheColors.bgCanvas)
             .onChange(of: content) { _ in hasChanges = true }
             .overlay(alignment: .bottom) {
                 if let saveError {

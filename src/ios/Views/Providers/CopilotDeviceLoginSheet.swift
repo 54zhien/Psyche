@@ -82,7 +82,7 @@ struct CopilotDeviceLoginSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(PsycheSpacing.lg)
-            .background(PsycheColors.bgGrouped)
+            .background(PsycheColors.bgCanvas)
             .navigationTitle(AppLocalized("GitHub Copilot Login"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -174,7 +174,7 @@ struct CopilotDeviceLoginSheet: View {
                 .foregroundStyle(PsycheColors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(PsycheSpacing.lg)
-                .background(cardShape.fill(PsycheColors.bgGroupedSurface))
+                .background(cardShape.fill(PsycheColors.bgCanvas))
                 .overlay {
                     cardShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                         .allowsHitTesting(false)

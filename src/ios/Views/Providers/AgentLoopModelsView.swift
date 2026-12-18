@@ -22,13 +22,13 @@ struct AgentLoopModelsSection: View {
                 Text("No models or groups added")
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             }
 
             if !currentGroups.isEmpty {
                 ForEach(currentGroups) { group in
                     groupRow(group)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 }
                 .onMove(perform: moveGroups)
                 .onDelete(perform: deleteGroups)
@@ -37,7 +37,7 @@ struct AgentLoopModelsSection: View {
             if !currentEntries.isEmpty {
                 ForEach(currentEntries) { entry in
                     entryRow(entry)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 }
                 .onMove(perform: moveEntries)
                 .onDelete(perform: deleteEntries)
@@ -61,7 +61,7 @@ struct AgentLoopModelsSection: View {
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textAccent)
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } header: {
             HStack {
                 Text("Models Psyche Can Call at Runtime")
@@ -200,7 +200,7 @@ struct AddAgentLoopGroupsSheet: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, PsycheSpacing.lg)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 }
             }
 
@@ -233,10 +233,10 @@ struct AddAgentLoopGroupsSheet: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Add Groups")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

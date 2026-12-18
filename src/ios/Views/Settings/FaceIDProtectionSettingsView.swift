@@ -121,7 +121,7 @@ struct FaceIDProtectionSettingsView: View {
                     }
                     .settingsNovaControlRow()
                     if !store.lockedSessionIds.isEmpty {
-                        PsycheSettingsNovaDivider(leadingInset: 18)
+                        PsycheSettingsNovaDivider()
                         PsycheSettingsNovaActionRow("Remove All Locks", systemImage: nil, isDestructive: true) {
                             Task { @MainActor in
                                 let reason = AppLocalized("Remove all session locks")

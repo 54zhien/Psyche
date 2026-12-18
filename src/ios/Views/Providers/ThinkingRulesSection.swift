@@ -90,7 +90,7 @@ struct ThinkingRulesSection: View {
                     .font(PsycheTypography.sectionHeader)
                     .foregroundStyle(PsycheColors.textSecondary)
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } header: {
             Text("Thinking Rules")
                 .psycheSectionHeaderText()
@@ -106,7 +106,7 @@ struct ThinkingRulesSection: View {
                     ruleRow(rule, isBuiltIn: false)
                 }
                 .buttonStyle(.plain)
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
             .onDelete(perform: deleteUserRules)
             .onMove(perform: moveUserRules)
@@ -121,7 +121,7 @@ struct ThinkingRulesSection: View {
                         ruleRow(rule, isBuiltIn: true)
                     }
                     .buttonStyle(.plain)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } label: {
                 HStack(spacing: PsycheSpacing.xsPlus) {
@@ -140,7 +140,7 @@ struct ThinkingRulesSection: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
 
             Button {
                 editorRequest = .init(rule: nil, isNew: true)
@@ -149,7 +149,7 @@ struct ThinkingRulesSection: View {
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
             }
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } header: {
             HStack {
                 Text("Thinking Rules")

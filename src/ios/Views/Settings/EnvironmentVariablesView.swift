@@ -336,7 +336,7 @@ private struct EnvVarFormSheet: View {
                     }
                     .overlay {
                         if highlightEnabled && !enabled {
-                            RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
+                            Rectangle()
                                 .strokeBorder(PsycheColors.statusWarningText, lineWidth: PsycheSpacing.px)
                                 .allowsHitTesting(false)
                         }

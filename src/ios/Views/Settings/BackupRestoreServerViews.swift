@@ -32,7 +32,7 @@ struct ServerRestorePickerSheet: View {
                     PsycheSettingsNovaSection("Servers") {
                         ForEach(remotes) { r in
                             if r.id != remotes.first?.id {
-                                PsycheSettingsNovaDivider(leadingInset: 18)
+                                PsycheSettingsNovaDivider()
                             }
                             NavigationLink {
                                 ServerPackageListView(remote: r, onPicked: onPicked)

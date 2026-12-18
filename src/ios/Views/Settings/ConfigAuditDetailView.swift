@@ -25,16 +25,16 @@ struct ConfigAuditDetailView: View {
             PsycheSettingsNovaSection {
                 LabeledContent("Status") { ConfigAuditStatusBadge(status: status) }
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("Changed by") { Text(Self.actorLabel(entry.actor)) }
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 LabeledContent("Requested") {
                     Text(entry.at.formatted(date: .abbreviated, time: .standard))
                 }
                 .settingsNovaControlRow()
                 if let confirmed = entry.confirmedAt {
-                    PsycheSettingsNovaDivider(leadingInset: 18)
+                    PsycheSettingsNovaDivider()
                     LabeledContent("Resolved") {
                         Text(confirmed.formatted(date: .abbreviated, time: .standard))
                     }
@@ -68,10 +68,10 @@ struct ConfigAuditDetailView: View {
             PsycheSettingsNovaSection("Raw change") {
                 rawBlock("Setting", entry.key)
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 rawBlock("Before", Self.prettyJSON(entry.oldValueJSON))
                     .settingsNovaControlRow()
-                PsycheSettingsNovaDivider(leadingInset: 18)
+                PsycheSettingsNovaDivider()
                 rawBlock("After", Self.prettyJSON(entry.newValueJSON))
                     .settingsNovaControlRow()
             }

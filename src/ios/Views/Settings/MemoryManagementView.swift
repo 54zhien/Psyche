@@ -31,7 +31,7 @@ struct MemoryManagementView: View {
                 PsycheSettingsNovaSection {
                     ForEach(memoryFiles) { file in
                         if file.id != memoryFiles.first?.id {
-                            PsycheSettingsNovaDivider(leadingInset: 18)
+                            PsycheSettingsNovaDivider()
                         }
                         HStack(spacing: 0) {
                             NavigationLink {
@@ -254,9 +254,8 @@ private struct MemoryFileEditView: View {
                 .font(PsycheTypography.code)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .scrollContentBackground(.hidden)
-                .padding(PsycheSpacing.md)
-                .psycheSettingsCapsulePill()
-                .padding(.horizontal, 12)
+                .padding(.horizontal, PsycheSpacing.lg)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onChange(of: content) { _ in
                     if suppressNextChange {

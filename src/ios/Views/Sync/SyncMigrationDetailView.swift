@@ -128,7 +128,7 @@ struct SyncMigrationDetailView: View {
                             .font(PsycheTypography.bodyMedium)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             }
             let vm = vm ?? .empty
@@ -141,7 +141,7 @@ struct SyncMigrationDetailView: View {
                         dotColor: vm.v2Enabled ? PsycheColors.connectionReady : nil
                     )
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
                 if vm.v2Enabled {
                     HStack {
                         Text("Engine")
@@ -207,25 +207,25 @@ struct SyncMigrationDetailView: View {
                             }
                         }
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     if !vm.transportName.isEmpty {
                         LabeledContent("Transport", value: vm.transportName)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                     if !vm.network.isEmpty {
                         LabeledContent(AppLocalized("Network"), value: vm.network)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                     if !vm.throttleLabel.isEmpty {
                         LabeledContent(AppLocalized("Throttle"), value: vm.throttleLabel)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                     LabeledContent(AppLocalized("Rate (last 1 min)")) {
                         Text(formatRate(vm.ratePerSecond))
                             .monospacedDigit()
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 }
             } header: {
                 Text("Status")
@@ -240,7 +240,7 @@ struct SyncMigrationDetailView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                         if vm.pendingPushNew > 0 {
                             LabeledContent {
                                 Text("\(vm.pendingPushNew)")
@@ -251,7 +251,7 @@ struct SyncMigrationDetailView: View {
                                     .foregroundStyle(PsycheColors.textSecondary)
                                     .font(PsycheTypography.bodyMedium)
                             }
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         }
                         if vm.pendingPushMigration > 0 {
                             LabeledContent {
@@ -263,31 +263,31 @@ struct SyncMigrationDetailView: View {
                                     .foregroundStyle(PsycheColors.textSecondary)
                                     .font(PsycheTypography.bodyMedium)
                             }
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                         }
                     } else {
                         LabeledContent(AppLocalized("Pending push")) {
                             Text("Up to date")
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                     LabeledContent(AppLocalized("Sent this session")) {
                         Text("\(vm.totalSent)")
                             .monospacedDigit()
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     LabeledContent(AppLocalized("Received this session")) {
                         Text("\(vm.totalReceived)")
                             .monospacedDigit()
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     LabeledContent(AppLocalized("Last send"), value: relative(vm.lastSendAt))
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     LabeledContent(AppLocalized("Last fetch"), value: relative(vm.lastFetchAt))
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 } header: {
                     Text("Sync Activity")
                         .settingsSectionHeading()
@@ -316,7 +316,7 @@ struct SyncMigrationDetailView: View {
                     } label: {
                         Text("Eligible records")
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     Button {
                         showRequestMigrationConfirm = true
                     } label: {
@@ -325,7 +325,7 @@ struct SyncMigrationDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     .buttonStyle(PsychePrimaryCapsuleButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } header: {
                     Text("Historical Data")
                         .settingsSectionHeading()
@@ -351,12 +351,12 @@ struct SyncMigrationDetailView: View {
                                 .font(PsycheTypography.code)
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     } else if vm.isCanceledByUser {
                         Text("Migration canceled. Tap to resume backfilling local history.")
                             .font(PsycheTypography.bodySmall)
                             .foregroundStyle(PsycheColors.textSecondary)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     }
                     Button {
                         showRequestMigrationConfirm = true
@@ -366,7 +366,7 @@ struct SyncMigrationDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     .buttonStyle(PsychePrimaryCapsuleButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } header: {
                     Text("Migration")
                         .settingsSectionHeading()
@@ -376,14 +376,14 @@ struct SyncMigrationDetailView: View {
             if let m = vm.migration {
                 Section {
                     LabeledContent("Phase", value: m.phase)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     LabeledContent("Status", value: m.status)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     progressRow(
                         title: AppLocalized("Records pushed"),
                         done: m.pushDone, total: m.pushTotal
                     )
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     // [T-icloud-migration-suspended-ui] A deferred phase leaves
                     // `status` at "in_progress" even though nothing is running,
                     // so the sheet used to show an active status over a frozen
@@ -405,7 +405,7 @@ struct SyncMigrationDetailView: View {
                                 .font(PsycheTypography.bodySmall)
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                         Button {
                             Task { await MigrationEngine.shared.resumeIfSuspended(trigger: "continueButton", force: true) }
                             Task {
@@ -418,18 +418,18 @@ struct SyncMigrationDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     } else {
                         if let line = migrationActivityLine(m.activity) {
                             LabeledContent(AppLocalized("Activity"), value: line)
-                                .psycheGroupedRow()
+                                .psycheSettingsFlatRow()
                         }
                         LabeledContent(AppLocalized("Estimated time")) {
                             Text(estimateETA(remaining: max(0, m.pushTotal - m.pushDone), rps: vm.ratePerSecond))
                                 .monospacedDigit()
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                     Button(role: .destructive) {
                         showCancelMigrationConfirm = true
@@ -440,7 +440,7 @@ struct SyncMigrationDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     // [T-icloud-migration-reset] Escape hatch for a migration
                     // that no retry can un-stick (Psyche#154). Distinct from
                     // "Force Delete V1 Zone" below: this only discards LOCAL
@@ -454,7 +454,7 @@ struct SyncMigrationDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                 } header: {
                     Text("Migration")
                         .settingsSectionHeading()
@@ -469,13 +469,13 @@ struct SyncMigrationDetailView: View {
                             .monospacedDigit()
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     LabeledContent(AppLocalized("Pending delete")) {
                         Text("\(m.v1DeletePending)")
                             .monospacedDigit()
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
                     if v1ZoneForceDeletedAtTs > 0 {
                         // Permanent confirmation row — once the user has
                         // force-deleted, the destructive action is no
@@ -495,7 +495,7 @@ struct SyncMigrationDetailView: View {
                                     .foregroundStyle(PsycheColors.textSecondary)
                             }
                         }
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     } else {
                         Button(role: .destructive) {
                             showForceDeleteV1Confirm = true
@@ -516,12 +516,12 @@ struct SyncMigrationDetailView: View {
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .disabled(forceDeleteV1InProgress)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                         if let status = forceDeleteV1Status {
                             Text(status)
                                 .font(PsycheTypography.bodySmall)
                                 .foregroundStyle(status.hasPrefix("⚠️") ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
-                                .psycheGroupedRow()
+                                .psycheSettingsFlatRow()
                         }
                     }
                 } header: {
@@ -537,7 +537,7 @@ struct SyncMigrationDetailView: View {
                         Text(err)
                             .font(PsycheTypography.code)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .psycheGroupedRow()
+                            .psycheSettingsFlatRow()
                     } header: {
                         Text("Last error")
                             .settingsSectionHeading()
@@ -551,7 +551,7 @@ struct SyncMigrationDetailView: View {
             // deleting whole zones they no longer need.
             iCloudZonesSection
         }
-        .psycheGroupedFormCanvas()
+        .psycheSettingsFlatFormCanvas()
         .confirmationDialog("Request Migration", isPresented: $showRequestMigrationConfirm, titleVisibility: .visible) {
             Button("Start Migration") {
                 if #available(iOS 17.0, *) {
@@ -737,21 +737,21 @@ struct SyncMigrationDetailView: View {
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             } else if let err = zonesLoadError {
                 Text(err)
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.statusErrorText)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } else if zonesList.isEmpty {
                 Text("No zones found.")
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheGroupedRow()
+                    .psycheSettingsFlatRow()
             } else {
                 ForEach(zonesList) { row in
                     zoneRowView(row)
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                 }
             }
             // [T-icloud-zone-delete-resurrect] A delete that failed says so,
@@ -769,7 +769,7 @@ struct SyncMigrationDetailView: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .psycheGroupedRow()
+                .psycheSettingsFlatRow()
             }
             Button {
                 Task { await refreshZones(force: true) }
@@ -789,7 +789,7 @@ struct SyncMigrationDetailView: View {
             }
             .buttonStyle(PsychePressableButtonStyle())
             .disabled(zonesLoading)
-            .psycheGroupedRow()
+            .psycheSettingsFlatRow()
         } header: {
             Text("iCloud Zones")
                 .settingsSectionHeading()
@@ -1300,14 +1300,14 @@ private struct PauseSyncSheet: View {
                             }
                         }
                         .buttonStyle(PsychePressableButtonStyle())
-                        .psycheGroupedRow()
+                        .psycheSettingsFlatRow()
                     }
                 } footer: {
                     Text("Pending changes are preserved locally and pushed once the pause ends.")
                         .settingsSectionFooter()
                 }
             }
-            .psycheGroupedListCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Pause iCloud Sync")
 #if !os(macOS)
             .navigationBarTitleDisplayMode(.inline)

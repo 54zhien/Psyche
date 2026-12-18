@@ -798,21 +798,59 @@ private struct HomeBotListScrollBody: View {
     @ViewBuilder
     private var searchResultsSections: some View {
         if !matchingSearchBots.isEmpty {
-            homeSectionHeader("Bots")
-            botGroupedCard(matchingSearchBots, highlightQuery: searchQuery)
+            searchSectionHeader("Bots")
+            HomeSearchFlatList {
+                ForEach(Array(matchingSearchBots.enumerated()), id: \.element.id) { index, bot in
+                    if index > 0 {
+                        HomeSearchFlatDivider()
+                    }
+                    HomeBotListRow(
+                        bot: bot,
+                        isActive: botIsRunning(bot),
+                        previewText: botPreviewText(bot),
+                        timestamp: botTimestamp(bot),
+                        sideThreadCount: botSideThreadCount(bot),
+                        highlightQuery: searchQuery,
+                        onOpen: { onOpenBot(bot) },
+                        onEdit: { onEditBot(bot) },
+                        onNewSideThread: { onNewSideThread(bot) },
+                        onShowThreads: { onShowThreads(bot) },
+                        onTogglePin: { onTogglePin(bot) },
+                        onDelete: { onDeleteBot(bot) }
+                    )
+                    .padding(.horizontal, 2)
+                }
+            }
         }
 
         if !matchingSearchRooms.isEmpty {
-            homeSectionHeader("Rooms")
-            roomGroupedCard(matchingSearchRooms, highlightQuery: searchQuery)
+            searchSectionHeader("Rooms")
+            HomeSearchFlatList {
+                ForEach(Array(matchingSearchRooms.enumerated()), id: \.element.id) { index, room in
+                    if index > 0 {
+                        HomeSearchFlatDivider()
+                    }
+                    let members = room.memberBotIds.compactMap { botStore.bot(id: $0) }
+                    HomeRoomListRow(
+                        room: room,
+                        memberBots: members,
+                        lastPreview: roomLastMessagePreviews[room.id],
+                        highlightQuery: searchQuery,
+                        onOpen: { onOpenRoom(room.id) },
+                        onSettings: { onRoomSettings(room) },
+                        onDelete: { onDeleteRoom(room) }
+                    )
+                    .padding(.horizontal, 2)
+                }
+            }
         }
 
         if !matchingSearchThreads.isEmpty {
-            homeSectionHeader("Threads & Messages")
-            HomeGroupedCard {
+            searchSectionHeader("Threads & Messages")
+            HomeSearchFlatList {
                 ForEach(Array(matchingSearchThreads.enumerated()), id: \.element.id) { index, thread in
                     if index > 0 {
-                        HomeCardDivider(leadingInset: 54)
+                        HomeSearchFlatDivider()
                     }
                     let ownerBot = thread.botId.flatMap { botStore.bot(id: $0) }
                     let mainId = ownerBot.flatMap { bot in
@@ -834,9 +872,21 @@ private struct HomeBotListScrollBody: View {
                             ? { onArchiveThread(thread, ownerBot!) }
                             : nil
                     )
+                    .padding(.horizontal, 2)
                 }
             }
         }
+    }
+
+    private func searchSectionHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(PsycheColors.textSecondary)
+            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
@@ -1179,6 +1229,29 @@ private struct HomeBottomSearchDock: View {
 }
 
 // MARK: - Grouped Card Surface & Dividers
+
+/// Full-bleed flat list used by home search results — no rounded card chrome.
+private struct HomeSearchFlatList<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content()
+        }
+        .overlay(alignment: .top) {
+            HomeSearchFlatDivider()
+        }
+    }
+}
+
+private struct HomeSearchFlatDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(PsycheSettingsHairline.dividerColor)
+            .frame(height: 0.5)
+            .accessibilityHidden(true)
+    }
+}
 
 private struct HomeGroupedCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
