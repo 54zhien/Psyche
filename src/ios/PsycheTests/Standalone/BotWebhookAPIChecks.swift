@@ -12,6 +12,7 @@
 import Foundation
 
 // Standalone compile shim for the app-localization helper used by BotWebhookStore.
+@_disfavoredOverload
 func AppLocalized(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String {
     String(localized: key)
 }
