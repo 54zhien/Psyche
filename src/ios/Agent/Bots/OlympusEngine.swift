@@ -1,33 +1,24 @@
 //
 //  OlympusEngine.swift
-//  Psyche - deterministic motion + flat-fill frame builder for Olympus avatars.
+//  Psyche - flat-fill renderer for the Olympus Greek avatars.
 //
-//  `frame(...)` is a pure function of (god, state, time, stateTime): no clock,
-//  no randomness, no stored meshes. The SwiftUI view samples it from a
-//  TimelineView, the standalone checks call it directly, and a future exporter
-//  (SVG / GIF / MP4) can reuse the exact same frames.
+//  Five passes, all pure functions of the runtime pose:
+//      back decor → body lobes → accessory crown → [eye holes cut out]
+//      → prop → hands → front decor
 //
-//  Each avatar is painted in five ordered flat passes:
-//      body (body ink) → accessories (accent) → eyes (ivory)
-//      → prop (accent) → hands (body ink)
-//  The right hand is deliberately in the last pass so it sits on top of the
-//  bolt and reads as gripping it. Every polygon is normalized to the same
-//  winding, so all overlaps inside one pass union under nonzero fill.
+//  The construction is the same "fake 3D" trick as Grok Bot: every part is a
+//  simple parametric solid (ellipsoid lobes, extruded flat outlines) projected
+//  orthographically and filled flat. There are no meshes, textures, strokes,
+//  gradients or shading. Overlapping same-ink solids are painted in one path
+//  so the fills union into a single silhouette, and the eyes are cut out of
+//  the body with destination-out rather than painted on top.
 //
 //  Foundation only (compiled by the standalone CI checks without SwiftUI).
 //
 
 import Foundation
 
-// MARK: - Pose & state
-
-enum OlympusEyeShape: Equatable, Sendable {
-    case pill
-    case happy
-    case sleepy
-    case surprised
-    case squint
-}
+// MARK: - Compatibility state names
 
 enum OlympusAvatarState: String, CaseIterable, Identifiable, Sendable {
     case idle
@@ -38,51 +29,33 @@ enum OlympusAvatarState: String, CaseIterable, Identifiable, Sendable {
     case wave
 
     var id: String { rawValue }
-}
 
-struct OlympusPose: Equatable, Sendable {
-    /// Body Euler rotation in degrees (X pitch, Y yaw, Z roll).
-    var rotation: OlympusVec3 = OlympusVec3(x: 0, y: 0, z: 0)
-    /// Body scale (x, y); breathing / bounce overlays these values.
-    var squash: OlympusVec2 = OlympusVec2(x: 1, y: 1)
-    /// Root translation in model units.
-    var position: OlympusVec2 = OlympusVec2(x: 0, y: 0)
-    var zoom: Double = 1
-    /// Extra vertical travel applied after the root transform.
-    var yOffset: Double = 0
-    /// Extra horizontal balance adjustment (Zeus's bolt sits to the right).
-    var balanceShift: Double = 0
-    /// Eye-plane translation in model units: lets the pupils drift without
-    /// moving the body.
-    var gaze: OlympusVec2 = OlympusVec2(x: 0, y: 0)
-    var eyeShape: OlympusEyeShape = .pill
-    /// 1 = fully open, 0 = closed; the blink envelope scales eye height.
-    var blink: Double = 1
-    /// Vertical lift of accessories (the crown pops on surprise / happy).
-    var accessoryLift: Double = 0
-    /// Additional rotation of the held prop in degrees, added to its base.
-    var propRotation: Double = 0
-    var handLeftOffset: OlympusVec2 = OlympusVec2(x: 0, y: 0)
-    var handRightOffset: OlympusVec2 = OlympusVec2(x: 0, y: 0)
-    var hideProp: Bool = false
+    /// The Grok-style runtime state used for this simplified preset.
+    var botStateName: String {
+        switch self {
+        case .idle: return "idle"
+        case .happy: return "happy"
+        case .thinking: return "thinking"
+        case .surprised: return "surprised"
+        case .sleepy: return "sleeping"
+        case .wave: return "showcase"
+        }
+    }
 }
 
 // MARK: - Detail, bounds & frame
 
-/// Tessellation density. Small icons use `.compact` (fewer ellipse samples);
-/// the silhouette is computed analytically so only the outline resolution
-/// changes, never the layout.
 struct OlympusDetail: Equatable, Sendable {
     let bodySamples: Int
     let handSamples: Int
     let eyeCornerSamples: Int
     let ellipseSamples: Int
 
-    static let full = OlympusDetail(bodySamples: 56, handSamples: 40, eyeCornerSamples: 6, ellipseSamples: 28)
-    static let compact = OlympusDetail(bodySamples: 24, handSamples: 20, eyeCornerSamples: 4, ellipseSamples: 20)
+    static let full = OlympusDetail(bodySamples: 48, handSamples: 30, eyeCornerSamples: 6, ellipseSamples: 28)
+    static let compact = OlympusDetail(bodySamples: 24, handSamples: 18, eyeCornerSamples: 4, ellipseSamples: 18)
 
     static func forSize(_ size: Double) -> OlympusDetail {
-        size < 44 ? .compact : .full
+        size < 48 ? .compact : .full
     }
 }
 
@@ -122,7 +95,7 @@ struct OlympusBounds: Equatable, Sendable {
     }
 }
 
-/// A complete flat-fill frame in the 512×512 design canvas.
+/// A complete frame in the 512×512 design canvas.
 struct OlympusFrame: Equatable, Sendable {
     struct FillGroup: Equatable, Sendable {
         let ink: OlympusInk
@@ -130,8 +103,16 @@ struct OlympusFrame: Equatable, Sendable {
         let polygons: [OlympusPolygon]
     }
 
-    let groups: [FillGroup]
+    /// Painted before the eye holes are cut out.
+    let base: [FillGroup]
+    /// Painted after the eye holes are cut out (prop, hands, front decor).
+    let overlay: [FillGroup]
+    /// Polygons removed from the base layer (the eyes).
+    let eyeHoles: [OlympusPolygon]
     let bounds: OlympusBounds
+    let morph: OlympusMorph?
+    let morphAmount: Double
+    let rigMode: OlympusRigMode
 }
 
 // MARK: - Engine
@@ -139,15 +120,25 @@ struct OlympusFrame: Equatable, Sendable {
 enum OlympusEngine {
     static let canvasSize: Double = 512
     static let fitScale: Double = 1.14
-    static let balanceShift: Double = -18
     private static let deg = Double.pi / 180
+    private static let accessoryHalfThickness: Double = 3.5
 
     // MARK: Public sampling API
 
-    /// Samples one frame for a state. `time` drives the continuous idle
-    /// rhythm; `stateTime` is seconds since the state was entered (defaults to
-    /// `time`, i.e. "the state started at t = 0"). Pass `stateTime: 0` when a
-    /// test or preview wants the state's opening pose at a given `time`.
+    /// Renders a live runtime, advancing its simulation to `time` first.
+    static func frame(
+        god: OlympusGod,
+        runtime: OlympusRuntime,
+        time: Double,
+        detail: OlympusDetail = .full
+    ) -> OlympusFrame {
+        runtime.advance(to: time)
+        return render(god: god, runtime: runtime, time: time, detail: detail)
+    }
+
+    /// Stateless convenience overload (tests, previews, exporters).
+    /// `time` drives the decoration phase; `stateTime` is seconds since the
+    /// state was entered and defaults to `time` ("state started at t = 0").
     static func frame(
         god: OlympusGod,
         state: OlympusAvatarState = .idle,
@@ -155,405 +146,202 @@ enum OlympusEngine {
         stateTime: Double? = nil,
         detail: OlympusDetail = .full
     ) -> OlympusFrame {
-        let pose = self.pose(state: state, time: time, stateTime: stateTime ?? time)
-        return frame(god: god, pose: pose, detail: detail)
+        frame(god: god, stateName: state.botStateName, time: time, stateTime: stateTime, detail: detail)
     }
 
-    /// A representative still used when motion is disabled (Reduce Motion or
-    /// `animated: false`). Idle is sampled at rest; other states are sampled
-    /// just after their entrance so the expression is unmistakable.
+    /// Stateless overload for any of the 53 Grok-style runtime states.
+    static func frame(
+        god: OlympusGod,
+        stateName: String,
+        time: Double = 0,
+        stateTime: Double? = nil,
+        detail: OlympusDetail = .full
+    ) -> OlympusFrame {
+        let runtime = OlympusRuntime(state: stateName, at: 0)
+        let st = max(0, stateTime ?? time)
+        runtime.advance(to: st)
+        return render(god: god, runtime: runtime, time: time, detail: detail)
+    }
+
     static func staticFrame(
         god: OlympusGod,
         state: OlympusAvatarState = .idle,
         detail: OlympusDetail = .full
     ) -> OlympusFrame {
-        frame(god: god, state: state, time: 0, stateTime: 0.6, detail: detail)
+        frame(god: god, state: state, time: 0.6, stateTime: 0.6, detail: detail)
     }
 
-    /// Renders an explicit pose. Useful for tests, exporters, and gestures
-    /// that temporarily override a single track (poke, drag).
-    static func frame(god: OlympusGod, pose: OlympusPose, detail: OlympusDetail = .full) -> OlympusFrame {
+    // MARK: Render
+
+    private static func render(
+        god: OlympusGod,
+        runtime: OlympusRuntime,
+        time: Double,
+        detail: OlympusDetail
+    ) -> OlympusFrame {
         let palette = god.palette
         let rig = god.rig
-        let parts = rig.parts
+        let pose = runtime.pose
+        let amount = runtime.morphAmount
+        let morph = runtime.currentMorph
         let view = OlympusViewport(
             centerX: canvasSize / 2,
             centerY: canvasSize / 2,
             scale: pose.zoom * fitScale
         )
-        let model = modelMatrix(for: pose)
 
-        // 1. Body lobes.
-        let body = buildGroups(parts: parts.filter { $0.role == .body }, palette: palette) { part in
-            guard case .ellipsoid(let center, let radii) = part.shape else { return [] }
-            return [OlympusGeometry.ellipsoid(
-                center: center,
-                radii: radii,
-                matrix: model,
-                view: view,
-                samples: detail.bodySamples
-            )]
-        }
-
-        // 2. Accessories: the crown (extruded planks) or any extra blobs.
-        let accessoryMatrix = model * OlympusMat4.translation(0, pose.accessoryLift, 0)
-        let accessories = buildGroups(parts: parts.filter { $0.role == .accessory }, palette: palette) { part in
-            switch part.shape {
-            case .ellipsoid(let center, let radii):
-                return [OlympusGeometry.ellipsoid(
-                    center: center,
-                    radii: radii,
-                    matrix: accessoryMatrix,
-                    view: view,
-                    samples: detail.handSamples
-                )]
-            case .planarOutlines(let polygons, let planeZ, let halfThickness):
-                let planeMatrix = accessoryMatrix * OlympusMat4.translation(0, 0, planeZ)
-                return polygons.flatMap {
-                    OlympusGeometry.extrude(
-                        outline: $0,
-                        matrix: planeMatrix,
-                        halfThickness: halfThickness,
-                        view: view
-                    )
-                }
-            case .prop:
-                return []
-            }
-        }
-
-        // 3. Eyes: ivory fills built in eye-local coordinates and mapped
-        //    through the projected eye basis, so they squash and rotate with
-        //    the body.
-        var eyePolygons: [OlympusPolygon] = []
-        let eyes = rig.eyes
-        let eyeMatrix = model * OlympusMat4.translation(pose.gaze.x, pose.gaze.y, 0)
-        for side in [-1.0, 1.0] {
-            let origin = OlympusGeometry.projectPoint(
-                eyeMatrix,
-                OlympusVec3(x: side * eyes.gap, y: eyes.y, z: eyes.z),
-                view: view
-            )
-            let ax = OlympusGeometry.projectVector(eyeMatrix, OlympusVec3(x: 1, y: 0, z: 0), view: view)
-            let ay = OlympusGeometry.projectVector(eyeMatrix, OlympusVec3(x: 0, y: 1, z: 0), view: view)
-            let polygon: OlympusPolygon
-            if pose.blink <= 0.05 {
-                polygon = OlympusGeometry.pill(
-                    origin: origin,
-                    ax: ax,
-                    ay: ay,
-                    width: 24,
-                    height: 5.5,
-                    radius: 2.75,
-                    cornerSamples: detail.eyeCornerSamples
-                )
-            } else {
-                switch pose.eyeShape {
-                case .pill:
-                    polygon = OlympusGeometry.pill(
-                        origin: origin,
-                        ax: ax,
-                        ay: ay,
-                        width: eyes.width,
-                        height: eyes.height * pose.blink,
-                        radius: eyes.width / 2,
-                        cornerSamples: detail.eyeCornerSamples
-                    )
-                case .happy:
-                    polygon = OlympusGeometry.happyArc(
-                        origin: origin,
-                        ax: ax,
-                        ay: ay,
-                        width: 28,
-                        height: 18,
-                        thickness: 5.2,
-                        samples: max(10, detail.eyeCornerSamples * 3)
-                    )
-                case .sleepy:
-                    polygon = OlympusGeometry.pill(
-                        origin: origin,
-                        ax: ax,
-                        ay: ay,
-                        width: 24,
-                        height: 13 * pose.blink,
-                        radius: 6,
-                        cornerSamples: detail.eyeCornerSamples
-                    )
-                case .surprised:
-                    polygon = OlympusGeometry.ellipse(
-                        origin: origin,
-                        ax: ax,
-                        ay: ay,
-                        rx: 14,
-                        ry: 19 * pose.blink,
-                        samples: detail.ellipseSamples
-                    )
-                case .squint:
-                    polygon = OlympusGeometry.pill(
-                        origin: origin,
-                        ax: ax,
-                        ay: ay,
-                        width: 26,
-                        height: 8 * pose.blink,
-                        radius: 4,
-                        cornerSamples: detail.eyeCornerSamples
-                    )
-                }
-            }
-            if !polygon.isEmpty { eyePolygons.append(polygon) }
-        }
-
-        // 4. Held prop (Zeus's bolt), extruded around its own centre.
-        var prop: [OlympusFrame.FillGroup] = []
-        if !pose.hideProp {
-            prop = buildGroups(parts: parts.filter { $0.role == .prop }, palette: palette) { part in
-                guard case .prop(
-                    let outline,
-                    let center,
-                    let baseRotation,
-                    let scale,
-                    let halfThickness
-                ) = part.shape else { return [] }
-                let propMatrix = model
-                    * OlympusMat4.translation(center.x, center.y, center.z)
-                    * OlympusMat4.rotationZ((baseRotation + pose.propRotation) * deg)
-                    * OlympusMat4.scale(scale.x, scale.y, scale.z)
-                return OlympusGeometry.extrude(
-                    outline: outline,
-                    matrix: propMatrix,
-                    halfThickness: halfThickness,
-                    view: view
-                )
-            }
-        }
-
-        // 5. Hands last, so the right hand overlaps the bolt's lower tip.
-        let hands = buildGroups(
-            parts: parts.filter { $0.role == .handLeft || $0.role == .handRight },
-            palette: palette
-        ) { part in
-            guard case .ellipsoid(let center, let radii) = part.shape else { return [] }
-            let offset = part.role == .handLeft ? pose.handLeftOffset : pose.handRightOffset
-            let handMatrix = model * OlympusMat4.translation(
-                center.x + offset.x,
-                center.y + offset.y,
-                center.z
-            )
-            return [OlympusGeometry.ellipsoid(
-                center: .zero,
-                radii: radii,
-                matrix: handMatrix,
-                view: view,
-                samples: detail.handSamples
-            )]
-        }
-
-        var groups = body
-        groups.append(contentsOf: accessories)
-        if !eyePolygons.isEmpty {
-            groups.append(OlympusFrame.FillGroup(ink: .ivory, color: palette.ivory, polygons: eyePolygons))
-        }
-        groups.append(contentsOf: prop)
-        groups.append(contentsOf: hands)
-
-        return OlympusFrame(groups: groups, bounds: OlympusBounds.enclosing(groups))
-    }
-
-    // MARK: Pose sampling
-
-    /// Motion for each state. Idle is a slow, grounded breathing sway with
-    /// occasional double blinks; the other states layer a decaying entrance
-    /// (`settle`) over a calmer loop so a state change reads even in a static
-    /// screenshot-adjacent UI.
-    static func pose(state: OlympusAvatarState, time t: Double, stateTime st: Double) -> OlympusPose {
-        let stateTime = max(0, st)
-        var pose = OlympusPose()
-
-        switch state {
-        case .idle:
-            let w1 = 2 * Double.pi / 6.4
-            let w2 = 2 * Double.pi / 3.2
-            let w3 = 2 * Double.pi / 7.3
-            let s1 = sin(w1 * t)
-            let s2 = sin(w2 * t)
-            let s3 = sin(w3 * t + 0.6)
-            pose.rotation = OlympusVec3(
-                x: 1.1 * s1,
-                y: 0.9 * sin(w1 * t + 0.8),
-                z: 1.0 * sin(w1 * t + 0.4)
-            )
-            pose.squash = OlympusVec2(x: 1 + 0.012 * s2, y: 1 - 0.012 * s2)
-            pose.yOffset = 1.2 * s2
-            pose.gaze = OlympusVec2(x: 1.3 * s3, y: 0.8 * sin(w3 * t + 0.3))
-            pose.blink = blink(time: t, pulses: [1.10, 1.44, 4.10], period: 5.6, duration: 0.26)
-            pose.handLeftOffset = OlympusVec2(x: 0.8 * sin(w2 * t + 0.5), y: 2.0 * s2)
-            pose.handRightOffset = OlympusVec2(x: 0.8 * sin(w2 * t + 1.4), y: 2.0 * sin(w2 * t - 0.2))
-            pose.propRotation = 1.8 * sin(w1 * t - 0.6)
-
-        case .happy:
-            let settle = self.settle(stateTime, frequency: 16, decay: 6)
-            let bounce = sin(t * 5.0)
-            let sway = sin(t * 2.5)
-            pose.rotation = OlympusVec3(x: 0, y: 0, z: 3.0 + 1.8 * sway)
-            pose.squash = OlympusVec2(x: 1.03 + 0.020 * bounce, y: 0.98 - 0.025 * bounce)
-            pose.yOffset = 2.0 + 3.0 * abs(bounce) + 5.0 * settle
-            pose.eyeShape = .happy
-            pose.blink = 1
-            pose.handLeftOffset = OlympusVec2(x: 0.6 * sway, y: 8.0 + 4.0 * bounce + 6.0 * settle)
-            pose.handRightOffset = OlympusVec2(x: 0.6 * sway, y: 6.0 + 3.2 * bounce + 5.0 * settle)
-            pose.propRotation = 4.0 + 3.0 * sway
-            pose.accessoryLift = 1.5 + 1.5 * abs(bounce) + 2.0 * settle
-
-        case .thinking:
-            let settle = self.settle(stateTime, frequency: 14, decay: 7)
-            let a = sin(0.9 * t)
-            let b = sin(0.7 * t)
-            let c = sin(1.1 * t)
-            pose.rotation = OlympusVec3(
-                x: -4.0 + 1.2 * a,
-                y: 1.0 * sin(0.6 * t),
-                z: -5.0 + 1.8 * b + 2.0 * settle
-            )
-            pose.squash = OlympusVec2(x: 1 + 0.008 * sin(0.8 * t), y: 1 - 0.008 * sin(0.8 * t))
-            pose.gaze = OlympusVec2(x: -4.0 + 2.2 * c, y: 4.0 + 1.6 * sin(0.83 * t))
-            pose.blink = blink(time: t, pulses: [1.9, 4.7], period: 6.0, duration: 0.28)
-            pose.handLeftOffset = OlympusVec2(x: 2.0 + 1.0 * sin(1.2 * t), y: 4.0 + 2.0 * sin(1.2 * t + 0.5))
-            pose.handRightOffset = OlympusVec2(x: -4.0 + 1.2 * sin(1.2 * t + 1.0), y: 10.0 + 2.2 * cos(1.2 * t))
-            pose.propRotation = -6.0 + 2.0 * sin(0.8 * t)
-            pose.accessoryLift = -1.0
-
-        case .surprised:
-            let settle = self.settle(stateTime, frequency: 18, decay: 6)
-            let pop = exp(-stateTime * 5.0)
-            let bob = sin(t * 3.2)
-            pose.rotation = OlympusVec3(x: 0, y: 0, z: -2.0 + 0.8 * bob + 2.5 * settle)
-            pose.squash = OlympusVec2(
-                x: 0.97 - 0.015 * settle,
-                y: 1.04 + 0.03 * settle + 0.008 * bob
-            )
-            pose.yOffset = 4.0 * settle
-            pose.eyeShape = .surprised
-            pose.blink = 1
-            pose.handLeftOffset = OlympusVec2(x: -2.0, y: 5.0 + 5.0 * settle)
-            pose.handRightOffset = OlympusVec2(x: 2.0, y: 4.0 + 4.0 * settle)
-            pose.propRotation = 6.0 + 6.0 * settle
-            pose.accessoryLift = 5.0 * pop + 2.0 * settle
-
-        case .sleepy:
-            let settle = self.settle(stateTime, frequency: 12, decay: 7)
-            let slow = sin(t * 1.1)
-            pose.rotation = OlympusVec3(
-                x: -2.0 + 0.8 * slow,
-                y: 0,
-                z: 4.0 + 1.2 * slow + 1.5 * settle
-            )
-            pose.squash = OlympusVec2(x: 1.01 + 0.006 * slow, y: 0.985 - 0.008 * slow)
-            pose.yOffset = -2.0 + 1.5 * slow
-            pose.gaze = OlympusVec2(x: 0.8 * sin(1.1 * t + 0.6), y: -2.0 + 0.8 * slow)
-            pose.eyeShape = .sleepy
-            pose.blink = blink(time: t, pulses: [2.4], period: 7.0, duration: 0.55)
-            pose.handLeftOffset = OlympusVec2(x: 0, y: -3.0 + 1.0 * slow)
-            pose.handRightOffset = OlympusVec2(x: 0, y: -2.0 + 1.0 * slow)
-            pose.propRotation = -5.0 + 1.5 * slow
-            pose.accessoryLift = -1.5
-
-        case .wave:
-            let settle = self.settle(stateTime, frequency: 14, decay: 6)
-            let wave = sin(t * 7.0)
-            let bob = sin(t * 3.2)
-            pose.rotation = OlympusVec3(
-                x: 0,
-                y: 0,
-                z: 3.5 + 1.2 * sin(t * 2.2) + 2.0 * settle
-            )
-            pose.squash = OlympusVec2(x: 1.02 + 0.012 * bob, y: 0.99 - 0.015 * bob)
-            pose.yOffset = 1.5 + 1.5 * bob + 3.0 * settle
-            pose.eyeShape = .happy
-            pose.blink = 1
-            pose.handLeftOffset = OlympusVec2(
-                x: -6.0 + 9.0 * wave,
-                y: 46.0 + 5.0 * cos(t * 7.0) + 4.0 * settle
-            )
-            pose.handRightOffset = OlympusVec2(x: 0.8 * sin(t * 2.2), y: 4.0 + 1.5 * bob)
-            pose.propRotation = 6.0 + 2.0 * sin(t * 2.2)
-            pose.accessoryLift = 1.5 + 1.5 * bob
-        }
-
-        return pose
-    }
-
-    /// Blink envelope: 1 = fully open, lower while any pulse is active.
-    /// Each pulse closes over 42% of its duration and opens over the rest,
-    /// shaped by smoothstep so there is no visible snap at either end.
-    static func blink(time: Double, pulses: [Double], period: Double, duration: Double) -> Double {
-        guard period > 0, duration > 0, !pulses.isEmpty else { return 1 }
-        let local = time - floor(time / period) * period
-        var closeness = 0.0
-        for start in pulses {
-            var d = local - start
-            if d < 0 { d += period }
-            guard d >= 0, d <= duration else { continue }
-            let u = d / duration
-            let amount: Double
-            if u < 0.42 {
-                let x = u / 0.42
-                amount = x * x * (3 - 2 * x)
-            } else {
-                let x = (u - 0.42) / 0.58
-                let smooth = x * x * (3 - 2 * x)
-                amount = 1 - smooth
-            }
-            closeness = max(closeness, amount)
-        }
-        return 1 - 0.90 * closeness
-    }
-
-    // MARK: Internals
-
-    /// Root body transform: T(pos) · Rz · Ry · Rx · S(squash) then the
-    /// fixed balance shift + vertical travel.
-    static func modelMatrix(for pose: OlympusPose) -> OlympusMat4 {
+        // Root transform with the uniform "shrink to core" scale used while a
+        // morph decoration is active. Everything except decor shrinks.
         let rotation = OlympusMat4.rotationZ(pose.rotation.z * deg)
             * OlympusMat4.rotationY(pose.rotation.y * deg)
             * OlympusMat4.rotationX(pose.rotation.x * deg)
         let root = OlympusMat4.translation(pose.position.x, pose.position.y, 0)
             * rotation
             * OlympusMat4.scale(pose.squash.x, pose.squash.y, 1)
-        return root * OlympusMat4.translation(balanceShift + pose.balanceShift, pose.yOffset, 0)
-    }
+        let coreScale = max(0.30, 1 - 0.64 * amount)
+        let model = root * OlympusMat4.scale(coreScale, coreScale, 1)
+            * OlympusMat4.translation(rig.balanceX, 0, 0)
 
-    private static func settle(_ stateTime: Double, frequency: Double, decay: Double) -> Double {
-        exp(-decay * stateTime) * sin(frequency * stateTime)
-    }
+        var base: [OlympusFrame.FillGroup] = []
+        var overlay: [OlympusFrame.FillGroup] = []
+        var holes: [OlympusPolygon] = []
 
-    /// Collects polygons from parts into ink buckets (preserving part order)
-    /// and emits one fill group per ink. Keeping same-ink parts in one group
-    /// is what merges the nine cloud lobes into a single silhouette fill.
-    private static func buildGroups(
-        parts: [OlympusPart],
-        palette: OlympusPalette,
-        render: (OlympusPart) -> [OlympusPolygon]
-    ) -> [OlympusFrame.FillGroup] {
-        var order: [OlympusInk] = []
-        var buckets: [OlympusInk: [OlympusPolygon]] = [:]
-        for part in parts {
-            let polygons = render(part)
-            if polygons.isEmpty { continue }
-            if buckets[part.ink] == nil {
-                order.append(part.ink)
-                buckets[part.ink] = []
-            }
-            var list = buckets[part.ink] ?? []
-            list.append(contentsOf: polygons)
-            buckets[part.ink] = list
+        // 0. Decorations behind the core.
+        let decorCenter = OlympusGeometry.projectPoint(root, .zero, view: view)
+        let decorScale = view.scale * (0.55 + 0.45 * amount)
+        let decorShapes: [OlympusDecorShape]
+        if let morph, amount > 0.02 {
+            decorShapes = OlympusDecor.shapes(kind: morph, time: time, center: decorCenter, scale: decorScale)
+        } else {
+            decorShapes = []
         }
-        return order.compactMap { ink in
-            guard let polygons = buckets[ink], !polygons.isEmpty else { return nil }
-            return OlympusFrame.FillGroup(
-                ink: ink,
-                color: palette.color(for: ink),
-                polygons: polygons
+        appendDecor(decorShapes.filter { $0.layer == .back }, palette: palette, to: &base)
+
+        // 1. Body lobes, all in the body ink so overlaps union.
+        var bodyPolygons: [OlympusPolygon] = []
+        for lobe in rig.body {
+            let poly = OlympusGeometry.ellipsoid(
+                center: lobe.center,
+                radii: lobe.radii,
+                matrix: model,
+                view: view,
+                samples: lobe.isMain ? detail.bodySamples : max(16, detail.bodySamples * 3 / 4)
+            )
+            if poly.count >= 3 { bodyPolygons.append(poly) }
+        }
+        if !bodyPolygons.isEmpty {
+            base.append(group(.body, palette: palette, bodyPolygons))
+        }
+
+        // 2. Accessory crown, extruded flat outlines at accessoryZ.
+        if amount < 0.55 && !rig.accessory.isEmpty {
+            let planeMatrix = model * OlympusMat4.translation(0, 0, rig.accessoryZ)
+            var accessoryPolygons: [OlympusPolygon] = []
+            for outline in rig.accessory {
+                accessoryPolygons.append(contentsOf: OlympusGeometry.extrude(
+                    outline: outline,
+                    matrix: planeMatrix,
+                    halfThickness: accessoryHalfThickness,
+                    view: view
+                ))
+            }
+            if !accessoryPolygons.isEmpty {
+                base.append(group(.accent, palette: palette, accessoryPolygons))
+            }
+        }
+
+        // 3. Eye holes (cut out of the body; hidden while the badge morphs).
+        if amount < 0.5 {
+            holes = OlympusFace.holes(
+                expression: runtime.currentExpression,
+                lids: pose.lids,
+                placement: rig.eyes,
+                matrix: model,
+                view: view
             )
         }
+
+        // 4. Held prop, extruded around its own centre.
+        if amount < 0.45, let prop = rig.prop {
+            let propMatrix = model
+                * OlympusMat4.translation(prop.center.x, prop.center.y, prop.center.z)
+                * OlympusMat4.rotationZ(prop.rotationZDegrees * deg)
+                * OlympusMat4.scale(prop.scaleX, prop.scaleY, 1)
+            var propPolygons: [OlympusPolygon] = []
+            for outline in prop.outlines {
+                propPolygons.append(contentsOf: OlympusGeometry.extrude(
+                    outline: outline,
+                    matrix: propMatrix,
+                    halfThickness: prop.halfThickness,
+                    view: view
+                ))
+            }
+            if !propPolygons.isEmpty {
+                overlay.append(group(.accent, palette: palette, propPolygons))
+            }
+        }
+
+        // 5. Hands last so the right hand overlaps the held prop.
+        if amount < 0.45 {
+            var handPolygons: [OlympusPolygon] = []
+            for hand in [rig.handLeft, rig.handRight] {
+                let handMatrix = model * OlympusMat4.translation(hand.center.x, hand.center.y, hand.center.z)
+                let poly = OlympusGeometry.ellipsoid(
+                    center: .zero,
+                    radii: hand.radii,
+                    matrix: handMatrix,
+                    view: view,
+                    samples: detail.handSamples
+                )
+                if poly.count >= 3 { handPolygons.append(poly) }
+            }
+            if !handPolygons.isEmpty {
+                overlay.append(group(.body, palette: palette, handPolygons))
+            }
+        }
+
+        // 6. Decorations in front of the core (pencil scribble, bang, chevrons).
+        appendDecor(decorShapes.filter { $0.layer == .front }, palette: palette, to: &overlay)
+
+        let all = base + overlay
+        return OlympusFrame(
+            base: base,
+            overlay: overlay,
+            eyeHoles: holes,
+            bounds: OlympusBounds.enclosing(all),
+            morph: morph,
+            morphAmount: amount,
+            rigMode: runtime.rigMode
+        )
+    }
+
+    // MARK: Helpers
+
+    private static func group(_ ink: OlympusInk, palette: OlympusPalette, _ polygons: [OlympusPolygon]) -> OlympusFrame.FillGroup {
+        OlympusFrame.FillGroup(ink: ink, color: palette.color(for: ink), polygons: polygons)
+    }
+
+    private static func appendDecor(
+        _ shapes: [OlympusDecorShape],
+        palette: OlympusPalette,
+        to groups: inout [OlympusFrame.FillGroup]
+    ) {
+        guard !shapes.isEmpty else { return }
+        // Keep source order, but merge consecutive shapes of the same ink so
+        // overlapping dots / bars union under the nonzero rule.
+        var currentInk: OlympusInk?
+        var current: [OlympusPolygon] = []
+        func flush() {
+            guard let ink = currentInk, !current.isEmpty else { return }
+            groups.append(group(ink, palette: palette, current))
+            current = []
+            currentInk = nil
+        }
+        for shape in shapes {
+            if currentInk != shape.ink { flush() }
+            currentInk = shape.ink
+            current.append(shape.polygon)
+        }
+        flush()
     }
 }

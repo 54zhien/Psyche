@@ -2,10 +2,13 @@
 //  OlympusAvatarView.swift
 //  Psyche - SwiftUI Canvas renderer for the Olympus Greek avatars.
 //
-//  The view owns no animation state beyond "when did the current state
-//  start": every frame is sampled by OlympusEngine from the timeline date.
-//  Motion runs at 15 / 24 / 30 fps depending on display size, and collapses
-//  to a representative still when Reduce Motion is on.
+//  The view owns an OlympusRuntime (state machine + springs) and samples
+//  OlympusEngine from a TimelineView. Motion runs at 15 / 24 / 30 fps
+//  depending on display size and collapses to a representative still when
+//  Reduce Motion is on or `animated` is false.
+//
+//  Eye holes are cut with a destination-out layer inside the Canvas, then
+//  the overlay pass (prop, hands, front decor) is painted on top.
 //
 
 import SwiftUI
@@ -13,13 +16,21 @@ import SwiftUI
 struct OlympusAvatarView: View {
     let god: OlympusGod
     var size: CGFloat
+    /// Simplified preset kept for existing call sites.
     var state: OlympusAvatarState = .idle
+    /// Optional full runtime state name (one of the 53 Grok-style states);
+    /// when present it takes precedence over `state`.
+    var botState: String? = nil
     var animated: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var stateStart = Date()
+    @State private var runtime: OlympusRuntime?
 
     private var usesMotion: Bool { animated && !reduceMotion }
+
+    private var requestedStateName: String {
+        botState ?? state.botStateName
+    }
 
     private var detail: OlympusDetail {
         OlympusDetail.forSize(Double(size))
@@ -33,35 +44,59 @@ struct OlympusAvatarView: View {
 
     var body: some View {
         Group {
-            if usesMotion {
+            if usesMotion, let runtime {
                 TimelineView(.animation(minimumInterval: frameInterval, paused: false)) { timeline in
-                    canvas(frame: animatedFrame(at: timeline.date))
+                    canvas(frame: OlympusEngine.frame(
+                        god: god,
+                        runtime: runtime,
+                        time: timeline.date.timeIntervalSinceReferenceDate,
+                        detail: detail
+                    ))
                 }
             } else {
-                canvas(frame: OlympusEngine.staticFrame(god: god, state: state, detail: detail))
+                canvas(frame: staticFrame)
             }
         }
         .frame(width: size, height: size)
         .onAppear {
-            stateStart = Date()
+            let now = Date().timeIntervalSinceReferenceDate
+            let rt = OlympusRuntime(state: requestedStateName, at: now)
+            rt.setCompact(size < 48)
+            runtime = rt
         }
-        // Single-parameter form: this target deploys to iOS 16, where the
+        .onDisappear {
+            runtime = nil
+        }
+        // Single-parameter forms: the app deploys to iOS 16, where the
         // two-parameter `onChange` (iOS 17+) is unavailable.
         .onChange(of: state) { _ in
-            stateStart = Date()
+            syncState()
+        }
+        .onChange(of: botState) { _ in
+            syncState()
+        }
+        .onChange(of: size) { newSize in
+            runtime?.setCompact(newSize < 48)
         }
         .accessibilityHidden(true)
     }
 
-    private func animatedFrame(at date: Date) -> OlympusFrame {
-        let elapsed = max(0, date.timeIntervalSince(stateStart))
-        return OlympusEngine.frame(
+    private var staticFrame: OlympusFrame {
+        OlympusEngine.frame(
             god: god,
-            state: state,
-            time: date.timeIntervalSinceReferenceDate,
-            stateTime: elapsed,
+            stateName: requestedStateName,
+            time: 0.6,
+            stateTime: 0.6,
             detail: detail
         )
+    }
+
+    private func syncState() {
+        guard let runtime else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        if runtime.stateName != requestedStateName {
+            runtime.setState(requestedStateName, at: now)
+        }
     }
 
     private func canvas(frame: OlympusFrame) -> some View {
@@ -76,19 +111,39 @@ struct OlympusAvatarView: View {
         let canvasScale = side / CGFloat(OlympusEngine.canvasSize)
         context.scaleBy(x: canvasScale, y: canvasScale)
 
-        for group in frame.groups {
-            var path = Path()
-            for polygon in group.polygons {
-                guard let first = polygon.first else { continue }
-                path.move(to: CGPoint(x: first.x, y: first.y))
-                for point in polygon.dropFirst() {
-                    path.addLine(to: CGPoint(x: point.x, y: point.y))
-                }
-                path.closeSubpath()
-            }
-            let color = Color(red: group.color.r, green: group.color.g, blue: group.color.b)
-            context.fill(path, with: .color(color), style: FillStyle(eoFill: false))
+        for group in frame.base {
+            fill(group, in: &context)
         }
+
+        if !frame.eyeHoles.isEmpty {
+            let holePath = path(for: frame.eyeHoles)
+            context.drawLayer { layer in
+                layer.blendMode = .destinationOut
+                layer.fill(holePath, with: .color(.black))
+            }
+        }
+
+        for group in frame.overlay {
+            fill(group, in: &context)
+        }
+    }
+
+    private static func fill(_ group: OlympusFrame.FillGroup, in context: inout GraphicsContext) {
+        let color = Color(red: group.color.r, green: group.color.g, blue: group.color.b)
+        context.fill(path(for: group.polygons), with: .color(color), style: FillStyle(eoFill: false))
+    }
+
+    private static func path(for polygons: [OlympusPolygon]) -> Path {
+        var path = Path()
+        for polygon in polygons {
+            guard let first = polygon.first else { continue }
+            path.move(to: CGPoint(x: first.x, y: first.y))
+            for point in polygon.dropFirst() {
+                path.addLine(to: CGPoint(x: point.x, y: point.y))
+            }
+            path.closeSubpath()
+        }
+        return path
     }
 }
 
