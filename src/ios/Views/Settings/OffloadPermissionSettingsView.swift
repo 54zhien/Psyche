@@ -29,7 +29,7 @@ struct OffloadPermissionSettingsView: View {
                 footer: "When disabled, the agent cannot read or modify any settings via psyche-config. The change history at Logs → Config Changes remains accessible. The agent will receive a permission_denied error and can guide you via deep links instead."
             ) {
                 Toggle("Allow psyche-config", isOn: $configGate.enabled)
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
             }
 
@@ -50,7 +50,7 @@ struct OffloadPermissionSettingsView: View {
                 Toggle(AppLocalized("Collect voice correction data",
                               comment: "Permissions: toggle for voice-correction learning data collection"),
                        isOn: $correctionConsent.isEnabled)
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
                 PsycheSettingsNovaDivider()
                 PsycheSettingsNovaActionRow("Clear Collected Data", systemImage: nil, isDestructive: true) {

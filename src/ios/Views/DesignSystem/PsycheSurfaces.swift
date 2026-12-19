@@ -43,132 +43,6 @@ struct PsychePressableButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - Theme Button State
-
-private struct PsycheThemeSelectedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var psycheThemeSelected: Bool {
-        get { self[PsycheThemeSelectedKey.self] }
-        set { self[PsycheThemeSelectedKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Marks a theme button/chip as selected (persistent tinted glass surface).
-    func psycheThemeSelected(_ isSelected: Bool) -> some View {
-        environment(\.psycheThemeSelected, isSelected)
-    }
-
-    /// Default primary label on interactive glass; flips to the inverse label
-    /// only when selected (never on press).
-    func psycheThemeLabel(isEnabled: Bool = true) -> some View {
-        modifier(PsycheThemeLabelModifier(isEnabled: isEnabled))
-    }
-}
-
-private struct PsycheThemeLabelModifier: ViewModifier {
-    var isEnabled: Bool = true
-    @Environment(\.psycheThemeSelected) private var isSelected
-
-    func body(content: Content) -> some View {
-        let color: Color
-        if !isEnabled {
-            color = isSelected
-                ? PsycheColors.interactiveSelectedLabel.opacity(0.55)
-                : PsycheColors.interactivePrimaryLabel.opacity(0.45)
-        } else {
-            color = isSelected ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel
-        }
-        return content.foregroundStyle(color)
-    }
-}
-
-/// Shared default Liquid Glass theme button style. `isSelected` keeps a chip
-/// in its selected (tinted glass + inverse label) appearance; presses only use
-/// the existing opacity feedback without swapping the color.
-struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
-    let shape: S
-    var isSelected: Bool = false
-
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init(shape: S, isSelected: Bool = false) {
-        self.shape = shape
-        self.isSelected = isSelected
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isSelected ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel)
-            .background {
-                PsycheCreamSurface(shape: shape, isActive: isSelected)
-            }
-            .contentShape(shape)
-            .modifier(PsychePressFeedback(
-                isPressed: configuration.isPressed,
-                isEnabled: isEnabled,
-                reduceMotion: reduceMotion
-            ))
-    }
-}
-
-/// Unified theme surface used by every theme button and selectable chip.
-/// Uses Apple's default interactive Liquid Glass on iOS 26: idle is the plain
-/// `.regular` glass; selected adds only a native monochrome tint. No custom
-/// backing, gradients, borders, highlights, or shadows are applied.
-struct PsycheCreamSurface<S: InsettableShape>: View {
-    let shape: S
-    var isActive: Bool? = nil
-
-    @Environment(\.psycheThemeSelected) private var isSelected
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    init(shape: S, isActive: Bool? = nil) {
-        self.shape = shape
-        self.isActive = isActive
-    }
-
-    private var active: Bool { isActive ?? isSelected }
-
-    var body: some View {
-        surfaceView
-    }
-
-    @ViewBuilder
-    private var surfaceView: some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            if active {
-                shape
-                    .fill(Color.clear)
-                    .glassEffect(.regular.tint(PsycheColors.interactiveSelectedBg).interactive(), in: shape)
-            } else {
-                shape
-                    .fill(Color.clear)
-                    .glassEffect(.regular.interactive(), in: shape)
-            }
-        } else {
-            shape
-                .fill(active ? PsycheColors.interactiveSelectedBg : PsycheColors.bgElevatedPrimary)
-                .overlay {
-                    shape
-                        .strokeBorder(PsycheColors.borderDefault, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-        }
-    }
-}
-
-extension View {
-    /// Puts a `PsycheCreamSurface` behind the receiver using `shape`.
-    func psycheCreamSurface<S: InsettableShape>(in shape: S) -> some View {
-        background { PsycheCreamSurface(shape: shape) }
-    }
-}
-
 struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -176,39 +50,12 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.pill, style: .continuous)
         configuration.label
-            .psycheThemeLabel()
+            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
             .padding(.horizontal, PsycheSpacing.lg)
             .padding(.vertical, PsycheSpacing.smPlus)
             .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
-            .background { PsycheCreamSurface(shape: shape) }
-            .contentShape(shape)
-            .modifier(PsychePressFeedback(
-                isPressed: configuration.isPressed,
-                isEnabled: isEnabled,
-                reduceMotion: reduceMotion
-            ))
-    }
-}
-
-/// Drop-in replacement for `.borderedProminent` that keeps the system
-/// control-size rhythm while rendering the default interactive Liquid Glass treatment.
-struct PsycheCreamProminentButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.controlSize) private var controlSize
-
-    private var isCompact: Bool { controlSize == .small || controlSize == .mini }
-
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: isCompact ? PsycheRadius.sm : PsycheRadius.control,
-            style: .continuous
-        )
-        configuration.label
-            .psycheThemeLabel()
-            .padding(.horizontal, isCompact ? PsycheSpacing.smPlus : PsycheSpacing.md)
-            .padding(.vertical, isCompact ? PsycheSpacing.xs : PsycheSpacing.sm)
-            .background { PsycheCreamSurface(shape: shape) }
+            .background(shape.fill(PsycheColors.interactivePrimaryBg))
+            .clipShape(shape)
             .contentShape(shape)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,

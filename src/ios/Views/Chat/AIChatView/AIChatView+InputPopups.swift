@@ -497,19 +497,20 @@ extension AIChatView {
                                 .font(.system(size: 8, weight: .bold))
                         }
                     }
-                    .foregroundStyle(isClampedHighlight ? PsycheColors.statusWarningText : (isHighlighted ? PsycheColors.interactiveSelectedLabel : PsycheColors.textSecondary))
+                    .foregroundStyle(isClampedHighlight ? PsycheColors.statusWarningText : (isHighlighted ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
-                    .background {
-                        let shape = RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
-                        if isHighlighted {
-                            if isClampedHighlight {
-                                shape.fill(PsycheColors.statusWarningBg)
-                            } else {
-                                shape.fill(PsycheColors.interactiveSelectedBg)
-                            }
-                        }
-                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
+                            .fill(
+                                isHighlighted
+                                    ? (isClampedHighlight
+                                        ? PsycheColors.statusWarningBg
+                                        : PsycheColors.interactivePrimaryBg)
+                                    : Color.clear
+                            )
+                            .shadow(color: isHighlighted ? Color.black.opacity(0.15) : .clear, radius: 1.5, x: 0, y: 1)
+                    )
                     .contentShape(Rectangle())
                     .onTapGesture { onSetThinkingLevel?(isHighlighted ? .off : level) }
                     .id(level)

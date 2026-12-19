@@ -199,7 +199,7 @@ struct SkillsManagementView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
+                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
                     .padding(.top, PsycheSpacing.sm)
                     .transition(reduceMotion ? .identity : .move(edge: .top).combined(with: .opacity))
             }
@@ -1169,7 +1169,7 @@ struct PsycheSkillsBrowserView: View {
         .font(PsycheTypography.titleSmall)
         .padding(.horizontal, PsycheSpacing.lg)
         .padding(.vertical, PsycheSpacing.smPlus)
-        .background { PsycheCreamSurface(shape: Capsule()) }
+        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
     }
 }
 

@@ -23,7 +23,7 @@ struct MemoryManagementView: View {
         PsycheSettingsScrollPage {
             PsycheSettingsNovaSection(footer: "settings_memory_global_enabled_footer") {
                 Toggle(AppLocalized("settings_memory_global_enabled"), isOn: $memoryGlobalEnabled)
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
             }
 
@@ -85,7 +85,7 @@ struct MemoryManagementView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
+                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
                     .padding(.top, PsycheSpacing.sm)
                     .transition(reduceMotion ? .identity : .move(edge: .top).combined(with: .opacity))
             }

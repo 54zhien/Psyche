@@ -8,7 +8,7 @@
 //  - ScrollView + LazyVStack with Main Bot (Chief) hero card, grouped secondary Bots,
 //    Multi-Bot Rooms, collapsible Active Side Threads, and fallback empty state
 //  - Instant grouped search across Bots, Rooms, and Threads
-//  - Exact 56pt concentric Liquid Glass bottom dock (+ New Bot in honey gold + morphing Search capsule)
+//  - Exact 56pt concentric Liquid Glass bottom dock (+ New Bot in Psyche Violet + morphing Search capsule)
 //
 
 import SwiftUI
@@ -17,6 +17,7 @@ enum HomeDockMetrics {
     static let pillHeight: CGFloat = 56
     static let topBarControlSize: CGFloat = 44
     static let topBarInsetHeight: CGFloat = 56
+    static let psycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
 }
 
 extension ContentView {
@@ -264,11 +265,14 @@ extension ContentView {
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
             }
-            .psycheThemeLabel()
+            .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: HomeDockMetrics.topBarControlSize)
-            .background { PsycheCreamSurface(shape: Capsule()) }
-            .contentShape(Capsule())
+            .modifier(PsycheFloatingGlassSurface(
+                shape: Capsule(),
+                tint: HomeDockMetrics.psycheViolet,
+                interactive: true
+            ))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("New Group Chat"))
@@ -283,14 +287,16 @@ extension ContentView {
         } label: {
             Text(kind.title)
                 .font(.system(size: 15, weight: .semibold))
-                .psycheThemeLabel()
+                .foregroundStyle(isSelected ? .white : PsycheColors.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .padding(.horizontal, 15)
                 .frame(height: HomeDockMetrics.topBarControlSize)
-                .background { PsycheCreamSurface(shape: Capsule()) }
-                .contentShape(Capsule())
-                .psycheThemeSelected(isSelected)
+                .modifier(PsycheFloatingGlassSurface(
+                    shape: Capsule(),
+                    tint: isSelected ? HomeDockMetrics.psycheViolet : nil,
+                    interactive: true
+                ))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -305,11 +311,13 @@ extension ContentView {
         } label: {
             Image(systemName: isFilterBarExpanded ? "xmark" : "line.3.horizontal.decrease")
                 .font(.system(size: isFilterBarExpanded ? 18 : 19, weight: .medium))
-                .psycheThemeLabel()
+                .foregroundStyle(isActiveCollapsed ? .white : PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
-                .background { PsycheCreamSurface(shape: Circle()) }
-                .contentShape(Circle())
-                .psycheThemeSelected(isActiveCollapsed)
+                .modifier(PsycheFloatingGlassSurface(
+                    shape: Circle(),
+                    tint: isActiveCollapsed ? HomeDockMetrics.psycheViolet : nil,
+                    interactive: true
+                ))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text(isFilterBarExpanded ? "Close" : "Filter"))
@@ -702,13 +710,13 @@ private struct HomeBotListScrollBody: View {
                     Text("New Group Chat")
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .psycheThemeLabel()
+                .foregroundStyle(HomeDockMetrics.psycheViolet)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background { PsycheCreamSurface(shape: Capsule()) }
+                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
                 .contentShape(Capsule())
             }
-            .buttonStyle(PsychePressableButtonStyle())
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
         .padding(.top, 4)
@@ -947,21 +955,18 @@ private struct HomeBotListScrollBody: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button {
+            Button("Retry") {
                 Task { @MainActor in
                     await botStore.reload()
                     await botStore.rebootstrapIfEmpty()
                 }
-            } label: {
-                Text("Retry")
-                    .font(.system(size: 12, weight: .semibold))
-                    .psycheThemeLabel()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
-                    .contentShape(Capsule())
             }
-            .buttonStyle(PsychePressableButtonStyle())
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(HomeDockMetrics.psycheViolet)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+            .buttonStyle(.plain)
 
             Button {
                 botStore.clearPersistenceError()
@@ -1005,7 +1010,7 @@ private struct HomeBotListScrollBody: View {
     ) -> some View {
         VStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(icon, size: 28)
-                .foregroundStyle(PsycheColors.themeGold)
+                .foregroundStyle(HomeDockMetrics.psycheViolet)
             Text(title)
                 .font(PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -1016,11 +1021,10 @@ private struct HomeBotListScrollBody: View {
             Button(action: action) {
                 Text(buttonTitle)
                     .font(PsycheTypography.labelLarge)
-                    .psycheThemeLabel()
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
-                    .contentShape(Capsule())
+                    .background(HomeDockMetrics.psycheViolet, in: Capsule())
             }
             .buttonStyle(PsychePressableButtonStyle())
             .padding(.top, 4)
@@ -1096,11 +1100,10 @@ private struct HomeBottomSearchDock: View {
                                 .lineLimit(1)
                         }
                         .fixedSize(horizontal: true, vertical: false)
-                        .psycheThemeLabel()
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 26)
                         .frame(height: HomeDockMetrics.pillHeight)
-                        .background { PsycheCreamSurface(shape: Capsule()) }
-                        .contentShape(Capsule())
+                        .modifier(HomeNewBotGlassCapsule())
                     }
                     .layoutPriority(1)
                     .buttonStyle(PsychePressableButtonStyle())
@@ -1130,7 +1133,7 @@ private struct HomeBottomSearchDock: View {
                     })
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(PsycheColors.textPrimary)
-                    .tint(PsycheColors.themeGold)
+                    .tint(HomeDockMetrics.psycheViolet)
                     .focused($localFocused)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .submitLabel(.search)
@@ -1322,11 +1325,10 @@ private struct HomeMainBotHeroCard: View {
 
                             Text("Chief")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(PsycheColors.themeGold)
+                                .foregroundStyle(HomeDockMetrics.psycheViolet)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(PsycheColors.themeGold.opacity(0.14)))
-                                .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
+                                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.14)))
                                 .fixedSize()
                         }
 
@@ -1355,11 +1357,10 @@ private struct HomeMainBotHeroCard: View {
                             Text(verbatim: "\(sideThreadCount)")
                                 .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
                         }
-                        .foregroundStyle(PsycheColors.themeGold)
+                        .foregroundStyle(HomeDockMetrics.psycheViolet)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(PsycheColors.themeGold.opacity(0.12)))
-                        .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
+                        .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
                         .fixedSize()
                     }
                     .buttonStyle(.plain)
@@ -1371,10 +1372,10 @@ private struct HomeMainBotHeroCard: View {
         .padding(.vertical, 12)
         .background {
             shape.fill(PsycheSettingsHairline.cardFill)
-                .shadow(color: PsycheColors.themeGold.opacity(0.08), radius: 12, y: 4)
+                .shadow(color: HomeDockMetrics.psycheViolet.opacity(0.08), radius: 12, y: 4)
         }
         .overlay {
-            shape.strokeBorder(PsycheColors.themeGold.opacity(0.24), lineWidth: 1)
+            shape.strokeBorder(HomeDockMetrics.psycheViolet.opacity(0.24), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
@@ -1396,12 +1397,12 @@ private struct HomeMainBotHeroCard: View {
             .frame(width: 44, height: 44)
             .background(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(PsycheColors.themeGold.opacity(0.10))
+                    .fill(HomeDockMetrics.psycheViolet.opacity(0.10))
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .strokeBorder(
-                        isActive ? PsycheColors.connectionReady : PsycheColors.themeGold.opacity(0.22),
+                        isActive ? PsycheColors.connectionReady : HomeDockMetrics.psycheViolet.opacity(0.22),
                         lineWidth: isActive ? 1.5 : PsycheSpacing.px
                     )
                     .allowsHitTesting(false)
@@ -1456,11 +1457,10 @@ private struct HomeBotListRow: View {
                             if bot.isMain {
                                 Text("Chief")
                                     .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(PsycheColors.themeGold)
+                                    .foregroundStyle(HomeDockMetrics.psycheViolet)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
-                                    .background(Capsule().fill(PsycheColors.themeGold.opacity(0.14)))
-                                    .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
+                                    .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.14)))
                                     .fixedSize()
                             }
                             if bot.isPrivate {
@@ -1863,11 +1863,10 @@ private struct HomeSearchThreadRow: View {
                         if let botName = bot?.name, !botName.isEmpty {
                             Text(verbatim: botName)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(PsycheColors.themeGold)
+                                .foregroundStyle(HomeDockMetrics.psycheViolet)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
-                                .background(Capsule().fill(PsycheColors.themeGold.opacity(0.12)))
-                                .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
+                                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
                                 .lineLimit(1)
                                 .fixedSize()
                         }

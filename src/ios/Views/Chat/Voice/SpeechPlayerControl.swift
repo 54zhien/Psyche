@@ -479,11 +479,11 @@ struct SpeechPlayerControl: View {
         // Muted → dimmed slashed speaker; otherwise active accent speaker.
         let tint = showFailureFlash
             ? PsycheColors.statusErrorText
-            : (state.isMuted ? PsycheColors.iconSecondary : PsycheColors.iconAccent)
+            : (state.isMuted ? PsycheColors.iconSecondary : PsycheCategoryTint.blue.color)
         PsycheIconView(state.isMuted ? .speakerMuted : .speaker, size: size)
             .foregroundStyle(tint)
             .overlay {
-                // Rotating 75° gold arc around the icon while synthesizing.
+                // Rotating 75° blue arc around the icon while synthesizing.
                 if voicePlayer.isSynthesizing && !state.isMuted && !showFailureFlash {
                     RotatingArc(diameter: ring)
                 }
@@ -503,7 +503,7 @@ struct SpeechPlayerControl: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.xs)
                     .padding(.vertical, PsycheSpacing.px)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
+                    .background(Capsule().fill(PsycheColors.interactivePrimaryBg))
                     .offset(x: 6, y: 4)
             }
         }
@@ -549,7 +549,7 @@ struct SpeechPlayerControl: View {
                 set: { state.readAloudVolume = Float($0); bumpIdle() }
             ), in: 0...1, step: 0.05)
             .controlSize(.small)
-            .tint(PsycheColors.toggleOn)
+            .tint(PsycheColors.interactivePrimaryBg)
             .accessibilityLabel(Text("Read-aloud volume"))
             .accessibilityValue(Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%"))
             Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%")
@@ -608,7 +608,7 @@ struct SpeechPlayerControl: View {
                 Text(Self.speedLabel(state.speechSpeed))
                     .font(PsycheTypography.labelSmall.weight(.bold).monospacedDigit())
                     .lineLimit(1)
-                    .foregroundStyle(state.speechSpeed > 1.0 ? PsycheColors.textAccent : PsycheColors.textSecondary)
+                    .foregroundStyle(state.speechSpeed > 1.0 ? PsycheCategoryTint.blue.color : PsycheColors.textSecondary)
                     // Fixed width sized for the widest label ("1.25×") so cycling
                     // through speeds doesn't change the chip width (→ no jitter).
                     .frame(width: 34)
@@ -704,7 +704,7 @@ private struct RotatingArc: View {
             let angle = Angle(degrees: (t / period).truncatingRemainder(dividingBy: 1) * 360)
             Circle()
                 .trim(from: 0, to: arcFraction)
-                .stroke(PsycheColors.iconAccent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .stroke(PsycheCategoryTint.blue.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .frame(width: diameter, height: diameter)
                 .rotationEffect(angle)
         }

@@ -24,17 +24,6 @@ enum PsycheUIColors {
         )
     }
 
-    // MARK: - Brand
-
-    /// Default monochrome theme accent: black in light mode, white in dark mode.
-    static let themeGold = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let themeGoldDeep = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let themeGoldHighlight = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let themeGoldText = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let themeGoldStroke = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let brandGold = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let toggleOn = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-
     // MARK: - Surfaces
 
     static let bgCanvas = dynamic(light: 0xFFFFFF, dark: 0x000000)
@@ -79,19 +68,8 @@ enum PsycheUIColors {
 
     // MARK: - Interactive
 
-    // Default monochrome interactive colors: black/white primary with the
-    // inverse label. Theme buttons use Apple's default interactive Liquid
-    // Glass; selected chips use the same native glass with a monochrome tint.
     static let interactivePrimaryBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let interactivePrimaryLabel = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let interactiveSelectedBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let interactiveSelectedLabel = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
-    static let interactiveSelectedBorder = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let interactiveSelectedShadow = dynamic(light: 0x000000, lightAlpha: 0.30, dark: 0x000000, darkAlpha: 0.42)
-    static let interactiveCreamTop = dynamic(light: 0xFFFFFF, dark: 0x303030)
-    static let interactiveCreamBottom = dynamic(light: 0xFFFFFF, dark: 0x303030)
-    static let interactiveCreamBorder = dynamic(light: 0xE7E7E4, dark: 0x48484A)
-    static let interactiveCreamShadow = dynamic(light: 0x8E8E93, lightAlpha: 0.20, dark: 0x000000, darkAlpha: 0.42)
+    static let interactivePrimaryLabel = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
     static let interactiveSecondaryBg = dynamic(light: 0xF3F3F3, dark: 0x303030)
     static let interactiveRowPress = dynamic(light: 0xF9F9F9, dark: 0x181818)
     static let interactiveControlDefault = dynamic(light: 0xCDCDCD, dark: 0x414141)
@@ -118,16 +96,6 @@ enum PsycheUIColors {
 }
 
 enum PsycheColors {
-    // MARK: - Brand
-
-    static let themeGold = Color(uiColor: PsycheUIColors.themeGold)
-    static let themeGoldDeep = Color(uiColor: PsycheUIColors.themeGoldDeep)
-    static let themeGoldHighlight = Color(uiColor: PsycheUIColors.themeGoldHighlight)
-    static let themeGoldText = Color(uiColor: PsycheUIColors.themeGoldText)
-    static let themeGoldStroke = Color(uiColor: PsycheUIColors.themeGoldStroke)
-    static let brandGold = Color(uiColor: PsycheUIColors.brandGold)
-    static let toggleOn = Color(uiColor: PsycheUIColors.toggleOn)
-
     // MARK: - Surfaces
 
     static let bgCanvas = Color(uiColor: PsycheUIColors.bgCanvas)
@@ -174,14 +142,6 @@ enum PsycheColors {
 
     static let interactivePrimaryBg = Color(uiColor: PsycheUIColors.interactivePrimaryBg)
     static let interactivePrimaryLabel = Color(uiColor: PsycheUIColors.interactivePrimaryLabel)
-    static let interactiveSelectedBg = Color(uiColor: PsycheUIColors.interactiveSelectedBg)
-    static let interactiveSelectedLabel = Color(uiColor: PsycheUIColors.interactiveSelectedLabel)
-    static let interactiveSelectedBorder = Color(uiColor: PsycheUIColors.interactiveSelectedBorder)
-    static let interactiveSelectedShadow = Color(uiColor: PsycheUIColors.interactiveSelectedShadow)
-    static let interactiveCreamTop = Color(uiColor: PsycheUIColors.interactiveCreamTop)
-    static let interactiveCreamBottom = Color(uiColor: PsycheUIColors.interactiveCreamBottom)
-    static let interactiveCreamBorder = Color(uiColor: PsycheUIColors.interactiveCreamBorder)
-    static let interactiveCreamShadow = Color(uiColor: PsycheUIColors.interactiveCreamShadow)
     static let interactiveSecondaryBg = Color(uiColor: PsycheUIColors.interactiveSecondaryBg)
     static let interactiveRowPress = Color(uiColor: PsycheUIColors.interactiveRowPress)
     static let interactiveControlDefault = Color(uiColor: PsycheUIColors.interactiveControlDefault)

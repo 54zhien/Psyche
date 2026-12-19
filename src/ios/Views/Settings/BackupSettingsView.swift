@@ -214,7 +214,7 @@ struct BackupSettingsView: View {
                     Toggle(isOn: binding(for: category)) {
                         Text(displayName(category))
                     }
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
                 }
 
@@ -287,7 +287,7 @@ struct BackupSettingsView: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection("Encryption") {
                 Toggle("Encrypt Backup", isOn: $encryptBackup.animation(reduceMotion ? nil : .default))
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
             }
             if encryptBackup {
@@ -649,31 +649,19 @@ struct BackupSettingsView: View {
             let t = Task { await runExport() }
             BackupRunController.shared.started(task: t)
         } label: {
-            BackupActionButtonLabel(isRunning: runController.isRunning)
+            HStack(spacing: PsycheSpacing.sm) {
+                PsycheInlineIcon(runController.isRunning ? "stop.fill" : "externaldrive.badge.timemachine")
+                    .accessibilityHidden(true)
+                Text(runController.isRunning ? "Stop Backup" : "Start Backup")
+            }
+            .font(PsycheTypography.titleMedium)
+            .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard - 2 * PsycheSpacing.smPlus)
+            .foregroundStyle(runController.isRunning ? PsycheColors.statusErrorText : PsycheColors.interactivePrimaryLabel)
+            .contentShape(Rectangle())
         }
         // Stop stays available even when a requirement for starting is no longer met.
         .disabled(!runController.isRunning && (selected.isEmpty || !passphraseValid || !hasDestination))
         .padding(.vertical, PsycheSpacing.xs)
-    }
-
-    private struct BackupActionButtonLabel: View {
-        let isRunning: Bool
-
-        init(isRunning: Bool) {
-            self.isRunning = isRunning
-        }
-
-        var body: some View {
-            HStack(spacing: PsycheSpacing.sm) {
-                PsycheInlineIcon(isRunning ? "stop.fill" : "externaldrive.badge.timemachine")
-                    .accessibilityHidden(true)
-                Text(isRunning ? "Stop Backup" : "Start Backup")
-            }
-            .font(PsycheTypography.titleMedium)
-            .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard - 2 * PsycheSpacing.smPlus)
-            .foregroundStyle(isRunning ? PsycheColors.statusErrorText : PsycheColors.interactivePrimaryLabel)
-            .contentShape(Rectangle())
-        }
     }
 
     private var deviceNameSection: some View {
@@ -819,7 +807,7 @@ struct BackupSettingsView: View {
         HStack(spacing: PsycheSpacing.xs) {
             PsycheSettingsNovaNavRow("\(name)", subtitle: "\(subtitle)", systemImage: nil, destination: destination)
             Toggle(name, isOn: enabled)
-                .tint(PsycheColors.toggleOn)
+                .tint(.green)
                 .labelsHidden()
                 .accessibilityLabel(Text(name))
                 .fixedSize()

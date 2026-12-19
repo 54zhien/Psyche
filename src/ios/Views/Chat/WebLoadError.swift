@@ -123,7 +123,7 @@ struct WebLoadErrorOverlay: View {
                 PsycheLabel(AppLocalized("Try Again"), icon: .refresh, iconSize: 15)
                     .font(.subheadline.weight(.medium))
             }
-            .buttonStyle(PsycheCreamProminentButtonStyle())
+            .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .padding(.top, 2)
         }

@@ -39,21 +39,10 @@ private struct PsycheSettingsShowsLeadingIconsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-/// Whether Nostalgia dividers let their hairline run to the trailing screen edge. Only the
-/// Settings root opts in; secondary pages keep the regular 16pt trailing inset.
-private struct PsycheSettingsDividerBleedsTrailingKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
     var psycheSettingsShowsLeadingIcons: Bool {
         get { self[PsycheSettingsShowsLeadingIconsKey.self] }
         set { self[PsycheSettingsShowsLeadingIconsKey.self] = newValue }
-    }
-
-    var psycheSettingsDividerBleedsTrailing: Bool {
-        get { self[PsycheSettingsDividerBleedsTrailingKey.self] }
-        set { self[PsycheSettingsDividerBleedsTrailingKey.self] = newValue }
     }
 }
 
@@ -186,18 +175,16 @@ extension View {
     }
 }
 
-/// Crisp 1pt divider inside a multi-row Settings section.
+/// Delicate 0.5pt hairline divider inside a multi-row outlined capsule section.
 /// Pass `leadingInset: 54` when rows have leading monochrome icons, or `18` when rows are text-only.
 struct PsycheSettingsNovaDivider: View {
     var leadingInset: CGFloat = 0
-    @Environment(\.psycheSettingsDividerBleedsTrailing) private var bleedsTrailing
 
     var body: some View {
         Rectangle()
             .fill(PsycheSettingsHairline.dividerColor)
-            .frame(height: 1)
+            .frame(height: 0.5)
             .padding(.leading, leadingInset)
-            .padding(.trailing, bleedsTrailing ? -PsycheSpacing.lg : 0)
             .accessibilityHidden(true)
     }
 }
@@ -235,9 +222,7 @@ struct PsycheSettingsNovaNavRow<Destination: View, Trailing: View>: View {
     }
 
     var body: some View {
-        NavigationLink(destination: destination()
-            .environment(\.psycheSettingsShowsLeadingIcons, false)
-            .environment(\.psycheSettingsDividerBleedsTrailing, false)) {
+        NavigationLink(destination: destination().environment(\.psycheSettingsShowsLeadingIcons, false)) {
             PsycheSettingsNovaRowContent(
                 title: title,
                 subtitle: subtitle,
@@ -379,7 +364,7 @@ struct PsycheSettingsNovaToggleRow: View {
         HStack(spacing: 14) {
             if showsLeadingIcons, let systemImage {
                 PsycheIconView(systemName: systemImage, size: 25)
-                    .foregroundStyle(PsycheColors.themeGold)
+                    .foregroundStyle(PsycheColors.iconPrimary)
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }
@@ -449,7 +434,7 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
         HStack(spacing: 14) {
             if showsLeadingIcons, let leadingIcon {
                 leadingIcon
-                    .foregroundStyle(titleColor == PsycheColors.statusErrorText ? PsycheColors.statusErrorText : PsycheColors.themeGold)
+                    .foregroundStyle(titleColor == PsycheColors.statusErrorText ? PsycheColors.statusErrorText : PsycheColors.iconPrimary)
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }

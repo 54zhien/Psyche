@@ -139,7 +139,7 @@ struct BotAPISettingsView: View {
                     set: { service.setEnabled($0) }
                 )
             )
-            .tint(PsycheColors.toggleOn)
+            .tint(.green)
             .settingsNovaListCardRow()
 
             HStack(alignment: .top, spacing: 12) {
@@ -284,7 +284,7 @@ struct BotAPISettingsView: View {
                     )
                 )
                 .labelsHidden()
-                .tint(PsycheColors.toggleOn)
+                .tint(.green)
             }
 
             Text(verbatim: AppLocalized("ID: \(endpoint.id)"))

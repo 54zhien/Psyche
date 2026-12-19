@@ -187,7 +187,7 @@ struct MCPFormSheet: View {
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                         .padding(.horizontal, PsycheSpacing.lg)
                         .padding(.vertical, PsycheSpacing.smPlus)
-                        .background { PsycheCreamSurface(shape: Capsule()) }
+                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
                         .padding(.bottom, PsycheSpacing.xxxl)
                         .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -343,15 +343,14 @@ struct MCPFormSheet: View {
                                     .font(PsycheTypography.labelMedium)
                             }
                         }
-                        .psycheThemeLabel()
+                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                         .padding(.horizontal, PsycheSpacing.md)
                         .padding(.vertical, PsycheSpacing.xsPlus)
-                        .background { PsycheCreamSurface(shape: Capsule()) }
-                        .contentShape(Capsule())
+                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
                     }
                     .disabled(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty)
                     .opacity(isAuthorizing || !canSave || oauthClientId.trimmingCharacters(in: .whitespaces).isEmpty ? PsycheMotion.disabledOpacity : 1)
-                    .buttonStyle(PsychePressableButtonStyle())
+                    .buttonStyle(.borderless)
                 }
                 .psycheSettingsFlatRow()
                 if let oauthError {

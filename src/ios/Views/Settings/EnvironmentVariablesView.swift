@@ -31,7 +31,7 @@ struct EnvironmentVariablesView: View {
         List {
             Section {
                 Toggle("Privacy Mode", isOn: $privacy.enabled)
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaListCardRow()
             } footer: {
                 Text("When enabled, any environment variable value that appears in shell-execute output is replaced with a masked form (e.g. `sk-1********ajhks`) before reaching the model. Values shorter than 8 characters become all `*`. The user-visible output in chat is unchanged.")
@@ -331,7 +331,7 @@ private struct EnvVarFormSheet: View {
                 if mode == .edit, initialEnabled != nil {
                     PsycheSettingsNovaSection {
                         Toggle(AppLocalized("Enabled"), isOn: $enabled)
-                            .tint(PsycheColors.toggleOn)
+                            .tint(.green)
                             .settingsNovaControlRow()
                     }
                     .overlay {

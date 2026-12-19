@@ -811,10 +811,11 @@ extension ToolLiveSheet {
                                 if !action.isEmpty {
                                     Text(action)
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                                        .foregroundStyle(.white)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background { PsycheCreamSurface(shape: Capsule()) }
+                                        .background(Color.blue)
+                                        .clipShape(Capsule())
                                 }
                                 if !url.isEmpty {
                                     CopyableURLCapsule(url: url)
@@ -859,10 +860,11 @@ extension ToolLiveSheet {
                             if !action.isEmpty {
                                 Text(action)
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                                    .foregroundStyle(.white)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background { PsycheCreamSurface(shape: Capsule()) }
+                                    .background(Color.blue)
+                                    .clipShape(Capsule())
                             }
                             if !url.isEmpty {
                                 CopyableURLCapsule(url: url)

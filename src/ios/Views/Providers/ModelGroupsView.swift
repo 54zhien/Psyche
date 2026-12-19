@@ -66,7 +66,6 @@ struct ModelGroupsView: View {
                                 editingGroupId = group.id
                             } label: {
                                 PsycheLabel("Edit", icon: .pencil)
-                                    .foregroundStyle(PsycheColors.interactiveSelectedLabel)
                             }
                             .tint(PsycheColors.textAccent)
                         }
@@ -189,7 +188,13 @@ struct ModelGroupsView: View {
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
+                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
                     .padding(.top, PsycheSpacing.sm)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

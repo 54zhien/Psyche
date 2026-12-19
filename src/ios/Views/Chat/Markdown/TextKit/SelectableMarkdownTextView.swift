@@ -654,11 +654,7 @@ final class SelectableMarkdownTextView: UITextView, UIGestureRecognizerDelegate 
         let rect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
 
         let flash = UIView(frame: rect.insetBy(dx: -2, dy: -1))
-        flash.backgroundColor = UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.910, green: 0.761, blue: 0.478, alpha: 0.20)
-                : UIColor(red: 0.659, green: 0.455, blue: 0.133, alpha: 0.16)
-        }
+        flash.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.18)
         flash.layer.cornerRadius = 4
         flash.isUserInteractionEnabled = false
         addSubview(flash)

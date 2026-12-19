@@ -296,7 +296,7 @@ struct AppearanceSettingsView: View {
                     .accessibilityHidden(true)
                 Text(LocalizedStringKey(current.title))
                     .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.themeGoldText)
+                    .foregroundStyle(PsycheColors.textPrimary)
                 SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
             }
         }
@@ -334,7 +334,7 @@ struct AppearanceSettingsView: View {
             PsycheSettingsNovaRowContent(title: "App Language", subtitle: nil, systemImage: nil, tint: nil) {
                 Text(verbatim: languageLabel)
                     .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.themeGoldText)
+                    .foregroundStyle(PsycheColors.textPrimary)
             }
         }
         .buttonStyle(PsychePressableButtonStyle())
@@ -427,7 +427,7 @@ struct AppearanceSettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
             control()
-                .tint(PsycheColors.toggleOn)
+                .tint(.green)
             Text(description)
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
@@ -476,7 +476,7 @@ struct SettingsKeepAwakeSection: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection("Keep Screen Awake") {
                 Toggle(AppLocalized("Keep Screen Awake"), isOn: $keepScreenAwakeDuringTasks)
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
                 if keepScreenAwakeDuringTasks {
                     Picker(AppLocalized("Screen Saver"), selection: $alwaysOnIdleSeconds) {

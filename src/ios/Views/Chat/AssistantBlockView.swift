@@ -1221,7 +1221,7 @@ struct ThinkingLevelSheetView: View {
                 Spacer()
                 if isSelected {
                     PsycheIconView(systemName: "checkmark")
-                        .foregroundStyle(PsycheColors.iconAccent)
+                        .foregroundStyle(.blue)
                         .fontWeight(.semibold)
                 }
             }

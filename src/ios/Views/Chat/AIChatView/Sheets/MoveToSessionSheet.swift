@@ -198,7 +198,7 @@ struct MoveToSessionSheet: View {
                     .font(font).foregroundColor(color)
             }
             result = result + Text(text[range])
-                .font(font).foregroundColor(PsycheColors.themeGoldStroke).bold()
+                .font(font).foregroundColor(PsycheColors.textAccent).bold()
             current = range.upperBound
         }
         if current < text.endIndex {

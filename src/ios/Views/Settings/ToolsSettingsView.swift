@@ -188,7 +188,7 @@ struct ToolsSettingsView: View {
                 Toggle(isOn: $userAskNotify) {
                     Text(AppLocalized("Notify when in the background")).padding(.leading, Self.subRowIndent)
                 }
-                .tint(PsycheColors.toggleOn)
+                .tint(.green)
                 .settingsNovaControlRow()
             }
         }
@@ -206,7 +206,7 @@ struct ToolsSettingsView: View {
                 Text(tool).font(PsycheTypography.code).foregroundStyle(PsycheColors.textSecondary)
             }
         }
-        .tint(PsycheColors.toggleOn)
+        .tint(.green)
     }
 }
 

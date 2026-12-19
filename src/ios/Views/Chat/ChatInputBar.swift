@@ -29,16 +29,18 @@ struct SwipeToSendHint: View {
             let capsuleStart = max(0, armFraction - 0.4)
             let capsuleSpan = max(0.0001, armFraction - capsuleStart)
             let capsuleAlpha = max(0, min(1, (progress - capsuleStart) / capsuleSpan))
-            // Porcelain surface + electric-gold outlined foreground keeps the
-            // floating send hint readable in both light and dark appearances.
-            let chipFg = PsycheColors.interactivePrimaryLabel
+            // `ChatColors.sendButton == UIColor.label` (auto-inverts:
+            // black in light, white in dark). For this floating hint we
+            // need a clearly-contrasting *glyph on top of the circle* and
+            // *text on top of the capsule* — both must use the inverse
+            // (`UIColor.systemBackground`), otherwise dark mode renders
+            // white-on-white and the indicator vanishes (bug 2026-05-18).
+            let chipBg = ChatColors.sendButton
+            let chipFg = Color(UIColor.systemBackground)
             HStack(spacing: 8) {
                 PsycheIconView(.arrowUpCircleFilled, size: 34)
-                    .foregroundStyle(PsycheColors.interactiveSelectedLabel)
+                    .foregroundStyle(chipBg)
                     .background(Circle().fill(chipFg).padding(4))
-                    .overlay {
-                        Circle().strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 0.75).padding(4)
-                    }
                     .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
                 Text(isEnqueue
                      ? AppLocalized("Release to queue")
@@ -47,7 +49,7 @@ struct SwipeToSendHint: View {
                     .foregroundStyle(chipFg)
                     .padding(.horizontal, 14)
                     .frame(height: 34)
-                    .background { PsycheCreamSurface(shape: Capsule()) }
+                    .background(Capsule().fill(chipBg))
                     .shadow(color: Color.black.opacity(0.15), radius: 5, y: 2)
                     .opacity(Double(capsuleAlpha))
             }
@@ -388,7 +390,7 @@ private struct AttachmentChip: View {
                         PsycheIconView(.play, size: 11)
                             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                             .padding(PsycheSpacing.xs)
-                            .background { PsycheCreamSurface(shape: Circle()) }
+                            .background(Circle().fill(PsycheColors.interactivePrimaryBg))
                             .padding(PsycheSpacing.xs)
                     }
                 }

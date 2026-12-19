@@ -97,7 +97,8 @@ private struct OffloadPermissionDialogContent: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
-                .buttonStyle(PsycheCreamProminentButtonStyle())
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
 
                 Button {
                     OffloadPermissionManager.shared.respond(to: request.id, allowed: false)

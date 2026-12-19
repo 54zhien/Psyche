@@ -1195,20 +1195,20 @@ struct InlineVoiceInputView: View {
 
                 switch viewModel.state {
                 case .recording:
-                    InlineVoiceWaveformGlyph(
+                    VoiceWaveformView(
                         levels: Array(viewModel.waveformLevels.suffix(7)),
-                        isTranscribing: viewModel.isTranscribing,
+                        tint: viewModel.isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
                         height: expanded ? PsycheSpacing.xxl : 18
                     )
                 default:
                     if showCancelIcon {
                         PsycheIconView(systemName: "xmark")
                             .font(.system(size: expanded ? 22 : 16, weight: .semibold))
-                            .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
+                            .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
                     } else {
                         PsycheIconView(systemName: "mic.fill")
                             .font(.system(size: expanded ? 24 : 18, weight: .medium))
-                            .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
+                            .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
                     }
                 }
             }
@@ -1231,12 +1231,9 @@ struct InlineVoiceInputView: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: micDiameter, height: micDiameter)
-            } else if viewModel.state == .recording {
-                PsycheCreamSurface(shape: Circle())
-                    .frame(width: micDiameter, height: micDiameter)
             } else {
                 Circle()
-                    .fill(PsycheColors.bgListIcon)
+                    .fill(viewModel.state == .recording ? PsycheColors.interactivePrimaryBg : PsycheColors.bgListIcon)
                     .frame(width: micDiameter, height: micDiameter)
                     .overlay {
                         Circle().strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
@@ -1245,28 +1242,6 @@ struct InlineVoiceInputView: View {
             }
         }
         .shadow(color: .black.opacity(0.14), radius: expanded ? 7 : 5, y: 2)
-    }
-
-    // MARK: - Theme-press waveform
-
-    private struct InlineVoiceWaveformGlyph: View {
-        let levels: [Float]
-        let isTranscribing: Bool
-        let height: CGFloat
-
-        init(levels: [Float], isTranscribing: Bool, height: CGFloat) {
-            self.levels = levels
-            self.isTranscribing = isTranscribing
-            self.height = height
-        }
-
-        var body: some View {
-            VoiceWaveformView(
-                levels: levels,
-                tint: isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
-                height: height
-            )
-        }
     }
 
     // MARK: - [T-ios-context-usage-hint] Usage line in the status row

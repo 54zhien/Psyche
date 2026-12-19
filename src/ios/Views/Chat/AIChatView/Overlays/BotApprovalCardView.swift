@@ -206,12 +206,13 @@ struct BotApprovalCardView: View {
             } label: {
                 Text(AppLocalized("Allow"))
                     .font(PsycheTypography.labelLarge)
-                    .psycheThemeLabel()
+                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: PsycheControlHeight.standard)
-                    .background {
-                        PsycheCreamSurface(shape: RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous))
-                    }
+                    .background(
+                        PsycheColors.interactivePrimaryBg,
+                        in: RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
+                    )
             }
             .buttonStyle(PsychePressableButtonStyle())
             .accessibilityLabel(Text(AppLocalized("Allow tool call once")))

@@ -1,6 +1,5 @@
 import ActivityKit
 import SwiftUI
-import UIKit
 import WidgetKit
 
 @available(iOSApplicationExtension 16.2, *)
@@ -55,7 +54,7 @@ struct AgentLiveActivityWidget: Widget {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 0) {
                                 WidgetPsycheIconView(systemName: "bubble.left.fill", size: 13)
-                                    .foregroundStyle(Color.agentWidgetAccent)
+                                    .foregroundStyle(.blue)
                                     .padding(.trailing, 5)
                                 Text(session.title)
                                     .font(.callout.bold())
@@ -117,7 +116,7 @@ struct AgentLiveActivityWidget: Widget {
                             } else {
                                 HStack(spacing: 5) {
                                     WidgetPsycheIconView(systemName: session.toolIcon, size: 13)
-                                        .foregroundStyle(session.isScheduledWait ? .orange : Color.agentWidgetAccent)
+                                        .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                         .id(session.toolIcon)
                                         .transition(.opacity.animation(.easeInOut(duration: 0.35)))
                                     Text(session.toolStatus)
@@ -254,7 +253,7 @@ struct AgentLockScreenView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         WidgetPsycheIconView(systemName: "bubble.left.fill", size: 13)
-                            .foregroundStyle(Color.agentWidgetAccent)
+                            .foregroundStyle(.blue)
                         Text(session.title)
                             .font(.subheadline.bold())
                             .lineLimit(1)
@@ -299,7 +298,7 @@ struct AgentLockScreenView: View {
                     } else {
                         HStack(spacing: 5) {
                             WidgetPsycheIconView(systemName: session.toolIcon, size: 13)
-                                .foregroundStyle(session.isScheduledWait ? .orange : Color.agentWidgetAccent)
+                                .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                 .id(session.toolIcon)
                                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
                             Text(session.toolStatus)
@@ -337,7 +336,7 @@ struct MinimalIconView: View {
     var body: some View {
         if state.minimalShowsTool && !state.latestToolIcon.isEmpty {
             WidgetPsycheIconView(systemName: state.latestToolIcon, size: 13)
-                .foregroundStyle(Color.agentWidgetAccent)
+                .foregroundStyle(.blue)
                 .id(state.latestToolIcon)
                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
         } else {
@@ -360,7 +359,7 @@ struct CompactTrailingView: View {
     var body: some View {
         let icon = state.currentSession?.toolIcon ?? "ellipsis.circle"
         WidgetPsycheIconView(systemName: icon, size: 16)
-            .foregroundStyle(Color.agentWidgetAccent)
+            .foregroundStyle(.blue)
             .id(icon)
             .transition(.opacity.animation(.easeInOut(duration: 0.35)))
     }
@@ -479,14 +478,4 @@ private func doingSummary(_ count: Int) -> String {
     String(localized: "live_activity.status.doing",
            defaultValue: "\(count) doing",
            comment: "Lock Screen Live Activity badge: how many agent tasks are still running. The number may be placed wherever the language needs it.")
-}
-
-
-private extension Color {
-    /// Default monochrome app accent: black in light mode, white in dark mode.
-    static let agentWidgetAccent = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)
-            : UIColor(red: 0.051, green: 0.051, blue: 0.051, alpha: 1)
-    })
 }

@@ -397,7 +397,7 @@ private struct AddMountSheet: View {
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
                     }
-                    .tint(PsycheColors.toggleOn)
+                    .tint(.green)
                     .settingsNovaControlRow()
                 }
 
