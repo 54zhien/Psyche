@@ -8,7 +8,7 @@
 //  - ScrollView + LazyVStack with Main Bot (Chief) hero card, grouped secondary Bots,
 //    Multi-Bot Rooms, collapsible Active Side Threads, and fallback empty state
 //  - Instant grouped search across Bots, Rooms, and Threads
-//  - Exact 56pt concentric Liquid Glass bottom dock (+ New Bot in Psyche Violet + morphing Search capsule)
+//  - Exact 56pt concentric Liquid Glass bottom dock (+ neutral New Bot + morphing Search capsule)
 //
 
 import SwiftUI
@@ -17,7 +17,7 @@ enum HomeDockMetrics {
     static let pillHeight: CGFloat = 56
     static let topBarControlSize: CGFloat = 44
     static let topBarInsetHeight: CGFloat = 56
-    static let psycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
+    static let botRowHeight: CGFloat = 64
 }
 
 extension ContentView {
@@ -265,12 +265,12 @@ extension ContentView {
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
             .padding(.horizontal, 12)
             .frame(height: HomeDockMetrics.topBarControlSize)
             .modifier(PsycheFloatingGlassSurface(
                 shape: Capsule(),
-                tint: HomeDockMetrics.psycheViolet,
+                tint: PsycheColors.interactivePrimaryBg,
                 interactive: true
             ))
         }
@@ -287,14 +287,14 @@ extension ContentView {
         } label: {
             Text(kind.title)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isSelected ? .white : PsycheColors.textPrimary)
+                .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .padding(.horizontal, 15)
                 .frame(height: HomeDockMetrics.topBarControlSize)
                 .modifier(PsycheFloatingGlassSurface(
                     shape: Capsule(),
-                    tint: isSelected ? HomeDockMetrics.psycheViolet : nil,
+                    tint: isSelected ? PsycheColors.interactivePrimaryBg : nil,
                     interactive: true
                 ))
         }
@@ -311,11 +311,11 @@ extension ContentView {
         } label: {
             Image(systemName: isFilterBarExpanded ? "xmark" : "line.3.horizontal.decrease")
                 .font(.system(size: isFilterBarExpanded ? 18 : 19, weight: .medium))
-                .foregroundStyle(isActiveCollapsed ? .white : PsycheColors.iconPrimary)
+                .foregroundStyle(isActiveCollapsed ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .modifier(PsycheFloatingGlassSurface(
                     shape: Circle(),
-                    tint: isActiveCollapsed ? HomeDockMetrics.psycheViolet : nil,
+                    tint: isActiveCollapsed ? PsycheColors.interactivePrimaryBg : nil,
                     interactive: true
                 ))
         }
@@ -671,11 +671,8 @@ private struct HomeBotListScrollBody: View {
     }
 
     private func botGroupedCard(_ bots: [BotProfile], highlightQuery: String?) -> some View {
-        HomeGroupedCard {
-            ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
-                if index > 0 {
-                    HomeCardDivider(leadingInset: 68)
-                }
+        VStack(spacing: 0) {
+            ForEach(Array(bots.enumerated()), id: \.element.id) { _, bot in
                 HomeBotListRow(
                     bot: bot,
                     isActive: botIsRunning(bot),
@@ -710,10 +707,10 @@ private struct HomeBotListScrollBody: View {
                     Text("New Group Chat")
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .foregroundStyle(HomeDockMetrics.psycheViolet)
+                .foregroundStyle(PsycheColors.textAccent)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+                .background(Capsule().fill(PsycheColors.textAccent.opacity(0.12)))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -826,7 +823,6 @@ private struct HomeBotListScrollBody: View {
                         onTogglePin: { onTogglePin(bot) },
                         onDelete: { onDeleteBot(bot) }
                     )
-                    .padding(.horizontal, 2)
                 }
             }
         }
@@ -962,10 +958,10 @@ private struct HomeBotListScrollBody: View {
                 }
             }
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(HomeDockMetrics.psycheViolet)
+            .foregroundStyle(PsycheColors.textAccent)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+            .background(Capsule().fill(PsycheColors.textAccent.opacity(0.12)))
             .buttonStyle(.plain)
 
             Button {
@@ -1010,7 +1006,7 @@ private struct HomeBotListScrollBody: View {
     ) -> some View {
         VStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(icon, size: 28)
-                .foregroundStyle(HomeDockMetrics.psycheViolet)
+                .foregroundStyle(PsycheColors.iconAccent)
             Text(title)
                 .font(PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -1021,10 +1017,10 @@ private struct HomeBotListScrollBody: View {
             Button(action: action) {
                 Text(buttonTitle)
                     .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
-                    .background(HomeDockMetrics.psycheViolet, in: Capsule())
+                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
             }
             .buttonStyle(PsychePressableButtonStyle())
             .padding(.top, 4)
@@ -1100,7 +1096,7 @@ private struct HomeBottomSearchDock: View {
                                 .lineLimit(1)
                         }
                         .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                         .padding(.horizontal, 26)
                         .frame(height: HomeDockMetrics.pillHeight)
                         .modifier(HomeNewBotGlassCapsule())
@@ -1133,7 +1129,7 @@ private struct HomeBottomSearchDock: View {
                     })
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(PsycheColors.textPrimary)
-                    .tint(HomeDockMetrics.psycheViolet)
+                    .tint(PsycheColors.textAccent)
                     .focused($localFocused)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .submitLabel(.search)
@@ -1308,7 +1304,6 @@ private struct HomeMainBotHeroCard: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         HStack(spacing: PsycheSpacing.md) {
             Button(action: onOpen) {
                 HStack(spacing: PsycheSpacing.md) {
@@ -1325,10 +1320,10 @@ private struct HomeMainBotHeroCard: View {
 
                             Text("Chief")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(HomeDockMetrics.psycheViolet)
+                                .foregroundStyle(PsycheColors.textSecondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.14)))
+                                .background(Capsule().fill(PsycheColors.bgTertiary))
                                 .fixedSize()
                         }
 
@@ -1357,26 +1352,16 @@ private struct HomeMainBotHeroCard: View {
                             Text(verbatim: "\(sideThreadCount)")
                                 .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
                         }
-                        .foregroundStyle(HomeDockMetrics.psycheViolet)
+                        .foregroundStyle(PsycheColors.textSecondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+                        .background(Capsule().fill(PsycheColors.bgTertiary))
                         .fixedSize()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Side Threads (\(sideThreadCount))"))
                 }
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background {
-            shape.fill(PsycheSettingsHairline.cardFill)
-                .shadow(color: HomeDockMetrics.psycheViolet.opacity(0.08), radius: 12, y: 4)
-        }
-        .overlay {
-            shape.strokeBorder(HomeDockMetrics.psycheViolet.opacity(0.24), lineWidth: 1)
-                .allowsHitTesting(false)
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
         .contextMenu {
@@ -1393,27 +1378,19 @@ private struct HomeMainBotHeroCard: View {
     }
 
     private var heroAvatar: some View {
-        SoulIconView(icon: bot.displayIcon, size: 34, botId: bot.id)
-            .frame(width: 44, height: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(HomeDockMetrics.psycheViolet.opacity(0.10))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(
-                        isActive ? PsycheColors.connectionReady : HomeDockMetrics.psycheViolet.opacity(0.22),
-                        lineWidth: isActive ? 1.5 : PsycheSpacing.px
-                    )
-                    .allowsHitTesting(false)
+        SoulIconView(
+            icon: bot.displayIcon,
+            size: HomeDockMetrics.botRowHeight,
+            botId: bot.id
+        )
+        .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
+        .overlay(alignment: .bottomTrailing) {
+            if isActive {
+                HomeBotRunningDot()
+                    .offset(x: 2, y: 2)
             }
-            .overlay(alignment: .bottomTrailing) {
-                if isActive {
-                    HomeBotRunningDot()
-                        .offset(x: 2, y: 2)
-                }
-            }
-            .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1457,10 +1434,10 @@ private struct HomeBotListRow: View {
                             if bot.isMain {
                                 Text("Chief")
                                     .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(HomeDockMetrics.psycheViolet)
+                                    .foregroundStyle(PsycheColors.textSecondary)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
-                                    .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.14)))
+                                    .background(Capsule().fill(PsycheColors.bgTertiary))
                                     .fixedSize()
                             }
                             if bot.isPrivate {
@@ -1515,8 +1492,7 @@ private struct HomeBotListRow: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
         .contentShape(Rectangle())
         .contextMenu {
             Button(action: onEdit) {
@@ -1541,24 +1517,19 @@ private struct HomeBotListRow: View {
     }
 
     private var avatarView: some View {
-        SoulIconView(icon: bot.displayIcon, size: 30, botId: bot.id)
-            .frame(width: 42, height: 42)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(PsycheColors.bgListIcon)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
+        SoulIconView(
+            icon: bot.displayIcon,
+            size: HomeDockMetrics.botRowHeight,
+            botId: bot.id
+        )
+        .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
+        .overlay(alignment: .bottomTrailing) {
+            if isActive {
+                HomeBotRunningDot()
+                    .offset(x: 2, y: 2)
             }
-            .overlay(alignment: .bottomTrailing) {
-                if isActive {
-                    HomeBotRunningDot()
-                        .offset(x: 2, y: 2)
-                }
-            }
-            .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -1863,10 +1834,10 @@ private struct HomeSearchThreadRow: View {
                         if let botName = bot?.name, !botName.isEmpty {
                             Text(verbatim: botName)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(HomeDockMetrics.psycheViolet)
+                                .foregroundStyle(PsycheColors.textSecondary)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
-                                .background(Capsule().fill(HomeDockMetrics.psycheViolet.opacity(0.12)))
+                                .background(Capsule().fill(PsycheColors.bgTertiary))
                                 .lineLimit(1)
                                 .fixedSize()
                         }

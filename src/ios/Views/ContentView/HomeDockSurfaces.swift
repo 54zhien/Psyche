@@ -61,12 +61,12 @@ struct HomeNewBotGlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .glassEffect(.regular.tint(HomeDockMetrics.psycheViolet).interactive(), in: .capsule)
+                .glassEffect(.regular.tint(PsycheColors.interactivePrimaryBg).interactive(), in: .capsule)
                 .contentShape(Capsule())
         } else {
             content
-                .background(HomeDockMetrics.psycheViolet, in: Capsule())
-                .shadow(color: HomeDockMetrics.psycheViolet.opacity(0.28), radius: 10, y: 4)
+                .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
                 .contentShape(Capsule())
         }
     }
