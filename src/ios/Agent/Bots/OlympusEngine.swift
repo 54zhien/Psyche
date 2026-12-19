@@ -341,8 +341,9 @@ enum OlympusEngine {
             currentInk = nil
         }
         for shape in shapes {
-            if currentInk != shape.ink { flush() }
-            currentInk = shape.ink
+            let ink: OlympusInk = shape.ink == .ivory ? palette.decorInk : shape.ink
+            if currentInk != ink { flush() }
+            currentInk = ink
             current.append(shape.polygon)
         }
         flush()

@@ -46,6 +46,15 @@ struct OlympusPalette: Equatable, Sendable {
         case .accent: return accent
         }
     }
+
+    /// Ink for secondary decor strokes. The source decoration layer was drawn
+    /// in ivory on dark chrome; on a cream page ivory disappears, so lines take
+    /// the body ink instead — except for very dark bodies (Hades), where the
+    /// accent stays readable on both backgrounds.
+    var decorInk: OlympusInk {
+        let luminance = 0.2126 * body.r + 0.7152 * body.g + 0.0722 * body.b
+        return luminance < 0.18 ? .accent : .body
+    }
 }
 
 // MARK: - Rig
@@ -182,11 +191,11 @@ enum OlympusGod: String, CaseIterable, Identifiable, Sendable {
         case .demeter: return OlympusPalette(body: OlympusRGB(hex: 0xB98A3C), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF4D06F))
         case .athena: return OlympusPalette(body: OlympusRGB(hex: 0x5D7F78), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF2C14E))
         case .apollo: return OlympusPalette(body: OlympusRGB(hex: 0xE2923A), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xFFE08A))
-        case .artemis: return OlympusPalette(body: OlympusRGB(hex: 0x6F95AD), ivory: OlympusRGB(hex: 0xF5FAFD), accent: OlympusRGB(hex: 0xE9F3F7))
+        case .artemis: return OlympusPalette(body: OlympusRGB(hex: 0x6F95AD), ivory: OlympusRGB(hex: 0xF5FAFD), accent: OlympusRGB(hex: 0xE2B85C))
         case .ares: return OlympusPalette(body: OlympusRGB(hex: 0xB6453C), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF2C14E))
-        case .aphrodite: return OlympusPalette(body: OlympusRGB(hex: 0xD9789A), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF8D7C4))
+        case .aphrodite: return OlympusPalette(body: OlympusRGB(hex: 0xD9789A), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF2B677))
         case .hephaestus: return OlympusPalette(body: OlympusRGB(hex: 0xA75D2B), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF0B35A))
-        case .hermes: return OlympusPalette(body: OlympusRGB(hex: 0x3FA7A0), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF5D27A))
+        case .hermes: return OlympusPalette(body: OlympusRGB(hex: 0x2F9E7C), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF5D27A))
         case .dionysus: return OlympusPalette(body: OlympusRGB(hex: 0x7A4C9C), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0x9BCB6B))
         case .hades: return OlympusPalette(body: OlympusRGB(hex: 0x3B3269), ivory: OlympusRGB(hex: 0xF2EEFF), accent: OlympusRGB(hex: 0xA98BFF))
         case .persephone: return OlympusPalette(body: OlympusRGB(hex: 0xB0639F), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0x9CCB78))
