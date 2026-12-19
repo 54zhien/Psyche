@@ -470,7 +470,8 @@ struct SoulIconView: View {
     var body: some View {
         if let god = OlympusGod.parse(icon: icon) {
             // Animated Greek avatar: code-projected every frame, no bitmap.
-            OlympusAvatarView(god: god, size: size)
+            // Small list glyphs stay still; larger/presence surfaces animate.
+            OlympusAvatarView(god: god, size: size, animated: size >= 28)
         } else if let image = SoulIconImage.decode(icon) {
             Image(uiImage: image)
                 .resizable()

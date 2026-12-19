@@ -196,7 +196,7 @@ struct OlympusGodPickerSheet: View {
             dismiss()
         } label: {
             VStack(spacing: 6) {
-                OlympusAvatarView(god: god, size: 84)
+                OlympusAvatarView(god: god, size: 84, animated: selected)
                 Text(verbatim: god.displayName)
                     .font(.headline)
                     .foregroundStyle(.primary)

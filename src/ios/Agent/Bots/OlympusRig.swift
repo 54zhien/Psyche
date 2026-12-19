@@ -53,7 +53,7 @@ struct OlympusPalette: Equatable, Sendable {
     /// accent stays readable on both backgrounds.
     var decorInk: OlympusInk {
         let luminance = 0.2126 * body.r + 0.7152 * body.g + 0.0722 * body.b
-        return luminance < 0.28 ? .accent : .body
+        return luminance < 0.34 ? .accent : .body
     }
 }
 
@@ -197,7 +197,7 @@ enum OlympusGod: String, CaseIterable, Identifiable, Sendable {
         case .hephaestus: return OlympusPalette(body: OlympusRGB(hex: 0xA75D2B), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF0B35A))
         case .hermes: return OlympusPalette(body: OlympusRGB(hex: 0x2F9E7C), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF5D27A))
         case .dionysus: return OlympusPalette(body: OlympusRGB(hex: 0x7A4C9C), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0x9BCB6B))
-        case .hades: return OlympusPalette(body: OlympusRGB(hex: 0x3B3269), ivory: OlympusRGB(hex: 0xF2EEFF), accent: OlympusRGB(hex: 0xA98BFF))
+        case .hades: return OlympusPalette(body: OlympusRGB(hex: 0x5648AC), ivory: OlympusRGB(hex: 0xF2EEFF), accent: OlympusRGB(hex: 0xA98BFF))
         case .persephone: return OlympusPalette(body: OlympusRGB(hex: 0xB0639F), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0x9CCB78))
         case .hestia: return OlympusPalette(body: OlympusRGB(hex: 0xC96A3D), ivory: OlympusRGB(hex: 0xFFF7E8), accent: OlympusRGB(hex: 0xF6C56B))
         }
