@@ -238,7 +238,7 @@ final class OlympusRuntime {
     private var clipStartedAt: Double = 0
     private var holdDeadline: Double?
     private var shuffleBag: [String] = []
-    private var rng = SystemRandomNumberGenerator()
+    private var shuffleCycle: Int = 0
 
     // State-transition bridge (0.35s exponential blend from the previous pose)
     private var bridgeFromPose: OlympusPose?
@@ -253,6 +253,9 @@ final class OlympusRuntime {
         configureState(state, at: time, capturingBridge: false)
         pose = currentSampledPose(at: time)
         bridgeFromPose = nil
+        // The first advance() measures elapsed time from creation so springs
+        // start moving immediately instead of losing that first interval.
+        lastAdvanceTime = time
     }
 
     // MARK: State control
@@ -421,8 +424,12 @@ final class OlympusRuntime {
         guard !clipPool.isEmpty else { return "Idle_B" }
         if clipPool.count == 1 { return clipPool[0] }
         if shuffleBag.isEmpty {
-            shuffleBag = clipPool.shuffled(using: &rng)
-            if !initial, let last = shuffleBag.last, last == currentClipName, shuffleBag.count > 1 {
+            // Deterministic pool rotation: varies clip order without relying
+            // on global randomness, so identical runtimes stay identical.
+            shuffleCycle += 1
+            let shift = (shuffleCycle * 2 + stateName.count) % clipPool.count
+            shuffleBag = Array(clipPool[shift...] + clipPool[..<shift])
+            if !initial, shuffleBag.count > 1, shuffleBag.last == currentClipName {
                 shuffleBag.swapAt(0, shuffleBag.count - 1)
             }
         }
@@ -433,8 +440,8 @@ final class OlympusRuntime {
         // Hold-timer states (blocked -> drowsy after 120s, waking -> idle after 1.6s)
         if let deadline = holdDeadline {
             if time >= deadline, let next = stateNext {
-                carryBridge(at: time)
-                configureState(next, at: time, capturingBridge: true)
+                carryBridge(at: deadline)
+                configureState(next, at: deadline, capturingBridge: true)
             }
             return
         }
@@ -444,18 +451,31 @@ final class OlympusRuntime {
         guard elapsed >= clip.duration else { return }
 
         if isSequence {
-            sequenceCursor += 1
-            if sequenceCursor < sequenceClips.count {
-                clipStartedAt = time
-                currentClipName = sequenceClips[sequenceCursor]
-            } else if let next = stateNext {
-                carryBridge(at: time)
-                configureState(next, at: time, capturingBridge: true)
-            } else {
-                sequenceCursor = 0
-                clipStartedAt = time
-                currentClipName = sequenceClips.first ?? "Idle_B"
+            // One-shot state: clips play back to back on their natural
+            // boundaries, then the state hands over to its `next` state.
+            var cursor = sequenceCursor
+            var started = clipStartedAt
+            var duration = clip.duration
+            while time - started >= duration {
+                started += duration
+                cursor += 1
+                if cursor < sequenceClips.count {
+                    currentClipName = sequenceClips[cursor]
+                } else if let next = stateNext {
+                    sequenceCursor = cursor
+                    clipStartedAt = started
+                    carryBridge(at: started)
+                    configureState(next, at: started, capturingBridge: true)
+                    return
+                } else {
+                    cursor = 0
+                    currentClipName = sequenceClips.first ?? "Idle_B"
+                }
+                duration = OlympusClips.all[currentClipName]?.duration ?? 0
+                if duration <= 0 { break }
             }
+            sequenceCursor = cursor
+            clipStartedAt = started
             return
         }
 
@@ -510,7 +530,6 @@ final class OlympusRuntime {
 
     private func blendedPose(at time: Double) -> OlympusPose {
         var sampled = currentSampledPose(at: time)
-        sampled.expression = currentExpression
 
         // Gaze tilts the head the same way the reference look presets do
         // (up/down by ±20° pitch, left/right by ±20° yaw).

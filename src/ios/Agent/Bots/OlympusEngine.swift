@@ -318,7 +318,10 @@ enum OlympusEngine {
     // MARK: Helpers
 
     private static func group(_ ink: OlympusInk, palette: OlympusPalette, _ polygons: [OlympusPolygon]) -> OlympusFrame.FillGroup {
-        OlympusFrame.FillGroup(ink: ink, color: palette.color(for: ink), polygons: polygons)
+        // Drop numerical slivers: zero-width satellites / collapsed rays would
+        // otherwise produce degenerate paths that the nonzero fill ignores.
+        let clean = polygons.filter { $0.count >= 3 && abs(OlympusGeometry.signedArea($0)) > 0.01 }
+        return OlympusFrame.FillGroup(ink: ink, color: palette.color(for: ink), polygons: clean)
     }
 
     private static func appendDecor(
