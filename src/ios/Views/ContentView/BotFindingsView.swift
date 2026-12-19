@@ -102,7 +102,6 @@ struct BotFindingsView: View {
                 Text(verbatim: statusLabel(item.status))
                     .font(PsycheTypography.labelSmall)
                     .foregroundStyle(item.isOpen ? PsycheColors.textAccent : PsycheColors.textTertiary)
-                    .psycheGoldOutline(item.isOpen)
                     .padding(.horizontal, PsycheSpacing.xsPlus)
                     .padding(.vertical, PsycheSpacing.xxs)
                     .background(PsycheColors.bgTertiary, in: Capsule())

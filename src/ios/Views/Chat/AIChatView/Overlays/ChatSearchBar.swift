@@ -161,7 +161,6 @@ struct ChatSearchBar: View {
             Text(ChatSearchController.noticeText(notice))
                 .font(PsycheTypography.labelMedium)
                 .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                .psycheGoldOutline()
                 .padding(.horizontal, PsycheSpacing.md)
                 .padding(.vertical, PsycheSpacing.xsPlus)
                 .background { PsycheCreamSurface(shape: Capsule()) }

@@ -411,7 +411,6 @@ struct ContainerNetworkSection: View {
                 Button("Save DNS Servers") { save() }
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
-                    .psycheGoldOutline()
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(!parsed.invalid.isEmpty || parsed.servers.isEmpty || !draftChanged)
                     .psycheGroupedRow()

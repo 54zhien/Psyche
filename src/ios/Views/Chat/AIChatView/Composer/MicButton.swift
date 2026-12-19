@@ -67,7 +67,6 @@ struct MicButton: View {
             }
         }
             .foregroundStyle(glyphForeground)
-            .psycheGoldOutline(isHoldingDictation && holdTarget != .cancel)
             .frame(width: Self.diameter, height: Self.diameter)
             .background {
                 if isHoldingDictation {

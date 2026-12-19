@@ -146,7 +146,6 @@ struct BotApprovalCardView: View {
         HStack(spacing: PsycheSpacing.sm) {
             PsycheIconView(systemName: "wrench.and.screwdriver", size: 13, fallbackWeight: .medium)
                 .foregroundStyle(PsycheColors.iconAccent)
-                .psycheGoldOutline()
             Text(verbatim: request.toolName)
                 .font(PsycheTypography.code)
                 .foregroundStyle(PsycheColors.textPrimary)

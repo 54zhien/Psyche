@@ -763,7 +763,6 @@ struct AOJITSettingsSection: View {
                 }
                 .font(PsycheTypography.labelMedium)
                 .foregroundStyle(PsycheColors.textAccent)
-                .psycheGoldOutline()
                 .padding(.horizontal, PsycheSpacing.md)
                 .padding(.vertical, PsycheSpacing.xsPlus)
                 .background(PsycheColors.bgSecondary, in: Capsule())

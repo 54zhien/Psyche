@@ -482,7 +482,6 @@ struct SpeechPlayerControl: View {
             : (state.isMuted ? PsycheColors.iconSecondary : PsycheColors.iconAccent)
         PsycheIconView(state.isMuted ? .speakerMuted : .speaker, size: size)
             .foregroundStyle(tint)
-            .psycheGoldOutline(!state.isMuted && !showFailureFlash)
             .overlay {
                 // Rotating 75° gold arc around the icon while synthesizing.
                 if voicePlayer.isSynthesizing && !state.isMuted && !showFailureFlash {
@@ -502,7 +501,6 @@ struct SpeechPlayerControl: View {
                 Text(Self.speedLabel(state.speechSpeed))
                     .font(PsycheTypography.labelSmall.monospacedDigit())
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.xs)
                     .padding(.vertical, PsycheSpacing.px)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -611,7 +609,6 @@ struct SpeechPlayerControl: View {
                     .font(PsycheTypography.labelSmall.weight(.bold).monospacedDigit())
                     .lineLimit(1)
                     .foregroundStyle(state.speechSpeed > 1.0 ? PsycheColors.textAccent : PsycheColors.textSecondary)
-                    .psycheGoldOutline(state.speechSpeed > 1.0)
                     // Fixed width sized for the widest label ("1.25×") so cycling
                     // through speeds doesn't change the chip width (→ no jitter).
                     .frame(width: 34)

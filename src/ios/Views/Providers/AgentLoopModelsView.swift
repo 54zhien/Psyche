@@ -60,7 +60,6 @@ struct AgentLoopModelsSection: View {
                 PsycheLabel("Add Models or Groups", icon: .plusCircle, iconSize: 16)
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textAccent)
-                    .psycheGoldOutline()
             }
             .psycheSettingsFlatRow()
         } header: {
@@ -212,7 +211,6 @@ struct AddAgentLoopGroupsSheet: View {
                     HStack(spacing: PsycheSpacing.smPlus) {
                         PsycheIconView(systemName: selectedGroupIds.contains(group.id) ? "checkmark.circle.fill" : "circle", size: 20)
                             .foregroundStyle(selectedGroupIds.contains(group.id) ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
-                            .psycheGoldOutline(selectedGroupIds.contains(group.id))
                             .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {

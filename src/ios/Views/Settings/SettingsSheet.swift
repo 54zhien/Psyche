@@ -302,7 +302,6 @@ struct SettingsSheet: View {
         text
             .font(PsycheTypography.bodyLarge)
             .foregroundStyle(PsycheColors.themeGoldText)
-            .psycheGoldOutline()
             .multilineTextAlignment(.trailing)
     }
 
@@ -532,7 +531,6 @@ struct SettingsNovaPickerLabel: View {
             value
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.themeGoldText)
-                .psycheGoldOutline()
                 .multilineTextAlignment(.trailing)
             SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
         }

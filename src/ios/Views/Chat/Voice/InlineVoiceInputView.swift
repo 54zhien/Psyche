@@ -1205,12 +1205,10 @@ struct InlineVoiceInputView: View {
                         PsycheIconView(systemName: "xmark")
                             .font(.system(size: expanded ? 22 : 16, weight: .semibold))
                             .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
-                            .psycheGoldOutline(!viewModel.isTranscribing && viewModel.state == .recording)
                     } else {
                         PsycheIconView(systemName: "mic.fill")
                             .font(.system(size: expanded ? 24 : 18, weight: .medium))
                             .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
-                            .psycheGoldOutline(!viewModel.isTranscribing && viewModel.state == .recording)
                     }
                 }
             }
@@ -1268,7 +1266,6 @@ struct InlineVoiceInputView: View {
                 tint: isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
                 height: height
             )
-            .psycheGoldOutline(!isTranscribing)
         }
     }
 

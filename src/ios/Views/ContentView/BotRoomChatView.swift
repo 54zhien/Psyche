@@ -738,7 +738,6 @@ struct BotRoomSettingsSheet: View {
                                     Spacer(minLength: 0)
                                     PsycheIconView(systemName: isMember ? "checkmark.circle.fill" : "circle", size: 20)
                                         .foregroundStyle(isMember ? PsycheColors.themeGold : PsycheColors.textTertiary)
-                                        .psycheGoldOutline(isMember)
                                 }
                                 .contentShape(Rectangle())
                             }

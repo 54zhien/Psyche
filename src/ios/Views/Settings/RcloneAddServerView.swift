@@ -203,7 +203,6 @@ struct RcloneAddServerView: View {
                         if backend?.type == b.type {
                             PsycheIconView(systemName: "checkmark")
                                 .foregroundStyle(PsycheColors.iconAccent)
-                                .psycheGoldOutline()
                         }
                     }
                 }

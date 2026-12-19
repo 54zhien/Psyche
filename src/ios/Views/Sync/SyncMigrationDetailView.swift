@@ -451,7 +451,6 @@ struct SyncMigrationDetailView: View {
                         Text("Reset Migration Progress")
                             .font(PsycheTypography.bodyLarge)
                             .foregroundStyle(PsycheColors.textAccent)
-                            .psycheGoldOutline()
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     .buttonStyle(PsychePressableButtonStyle())
@@ -786,7 +785,6 @@ struct SyncMigrationDetailView: View {
                 }
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textAccent)
-                .psycheGoldOutline()
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .buttonStyle(PsychePressableButtonStyle())
@@ -816,7 +814,6 @@ struct SyncMigrationDetailView: View {
                     if row.isOwn {
                         PsycheIconView(.personCropCircleFilled, size: 14)
                             .foregroundStyle(PsycheColors.textAccent)
-                            .psycheGoldOutline()
                             .accessibilityLabel(Text("This device"))
                     }
                 }

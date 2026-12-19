@@ -549,7 +549,6 @@ struct BackupSettingsView: View {
                     PsycheInlineIcon(d.error != nil ? "exclamationmark.triangle.fill" : d.finishedAt != nil ? "checkmark.circle.fill" : "arrow.up.circle")
                         .foregroundStyle(d.error != nil ? PsycheColors.statusWarningText
                                          : d.finishedAt != nil ? PsycheColors.statusSuccessText : PsycheColors.iconAccent)
-                        .psycheGoldOutline(d.error == nil && d.finishedAt == nil)
                         .accessibilityHidden(true)
                     Text(d.name).font(.callout)
                     Spacer()
@@ -673,7 +672,6 @@ struct BackupSettingsView: View {
             .font(PsycheTypography.titleMedium)
             .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard - 2 * PsycheSpacing.smPlus)
             .foregroundStyle(isRunning ? PsycheColors.statusErrorText : PsycheColors.interactivePrimaryLabel)
-            .psycheGoldOutline(!isRunning)
             .contentShape(Rectangle())
         }
     }

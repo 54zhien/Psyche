@@ -88,7 +88,6 @@ struct AIDataSharingConsentView: View {
                     Link("Read our full Privacy Policy", destination: URL(string: "https://54zhien.github.io/Psyche/privacy-policy.html")!)
                         .font(PsycheTypography.sectionHeader)
                         .foregroundStyle(PsycheColors.textLink)
-                        .psycheGoldOutline()
 
                     Spacer(minLength: PsycheSpacing.s64)
                 }

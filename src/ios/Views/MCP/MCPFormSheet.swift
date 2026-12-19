@@ -185,7 +185,6 @@ struct MCPFormSheet: View {
                     PsycheLabel(AppLocalized("Copied"), icon: .checkCircleFilled, iconSize: 16)
                         .font(PsycheTypography.titleSmall)
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                        .psycheGoldOutline()
                         .padding(.horizontal, PsycheSpacing.lg)
                         .padding(.vertical, PsycheSpacing.smPlus)
                         .background { PsycheCreamSurface(shape: Capsule()) }
@@ -670,7 +669,6 @@ struct MCPFormSheet: View {
                 PsycheLabel(AppLocalized("Add"), icon: .plusCircle, iconSize: 18)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
-                    .psycheGoldOutline()
             }
             .buttonStyle(PsychePressableButtonStyle())
             .psycheSettingsFlatRow()

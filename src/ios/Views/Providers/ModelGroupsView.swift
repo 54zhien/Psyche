@@ -187,7 +187,6 @@ struct ModelGroupsView: View {
                 Text(msg)
                     .font(PsycheTypography.labelLarge)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }

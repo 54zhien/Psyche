@@ -782,7 +782,6 @@ struct UnifiedModelPicker: View {
                         PsycheLabel("Create group from models…", icon: .folderPlus, iconSize: 16)
                             .font(PsycheTypography.bodyMedium.weight(.medium))
                             .foregroundStyle(PsycheColors.textAccent)
-                            .psycheGoldOutline()
                     }
                     .modelPickerRow(settings: usesSettingsChrome)
                 }
@@ -999,7 +998,6 @@ struct UnifiedModelPicker: View {
         HStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
                 .foregroundStyle(isSelected ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
-                .psycheGoldOutline(isSelected)
                 .accessibilityHidden(true)
             PsycheIconView(.navModelGroups)
                 .font(PsycheTypography.bodySmall)
@@ -1028,7 +1026,6 @@ struct UnifiedModelPicker: View {
                 Text("Default (badge)", comment: "Short tag on the default model group in the model picker; keep it as short as possible")
                     .font(PsycheTypography.labelSmall.weight(.semibold))
                     .foregroundStyle(PsycheColors.textAccent)
-                    .psycheGoldOutline()
                     .lineLimit(1)
                     .padding(.horizontal, PsycheSpacing.xsPlus)
                     .padding(.vertical, 1)
@@ -1267,7 +1264,6 @@ struct UnifiedModelPicker: View {
         HStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(systemName: isActive ? "checkmark.circle.fill" : "circle", size: 17)
                 .foregroundStyle(isActive ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
-                .psycheGoldOutline(isActive)
                 .accessibilityHidden(true)
 
             providerDot(entry.model.provider)
@@ -1508,7 +1504,6 @@ struct UnifiedModelPicker: View {
                             .font(PsycheTypography.bodySmall.monospacedDigit())
                     }
                     .foregroundStyle(PsycheColors.textAccent)
-                    .psycheGoldOutline()
                 }
                 .modelPickerRow(settings: usesSettingsChrome,
                                 position: settingsPosition(visibleEntries.count, of: rowCount))
@@ -1598,7 +1593,6 @@ struct UnifiedModelPicker: View {
         return HStack(spacing: PsycheSpacing.smPlus) {
                 PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
                     .foregroundStyle(isSelected ? PsycheColors.iconAccent : PsycheColors.iconTertiary)
-                    .psycheGoldOutline(isSelected)
                     .accessibilityHidden(true)
 
                 PsycheIconView(systemName: traits.iconSymbol, size: 11)

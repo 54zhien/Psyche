@@ -713,7 +713,6 @@ struct DirectoryPickerView: View {
                             Text(pathComponents[index])
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(isCurrent ? PsycheColors.textPrimary : PsycheColors.textAccent)
-                                .psycheGoldOutline(!isCurrent)
                                 .padding(.horizontal, PsycheSpacing.sm)
                                 .padding(.vertical, PsycheSpacing.xs)
                                 .background(

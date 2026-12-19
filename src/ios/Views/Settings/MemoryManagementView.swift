@@ -83,7 +83,6 @@ struct MemoryManagementView: View {
                 Text(msg)
                     .font(PsycheTypography.titleSmall)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }

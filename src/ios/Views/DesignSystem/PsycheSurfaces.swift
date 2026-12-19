@@ -62,32 +62,10 @@ extension View {
         environment(\.psycheThemeSelected, isSelected)
     }
 
-    /// Electric-gold label on porcelain glass; flips to the dark gold selected
-    /// label only when selected (never on press).
+    /// Solid electric-gold label on porcelain-white; flips to the dark gold
+    /// selected label only when selected (never on press).
     func psycheThemeLabel(isEnabled: Bool = true) -> some View {
         modifier(PsycheThemeLabelModifier(isEnabled: isEnabled))
-    }
-
-    /// Thin dark-gold outline that keeps #F5DC1C foregrounds crisp and legible
-    /// on white porcelain glass and system backgrounds.
-    func psycheGoldOutline(_ isActive: Bool = true, opacity: Double = 1) -> some View {
-        modifier(PsycheGoldOutlineModifier(isActive: isActive, opacity: opacity))
-    }
-}
-
-private struct PsycheGoldOutlineModifier: ViewModifier {
-    let isActive: Bool
-    let opacity: Double
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isActive {
-            content
-                .shadow(color: PsycheColors.themeGoldStroke.opacity(opacity), radius: 0, x: 0.55, y: 0.55)
-                .shadow(color: PsycheColors.themeGoldStroke.opacity(opacity), radius: 0, x: -0.55, y: -0.55)
-        } else {
-            content
-        }
     }
 }
 
@@ -104,15 +82,13 @@ private struct PsycheThemeLabelModifier: ViewModifier {
         } else {
             color = isSelected ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel
         }
-        return content
-            .foregroundStyle(color)
-            .psycheGoldOutline(!isSelected, opacity: isEnabled ? 1 : 0.45)
+        return content.foregroundStyle(color)
     }
 }
 
-/// Shared porcelain-glass/electric-gold theme button style. `isSelected` keeps
-/// a chip in its selected (electric-gold glass + dark label) appearance; presses
-/// use the default interactive glass response without swapping the color.
+/// Shared solid-white/electric-gold theme button style. `isSelected` keeps a
+/// chip in its selected (flat electric-gold + dark label) appearance; presses
+/// only use the existing opacity feedback without swapping the color.
 struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     let shape: S
     var isSelected: Bool = false
@@ -128,7 +104,6 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(isSelected ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel)
-            .psycheGoldOutline(!isSelected)
             .background {
                 PsycheCreamSurface(shape: shape, isActive: isSelected)
             }
@@ -141,18 +116,15 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     }
 }
 
-/// Unified Liquid Glass theme surface used by every theme button and
-/// selectable chip. Idle uses Apple's default interactive glass with a very
-/// white porcelain overlay (#FFFFFF → #F7F7F5, #E7E7E4 rim, white 70%
-/// highlight, neutral light-grey shadow) and an electric-gold outlined label.
-/// Selected swaps to the electric-gold surface (#F5DC1C) with a thin dark-gold
-/// outline (#7A5F00) and dark selected label.
+/// Unified flat theme surface used by every theme button and selectable chip.
+/// Idle is opaque pure white in both light and dark mode; selected is flat
+/// electric gold (#F5DC1C). Both states use a single flat border and external
+/// shadow only — no gradients, glass material, highlight, or inner shadow.
 struct PsycheCreamSurface<S: InsettableShape>: View {
     let shape: S
     var isActive: Bool? = nil
 
     @Environment(\.psycheThemeSelected) private var isSelected
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(shape: S, isActive: Bool? = nil) {
         self.shape = shape
@@ -162,7 +134,9 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
     private var active: Bool { isActive ?? isSelected }
 
     var body: some View {
-        surfaceView
+        shape
+            .fill(active ? PsycheColors.interactiveSelectedBg : PsycheColors.interactiveCreamTop)
+            .overlay { rimLayer }
             .shadow(
                 color: active ? PsycheColors.interactiveSelectedShadow : PsycheColors.interactiveCreamShadow,
                 radius: active ? 9 : 8,
@@ -171,98 +145,13 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
             )
     }
 
-    @ViewBuilder
-    private var surfaceView: some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            shape
-                .fill(Color.clear)
-                .glassEffect(.regular.interactive(), in: shape)
-                .overlay { tintLayer }
-                .overlay { specularLayer }
-                .overlay { rimLayer }
-        } else if reduceTransparency {
-            ZStack {
-                shape.fill(active ? PsycheColors.interactiveSelectedBg : PsycheColors.interactiveCreamTop)
-                tintLayer
-                specularLayer
-                rimLayer
-            }
-        } else {
-            ZStack {
-                shape.fill(.ultraThinMaterial)
-                tintLayer
-                specularLayer
-                rimLayer
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var tintLayer: some View {
-        if active {
-            shape.fill(
-                LinearGradient(
-                    stops: [
-                        .init(color: PsycheColors.themeGoldHighlight.opacity(0.95), location: 0.0),
-                        .init(color: PsycheColors.themeGold.opacity(0.96), location: 0.26),
-                        .init(color: PsycheColors.themeGold.opacity(0.98), location: 0.64),
-                        .init(color: PsycheColors.themeGoldDeep.opacity(0.96), location: 1.0)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-        } else {
-            shape.fill(
-                LinearGradient(
-                    stops: [
-                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.88), location: 0.0),
-                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.82), location: 0.48),
-                        .init(color: PsycheColors.interactiveCreamBottom.opacity(0.88), location: 1.0)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-        }
-    }
-
-    private var specularLayer: some View {
-        shape.fill(
-            LinearGradient(
-                stops: [
-                    .init(color: Color.white.opacity(active ? 0.52 : 0.70), location: 0.0),
-                    .init(color: Color.white.opacity(0.0), location: active ? 0.34 : 0.42),
-                    .init(color: Color.white.opacity(0.0), location: 0.72),
-                    .init(
-                        color: (active ? PsycheColors.themeGoldStroke : PsycheColors.interactiveCreamBorder)
-                            .opacity(active ? 0.30 : 0.45),
-                        location: 1.0
-                    )
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .allowsHitTesting(false)
-    }
-
-    @ViewBuilder
     private var rimLayer: some View {
-        if active {
-            shape.strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 1)
-                .allowsHitTesting(false)
-        } else {
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.88), PsycheColors.interactiveCreamBorder],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 0.75
+        shape
+            .strokeBorder(
+                active ? PsycheColors.themeGoldStroke : PsycheColors.interactiveCreamBorder,
+                lineWidth: active ? 1 : 0.75
             )
             .allowsHitTesting(false)
-        }
     }
 }
 

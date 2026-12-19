@@ -225,7 +225,6 @@ struct BotRoutineListView: View {
         return Text(verbatim: label)
             .font(PsycheTypography.labelSmall)
             .foregroundStyle(color)
-            .psycheGoldOutline(!routine.isPaused && routine.enabled)
             .padding(.horizontal, PsycheSpacing.xsPlus)
             .padding(.vertical, PsycheSpacing.xxs)
             .background(PsycheColors.bgTertiary, in: Capsule())

@@ -297,7 +297,6 @@ struct AppearanceSettingsView: View {
                 Text(LocalizedStringKey(current.title))
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.themeGoldText)
-                    .psycheGoldOutline()
                 SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
             }
         }
@@ -336,7 +335,6 @@ struct AppearanceSettingsView: View {
                 Text(verbatim: languageLabel)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.themeGoldText)
-                    .psycheGoldOutline()
             }
         }
         .buttonStyle(PsychePressableButtonStyle())

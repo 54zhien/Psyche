@@ -315,7 +315,6 @@ private struct MemoryContentView: View {
                 Text("Saved")
                     .font(PsycheTypography.titleSmall)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -433,7 +432,6 @@ private struct MemoryWriteDetailView: View {
                 Text("Saved")
                     .font(PsycheTypography.titleSmall)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }

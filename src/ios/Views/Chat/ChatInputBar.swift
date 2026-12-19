@@ -45,7 +45,6 @@ struct SwipeToSendHint: View {
                      : AppLocalized("Release to send"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(chipFg)
-                    .psycheGoldOutline()
                     .padding(.horizontal, 14)
                     .frame(height: 34)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -388,7 +387,6 @@ private struct AttachmentChip: View {
                     if isVideo {
                         PsycheIconView(.play, size: 11)
                             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                            .psycheGoldOutline()
                             .padding(PsycheSpacing.xs)
                             .background { PsycheCreamSurface(shape: Circle()) }
                             .padding(PsycheSpacing.xs)

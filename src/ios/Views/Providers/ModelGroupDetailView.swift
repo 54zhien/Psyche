@@ -123,7 +123,6 @@ struct ModelGroupDetailView: View {
                         }
                         .font(PsycheTypography.labelMedium)
                         .foregroundStyle(PsycheColors.textAccent)
-                        .psycheGoldOutline()
                     }
                 }
                 .psycheSettingsFlatRow()
@@ -241,7 +240,6 @@ struct ModelGroupDetailView: View {
                     PsycheLabel("Add Models", icon: .plusCircle, iconSize: 16)
                         .font(PsycheTypography.bodyMedium.weight(.medium))
                         .foregroundStyle(PsycheColors.textAccent)
-                        .psycheGoldOutline()
                 }
                 .psycheSettingsFlatRow()
             } header: {
@@ -673,7 +671,6 @@ private struct ContextLimitSlider: View {
                 Text(currentLabel)
                     .font(PsycheTypography.labelLarge.monospacedDigit())
                     .foregroundStyle(PsycheColors.textAccent)
-                    .psycheGoldOutline()
             }
             Slider(
                 value: Binding(

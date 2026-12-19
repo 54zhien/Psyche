@@ -26,9 +26,8 @@ enum PsycheUIColors {
 
     // MARK: - Brand
 
-    /// Electric gold (#F5DC1C). The thin dark-gold `themeGoldStroke` is paired
-    /// with foreground gold via `psycheGoldOutline()` so the bright fill stays
-    /// legible on porcelain-white glass and system backgrounds.
+    /// Electric gold (#F5DC1C). `themeGoldStroke` is used for flat shape
+    /// borders (e.g. selected chips) without affecting text.
     static let themeGold = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
     static let themeGoldDeep = dynamic(light: 0xD9BE00, dark: 0xD9BE00)
     static let themeGoldHighlight = dynamic(light: 0xFFF7A8, dark: 0xFFF7A8)

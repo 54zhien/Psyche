@@ -420,7 +420,6 @@ extension ToolLiveSheet {
                             Text(action)
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                                .psycheGoldOutline()
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background { PsycheCreamSurface(shape: Capsule()) }
@@ -524,7 +523,6 @@ extension ToolLiveSheet {
                             Text(action)
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                                .psycheGoldOutline()
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background { PsycheCreamSurface(shape: Capsule()) }

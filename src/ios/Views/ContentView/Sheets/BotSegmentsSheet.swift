@@ -233,7 +233,6 @@ struct BotSegmentsSheet: View {
                             Text("Bot")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(PsycheColors.textAccent)
-                                .psycheGoldOutline()
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(PsycheColors.textAccent.opacity(0.14)))

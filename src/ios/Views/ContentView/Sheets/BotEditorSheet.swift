@@ -577,7 +577,6 @@ struct BotEditorSheet: View {
             HStack(spacing: PsycheSpacing.smPlus) {
                 PsycheIconView(systemName: systemName, size: 16, fallbackWeight: .medium)
                     .foregroundStyle(PsycheColors.iconAccent)
-                    .psycheGoldOutline()
                 VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                     Text(title)
                         .font(PsycheTypography.bodyMedium)

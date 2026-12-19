@@ -520,7 +520,6 @@ struct ComposerSecondaryControlSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .foregroundStyle(isActive ? PsycheColors.iconAccent : PsycheColors.iconPrimary)
-            .psycheGoldOutline(isActive)
             .frame(width: PsycheMetrics.Composer.buttonVisualSize, height: PsycheMetrics.Composer.buttonVisualSize)
             .contentShape(ComposerControlHitShape())
     }

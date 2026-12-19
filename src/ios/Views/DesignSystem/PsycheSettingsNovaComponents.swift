@@ -380,7 +380,6 @@ struct PsycheSettingsNovaToggleRow: View {
             if showsLeadingIcons, let systemImage {
                 PsycheIconView(systemName: systemImage, size: 25)
                     .foregroundStyle(PsycheColors.themeGold)
-                    .psycheGoldOutline()
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }
@@ -451,7 +450,6 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
             if showsLeadingIcons, let leadingIcon {
                 leadingIcon
                     .foregroundStyle(titleColor == PsycheColors.statusErrorText ? PsycheColors.statusErrorText : PsycheColors.themeGold)
-                    .psycheGoldOutline(titleColor != PsycheColors.statusErrorText)
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }
