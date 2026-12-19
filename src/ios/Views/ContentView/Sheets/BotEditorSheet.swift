@@ -310,7 +310,12 @@ struct BotEditorSheet: View {
                         Button {
                             icon = god.iconToken
                         } label: {
-                            OlympusAvatarView(god: god, size: 34)
+                            OlympusAvatarView(
+                                god: god,
+                                size: 34,
+                                animated: icon == god.iconToken,
+                                botId: icon == god.iconToken ? existingBot?.id : nil
+                            )
                                 .frame(width: 40, height: 40)
                                 .background(
                                     RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)

@@ -284,18 +284,20 @@ private struct ChatExportHeaderView: View {
         let icon = SoulStore.cachedMetadata.icon
         let size = Self.avatarSize
         let isImage = SoulIconImage.decode(icon) != nil
+        let isGreek = OlympusGod.parse(icon: icon) != nil
+        let fillsHeader = isImage || isGreek
         ZStack {
             Circle().fill(Color(uiColor: .secondarySystemBackground))
             SoulIconView(
                 icon: icon,
-                size: isImage ? size : size * 0.55,
+                size: fillsHeader ? size : size * 0.55,
                 sparkleGradient: LinearGradient(
                     colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
                              Color(red: 0.6, green: 0.6, blue: 0.55)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
-                cornerRadius: isImage ? size / 2 : nil
+                cornerRadius: fillsHeader ? size / 2 : nil
             )
         }
         .frame(width: size, height: size)

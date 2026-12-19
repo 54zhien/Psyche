@@ -173,7 +173,7 @@ struct SoulSettingsView: View {
             Button {
                 showIconOptions = true
             } label: {
-                SoulIconView(icon: icon, size: profileIconSize)
+                SoulIconView(icon: icon, size: profileIconSize, botId: botId)
                     .frame(width: 72, height: 72)
                     .background(PsycheSettingsHairline.cardFill, in: Circle())
                     .clipShape(Circle())

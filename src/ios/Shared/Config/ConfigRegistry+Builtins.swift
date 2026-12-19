@@ -265,6 +265,11 @@ extension ConfigRegistry {
                     try updateMetadata { $0.icon = trimmed }
                     return
                 }
+                // Greek avatar token (`greek:<name>`) is a valid stored icon.
+                if OlympusGod.parse(icon: trimmed) != nil {
+                    try updateMetadata { $0.icon = trimmed }
+                    return
+                }
                 // An image source that reached the writer unresolved means the
                 // async resolve step was skipped. Fail loudly rather than
                 // storing a path that would dangle.

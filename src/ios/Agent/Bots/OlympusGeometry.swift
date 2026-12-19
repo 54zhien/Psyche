@@ -371,4 +371,160 @@ enum OlympusGeometry {
         }
         return normalized(mapLocal(local, origin: origin, ax: ax, ay: ay))
     }
+
+    // MARK: Scalar + easing helpers shared by motion and geometry
+
+    static func clamp(_ value: Double, _ low: Double, _ high: Double) -> Double {
+        min(max(value, low), high)
+    }
+
+    static func wrap(_ value: Double) -> Double {
+        value - floor(value)
+    }
+
+    static func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double {
+        a + (b - a) * t
+    }
+
+    static func lerp(_ a: OlympusVec2, _ b: OlympusVec2, _ t: Double) -> OlympusVec2 {
+        OlympusVec2(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+    }
+
+    /// Smooth 0...1 ramp.
+    static func smoothstep(_ t: Double) -> Double {
+        let x = clamp(t, 0, 1)
+        return x * x * (3 - 2 * x)
+    }
+
+    static func easeOutCubic(_ t: Double) -> Double {
+        let x = 1 - clamp(t, 0, 1)
+        return 1 - x * x * x
+    }
+
+    static func easeInOutCubic(_ t: Double) -> Double {
+        let x = clamp(t, 0, 1)
+        return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
+    }
+
+    static func easeOutBack(_ t: Double) -> Double {
+        let x = clamp(t, 0, 1)
+        let c1 = 1.70158
+        let c3 = c1 + 1
+        let y = x - 1
+        return 1 + c3 * y * y * y + c1 * y * y
+    }
+
+    // MARK: Generic flat shapes (local design space, y down)
+
+    static func circle(center: OlympusVec2 = .zero, radius: Double, samples: Int = 28) -> OlympusPolygon {
+        normalized(ellipse(origin: center, ax: OlympusVec2(x: 1, y: 0), ay: OlympusVec2(x: 0, y: 1),
+                           rx: radius, ry: radius, samples: samples))
+    }
+
+    static func rotated(_ polygon: OlympusPolygon, degrees: Double, around center: OlympusVec2 = .zero) -> OlympusPolygon {
+        let r = degrees * deg
+        let c = cos(r)
+        let s = sin(r)
+        return polygon.map { p in
+            let dx = p.x - center.x
+            let dy = p.y - center.y
+            return OlympusVec2(x: center.x + dx * c - dy * s, y: center.y + dx * s + dy * c)
+        }
+    }
+
+    static func scaled(_ polygon: OlympusPolygon, _ sx: Double, _ sy: Double, around center: OlympusVec2 = .zero) -> OlympusPolygon {
+        polygon.map { p in
+            OlympusVec2(x: center.x + (p.x - center.x) * sx, y: center.y + (p.y - center.y) * sy)
+        }
+    }
+
+    static func translated(_ polygon: OlympusPolygon, _ dx: Double, _ dy: Double) -> OlympusPolygon {
+        polygon.map { OlympusVec2(x: $0.x + dx, y: $0.y + dy) }
+    }
+
+    /// Annulus (full ring) built as two opposite-winding contours would need
+    /// even-odd fill; we instead return a single union-friendly band by
+    /// filling the disc and relying on the caller's fill style. For the
+    /// Canvas we use `ringBand` (a true annular strip) so every contour stays
+    /// simple and positively wound.
+    static func ringBand(center: OlympusVec2 = .zero, radius: Double, width: Double, samples: Int = 44) -> OlympusPolygon {
+        let r = max(0.01, radius)
+        let w = max(0.01, width)
+        let outer = r + w / 2
+        let inner = max(0.01, r - w / 2)
+        let n = max(12, samples)
+        var pts: OlympusPolygon = []
+        pts.reserveCapacity(n * 2)
+        for i in 0..<n {
+            let a = Double(i) / Double(n) * Double.pi * 2
+            pts.append(OlympusVec2(x: center.x + cos(a) * outer, y: center.y + sin(a) * outer))
+        }
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            let a = Double(i) / Double(n) * Double.pi * 2
+            pts.append(OlympusVec2(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
+        }
+        return normalized(pts)
+    }
+
+    /// Annular sector used for progress / radar arcs. Angles are in degrees,
+    /// clockwise from the positive X axis in screen space; start -90 is 12 o'clock.
+    static func arcBand(center: OlympusVec2 = .zero, radius: Double, width: Double,
+                        startDeg: Double = -90, fraction: Double = 1, samples: Int = 40) -> OlympusPolygon {
+        let r = max(0.01, radius)
+        let w = max(0.01, width)
+        let outer = r + w / 2
+        let inner = max(0.01, r - w / 2)
+        let frac = clamp(fraction, 0, 1)
+        guard frac > 0.0001 else { return [] }
+        let n = max(6, samples)
+        let a0 = startDeg * deg
+        let sweep = Double.pi * 2 * frac
+        var pts: OlympusPolygon = []
+        pts.reserveCapacity((n + 1) * 2)
+        for i in 0...n {
+            let a = a0 + sweep * Double(i) / Double(n)
+            pts.append(OlympusVec2(x: center.x + cos(a) * outer, y: center.y + sin(a) * outer))
+        }
+        for i in stride(from: n, through: 0, by: -1) {
+            let a = a0 + sweep * Double(i) / Double(n)
+            pts.append(OlympusVec2(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
+        }
+        return normalized(pts)
+    }
+
+    /// Rounded rectangle centred on the origin. Works for bars, pencil shafts,
+    /// exclamation marks and (with radius = width/2) capsules.
+    static func roundedBar(width: Double, height: Double, radius: Double, samples: Int = 6) -> OlympusPolygon {
+        normalized(roundedRect(width: width, height: height, radius: radius, cornerSamples: samples))
+    }
+
+    /// Thick polyline converted to a flat polygon. Used for the pencil trail.
+    static func stroke(points: [OlympusVec2], width: Double) -> OlympusPolygon {
+        guard points.count >= 2 else { return [] }
+        let w = max(0.01, width) / 2
+        var left: [OlympusVec2] = []
+        var right: [OlympusVec2] = []
+        left.reserveCapacity(points.count)
+        right.reserveCapacity(points.count)
+        for i in 0..<points.count {
+            let prev = points[max(0, i - 1)]
+            let next = points[min(points.count - 1, i + 1)]
+            var dx = next.x - prev.x
+            var dy = next.y - prev.y
+            let len = sqrt(dx * dx + dy * dy)
+            if len < 1e-9 { dx = 1; dy = 0 } else { dx /= len; dy /= len }
+            let nx = -dy * w
+            let ny = dx * w
+            left.append(OlympusVec2(x: points[i].x + nx, y: points[i].y + ny))
+            right.append(OlympusVec2(x: points[i].x - nx, y: points[i].y - ny))
+        }
+        let startCap = points[0]
+        let endCap = points[points.count - 1]
+        var outline: OlympusPolygon = []
+        outline.append(contentsOf: left)
+        outline.append(contentsOf: [OlympusVec2(x: endCap.x + (endCap.x - endCap.x), y: endCap.y), endCap])
+        outline.append(contentsOf: right.reversed())
+        outline.append(startCap)
+        return normalized(outline)
+    }
 }
