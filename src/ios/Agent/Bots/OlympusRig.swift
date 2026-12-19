@@ -691,6 +691,24 @@ private func normalized(_ polygon: OlympusPolygon) -> OlympusPolygon {
     OlympusGeometry.normalized(polygon)
 }
 
+private func circle(center: OlympusVec2, radius: Double, samples: Int = 28) -> OlympusPolygon {
+    OlympusGeometry.circle(center: center, radius: radius, samples: samples)
+}
+
+private func rotated(_ polygon: OlympusPolygon, degrees: Double, around center: OlympusVec2 = .zero) -> OlympusPolygon {
+    OlympusGeometry.rotated(polygon, degrees: degrees, around: center)
+}
+
+private func arcBand(center: OlympusVec2, radius: Double, width: Double,
+                     startDeg: Double, fraction: Double, samples: Int) -> OlympusPolygon {
+    OlympusGeometry.arcBand(center: center, radius: radius, width: width,
+                            startDeg: startDeg, fraction: fraction, samples: samples)
+}
+
+private func roundedBar(width: Double, height: Double, radius: Double, samples: Int = 6) -> OlympusPolygon {
+    OlympusGeometry.roundedBar(width: width, height: height, radius: radius, samples: samples)
+}
+
 /// A flat bar outline in normalised prop space.
 private func bar(x: Double, y: Double, w: Double, h: Double, extra: Double = 0) -> OlympusPolygon {
     normalized([
