@@ -458,6 +458,9 @@ struct SoulIconView: View {
     /// header pins its own value so the shape stays where it was tuned by eye
     /// rather than drifting whenever `size` is adjusted.
     var cornerRadius: CGFloat? = nil
+    /// Owning Bot's id, when known. Lets an animated Greek icon mirror live
+    /// activity (tool calls, approvals, room turns) for that Bot.
+    var botId: String? = nil
 
     /// ~22% of the edge: iOS's own app-icon "squircle" proportion, which
     /// reads as rounded at small sizes without rounding away image content.
@@ -468,7 +471,10 @@ struct SoulIconView: View {
     }
 
     var body: some View {
-        if let image = SoulIconImage.decode(icon) {
+        if let greek = GreekBotID.parse(icon) {
+            GreekBotIconView(avatar: greek, size: size, botId: botId)
+                .id(greek.token)
+        } else if let image = SoulIconImage.decode(icon) {
             Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)

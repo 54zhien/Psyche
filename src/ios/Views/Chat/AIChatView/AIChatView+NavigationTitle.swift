@@ -173,6 +173,7 @@ extension AIChatView {
             canEditTitle: titlePillSession != nil,
             soulName: soulName,
             botIcon: vm.activeBotProfile?.displayIcon,
+            botId: vm.activeBotProfile?.id,
             botName: vm.activeBotProfile?.name,
             botSegmentIndex: vm.activeBotSegmentIndex,
             botSideThreadTitle: botSideThreadTitle,
@@ -248,7 +249,7 @@ extension AIChatView {
     private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
         if let botName = key.botName, !botName.isEmpty {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                SoulIconView(icon: key.botIcon ?? "", size: 20)
+                SoulIconView(icon: key.botIcon ?? "", size: 20, botId: key.botId)
                     .accessibilityHidden(true)
 
                 Text(verbatim: botName)

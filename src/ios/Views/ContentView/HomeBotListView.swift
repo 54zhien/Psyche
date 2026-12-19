@@ -1392,7 +1392,7 @@ private struct HomeMainBotHeroCard: View {
     }
 
     private var heroAvatar: some View {
-        SoulIconView(icon: bot.displayIcon, size: 34)
+        SoulIconView(icon: bot.displayIcon, size: 34, botId: bot.id)
             .frame(width: 44, height: 44)
             .background(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
@@ -1541,7 +1541,7 @@ private struct HomeBotListRow: View {
     }
 
     private var avatarView: some View {
-        SoulIconView(icon: bot.displayIcon, size: 30)
+        SoulIconView(icon: bot.displayIcon, size: 30, botId: bot.id)
             .frame(width: 42, height: 42)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1671,7 +1671,7 @@ private struct HomeRoomListRow: View {
                     )
             } else {
                 ForEach(Array(avatars.enumerated()), id: \.element.id) { idx, bot in
-                    SoulIconView(icon: bot.displayIcon, size: 20)
+                    SoulIconView(icon: bot.displayIcon, size: 20, botId: bot.id)
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(PsycheColors.bgElevatedPrimary))
                         .clipShape(Circle())
@@ -1740,7 +1740,7 @@ private struct HomeActiveSideThreadRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: PsycheMetrics.Sidebar.itemSpacing) {
-                SoulIconView(icon: bot.displayIcon, size: 18)
+                SoulIconView(icon: bot.displayIcon, size: 18, botId: bot.id)
                     .frame(width: 28, height: 28)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PsycheColors.bgListIcon))
                     .overlay {
@@ -1836,7 +1836,7 @@ private struct HomeSearchThreadRow: View {
         Button(action: onOpen) {
             HStack(spacing: PsycheMetrics.Sidebar.itemSpacing) {
                 ZStack(alignment: .bottomTrailing) {
-                    SoulIconView(icon: bot?.displayIcon ?? "", size: 20)
+                    SoulIconView(icon: bot?.displayIcon ?? "", size: 20, botId: bot?.id)
                         .frame(width: 28, height: 28)
                         .background(
                             RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)

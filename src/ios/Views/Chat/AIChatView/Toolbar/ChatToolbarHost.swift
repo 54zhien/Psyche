@@ -96,6 +96,7 @@ struct NavTitleKey: Equatable {
     /// WP-5: identity shown instead of the plain session title when this chat
     /// belongs to a Bot. Nil for legacy standalone sessions.
     let botIcon: String?
+    let botId: String?
     let botName: String?
     let botSegmentIndex: Int?
     let botSideThreadTitle: String?

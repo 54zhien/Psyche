@@ -246,14 +246,14 @@ struct BotEditorSheet: View {
             TextField("Name", text: $name)
 
             HStack(spacing: PsycheSpacing.md) {
-                SoulIconView(icon: icon, size: 36)
+                SoulIconView(icon: icon, size: 36, botId: existingBot?.id)
                     .frame(width: 40, height: 40)
                     .background(
                         RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                             .fill(PsycheColors.bgListIcon)
                     )
 
-                TextField("Emoji or image", text: $icon)
+                TextField("Emoji, image, or greek:<name>", text: $icon)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
@@ -277,6 +277,31 @@ struct BotEditorSheet: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+
+            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+                Text("Animated Greek avatars")
+                    .font(.caption)
+                    .foregroundStyle(PsycheColors.textSecondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: PsycheSpacing.sm) {
+                        ForEach(GreekBotID.allCases) { greek in
+                            Button {
+                                icon = greek.token
+                            } label: {
+                                GreekBotIconView(avatar: greek, size: 34)
+                                    .frame(width: 38, height: 38)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
+                                            .fill(icon == greek.token ? PsycheColors.textAccent.opacity(0.16) : PsycheColors.bgTertiary)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(verbatim: greek.displayName))
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
             }
 
             TextField("e.g. Coding assistant, Daily planner", text: $roleSummary)

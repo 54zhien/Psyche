@@ -303,7 +303,7 @@ struct BotRoomChatView: View {
                     .background(PsycheColors.bgListIcon, in: Circle())
             } else {
                 ForEach(displayed) { bot in
-                    SoulIconView(icon: bot.displayIcon, size: 30)
+                    SoulIconView(icon: bot.displayIcon, size: 30, botId: bot.id)
                         .frame(width: 44, height: 44)
                         .background(PsycheColors.bgElevatedPrimary, in: Circle())
                         .clipShape(Circle())
@@ -358,7 +358,7 @@ struct BotRoomChatView: View {
     private var liveSpeakerBanner: some View {
         HStack(spacing: PsycheSpacing.sm) {
             if let speakerBot = activeSpeakerBot {
-                SoulIconView(icon: speakerBot.displayIcon, size: 22)
+                SoulIconView(icon: speakerBot.displayIcon, size: 22, botId: speakerBot.id)
                     .frame(width: 24, height: 24)
             }
             ProgressView()
@@ -416,7 +416,7 @@ struct BotRoomChatView: View {
                         applyMentionCompletion(bot.name)
                     } label: {
                         HStack(spacing: PsycheSpacing.xsPlus) {
-                            SoulIconView(icon: bot.displayIcon, size: 18)
+                            SoulIconView(icon: bot.displayIcon, size: 18, botId: bot.id)
                             Text(verbatim: "@\(bot.name)")
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
@@ -559,7 +559,7 @@ private struct BotRoomMessageRow: View {
 
     private var botBubble: some View {
         HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
-            SoulIconView(icon: bot?.displayIcon ?? "🤖", size: 30)
+            SoulIconView(icon: bot?.displayIcon ?? "🤖", size: 30, botId: bot?.id)
                 .frame(width: 30, height: 30)
                 .padding(.top, 2)
 
@@ -724,7 +724,7 @@ struct BotRoomSettingsSheet: View {
                                 toggleMembership(botId: bot.id)
                             } label: {
                                 HStack(spacing: PsycheSpacing.smPlus) {
-                                    SoulIconView(icon: bot.displayIcon, size: 24)
+                                    SoulIconView(icon: bot.displayIcon, size: 24, botId: bot.id)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(verbatim: bot.name)
                                             .foregroundStyle(PsycheColors.textPrimary)
