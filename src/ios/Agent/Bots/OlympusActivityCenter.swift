@@ -1,21 +1,21 @@
 //
-//  GreekBotActivityCenter.swift
-//  Psyche - activity → official GrokBot state mapping.
+//  OlympusActivityCenter.swift
+//  Psyche - activity → Olympus avatar state mapping.
 //
-//  One place decides which animation state each Greek Bot should be in:
+//  One place decides which animation state each Olympus Bot should be in:
 //  agent loop, live tool call, approval prompt, scheduled/delegated work,
-//  room turn/activity, and paused profile. Every animated Greek avatar
-//  observes `states` and plays the matching official recipe state.
+//  room turn/activity, and paused profile. Every animated Olympus avatar
+//  observes `states` and plays the closest supported Olympus state.
 //
 
 import Combine
 import Foundation
 
 @MainActor
-final class GreekBotActivityCenter: ObservableObject {
-    static let shared = GreekBotActivityCenter()
+final class OlympusActivityCenter: ObservableObject {
+    static let shared = OlympusActivityCenter()
 
-    /// Keyed by `BotProfile.id`. Only Bots whose icon is `greek:<id>` appear.
+    /// Keyed by `BotProfile.id`. Only Bots whose icon is an Olympus `greek:<god>` token appear.
     @Published private(set) var states: [String: String] = [:]
 
     private let bots = BotStore.shared
@@ -56,10 +56,31 @@ final class GreekBotActivityCenter: ObservableObject {
         refreshSessionMapIfNeeded(force: true)
     }
 
-    /// Resolved official state name for a Bot; `idle` when unknown.
-    func state(for botId: String?) -> String {
+    /// Raw activity state name for a Bot; `idle` when unknown.
+    func rawState(for botId: String?) -> String {
         guard let botId, !botId.isEmpty else { return "idle" }
         return states[botId] ?? "idle"
+    }
+
+    /// Resolved Olympus avatar state for a Bot.
+    func state(for botId: String?) -> OlympusAvatarState {
+        Self.avatarState(for: rawState(for: botId))
+    }
+
+    /// Maps Psyche activity categories onto the six poses the Olympus engine
+    /// can render. Active work stays visibly busy (`thinking`), waiting or
+    /// failed turns look alert (`surprised`), and paused Bots rest (`sleepy`).
+    static func avatarState(for raw: String) -> OlympusAvatarState {
+        switch raw {
+        case "sleeping", "sleepy": return .sleepy
+        case "waiting", "failed", "surprised": return .surprised
+        case "happy", "finished": return .happy
+        case "wave": return .wave
+        case "thinking", "streaming", "working", "searching", "controlling",
+             "running", "reading", "coding", "writing", "computing":
+            return .thinking
+        default: return .idle
+        }
     }
 
     // MARK: - Change coalescing
@@ -83,7 +104,7 @@ final class GreekBotActivityCenter: ObservableObject {
 
     private func recompute() {
         var next: [String: String] = [:]
-        for bot in bots.bots where GreekBotID.parse(bot.displayIcon) != nil {
+        for bot in bots.bots where OlympusGod.parse(icon: bot.displayIcon) != nil {
             next[bot.id] = computeState(for: bot)
         }
         if next != states {

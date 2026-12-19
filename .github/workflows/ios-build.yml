@@ -61,6 +61,16 @@ jobs:
             -o "$RUNNER_TEMP/psyche-nova-bar-checks"
           "$RUNNER_TEMP/psyche-nova-bar-checks"
 
+      - name: Verify Olympus Greek avatars
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/OlympusGeometry.swift \
+            src/ios/Agent/Bots/OlympusRig.swift \
+            src/ios/Agent/Bots/OlympusEngine.swift \
+            src/ios/PsycheTests/Standalone/OlympusAvatarChecks.swift \
+            -o "$RUNNER_TEMP/psyche-olympus-avatar-checks"
+          "$RUNNER_TEMP/psyche-olympus-avatar-checks"
+
       - name: Verify Phase 1 Bot models
         run: |
           set -euo pipefail

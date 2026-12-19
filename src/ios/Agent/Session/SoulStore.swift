@@ -458,7 +458,7 @@ struct SoulIconView: View {
     /// header pins its own value so the shape stays where it was tuned by eye
     /// rather than drifting whenever `size` is adjusted.
     var cornerRadius: CGFloat? = nil
-    /// Owning Bot's id, when known. Lets an animated Greek icon mirror live
+    /// Owning Bot's id, when known. Lets an animated Olympus icon mirror live
     /// activity (tool calls, approvals, room turns) for that Bot.
     var botId: String? = nil
 
@@ -471,9 +471,10 @@ struct SoulIconView: View {
     }
 
     var body: some View {
-        if let greek = GreekBotID.parse(icon) {
-            GreekBotIconView(avatar: greek, size: size, botId: botId)
-                .id(greek.token)
+        if let god = OlympusGod.parse(icon: icon) {
+            // Animated Greek avatar: code-projected every frame, no bitmap.
+            OlympusAvatarView(god: god, size: size, botId: botId)
+                .id(god.iconToken)
         } else if let image = SoulIconImage.decode(icon) {
             Image(uiImage: image)
                 .resizable()
@@ -514,8 +515,10 @@ struct SoulMetadata: Equatable {
     var lang: String
 
     /// [T-soul-custom-icon] User-chosen identity icon. Either a short
-    /// literal (an emoji) or a `data:image/png;base64,…` URI produced by
-    /// `SoulIconImage.encode`. Empty means "use the default sparkle".
+    /// literal (an emoji), an Olympus avatar token (`greek:<god>` — rendered
+    /// by `SoulIconView` on iOS; older clients show the literal text), or a
+    /// `data:image/png;base64,…` URI produced by `SoulIconImage.encode`.
+    /// Empty means "use the default sparkle".
     ///
     /// This lives in SOUL.md frontmatter, NOT in the body, and that is
     /// load-bearing: `identitySection()` builds the system prompt from a
