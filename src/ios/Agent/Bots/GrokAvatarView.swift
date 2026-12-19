@@ -78,9 +78,7 @@ struct GrokAvatarView: View {
         Group {
             if usesMotion, let controller {
                 TimelineView(.animation(minimumInterval: frameInterval, paused: false)) { timeline in
-                    let now = timeline.date.timeIntervalSinceReferenceDate
-                    controller.advance(to: now)
-                    canvas(frame: controller.frame())
+                    canvas(frame: frame(for: controller, at: timeline.date))
                 }
             } else {
                 canvas(frame: staticFrame)
@@ -134,6 +132,11 @@ struct GrokAvatarView: View {
         if controller.stateName != requestedStateName {
             controller.setState(requestedStateName, at: now)
         }
+    }
+
+    private func frame(for controller: GrokAvatarController, at date: Date) -> GrokFrame {
+        controller.advance(to: date.timeIntervalSinceReferenceDate)
+        return controller.frame()
     }
 
     private func canvas(frame: GrokFrame) -> some View {
