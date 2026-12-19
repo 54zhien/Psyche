@@ -59,6 +59,7 @@ struct BotEditorSheet: View {
     @State private var didLoadSoul = false
     @State private var isSaving = false
     @State private var presentedFeature: BotFeatureDestination?
+    @State private var showGrokPicker = false
 
     private static let quickIcons = ["✨", "🤖", "💻", "📚", "🎨", "🔍", "🔒", "⚡️"]
 
@@ -145,6 +146,11 @@ struct BotEditorSheet: View {
             }
             .sheet(item: $presentedFeature) { feature in
                 featureSheet(feature)
+            }
+            .sheet(isPresented: $showGrokPicker) {
+                GrokAvatarPickerSheet(selectedIcon: icon) { chosen in
+                    icon = chosen
+                }
             }
             .onChange(of: inheritAllMCPServers) { inherit in
                 guard !inherit, selectedMCPIds.isEmpty else { return }
@@ -258,6 +264,8 @@ struct BotEditorSheet: View {
                     .autocorrectionDisabled()
             }
 
+            grokAvatarRow
+
             greekAvatarRow
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -291,6 +299,41 @@ struct BotEditorSheet: View {
         } footer: {
             if !isMain {
                 Text("Private Bots get an isolated workspace and memory. They never read the global GLOBAL.md or shared directory, and they will not join group chats in a future release.")
+            }
+        }
+    }
+
+    /// Original Grok Bot avatars. The preview mirrors the current `icon` (or
+    /// the default sphere/black while another icon kind is selected); the
+    /// picker sheet writes `grok:<shape>:<color>` tokens into `icon` as soon
+    /// as a shape or color is tapped.
+    private var grokAvatarRow: some View {
+        let selected = GrokAvatarIdentity.parse(icon: icon)
+        let preview = selected ?? GrokAvatarIdentity(shape: .sphere, colorID: "black")
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Grok avatars")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: PsycheSpacing.sm) {
+                GrokAvatarView(
+                    identity: preview,
+                    size: 34,
+                    animated: selected != nil,
+                    botId: selected != nil ? existingBot?.id : nil
+                )
+                .frame(width: 40, height: 40)
+                .background(
+                    RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
+                        .fill(selected != nil
+                              ? PsycheColors.textAccent.opacity(0.16)
+                              : PsycheColors.bgTertiary)
+                )
+
+                Button("Choose Grok avatar…") { showGrokPicker = true }
+                    .buttonStyle(.borderless)
+
+                Spacer(minLength: 0)
             }
         }
     }

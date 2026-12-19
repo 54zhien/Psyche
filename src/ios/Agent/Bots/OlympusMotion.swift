@@ -267,8 +267,13 @@ final class OlympusRuntime {
     private var autoBlinkStartedAt: Double?
     private var nextAutoBlinkAt: Double = 0
     private var blinkCycle: Int = 0
+    /// The official Grok Bot player compiles blink events into clip lid
+    /// tracks; it has no player-side ambient blink. Runtimes driven by the
+    /// Grok avatar renderer disable this so only authored blinks play.
+    let ambientBlinkEnabled: Bool
 
-    init(state: String = "idle", at time: Double = 0) {
+    init(state: String = "idle", at time: Double = 0, ambientBlinkEnabled: Bool = true) {
+        self.ambientBlinkEnabled = ambientBlinkEnabled
         configureState(state, at: time, capturingBridge: false)
         nextAutoBlinkAt = time + 1.7
         pose = currentSampledPose(at: time)
@@ -390,7 +395,9 @@ final class OlympusRuntime {
 
     /// Current ambient blink closure, 0 (open) ... 1 (closed).
     var autoBlinkLids: Double {
-        guard let started = autoBlinkStartedAt, let now = lastAdvanceTime else { return 0 }
+        guard ambientBlinkEnabled,
+              let started = autoBlinkStartedAt,
+              let now = lastAdvanceTime else { return 0 }
         let t = now - started
         guard t >= 0, t < Self.blinkDuration else { return 0 }
         if t < Self.blinkCloseDuration {
@@ -406,6 +413,11 @@ final class OlympusRuntime {
 
     var swapAmount: Double {
         OlympusGeometry.clamp(swapSpring.x, 0, 1)
+    }
+
+    /// 0...1 progress of the official body silhouette swap (clover/cloud).
+    var bodySwapWeight: Double {
+        OlympusGeometry.clamp(bodySpring.x, 0, 1)
     }
 
     var spinDegrees: Double {
@@ -428,6 +440,13 @@ final class OlympusRuntime {
     }
 
     var activeClipName: String { currentClipName }
+
+    /// Seconds since the active clip started, as of the last `advance(to:)`.
+    /// The Grok avatar renderer uses this to fire the blink events authored
+    /// in the official motion recipes (Idle_A/B/D, Rotation_C, Working_A).
+    func activeClipTime(at time: Double) -> Double {
+        max(0, time - clipStartedAt)
+    }
 
     // MARK: Scheduling
 
@@ -474,6 +493,7 @@ final class OlympusRuntime {
     }
 
     private func updateAutoBlink(at time: Double) {
+        guard ambientBlinkEnabled else { return }
         if let started = autoBlinkStartedAt {
             if time - started >= Self.blinkDuration {
                 autoBlinkStartedAt = nil

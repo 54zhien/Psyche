@@ -475,6 +475,11 @@ struct SoulIconView: View {
             // Animated Greek avatar: code-projected every frame, no bitmap.
             OlympusAvatarView(god: god, size: size, botId: botId)
                 .id(god.iconToken)
+        } else if let grok = GrokAvatarIdentity.parse(icon: icon) {
+            // Original Grok Bot avatar: flat single-ink silhouette with cutout
+            // eyes, projected in code on every frame.
+            GrokAvatarView(identity: grok, size: size, botId: botId)
+                .id(grok.token)
         } else if let image = SoulIconImage.decode(icon) {
             Image(uiImage: image)
                 .resizable()
@@ -515,8 +520,9 @@ struct SoulMetadata: Equatable {
     var lang: String
 
     /// [T-soul-custom-icon] User-chosen identity icon. Either a short
-    /// literal (an emoji), an Olympus avatar token (`greek:<god>` — rendered
-    /// by `SoulIconView` on iOS; older clients show the literal text), or a
+    /// literal (an emoji), an Olympus avatar token (`greek:<god>`), an
+    /// original Grok Bot token (`grok:<shape>:<color>` — both rendered by
+    /// `SoulIconView` on iOS; older clients show the literal text), or a
     /// `data:image/png;base64,…` URI produced by `SoulIconImage.encode`.
     /// Empty means "use the default sparkle".
     ///

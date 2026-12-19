@@ -21,6 +21,7 @@ struct SoulSettingsView: View {
     @State private var showIconOptions = false
     @State private var showEmojiPrompt = false
     @State private var showGreekPicker = false
+    @State private var showGrokPicker = false
     @State private var emojiDraft = ""
     @State private var showPhotoPicker = false
     @State private var photoItem: PhotosPickerItem? = nil
@@ -136,6 +137,7 @@ struct SoulSettingsView: View {
             icon: $icon,
             showEmojiPrompt: $showEmojiPrompt,
             showGreekPicker: $showGreekPicker,
+            showGrokPicker: $showGrokPicker,
             emojiDraft: $emojiDraft,
             showPhotoPicker: $showPhotoPicker,
             photoItem: $photoItem,
@@ -160,7 +162,8 @@ struct SoulSettingsView: View {
     /// Emoji render at 40pt in the 72pt header; images and Greek avatars
     /// fill the header (their artwork already carries its own margins).
     private var profileIconSize: CGFloat {
-        if SoulIconImage.isDataURI(icon) || OlympusGod.parse(icon: icon) != nil { return 72 }
+        if SoulIconImage.isDataURI(icon) || OlympusGod.parse(icon: icon) != nil
+            || GrokAvatarIdentity.parse(icon: icon) != nil { return 72 }
         return 40
     }
 
@@ -202,11 +205,13 @@ struct SoulSettingsView: View {
                 Button(AppLocalized("Choose Emoji…")) {
                     // Greek tokens are not an emoji draft; the picker would
                     // either show the token as text or normalize it away.
-                    let isGreek = OlympusGod.parse(icon: icon) != nil
-                    emojiDraft = (icon.isEmpty || SoulIconImage.isDataURI(icon) || isGreek) ? "" : icon
+                    let isAvatar = OlympusGod.parse(icon: icon) != nil
+                        || GrokAvatarIdentity.parse(icon: icon) != nil
+                    emojiDraft = (icon.isEmpty || SoulIconImage.isDataURI(icon) || isAvatar) ? "" : icon
                     showEmojiPrompt = true
                 }
                 Button(AppLocalized("Choose Greek Avatar…")) { showGreekPicker = true }
+                Button(AppLocalized("Choose Grok Avatar…")) { showGrokPicker = true }
                 Button(AppLocalized("Choose Image…")) { showPhotoPicker = true }
                 if !icon.isEmpty {
                     Button(AppLocalized("Use Default"), role: .destructive) { icon = "" }
@@ -529,6 +534,7 @@ private struct SoulIconEditing: ViewModifier {
     @Binding var icon: String
     @Binding var showEmojiPrompt: Bool
     @Binding var showGreekPicker: Bool
+    @Binding var showGrokPicker: Bool
     @Binding var emojiDraft: String
     @Binding var showPhotoPicker: Bool
     @Binding var photoItem: PhotosPickerItem?
@@ -545,6 +551,11 @@ private struct SoulIconEditing: ViewModifier {
             }
             .sheet(isPresented: $showGreekPicker) {
                 OlympusGodPickerSheet(selectedIcon: icon) { chosen in
+                    icon = chosen
+                }
+            }
+            .sheet(isPresented: $showGrokPicker) {
+                GrokAvatarPickerSheet(selectedIcon: icon) { chosen in
                     icon = chosen
                 }
             }
