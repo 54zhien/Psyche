@@ -329,6 +329,7 @@ enum OlympusAvatarChecks {
         expect(hiddenFrame.groups.count == 4, "hideProp drops the bolt pass")
 
         var shifted = OlympusPose()
+        shifted.zoom = 0.8
         shifted.balanceShift = 20
         shifted.position = OlympusVec2(x: 10, y: -6)
         let shiftedFrame = OlympusEngine.frame(god: .zeus, pose: shifted)

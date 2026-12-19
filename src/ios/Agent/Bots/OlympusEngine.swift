@@ -184,7 +184,7 @@ enum OlympusEngine {
         let model = modelMatrix(for: pose)
 
         // 1. Body lobes.
-        var body = buildGroups(parts: parts.filter { $0.role == .body }, palette: palette) { part in
+        let body = buildGroups(parts: parts.filter { $0.role == .body }, palette: palette) { part in
             guard case .ellipsoid(let center, let radii) = part.shape else { return [] }
             return [OlympusGeometry.ellipsoid(
                 center: center,
