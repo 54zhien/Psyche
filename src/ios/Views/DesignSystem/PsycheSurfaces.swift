@@ -116,15 +116,17 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     }
 }
 
-/// Unified flat theme surface used by every theme button and selectable chip.
-/// Idle is opaque pure white in both light and dark mode; selected is flat
-/// electric gold (#F5DC1C). Both states use a single flat border and external
-/// shadow only — no gradients, glass material, highlight, or inner shadow.
+/// Unified theme surface used by every theme button and selectable chip.
+/// Keeps Apple's native interactive Liquid Glass on iOS 26, backed by an
+/// opaque pure white (or selected electric gold) base so the surface stays
+/// pure white in dark mode without custom gradients, highlights, or inner
+/// shadows. Older OS / reduced-transparency fallbacks use the same flat base.
 struct PsycheCreamSurface<S: InsettableShape>: View {
     let shape: S
     var isActive: Bool? = nil
 
     @Environment(\.psycheThemeSelected) private var isSelected
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(shape: S, isActive: Bool? = nil) {
         self.shape = shape
@@ -133,9 +135,12 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
 
     private var active: Bool { isActive ?? isSelected }
 
+    private var baseColor: Color {
+        active ? PsycheColors.interactiveSelectedBg : PsycheColors.interactiveCreamTop
+    }
+
     var body: some View {
-        shape
-            .fill(active ? PsycheColors.interactiveSelectedBg : PsycheColors.interactiveCreamTop)
+        surfaceView
             .overlay { rimLayer }
             .shadow(
                 color: active ? PsycheColors.interactiveSelectedShadow : PsycheColors.interactiveCreamShadow,
@@ -143,6 +148,20 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
                 x: 0,
                 y: active ? 4 : 3
             )
+    }
+
+    @ViewBuilder
+    private var surfaceView: some View {
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
+            ZStack {
+                shape.fill(baseColor)
+                shape.fill(Color.clear)
+                    .glassEffect(.regular.interactive(), in: shape)
+                    .environment(\.colorScheme, .light)
+            }
+        } else {
+            shape.fill(baseColor)
+        }
     }
 
     private var rimLayer: some View {
