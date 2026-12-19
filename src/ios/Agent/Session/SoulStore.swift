@@ -468,7 +468,10 @@ struct SoulIconView: View {
     }
 
     var body: some View {
-        if let image = SoulIconImage.decode(icon) {
+        if let god = OlympusGod.parse(icon: icon) {
+            // Animated Greek avatar: code-projected every frame, no bitmap.
+            OlympusAvatarView(god: god, size: size)
+        } else if let image = SoulIconImage.decode(icon) {
             Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
@@ -508,8 +511,10 @@ struct SoulMetadata: Equatable {
     var lang: String
 
     /// [T-soul-custom-icon] User-chosen identity icon. Either a short
-    /// literal (an emoji) or a `data:image/png;base64,…` URI produced by
-    /// `SoulIconImage.encode`. Empty means "use the default sparkle".
+    /// literal (an emoji), an Olympus avatar token (`greek:<god>` — rendered
+    /// by `SoulIconView` on iOS; older clients show the literal text), or a
+    /// `data:image/png;base64,…` URI produced by `SoulIconImage.encode`.
+    /// Empty means "use the default sparkle".
     ///
     /// This lives in SOUL.md frontmatter, NOT in the body, and that is
     /// load-bearing: `identitySection()` builds the system prompt from a

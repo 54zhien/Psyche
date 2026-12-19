@@ -253,10 +253,12 @@ struct BotEditorSheet: View {
                             .fill(PsycheColors.bgListIcon)
                     )
 
-                TextField("Emoji or image", text: $icon)
+                TextField("Emoji, image, or greek:zeus", text: $icon)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+
+            greekAvatarRow
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PsycheSpacing.sm) {
@@ -289,6 +291,40 @@ struct BotEditorSheet: View {
         } footer: {
             if !isMain {
                 Text("Private Bots get an isolated workspace and memory. They never read the global GLOBAL.md or shared directory, and they will not join group chats in a future release.")
+            }
+        }
+    }
+
+    /// Animated Greek avatar strip. Tapping a god stores its `greek:<name>`
+    /// token in `icon`; `SoulIconView` renders the token everywhere the icon
+    /// appears (chat header, Soul Settings, this preview).
+    private var greekAvatarRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Greek avatars")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PsycheSpacing.sm) {
+                    ForEach(OlympusGod.allCases) { god in
+                        Button {
+                            icon = god.iconToken
+                        } label: {
+                            OlympusAvatarView(god: god, size: 34)
+                                .frame(width: 40, height: 40)
+                                .background(
+                                    RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
+                                        .fill(icon == god.iconToken
+                                              ? PsycheColors.textAccent.opacity(0.16)
+                                              : PsycheColors.bgTertiary)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: god.displayName))
+                        .accessibilityAddTraits(icon == god.iconToken ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 2)
             }
         }
     }
