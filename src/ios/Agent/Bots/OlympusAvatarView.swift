@@ -45,7 +45,9 @@ struct OlympusAvatarView: View {
         .onAppear {
             stateStart = Date()
         }
-        .onChange(of: state) { _, _ in
+        // Single-parameter form: this target deploys to iOS 16, where the
+        // two-parameter `onChange` (iOS 17+) is unavailable.
+        .onChange(of: state) { _ in
             stateStart = Date()
         }
         .accessibilityHidden(true)
