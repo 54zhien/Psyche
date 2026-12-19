@@ -823,6 +823,7 @@ struct StorageManagementView: View {
                 HStack {
                     PsycheInlineIcon(selected ? "checkmark.circle.fill" : "circle", size: 20, relativeTo: .title3)
                         .foregroundStyle(selected ? PsycheColors.iconAccent : PsycheColors.iconSecondary)
+                        .psycheGoldOutline(selected)
                         .font(PsycheTypography.titleLarge)
                         .accessibilityHidden(true)
                     sessionLabel(session, busy: busy, showsDisclosure: false)

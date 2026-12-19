@@ -270,6 +270,7 @@ private struct BotHandoffRowCard: View {
                 Text(verbatim: statusDisplay.label)
                     .font(PsycheTypography.labelMedium)
                     .foregroundStyle(statusDisplay.fg)
+                    .psycheGoldOutline(record.status == .running || record.status == .resume)
                     .padding(.horizontal, PsycheSpacing.smPlus)
                     .padding(.vertical, PsycheSpacing.xs)
                     .background(statusDisplay.bg, in: Capsule())

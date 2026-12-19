@@ -69,6 +69,7 @@ struct MCPIntegrationsView: View {
                                 toolsServer = server
                             } label: {
                                 PsycheLabel(AppLocalized("Tools"), icon: .refresh)
+                                    .foregroundStyle(PsycheColors.interactiveSelectedLabel)
                             }
                             .tint(PsycheColors.textAccent)
                         }

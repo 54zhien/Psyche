@@ -1006,6 +1006,7 @@ private struct HomeBotListScrollBody: View {
         VStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(icon, size: 28)
                 .foregroundStyle(PsycheColors.themeGold)
+                .psycheGoldOutline()
             Text(title)
                 .font(PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -1323,9 +1324,11 @@ private struct HomeMainBotHeroCard: View {
                             Text("Chief")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(PsycheColors.themeGold)
+                                .psycheGoldOutline()
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(PsycheColors.themeGold.opacity(0.14)))
+                                .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
                                 .fixedSize()
                         }
 
@@ -1355,9 +1358,11 @@ private struct HomeMainBotHeroCard: View {
                                 .font(.system(size: fontSettings.scaledApp(11), weight: .semibold))
                         }
                         .foregroundStyle(PsycheColors.themeGold)
+                        .psycheGoldOutline()
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(PsycheColors.themeGold.opacity(0.12)))
+                        .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
                         .fixedSize()
                     }
                     .buttonStyle(.plain)
@@ -1455,9 +1460,11 @@ private struct HomeBotListRow: View {
                                 Text("Chief")
                                     .font(.system(size: 9.5, weight: .semibold))
                                     .foregroundStyle(PsycheColors.themeGold)
+                                    .psycheGoldOutline()
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
                                     .background(Capsule().fill(PsycheColors.themeGold.opacity(0.14)))
+                                    .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
                                     .fixedSize()
                             }
                             if bot.isPrivate {
@@ -1861,9 +1868,11 @@ private struct HomeSearchThreadRow: View {
                             Text(verbatim: botName)
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(PsycheColors.themeGold)
+                                .psycheGoldOutline()
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
                                 .background(Capsule().fill(PsycheColors.themeGold.opacity(0.12)))
+                                .overlay { Capsule().strokeBorder(PsycheColors.themeGoldStroke.opacity(0.55), lineWidth: 0.75) }
                                 .lineLimit(1)
                                 .fixedSize()
                         }

@@ -197,6 +197,7 @@ struct SkillsManagementView: View {
                 Text(msg)
                     .font(PsycheTypography.titleSmall)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -338,6 +339,7 @@ private struct ImportSkillSheet: View {
                         }
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textAccent)
+                        .psycheGoldOutline()
                         .buttonStyle(PsychePressableButtonStyle())
                         .psycheSettingsFlatRow()
                     } footer: {
@@ -1141,12 +1143,14 @@ struct PsycheSkillsBrowserView: View {
                     .tint(PsycheColors.interactivePrimaryLabel)
                 Text(AppLocalized("Importing…"))
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
             case .success(let name):
                 PsycheIconView(.checkCircleFilled, size: 17)
                     .foregroundStyle(PsycheColors.connectionReady)
                     .accessibilityHidden(true)
                 Text(AppLocalized("\(name) imported"))
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
                     .lineLimit(1)
             case .error(let msg):
                 PsycheIconView(.closeCircleFilled, size: 17)
@@ -1154,13 +1158,16 @@ struct PsycheSkillsBrowserView: View {
                     .accessibilityHidden(true)
                 Text(msg)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
                     .lineLimit(2)
             case .hint(let msg):
                 PsycheIconView(.infoCircleFilled, size: 17)
                     .foregroundStyle(PsycheColors.textAccent)
+                    .psycheGoldOutline()
                     .accessibilityHidden(true)
                 Text(msg)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
                     .lineLimit(2)
             case .hidden:
                 EmptyView()

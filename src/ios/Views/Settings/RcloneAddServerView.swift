@@ -184,10 +184,15 @@ struct RcloneAddServerView: View {
                 } label: {
                     HStack(spacing: 12) {
                         PsycheIconView(systemName: b.icon, size: 14)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(backend?.type == b.type ? PsycheColors.interactiveSelectedLabel : .white)
                             .frame(width: 28, height: 28)
                             .background(backend?.type == b.type ? PsycheColors.themeGold : Color.gray,
                                         in: Circle())
+                            .overlay {
+                                if backend?.type == b.type {
+                                    Circle().strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 1)
+                                }
+                            }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(b.title).foregroundStyle(.primary)
                             Text(b.subtitle)
@@ -196,7 +201,9 @@ struct RcloneAddServerView: View {
                         }
                         Spacer()
                         if backend?.type == b.type {
-                            PsycheIconView(systemName: "checkmark").foregroundStyle(PsycheColors.iconAccent)
+                            PsycheIconView(systemName: "checkmark")
+                                .foregroundStyle(PsycheColors.iconAccent)
+                                .psycheGoldOutline()
                         }
                     }
                 }

@@ -60,6 +60,7 @@ struct ProviderInstancesView: View {
                                     editingInstanceId = instance.id
                                 } label: {
                                     PsycheLabel("Edit", icon: .pencilLine)
+                                        .foregroundStyle(PsycheColors.interactiveSelectedLabel)
                                 }
                                 .tint(PsycheColors.textAccent)
                             }
@@ -238,6 +239,7 @@ struct ProviderInstancesView: View {
                 Text(msg)
                     .font(PsycheTypography.labelLarge)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -626,6 +628,7 @@ struct PsycheStatusPill: View {
         }
         .font(PsycheTypography.labelSmall.weight(.semibold))
         .foregroundStyle(foregroundColor)
+        .psycheGoldOutline(tone == .accent)
         .padding(.horizontal, PsycheSpacing.sm)
         .padding(.vertical, PsycheSpacing.xxs)
         .background(backgroundColor, in: Capsule())

@@ -529,7 +529,7 @@ struct QuickCommandButton: View {
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .lineLimit(1)
             }
-            .foregroundStyle(isActive ? Color.white : Color(red: 0.56, green: 0.94, blue: 0.68))
+            .foregroundStyle(isActive ? PsycheColors.interactiveSelectedLabel : Color(red: 0.56, green: 0.94, blue: 0.68))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(minHeight: 34)
@@ -547,7 +547,13 @@ private struct QuickCommandCapsuleSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .glassEffect(isActive ? .regular.tint(PsycheColors.themeGold).interactive() : .regular.interactive(), in: .capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .overlay {
+                    if isActive {
+                        Capsule().fill(PsycheColors.themeGold)
+                        Capsule().strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 1)
+                    }
+                }
                 .contentShape(Capsule())
         } else {
             content
@@ -558,13 +564,13 @@ private struct QuickCommandCapsuleSurface: ViewModifier {
                         Capsule()
                             .fill(.ultraThinMaterial)
                             .overlay {
-                                Capsule().fill(isActive ? PsycheColors.themeGold.opacity(0.65) : Color.white.opacity(0.08))
+                                Capsule().fill(isActive ? PsycheColors.themeGold : Color.white.opacity(0.08))
                             }
                     }
                 }
                 .overlay {
                     Capsule()
-                        .strokeBorder(isActive ? PsycheColors.themeGold.opacity(0.75) : Color.white.opacity(0.18), lineWidth: PsycheSpacing.px)
+                        .strokeBorder(isActive ? PsycheColors.themeGoldStroke : Color.white.opacity(0.18), lineWidth: isActive ? 1 : PsycheSpacing.px)
                         .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.28), radius: 6, y: 2)

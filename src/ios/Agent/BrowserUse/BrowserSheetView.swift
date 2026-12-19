@@ -396,6 +396,7 @@ struct BrowserSheetView: View {
                 Text(tabLabel(for: tab))
                     .font(isSelected ? PsycheTypography.labelMedium : PsycheTypography.bodySmall)
                     .foregroundStyle(isSelected ? PsycheColors.textAccent : PsycheColors.textPrimary)
+                    .psycheGoldOutline(isSelected)
                     .lineLimit(1)
                     .frame(maxWidth: 120)
 
@@ -527,6 +528,7 @@ private struct BrowserAddressBarIcon: View {
             PsycheIconView(systemName: "globe")
                 .font(.system(size: 14))
                 .foregroundStyle(isLoading ? PsycheColors.iconAccent : PsycheColors.iconSecondary)
+                .psycheGoldOutline(isLoading)
                 .accessibilityHidden(true)
 
             if isLoading {
@@ -577,6 +579,7 @@ private struct AgentBrowsingOverlay: View {
                 Text("Psyche is browsing")
                     .font(PsycheTypography.labelLarge)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
 
                 if let onTakeover {
                     Divider()
@@ -588,6 +591,7 @@ private struct AgentBrowsingOverlay: View {
                     }
                     .font(PsycheTypography.labelLarge)
                     .foregroundStyle(PsycheColors.textAccent)
+                    .psycheGoldOutline()
                     .buttonStyle(PsychePressableButtonStyle())
                 }
             }
@@ -903,6 +907,7 @@ private struct BrowserDownloadPanelRow: View {
         case .downloading:
             PsycheIconView(systemName: "arrow.down.circle")
                 .foregroundStyle(PsycheColors.iconAccent)
+                .psycheGoldOutline()
                 .symbolEffectPulseIfAvailable()
         case .completed:
             PsycheIconView(systemName: "checkmark.circle.fill")
@@ -989,6 +994,7 @@ struct BrowserDownloadCardRow: View {
         case .downloading:
             PsycheIconView(systemName: "arrow.down.circle")
                 .foregroundStyle(PsycheColors.iconAccent)
+                .psycheGoldOutline()
                 .symbolEffectPulseIfAvailable()
         case .completed:
             PsycheIconView(systemName: "checkmark.circle.fill")

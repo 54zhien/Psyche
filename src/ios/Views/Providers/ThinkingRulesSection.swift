@@ -148,6 +148,7 @@ struct ThinkingRulesSection: View {
                 PsycheLabel("Add Rule", icon: .plusCircle, iconSize: 18)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
+                    .psycheGoldOutline()
             }
             .psycheSettingsFlatRow()
         } header: {
@@ -168,6 +169,7 @@ struct ThinkingRulesSection: View {
                     PsycheLabel(hit, icon: .scope, iconSize: 14)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.textAccent)
+                        .psycheGoldOutline()
                 }
                 Text("Default rules are built in and cannot be deleted. Add a rule above them to override one.")
                     .foregroundStyle(PsycheColors.textSecondary)

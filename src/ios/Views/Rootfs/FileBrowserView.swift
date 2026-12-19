@@ -84,6 +84,7 @@ struct FileBrowserView: View {
                         Text(viewModel.pathComponents[index])
                             .font(PsycheTypography.labelMedium)
                             .foregroundStyle(isCurrent ? PsycheColors.textPrimary : PsycheColors.textAccent)
+                            .psycheGoldOutline(!isCurrent)
                             .padding(.horizontal, PsycheSpacing.sm)
                             .padding(.vertical, PsycheSpacing.xs)
                             .background(
@@ -245,6 +246,7 @@ struct FileBrowserView: View {
                 PsycheLabel(AppLocalized("Copied"), icon: .checkCircleFilled, iconSize: 16)
                     .font(PsycheTypography.titleSmall)
                     .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .psycheGoldOutline()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .padding(.vertical, PsycheSpacing.smPlus)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -977,6 +979,7 @@ struct FileItemRow: View {
                 Button(action: onExport) {
                     PsycheIconView(systemName: "square.and.arrow.up")
                         .foregroundStyle(PsycheColors.iconAccent)
+                        .psycheGoldOutline()
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(Text("Export"))

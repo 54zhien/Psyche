@@ -225,6 +225,7 @@ struct BotRoutineListView: View {
         return Text(verbatim: label)
             .font(PsycheTypography.labelSmall)
             .foregroundStyle(color)
+            .psycheGoldOutline(!routine.isPaused && routine.enabled)
             .padding(.horizontal, PsycheSpacing.xsPlus)
             .padding(.vertical, PsycheSpacing.xxs)
             .background(PsycheColors.bgTertiary, in: Capsule())
@@ -458,13 +459,18 @@ private struct BotRoutineCreateSheet: View {
                         } label: {
                             Text(weekdayName(day))
                                 .font(PsycheTypography.labelSmall)
-                                .foregroundStyle(weekdays.contains(day) ? Color.white : PsycheColors.textSecondary)
+                                .foregroundStyle(weekdays.contains(day) ? PsycheColors.interactiveSelectedLabel : PsycheColors.textSecondary)
                                 .padding(.horizontal, PsycheSpacing.sm)
                                 .padding(.vertical, PsycheSpacing.xs)
                                 .background(
-                                    weekdays.contains(day) ? PsycheColors.textAccent : PsycheColors.bgTertiary,
+                                    weekdays.contains(day) ? PsycheColors.interactiveSelectedBg : PsycheColors.bgTertiary,
                                     in: Capsule()
                                 )
+                                .overlay {
+                                    if weekdays.contains(day) {
+                                        Capsule().strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 1)
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
                     }

@@ -1092,6 +1092,7 @@ private struct UserAskButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .frame(minWidth: 72, maxWidth: fill ? .infinity : nil, minHeight: UserAskTypography.minTapHeight)
             .foregroundStyle(isPrimary ? (active ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel) : tint)
+            .psycheGoldOutline(isPrimary && !active)
             .background {
                 if isPrimary {
                     PsycheCreamSurface(shape: Capsule(style: .continuous), isActive: active)

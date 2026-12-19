@@ -216,6 +216,7 @@ struct ICloudBackupView: View {
                 showRestoreConfirm = entry
             } label: {
                 PsycheLabel("Restore", icon: .restore)
+                    .foregroundStyle(PsycheColors.interactiveSelectedLabel)
             }
             .tint(PsycheColors.textAccent)
         }

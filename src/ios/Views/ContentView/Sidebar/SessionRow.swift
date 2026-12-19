@@ -381,7 +381,7 @@ struct SessionRow: View, Equatable {
         var attr = AttributedString(text)
         attr.foregroundColor = baseColor
         guard !query.isEmpty else { return attr }
-        let highlightBg = PsycheColors.textAccent.opacity(0.25)
+        let highlightBg = PsycheColors.themeGoldStroke.opacity(0.86)
         let totalChars = text.count
         for range in SearchKeywords.hitRanges(in: text, terms: SearchKeywords.terms(query)) {
             let lo = text.distance(from: text.startIndex, to: range.lowerBound)
@@ -396,7 +396,7 @@ struct SessionRow: View, Equatable {
             let attrHi = attr.index(attr.startIndex, offsetByCharacters: hi)
             let r = attrLo..<attrHi
             attr[r].backgroundColor = highlightBg
-            attr[r].foregroundColor = PsycheColors.textAccent
+            attr[r].foregroundColor = PsycheColors.themeGold
             attr[r].inlinePresentationIntent = .stronglyEmphasized
         }
         return attr

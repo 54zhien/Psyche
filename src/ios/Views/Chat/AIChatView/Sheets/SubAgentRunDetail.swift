@@ -419,6 +419,7 @@ struct SubAgentCollapsibleText: View {
                     Text(expanded ? AppLocalized("Show less") : AppLocalized("Show more"))
                         .font(PsycheTypography.labelMedium)
                         .foregroundStyle(PsycheColors.textLink)
+                        .psycheGoldOutline()
                         .padding(.vertical, PsycheSpacing.xs)
                 }
                 .buttonStyle(PsychePressableButtonStyle())
@@ -604,6 +605,7 @@ struct SubAgentActionsCard: View {
                             PsycheIconView(systemName: "arrow.up.circle.fill")
                                 .font(.system(size: 28))
                                 .foregroundStyle(isBlank ? PsycheColors.interactiveControlDefault : PsycheColors.iconAccent)
+                                .psycheGoldOutline(!isBlank)
                                 .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
                                 .contentShape(Circle())
                         }

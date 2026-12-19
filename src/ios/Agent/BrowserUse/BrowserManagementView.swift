@@ -107,6 +107,7 @@ struct BrowserManagementView: View {
                 if isSelected {
                     PsycheIconView(systemName: "checkmark")
                         .foregroundStyle(PsycheColors.textAccent)
+                        .psycheGoldOutline()
                         .accessibilityHidden(true)
                 }
             }
@@ -142,6 +143,7 @@ struct BrowserManagementView: View {
                     if isSelected {
                         PsycheIconView(systemName: "checkmark")
                             .foregroundStyle(PsycheColors.textAccent)
+                            .psycheGoldOutline()
                             .accessibilityHidden(true)
                     }
                 }
@@ -230,6 +232,7 @@ struct BrowserManagementView: View {
                 if !isCustomViewportActive {
                     PsycheIconView(systemName: "checkmark")
                         .foregroundStyle(PsycheColors.textAccent)
+                        .psycheGoldOutline()
                         .accessibilityHidden(true)
                 }
             }
@@ -255,6 +258,7 @@ struct BrowserManagementView: View {
                 if isCustomViewportActive {
                     PsycheIconView(systemName: "checkmark")
                         .foregroundStyle(PsycheColors.textAccent)
+                        .psycheGoldOutline()
                         .accessibilityHidden(true)
                 }
             }
@@ -386,6 +390,7 @@ struct BrowserManagementView: View {
                                     .font(PsycheTypography.labelSmall)
                                     .monospacedDigit()
                                     .foregroundStyle(active ? PsycheColors.textAccent : PsycheColors.textSecondary)
+                                    .psycheGoldOutline(active)
                             }
                             .padding(.horizontal, PsycheSpacing.smPlus)
                             .padding(.vertical, PsycheSpacing.xsPlus)
@@ -394,6 +399,7 @@ struct BrowserManagementView: View {
                                 in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                             )
                             .foregroundStyle(active ? PsycheColors.textAccent : PsycheColors.textPrimary)
+                            .psycheGoldOutline(active)
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(active ? .isSelected : [])

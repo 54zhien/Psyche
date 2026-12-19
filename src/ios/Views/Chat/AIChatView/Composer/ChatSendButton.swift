@@ -252,7 +252,6 @@ struct ChatSendButton: View {
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .environment(\.psycheThemePressed, configuration.isPressed)
                 .opacity(configuration.isPressed ? PsycheMotion.pressedOpacity : 1)
                 .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: configuration.isPressed)
         }

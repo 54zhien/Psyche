@@ -35,7 +35,6 @@ struct PsychePressableButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .environment(\.psycheThemePressed, configuration.isPressed)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,
                 isEnabled: isEnabled,
@@ -46,20 +45,11 @@ struct PsychePressableButtonStyle: ButtonStyle {
 
 // MARK: - Theme Button State
 
-private struct PsycheThemePressedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private struct PsycheThemeSelectedKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 extension EnvironmentValues {
-    var psycheThemePressed: Bool {
-        get { self[PsycheThemePressedKey.self] }
-        set { self[PsycheThemePressedKey.self] = newValue }
-    }
-
     var psycheThemeSelected: Bool {
         get { self[PsycheThemeSelectedKey.self] }
         set { self[PsycheThemeSelectedKey.self] = newValue }
@@ -72,34 +62,57 @@ extension View {
         environment(\.psycheThemeSelected, isSelected)
     }
 
-    /// Deep palace-gold label on porcelain glass; flips to white while pressed or selected.
+    /// Electric-gold label on porcelain glass; flips to the dark gold selected
+    /// label only when selected (never on press).
     func psycheThemeLabel(isEnabled: Bool = true) -> some View {
         modifier(PsycheThemeLabelModifier(isEnabled: isEnabled))
+    }
+
+    /// Thin dark-gold outline that keeps #F5DC1C foregrounds crisp and legible
+    /// on white porcelain glass and system backgrounds.
+    func psycheGoldOutline(_ isActive: Bool = true, opacity: Double = 1) -> some View {
+        modifier(PsycheGoldOutlineModifier(isActive: isActive, opacity: opacity))
+    }
+}
+
+private struct PsycheGoldOutlineModifier: ViewModifier {
+    let isActive: Bool
+    let opacity: Double
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isActive {
+            content
+                .shadow(color: PsycheColors.themeGoldStroke.opacity(opacity), radius: 0, x: 0.55, y: 0.55)
+                .shadow(color: PsycheColors.themeGoldStroke.opacity(opacity), radius: 0, x: -0.55, y: -0.55)
+        } else {
+            content
+        }
     }
 }
 
 private struct PsycheThemeLabelModifier: ViewModifier {
     var isEnabled: Bool = true
-    @Environment(\.psycheThemePressed) private var isPressed
     @Environment(\.psycheThemeSelected) private var isSelected
 
     func body(content: Content) -> some View {
-        let active = isPressed || isSelected
         let color: Color
         if !isEnabled {
-            color = active
+            color = isSelected
                 ? PsycheColors.interactiveSelectedLabel.opacity(0.55)
                 : PsycheColors.interactivePrimaryLabel.opacity(0.45)
         } else {
-            color = active ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel
+            color = isSelected ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel
         }
-        return content.foregroundStyle(color)
+        return content
+            .foregroundStyle(color)
+            .psycheGoldOutline(!isSelected, opacity: isEnabled ? 1 : 0.45)
     }
 }
 
-/// Shared porcelain-glass/gilded-gold theme button style. `isSelected` keeps
-/// a chip in its selected (palace-gold glass + white) appearance; presses flip
-/// the surface and label for the duration of the touch.
+/// Shared porcelain-glass/electric-gold theme button style. `isSelected` keeps
+/// a chip in its selected (electric-gold glass + dark label) appearance; presses
+/// use the default interactive glass response without swapping the color.
 struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     let shape: S
     var isSelected: Bool = false
@@ -113,11 +126,11 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let active = isSelected || configuration.isPressed
         configuration.label
-            .foregroundStyle(active ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel)
+            .foregroundStyle(isSelected ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel)
+            .psycheGoldOutline(!isSelected)
             .background {
-                PsycheCreamSurface(shape: shape, isActive: active)
+                PsycheCreamSurface(shape: shape, isActive: isSelected)
             }
             .contentShape(shape)
             .modifier(PsychePressFeedback(
@@ -129,15 +142,15 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
 }
 
 /// Unified Liquid Glass theme surface used by every theme button and
-/// selectable chip. Idle renders warm jade-porcelain glass (#FAF8F3 → #EFECE3)
-/// with a white specular top, porcelain rim, soft warm-grey lift, and a deep
-/// palace-gold label. Pressed/selected swaps to gilded gold glass
-/// (#F3D98B → #D8A83A → #B07F22) with a bright rim and white label.
+/// selectable chip. Idle uses Apple's default interactive glass with a very
+/// white porcelain overlay (#FFFFFF → #F7F7F5, #E7E7E4 rim, white 70%
+/// highlight, neutral light-grey shadow) and an electric-gold outlined label.
+/// Selected swaps to the electric-gold surface (#F5DC1C) with a thin dark-gold
+/// outline (#7A5F00) and dark selected label.
 struct PsycheCreamSurface<S: InsettableShape>: View {
     let shape: S
     var isActive: Bool? = nil
 
-    @Environment(\.psycheThemePressed) private var isPressed
     @Environment(\.psycheThemeSelected) private var isSelected
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -146,7 +159,7 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
         self.isActive = isActive
     }
 
-    private var active: Bool { isActive ?? (isPressed || isSelected) }
+    private var active: Bool { isActive ?? isSelected }
 
     var body: some View {
         surfaceView
@@ -163,13 +176,13 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             shape
                 .fill(Color.clear)
-                .glassEffect(resolvedGlass, in: shape)
+                .glassEffect(.regular.interactive(), in: shape)
                 .overlay { tintLayer }
                 .overlay { specularLayer }
                 .overlay { rimLayer }
         } else if reduceTransparency {
             ZStack {
-                shape.fill(active ? PsycheColors.themeGoldDeep : PsycheColors.interactiveCreamTop)
+                shape.fill(active ? PsycheColors.interactiveSelectedBg : PsycheColors.interactiveCreamTop)
                 tintLayer
                 specularLayer
                 rimLayer
@@ -190,10 +203,10 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
             shape.fill(
                 LinearGradient(
                     stops: [
-                        .init(color: PsycheColors.themeGoldHighlight.opacity(0.55), location: 0.0),
-                        .init(color: PsycheColors.interactiveSelectedBg.opacity(0.58), location: 0.26),
-                        .init(color: PsycheColors.themeGoldDeep.opacity(0.88), location: 0.68),
-                        .init(color: PsycheColors.themeGoldText.opacity(0.92), location: 1.0)
+                        .init(color: PsycheColors.themeGoldHighlight.opacity(0.95), location: 0.0),
+                        .init(color: PsycheColors.themeGold.opacity(0.96), location: 0.26),
+                        .init(color: PsycheColors.themeGold.opacity(0.98), location: 0.64),
+                        .init(color: PsycheColors.themeGoldDeep.opacity(0.96), location: 1.0)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -203,9 +216,9 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
             shape.fill(
                 LinearGradient(
                     stops: [
-                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.86), location: 0.0),
-                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.74), location: 0.46),
-                        .init(color: PsycheColors.interactiveCreamBottom.opacity(0.82), location: 1.0)
+                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.88), location: 0.0),
+                        .init(color: PsycheColors.interactiveCreamTop.opacity(0.82), location: 0.48),
+                        .init(color: PsycheColors.interactiveCreamBottom.opacity(0.88), location: 1.0)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -218,12 +231,12 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
         shape.fill(
             LinearGradient(
                 stops: [
-                    .init(color: Color.white.opacity(active ? 0.46 : 0.55), location: 0.0),
+                    .init(color: Color.white.opacity(active ? 0.52 : 0.70), location: 0.0),
                     .init(color: Color.white.opacity(0.0), location: active ? 0.34 : 0.42),
                     .init(color: Color.white.opacity(0.0), location: 0.72),
                     .init(
-                        color: (active ? PsycheColors.interactiveSelectedBorder : PsycheColors.interactiveCreamBorder)
-                            .opacity(active ? 0.40 : 0.55),
+                        color: (active ? PsycheColors.themeGoldStroke : PsycheColors.interactiveCreamBorder)
+                            .opacity(active ? 0.30 : 0.45),
                         location: 1.0
                     )
                 ],
@@ -234,26 +247,22 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
         .allowsHitTesting(false)
     }
 
+    @ViewBuilder
     private var rimLayer: some View {
-        shape.strokeBorder(
-            LinearGradient(
-                colors: active
-                    ? [PsycheColors.themeGoldHighlight.opacity(0.95), PsycheColors.themeGoldDeep.opacity(0.72)]
-                    : [Color.white.opacity(0.92), PsycheColors.interactiveCreamBorder.opacity(0.95)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            lineWidth: active ? 1 : 0.75
-        )
-        .allowsHitTesting(false)
-    }
-
-    @available(iOS 26.0, *)
-    private var resolvedGlass: Glass {
-        let tint = active
-            ? PsycheColors.themeGoldDeep.opacity(0.55)
-            : PsycheColors.interactiveCreamTop.opacity(0.45)
-        return Glass.regular.tint(tint).interactive()
+        if active {
+            shape.strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 1)
+                .allowsHitTesting(false)
+        } else {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.88), PsycheColors.interactiveCreamBorder],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 0.75
+            )
+            .allowsHitTesting(false)
+        }
     }
 }
 
@@ -277,7 +286,6 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
             .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
             .background { PsycheCreamSurface(shape: shape) }
             .contentShape(shape)
-            .environment(\.psycheThemePressed, configuration.isPressed)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,
                 isEnabled: isEnabled,
@@ -287,7 +295,7 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
 }
 
 /// Drop-in replacement for `.borderedProminent` that keeps the system
-/// control-size rhythm while rendering the palace-gold-on-porcelain-glass treatment.
+/// control-size rhythm while rendering the electric-gold-on-porcelain-glass treatment.
 struct PsycheCreamProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -306,7 +314,6 @@ struct PsycheCreamProminentButtonStyle: ButtonStyle {
             .padding(.vertical, isCompact ? PsycheSpacing.xs : PsycheSpacing.sm)
             .background { PsycheCreamSurface(shape: shape) }
             .contentShape(shape)
-            .environment(\.psycheThemePressed, configuration.isPressed)
             .modifier(PsychePressFeedback(
                 isPressed: configuration.isPressed,
                 isEnabled: isEnabled,

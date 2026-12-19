@@ -663,6 +663,7 @@ struct MirrorCategoryDetailView: View {
         return HStack(spacing: PsycheSpacing.smPlus) {
             PsycheInlineIcon(selected ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(selected ? PsycheColors.textAccent : PsycheColors.iconTertiary)
+                .psycheGoldOutline(selected)
                 .frame(width: 20)
                 .accessibilityHidden(true)
 
@@ -695,6 +696,7 @@ struct MirrorCategoryDetailView: View {
         return HStack(spacing: PsycheSpacing.smPlus) {
             PsycheInlineIcon(selected ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(selected ? PsycheColors.textAccent : PsycheColors.iconTertiary)
+                .psycheGoldOutline(selected)
                 .frame(width: 20)
                 .accessibilityHidden(true)
 

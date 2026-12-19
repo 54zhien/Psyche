@@ -362,6 +362,7 @@ private struct AlarmRowView: View {
         case "countdown":
             PsycheIconView(systemName: "timer", size: 16)
                 .foregroundStyle(PsycheColors.textAccent)
+                .psycheGoldOutline()
                 .accessibilityHidden(true)
         default:
             EmptyView()

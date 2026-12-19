@@ -449,6 +449,7 @@ struct ProviderInstanceDetailView: View {
                     PsycheLabel("Add Custom Model", icon: .plusCircle, iconSize: 18)
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textAccent)
+                        .psycheGoldOutline()
                 }
                 .psycheSettingsFlatRow()
             }
@@ -958,6 +959,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 .font(PsycheTypography.labelLarge)
                 .foregroundStyle(PsycheColors.textAccent)
+                .psycheGoldOutline()
                 .psycheSettingsFlatRow()
             }
         } header: {

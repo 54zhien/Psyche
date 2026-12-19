@@ -29,20 +29,23 @@ struct SwipeToSendHint: View {
             let capsuleStart = max(0, armFraction - 0.4)
             let capsuleSpan = max(0.0001, armFraction - capsuleStart)
             let capsuleAlpha = max(0, min(1, (progress - capsuleStart) / capsuleSpan))
-            // Cream primary surface + deep gold foreground keeps the floating
-            // send hint readable in both light and dark appearances.
-            let chipBg = ChatColors.sendButton
+            // Porcelain surface + electric-gold outlined foreground keeps the
+            // floating send hint readable in both light and dark appearances.
             let chipFg = PsycheColors.interactivePrimaryLabel
             HStack(spacing: 8) {
                 PsycheIconView(.arrowUpCircleFilled, size: 34)
-                    .foregroundStyle(chipBg)
+                    .foregroundStyle(PsycheColors.interactiveSelectedLabel)
                     .background(Circle().fill(chipFg).padding(4))
+                    .overlay {
+                        Circle().strokeBorder(PsycheColors.themeGoldStroke, lineWidth: 0.75).padding(4)
+                    }
                     .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
                 Text(isEnqueue
                      ? AppLocalized("Release to queue")
                      : AppLocalized("Release to send"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(chipFg)
+                    .psycheGoldOutline()
                     .padding(.horizontal, 14)
                     .frame(height: 34)
                     .background { PsycheCreamSurface(shape: Capsule()) }
@@ -385,6 +388,7 @@ private struct AttachmentChip: View {
                     if isVideo {
                         PsycheIconView(.play, size: 11)
                             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                            .psycheGoldOutline()
                             .padding(PsycheSpacing.xs)
                             .background { PsycheCreamSurface(shape: Circle()) }
                             .padding(PsycheSpacing.xs)

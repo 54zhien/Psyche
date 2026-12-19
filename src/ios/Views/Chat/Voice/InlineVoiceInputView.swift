@@ -1205,10 +1205,12 @@ struct InlineVoiceInputView: View {
                         PsycheIconView(systemName: "xmark")
                             .font(.system(size: expanded ? 22 : 16, weight: .semibold))
                             .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
+                            .psycheGoldOutline(!viewModel.isTranscribing && viewModel.state == .recording)
                     } else {
                         PsycheIconView(systemName: "mic.fill")
                             .font(.system(size: expanded ? 24 : 18, weight: .medium))
                             .foregroundStyle(viewModel.isTranscribing ? .black : (viewModel.state == .recording ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary))
+                            .psycheGoldOutline(!viewModel.isTranscribing && viewModel.state == .recording)
                     }
                 }
             }
@@ -1254,8 +1256,6 @@ struct InlineVoiceInputView: View {
         let isTranscribing: Bool
         let height: CGFloat
 
-        @Environment(\.psycheThemePressed) private var isPressed
-
         init(levels: [Float], isTranscribing: Bool, height: CGFloat) {
             self.levels = levels
             self.isTranscribing = isTranscribing
@@ -1265,11 +1265,10 @@ struct InlineVoiceInputView: View {
         var body: some View {
             VoiceWaveformView(
                 levels: levels,
-                tint: isTranscribing
-                    ? .black
-                    : (isPressed ? PsycheColors.interactiveSelectedLabel : PsycheColors.interactivePrimaryLabel),
+                tint: isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
                 height: height
             )
+            .psycheGoldOutline(!isTranscribing)
         }
     }
 

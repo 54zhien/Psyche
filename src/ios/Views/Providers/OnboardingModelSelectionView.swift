@@ -282,14 +282,14 @@ struct OnboardingModelSelectionView: View {
                         .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
                     Circle()
                         .strokeBorder(
-                            isSelected ? PsycheColors.iconAccent : PsycheColors.borderHeavy,
-                            lineWidth: 1.5
+                            isSelected ? PsycheColors.themeGoldStroke : PsycheColors.borderHeavy,
+                            lineWidth: isSelected ? 1 : 1.5
                         )
                         .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
                     if isSelected {
                         PsycheIconView(systemName: "checkmark")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(PsycheColors.textInverse)
+                            .foregroundStyle(PsycheColors.interactiveSelectedLabel)
                     }
                 }
                 .accessibilityHidden(true)
