@@ -57,13 +57,13 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Marks a theme button/chip as selected (persistent gold surface).
+    /// Marks a theme button/chip as selected (persistent tinted glass surface).
     func psycheThemeSelected(_ isSelected: Bool) -> some View {
         environment(\.psycheThemeSelected, isSelected)
     }
 
-    /// Solid electric-gold label on porcelain-white; flips to the dark gold
-    /// selected label only when selected (never on press).
+    /// Default primary label on interactive glass; flips to the inverse label
+    /// only when selected (never on press).
     func psycheThemeLabel(isEnabled: Bool = true) -> some View {
         modifier(PsycheThemeLabelModifier(isEnabled: isEnabled))
     }
@@ -86,9 +86,9 @@ private struct PsycheThemeLabelModifier: ViewModifier {
     }
 }
 
-/// Shared solid-white/electric-gold theme button style. `isSelected` keeps a
-/// chip in its selected (flat electric-gold + dark label) appearance; presses
-/// only use the existing opacity feedback without swapping the color.
+/// Shared default Liquid Glass theme button style. `isSelected` keeps a chip
+/// in its selected (tinted glass + inverse label) appearance; presses only use
+/// the existing opacity feedback without swapping the color.
 struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
     let shape: S
     var isSelected: Bool = false
@@ -117,10 +117,9 @@ struct PsycheThemeButtonStyle<S: InsettableShape>: ButtonStyle {
 }
 
 /// Unified theme surface used by every theme button and selectable chip.
-/// Keeps Apple's native interactive Liquid Glass on iOS 26, backed by an
-/// opaque pure white (or selected electric gold) base so the surface stays
-/// pure white in dark mode without custom gradients, highlights, or inner
-/// shadows. Older OS / reduced-transparency fallbacks use the same flat base.
+/// Uses Apple's default interactive Liquid Glass on iOS 26: idle is the plain
+/// `.regular` glass; selected adds only a native monochrome tint. No custom
+/// backing, gradients, borders, highlights, or shadows are applied.
 struct PsycheCreamSurface<S: InsettableShape>: View {
     let shape: S
     var isActive: Bool? = nil
@@ -135,42 +134,31 @@ struct PsycheCreamSurface<S: InsettableShape>: View {
 
     private var active: Bool { isActive ?? isSelected }
 
-    private var baseColor: Color {
-        active ? PsycheColors.interactiveSelectedBg : PsycheColors.interactiveCreamTop
-    }
-
     var body: some View {
         surfaceView
-            .overlay { rimLayer }
-            .shadow(
-                color: active ? PsycheColors.interactiveSelectedShadow : PsycheColors.interactiveCreamShadow,
-                radius: active ? 9 : 8,
-                x: 0,
-                y: active ? 4 : 3
-            )
     }
 
     @ViewBuilder
     private var surfaceView: some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            ZStack {
-                shape.fill(baseColor)
-                shape.fill(Color.clear)
+            if active {
+                shape
+                    .fill(Color.clear)
+                    .glassEffect(.regular.tint(PsycheColors.interactiveSelectedBg).interactive(), in: shape)
+            } else {
+                shape
+                    .fill(Color.clear)
                     .glassEffect(.regular.interactive(), in: shape)
-                    .environment(\.colorScheme, .light)
             }
         } else {
-            shape.fill(baseColor)
+            shape
+                .fill(active ? PsycheColors.interactiveSelectedBg : PsycheColors.bgElevatedPrimary)
+                .overlay {
+                    shape
+                        .strokeBorder(PsycheColors.borderDefault, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
         }
-    }
-
-    private var rimLayer: some View {
-        shape
-            .strokeBorder(
-                active ? PsycheColors.themeGoldStroke : PsycheColors.interactiveCreamBorder,
-                lineWidth: active ? 1 : 0.75
-            )
-            .allowsHitTesting(false)
     }
 }
 
@@ -203,7 +191,7 @@ struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
 }
 
 /// Drop-in replacement for `.borderedProminent` that keeps the system
-/// control-size rhythm while rendering the electric-gold-on-porcelain-glass treatment.
+/// control-size rhythm while rendering the default interactive Liquid Glass treatment.
 struct PsycheCreamProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -26,15 +26,14 @@ enum PsycheUIColors {
 
     // MARK: - Brand
 
-    /// Electric gold (#F5DC1C). `themeGoldStroke` is used for flat shape
-    /// borders (e.g. selected chips) without affecting text.
-    static let themeGold = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
-    static let themeGoldDeep = dynamic(light: 0xD9BE00, dark: 0xD9BE00)
-    static let themeGoldHighlight = dynamic(light: 0xFFF7A8, dark: 0xFFF7A8)
-    static let themeGoldText = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
-    static let themeGoldStroke = dynamic(light: 0x7A5F00, dark: 0x7A5F00)
-    static let brandGold = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
-    static let toggleOn = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
+    /// Default monochrome theme accent: black in light mode, white in dark mode.
+    static let themeGold = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let themeGoldDeep = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let themeGoldHighlight = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let themeGoldText = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let themeGoldStroke = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let brandGold = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let toggleOn = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
 
     // MARK: - Surfaces
 
@@ -53,7 +52,7 @@ enum PsycheUIColors {
     static let bgCodeBlock = dynamic(light: 0xF8F8F8, dark: 0x212121)
     static let bgInlineCode = dynamic(light: 0xF2F2F7, dark: 0x3A3A3C)
     static let bgScrim = dynamic(light: 0xE3E3E3, lightAlpha: 0.50, dark: 0x0D0D0D, darkAlpha: 0.50)
-    static let bgProgressTrack = dynamic(light: 0xF5DC1C, lightAlpha: 0.18, dark: 0xF5DC1C, darkAlpha: 0.22)
+    static let bgProgressTrack = dynamic(light: 0x0D0D0D, lightAlpha: 0.12, dark: 0xFFFFFF, darkAlpha: 0.16)
 
     // MARK: - Borders and separators
 
@@ -70,35 +69,33 @@ enum PsycheUIColors {
     static let textSecondary = dynamic(light: 0x5D5D5D, dark: 0xCDCDCD)
     static let textTertiary = dynamic(light: 0x8F8F8F, dark: 0xAFAFAF)
     static let textInverse = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
-    static let textAccent = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
-    static let textLink = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
+    static let textAccent = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let textLink = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let iconPrimary = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let iconSecondary = dynamic(light: 0x5D5D5D, dark: 0xCDCDCD)
     static let iconTertiary = dynamic(light: 0x8F8F8F, dark: 0xAFAFAF)
-    static let iconAccent = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
+    static let iconAccent = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let iconDisclosure = dynamic(light: 0x8A8A8E, dark: 0x9F9FA5)
 
     // MARK: - Interactive
 
-    // Theme buttons use Apple's default interactive Liquid Glass with a pure
-    // porcelain-white treatment (#FFFFFF → #F7F7F5, #E7E7E4 rim, white 70%
-    // highlight, neutral light-grey shadow) and electric-gold labels
-    // (#F5DC1C + thin #7A5F00 outline). Only selected chips take the gold
-    // selected surface (#F5DC1C, dark 1pt outline, dark label).
-    static let interactivePrimaryBg = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
-    static let interactivePrimaryLabel = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
-    static let interactiveSelectedBg = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
-    static let interactiveSelectedLabel = dynamic(light: 0x2E2300, dark: 0x2E2300)
-    static let interactiveSelectedBorder = dynamic(light: 0x7A5F00, dark: 0x7A5F00)
-    static let interactiveSelectedShadow = dynamic(light: 0x7A5F00, lightAlpha: 0.30, dark: 0x000000, darkAlpha: 0.42)
-    static let interactiveCreamTop = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
-    static let interactiveCreamBottom = dynamic(light: 0xF7F7F5, dark: 0xF7F7F5)
-    static let interactiveCreamBorder = dynamic(light: 0xE7E7E4, dark: 0xE7E7E4)
+    // Default monochrome interactive colors: black/white primary with the
+    // inverse label. Theme buttons use Apple's default interactive Liquid
+    // Glass; selected chips use the same native glass with a monochrome tint.
+    static let interactivePrimaryBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let interactivePrimaryLabel = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let interactiveSelectedBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let interactiveSelectedLabel = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
+    static let interactiveSelectedBorder = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
+    static let interactiveSelectedShadow = dynamic(light: 0x000000, lightAlpha: 0.30, dark: 0x000000, darkAlpha: 0.42)
+    static let interactiveCreamTop = dynamic(light: 0xFFFFFF, dark: 0x303030)
+    static let interactiveCreamBottom = dynamic(light: 0xFFFFFF, dark: 0x303030)
+    static let interactiveCreamBorder = dynamic(light: 0xE7E7E4, dark: 0x48484A)
     static let interactiveCreamShadow = dynamic(light: 0x8E8E93, lightAlpha: 0.20, dark: 0x000000, darkAlpha: 0.42)
     static let interactiveSecondaryBg = dynamic(light: 0xF3F3F3, dark: 0x303030)
     static let interactiveRowPress = dynamic(light: 0xF9F9F9, dark: 0x181818)
     static let interactiveControlDefault = dynamic(light: 0xCDCDCD, dark: 0x414141)
-    static let interactiveProgressFill = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
+    static let interactiveProgressFill = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
 
     // MARK: - Status
 
@@ -109,7 +106,7 @@ enum PsycheUIColors {
     static let statusWarningBg = dynamic(light: 0xFFF5F0, dark: 0x4A2206)
     static let statusWarningText = dynamic(light: 0xE25507, dark: 0xFF9E6C)
     static let connectionReady = dynamic(light: 0x1AC27D, dark: 0x1AC27D)
-    static let streamingHighlight = dynamic(light: 0xF5DC1C, dark: 0xF5DC1C)
+    static let streamingHighlight = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let thinkingNeutral = dynamic(light: 0x8F8F8F, dark: 0xAFAFAF)
 
     // MARK: - Loading

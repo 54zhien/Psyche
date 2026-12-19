@@ -483,10 +483,10 @@ private func doingSummary(_ count: Int) -> String {
 
 
 private extension Color {
-    /// Theme champagne gold for the Live Activity chrome (matches the app accent).
+    /// Default monochrome app accent: black in light mode, white in dark mode.
     static let agentWidgetAccent = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.910, green: 0.761, blue: 0.478, alpha: 1)
-            : UIColor(red: 0.659, green: 0.455, blue: 0.133, alpha: 1)
+            ? UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)
+            : UIColor(red: 0.051, green: 0.051, blue: 0.051, alpha: 1)
     })
 }
