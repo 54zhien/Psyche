@@ -119,7 +119,10 @@ struct OlympusFrame: Equatable, Sendable {
 
 enum OlympusEngine {
     static let canvasSize: Double = 512
-    static let fitScale: Double = 1.14
+    /// Grok poses are normalised to a body radius of 1 at zoom = 0.6. Our
+    /// rigs are authored in ~100-unit lobes, so this maps zoom 0.6 to a
+    /// ~60% icon footprint inside the 512 canvas.
+    static let fitScale: Double = 1.75
     private static let deg = Double.pi / 180
     private static let accessoryHalfThickness: Double = 3.5
 
@@ -192,11 +195,19 @@ enum OlympusEngine {
 
         // Root transform with the uniform "shrink to core" scale used while a
         // morph decoration is active. Everything except decor shrinks.
+        // Grok offsets and squash anchor are expressed in body radii.
+        let referenceRadius = rig.body.first(where: { $0.isMain })?.radii.x ?? 92
+        let offset = OlympusVec2(
+            x: pose.position.x * referenceRadius,
+            y: pose.position.y * referenceRadius
+        )
+        let anchorShift = pose.squashAnchor * referenceRadius * (1 - pose.squash.y)
         let rotation = OlympusMat4.rotationZ(pose.rotation.z * deg)
             * OlympusMat4.rotationY(pose.rotation.y * deg)
             * OlympusMat4.rotationX(pose.rotation.x * deg)
-        let root = OlympusMat4.translation(pose.position.x, pose.position.y, 0)
+        let root = OlympusMat4.translation(offset.x, offset.y, 0)
             * rotation
+            * OlympusMat4.translation(0, anchorShift, 0)
             * OlympusMat4.scale(pose.squash.x, pose.squash.y, 1)
         let coreScale = max(0.30, 1 - 0.64 * amount)
         let model = root * OlympusMat4.scale(coreScale, coreScale, 1)

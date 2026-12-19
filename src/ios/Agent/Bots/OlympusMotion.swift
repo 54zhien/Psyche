@@ -94,6 +94,7 @@ enum OlympusMotion {
             squash: OlympusVec2(x: sq.count > 0 ? sq[0] : 1, y: sq.count > 1 ? sq[1] : 1),
             zoom: zm.first ?? 1,
             lids: ld.first ?? 0,
+            squashAnchor: clip.squashAnchor,
             expression: expr,
             body: nil
         )
@@ -108,6 +109,8 @@ struct OlympusPose: Equatable, Sendable {
     var squash: OlympusVec2
     var zoom: Double
     var lids: Double
+    /// Grok's squash pivot: 0 = body centre, -1 = body bottom.
+    var squashAnchor: Double
     var expression: OlympusExpression
     var body: String?
 
@@ -115,8 +118,9 @@ struct OlympusPose: Equatable, Sendable {
         position: .zero,
         rotation: .zero,
         squash: OlympusVec2(x: 1, y: 1),
-        zoom: 1,
+        zoom: 0.6,
         lids: 0,
+        squashAnchor: 0,
         expression: .neutral,
         body: "sphere"
     )
@@ -139,6 +143,7 @@ struct OlympusPose: Equatable, Sendable {
             ),
             zoom: a.zoom + (b.zoom - a.zoom) * t,
             lids: a.lids + (b.lids - a.lids) * t,
+            squashAnchor: b.squashAnchor,
             expression: t >= 0.5 ? b.expression : a.expression,
             body: b.body ?? a.body
         )
