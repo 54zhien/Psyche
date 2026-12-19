@@ -235,6 +235,10 @@ final class OlympusRuntime {
     private var sequenceCursor: Int = 0
     private var isSequence: Bool = false
     private var currentClipName: String = "Idle_B"
+    /// Grok runtime semantics: `zoom` starts at `runtime.zoomDefault` (0.6)
+    /// and only changes when the active clip carries zoom keys; a clip with
+    /// an empty zoom track holds the previous value instead of snapping to 1.
+    private var clipZoom: Double = 0.6
     private var clipStartedAt: Double = 0
     private var holdDeadline: Double?
     private var shuffleBag: [String] = []
@@ -510,6 +514,11 @@ final class OlympusRuntime {
             clipTime = clipTime.truncatingRemainder(dividingBy: max(0.05, clip.duration))
         }
         var p = OlympusMotion.clipPose(clip, at: clipTime)
+        if !clip.zoom.isEmpty {
+            let sampledZoom = OlympusMotion.sampleTrack(clip.zoom, at: clipTime, fallback: [clipZoom])
+            clipZoom = OlympusGeometry.clamp(sampledZoom.first ?? clipZoom, 0.25, 2.5)
+        }
+        p.zoom = clipZoom
         if let face = stateFace { p.expression = face }
         if let override = expressionOverride, overrideUntilActive(at: time) { p.expression = override }
         let shape = bodyName(for: currentClipName)

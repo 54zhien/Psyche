@@ -265,6 +265,15 @@ enum OlympusAvatarChecks {
         expect(rt.morphAmount < 0.05, "idle has no morph decoration")
         expect(rt.rigMode == .full, "idle is full rig")
 
+        let zoomRt = OlympusRuntime(state: "idle", at: 0)
+        expect(abs(zoomRt.pose.zoom - 0.6) < 0.05, "runtime starts at Grok zoomDefault 0.6")
+        zoomRt.advance(to: 0.6)
+        let idleZoom = zoomRt.pose.zoom
+        expect(abs(idleZoom - 0.6) < 0.08, "idle holds zoomDefault 0.6")
+        zoomRt.playClip("Working_A", at: 0.6)
+        zoomRt.advance(to: 0.8)
+        expect(abs(zoomRt.pose.zoom - idleZoom) < 0.08, "clip without zoom keys holds the previous zoom")
+
         rt.setState("thinking", at: 0.2)
         expect(rt.stateName == "thinking", "setState thinking")
         expect(rt.currentMorph == .dots, "thinking morph maps to dots")
