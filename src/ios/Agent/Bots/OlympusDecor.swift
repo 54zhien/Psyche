@@ -49,7 +49,7 @@ enum OlympusDecor {
             let r = OlympusGeometry.rotated(bar, degrees: rotation)
             return OlympusGeometry.translated(r, center.x + x * s, center.y + y * s)
         }
-        func ring(_ radius: Double, _ width: Double, _ ink: OlympusInk, layer: Layer = .back) {
+        func ring(_ radius: Double, _ width: Double, _ ink: OlympusInk, layer: OlympusDecorShape.Layer = .back) {
             let p = OlympusGeometry.ringBand(center: center, radius: radius * s, width: max(1, width * s), samples: 44)
             if layer == .front { front(p, ink) } else { back(p, ink) }
         }
@@ -73,7 +73,7 @@ enum OlympusDecor {
         case .orbit:
             // Elliptical-ish orbit: two rings + a moon.
             ring(138, 3, .ivory)
-            let tilt = OlympusGeometry.deg(18)
+            let tilt = OlympusGeometry.deg * 18
             for i in 0..<48 {
                 let a = Double(i) / 48 * 2 * Double.pi
                 let ex = cos(a) * 164
@@ -100,7 +100,7 @@ enum OlympusDecor {
             let sweep = (t * 140).truncatingRemainder(dividingBy: 360)
             arc(148, 30, startDeg: sweep, fraction: 0.22, .accent)
             arc(148, 9, startDeg: sweep + 70, fraction: 0.05, .ivory)
-            dot(cos(OlympusGeometry.deg(sweep + 60)) * 148, sin(OlympusGeometry.deg(sweep + 60)) * 148, 6, .accent)
+            dot(cos(OlympusGeometry.deg * (sweep + 60)) * 148, sin(OlympusGeometry.deg * (sweep + 60)) * 148, 6, .accent)
 
         case .progress:
             ring(140, 15, .ivory)
@@ -225,7 +225,7 @@ enum OlympusDecor {
             front(placed(OlympusGeometry.roundedBar(width: 18 * pulse, height: 18 * pulse, radius: 9), x: 62, y: 46, rotation: rot), .accent)
             // Small rays.
             for i in 0..<3 {
-                let a = OlympusGeometry.deg(-140 + Double(i) * 28)
+                let a = OlympusGeometry.deg * (-140 + Double(i) * 28)
                 let cx = 92 + cos(a) * 36
                 let cy = 128 + sin(a) * 36
                 let ray = OlympusGeometry.roundedBar(width: 5, height: 16, radius: 2.5)
