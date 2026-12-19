@@ -189,7 +189,7 @@ enum OlympusGeometry {
         view: OlympusViewport,
         samples: Int
     ) -> OlympusPolygon {
-        let c = projectPoint(matrix, center, view)
+        let c = projectPoint(matrix, center, view: view)
         let s = view.scale
         let m = matrix.m
         let bx = [m[0] * radii.x * s, m[1] * radii.y * s, m[2] * radii.z * s]
