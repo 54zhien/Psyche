@@ -230,7 +230,8 @@ enum OlympusEngine {
             if poly.count >= 3 { bodyPolygons.append(poly) }
         }
         if !bodyPolygons.isEmpty {
-            base.append(group(.body, palette: palette, bodyPolygons))
+            let coreInk: OlympusInk = (morph != nil && amount > 0.5) ? palette.decorInk : .body
+            base.append(group(coreInk, palette: palette, bodyPolygons))
         }
 
         // 2. Accessory crown, extruded flat outlines at accessoryZ.

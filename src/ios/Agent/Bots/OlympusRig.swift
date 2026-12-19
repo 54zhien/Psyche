@@ -53,7 +53,7 @@ struct OlympusPalette: Equatable, Sendable {
     /// accent stays readable on both backgrounds.
     var decorInk: OlympusInk {
         let luminance = 0.2126 * body.r + 0.7152 * body.g + 0.0722 * body.b
-        return luminance < 0.18 ? .accent : .body
+        return luminance < 0.28 ? .accent : .body
     }
 }
 
