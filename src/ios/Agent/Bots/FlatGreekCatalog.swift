@@ -166,9 +166,9 @@ public enum FlatGreekCatalog {
         let fcy = 0.16
         let fanAngles: [Double] = [-80, -42, 0, 42, 80]
         let fanTips: [Double] = [1.32, 1.76, 2.00, 1.76, 1.32]
-        var feathers: [FlatGreekPoint] = []
-        var eyes: [FlatGreekPoint] = []
-        var seeds: [FlatGreekPoint] = []
+        var feathers: [[FlatGreekPoint]] = []
+        var eyes: [[FlatGreekPoint]] = []
+        var seeds: [[FlatGreekPoint]] = []
         for i in 0..<fanAngles.count {
             let a = fanAngles[i]
             let tipR = fanTips[i]

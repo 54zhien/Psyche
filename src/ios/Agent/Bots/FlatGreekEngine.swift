@@ -179,6 +179,9 @@ public enum FlatGreekEngine {
         case .accentLight:
             resolvedBase = colors.accentLight
             resolvedShade = colors.accentShade
+        case .accentShade:
+            resolvedBase = colors.accentShade
+            resolvedShade = colors.accentShade
         case .body:
             resolvedBase = colors.body
             resolvedShade = colors.shade

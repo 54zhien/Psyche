@@ -340,9 +340,10 @@ public enum FlatGreekPartLayer: String, Equatable, Sendable {
 }
 
 /// Material used by an accent solid. `body` shares the body clay (owl ear
-/// tufts); `bodyLight` is a paler body tone (pomegranate skin, grapes).
+/// tufts); `bodyLight` is a paler body tone (pomegranate skin, grapes);
+/// `accentShade` is the deep enamel tone (feather eyes, shell grooves).
 public enum FlatGreekInk: String, Equatable, Sendable {
-    case accent, accentLight, body, bodyLight
+    case accent, accentLight, accentShade, body, bodyLight
 }
 
 /// A soft clay lobe: ellipse in rig units (+x right, +y up).
