@@ -224,6 +224,7 @@ struct AIChatView: View {
     @Environment(\.accessibilityReduceTransparency) var reduceTransparencyForComposerBlur
     @Environment(\.novaNewChatAction) var novaNewChatAction
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.chatPanelEmbedded) private var chatPanelEmbedded
     @Environment(\.dynamicTypeSize) var chatDynamicTypeSize
     @State var inputFocused: Bool = false
     @State private var composerFocusLossRevision = 0
@@ -619,7 +620,7 @@ struct AIChatView: View {
             // Full-screen kernel boot overlay
             kernelBootOverlay
         })
-        .background(ChatColors.background)
+        .background(chatPanelEmbedded ? Color.clear : ChatColors.background)
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true

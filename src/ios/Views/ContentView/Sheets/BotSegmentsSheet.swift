@@ -14,6 +14,9 @@ typealias BotThreadsSheet = BotSegmentsSheet
 struct BotSegmentsSheet: View {
     let bot: BotProfile
     let onOpenSegment: (ChatSession) -> Void
+    /// Opens an existing open side thread in the floating panel instead of
+    /// pushing a page onto the navigation stack.
+    let onOpenSideThread: (ChatSession) -> Void
     let onCreateSideThread: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -214,66 +217,79 @@ struct BotSegmentsSheet: View {
         .accessibilityValue(Text(verbatim: running ? AppLocalized("Active, Running") : AppLocalized("Active")))
     }
 
+    @ViewBuilder
     private func sideThreadRow(_ thread: ChatSession, isArchived: Bool) -> some View {
         let running = isRunning(thread)
         let title = sideDisplayTitle(thread)
-        return Button {
-            onOpenSegment(thread)
-            dismiss()
-        } label: {
-            HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
-                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                    HStack(spacing: PsycheSpacing.xsPlus) {
-                        Text(verbatim: title)
-                            .font(PsycheTypography.labelLarge)
-                            .foregroundStyle(PsycheColors.textPrimary)
-                            .lineLimit(1)
+        if isArchived {
+            // Archived threads are history only; side threads never push a page.
+            sideThreadRowLabel(thread, title: title, running: running, isArchived: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityValue(Text(verbatim: AppLocalized("Archived")))
+        } else {
+            Button {
+                onOpenSideThread(thread)
+                dismiss()
+            } label: {
+                sideThreadRowLabel(thread, title: title, running: running, isArchived: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityValue(Text(verbatim: running ? AppLocalized("Running") : AppLocalized("Open")))
+        }
+    }
 
-                        if thread.source == "bot-self-thread" {
-                            Text("Bot")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(PsycheColors.textAccent)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(PsycheColors.textAccent.opacity(0.14)))
-                        }
+    private func sideThreadRowLabel(_ thread: ChatSession, title: String, running: Bool, isArchived: Bool) -> some View {
+        HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
+            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                HStack(spacing: PsycheSpacing.xsPlus) {
+                    Text(verbatim: title)
+                        .font(PsycheTypography.labelLarge)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                        .lineLimit(1)
 
-                        if isArchived {
-                            Text("Archived")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(PsycheColors.textTertiary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(PsycheColors.bgTertiary))
-                        }
-
-                        if running {
-                            Circle()
-                                .fill(PsycheColors.statusSuccessText)
-                                .frame(width: 7, height: 7)
-                                .accessibilityLabel(Text("Running"))
-                        }
+                    if thread.source == "bot-self-thread" {
+                        Text("Bot")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(PsycheColors.textAccent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(PsycheColors.textAccent.opacity(0.14)))
                     }
 
-                    Text(verbatim: thread.lastMessage ?? AppLocalized("No messages yet"))
-                        .font(.system(size: 13))
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .lineLimit(2)
+                    if isArchived {
+                        Text("Archived")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(PsycheColors.textTertiary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(PsycheColors.bgTertiary))
+                    }
+
+                    if running {
+                        Circle()
+                            .fill(PsycheColors.statusSuccessText)
+                            .frame(width: 7, height: 7)
+                            .accessibilityLabel(Text("Running"))
+                    }
                 }
 
-                Spacer(minLength: 0)
-
-                Text(verbatim: SessionRow.relativeDateImpl(thread.updatedAt))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(PsycheColors.textTertiary)
-                    .lineLimit(1)
+                Text(verbatim: thread.lastMessage ?? AppLocalized("No messages yet"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .lineLimit(2)
             }
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
+
+            Spacer(minLength: 0)
+
+            Text(verbatim: SessionRow.relativeDateImpl(thread.updatedAt))
+                .font(.system(size: 11.5))
+                .foregroundStyle(PsycheColors.textTertiary)
+                .lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(Text(verbatim: isArchived ? AppLocalized("Archived") : (running ? AppLocalized("Running") : AppLocalized("Open"))))
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
     }
 }

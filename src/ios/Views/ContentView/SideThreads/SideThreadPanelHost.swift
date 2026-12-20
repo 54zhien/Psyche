@@ -1,0 +1,430 @@
+//
+//  SideThreadPanelHost.swift
+//  Psyche - side-thread floating panel
+//
+//  Full-window overlay that renders the side-thread glass carousel above the
+//  active Bot conversation page, the dimming hit-blocking scrim, the
+//  right-edge capsule hint, and the horizontal pager gesture.
+//
+
+import SwiftUI
+
+struct SideThreadPanelHost: View {
+    @ObservedObject var coordinator: SideThreadPanelCoordinator
+    let pageContext: SideThreadPanelPage?
+    @ObservedObject var keyboard: PsycheKeyboardObserver
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    @StateObject private var pager = SideThreadPagerAnimator()
+
+    @State private var pagerDragAxis: PagerDragAxis = .undecided
+    @State private var pagerDragStartLocation: CGPoint?
+    @State private var pagerDragStartPosition: CGFloat = 0
+    @State private var pagerDragAnchorDx: CGFloat = 0
+
+    @State private var renameThreadId: String?
+    @State private var renameText = ""
+    @State private var archiveConfirmThreadId: String?
+
+    /// A horizontal drag starting in the composer band belongs to the chat
+    /// (text selection, cursor, swipe-to-send), never to page switching.
+    private static let composerGestureExclusionHeight: CGFloat = 144
+    /// SwiftUI's predicted-end projection coefficient is ~0.5s; use the same
+    /// constant to recover release velocity for the spring handoff.
+    private static let pagerProjectionTime: CGFloat = 0.5
+
+    private enum PagerDragAxis {
+        case undecided
+        case horizontal
+        case ignored
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let originY = geo.frame(in: .global).minY
+            let safe = SideThreadPanelEnvironment.safeArea()
+            let keyboardTop = resolvedKeyboardTop(windowHeight: geo.size.height, originY: originY)
+            let layout = SideThreadPanelLayout(
+                windowSize: geo.size,
+                safeTop: safe.top,
+                safeBottom: safe.bottom,
+                safeTrailing: safe.trailing,
+                keyboardTop: keyboardTop
+            )
+            ZStack(alignment: .topLeading) {
+                scrimLayer(layout: layout)
+                edgeCapsuleLayer(layout: layout)
+                panelLayer(layout: layout, windowOriginY: originY)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(keyboardLayoutAnimation, value: layout)
+        }
+        .ignoresSafeArea(.all)
+        .onAppear {
+            coordinator.attach(page: pageContext)
+        }
+        .onChange(of: pageContext) { newPage in
+            resetModalState()
+            resetPagerDrag()
+            pager.snap(to: 0)
+            coordinator.attach(page: newPage)
+        }
+        .onChange(of: coordinator.isPanelVisible) { _ in
+            handlePanelVisibilityChange()
+        }
+        .onChange(of: coordinator.selectedThreadId) { _ in
+            syncPagerToSelection(animated: true)
+        }
+        .onChange(of: coordinator.threadIDs) { ids in
+            pruneModalState(threadIDs: ids)
+            syncPagerToSelection(animated: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .botsDidChange)) { _ in
+            coordinator.handleBotsDidChange()
+        }
+        .onDisappear {
+            pager.stop()
+        }
+    }
+
+    // MARK: Geometry
+
+    private func resolvedKeyboardTop(windowHeight: CGFloat, originY: CGFloat) -> CGFloat? {
+        guard keyboard.isVisible else { return nil }
+        if let top = keyboard.keyboardTopY {
+            return top - originY
+        }
+        if keyboard.overlapHeight > 0 {
+            return windowHeight - keyboard.overlapHeight
+        }
+        return nil
+    }
+
+    private var keyboardLayoutAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: max(0.15, keyboard.animationDuration))
+    }
+
+    private var panelVisibilityAnimation: Animation? {
+        reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.38, dampingFraction: 0.88)
+    }
+
+    private var isPhoneCompact: Bool {
+        SideThreadPanelEnvironment.isPhoneCompact(horizontalSizeClass: horizontalSizeClass)
+    }
+
+    // MARK: Layers
+
+    private func scrimLayer(layout: SideThreadPanelLayout) -> some View {
+        let visible = coordinator.isPanelVisible
+        let dim: Double = colorScheme == .dark ? 0.34 : 0.18
+        return Color.black
+            .opacity(visible ? dim : 0)
+            .frame(width: layout.windowSize.width, height: layout.windowSize.height)
+            .contentShape(Rectangle())
+            // Outside taps are swallowed, never closing the panel.
+            .onTapGesture { }
+            .allowsHitTesting(visible)
+            .accessibilityHidden(true)
+            .animation(panelVisibilityAnimation, value: visible)
+            .alert(AppLocalized("Archive Side Thread?"), isPresented: archiveAlertBinding) {
+                Button(AppLocalized("Stop & Archive"), role: .destructive) {
+                    confirmArchive()
+                }
+                Button(AppLocalized("Cancel"), role: .cancel) {
+                    archiveConfirmThreadId = nil
+                }
+            } message: {
+                Text(AppLocalized("This side thread is still running. Archiving it will stop the current task."))
+            }
+    }
+
+    private func edgeCapsuleLayer(layout: SideThreadPanelLayout) -> some View {
+        let showCapsule = coordinator.context != nil
+            && !coordinator.isPanelVisible
+            && !coordinator.threads.isEmpty
+        return HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            SideThreadEdgeCapsule(isVisible: showCapsule, reduceMotion: reduceMotion) {
+                coordinator.showPanel()
+            }
+            .padding(.trailing, layout.safeTrailing + 4)
+        }
+        .frame(width: layout.windowSize.width, height: layout.windowSize.height, alignment: .trailing)
+        .offset(y: (layout.safeTop - layout.safeBottom) / 2)
+        .allowsHitTesting(showCapsule)
+    }
+
+    private func panelLayer(layout: SideThreadPanelLayout, windowOriginY: CGFloat) -> some View {
+        let visible = coordinator.isPanelVisible
+        let hiddenShift: CGFloat = reduceMotion ? 0 : layout.hiddenOffsetX
+        return panelTrack(layout: layout, windowOriginY: windowOriginY)
+            .offset(x: visible ? 0 : hiddenShift)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
+            .animation(panelVisibilityAnimation, value: visible)
+            .alert(AppLocalized("Rename Side Thread"), isPresented: renameAlertBinding) {
+                TextField(AppLocalized("Side Thread Title"), text: $renameText)
+                Button(AppLocalized("Cancel"), role: .cancel) {
+                    renameThreadId = nil
+                }
+                Button(AppLocalized("Save")) {
+                    commitRename()
+                }
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text(AppLocalized("Enter a new title for this side thread."))
+            }
+    }
+
+    private func panelTrack(layout: SideThreadPanelLayout, windowOriginY: CGFloat) -> some View {
+        let stride = max(layout.stride, 1)
+        let trackX = layout.panelX - pager.position * stride
+        return HStack(spacing: layout.pageGap) {
+            ForEach(coordinator.threads) { thread in
+                pageSlot(thread: thread, layout: layout)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .simultaneousGesture(pagerDragGesture(layout: layout, windowOriginY: windowOriginY))
+        .offset(x: trackX, y: layout.panelY)
+        .frame(width: layout.windowSize.width, height: layout.windowSize.height, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func pageSlot(thread: ChatSession, layout: SideThreadPanelLayout) -> some View {
+        if coordinator.loadedThreadIds.contains(thread.id) {
+            SideThreadPanelPageView(
+                thread: thread,
+                panelWidth: layout.panelWidth,
+                panelHeight: layout.panelHeight,
+                keyboardVisible: keyboard.isVisible,
+                phoneCompact: isPhoneCompact,
+                isArchiving: coordinator.archivingThreadIds.contains(thread.id),
+                onClose: {
+                    coordinator.hidePanel()
+                },
+                onRename: { thread in
+                    requestRename(thread)
+                },
+                onArchive: { thread in
+                    requestArchive(thread)
+                },
+                onPageAppear: {
+                    coordinator.scheduleForegroundReconcile()
+                }
+            )
+        } else {
+            Color.clear
+                .frame(width: layout.panelWidth, height: layout.panelHeight)
+        }
+    }
+
+    // MARK: Pager gesture
+
+    private func pagerDragGesture(layout: SideThreadPanelLayout, windowOriginY: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { value in
+                handlePagerDragChanged(value, layout: layout, windowOriginY: windowOriginY)
+            }
+            .onEnded { value in
+                handlePagerDragEnded(value, layout: layout)
+            }
+    }
+
+    private func handlePagerDragChanged(
+        _ value: DragGesture.Value,
+        layout: SideThreadPanelLayout,
+        windowOriginY: CGFloat
+    ) {
+        guard coordinator.isPanelVisible, !coordinator.threads.isEmpty else { return }
+
+        if let start = pagerDragStartLocation,
+           abs(start.x - value.startLocation.x) > 0.5 || abs(start.y - value.startLocation.y) > 0.5 {
+            resetPagerDrag()
+        }
+        if pagerDragStartLocation == nil {
+            pagerDragStartLocation = value.startLocation
+        }
+
+        let maxIndex = max(0, coordinator.threads.count - 1)
+        let dx = value.translation.width
+        let dy = value.translation.height
+
+        if pagerDragAxis == .undecided {
+            let pageLocalStartY = value.startLocation.y - windowOriginY - layout.panelY
+            if pageLocalStartY > layout.panelHeight - Self.composerGestureExclusionHeight {
+                pagerDragAxis = .ignored
+                return
+            }
+            if maxIndex == 0 {
+                pagerDragAxis = .ignored
+                return
+            }
+            if abs(dy) >= 10 && abs(dx) < abs(dy) * 1.15 {
+                pagerDragAxis = .ignored
+                return
+            }
+            if abs(dx) >= 16 && abs(dx) > abs(dy) * 1.35 {
+                pagerDragAxis = .horizontal
+                pager.stop()
+                pagerDragStartPosition = pager.position
+                pagerDragAnchorDx = dx
+                return
+            }
+            return
+        }
+
+        guard pagerDragAxis == .horizontal else { return }
+        let effectiveDx = dx - pagerDragAnchorDx
+        let rawPosition = pagerDragStartPosition - effectiveDx / max(layout.stride, 1)
+        let resisted = SideThreadPagerRubberBand.apply(rawPosition, lower: 0, upper: CGFloat(maxIndex))
+        pager.setInteractivePosition(resisted)
+        let nearest = min(max(Int(resisted.rounded()), 0), maxIndex)
+        coordinator.ensureLoadedWindow(center: nearest)
+    }
+
+    private func handlePagerDragEnded(_ value: DragGesture.Value, layout: SideThreadPanelLayout) {
+        let axis = pagerDragAxis
+        resetPagerDrag()
+        guard axis == .horizontal, coordinator.isPanelVisible, !coordinator.threads.isEmpty else { return }
+        let maxIndex = coordinator.threads.count - 1
+        guard maxIndex > 0 else { return }
+
+        let stride = max(layout.stride, 1)
+        let current = pager.position
+        let momentumPages = -(value.predictedEndTranslation.width - value.translation.width) / stride
+        let velocityPages = momentumPages / Self.pagerProjectionTime
+        let projected = current + momentumPages
+        let target = min(max(Int(projected.rounded()), 0), maxIndex)
+
+        coordinator.selectThread(at: target)
+        if reduceMotion {
+            pager.snap(to: CGFloat(target))
+        } else {
+            let atBoundary = target == 0 || target == maxIndex
+            // An outward flick at either edge must not push the track past
+            // the rubber-banded overscroll it already reached under the finger.
+            let overMax = current >= CGFloat(maxIndex)
+            let outwardAtBoundary = atBoundary
+                && ((target == 0 && current <= 0 && velocityPages < 0)
+                    || (target == maxIndex && overMax && velocityPages > 0))
+            pager.spring(
+                to: CGFloat(target),
+                initialVelocity: outwardAtBoundary ? 0 : velocityPages,
+                bouncy: !atBoundary
+            )
+        }
+    }
+
+    private func resetPagerDrag() {
+        pagerDragAxis = .undecided
+        pagerDragStartLocation = nil
+        pagerDragStartPosition = 0
+        pagerDragAnchorDx = 0
+    }
+
+    private func syncPagerToSelection(animated: Bool) {
+        if pagerDragAxis == .horizontal {
+            resetPagerDrag()
+        }
+        guard let idx = coordinator.selectedIndex else {
+            pager.snap(to: 0)
+            return
+        }
+        let desired = CGFloat(idx)
+        if pager.isMoving(toward: desired) { return }
+        if abs(pager.position - desired) < 0.0005 { return }
+        if !animated || reduceMotion || !coordinator.isPanelVisible {
+            pager.snap(to: desired)
+        } else {
+            pager.spring(
+                to: desired,
+                initialVelocity: 0,
+                bouncy: false
+            )
+        }
+    }
+
+    private func handlePanelVisibilityChange() {
+        resetPagerDrag()
+        SideThreadPanelEnvironment.dismissKeyboard()
+        if let idx = coordinator.selectedIndex {
+            pager.snap(to: CGFloat(idx))
+        } else {
+            pager.snap(to: 0)
+        }
+        coordinator.scheduleForegroundReconcile()
+    }
+
+    // MARK: Rename and archive dialogs
+
+    private var renameAlertBinding: Binding<Bool> {
+        Binding(
+            get: { renameThreadId != nil },
+            set: { isPresented in
+                if !isPresented { renameThreadId = nil }
+            }
+        )
+    }
+
+    private var archiveAlertBinding: Binding<Bool> {
+        Binding(
+            get: { archiveConfirmThreadId != nil },
+            set: { isPresented in
+                if !isPresented { archiveConfirmThreadId = nil }
+            }
+        )
+    }
+
+    private func requestRename(_ thread: ChatSession) {
+        renameText = SideThreadPanelDisplay.title(for: thread)
+        renameThreadId = thread.id
+    }
+
+    private func commitRename() {
+        guard let id = renameThreadId else { return }
+        let title = renameText
+        renameThreadId = nil
+        Task { @MainActor in
+            await coordinator.renameSideThread(threadId: id, title: title)
+        }
+    }
+
+    private func requestArchive(_ thread: ChatSession) {
+        guard !coordinator.archivingThreadIds.contains(thread.id) else { return }
+        if SideThreadActivity.isBusy(sessionId: thread.id) {
+            archiveConfirmThreadId = thread.id
+        } else {
+            Task { @MainActor in
+                _ = await coordinator.archiveSideThread(threadId: thread.id)
+            }
+        }
+    }
+
+    private func confirmArchive() {
+        guard let id = archiveConfirmThreadId else { return }
+        archiveConfirmThreadId = nil
+        Task { @MainActor in
+            _ = await coordinator.stopAndArchiveSideThread(threadId: id)
+        }
+    }
+
+    private func resetModalState() {
+        renameThreadId = nil
+        renameText = ""
+        archiveConfirmThreadId = nil
+    }
+
+    private func pruneModalState(threadIDs: [String]) {
+        if let id = renameThreadId, !threadIDs.contains(id) {
+            renameThreadId = nil
+        }
+        if let id = archiveConfirmThreadId, !threadIDs.contains(id) {
+            archiveConfirmThreadId = nil
+        }
+    }
+}
