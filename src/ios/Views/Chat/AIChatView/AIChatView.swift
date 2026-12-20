@@ -575,6 +575,205 @@ struct AIChatView: View {
     /// (file was deleted, the session was pruned, or iCloud hasn't synced yet).
     @State var missingPsycheFileName: String?
 
+    /// [T-aichat-body-typecheck-budget] onAppear body extracted out of
+    /// `body`: with the inline `.toolbar` the ~80-modifier chain plus its
+    /// closures exceeded the Swift type checker's time budget.
+    private func handleViewAppear() {
+        wireComposerActions()
+        // [Psyche#433] Back on screen with a page popped off it: this
+        // new chat is in use again, so no other new chat may take it.
+        ViewModelCache.shared.unparkNewChat(vm)
+        // [T-always-on] This is the chat on screen now.
+        AlwaysOnController.shared.chatAppeared(key: vm.sessionId ?? vm.draftId)
+        let sinceInit = (CFAbsoluteTimeGetCurrent() - AIChatViewModel.onAppearTimestamp) * 1000
+        psycheLogger.info("[SessionLoad] onAppear T+\(String(format: "%.0f", sinceInit))ms isNew=\(cached.isNew) msgs=\(vm.messages.count)")
+        // [T-inputbar-stale-across-reentry] Re-arm the leading-edge seed on
+        // EVERY appear. AIChatView is keyed `.id(sessionId)` in ContentView,
+        // so re-entering the SAME session reuses the same SwiftUI identity
+        // and its @State survives — `inputBarHeight` keeps whatever (possibly
+        // wrong) value it last held, and because `didSeedInputBarHeight` is
+        // still true the synchronous seed never re-fires. If the composer's
+        // geometry doesn't change on re-entry, onGeometryChange emits no new
+        // callback either, so nothing ever reconciles it: a too-tall height
+        // survives indefinitely across re-renders. Clearing the flag makes
+        // the next (guaranteed) geometry callback re-seed authoritatively.
+        didSeedInputBarHeight = false
+        inputBarHeightDebounce?.cancel()
+        inputBarHeightDebounce = nil
+        AppLogger(category: "InputBarLayout").info("inputBarHeight re-arm seed on appear (was \(inputBarHeight))")
+        vm.sessionId = sessionId
+        vm.draftId = draftId
+        vm.remoteDeviceId = remoteDeviceId
+        vm.initialGroupId = initialGroupId
+        // [T-psycheurl-wrong-active-session] This view (plus the onChange
+        // below) is the ONLY writer of activeSessionId: the global means
+        // "session whose chat UI is frontmost", and relative psyche://
+        // resolution depends on it. Background flows (RPC, share, sync)
+        // used to write it from loadSession()/ensureSessionReturningId()
+        // and steal resolution out from under the visible session.
+        if let sessionId { AIChatViewModel.activeSessionId = sessionId }
+        vm.ensureKernelBooted()
+        if let sessionId {
+            if cached.isNew || (vm.messages.isEmpty && !vm.isLoadingSession) {
+                // Load session if: (a) VM is freshly created, or (b) cache hit but messages
+                // are empty — this can happen on iOS 16 where NavigationStack may recreate
+                // @StateObject unexpectedly, causing isNew=false but an empty VM.
+                psycheLogger.info("🔄SESSION AIChatView.onAppear loading session \(sessionId) isNew=\(cached.isNew) msgs=\(vm.messages.count)")
+                // [T-ios-session-coldload-listsessions-block] .userInitiated
+                // so the actual session-open work wins the serialized
+                // ChatStore actor queue over background sidebar-refresh
+                // listSessions() scans that would otherwise starve it.
+                Task(priority: .userInitiated) {
+                    // Phase A: auto-repair any sortOrder / legacy marker anomalies
+                    // before loading. Cheap no-op if the session is healthy.
+                    _ = await ChatStore.shared.repairSessionIfNeeded(sessionId: sessionId)
+                    await vm.loadSession()
+                }
+            } else if vm.messages.isEmpty && vm.isLoadingSession {
+                // iOS 16 edge case: a previous view instance started loadSession()
+                // but this view appeared before it completed. Wait for it to finish,
+                // then reload if messages are still empty (objectWillChange may have
+                // fired between old and new CachedViewModel subscriptions).
+                psycheLogger.info("🔄SESSION AIChatView.onAppear WAITING for in-flight load session=\(sessionId)")
+                Task {
+                    // Wait for the in-flight load to complete (poll at short intervals)
+                    for _ in 0..<20 {
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+                        if !vm.isLoadingSession { break }
+                    }
+                    // If messages are still empty after the load completed, retry
+                    if vm.messages.isEmpty && !vm.isLoadingSession {
+                        psycheLogger.warning("🔄SESSION AIChatView.onAppear RETRY load — messages still empty after in-flight load for \(sessionId)")
+                        await vm.loadSession()
+                    }
+                }
+            } else {
+                let reuseStart = CFAbsoluteTimeGetCurrent()
+                psycheLogger.info("🔄SESSION AIChatView.onAppear REUSING cached vm for \(sessionId) isProcessing=\(vm.isProcessing) msgs=\(vm.messages.count)")
+                // Remount psyche for this session (in case another session took over)
+                vm.mountPsyche(for: sessionId)
+                // While the user was off this view, an iCloud / LAN
+                // sync may have landed new messages (or applied a
+                // tombstone). reloadMessagesFromDB internally compares
+                // SQLite count + max(sort_order) + (id, sort_order)
+                // hash against the VM's last-known baseline and only
+                // re-renders on diff. Skip when isProcessing — the
+                // active stream owns messages right now and a reload
+                // would clobber the in-flight assistant turn.
+                if !vm.isProcessing && !vm.isCompacting {
+                    Task { @MainActor in await vm.reloadMessagesFromDB(reason: "AIChatView.onAppear-reuse") }
+                }
+                vm.consumeDeferredSnapshotIfNeeded()
+                let mountElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
+                // Cached VM already has messages — trigger scroll-to-bottom
+                // since isLoadingSession won't transition and its onChange won't fire.
+                if !vm.messages.isEmpty {
+                    vm.forceScrollToBottom.send()
+                }
+                let totalElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
+                psycheLogger.info("[SessionLoad] \(sessionId) — REUSE: \(String(format: "%.1f", totalElapsed))ms [mount: \(String(format: "%.1f", mountElapsed)) | msgs: \(vm.messages.count)]")
+            }
+        } else {
+            psycheLogger.info("🔄SESSION AIChatView.onAppear nil sessionId — draft mode")
+            // Draft session — auto-focus input for immediate typing
+            let focusRevision = composerFocusLossRevision
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard composerFocusLossRevision == focusRevision,
+                      !hasOverlayPresented, canRunDelayedComposerFocus("draft") else { return }
+                inputFocused = true
+            }
+        }
+        psycheLogger.info("[Share] AIChatView.onAppear: sessionId=\(sessionId ?? "nil") bufferVersion=\(shareCoordinator.bufferVersion) hasBuffer=\(shareCoordinator.pendingShareBuffer != nil)")
+        injectPendingShareIfNeeded()
+        injectPendingTransferIfNeeded()
+        isChatViewVisible = true
+        pageLeaveLatch.markAppeared()
+        // [T-crash-breadcrumbs] Which page is on screen - a hash, never the title.
+        let crumbChat = "chat:" + CrashBreadcrumbs.hash8(vm.sessionId ?? vm.draftId ?? "draft")
+        CrashBreadcrumbs.record("page.show", detail: crumbChat)
+        CrashBreadcrumbs.setSlot("page", value: crumbChat)
+        refreshTitlePillSession()
+        // Notify workflow that THIS view is mounted + visible. If
+        // the workflow is waiting for our session id, it will
+        // transition to chatReady — our state observer below picks
+        // that up and flips `showCamera`. Transient draft views
+        // (sessionId=nil) won't match the workflow's target and
+        // are correctly skipped.
+        tryMarkWorkflowChatReady(reason: "onAppear")
+    }
+
+    /// [T-aichat-body-typecheck-budget] End-of-turn auto-focus body extracted
+    /// out of `body`'s `.onChange(of: vm.isProcessing)` closure.
+    private func handleProcessingChange(_ processing: Bool) {
+        if !processing {
+            // Reply reading is handled INCREMENTALLY during streaming (the
+            // SSE loop splits into sentences/titles + tool announcements and
+            // queues them as they arrive — see speakQueued/extractNewSentences).
+            // No whole-reply speak here; that would double-read everything.
+            // [T-keyboard-auto-pop default flip] Gate behind a Settings
+            // toggle. Default ON — most users want the composer ready
+            // for a follow-up immediately. `object(forKey:)` lets us
+            // distinguish "never toggled" (nil → use new ON default)
+            // from "explicitly set OFF" (NSNumber(false) → respect).
+            // Existing length-based skip is still applied so very long
+            // replies still don't trigger the auto-focus.
+            let autoFocusEnabled = (UserDefaults.standard.object(forKey: "chat.autoFocusAfterReply") as? Bool) ?? true
+            guard autoFocusEnabled else { return }
+            // [T-ios-retry-keyboard] Don't treat the end of a RETRIED turn
+            // as "a reply arrived".
+            //
+            // Trigger chain being cut: the user taps Retry on a failure from
+            // a while back -> retry() sets isProcessing=true -> the re-sent
+            // request fails fast (kernel down, no concurrency slot, or an
+            // immediate provider error) -> isProcessing flips back to false
+            // -> this observer fires. The edge is indistinguishable from a
+            // successful reply, and the delayed block's guards now all pass
+            // (the user IS looking at the chat, nothing is queued, and the
+            // errored message is short so the <600 length check succeeds) —
+            // so the keyboard rises seconds after a tap that only meant
+            // "try that again".
+            //
+            // Scoped to the turn's ORIGIN, not its outcome: auto-focus when
+            // a fresh send fails is existing, accepted behaviour and is
+            // deliberately left alone. Consumed (not just read) so it
+            // governs exactly one turn.
+            let wasRetry = vm.turnStartedByRetry
+            vm.turnStartedByRetry = false
+            guard !wasRetry else { return }
+            // [T-subagent-callback-no-keyboard] Nor the end of a turn the
+            // USER never started. A background sub agent reporting progress
+            // (or its final result) arrives as a silent programmatic prompt
+            // and drives a full parent turn, so this observer fired and
+            // raised the keyboard mid-read — repeatedly, once per report.
+            // Consumed like `wasRetry` so it governs exactly one turn.
+            let wasSilent = vm.turnWasSilentProgrammatic
+            vm.turnWasSilentProgrammatic = false
+            guard !wasSilent else { return }
+            if GCKeyboard.coalesced != nil {
+                AppLogger(category: "ContextUsageHint").info("[AutoFocus] immediate (hardware keyboard) → inputFocused=true")
+                inputFocused = true
+            } else {
+                guard !inputFocused else { return }
+                let focusRevision = composerFocusLossRevision
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    guard composerFocusLossRevision == focusRevision,
+                          !hasOverlayPresented, canRunDelayedComposerFocus("after-reply") else { return }
+                    guard !vm.isProcessing, vm.promptQueue.isEmpty else { return }
+                    // Re-check: a retry started during the 1.5s window would
+                    // otherwise be focused by this older timer.
+                    guard !vm.turnStartedByRetry else { return }
+                    // Likewise a sub agent callback that landed in the gap.
+                    guard !vm.isProcessing, !vm.turnWasSilentProgrammatic else { return }
+                    let lastAssistantLength = lastAssistantContentLength
+                    if lastAssistantLength < 600 {
+                        AppLogger(category: "ContextUsageHint").info("[AutoFocus] +1.5s → inputFocused=true (lastAssistantLength=\(lastAssistantLength))")
+                        inputFocused = true
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         // [T-ios-chat-body-stack-erase] Type-erase the page's content before
         // the ~80-modifier chain below. Most of those modifiers (.sheet,
@@ -1160,127 +1359,7 @@ struct AIChatView: View {
             }
         }
         .onAppear {
-            wireComposerActions()
-            // [Psyche#433] Back on screen with a page popped off it: this
-            // new chat is in use again, so no other new chat may take it.
-            ViewModelCache.shared.unparkNewChat(vm)
-            // [T-always-on] This is the chat on screen now.
-            AlwaysOnController.shared.chatAppeared(key: vm.sessionId ?? vm.draftId)
-            let sinceInit = (CFAbsoluteTimeGetCurrent() - AIChatViewModel.onAppearTimestamp) * 1000
-            psycheLogger.info("[SessionLoad] onAppear T+\(String(format: "%.0f", sinceInit))ms isNew=\(cached.isNew) msgs=\(vm.messages.count)")
-            // [T-inputbar-stale-across-reentry] Re-arm the leading-edge seed on
-            // EVERY appear. AIChatView is keyed `.id(sessionId)` in ContentView,
-            // so re-entering the SAME session reuses the same SwiftUI identity
-            // and its @State survives — `inputBarHeight` keeps whatever (possibly
-            // wrong) value it last held, and because `didSeedInputBarHeight` is
-            // still true the synchronous seed never re-fires. If the composer's
-            // geometry doesn't change on re-entry, onGeometryChange emits no new
-            // callback either, so nothing ever reconciles it: a too-tall height
-            // survives indefinitely across re-renders. Clearing the flag makes
-            // the next (guaranteed) geometry callback re-seed authoritatively.
-            didSeedInputBarHeight = false
-            inputBarHeightDebounce?.cancel()
-            inputBarHeightDebounce = nil
-            AppLogger(category: "InputBarLayout").info("inputBarHeight re-arm seed on appear (was \(inputBarHeight))")
-            vm.sessionId = sessionId
-            vm.draftId = draftId
-            vm.remoteDeviceId = remoteDeviceId
-            vm.initialGroupId = initialGroupId
-            // [T-psycheurl-wrong-active-session] This view (plus the onChange
-            // below) is the ONLY writer of activeSessionId: the global means
-            // "session whose chat UI is frontmost", and relative psyche://
-            // resolution depends on it. Background flows (RPC, share, sync)
-            // used to write it from loadSession()/ensureSessionReturningId()
-            // and steal resolution out from under the visible session.
-            if let sessionId { AIChatViewModel.activeSessionId = sessionId }
-            vm.ensureKernelBooted()
-            if let sessionId {
-                if cached.isNew || (vm.messages.isEmpty && !vm.isLoadingSession) {
-                    // Load session if: (a) VM is freshly created, or (b) cache hit but messages
-                    // are empty — this can happen on iOS 16 where NavigationStack may recreate
-                    // @StateObject unexpectedly, causing isNew=false but an empty VM.
-                    psycheLogger.info("🔄SESSION AIChatView.onAppear loading session \(sessionId) isNew=\(cached.isNew) msgs=\(vm.messages.count)")
-                    // [T-ios-session-coldload-listsessions-block] .userInitiated
-                    // so the actual session-open work wins the serialized
-                    // ChatStore actor queue over background sidebar-refresh
-                    // listSessions() scans that would otherwise starve it.
-                    Task(priority: .userInitiated) {
-                        // Phase A: auto-repair any sortOrder / legacy marker anomalies
-                        // before loading. Cheap no-op if the session is healthy.
-                        _ = await ChatStore.shared.repairSessionIfNeeded(sessionId: sessionId)
-                        await vm.loadSession()
-                    }
-                } else if vm.messages.isEmpty && vm.isLoadingSession {
-                    // iOS 16 edge case: a previous view instance started loadSession()
-                    // but this view appeared before it completed. Wait for it to finish,
-                    // then reload if messages are still empty (objectWillChange may have
-                    // fired between old and new CachedViewModel subscriptions).
-                    psycheLogger.info("🔄SESSION AIChatView.onAppear WAITING for in-flight load session=\(sessionId)")
-                    Task {
-                        // Wait for the in-flight load to complete (poll at short intervals)
-                        for _ in 0..<20 {
-                            try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
-                            if !vm.isLoadingSession { break }
-                        }
-                        // If messages are still empty after the load completed, retry
-                        if vm.messages.isEmpty && !vm.isLoadingSession {
-                            psycheLogger.warning("🔄SESSION AIChatView.onAppear RETRY load — messages still empty after in-flight load for \(sessionId)")
-                            await vm.loadSession()
-                        }
-                    }
-                } else {
-                    let reuseStart = CFAbsoluteTimeGetCurrent()
-                    psycheLogger.info("🔄SESSION AIChatView.onAppear REUSING cached vm for \(sessionId) isProcessing=\(vm.isProcessing) msgs=\(vm.messages.count)")
-                    // Remount psyche for this session (in case another session took over)
-                    vm.mountPsyche(for: sessionId)
-                    // While the user was off this view, an iCloud / LAN
-                    // sync may have landed new messages (or applied a
-                    // tombstone). reloadMessagesFromDB internally compares
-                    // SQLite count + max(sort_order) + (id, sort_order)
-                    // hash against the VM's last-known baseline and only
-                    // re-renders on diff. Skip when isProcessing — the
-                    // active stream owns messages right now and a reload
-                    // would clobber the in-flight assistant turn.
-                    if !vm.isProcessing && !vm.isCompacting {
-                        Task { @MainActor in await vm.reloadMessagesFromDB(reason: "AIChatView.onAppear-reuse") }
-                    }
-                    vm.consumeDeferredSnapshotIfNeeded()
-                    let mountElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
-                    // Cached VM already has messages — trigger scroll-to-bottom
-                    // since isLoadingSession won't transition and its onChange won't fire.
-                    if !vm.messages.isEmpty {
-                        vm.forceScrollToBottom.send()
-                    }
-                    let totalElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
-                    psycheLogger.info("[SessionLoad] \(sessionId) — REUSE: \(String(format: "%.1f", totalElapsed))ms [mount: \(String(format: "%.1f", mountElapsed)) | msgs: \(vm.messages.count)]")
-                }
-            } else {
-                psycheLogger.info("🔄SESSION AIChatView.onAppear nil sessionId — draft mode")
-                // Draft session — auto-focus input for immediate typing
-                let focusRevision = composerFocusLossRevision
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                    guard composerFocusLossRevision == focusRevision,
-                          !hasOverlayPresented, canRunDelayedComposerFocus("draft") else { return }
-                    inputFocused = true
-                }
-            }
-            psycheLogger.info("[Share] AIChatView.onAppear: sessionId=\(sessionId ?? "nil") bufferVersion=\(shareCoordinator.bufferVersion) hasBuffer=\(shareCoordinator.pendingShareBuffer != nil)")
-            injectPendingShareIfNeeded()
-            injectPendingTransferIfNeeded()
-            isChatViewVisible = true
-            pageLeaveLatch.markAppeared()
-            // [T-crash-breadcrumbs] Which page is on screen - a hash, never the title.
-            let crumbChat = "chat:" + CrashBreadcrumbs.hash8(vm.sessionId ?? vm.draftId ?? "draft")
-            CrashBreadcrumbs.record("page.show", detail: crumbChat)
-            CrashBreadcrumbs.setSlot("page", value: crumbChat)
-            refreshTitlePillSession()
-            // Notify workflow that THIS view is mounted + visible. If
-            // the workflow is waiting for our session id, it will
-            // transition to chatReady — our state observer below picks
-            // that up and flips `showCamera`. Transient draft views
-            // (sessionId=nil) won't match the workflow's target and
-            // are correctly skipped.
-            tryMarkWorkflowChatReady(reason: "onAppear")
+            handleViewAppear()
         }
         .observingQuickActions(modifier: quickActionObserver)
         .onChange(of: vm.sessionId) { _ in
@@ -1580,73 +1659,7 @@ struct AIChatView: View {
             return .finished
         }
         .onChange(of: vm.isProcessing) { processing in
-            if !processing {
-                // Reply reading is handled INCREMENTALLY during streaming (the
-                // SSE loop splits into sentences/titles + tool announcements and
-                // queues them as they arrive — see speakQueued/extractNewSentences).
-                // No whole-reply speak here; that would double-read everything.
-                // [T-keyboard-auto-pop default flip] Gate behind a Settings
-                // toggle. Default ON — most users want the composer ready
-                // for a follow-up immediately. `object(forKey:)` lets us
-                // distinguish "never toggled" (nil → use new ON default)
-                // from "explicitly set OFF" (NSNumber(false) → respect).
-                // Existing length-based skip is still applied so very long
-                // replies still don't trigger the auto-focus.
-                let autoFocusEnabled = (UserDefaults.standard.object(forKey: "chat.autoFocusAfterReply") as? Bool) ?? true
-                guard autoFocusEnabled else { return }
-                // [T-ios-retry-keyboard] Don't treat the end of a RETRIED turn
-                // as "a reply arrived".
-                //
-                // Trigger chain being cut: the user taps Retry on a failure from
-                // a while back -> retry() sets isProcessing=true -> the re-sent
-                // request fails fast (kernel down, no concurrency slot, or an
-                // immediate provider error) -> isProcessing flips back to false
-                // -> this observer fires. The edge is indistinguishable from a
-                // successful reply, and the delayed block's guards now all pass
-                // (the user IS looking at the chat, nothing is queued, and the
-                // errored message is short so the <600 length check succeeds) —
-                // so the keyboard rises seconds after a tap that only meant
-                // "try that again".
-                //
-                // Scoped to the turn's ORIGIN, not its outcome: auto-focus when
-                // a fresh send fails is existing, accepted behaviour and is
-                // deliberately left alone. Consumed (not just read) so it
-                // governs exactly one turn.
-                let wasRetry = vm.turnStartedByRetry
-                vm.turnStartedByRetry = false
-                guard !wasRetry else { return }
-                // [T-subagent-callback-no-keyboard] Nor the end of a turn the
-                // USER never started. A background sub agent reporting progress
-                // (or its final result) arrives as a silent programmatic prompt
-                // and drives a full parent turn, so this observer fired and
-                // raised the keyboard mid-read — repeatedly, once per report.
-                // Consumed like `wasRetry` so it governs exactly one turn.
-                let wasSilent = vm.turnWasSilentProgrammatic
-                vm.turnWasSilentProgrammatic = false
-                guard !wasSilent else { return }
-                if GCKeyboard.coalesced != nil {
-                    AppLogger(category: "ContextUsageHint").info("[AutoFocus] immediate (hardware keyboard) → inputFocused=true")
-                    inputFocused = true
-                } else {
-                    guard !inputFocused else { return }
-                    let focusRevision = composerFocusLossRevision
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        guard composerFocusLossRevision == focusRevision,
-                              !hasOverlayPresented, canRunDelayedComposerFocus("after-reply") else { return }
-                        guard !vm.isProcessing, vm.promptQueue.isEmpty else { return }
-                        // Re-check: a retry started during the 1.5s window would
-                        // otherwise be focused by this older timer.
-                        guard !vm.turnStartedByRetry else { return }
-                        // Likewise a sub agent callback that landed in the gap.
-                        guard !vm.isProcessing, !vm.turnWasSilentProgrammatic else { return }
-                        let lastAssistantLength = lastAssistantContentLength
-                        if lastAssistantLength < 600 {
-                            AppLogger(category: "ContextUsageHint").info("[AutoFocus] +1.5s → inputFocused=true (lastAssistantLength=\(lastAssistantLength))")
-                            inputFocused = true
-                        }
-                    }
-                }
-            }
+            handleProcessingChange(processing)
         }
         // [T-ios-retry-hide-when-processing] Inject the view model so deep
         // descendants (e.g. ToolCapsuleView's long-press menu) can react to
