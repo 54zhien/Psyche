@@ -98,6 +98,18 @@ jobs:
             -o "$RUNNER_TEMP/psyche-grok-avatar-checks"
           "$RUNNER_TEMP/psyche-grok-avatar-checks"
 
+      - name: Verify flat Greek avatars
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O src/ios/Agent/Bots/FlatGreekModel.swift \
+            src/ios/Agent/Bots/FlatGreekGeometry.swift \
+            src/ios/Agent/Bots/FlatGreekFace.swift \
+            src/ios/Agent/Bots/FlatGreekEngine.swift \
+            src/ios/Agent/Bots/FlatGreekCatalog.swift \
+            src/ios/PsycheTests/Standalone/FlatGreekChecks.swift \
+            -o "$RUNNER_TEMP/psyche-flat-greek-checks"
+          "$RUNNER_TEMP/psyche-flat-greek-checks"
+
       - name: Verify Phase 1 Bot models
         run: |
           set -euo pipefail

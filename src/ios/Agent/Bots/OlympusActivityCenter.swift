@@ -16,8 +16,9 @@ import Foundation
 final class OlympusActivityCenter: ObservableObject {
     static let shared = OlympusActivityCenter()
 
-    /// Keyed by `BotProfile.id`. Only Bots whose icon is an Olympus `greek:<god>`
-    /// token or an original Grok `grok:<shape>:<color>` token appear.
+    /// Keyed by `BotProfile.id`. Only Bots whose icon is a `greek:<god>` token
+    /// (Flat Greek or legacy Olympus) or a Grok `grok:<shape>:<color>` token
+    /// appear.
     @Published private(set) var states: [String: String] = [:]
 
     private let bots = BotStore.shared
@@ -106,7 +107,8 @@ final class OlympusActivityCenter: ObservableObject {
 
     private func recompute() {
         var next: [String: String] = [:]
-        for bot in bots.bots where OlympusGod.parse(icon: bot.displayIcon) != nil
+        for bot in bots.bots where FlatGreekGod.parse(icon: bot.displayIcon) != nil
+            || OlympusGod.parse(icon: bot.displayIcon) != nil
             || GrokAvatarIdentity.parse(icon: bot.displayIcon) != nil {
             next[bot.id] = computeState(for: bot)
         }

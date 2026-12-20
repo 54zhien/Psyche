@@ -162,7 +162,8 @@ struct SoulSettingsView: View {
     /// Emoji render at 40pt in the 72pt header; images and Greek avatars
     /// fill the header (their artwork already carries its own margins).
     private var profileIconSize: CGFloat {
-        if SoulIconImage.isDataURI(icon) || OlympusGod.parse(icon: icon) != nil
+        if SoulIconImage.isDataURI(icon) || FlatGreekGod.parse(icon: icon) != nil
+            || OlympusGod.parse(icon: icon) != nil
             || GrokAvatarIdentity.parse(icon: icon) != nil { return 72 }
         return 40
     }
@@ -205,7 +206,8 @@ struct SoulSettingsView: View {
                 Button(AppLocalized("Choose Emoji…")) {
                     // Greek tokens are not an emoji draft; the picker would
                     // either show the token as text or normalize it away.
-                    let isAvatar = OlympusGod.parse(icon: icon) != nil
+                    let isAvatar = FlatGreekGod.parse(icon: icon) != nil
+                        || OlympusGod.parse(icon: icon) != nil
                         || GrokAvatarIdentity.parse(icon: icon) != nil
                     emojiDraft = (icon.isEmpty || SoulIconImage.isDataURI(icon) || isAvatar) ? "" : icon
                     showEmojiPrompt = true
@@ -550,7 +552,7 @@ private struct SoulIconEditing: ViewModifier {
                 }
             }
             .sheet(isPresented: $showGreekPicker) {
-                OlympusGodPickerSheet(selectedIcon: icon) { chosen in
+                FlatGreekGodPickerSheet(selectedIcon: icon) { chosen in
                     icon = chosen
                 }
             }

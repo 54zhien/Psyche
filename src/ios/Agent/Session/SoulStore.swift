@@ -471,8 +471,19 @@ struct SoulIconView: View {
     }
 
     var body: some View {
-        if let god = OlympusGod.parse(icon: icon) {
-            // Animated Greek avatar: code-projected every frame, no bitmap.
+        if let god = FlatGreekGod.parse(icon: icon) {
+            // Flat Greek avatar: pure-vector flat fills, projected every frame
+            // from the shared engine, no bitmap.
+            FlatGreekAvatarView(
+                god: god,
+                size: size,
+                animated: size >= 28,
+                botId: botId
+            )
+            .id(god.iconToken)
+        } else if let god = OlympusGod.parse(icon: icon) {
+            // Legacy Olympus renderer fallback for any token the new parser
+            // does not recognise.
             OlympusAvatarView(god: god, size: size, botId: botId)
                 .id(god.iconToken)
         } else if let grok = GrokAvatarIdentity.parse(icon: icon) {

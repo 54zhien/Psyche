@@ -338,41 +338,22 @@ struct BotEditorSheet: View {
         }
     }
 
-    /// Animated Greek avatar strip. Tapping a god stores its `greek:<name>`
-    /// token in `icon`; `SoulIconView` renders the token everywhere the icon
-    /// appears (chat header, Soul Settings, this preview).
+    /// Animated Flat Greek avatar strip. Tapping a god stores its
+    /// `greek:<name>` token in `icon`; `SoulIconView` renders the token
+    /// everywhere the icon appears (chat header, Soul Settings, this preview).
+    /// "Default" clears the token back to the default sparkle.
     private var greekAvatarRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Greek avatars")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PsycheSpacing.sm) {
-                    ForEach(OlympusGod.allCases) { god in
-                        Button {
-                            icon = god.iconToken
-                        } label: {
-                            OlympusAvatarView(
-                                god: god,
-                                size: 34,
-                                animated: icon == god.iconToken,
-                                botId: icon == god.iconToken ? existingBot?.id : nil
-                            )
-                                .frame(width: 40, height: 40)
-                                .background(
-                                    RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-                                        .fill(icon == god.iconToken
-                                              ? PsycheColors.textAccent.opacity(0.16)
-                                              : PsycheColors.bgTertiary)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: god.displayName))
-                        .accessibilityAddTraits(icon == god.iconToken ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 2)
+            FlatGreekGodPicker(
+                selected: FlatGreekGod.parse(icon: icon),
+                style: .strip,
+                showsNone: true
+            ) { god in
+                icon = god?.iconToken ?? ""
             }
         }
     }

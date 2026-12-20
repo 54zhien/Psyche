@@ -284,7 +284,8 @@ private struct ChatExportHeaderView: View {
         let icon = SoulStore.cachedMetadata.icon
         let size = Self.avatarSize
         let isImage = SoulIconImage.decode(icon) != nil
-        let isGreek = OlympusGod.parse(icon: icon) != nil
+        let isGreek = FlatGreekGod.parse(icon: icon) != nil
+            || OlympusGod.parse(icon: icon) != nil
         let isGrok = GrokAvatarIdentity.parse(icon: icon) != nil
         let fillsHeader = isImage || isGreek || isGrok
         ZStack {

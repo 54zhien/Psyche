@@ -1,0 +1,79 @@
+name: Flat Greek Avatar Preview
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/ios/Agent/Bots/FlatGreek*.swift"
+      - "src/ios/PsycheTests/Standalone/FlatGreek*.swift"
+      - ".github/workflows/flat-greek-preview.yml"
+  pull_request:
+    paths:
+      - "src/ios/Agent/Bots/FlatGreek*.swift"
+      - "src/ios/PsycheTests/Standalone/FlatGreek*.swift"
+      - ".github/workflows/flat-greek-preview.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flat-greek-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Render Flat Greek contact sheet
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Psyche
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          XCODE_APP=$(
+            ls -d /Applications/Xcode_26*.app 2>/dev/null \
+              | sort -V | tail -n 1 || true
+          )
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Verify Flat Greek avatars
+        run: |
+          set -euo pipefail
+          mkdir -p build/flat-greek
+          xcrun swiftc -O \
+            src/ios/Agent/Bots/FlatGreekModel.swift \
+            src/ios/Agent/Bots/FlatGreekGeometry.swift \
+            src/ios/Agent/Bots/FlatGreekFace.swift \
+            src/ios/Agent/Bots/FlatGreekEngine.swift \
+            src/ios/Agent/Bots/FlatGreekCatalog.swift \
+            src/ios/PsycheTests/Standalone/FlatGreekChecks.swift \
+            -o build/flat-greek-checks
+          ./build/flat-greek-checks
+
+      - name: Render contact sheet
+        run: |
+          set -euo pipefail
+          mkdir -p build/flat-greek
+          xcrun swiftc -O \
+            src/ios/Agent/Bots/FlatGreekModel.swift \
+            src/ios/Agent/Bots/FlatGreekGeometry.swift \
+            src/ios/Agent/Bots/FlatGreekFace.swift \
+            src/ios/Agent/Bots/FlatGreekEngine.swift \
+            src/ios/Agent/Bots/FlatGreekCatalog.swift \
+            src/ios/PsycheTests/Standalone/FlatGreekContactSheet.swift \
+            -o build/flat-greek/flat-greek-contact-sheet
+          build/flat-greek/flat-greek-contact-sheet \
+            build/flat-greek/index.html
+
+      - name: Upload contact sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-greek-avatar-preview
+          path: build/flat-greek
+          if-no-files-found: error

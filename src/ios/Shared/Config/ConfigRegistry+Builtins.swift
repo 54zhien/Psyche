@@ -268,7 +268,8 @@ extension ConfigRegistry {
                 // Parametric avatar tokens are valid stored icons. Greek:
                 // `greek:<name>`. Original Grok Bot: `grok:<shape>:<color>`
                 // (or `grok:<shape>`, which resolves to the default black).
-                if OlympusGod.parse(icon: trimmed) != nil {
+                if FlatGreekGod.parse(icon: trimmed) != nil
+                    || OlympusGod.parse(icon: trimmed) != nil {
                     try updateMetadata { $0.icon = trimmed }
                     return
                 }
