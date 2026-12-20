@@ -74,6 +74,11 @@ struct PastableTextView: UIViewRepresentable {
     /// scroll internally while the extra space rendered as dead padding. The
     /// growth cap has to move with the frame.
     var maxHeightOverride: CGFloat?
+    /// [T-composer-zen-growth] Growth cap used when `maxHeightOverride` is nil:
+    /// the point where the composer stops growing and scrolls internally. The
+    /// chat composer passes Zen's 46%-of-available-height cap here; nil keeps
+    /// `PastableUITextView.defaultMaxHeight` (120pt) for every other call site.
+    var maxHeightCap: CGFloat? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -85,6 +90,7 @@ struct PastableTextView: UIViewRepresentable {
         tv.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
         tv.backgroundColor = .clear
         if let maxHeightOverride { tv.maxHeight = maxHeightOverride }
+        else if let maxHeightCap { tv.maxHeight = maxHeightCap }
         tv.isScrollEnabled = false
         tv.textContainerInset = .zero
         tv.textContainer.lineFragmentPadding = 0
@@ -208,7 +214,11 @@ struct PastableTextView: UIViewRepresentable {
         let contentHeight = tv.naturalHeight(forWidth: width)
         // [T-composer-placeholder-room] Never below one line + minHeightExtra;
         // naturalHeight already applies that floor, including for empty text.
-        let shouldScroll = contentHeight > tv.maxHeight
+        // [T-composer-zen-growth] Use the cap from THIS view value (override,
+        // else cap, else the text view's own current cap) so the first layout
+        // pass already measures against the Zen cap before updateUIView runs.
+        let effectiveMaxHeight = maxHeightOverride ?? maxHeightCap ?? tv.maxHeight
+        let shouldScroll = contentHeight > effectiveMaxHeight
         if tv.isScrollEnabled != shouldScroll {
             tv.isScrollEnabled = shouldScroll
         }
@@ -224,7 +234,7 @@ struct PastableTextView: UIViewRepresentable {
         if let maxHeightOverride {
             return CGSize(width: width, height: maxHeightOverride)
         }
-        return CGSize(width: width, height: min(contentHeight, tv.maxHeight))
+        return CGSize(width: width, height: min(contentHeight, effectiveMaxHeight))
     }
 
     func updateUIView(_ tv: PastableUITextView, context: Context) {
@@ -241,7 +251,7 @@ struct PastableTextView: UIViewRepresentable {
         // `isScrollEnabled`, neither of which UIKit re-derives on its own, so
         // without this the composer would keep scrolling at the OLD cap inside
         // its newly enlarged frame.
-        let resolvedMaxHeight = maxHeightOverride ?? PastableUITextView.defaultMaxHeight
+        let resolvedMaxHeight = maxHeightOverride ?? maxHeightCap ?? PastableUITextView.defaultMaxHeight
         if abs(tv.maxHeight - resolvedMaxHeight) > 0.5 || tv.pinnedHeight != maxHeightOverride {
             tv.maxHeight = resolvedMaxHeight
             tv.pinnedHeight = maxHeightOverride

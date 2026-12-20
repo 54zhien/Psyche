@@ -671,7 +671,6 @@ struct BotRoomChatView: View {
         .padding(.horizontal, insets.leading)
         .padding(.top, PsycheSpacing.xs + ComposerPullUpSheetMetrics.reservedTopHeight)
         .padding(.bottom, insets.bottom)
-        .animation(quick, value: showsTrailing)
         .animation(quick, value: voiceInputActive)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: raised)
     }
@@ -694,7 +693,14 @@ struct BotRoomChatView: View {
     }
 
     private func textComposerRow(showsTrailing: Bool) -> some View {
-        ComposerInputRowLayout(sendReveal: showsTrailing ? 1 : 0) {
+        let push = PsycheMotion.resolved(
+            Animation.spring(response: 0.36, dampingFraction: 0.68),
+            reduceMotion: reduceMotion)
+        let reveal = PsycheMotion.resolved(
+            Animation.spring(response: 0.26, dampingFraction: 0.82),
+            reduceMotion: reduceMotion)
+        let hiddenShift = showsTrailing ? 0 : PsycheComposerGeometry.sendRevealShift
+        return ComposerInputRowLayout(showsSend: showsTrailing) {
             attachmentGlyphButton
             TextField(roomComposerPlaceholder, text: $draftText, axis: .vertical)
                 .font(PsycheTypography.bodyLarge)
@@ -704,30 +710,36 @@ struct BotRoomChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Color.clear.frame(width: 0, height: 0)
             micButtonContainer
+                .offset(x: hiddenShift)
+                .animation(push, value: showsTrailing)
             roomTrailingControl(shows: showsTrailing)
+                .animation(reveal, value: showsTrailing)
         }
         .frame(maxWidth: .infinity)
     }
 
     private func voiceComposerContent(showsTrailing: Bool) -> some View {
-        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        let push = PsycheMotion.resolved(
+            Animation.spring(response: 0.36, dampingFraction: 0.68),
+            reduceMotion: reduceMotion)
+        let reveal = PsycheMotion.resolved(
+            Animation.spring(response: 0.26, dampingFraction: 0.82),
+            reduceMotion: reduceMotion)
+        let hiddenShift = showsTrailing ? 0 : PsycheComposerGeometry.sendRevealShift
         return VStack(spacing: 0) {
             RoomVoiceComposerView(viewModel: voiceVM, inputText: $draftText)
             HStack(spacing: PsycheComposerGeometry.controlSpacing) {
                 attachmentGlyphButton
                 Spacer(minLength: 0)
                 micButtonContainer
+                    .offset(x: hiddenShift)
+                    .animation(push, value: showsTrailing)
                 roomTrailingControl(shows: showsTrailing)
-                    .frame(
-                        width: showsTrailing ? PsycheComposerGeometry.sendSize.width : 0,
-                        alignment: .trailing
-                    )
-                    .clipped()
+                    .animation(reveal, value: showsTrailing)
             }
             .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
             .padding(.top, PsycheSpacing.xs)
             .padding(.bottom, PsycheComposerGeometry.horizontalPadding)
-            .animation(quick, value: showsTrailing)
         }
     }
 

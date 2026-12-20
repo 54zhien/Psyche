@@ -29,9 +29,9 @@ extension AIChatView {
         trailingMenuButton
     }
 
-    /// [T-ios-navbar-menu-baritem] The menu with this page's actions; shown
-    /// either inside the SwiftUI toolbar (`trailingMenu`) or as a real bar
-    /// button by ChatNavMenuBarItemInstaller (`navBarMenuInstaller`).
+    /// [T-ios-navbar-inline-toolbar] The menu with this page's actions, shown
+    /// inside this page's inline `.toolbar` (`trailingMenu`) as the UIKit
+    /// button+menu ChatTrailingMenuButton.
     var trailingMenuButton: ChatTrailingMenuButton {
         // [T-ios-navbar-uikit-menu] FINAL: UIKit-owned button+menu. The
         // SwiftUI route is exhausted — with .equatable() the toolbar host
@@ -136,17 +136,6 @@ extension AIChatView {
             // [T-in-chat-search]
             onSearchInChat: { vm.chatSearch.activate(prefill: nil) }
         )
-    }
-
-    /// [T-ios-navbar-menu-baritem] Zero-size view that keeps the "..." on the
-    /// navigation item as a UIBarButtonItem (see ChatNavMenuBarItemInstaller).
-    @ViewBuilder
-    var navBarMenuInstaller: some View {
-        if ChatNavMenuBarItem.isEnabled {
-            ChatNavMenuBarItemInstaller(menu: trailingMenuButton)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-        }
     }
 
     /// [T-multi-select-share] Opens the share picker over this chat's messages as they

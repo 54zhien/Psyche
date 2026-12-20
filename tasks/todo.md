@@ -224,3 +224,25 @@
 - 全部四项（A 输入区/模型面板/发送/加号菜单、B 照片相机悬浮、C 侧边对话、D 首页搜索）已提交并构建成功，待真机验证。
 - 未完成/待确认：侧边对话分页手势与页内横向滚动仲裁未改；侧边宿主仍为原 overlay（未改窗口级）；侧边 `attach` 仍走 `SideThreadPanelHost.onAppear/onChange(pageContext)`。
 - 遗留隐患：`sideThreadPanelPage` 放宽后，若 `navigationPath` 在非 Bot 页但栈顶会话带 `botId` 且非 child 会显示胶囊，需真机确认不误显示。
+
+## 2026-12-20 — 第五轮：删除遗留状态条 / 手柄实色 / 顶栏内联 / 侧边对话窗口级宿主 / 发送动效与 Zen 多行增长 / 首页键盘归属
+
+### 口径
+- 删除输入框上方 minis 遗留的悬浮工具状态面板（`FloatingToolBar` / `ToolStatusBar` / `ToolPreviewThumbnail` 及 `chat.toolPreview` 配置项），消息列表不再预留 `floatingBarHeight`。
+- 输入框上拉手柄改浅灰实色（不透明）。
+- 对话页顶栏改为页面内联 `.toolbar`，删除外部 `UIBarButtonItem` 安装器（右滑退出不再左移，进入页面顶栏模糊即时生效）。
+- 侧边对话：ContentView 驱动 `syncPageContext`；协调器 `ensureContext` 自动解析上下文；宿迁到窗口级 `UIHostingController`（`SideThreadPanelWindowAnchor`）。
+- 发送按钮：静态 Layout + 原位 opacity/scale 弹簧，语音图标/中心槽 `.offset` 弹性左移；多行增长照 Zen（顶部锚定 + 46% 上限）。
+- 首页键盘：仅首页自己持有键盘（搜索聚焦/淡出窗口）时遵循系统 keyboard safe area，其余忽略 `.keyboard`。
+
+### 清单
+- [x] 删除遗留工具状态面板与相关配置/测试断言
+- [x] 手柄浅灰实色
+- [x] 顶栏内联 + 删除安装器 + scroll-edge 首帧重试
+- [x] 侧边对话窗口级宿主 + 上下文同步 + 入口自动解析 + 清理 pbxproj 中已删文件引用
+- [x] 发送动效优化 + Zen 式多行增长
+- [x] 首页 Dock 键盘归属修复
+
+### 验证
+- [ ] 静态检查 + 提交 push + CI ios-build.yml 成功
+- [ ] 下载新 IPA 替换 `artifacts/ipa/` 并报告

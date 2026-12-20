@@ -202,7 +202,6 @@ struct AppearanceSettingsView: View {
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("appIconMode") private var appIconMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
-    @AppStorage("toolPreviewEnabled") private var toolPreviewEnabled: Bool = true
     /// 0 = Return inserts a newline (default), 1 = Return sends the message.
     @AppStorage("returnKeyBehavior") private var returnKeyBehavior: Int = 0
     /// [T-keyboard-auto-pop default flip] When true, the input field becomes
@@ -402,10 +401,6 @@ struct AppearanceSettingsView: View {
             PsycheSettingsNovaDivider()
             displayToggle(description: "Ask for confirmation when you tap the stop button while a task is running, so an accidental tap does not end a long run. Off by default. You can also long-press the stop button to switch.") {
                 Toggle(AppLocalized("Confirm Before Stopping"), isOn: $confirmBeforeStopping)
-            }
-            PsycheSettingsNovaDivider()
-            displayToggle(description: "Show a live preview thumbnail alongside the tool status bar during agent execution.") {
-                Toggle(AppLocalized("Tool Preview Window"), isOn: $toolPreviewEnabled)
             }
             PsycheSettingsNovaDivider()
             displayToggle(description: "When on, a new thinking block expands automatically while the model is reasoning and collapses when it finishes. When off, thinking blocks stay collapsed — tap one to read it.") {

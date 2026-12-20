@@ -66,7 +66,7 @@ func slice(_ text: String, from start: String, to end: String) -> String {
 // MARK: - [1] no AIChatView capture in stored child-view closures
 
 print("\n▶️  1. composer / tool-bar closures capture no AIChatView copy")
-let field = slice(chat, from: "let field = PastableTextView(", to: "maxHeightOverride: composerTextHeight\n        )")
+let field = slice(chat, from: "let field = PastableTextView(", to: "maxHeightCap: composerMaxTextHeight\n        )")
 check("PastableTextView call site located", !field.isEmpty)
 for method in ["handleReturnKey", "handleArrowUp", "handleArrowDown", "handleTabKey", "handleCaretChange"] {
     check("no instance-method reference `\(method)` passed as a stored closure",
@@ -88,13 +88,6 @@ for name in ["onPasteImage", "onPasteFile", "onPasteLongText"] {
 let closureBodies = field.components(separatedBy: "{ ").dropFirst().map { $0.components(separatedBy: "}").first ?? "" }
 let unguarded = closureBodies.filter { $0.contains("vm.") && !$0.hasPrefix("[vm]") }
 check("no closure body reads vm through self (found \(unguarded.count))", unguarded.isEmpty)
-
-let bar = slice(chat, from: "FloatingToolBar(toolBlocks: allToolBlocks", to: "vm.resumeFromBrowserTakeover()\n            })")
-check("FloatingToolBar call site located", !bar.isEmpty)
-check("onBrowserTakeover captures vm only", bar.contains("onBrowserTakeover: { [vm] in"))
-check("onTakeoverDone captures vm only", bar.contains("onTakeoverDone: { [vm] in"))
-check("vm is bound to a local before the tool bar",
-      chat.contains("let vm = self.vm\n            FloatingToolBar(toolBlocks:"))
 
 let channel = slice(chat, from: "final class ComposerActionChannel {", to: "\n}")
 check("channel type exists and is a class", !channel.isEmpty)

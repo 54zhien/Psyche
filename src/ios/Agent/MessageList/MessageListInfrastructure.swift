@@ -1118,6 +1118,9 @@ final class MessageListViewController: UIViewController {
     /// scrolled content on screen (not when `viewDidAppear` finally fires after the push).
     private var scrollEdgeEffectEngaged = false
     private var scrollEdgeSettleScheduled = false
+    /// Bounded retry counter for the first nudge (see
+    /// `scheduleScrollEdgeEffectSettleIfNeeded`). Reset per appearance.
+    private var scrollEdgeSettleAttempts = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -1272,6 +1275,7 @@ final class MessageListViewController: UIViewController {
     private func prepareScrollEdgeEffectForAppearance() {
         guard !MacOS27GlassWorkaround.isActive else { return }
         scrollEdgeEffectEngaged = false
+        scrollEdgeSettleAttempts = 0
         collectionView.topEdgeEffect.style = .soft
         collectionView.bottomEdgeEffect.style = .soft
         updateTopScrollEdgeVisibilityIfNeeded()
@@ -1326,6 +1330,21 @@ final class MessageListViewController: UIViewController {
                 guard !self.scrollEdgeEffectEngaged, !cv.topEdgeEffect.isHidden else { return }
                 if cv.settlePsycheScrollEdgeEffect() {
                     self.scrollEdgeEffectEngaged = true
+                    self.scrollEdgeSettleAttempts = 0
+                } else if self.scrollEdgeSettleAttempts < 60 {
+                    // [T-chat-top-blur-delay] The nudge is refused while the
+                    // list is auto-scrolling / decelerating (entering a long
+                    // chat animates to the bottom) or not yet on screen. Retry
+                    // on a short beat instead of waiting for the next layout /
+                    // user scroll — that wait is why the top blur only appeared
+                    // "after a while" when entering a chat.
+                    self.scrollEdgeSettleAttempts += 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self, self.collectionView?.window != nil else { return }
+                            self.updateTopScrollEdgeVisibilityIfNeeded()
+                        }
+                    }
                 }
             }
         }

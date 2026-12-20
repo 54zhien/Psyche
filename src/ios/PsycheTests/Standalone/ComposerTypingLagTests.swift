@@ -103,14 +103,5 @@ check("source: entry(for:) uses the index, no linear scans left",
       store.contains("if let i = index.byId[entryId] { return entries[i] }")
       && !store.contains("config.modelEntries.first(where: { $0.legacyColonCompositeKey == entryId })"))
 
-print("\n▶️  4. FloatingToolBar takes one block snapshot per render")
-let bar = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { src($0) }.joined(separator: "\n")
-check("body snapshots once and hands it to collapsedBar",
-      bar.contains("let facts = blockFacts\n        Group {\n            if runningAgentIdx(in: facts) != nil {")
-      && bar.contains("collapsedBar(now: Date(), facts: facts)"))
-check("displayedIdx uses the passed snapshot", bar.contains("let idx = copy.displayedIdx(in: facts)")
-      && bar.contains("if let held = recentlyFinishedIdx(in: facts) { return held }"))
-check("no second snapshot inside displayedIdx", !bar.contains("`@Published` reads inside the index math.\n        let facts = blockFacts"))
-
 print("")
 if failures == 0 { print("✅ ALL PASSED") } else { print("❌ \(failures) FAILURE(S)"); exit(1) }

@@ -463,7 +463,6 @@ struct MessageListTestView: View {
                     onStop: nil,
                     onCompact: nil,
                     maxContentWidth: 0,
-                    floatingBarHeight: 60,
                     inputBarHeight: 50
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

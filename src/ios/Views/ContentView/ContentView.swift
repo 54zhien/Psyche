@@ -252,6 +252,15 @@ struct ContentView: View {
     var searchQuery: String { searchText.trimmingCharacters(in: .whitespaces) }
 
     @StateObject var novaKeyboard = PsycheKeyboardObserver()
+    /// [T-home-dock-keyboard-ownership] True only while the home screen itself
+    /// owns the keyboard: the inline search field is focused (or just lost
+    /// focus, kept for one keyboard-hide beat so the system avoidance animates
+    /// the dock back down in sync). While a chat is pushed on top — even with
+    /// its keyboard raised — home ignores the keyboard safe area, so its dock
+    /// neither floats up under the chat nor follows the finger during an
+    /// interactive swipe-back.
+    @State var homeKeyboardLatch = false
+    @State var homeKeyboardLatchRevision = 0
     /// Floating side-thread panel state, hosted above the Bot conversation page.
     @StateObject var sideThreadPanel = SideThreadPanelCoordinator()
     /// Navigation path for stack (compact) layout.

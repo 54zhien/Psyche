@@ -6,12 +6,19 @@
 //  active Bot conversation page, the dimming hit-blocking scrim, the
 //  right-edge capsule hint, and the horizontal pager gesture.
 //
+//  Hosted in its own window-level `UIHostingController` child of the app's
+//  root view controller (`SideThreadPanelWindowAnchor`), the same proven
+//  layering the floating photo/camera sheets use. The owning page context is
+//  pushed in by ContentView (`syncPageContext`), so the host never depends on
+//  SwiftUI overlay appearance/onChange timing to learn which Bot is on screen.
+//
 
+import Combine
 import SwiftUI
+import UIKit
 
 struct SideThreadPanelHost: View {
     @ObservedObject var coordinator: SideThreadPanelCoordinator
-    let pageContext: SideThreadPanelPage?
     @ObservedObject var keyboard: PsycheKeyboardObserver
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,14 +70,10 @@ struct SideThreadPanelHost: View {
             .animation(keyboardLayoutAnimation, value: layout)
         }
         .ignoresSafeArea(.all)
-        .onAppear {
-            coordinator.attach(page: pageContext)
-        }
-        .onChange(of: pageContext) { newPage in
+        .onChange(of: coordinator.context) { _ in
             resetModalState()
             resetPagerDrag()
             pager.snap(to: 0)
-            coordinator.attach(page: newPage)
         }
         .onChange(of: coordinator.isPanelVisible) { _ in
             handlePanelVisibilityChange()
@@ -467,5 +470,130 @@ private struct SideThreadPagerTrack<Content: View>: View {
             .fixedSize(horizontal: true, vertical: false)
             .offset(x: panelX - pager.position * stride, y: panelY)
             .frame(width: windowSize.width, height: windowSize.height, alignment: .topLeading)
+    }
+}
+
+// MARK: - Window-level hosting
+
+/// Root installed in the side-thread host's own `UIHostingController`. Owns a
+/// dedicated keyboard observer; supplies the one environment object the
+/// embedded `AIChatView` reads (`ShareCoordinator`, normally injected at the
+/// app root, which a separate hosting controller does not inherit).
+struct SideThreadPanelWindowRoot: View {
+    @ObservedObject var coordinator: SideThreadPanelCoordinator
+    @StateObject private var keyboard = PsycheKeyboardObserver()
+
+    var body: some View {
+        SideThreadPanelHost(coordinator: coordinator, keyboard: keyboard)
+            .environmentObject(ShareCoordinator.shared)
+    }
+}
+
+/// SwiftUI anchor kept in the root view's background. When it lands in a
+/// window, the manager attaches the `SideThreadPanelWindowRoot` hosting
+/// controller as a child of that window's root view controller — above the
+/// whole app (NavigationStack, toolbar, sheets' presenter) but inheriting its
+/// traits (dark-mode override, size class) and presentation context.
+struct SideThreadPanelWindowAnchor: UIViewRepresentable {
+    let coordinator: SideThreadPanelCoordinator
+
+    func makeCoordinator() -> SideThreadPanelWindowManager {
+        SideThreadPanelWindowManager(coordinator: coordinator)
+    }
+
+    func makeUIView(context: Context) -> SideThreadPanelAnchorView {
+        let view = SideThreadPanelAnchorView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.manager = context.coordinator
+        context.coordinator.bind(anchorView: view)
+        return view
+    }
+
+    func updateUIView(_ view: SideThreadPanelAnchorView, context: Context) {
+        context.coordinator.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: SideThreadPanelAnchorView, coordinator: SideThreadPanelWindowManager) {
+        coordinator.detach()
+        view.manager = nil
+    }
+}
+
+final class SideThreadPanelAnchorView: UIView {
+    weak var manager: SideThreadPanelWindowManager?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            manager?.attachIfNeeded()
+        } else {
+            manager?.detach()
+        }
+    }
+}
+
+/// Keeps the side-thread host attached to the app's root view controller for
+/// as long as the anchor is in a window. Touch pass-through is explicit: the
+/// host view only accepts touches while the capsule or the panel is actually
+/// on screen, so a hidden host can never swallow touches meant for the chat.
+@MainActor
+final class SideThreadPanelWindowManager {
+    private let coordinator: SideThreadPanelCoordinator
+    private weak var anchorView: UIView?
+    private weak var hostWindow: UIWindow?
+    private var hosting: UIHostingController<SideThreadPanelWindowRoot>?
+    private var cancellables: Set<AnyCancellable> = []
+
+    init(coordinator: SideThreadPanelCoordinator) {
+        self.coordinator = coordinator
+    }
+
+    func bind(anchorView: UIView) {
+        self.anchorView = anchorView
+        anchorView.window.map { attach(in: $0) }
+        coordinator.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncInteraction() }
+            .store(in: &cancellables)
+    }
+
+    func attachIfNeeded() {
+        guard let window = anchorView?.window else { return }
+        if hosting != nil, hostWindow === window { return }
+        attach(in: window)
+    }
+
+    private func attach(in window: UIWindow) {
+        if hosting != nil, hostWindow === window { return }
+        detach()
+        guard let root = window.rootViewController else { return }
+        let controller = UIHostingController(rootView: SideThreadPanelWindowRoot(coordinator: coordinator))
+        controller.view.backgroundColor = .clear
+        controller.view.isOpaque = false
+        controller.view.frame = root.view.bounds
+        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        controller.view.isUserInteractionEnabled = false
+        root.addChild(controller)
+        root.view.addSubview(controller.view)
+        controller.didMove(toParent: root)
+        hosting = controller
+        hostWindow = window
+        syncInteraction()
+    }
+
+    func detach() {
+        guard let controller = hosting else { return }
+        controller.willMove(toParent: nil)
+        controller.view.removeFromSuperview()
+        controller.removeFromParent()
+        hosting = nil
+        hostWindow = nil
+    }
+
+    private func syncInteraction() {
+        let interactive = coordinator.isPanelVisible
+            || (coordinator.context != nil && !coordinator.threads.isEmpty)
+        hosting?.view.isUserInteractionEnabled = interactive
     }
 }

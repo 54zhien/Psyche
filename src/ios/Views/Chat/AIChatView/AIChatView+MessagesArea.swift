@@ -34,10 +34,6 @@ extension AIChatView {
     @ViewBuilder
     var chatMessagesWithBottomBar: some View {
         let composerStack = VStack(spacing: 0) {
-            floatingToolPreview
-                // [T-in-chat-search] Leaves with the composer while searching.
-                .modifier(ChatSearchComposerHider(hidden: isChatSearchActive))
-                .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.25) : UIColor(white: 0, alpha: 0) }), radius: 6, x: 0, y: 4)
             #if DEBUG
             if isReadOnly {
                 forkBanner
@@ -184,7 +180,6 @@ extension AIChatView {
                 },
                 onShareMessages: { messageId in openSharePicker(selecting: messageId) },
                 maxContentWidth: maxContentWidth ?? 0,
-                floatingBarHeight: floatingBarHeight,
                 inputBarHeight: inputBarHeight,
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
                 composerLiveHeight: composerLiveHeight,
@@ -239,12 +234,12 @@ extension AIChatView {
                     .padding(.trailing, 4)
                     .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, inputBarHeight + (hasFloatingPreview ? 80 : 12))
+                    .padding(.bottom, inputBarHeight + 12)
                     // The capsule must not cover these floating scroll-jump buttons.
                     .capsuleProtectedFrame("scrollButtons")
                 }
             }
-            .modifier(ScrollJumpMotion(nearBottom: vm.isNearBottom, atFirstTurn: vm.isAtFirstTurn, hasPreview: hasFloatingPreview))
+            .modifier(ScrollJumpMotion(nearBottom: vm.isNearBottom, atFirstTurn: vm.isAtFirstTurn))
         }
         // [T-browser-download-ux-v2] Floating download button — same visual
         // family as the scroll buttons, stacked ABOVE their slot (the scroll
@@ -259,8 +254,7 @@ extension AIChatView {
             .padding(.trailing, 4)
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
             .padding(.horizontal, 12)
-            .padding(.bottom, inputBarHeight + (hasFloatingPreview ? 80 : 12) + 92)
-            .animation(.easeInOut(duration: 0.2), value: hasFloatingPreview)
+            .padding(.bottom, inputBarHeight + 12 + 92)
             .capsuleProtectedFrame("downloadButton")
         }
     }
@@ -271,7 +265,7 @@ extension AIChatView {
 
     private var composerFadeFloorHeight: CGFloat {
         let height = latestInputBarFrameH > 0 ? latestInputBarFrameH : inputBarHeight
-        return max(0, height + floatingBarHeight - PsycheSpacing.sm)
+        return max(0, height - PsycheSpacing.sm)
     }
 
     /// Reserve the part of the ramp above the list's existing 8pt breathing room.
@@ -287,50 +281,6 @@ extension AIChatView {
             .foregroundStyle(FloatingCircleButtonSurface.glyphStyle)
             .frame(width: 36, height: 36)
             .modifier(FloatingCircleButtonSurface())
-    }
-
-    // MARK: - Floating Tool Preview
-
-    @ViewBuilder
-    var floatingToolPreview: some View {
-        let allToolBlocks = vm.messages
-            .filter { $0.role == .assistant && !$0.isCompactedHistory }
-            .flatMap { $0.blocks.filter { $0.toolStatus != nil } }
-        if !allToolBlocks.isEmpty {
-            // [T-ios-crash-objectdestroy-composer-uaf] Capture `vm` itself, not
-            // `self`: these closures are stored in FloatingToolBar, and a
-            // captured AIChatView copy crashed in `destroy for FloatingToolBar`
-            // (build 25, iOS 16.6).
-            let vm = self.vm
-            FloatingToolBar(toolBlocks: allToolBlocks, toolSnapshots: vm.toolSnapshots, browserPool: vm.browserTabPool, onBrowserTakeover: { [vm] in
-                vm.browserTakeoverActive = true
-            }, onTakeoverDone: { [vm] in
-                vm.resumeFromBrowserTakeover()
-            })
-                .frame(maxWidth: maxContentWidth)
-                .padding(.horizontal, 12)
-                // [T-ios-geometry-observer-crash] onGeometryChange replaces the
-                // GeometryReader+onAppear+onChange scaffold: writing state from
-                // onChange(of: geo.*) inside the geometry-observer path re-drives
-                // layout and trips a precondition on the iOS 18 async renderer
-                // (ViewGraphGeometryObservers.needsUpdate SIGTRAP). The action
-                // also fires with the initial value, covering the old onAppear.
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { newH in
-                    floatingBarHeight = newH
-                }
-                .onDisappear {
-                    floatingBarHeight = 0
-                }
-        }
-    }
-
-    /// Whether the floating tool preview is visible.
-    private var hasAnyToolBlocks: Bool {
-        vm.messages.contains(where: {
-            $0.role == .assistant && !$0.isCompactedHistory && $0.blocks.contains { $0.toolStatus != nil }
-        })
     }
 
     // MARK: - Floating Speech Button
@@ -358,11 +308,6 @@ extension AIChatView {
         return max(0, maxStack + 10 - 48)
     }
 
-    /// Whether the floating tool preview is visible.
-    private var hasFloatingPreview: Bool {
-        hasAnyToolBlocks
-    }
-
     /// Max content width — unconstrained in compact (portrait iPhone),
     /// capped in regular (landscape / iPad) for readability.
     var maxContentWidth: CGFloat? {
@@ -373,7 +318,6 @@ extension AIChatView {
 private struct ScrollJumpMotion: ViewModifier {
     let nearBottom: Bool
     let atFirstTurn: Bool
-    let hasPreview: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -381,6 +325,5 @@ private struct ScrollJumpMotion: ViewModifier {
         content
             .animation(animation, value: nearBottom)
             .animation(animation, value: atFirstTurn)
-            .animation(animation, value: hasPreview)
     }
 }

@@ -53,6 +53,22 @@ enum PsycheComposerGeometry {
     static let sendSize = CGSize(width: 68, height: 40)
     /// Distance kept above the keyboard when raised (unchanged from before).
     static let raisedBottomSpacing: CGFloat = 12
+    /// [T-composer-zen-growth] Top/bottom insets of the multiline text block.
+    /// The text is pinned to the capsule TOP (Zen's editing layout: fixed
+    /// `editorTopInset`, controls in a bottom rail) so an extra line grows the
+    /// capsule upward without the existing lines re-centering/jumping.
+    /// 21 + one line (~20.7pt) + 22 = 63.7 <= baseHeight, so the resting
+    /// capsule stays 64pt and each further line adds exactly its line height.
+    static let textTopInset: CGFloat = 21
+    static let textBottomInset: CGFloat = 22
+    /// [T-composer-zen-growth] Zen caps the editing capsule at 46% of the
+    /// available height above the keyboard; beyond that the text scrolls inside.
+    static let editingMaxHeightFraction: CGFloat = 0.46
+    /// [T-composer-send-spring] Distance the mic (and edit-exit slot) sit left
+    /// of the trailing edge while Send is shown. While Send is hidden those
+    /// views carry `.offset(x: sendRevealShift)`, so Send reveals IN PLACE and
+    /// the mic is elastically pushed left without an animatable layout.
+    static let sendRevealShift: CGFloat = sendSize.width + controlSpacing
 
     /// Single capsule outline: constant radius, continuous vertical growth.
     static var shape: RoundedRectangle {
@@ -100,28 +116,30 @@ enum PsycheComposerGeometry {
 /// (the room composer has only the field and send) gets a clean field row.
 ///
 /// Sizing & reveal:
-/// - The capsule height is `max(minHeight, tallestContent + 2 * verticalPadding)`,
-///   so the field grows multiline while the controls stay vertically centered.
-/// - `sendReveal` (0...1, animatable) reserves `send.width + spacing` on the
-///   trailing side so the trailing control (mic) is pushed left and the field
-///   narrows. The send control itself never slides: it always sits at its
-///   final slot (`trailing inset = horizontalPadding`, concentric with the
-///   capsule cap) and the view fades/scales it in place. The spring may
-///   overshoot past 1 slightly (and undershoot below 0 on the way back), which
-///   is what gives the mic its elastic push-and-settle rather than a hard stop.
-///   When `sendReveal` is 0 the trailing side of the field extends to the
-///   capsule's right padding.
-struct ComposerInputRowLayout: Layout, Animatable {
-    var sendReveal: CGFloat
+/// - Static layout, NOT `Animatable`: the send-reveal motion is carried by the
+///   mic's and send button's own `.offset` / `.opacity` / `.scaleEffect`
+///   transitions. An animatable layout re-ran `sizeThatFits` (TextKit
+///   `ensureLayout`) and re-placed every subview on every spring frame, which
+///   is what made the send-button animation visibly janky.
+/// - Zen-style growth: the text block is pinned to the capsule top at
+///   `textTopInset`, the controls ride the bottom rail at the capsule's lower
+///   corner-arc centers (`height - cornerRadius`), and the capsule height is
+///   `max(minHeight, textTopInset + field.height + textBottomInset)` — one
+///   line stays at the 64pt resting height, every extra line grows the capsule
+///   by one line height (no re-centering jump), capped by the text view's
+///   `maxHeight` (46% of the space above the keyboard) after which it scrolls.
+/// - `showsSend` picks the field width for the current state. The send control
+///   always sits at its final slot (`trailing inset = horizontalPadding`,
+///   concentric with the capsule cap) and the view fades/scales in place; the
+///   mic/edit-exit views keep their final layout frames and are offset right
+///   by `sendRevealShift` while Send is hidden.
+struct ComposerInputRowLayout: Layout {
+    var showsSend: Bool = true
     var spacing: CGFloat = PsycheComposerGeometry.controlSpacing
     var horizontalPadding: CGFloat = PsycheComposerGeometry.horizontalPadding
-    var verticalPadding: CGFloat = PsycheComposerGeometry.verticalPadding
+    var textTopInset: CGFloat = PsycheComposerGeometry.textTopInset
+    var textBottomInset: CGFloat = PsycheComposerGeometry.textBottomInset
     var minHeight: CGFloat = PsycheComposerGeometry.baseHeight
-
-    var animatableData: CGFloat {
-        get { sendReveal }
-        set { sendReveal = newValue }
-    }
 
     private struct RowFrames {
         var leading: CGRect
@@ -161,10 +179,6 @@ struct ComposerInputRowLayout: Layout, Animatable {
         let trailingSize = subviews[3].sizeThatFits(.unspecified)
         let sendSize = subviews[4].sizeThatFits(.unspecified)
 
-        // Allow a little spring overshoot past the endpoints: the mic/field
-        // overshoot left slightly on the way in (the elastic "q弹" push) and
-        // snap back to rest. Clamped so a wild release can never invert layout.
-        let reveal = min(1.06, max(-0.04, sendReveal))
         let leadingW = leadingSize.width > 0.5 ? leadingSize.width : 0
         let centerW = centerSize.width > 0.5 ? centerSize.width : 0
         let trailingW = trailingSize.width > 0.5 ? trailingSize.width : 0
@@ -174,56 +188,66 @@ struct ComposerInputRowLayout: Layout, Animatable {
         // horizontal padding; the field begins after it plus one control gap.
         let fieldX = horizontalPadding + (leadingW > 0 ? leadingW + spacing : 0)
 
-        // Right side: anchor from the trailing edge inward, reserving room for
-        // the send ellipse in proportion to the reveal progress so the trailing
-        // control (mic) and the field shift smoothly left as Send appears.
-        let sendReserve = reveal * (sendW > 0 ? sendW + spacing : 0)
-        let trailingEdge = width - horizontalPadding - sendReserve
-        let trailingX = trailingEdge - trailingW
-        let centerEdge = trailingW > 0 ? trailingX - spacing : trailingEdge
+        // Final (Send shown) frames of the mic / edit-exit slots. While Send is
+        // hidden the views carry `.offset(x: sendRevealShift)` themselves, so
+        // the layout never changes during the spring and nothing re-measures.
+        let sendReserve = sendW > 0 ? sendW + spacing : 0
+        let trailingX = width - horizontalPadding - sendReserve - trailingW
+        let centerEdge = trailingW > 0 ? trailingX - spacing : width - horizontalPadding - sendReserve
         let centerX = centerEdge - centerW
-        let fieldRight = centerW > 0 ? centerX - spacing : centerEdge
+
+        // Field width for the CURRENT state: when Send is hidden the mic /
+        // edit-exit are visually pushed to the trailing edge, so the field
+        // extends up to their on-screen position.
+        let hiddenShift = (!showsSend && sendW > 0) ? PsycheComposerGeometry.sendRevealShift : 0
+        let fieldRight: CGFloat
+        if centerW > 0 {
+            fieldRight = centerX + hiddenShift - spacing
+        } else if trailingW > 0 {
+            fieldRight = trailingX + hiddenShift - spacing
+        } else {
+            fieldRight = width - horizontalPadding - (showsSend ? sendReserve : 0)
+        }
         let fieldWidth = max(0, fieldRight - fieldX)
 
         let fieldSize = subviews[1].sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil))
-        let tallest = max(fieldSize.height,
-                          leadingSize.height, centerSize.height,
-                          trailingSize.height, sendSize.height)
-        let height = max(minHeight, tallest + 2 * verticalPadding)
+        let height = max(minHeight, textTopInset + fieldSize.height + textBottomInset)
 
-        // Send stays at its final slot the whole time (concentric with the
-        // capsule's trailing cap); only its opacity/scale animate in place, so
-        // it never slides in from outside the clipped edge.
+        // Controls ride the bottom rail at the capsule's lower corner-arc
+        // centres (height - cornerRadius): at the 64pt rest this reproduces the
+        // old y=12 (send) / y=16 (32pt controls), and as the capsule grows
+        // upward they keep their bottom inset on screen.
+        let controlCenterY = height - PsycheComposerGeometry.cornerRadius
         let sendX = width - horizontalPadding - sendW
 
         return RowFrames(
             leading: CGRect(
                 x: horizontalPadding,
-                y: (height - leadingSize.height) / 2,
+                y: controlCenterY - leadingSize.height / 2,
                 width: leadingSize.width,
                 height: leadingSize.height
             ),
             field: CGRect(
                 x: fieldX,
-                y: (height - fieldSize.height) / 2,
+                y: textTopInset,
                 width: fieldWidth,
                 height: fieldSize.height
             ),
             center: CGRect(
                 x: centerX,
-                y: (height - centerSize.height) / 2,
+                y: controlCenterY - centerSize.height / 2,
                 width: centerSize.width,
                 height: centerSize.height
             ),
             trailing: CGRect(
                 x: trailingX,
-                y: (height - trailingSize.height) / 2,
+                y: controlCenterY - trailingSize.height / 2,
                 width: trailingSize.width,
                 height: trailingSize.height
             ),
             send: CGRect(
                 x: sendX,
-                y: (height - sendSize.height) / 2,
+                y: controlCenterY - sendSize.height / 2,
                 width: sendSize.width,
                 height: sendSize.height
             ),

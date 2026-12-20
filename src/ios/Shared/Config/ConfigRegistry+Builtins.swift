@@ -1336,13 +1336,6 @@ extension ConfigRegistry {
             userDefaultsKey: AgentToolSwitch.agents.key,
             defaultValue: AgentToolSwitch.agents.defaultValue
         ))
-        r.register(AppStorageBoolField(
-            path: "chat.toolPreview",
-            displayName: "Tool preview",
-            description: "Show live preview during agent tool execution.",
-            userDefaultsKey: "toolPreviewEnabled",
-            defaultValue: true
-        ))
         // [T-fold-consecutive-tools] Settings → Appearance → Tool Calls.
         r.register(AppStorageBoolField(
             path: "chat.foldTools",

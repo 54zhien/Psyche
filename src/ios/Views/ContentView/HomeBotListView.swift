@@ -31,7 +31,17 @@ extension ContentView {
     }
 
     var homeBotListRoot: some View {
-        let scrollBottomInset = novaKeyboard.isVisible
+        // [T-home-dock-keyboard-ownership] Home follows the keyboard safe area
+        // ONLY while home itself owns the keyboard (stack empty AND the inline
+        // search is focused, or just lost focus within the hide beat). While a
+        // chat is pushed on top with its keyboard raised, the still-mounted
+        // home root ignores the keyboard edge — otherwise its dock lifts with
+        // the chat's keyboard and follows the finger during an interactive
+        // swipe-back.
+        let homeOwnsKeyboard = navigationPath.isEmpty && (searchFocused || homeKeyboardLatch)
+        let homeKeyboardVisible = homeOwnsKeyboard && novaKeyboard.isVisible
+        let homeKeyboardOverlap = homeOwnsKeyboard ? novaKeyboard.overlapHeight : 0
+        let scrollBottomInset = homeKeyboardVisible
             ? (novaKeyboard.overlapHeight + HomeDockMetrics.pillHeight + 24)
             : (HomeDockMetrics.pillHeight + concentricEdgeInset + 20)
 
@@ -98,16 +108,16 @@ extension ContentView {
         .modifier(PsycheHomeBottomScrollEdgeHostModifier(
             dockHeight: HomeDockMetrics.pillHeight,
             extraHeight: PsycheMetrics.Conversation.homeBottomFadeExtraHeight,
-            isKeyboardVisible: novaKeyboard.isVisible,
-            keyboardOverlapHeight: novaKeyboard.overlapHeight
+            isKeyboardVisible: homeKeyboardVisible,
+            keyboardOverlapHeight: homeKeyboardOverlap
         ))
         .overlay(alignment: .bottom) {
             HomeBottomSearchDock(
                 searchText: $searchText,
                 externalFocused: $searchFocused,
                 concentricEdgeInset: concentricEdgeInset,
-                isKeyboardVisible: novaKeyboard.isVisible,
-                keyboardOverlapHeight: novaKeyboard.overlapHeight,
+                isKeyboardVisible: homeKeyboardVisible,
+                keyboardOverlapHeight: homeKeyboardOverlap,
                 keyboardTopY: novaKeyboard.keyboardTopY,
                 keyboardWindowHeight: novaKeyboard.windowHeight,
                 keyboardAnimationDuration: novaKeyboard.animationDuration,
@@ -132,17 +142,37 @@ extension ContentView {
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .bottom)
-        // Do NOT ignore the keyboard safe area here: SwiftUI's system keyboard
-        // avoidance moves the dock (and the whole safe-area layout) in lockstep
-        // with the keyboard animation curve from the first frame, instead of
-        // waiting for a manual observer to report the final keyboard frame.
+        // [T-home-dock-keyboard-ownership] Use the system keyboard safe area
+        // (SwiftUI's avoidance tracks the keyboard curve from the first frame)
+        // ONLY while home owns the keyboard; when a pushed chat has the
+        // keyboard up, ignore the keyboard edge so the home dock stays at rest
+        // and never rides the interactive pop gesture.
+        .ignoresSafeArea(.keyboard, edges: homeOwnsKeyboard ? Edge.Set() : .bottom)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: searchFocused) { focused in
+            homeKeyboardLatchRevision &+= 1
+            if focused {
+                homeKeyboardLatch = true
+            } else {
+                let revision = homeKeyboardLatchRevision
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled, revision == homeKeyboardLatchRevision else { return }
+                    homeKeyboardLatch = false
+                }
+            }
             if focused, isFilterBarExpanded {
                 withAnimation(PsycheMotion.resolved(.spring(response: 0.32, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
                     isFilterBarExpanded = false
                 }
             }
+        }
+        .onChange(of: navigationPath) { _ in
+            // Leaving home for a pushed chat drops any lingering keyboard
+            // ownership immediately: the chat's keyboard (or its dismissal)
+            // must never lift the home dock.
+            homeKeyboardLatchRevision &+= 1
+            homeKeyboardLatch = false
         }
         .task(id: botRoomStore.rooms.map { "\($0.id):\($0.updatedAt.timeIntervalSince1970)" }) {
             await refreshRoomLastMessagePreviews()

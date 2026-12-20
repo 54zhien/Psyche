@@ -333,10 +333,9 @@ struct AIChatView: View {
         !inputIsScrollable || inputAtScrollBottom
     }
 
-    @State var floatingBarHeight: CGFloat = 0
-    // [T-p2-agent-in-toolbar] Agent blocks now live in the floating tool bar
-    // like every other tool; this sheet target only serves the notification-
-    // tap / debug-RPC `openHelperSheet` route.
+    // [T-p2-agent-in-toolbar] Agent blocks open the regular tool sheet; this
+    // sheet target only serves the notification-tap / debug-RPC
+    // `openHelperSheet` route.
     @State var helperSheetTarget: HelperSheetTarget?
     // [T-p3-agent-callback-cell] Detail sheet for a tapped agent callback cell.
     @State var agentCallbackDetail: AgentCallbackDetailTarget?
@@ -454,6 +453,11 @@ struct AIChatView: View {
     /// persisted fraction so an in-progress drag never writes to defaults and a
     /// cancelled gesture leaves no trace.
     @State var composerDragOffset: CGFloat = 0
+    /// [T-composer-zen-growth] Top edge (screen Y) of the software keyboard
+    /// while it is up; nil when hidden / floating offscreen. Feeds
+    /// `composerMaxTextHeight` so the multiline growth cap follows Zen's
+    /// "46% of the space above the keyboard" rule.
+    @State var composerKeyboardTopY: CGFloat? = nil
 
     /// The drag handle is iPad-only: on iPhone the composer is already close to
     /// the keyboard and a 50%-height composer would leave no readable
@@ -480,6 +484,30 @@ struct AIChatView: View {
         guard base > 0 || composerDragOffset != 0 else { return nil }
         let start = base > 0 ? base : Self.composerDefaultHeight
         return min(max(start + composerDragOffset, Self.composerDefaultHeight), composerMaxHeight)
+    }
+
+    /// [T-composer-zen-growth] Maximum height of the text view before it
+    /// scrolls internally, following Zen's editing composer: the capsule may
+    /// grow to 46% of the available height (the space above the keyboard while
+    /// it is up, else the screen) minus the fixed text insets. The composer
+    /// row adds `textTopInset + textBottomInset` around the field, so the
+    /// capsule cap lands at `available * editingMaxHeightFraction`.
+    var composerMaxTextHeight: CGFloat {
+        let screenHeight = UIScreen.main.bounds.height
+        let available: CGFloat
+        if let top = composerKeyboardTopY, top > 0, top < screenHeight {
+            available = top
+        } else {
+            available = screenHeight > 0 ? screenHeight : 800
+        }
+        let capsuleCap = min(
+            max(0, available - PsycheComposerGeometry.raisedBottomSpacing),
+            max(PsycheComposerGeometry.baseHeight,
+                available * PsycheComposerGeometry.editingMaxHeightFraction)
+        )
+        return max(44, capsuleCap
+            - PsycheComposerGeometry.textTopInset
+            - PsycheComposerGeometry.textBottomInset)
     }
 
     /// The composer's natural cap when it has never been resized. Also the
@@ -656,37 +684,43 @@ struct AIChatView: View {
                 }
         }
         .navigationBarTitleDisplayMode(.inline)
-        // [T-ios-navbar-toolbar-host] The ENTIRE toolbar now lives inside an
-        // equatable-gated host child. Root cause of the mid-streaming "..."
-        // menu refresh (4th attempt, this one from instrumentation): with
-        // .toolbar attached on this (per-token re-evaluated) chain, the
-        // ToolbarContent builder itself re-ran on EVERY streaming tick
-        // (NavbarEval toolbarPass=34/stream) and handed the bridge a brand-new
-        // ToolbarContent value each time — which it re-pushed to the
-        // UINavigationItem, refreshing the OPEN UIMenu, even while both inner
-        // Equatable gates provably held (titleEval=3, menuEval=2). Hosting the
-        // toolbar in a child whose body is gated on the displayed inputs means
-        // the builder simply never re-runs during a stream: no new
-        // ToolbarContent, nothing to re-push, and the native SwiftUI Menu
-        // (with the system's round Liquid-Glass chrome) can stay.
-        // .equatable() is MANDATORY here, not an optimization hint: device
-        // instrumentation (2026-07-17 23:53, == FALSE count 0 while
-        // hostEval == toolbarPass) proved SwiftUI does NOT consult a plain
-        // Equatable conformance for this generic closure-holding view in the
-        // .background position — the gate silently never engaged. EquatableView
-        // wrapping is the only guaranteed path to ==.
-        .background(
-            ChatToolbarHost(key: chatToolbarKey, showsTrailing: !ChatNavMenuBarItem.isEnabled,
-                            onNewChat: { requestNewChatFromMenu() }, title: {
-                chatNavPrincipalContent
-            }, trailing: {
+        // [T-ios-navbar-inline-toolbar] Declared INLINE on the chat page — NOT
+        // from a `.background(ChatToolbarHost)` child and with no external
+        // UIBarButtonItem mutation (the old ChatNavMenuBarItemInstaller that
+        // prepended itself to `navigationItem.rightBarButtonItems` + KVO).
+        //
+        // Those two pieces are what put the bar's controls OUTSIDE this page's
+        // navigation item: during the interactive swipe-back the mixed
+        // SwiftUI/UIKit item set was re-written mid-transition and the buttons
+        // slid left, and the bar (top blur) only finished configuring after
+        // the async installer pass. Every item is now registered by this
+        // page's own `.toolbar`, with content-level gating only.
+        //
+        // Menu stability while a reply streams: the "…" is the UIKit
+        // ChatTrailingMenuButton (stable UIButton + own UIMenu); updateUIView
+        // only rebuilds the menu when its displayed key changes, so the
+        // ToolbarContent re-pushing on streaming ticks cannot refresh an open
+        // menu. `.equatable()` is MANDATORY on the gated title wrapper —
+        // SwiftUI does not consult a plain Equatable view conformance in this
+        // closure-holding position.
+        .toolbar {
+            let key = chatToolbarKey
+            ToolbarItem(placement: .principal) {
+                EquatableByValue(key: key.navTitle) {
+                    chatNavPrincipalContent
+                }
+                .equatable()
+            }
+            if key.showsNovaNewChat {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ChatNovaNewChatButton(activeBotId: key.activeBotId,
+                                          fallback: { requestNewChatFromMenu() })
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 trailingMenu
-            })
-            .equatable()
-        )
-        // [T-ios-navbar-menu-baritem] Outside the equatable host on purpose:
-        // its update pass is what refreshes the menu's action closures.
-        .background(navBarMenuInstaller)
+            }
+        }
         .sheet(item: $titlePillEditSession) { session in
             SessionEditSheet(session: session) { newTitle, newCategory in
                 Task {
@@ -1392,14 +1426,20 @@ struct AIChatView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard UIDevice.current.userInterfaceIdiom == .pad,
-                  let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             // Keyboard frames are in screen coordinates; with Stage Manager the
             // window is smaller than the screen, so compare with the screen.
             let screen = (note.object as? UIScreen)
                 ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
             guard let bounds = screen?.bounds else { return }
             let undocked = KeyboardDockRules.isUndocked(keyboardFrame: frame, screenBounds: bounds)
+            // [T-composer-zen-growth] Track the keyboard top edge so the
+            // capsule's multiline growth cap follows Zen's "46% of the space
+            // above the keyboard" rule. An offscreen hide frame (or a floating
+            // iPad keyboard the composer ignores) clears the cap.
+            let keyboardTop: CGFloat? = (frame.minY >= bounds.height - 1 || undocked) ? nil : frame.minY
+            if keyboardTop != composerKeyboardTopY { composerKeyboardTopY = keyboardTop }
+            guard UIDevice.current.userInterfaceIdiom == .pad else { return }
             if undocked != keyboardUndocked {
                 keyboardUndocked = undocked
                 AppLogger(category: "InputBarLayout").info("[FloatingKeyboard] keyboard \(undocked ? "undocked/floating — composer stays put" : "docked or hidden — normal avoidance") frame=\(frame) screen=\(bounds)")

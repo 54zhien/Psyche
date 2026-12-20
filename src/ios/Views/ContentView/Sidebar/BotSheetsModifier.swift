@@ -29,26 +29,29 @@ struct BotSheetsModifier: ViewModifier {
     @Binding var deletingBot: BotProfile?
     @ObservedObject var sideThreadPanel: SideThreadPanelCoordinator
     let sideThreadPage: SideThreadPanelPage?
-    let keyboard: PsycheKeyboardObserver
     let onOpenSession: (String) -> Void
     var onSessionsChanged: () -> Void = {}
     var onBotDeleted: (BotProfile, Bool) -> Void = { _, _ in }
-    /// Last-resort page lookup for a Bot chat when the cached session list has
-    /// not caught up yet; lets the `…` menu's "New Side Thread" open the panel
-    /// instead of failing silently with a nil context.
-    var resolveSideThreadPage: (String) -> SideThreadPanelPage? = { _ in nil }
 
     func body(content: Content) -> some View {
         content
             // While the floating panel is open the main conversation is behind
             // an inert scrim; keep VoiceOver out of it as well.
             .accessibilityHidden(sideThreadPanel.isPanelVisible)
-            .overlay {
-                SideThreadPanelHost(
-                    coordinator: sideThreadPanel,
-                    pageContext: sideThreadPage,
-                    keyboard: keyboard
-                )
+            // The side-thread host is attached straight to the app window by
+            // this invisible anchor (see SideThreadPanelWindowAnchor), so it is
+            // always above the NavigationStack and never depends on an overlay
+            // inside this modifier tree being rendered.
+            .background(
+                SideThreadPanelWindowAnchor(coordinator: sideThreadPanel)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            )
+            // ContentView owns the derived page context; push it into the
+            // coordinator on every change (appear included) so the capsule and
+            // the panel work without any host-side onChange timing.
+            .task(id: sideThreadPage) {
+                sideThreadPanel.syncPageContext(sideThreadPage)
             }
             .sheet(isPresented: $isPresentingBotEditor, onDismiss: {
                 editingBot = nil
@@ -69,12 +72,12 @@ struct BotSheetsModifier: ViewModifier {
                     },
                     onOpenSideThread: { thread in
                         segmentsSheetBot = nil
-                        ensureSideThreadContext(for: bot.id)
-                        sideThreadPanel.openSideThread(threadId: thread.id, botId: bot.id)
+                        Task { @MainActor in
+                            await sideThreadPanel.openSideThread(threadId: thread.id, botId: bot.id)
+                        }
                     },
                     onCreateSideThread: {
                         segmentsSheetBot = nil
-                        ensureSideThreadContext(for: bot.id)
                         Task { @MainActor in
                             if await sideThreadPanel.createAndOpenSideThread(botId: bot.id) {
                                 onSessionsChanged()
@@ -116,19 +119,12 @@ struct BotSheetsModifier: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: .createBotSideThread)) { note in
                 guard let botId = note.userInfo?["botId"] as? String else { return }
-                ensureSideThreadContext(for: botId)
                 Task { @MainActor in
                     if await sideThreadPanel.createAndOpenSideThread(botId: botId) {
                         onSessionsChanged()
                     }
                 }
             }
-    }
-
-    private func ensureSideThreadContext(for botId: String) {
-        guard sideThreadPanel.context?.botId != botId,
-              let page = sideThreadPage ?? resolveSideThreadPage(botId) else { return }
-        sideThreadPanel.attach(page: page)
     }
 
     private func delete(_ bot: BotProfile, deleteSessions: Bool) {
@@ -152,7 +148,6 @@ extension ContentView {
             deletingBot: $deletingBot,
             sideThreadPanel: sideThreadPanel,
             sideThreadPage: sideThreadPanelPage,
-            keyboard: novaKeyboard,
             onOpenSession: { sessionId in
                 switchToSession(sessionId, animated: false)
                 refreshSessionList()
@@ -169,39 +164,24 @@ extension ContentView {
                 if wasViewingDeletedBot, !navigationPath.isEmpty {
                     navigationPath = NavigationPath()
                 }
-            },
-            resolveSideThreadPage: { botId in
-                resolveSideThreadPage(forBotId: botId)
             }
         )
     }
 
     /// The Bot conversation page currently on top of the stack, or nil for
-    /// Home, rooms, remote sessions, draft routes, or non-Bot chats.
+    /// Home, rooms, remote sessions, unsaved drafts, or non-Bot chats.
+    /// Reads only the in-memory session cache (no cross-actor store call from
+    /// a view body); a not-yet-persisted draft route resolves to nil, and a
+    /// persisted draft (`__new__…` → `newSessionRealId`) resolves like any
+    /// other session.
     var sideThreadPanelPage: SideThreadPanelPage? {
         guard !navigationPath.isEmpty,
               let route = currentStackSessionId,
               Self.remoteSessionRoute(route) == nil,
-              !Self.isNewSessionId(route),
-              let sid = persistedSessionId(for: route) else { return nil }
-        let session = sessionsByIdCache[sid]
-            ?? sessions.first(where: { $0.id == sid })
-            ?? ChatStore.shared.getSession(sid)
-        guard let session, !session.isChild, let botId = session.botId else { return nil }
-        return SideThreadPanelPage(botId: botId, hostSessionId: sid)
-    }
-
-    /// Resolves the page context for a specific Bot when the derived route
-    /// context is unavailable: reads the session straight from the store so a
-    /// freshly opened Bot chat can still present its side-thread panel.
-    func resolveSideThreadPage(forBotId botId: String) -> SideThreadPanelPage? {
-        if let page = sideThreadPanelPage, page.botId == botId { return page }
-        guard let route = currentStackSessionId,
-              Self.remoteSessionRoute(route) == nil,
-              !Self.isNewSessionId(route),
               let sid = persistedSessionId(for: route),
-              let session = ChatStore.shared.getSession(sid),
-              let sessionBotId = session.botId else { return nil }
-        return SideThreadPanelPage(botId: sessionBotId, hostSessionId: sid)
+              !sid.isEmpty else { return nil }
+        let session = sessionsByIdCache[sid] ?? sessions.first(where: { $0.id == sid })
+        guard let session, !session.isChild, let botId = session.botId, !botId.isEmpty else { return nil }
+        return SideThreadPanelPage(botId: botId, hostSessionId: sid)
     }
 }

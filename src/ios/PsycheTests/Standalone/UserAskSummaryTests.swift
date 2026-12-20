@@ -211,22 +211,9 @@ check("fit: 3 rows in 5 slots → all shown", r["fit_all"] == "3,0")
 check("fit: 6 rows in 5 slots → 4 shown + \"+2\"", r["fit_overflow"] == "4,2")
 
 print("\n4. Source guards")
-let thumbBody = between(sheet, "struct ToolPreviewThumbnail: View {", "/// Text preview from snapshot data") ?? ""
-let askBranch = thumbBody.range(of: "} else if case .userAskTool = block.kind {")
-let snapBranch = thumbBody.range(of: "} else if let snapshot, let snapshotImage = loadSnapshotImage(snapshot) {")
-check("the tile routes user_ask to the summary, ahead of the snapshot branches",
-      askBranch != nil && snapBranch != nil && askBranch!.lowerBound < snapBranch!.lowerBound
-      && thumbBody.contains("UserAskSummaryView(block: block, compact: true)"))
-check("previewHeader names user_ask \"Question for you\"",
-      sheet.contains("case .userAskTool: return AppLocalized(\"Question for you\")"))
 let live = between(sheet, "var liveContent: some View {", "} else if isLive {") ?? ""
 check("the tool sheet shows the same digest first",
       live.contains("if case .userAskTool = block.kind {") && live.contains("UserAskSummaryView(block: block, compact: false)"))
-check("other tools keep their tiles (100x65 text / diff / browser previews unchanged)",
-      thumbBody.contains("snapshotTextPreview(text)") && thumbBody.contains("case .browserTool:\n                    browserPreview")
-      && thumbBody.contains("case .fileEditTool:\n                    diffPreview") && thumbBody.contains("textPreview"))
-check("the summary tile has the same 100x65 frame as the others",
-      card.contains("static let tileSize = CGSize(width: 100, height: 65)") && sheet.contains(".frame(width: 100, height: 65, alignment: .topLeading)"))
 let summaryKeys = ["Answered", "Left to Psyche", "Allow", "Cancel", "Timed out", "Skipped", "Could not ask",
                    "Waiting for your answer…", "Question for you", "Question not sent", "Question not sent (%lld times)",
                    "Details missing; the assistant will retry or ask in text"]

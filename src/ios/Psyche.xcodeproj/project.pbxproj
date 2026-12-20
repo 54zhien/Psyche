@@ -694,7 +694,6 @@
 		E5D4AB010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */; };
 		E5D4AB020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift */; };
 		E5D4AB030000000000000000 /* ToolLiveSheet+BottomBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA030000000000000000 /* ToolLiveSheet+BottomBar.swift */; };
-		E5D4AB040000000000000000 /* ToolLiveSheet+PreviewViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA040000000000000000 /* ToolLiveSheet+PreviewViews.swift */; };
 		E5D4AB050000000000000000 /* ToolLiveSheet+StatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D4AA050000000000000000 /* ToolLiveSheet+StatusBar.swift */; };
 		F1VMCPB1 /* MCPIntegrationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1VMCP01 /* MCPIntegrationsView.swift */; };
 		F1VMCPB2 /* MCPFormSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1VMCP02 /* MCPFormSheet.swift */; };
@@ -1647,7 +1646,6 @@
 		E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+TopNavAndLive.swift"; sourceTree = "<group>"; };
 		E5D4AA020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+DiffAndBrowser.swift"; sourceTree = "<group>"; };
 		E5D4AA030000000000000000 /* ToolLiveSheet+BottomBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+BottomBar.swift"; sourceTree = "<group>"; };
-		E5D4AA040000000000000000 /* ToolLiveSheet+PreviewViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+PreviewViews.swift"; sourceTree = "<group>"; };
 		E5D4AA050000000000000000 /* ToolLiveSheet+StatusBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+StatusBar.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -2882,7 +2880,6 @@
 				E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */,
 				E5D4AA020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift */,
 				E5D4AA030000000000000000 /* ToolLiveSheet+BottomBar.swift */,
-				E5D4AA040000000000000000 /* ToolLiveSheet+PreviewViews.swift */,
 				E5D4AA050000000000000000 /* ToolLiveSheet+StatusBar.swift */,
 				E5AOV0011 /* AlwaysOnOverlay.swift */,
 				E5AJR0014 /* HelperSheet.swift */,
@@ -3586,7 +3583,6 @@
 				E5D4AB010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift in Sources */,
 				E5D4AB020000000000000000 /* ToolLiveSheet+DiffAndBrowser.swift in Sources */,
 				E5D4AB030000000000000000 /* ToolLiveSheet+BottomBar.swift in Sources */,
-				E5D4AB040000000000000000 /* ToolLiveSheet+PreviewViews.swift in Sources */,
 				E5D4AB050000000000000000 /* ToolLiveSheet+StatusBar.swift in Sources */,
 				E5AOV0001 /* AlwaysOnOverlay.swift in Sources */,
 				F1A00020 /* MessageListInfrastructure.swift in Sources */,

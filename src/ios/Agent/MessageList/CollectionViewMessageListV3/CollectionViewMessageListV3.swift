@@ -118,7 +118,6 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     /// the unit containing this message selected.
     var onShareMessages: ((UUID) -> Void)?
     var maxContentWidth: CGFloat
-    var floatingBarHeight: CGFloat
     var inputBarHeight: CGFloat
     /// [T-scheduled-banner] Height of a banner pinned under the navigation bar
     /// that the list must start below. Only non-zero on iOS 26, where the chat
@@ -160,8 +159,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // the buttons stayed hidden at diff≈2700pt from the bottom).
         coord.rebindViewModelIfNeeded(vm)
         vc.composerBlurHeight = composerBlurHeight
-        coord.composerBlurHeightOffset = (composerBlurHeight ?? 0) > 0
-            ? floatingBarHeight - PsycheSpacing.sm : nil
+        coord.composerBlurHeightOffset = (composerBlurHeight ?? 0) > 0 ? 0 : nil
         coord.onRetryMessage = onRetryMessage
         coord.onOpenSoulSettings = onOpenSoulSettings
         coord.onRetryLast = onRetryLast
@@ -179,7 +177,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.maxContentWidth = maxContentWidth
 
         // The measured input bar already includes any bottom tab bar clearance.
-        // Add the tool overlay and the list's own breathing room here.
+        // Add the list's own breathing room here.
         // applySubViewportCompensation is the only writer of cv.contentInset.bottom;
         // it reads coord.baseBottomInset and adds overflow on top when needed.
         //
@@ -202,7 +200,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             composerLiveHeight?.onChange = { [weak coord] in coord?.composerLiveHeightDidChange() }
         }
         coord.composerShrink.noteCommitted(inputBarHeight)
-        let bottomPad: CGFloat = inputBarHeight + floatingBarHeight + 8 - coord.composerShrink.absorbed
+        let bottomPad: CGFloat = inputBarHeight + 8 - coord.composerShrink.absorbed
         let insetWithFade = bottomPad + bottomFadeClearance
         let baseChanged = abs(coord.baseBottomInset - insetWithFade) > 0.5
         if baseChanged {

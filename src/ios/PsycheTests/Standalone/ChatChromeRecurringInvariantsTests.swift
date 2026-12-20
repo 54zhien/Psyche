@@ -89,7 +89,7 @@ func markdownModuleSource() -> String {
 let infra = code(source("Agent/MessageList/MessageListInfrastructure.swift"))
 let markdown = code(markdownModuleSource())
 let chatView = code(chatViewSource())
-let toolSheet = code(["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n"))
+let toolSheet = code(["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n"))
 
 // MARK: - A. scroll-to-top
 
@@ -115,49 +115,6 @@ let padded = slice(chatView, from: "final class HitPaddedButton", maxLen: 600)
 check("shipped padding uses min(0, …) so it only ever grows",
       padded.contains("min(0, (bounds.width - Self.minimumTouchSize) / 2)")
       && padded.contains("min(0, (bounds.height - Self.minimumTouchSize) / 2)"))
-
-// MARK: - B. FloatingToolBar
-
-print("\n▶️  B. FloatingToolBar index safety (271633fb9)")
-// Model of displayedIdx's fallbacks: manual pick (count-checked) → followed →
-// held → last active → count - 1.
-func displayedIdx(count: Int, selected: Int?, lastActive: Int?) -> Int {
-    if let s = selected, s < count { return s }
-    if let a = lastActive { return a }
-    return count - 1
-}
-var allInRange = true
-for count in 1...6 {
-    for sel in [nil, -0, 0, count - 1, count, count + 3] as [Int?] {
-        for act in [nil, 0, count - 1] as [Int?] {
-            let i = displayedIdx(count: count, selected: sel, lastActive: act)
-            if !(0..<count).contains(i) { allInRange = false }
-        }
-    }
-}
-check("for any non-empty list displayedIdx is in range (incl. a stale manual pick)", allInRange)
-check("for an empty list displayedIdx is -1 — callers MUST guard", displayedIdx(count: 0, selected: nil, lastActive: nil) == -1)
-
-let host = slice(chatView, from: "var floatingToolPreview: some View {", maxLen: 700)
-check("the bar is only built for a non-empty block list (what keeps collapsedBar's subscript safe)",
-      host.contains("if !allToolBlocks.isEmpty {") && host.contains("FloatingToolBar(toolBlocks: allToolBlocks"))
-check("FloatingToolBar.toolBlocks is an immutable value (no shrink between guard and body)",
-      toolSheet.contains("struct FloatingToolBar: View {\n    let toolBlocks: [AssistantBlock]"))
-check("displayedBlock stays bounds-checked",
-      slice(toolSheet, from: "private var displayedBlock: AssistantBlock? {", maxLen: 200)
-        .contains("guard toolBlocks.indices.contains(idx) else { return nil }"))
-// The index math must read the snapshot, not the @Published fields.
-for (name, start) in [("runningAgentIdx", "private var runningAgentIdx: Int? {"),
-                      // [T-composer-typing-lag] now takes the render's single snapshot.
-                      ("recentlyFinishedIdx", "private func recentlyFinishedIdx(in facts: [BlockFacts]) -> Int? {"),
-                      ("agentActivity", "private var agentActivity: [UUID: String] {")] {
-    let body = slice(toolSheet, from: start, maxLen: 600)
-    let end = body.range(of: "\n    }\n").map { String(body[..<$0.upperBound]) } ?? body
-    check("\(name) reads BlockFacts, not live @Published fields",
-          // `info.toolStatus` is the child tracker's field, not a block's.
-          (end.contains("blockFacts") || end.contains("in facts: [BlockFacts]")) && !end.contains("b.kind") && !end.contains("b.toolStatus")
-            && !end.contains("toolBlocks") && !end.contains("Self.isActive("))
-}
 
 // MARK: - C. transcript sheet dismissal
 

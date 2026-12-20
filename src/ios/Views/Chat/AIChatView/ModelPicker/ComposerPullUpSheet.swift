@@ -643,7 +643,13 @@ private struct ComposerPullUpHandle: View {
             ? ComposerPullUpSheetMetrics.handleBarDraggingWidth
             : ComposerPullUpSheetMetrics.handleBarSize.width
         Capsule(style: .continuous)
-            .fill(PsycheColors.iconSecondary.opacity(isDragging ? 0.95 : 0.62))
+            // Solid light grey (no alpha): a flat colour lets the bar keep the
+            // same weight over the message list and over the model sheet.
+            .fill(Color(uiColor: UIColor { style in
+                style.userInterfaceStyle == .dark
+                    ? UIColor(white: 0.72, alpha: 1)
+                    : UIColor(white: 0.80, alpha: 1)
+            }))
             .frame(width: width, height: ComposerPullUpSheetMetrics.handleBarSize.height)
             .animation(PsycheMotion.resolved(.easeOut(duration: 0.12), reduceMotion: reduceMotion), value: isDragging)
     }

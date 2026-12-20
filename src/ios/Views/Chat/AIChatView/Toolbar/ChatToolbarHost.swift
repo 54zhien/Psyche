@@ -62,7 +62,7 @@ enum NavbarEvalStats {
 }
 #endif
 
-private struct EquatableByValue<Key: Equatable, Content: View>: View, Equatable {
+struct EquatableByValue<Key: Equatable, Content: View>: View, Equatable {
     let key: Key
     @ViewBuilder let content: () -> Content
 
@@ -248,7 +248,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
     }
 }
 
-private struct ChatNovaNewChatButton: View {
+struct ChatNovaNewChatButton: View {
     @Environment(\.novaNewChatAction) private var novaNewChatAction
     let activeBotId: String?
     let fallback: () -> Void
@@ -852,7 +852,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             // [T-ios-navbar-menu-baritem] UIKit runs this provider each time it
             // (re)fetches the open menu's content: one line per open is normal,
             // repeats during one open are the mid-stream refresh.
-            ChatNavMenuBarItem.logger.info("[NavMenu] menu content fetched")
+            AppLogger(category: "NavMenu").info("[NavMenu] menu content fetched")
             let n = LastAPIRequestBody.shared.getAll().count
             completion([
                 UIAction(title: "Copy Requests (\(n))",
@@ -865,155 +865,5 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         groups.append(UIMenu(options: .displayInline, children: tailGroup))
 
         return UIMenu(children: groups)
-    }
-}
-
-// MARK: - "..." as a real UIBarButtonItem
-
-/// [T-ios-navbar-menu-baritem] Switch + log for ChatNavMenuBarItemInstaller.
-/// `chat.navMenu.barItem` (default on) picks the bar-item path; off restores
-/// the ToolbarItem-hosted ChatTrailingMenuButton.
-enum ChatNavMenuBarItem {
-    static let logger = AppLogger(category: "NavMenu")
-    static var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: "chat.navMenu.barItem") as? Bool ?? true
-    }
-}
-
-/// [T-ios-navbar-menu-baritem] Puts the chat page's "..." on the hosting
-/// controller's UINavigationItem as a plain `UIBarButtonItem(image:menu:)`.
-///
-/// Why: inside `ToolbarItem` the UIKit button is a SwiftUI-hosted custom
-/// view, which the system can only leave where it is. On iOS 27's iPhone Duo
-/// the system moves standard bar items (the home page's buttons, Back) into
-/// the side column, but not this one. A real bar item with a menu is
-/// something the system can place itself.
-///
-/// It keeps what ChatTrailingMenuButton fixed (the mid-stream menu refresh):
-/// ONE UIBarButtonItem instance lives for the whole page and its `menu` is
-/// replaced only when the displayed state changes.
-///
-/// Risk being measured: SwiftUI's toolbar bridge rewrites the navigation
-/// item's bar buttons on its own updates, which can drop an item it does not
-/// know about. The installer watches `rightBarButtonItems` (KVO, plus a check
-/// after every SwiftUI update) and puts the same instance back, logging each
-/// drop as `[NavMenu] reinstall`.
-struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
-    let menu: ChatTrailingMenuButton
-
-    final class AnchorView: UIView {
-        var onWindowChange: ((AnchorView) -> Void)?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            onWindowChange?(self)
-        }
-    }
-
-    final class Coordinator {
-        let inner: ChatTrailingMenuButton.Coordinator
-        let item: UIBarButtonItem
-        weak var navItem: UINavigationItem?
-        var observation: NSKeyValueObservation?
-        var reinstalls = 0
-
-        init(menu: ChatTrailingMenuButton) {
-            inner = ChatTrailingMenuButton.Coordinator(parent: menu)
-            let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: 22) ?? UIImage()
-            item = UIBarButtonItem(image: ellipsisImage, menu: nil)
-            // Same colour as ChatTrailingMenuButton. A bar item otherwise takes
-            // the app tint; iOS 26's glass hides that, iOS 16-18 would show it.
-            item.tintColor = UIColor(ChatColors.primaryText)
-            item.accessibilityLabel = AppLocalized("More options")
-            item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: inner)
-            inner.lastKey = menu.key
-        }
-
-        /// The controller whose navigationItem the bar shows for this page:
-        /// the nearest ancestor controller that is a navigation controller's
-        /// direct child.
-        static func hostController(of view: UIView) -> UIViewController? {
-            var responder: UIResponder? = view
-            var fallback: UIViewController?
-            while let r = responder {
-                if let vc = r as? UIViewController {
-                    if vc.parent is UINavigationController { return vc }
-                    if fallback == nil, vc.navigationController != nil { fallback = vc }
-                }
-                responder = r.next
-            }
-            return fallback
-        }
-
-        func attach(from view: AnchorView) {
-            guard view.window != nil else {
-                detach(reason: "left window")
-                return
-            }
-            guard let vc = Self.hostController(of: view) else {
-                ChatNavMenuBarItem.logger.info("[NavMenu] no host controller yet")
-                return
-            }
-            let target = vc.navigationItem
-            if navItem !== target {
-                detach(reason: "host changed")
-                navItem = target
-                // Fires for SwiftUI's own setRightBarButtonItems: calls too.
-                observation = target.observe(\.rightBarButtonItems, options: [.new]) { [weak self] _, _ in
-                    DispatchQueue.main.async { self?.ensureInstalled(reason: "kvo") }
-                }
-                ChatNavMenuBarItem.logger.info("[NavMenu] attach host=\(type(of: vc))")
-            }
-            ensureInstalled(reason: "attach")
-        }
-
-        func ensureInstalled(reason: String) {
-            guard let navItem else { return }
-            let items = navItem.rightBarButtonItems ?? []
-            if items.contains(where: { $0 === item }) { return }
-            navItem.rightBarButtonItems = [item] + items
-            if reason != "attach" { reinstalls += 1 }
-            ChatNavMenuBarItem.logger.info("[NavMenu] reinstall reason=\(reason) others=\(items.count) total=\(reinstalls)")
-        }
-
-        func detach(reason: String) {
-            observation = nil
-            guard let navItem else { return }
-            if let items = navItem.rightBarButtonItems, items.contains(where: { $0 === item }) {
-                navItem.rightBarButtonItems = items.filter { $0 !== item }
-            }
-            self.navItem = nil
-            ChatNavMenuBarItem.logger.info("[NavMenu] detach reason=\(reason)")
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(menu: menu) }
-
-    func makeUIView(context: Context) -> AnchorView {
-        let view = AnchorView(frame: .zero)
-        view.isUserInteractionEnabled = false
-        let coordinator = context.coordinator
-        view.onWindowChange = { [weak coordinator] anchor in coordinator?.attach(from: anchor) }
-        return view
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnchorView, context: Context) -> CGSize? {
-        .zero
-    }
-
-    func updateUIView(_ view: AnchorView, context: Context) {
-        let coordinator = context.coordinator
-        // Closures capture view state: refresh every pass (as ChatTrailingMenuButton).
-        coordinator.inner.parent = menu
-        if coordinator.inner.lastKey != menu.key {
-            coordinator.inner.lastKey = menu.key
-            coordinator.item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: coordinator.inner)
-            ChatNavMenuBarItem.logger.info("[NavMenu] menu rebuilt (displayed state changed)")
-        }
-        // The toolbar bridge pushes during this same update; check once it has.
-        DispatchQueue.main.async { [weak coordinator] in coordinator?.ensureInstalled(reason: "update") }
-    }
-
-    static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) {
-        coordinator.detach(reason: "dismantle")
     }
 }

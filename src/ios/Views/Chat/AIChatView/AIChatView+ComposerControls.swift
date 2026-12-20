@@ -86,29 +86,38 @@ extension AIChatView {
     }
 
     /// Single-capsule row in text mode: `[+ | field | edit-exit | mic | send]`.
-    /// `ComposerInputRowLayout` animates the send reveal and the simultaneous
-    /// mic/field shift without changing the capsule's outer width. The send
-    /// ellipse fades and scales up in its own slot (it never slides in from
-    /// off-screen), while the slightly under-damped spring lets the mic
-    /// overshoot left a touch before settling — the elastic push the user
-    /// asked for.
+    ///
+    /// [T-composer-send-spring] The layout is static (no animatable layout, no
+    /// container `.animation`): Send fades/scales IN PLACE in its final slot
+    /// and the mic / edit-exit slots slide left with a single under-damped
+    /// spring applied as `.offset`, so the mic overshoots left a touch and
+    /// settles ("q弹"). Only transforms + opacity animate — TextKit never
+    /// re-measures per frame, which is what removed the send-button jank.
+    /// The field width snaps to each state in one layout pass.
     func composerRow(showsSend: Bool) -> AnyView {
-        let revealSpring = Animation.spring(response: 0.34, dampingFraction: 0.72)
+        let pushSpring = Animation.spring(response: 0.36, dampingFraction: 0.68)
+        let push = PsycheMotion.resolved(pushSpring, reduceMotion: reduceMotion)
+        let revealSpring = Animation.spring(response: 0.26, dampingFraction: 0.82)
         let reveal = PsycheMotion.resolved(revealSpring, reduceMotion: reduceMotion)
+        let hiddenShift = showsSend ? 0 : PsycheComposerGeometry.sendRevealShift
         return AnyView(
-            ComposerInputRowLayout(sendReveal: showsSend ? 1 : 0) {
+            ComposerInputRowLayout(showsSend: showsSend) {
                 attachmentGlyphButton
                 textInputField
                 composerCenterSlot
+                    .offset(x: hiddenShift)
+                    .animation(push, value: showsSend)
                 micButtonContainer
+                    .offset(x: hiddenShift)
+                    .animation(push, value: showsSend)
                 sendButton
                     .opacity(showsSend ? 1 : 0)
                     .scaleEffect(showsSend ? 1 : 0.55)
+                    .animation(reveal, value: showsSend)
                     .allowsHitTesting(showsSend)
                     .accessibilityHidden(!showsSend)
             }
             .frame(maxWidth: .infinity)
-            .animation(reveal, value: showsSend)
             .overlay(alignment: .top) {
                 if composerResizeEnabled { composerResizeHandle }
             }
@@ -129,8 +138,13 @@ extension AIChatView {
     /// Voice / recording layout: full-width panel or waveform above a control
     /// row `[+ | read-aloud/edit | mic | send]` inside the same capsule.
     func stackedComposerRow(showsSend: Bool) -> AnyView {
-        let quick = PsycheMotion.resolved(Animation.spring(response: 0.34, dampingFraction: 0.72),
-                                          reduceMotion: reduceMotion)
+        let push = PsycheMotion.resolved(
+            Animation.spring(response: 0.36, dampingFraction: 0.68),
+            reduceMotion: reduceMotion)
+        let reveal = PsycheMotion.resolved(
+            Animation.spring(response: 0.26, dampingFraction: 0.82),
+            reduceMotion: reduceMotion)
+        let hiddenShift = showsSend ? 0 : PsycheComposerGeometry.sendRevealShift
         return AnyView(
             VStack(spacing: 0) {
                 voiceOrRecordingContent()
@@ -139,23 +153,26 @@ extension AIChatView {
                     Spacer(minLength: 0)
                     if vm.editingMessageIndex != nil {
                         editExitButton
+                            .offset(x: hiddenShift)
+                            .animation(push, value: showsSend)
                     } else if voiceInputActive {
                         readAloudToolbarToggle
+                            .offset(x: hiddenShift)
+                            .animation(push, value: showsSend)
                     }
                     micButtonContainer
+                        .offset(x: hiddenShift)
+                        .animation(push, value: showsSend)
                     sendButton
-                        .frame(width: showsSend ? PsycheComposerGeometry.sendSize.width : 0,
-                               alignment: .trailing)
-                        .clipped()
                         .opacity(showsSend ? 1 : 0)
                         .scaleEffect(showsSend ? 1 : 0.55)
+                        .animation(reveal, value: showsSend)
                         .allowsHitTesting(showsSend)
                         .accessibilityHidden(!showsSend)
                 }
                 .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
                 .padding(.top, PsycheSpacing.sm)
                 .padding(.bottom, PsycheComposerGeometry.horizontalPadding)
-                .animation(quick, value: showsSend)
             }
         )
     }
@@ -423,7 +440,10 @@ extension AIChatView {
             // [T-ipad-composer-resize] Raise the text view's growth cap in
             // lockstep with the dragged frame, otherwise text would scroll at
             // 120pt inside a taller box and the extra space would be dead.
-            maxHeightOverride: composerTextHeight
+            maxHeightOverride: composerTextHeight,
+            // [T-composer-zen-growth] Zen's editing cap: the capsule grows to
+            // 46% of the space above the keyboard, then the text scrolls.
+            maxHeightCap: composerMaxTextHeight
         )
         return AnyView(composerFieldBody(field: field))
     }
