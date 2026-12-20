@@ -1,11 +1,14 @@
 import Foundation
 
-// MARK: - Flat Greek Catalog (v2 — cel-shaded clay / enamel relics)
+// MARK: - Flat Greek Catalog (v3 — domain-form clay bodies + body regalia)
 //
 // Rig specs for all 15 gods. Every god is built from:
-//   1. a handful of clay lobes (cloud puffs, robes, waves, wings…),
-//   2. a few beveled accent solids that hug the silhouette and brow,
-//   3. one signature crown ornament rising above the head.
+//   1. 4–10 clay lobes whose overall silhouette IS its domain symbol
+//      (Apollo's sun, Poseidon's water drop, Dionysus's amphora…),
+//   2. beveled accent solids for the crown / brow,
+//   3. body-level regalia — garments, sashes, pleats, badges and brooches
+//      pinned to the body (swing: 0 so they stay on the clay instead of
+//      swinging around the crown pivot).
 // Coordinates are rig units (+x right, +y up, body radius ~1). The engine
 // auto-fits every god into the same 448pt box on the 512 canvas.
 //
@@ -34,6 +37,28 @@ private func fPart(
         name: name, layer: layer, ink: ink,
         polygon: polygon, extrude: extrude, swing: swing
     )
+}
+
+private func backPart(
+    _ ink: FlatGreekInk, _ polygon: [FlatGreekPoint],
+    extrude: Bool = true, swing: Double = 1, name: String
+) -> FlatGreekRigPart {
+    fPart(ink, polygon, layer: .back, extrude: extrude, swing: swing, name: name)
+}
+
+private func frontPart(
+    _ ink: FlatGreekInk, _ polygon: [FlatGreekPoint],
+    extrude: Bool = true, name: String
+) -> FlatGreekRigPart {
+    fPart(ink, polygon, layer: .front, extrude: extrude, swing: 1, name: name)
+}
+
+/// Body regalia: front layer, pinned to the clay (no crown-pivot swing).
+private func bodyPart(
+    _ ink: FlatGreekInk, _ polygon: [FlatGreekPoint],
+    extrude: Bool = true, name: String
+) -> FlatGreekRigPart {
+    fPart(ink, polygon, layer: .front, extrude: extrude, swing: 0, name: name)
 }
 
 private func leaf(
@@ -80,6 +105,17 @@ private func spike(
     )
 }
 
+private func disc(
+    _ cx: Double, _ cy: Double, _ rx: Double, _ ry: Double,
+    _ rot: Double = 0, _ segments: Int = 20
+) -> [FlatGreekPoint] {
+    Rig.ellipse(cx: cx, cy: cy, rx: rx, ry: ry, rotationDegrees: rot, segments: segments)
+}
+
+private func point(_ x: Double, _ y: Double) -> FlatGreekPoint {
+    FlatGreekPoint(x: x, y: y)
+}
+
 public enum FlatGreekCatalog {
 
     public static func spec(for god: FlatGreekGod) -> FlatGreekSpec {
@@ -111,35 +147,37 @@ public enum FlatGreekCatalog {
         FlatGreekRig.deriveColors(spec(for: god).palette)
     }
 
-    // MARK: - Zeus — storm cloud + curved three-point crown
+    // MARK: - Zeus — storm cloud + lightning bolt sash + three-point crown
 
     private static func zeus() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.48, 0.56, 0.44, 0.40, rot: -10),
-            lobe(0.44, 0.58, 0.36, 0.34, rot: 8),
-            lobe(-0.92, 0.04, 0.40, 0.36, rot: -12),
-            lobe(0.90, -0.08, 0.34, 0.32, rot: 10),
-            lobe(-0.62, -0.50, 0.48, 0.44, rot: -6),
-            lobe(0.54, -0.56, 0.38, 0.34, rot: 8),
-            lobe(-0.04, -0.76, 0.42, 0.36, rot: 0),
-            lobe(-0.02, -0.04, 0.90, 0.78, rot: 3, s: 0.34),
+            lobe(-0.52, 0.50, 0.44, 0.40, rot: -10, s: 0.28),
+            lobe(0.50, 0.52, 0.42, 0.38, rot: 8, s: 0.28),
+            lobe(-0.86, -0.04, 0.40, 0.36, rot: -12, s: 0.27),
+            lobe(0.84, -0.08, 0.38, 0.34, rot: 10, s: 0.27),
+            lobe(-0.44, -0.62, 0.46, 0.40, rot: -6, s: 0.27),
+            lobe(0.42, -0.66, 0.44, 0.36, rot: 8, s: 0.27),
+            lobe(0.0, -0.86, 0.42, 0.32, rot: 0, s: 0.26),
+            lobe(0.0, -0.04, 0.88, 0.78, rot: 0, s: 0.34),
         ]
         let bcx = -0.02
         let bcy = -1.30
         let bandR = 2.10
         let bandPoly = band(bcx, bcy, bandR, 0.23, 90, 16, 26)
         let bandShine = band(bcx, bcy, bandR + 0.02, 0.05, 101, 4.2, 8)
-        let points = [
-            spike(bcx, bcy, 90 + 11.5, bandR + 0.02, 0.44, 0.098),
-            spike(bcx, bcy, 90 - 11.5, bandR + 0.02, 0.44, 0.098),
-            spike(bcx, bcy, 90, bandR + 0.02, 0.68, 0.125),
+        let bolt = [
+            point(0.065, -0.12), point(-0.265, -0.12), point(0.065, -0.615),
+            point(-0.155, -0.615), point(0.505, -1.22), point(0.285, -0.725),
+            point(0.505, -0.725),
         ]
-        var parts: [FlatGreekRigPart] = []
-        for (i, p) in points.enumerated() {
-            parts.append(fPart(.accent, p, name: "crownPoint\(i)"))
-        }
-        parts.append(fPart(.accent, bandPoly, name: "crownBand"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "crownShine"))
+        let parts: [FlatGreekRigPart] = [
+            frontPart(.accent, bandPoly, name: "browBand"),
+            frontPart(.accentLight, bandShine, extrude: false, name: "browBandShine"),
+            frontPart(.accent, spike(bcx, bcy, 78.5, bandR + 0.02, 0.44, 0.098), name: "crownPointL"),
+            frontPart(.accent, spike(bcx, bcy, 101.5, bandR + 0.02, 0.44, 0.098), name: "crownPointR"),
+            frontPart(.accent, spike(bcx, bcy, 90, bandR + 0.02, 0.68, 0.125), name: "crownPointC"),
+            bodyPart(.accentLight, bolt, name: "lightningBolt"),
+        ]
         return FlatGreekSpec(
             god: .zeus,
             palette: FlatGreekPalette(
@@ -153,50 +191,51 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Hera — draped teal queen + peacock feather fan
+    // MARK: - Hera — peacock fan gown + bell peplos + belt, hem, brooch
 
     private static func hera() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.62, -0.34, 0.42, 0.56, rot: 14),
-            lobe(0.60, -0.38, 0.40, 0.54, rot: -12),
-            lobe(-0.02, -0.78, 0.40, 0.32, rot: 0, s: 0.26),
-            lobe(0.0, -0.04, 0.86, 0.80, rot: 0, s: 0.34),
+            lobe(-0.56, 0.18, 0.34, 0.36, rot: 14, s: 0.26),
+            lobe(0.56, 0.18, 0.34, 0.36, rot: -14, s: 0.26),
+            lobe(-0.50, -0.58, 0.44, 0.44, rot: 18, s: 0.28),
+            lobe(0.50, -0.58, 0.44, 0.44, rot: -18, s: 0.28),
+            lobe(0.0, -0.80, 0.46, 0.32, rot: 0, s: 0.27),
+            lobe(-0.82, -0.32, 0.28, 0.32, rot: 26, s: 0.26),
+            lobe(0.82, -0.32, 0.28, 0.32, rot: -26, s: 0.26),
+            lobe(0.0, -0.02, 0.80, 0.76, rot: 0, s: 0.34),
         ]
         let fcx = 0.0
-        let fcy = 0.16
+        let fcy = 0.02
         let fanAngles: [Double] = [-80, -42, 0, 42, 80]
-        let fanTips: [Double] = [1.32, 1.76, 2.00, 1.76, 1.32]
-        var feathers: [[FlatGreekPoint]] = []
-        var eyes: [[FlatGreekPoint]] = []
-        var seeds: [[FlatGreekPoint]] = []
+        let fanTips: [Double] = [1.20, 1.48, 1.68, 1.48, 1.20]
+        var feathers: [FlatGreekRigPart] = []
+        var eyes: [FlatGreekRigPart] = []
+        var seeds: [FlatGreekRigPart] = []
         for i in 0..<fanAngles.count {
             let a = fanAngles[i]
             let tipR = fanTips[i]
-            feathers.append(rleaf(fcx, fcy, a, 0.36, tipR, 0.185, .feather))
-            let tipPos = Rig.polar(cx: fcx, cy: fcy, angleFromUpDegrees: a, radius: tipR - 0.27)
-            let tipIn = Rig.polar(cx: fcx, cy: fcy, angleFromUpDegrees: a, radius: tipR - 0.10)
-            eyes.append(leaf(tipIn.x, tipIn.y, tipPos.x, tipPos.y, 0.115, .drop, 0, 10))
-            seeds.append(Rig.ellipse(cx: tipPos.x, cy: tipPos.y, rx: 0.052, ry: 0.052, rotationDegrees: 0, segments: 14))
+            let feather = rleaf(fcx, fcy, a, 0.24, tipR, 0.24, .feather, 0)
+            let tipPos = Rig.polar(cx: fcx, cy: fcy, angleFromUpDegrees: a, radius: tipR - 0.30)
+            let tipIn = Rig.polar(cx: fcx, cy: fcy, angleFromUpDegrees: a, radius: tipR - 0.12)
+            let eye = leaf(tipIn.x, tipIn.y, tipPos.x, tipPos.y, 0.125, .drop, 0, 10)
+            let seed = disc(tipPos.x, tipPos.y, 0.058, 0.058, 0, 14)
+            feathers.append(backPart(.accent, feather, name: "fanFeather\(i)"))
+            eyes.append(backPart(.accentLight, eye, extrude: false, name: "fanEye\(i)"))
+            seeds.append(backPart(.accentShade, seed, extrude: false, name: "fanSeed\(i)"))
         }
-        let bcy = -1.25
-        let bandR = 2.0
-        let bandPoly = band(0, bcy, bandR, 0.165, 90, 13, 24)
-        let bandShine = band(0, bcy, bandR + 0.018, 0.042, 99, 4.4, 8)
-        let jewel = leaf(0, 0.70, 0, 0.92, 0.085, .drop, 0, 10)
-
-        var parts: [FlatGreekRigPart] = []
-        for (i, p) in feathers.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "feather\(i)"))
-        }
-        for (i, p) in eyes.enumerated() {
-            parts.append(fPart(.accentLight, p, layer: .back, extrude: false, name: "featherEye\(i)"))
-        }
-        for (i, p) in seeds.enumerated() {
-            parts.append(fPart(.accentShade, p, layer: .back, extrude: false, name: "featherSeed\(i)"))
-        }
-        parts.append(fPart(.accent, jewel, name: "jewel"))
-        parts.append(fPart(.accent, bandPoly, name: "browBand"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        var parts: [FlatGreekRigPart] = feathers + eyes + seeds
+        parts += [
+            frontPart(.accent, band(0, -1.25, 2.0, 0.16, 90, 13, 24), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.25, 2.016, 0.042, 99, 4.4, 8), extrude: false, name: "browBandShine"),
+            frontPart(.accent, leaf(0, 0.70, 0, 0.92, 0.085, .drop, 0, 10), name: "browJewel"),
+            bodyPart(.accent, band(0, 0.70, 1.20, 0.12, 270, 34, 26), name: "peplosBelt"),
+            bodyPart(.accentShade, leaf(-0.30, -0.54, -0.46, -1.04, 0.04, .leaf, -0.03, 10), extrude: false, name: "peplosPleatL"),
+            bodyPart(.accentShade, leaf(0.0, -0.54, 0.0, -1.08, 0.04, .leaf, 0, 10), extrude: false, name: "peplosPleatC"),
+            bodyPart(.accentShade, leaf(0.30, -0.54, 0.46, -1.04, 0.04, .leaf, 0.03, 10), extrude: false, name: "peplosPleatR"),
+            bodyPart(.accent, band(0, 0.62, 1.74, 0.10, 270, 30, 26), name: "peplosHem"),
+            bodyPart(.accent, disc(-0.54, 0.08, 0.095, 0.095, 0, 20), name: "peplosBrooch"),
+            bodyPart(.accentLight, disc(-0.54, 0.08, 0.042, 0.042, 0, 14), name: "peplosBroochCore"),
+        ]
         return FlatGreekSpec(
             god: .hera,
             palette: FlatGreekPalette(
@@ -210,32 +249,28 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Poseidon — ocean clay + breaking seafoam wave crest
+    // MARK: - Poseidon — water-drop body + breaking wave crest + shell medallion
 
     private static func poseidon() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.52, -0.58, 0.42, 0.40, rot: 20),
-            lobe(-0.02, -0.78, 0.42, 0.38, rot: 0),
-            lobe(0.50, -0.60, 0.40, 0.38, rot: -16),
-            lobe(-0.86, -0.10, 0.34, 0.36, rot: -18, s: 0.26),
-            lobe(0.84, -0.14, 0.32, 0.34, rot: 14, s: 0.26),
-            lobe(0.0, -0.02, 0.86, 0.82, rot: 0, s: 0.34),
+            lobe(-0.70, -0.56, 0.40, 0.24, rot: -12, s: 0.27),
+            lobe(0.70, -0.56, 0.40, 0.24, rot: 12, s: 0.27),
+            lobe(0.01, 1.02, 0.17, 0.26, rot: -4, s: 0.26),
+            lobe(0.0, 0.70, 0.34, 0.48, rot: -3, s: 0.27),
+            lobe(0.0, -0.12, 0.86, 0.80, rot: 0, s: 0.34),
         ]
-        let curlBig = leaf(-0.16, 0.56, 0.54, 1.46, 0.27, .flame, 0.30, 16)
-        let curlLeft = leaf(-0.46, 0.50, -0.94, 1.06, 0.20, .flame, -0.18, 14)
-        let curlRight = leaf(0.34, 0.50, 0.99, 0.92, 0.18, .flame, 0.14, 14)
-        let curlShine = leaf(-0.06, 0.78, 0.34, 1.32, 0.065, .leaf, 0.2, 12)
-        let bcy = -1.25
-        let bandR = 2.0
-        let bandPoly = band(0, bcy, bandR, 0.16, 90, 12.5, 24)
-        let bandShine = band(0, bcy, bandR + 0.018, 0.04, 99, 4.2, 8)
-        let parts = [
-            fPart(.accent, curlLeft, layer: .back, name: "waveLeft"),
-            fPart(.accent, curlRight, layer: .back, name: "waveRight"),
-            fPart(.accent, curlBig, layer: .back, name: "waveCrest"),
-            fPart(.accentLight, curlShine, layer: .back, extrude: false, name: "waveShine"),
-            fPart(.accent, bandPoly, name: "foamBand"),
-            fPart(.accentLight, bandShine, extrude: false, name: "bandShine"),
+        let parts: [FlatGreekRigPart] = [
+            backPart(.accent, leaf(-0.40, 0.56, -0.94, 0.84, 0.19, .flame, -0.14, 14), name: "waveCurlL"),
+            backPart(.accent, leaf(0.30, 0.56, 0.92, 0.68, 0.17, .flame, 0.12, 14), name: "waveCurlR"),
+            backPart(.accent, leaf(-0.18, 0.62, 0.72, 1.06, 0.24, .flame, 0.24, 16), name: "waveCurlMain"),
+            backPart(.accentLight, leaf(0.10, 0.78, 0.48, 0.96, 0.06, .leaf, 0.10, 10), extrude: false, name: "waveCurlShine"),
+            bodyPart(.accentLight, leaf(-0.40, 0.24, -0.54, -0.50, 0.07, .leaf, -0.06, 12), extrude: false, name: "waterShine"),
+            bodyPart(.accentLight, leaf(0, -0.80, 0, -0.54, 0.085, .round, 0, 12), name: "shellBadgeC"),
+            bodyPart(.accentLight, leaf(0, -0.80, -0.18, -0.60, 0.08, .round, -0.03, 10), name: "shellBadgeL"),
+            bodyPart(.accentLight, leaf(0, -0.80, 0.18, -0.60, 0.08, .round, 0.03, 10), name: "shellBadgeR"),
+            bodyPart(.accentLight, disc(-0.46, -0.36, 0.055, 0.055, 0, 14), extrude: false, name: "foamBubbleL"),
+            bodyPart(.accentLight, disc(0.50, -0.58, 0.05, 0.05, 0, 14), extrude: false, name: "foamBubbleM"),
+            bodyPart(.accentLight, disc(0.32, -0.76, 0.04, 0.04, 0, 12), extrude: false, name: "foamBubbleR"),
         ]
         return FlatGreekSpec(
             god: .poseidon,
@@ -245,36 +280,40 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.15),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -5
         )
     }
 
-    // MARK: - Demeter — harvest green + golden wheat sheaf
+    // MARK: - Demeter — wheat-ear sheaf body + husk leaves + grain crown & harvest medallion
 
     private static func demeter() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.54, -0.46, 0.40, 0.46, rot: 32),
-            lobe(0.52, -0.50, 0.38, 0.44, rot: -30),
-            lobe(-0.02, -0.72, 0.38, 0.32, rot: 0, s: 0.26),
-            lobe(0.0, -0.02, 0.84, 0.82, rot: 0, s: 0.34),
+            lobe(0.0, -1.02, 0.26, 0.24, rot: 0, s: 0.26),
+            lobe(-0.24, -0.82, 0.34, 0.32, rot: 20, s: 0.27),
+            lobe(0.24, -0.82, 0.34, 0.32, rot: -20, s: 0.27),
+            lobe(-0.44, -0.44, 0.36, 0.40, rot: 24, s: 0.27),
+            lobe(0.44, -0.44, 0.36, 0.40, rot: -24, s: 0.27),
+            lobe(0.0, -0.02, 0.80, 0.74, rot: 0, s: 0.34),
         ]
-        var ears: [[FlatGreekPoint]] = []
-        ears += Rig.wheatEar(rootX: 0.0, rootY: 0.40, tipX: 0.0, tipY: 1.46, grainLength: 0.21, grainWidth: 0.118, pairs: 2)
-        ears += Rig.wheatEar(rootX: -0.14, rootY: 0.36, tipX: -0.60, tipY: 1.24, grainLength: 0.19, grainWidth: 0.106, pairs: 2)
-        ears += Rig.wheatEar(rootX: 0.14, rootY: 0.38, tipX: 0.58, tipY: 1.20, grainLength: 0.19, grainWidth: 0.106, pairs: 2)
-        let earShine = leaf(0.045, 0.92, 0.04, 1.28, 0.028, .leaf, 0, 8)
-        let bcy = -1.25
-        let bandR = 2.0
-        let bandPoly = band(0, bcy, bandR, 0.16, 90, 13, 24)
-        let bandShine = band(0, bcy, bandR + 0.018, 0.04, 98, 4.2, 8)
+        let earPolys = Rig.wheatEar(
+            rootX: 0.0, rootY: 0.38, tipX: 0.0, tipY: 1.48,
+            grainLength: 0.20, grainWidth: 0.112, pairs: 3
+        )
         var parts: [FlatGreekRigPart] = []
-        for (i, p) in ears.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "wheat\(i)"))
+        for (i, p) in earPolys.enumerated() {
+            parts.append(backPart(.accent, p, name: "crownEar\(i)"))
         }
-        parts.append(fPart(.accentLight, earShine, layer: .back, extrude: false, name: "wheatShine"))
-        parts.append(fPart(.accent, bandPoly, name: "browBand"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        parts += [
+            backPart(.accent, leaf(-0.10, 0.40, -0.56, 1.16, 0.12, .grain, -0.03, 12), name: "crownGrainL"),
+            backPart(.accent, leaf(0.10, 0.40, 0.56, 1.14, 0.12, .grain, 0.03, 12), name: "crownGrainR"),
+            frontPart(.accent, band(0, -1.25, 2.0, 0.16, 90, 13, 24), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.25, 2.016, 0.04, 98, 4.2, 8), extrude: false, name: "browBandShine"),
+            bodyPart(.bodyLight, leaf(-0.14, -0.96, -0.90, -0.56, 0.17, .leaf, -0.05, 14), name: "huskL"),
+            bodyPart(.bodyLight, leaf(0.14, -0.96, 0.90, -0.56, 0.17, .leaf, 0.05, 14), name: "huskR"),
+            bodyPart(.accent, disc(0.34, -0.46, 0.145, 0.145, 0, 24), name: "harvestBadge"),
+            bodyPart(.accentLight, disc(0.34, -0.46, 0.065, 0.065, 0, 16), name: "harvestCore"),
+        ]
         return FlatGreekSpec(
             god: .demeter,
             palette: FlatGreekPalette(
@@ -283,45 +322,45 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.15),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
 
-    // MARK: - Athena — slate owl + ear tufts + golden olive wreath
+    // MARK: - Athena — owl body (ear tufts, wings, tail) + olive wreath + aegis badge
 
     private static func athena() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.72, -0.34, 0.36, 0.40, rot: 12, s: 0.26),
-            lobe(0.70, -0.36, 0.35, 0.38, rot: -10, s: 0.26),
-            lobe(-0.02, -0.70, 0.34, 0.26, rot: 0, s: 0.25),
-            lobe(0.0, -0.04, 0.84, 0.80, rot: 0, s: 0.34),
+            lobe(0.0, -0.90, 0.36, 0.24, rot: 0, s: 0.26),
+            lobe(-0.46, 0.60, 0.28, 0.42, rot: 24, s: 0.27),
+            lobe(0.46, 0.60, 0.28, 0.42, rot: -24, s: 0.27),
+            lobe(-0.70, -0.22, 0.28, 0.50, rot: 8, s: 0.27),
+            lobe(0.70, -0.22, 0.28, 0.50, rot: -8, s: 0.27),
+            lobe(0.0, -0.04, 0.80, 0.80, rot: 0, s: 0.34),
         ]
-        let tuftL = leaf(-0.42, 0.38, -0.92, 1.24, 0.25, .spike, -0.04, 12)
-        let tuftR = leaf(0.40, 0.38, 0.88, 1.20, 0.24, .spike, 0.04, 12)
-        let bcy = -1.22
-        let bandR = 1.98
-        let bandPoly = band(0, bcy, bandR, 0.17, 90, 15, 24)
-        let bandShine = band(0, bcy, bandR + 0.018, 0.042, 100, 4.4, 8)
-        let leafSpecs: [(Double, Double, Double, Double, Double, Double)] = [
+        let wreathSpecs: [(Double, Double, Double, Double, Double, Double)] = [
             (-0.48, 0.46, -0.94, 0.92, 0.108, -0.05),
             (0.48, 0.46, 0.94, 0.92, 0.108, 0.05),
             (-0.27, 0.56, -0.52, 1.20, 0.112, -0.04),
             (0.27, 0.56, 0.52, 1.20, 0.112, 0.04),
             (0.0, 0.62, 0.0, 1.30, 0.118, 0.0),
         ]
-        let wreath = leafSpecs.map { leaf($0.0, $0.1, $0.2, $0.3, $0.4, .leaf, $0.5, 14) }
-        let leafShine = leaf(-0.03, 0.86, -0.03, 1.14, 0.028, .leaf, 0, 8)
-        var parts: [FlatGreekRigPart] = [
-            fPart(.body, tuftL, layer: .back, name: "earTuftLeft"),
-            fPart(.body, tuftR, layer: .back, name: "earTuftRight"),
-        ]
-        for (i, p) in wreath.enumerated() {
-            parts.append(fPart(.accent, p, name: "laurelLeaf\(i)"))
+        var parts: [FlatGreekRigPart] = []
+        for (i, w) in wreathSpecs.enumerated() {
+            let p = leaf(w.0, w.1, w.2, w.3, w.4, .leaf, w.5, 14)
+            parts.append(frontPart(.accent, p, name: "wreathLeaf\(i)"))
         }
-        parts.append(fPart(.accentLight, leafShine, extrude: false, name: "laurelShine"))
-        parts.append(fPart(.accent, bandPoly, name: "browBand"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        parts += [
+            frontPart(.accentLight, leaf(-0.03, 0.86, -0.03, 1.14, 0.028, .leaf, 0, 8), extrude: false, name: "wreathShine"),
+            frontPart(.accent, band(0, -1.22, 1.98, 0.17, 90, 15, 24), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.22, 1.998, 0.042, 100, 4.4, 8), extrude: false, name: "browBandShine"),
+            bodyPart(.bodyLight, leaf(-0.66, -0.06, -0.86, -0.48, 0.15, .feather, -0.04, 14), name: "wingPanelL"),
+            bodyPart(.bodyLight, leaf(0.66, -0.06, 0.86, -0.48, 0.15, .feather, 0.04, 14), name: "wingPanelR"),
+            bodyPart(.accentLight, leaf(-0.74, -0.02, -0.84, -0.32, 0.04, .leaf, -0.02, 10), extrude: false, name: "wingMarkL"),
+            bodyPart(.accentLight, leaf(0.74, -0.02, 0.84, -0.32, 0.04, .leaf, 0.02, 10), extrude: false, name: "wingMarkR"),
+            bodyPart(.accent, disc(0, -0.58, 0.155, 0.155, 0, 24), name: "aegisBadge"),
+            bodyPart(.accentLight, Rig.diamond(cx: 0, cy: -0.58, rx: 0.065, ry: 0.095), name: "aegisCore"),
+        ]
         return FlatGreekSpec(
             god: .athena,
             palette: FlatGreekPalette(
@@ -335,34 +374,33 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Apollo — sun clay + nine-ray sunburst + slim circlet
+    // MARK: - Apollo — sun disc ringed by eight ray lobes + slim circlet + lyre medallion
 
     private static func apollo() -> FlatGreekSpec {
-        let lobes = [
-            lobe(-0.62, -0.44, 0.38, 0.36, rot: -14, s: 0.26),
-            lobe(0.62, -0.46, 0.38, 0.36, rot: 12, s: 0.26),
-            lobe(-0.02, -0.74, 0.38, 0.32, rot: 0, s: 0.26),
-            lobe(0.0, -0.04, 0.86, 0.80, rot: 0, s: 0.34),
-        ]
-        let rcx = 0.0
-        let rcy = 0.04
-        let rayAngles: [Double] = [186, 162, 138, 114, 90, 66, 42, 18, -6]
-        let rayTips: [Double] = [1.22, 1.46, 1.28, 1.50, 1.72, 1.50, 1.28, 1.46, 1.22]
-        var parts: [FlatGreekRigPart] = []
-        for i in 0..<rayAngles.count {
-            let long = i % 2 == 1 || i == 4
-            let ray = spike(
-                rcx, rcy, rayAngles[i], 0.56, rayTips[i] - 0.56,
-                long ? 0.14 : 0.115, taper: 0.82, roundTip: true
-            )
-            parts.append(fPart(.accent, ray, layer: .back, name: "ray\(i)"))
+        var lobes: [FlatGreekLobe] = []
+        for i in 0..<8 {
+            let theta = Double(i) * 45
+            let isLong = i % 2 == 0
+            let radius = isLong ? 0.90 : 0.84
+            let rx = isLong ? 0.19 : 0.16
+            let ry = isLong ? 0.44 : 0.27
+            let c = Rig.polar(cx: 0, cy: 0, angleFromUpDegrees: theta, radius: radius)
+            lobes.append(lobe(c.x, c.y, rx, ry, rot: -theta, s: 0.26))
         }
-        let bcy = -1.25
-        let bandR = 2.0
-        let bandPoly = band(0, bcy, bandR, 0.15, 90, 11.5, 22)
-        let bandShine = band(0, bcy, bandR + 0.016, 0.038, 99, 4, 8)
-        parts.append(fPart(.accent, bandPoly, name: "circlet"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        lobes.append(lobe(0.0, 0.0, 0.82, 0.80, rot: 0, s: 0.34))
+        let lx = 0.34
+        let ly = -0.48
+        let parts: [FlatGreekRigPart] = [
+            frontPart(.accent, band(0, -1.25, 2.0, 0.15, 90, 12, 22), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.25, 2.016, 0.038, 99, 4, 8), extrude: false, name: "browBandShine"),
+            frontPart(.accentLight, Rig.diamond(cx: 0, cy: 0.785, rx: 0.07, ry: 0.10), name: "browGem"),
+            bodyPart(.accentLight, disc(lx, ly, 0.15, 0.15, 0, 24), name: "lyreBase"),
+            bodyPart(.accentShade, leaf(lx - 0.045, ly - 0.10, lx - 0.115, ly + 0.10, 0.031, .round, -0.045, 8), extrude: false, name: "lyreArmL"),
+            bodyPart(.accentShade, leaf(lx + 0.045, ly - 0.10, lx + 0.115, ly + 0.10, 0.031, .round, 0.045, 8), extrude: false, name: "lyreArmR"),
+            bodyPart(.accentShade, Rig.capsule(lx - 0.062, ly - 0.115, lx + 0.062, ly - 0.115, radius: 0.031, capSegments: 6), extrude: false, name: "lyreBox"),
+            bodyPart(.accentShade, Rig.rect(cx: lx, cy: ly + 0.035, width: 0.20, height: 0.031), extrude: false, name: "lyreBar"),
+            bodyPart(.accentShade, Rig.capsule(lx, ly - 0.10, lx, ly + 0.035, radius: 0.010, capSegments: 4), extrude: false, name: "lyreString"),
+        ]
         return FlatGreekSpec(
             god: .apollo,
             palette: FlatGreekPalette(
@@ -376,20 +414,25 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Artemis — moonlit silver + chunky crescent diadem
+    // MARK: - Artemis — crescent-moon cradle horns + star constellation + phase medallion
 
     private static func artemis() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.64, -0.30, 0.34, 0.50, rot: 16, s: 0.26),
-            lobe(0.62, -0.32, 0.33, 0.48, rot: -14, s: 0.26),
-            lobe(-0.02, -0.74, 0.34, 0.32, rot: 0, s: 0.25),
-            lobe(0.0, -0.04, 0.80, 0.84, rot: 0, s: 0.34),
+            lobe(0.0, -0.72, 0.56, 0.36, rot: 0, s: 0.27),
+            lobe(-0.70, 0.34, 0.19, 0.80, rot: -30, s: 0.27),
+            lobe(0.70, 0.34, 0.19, 0.80, rot: 30, s: 0.27),
+            lobe(0.0, -0.10, 0.78, 0.74, rot: 0, s: 0.34),
         ]
-        let moon = Rig.crescent(cx: 0, cy: 1.30, outerRadius: 0.68, biteRadius: 0.56, sx: 0, sy: 0.20)
-        let moonShine = Rig.crescent(cx: 0, cy: 1.315, outerRadius: 0.60, biteRadius: 0.525, sx: 0, sy: 0.165)
-        let parts = [
-            fPart(.accent, moon, layer: .back, name: "moonCrescent"),
-            fPart(.accentLight, moonShine, layer: .back, extrude: false, name: "moonShine"),
+        let parts: [FlatGreekRigPart] = [
+            frontPart(.accent, Rig.crescent(cx: 0, cy: 0.82, outerRadius: 0.22, biteRadius: 0.197, sx: 0, sy: 0.068), name: "moonDiadem"),
+            frontPart(.accentLight, Rig.crescent(cx: 0, cy: 0.827, outerRadius: 0.178, biteRadius: 0.165, sx: 0, sy: 0.054), extrude: false, name: "moonShine"),
+            frontPart(.accentLight, Rig.star(cx: 0, cy: 1.36, outerRadius: 0.11, innerRadius: 0.046, points: 4, rotationDegrees: 90), name: "starTop"),
+            frontPart(.accentLight, Rig.star(cx: -0.56, cy: 1.22, outerRadius: 0.078, innerRadius: 0.032, points: 4, rotationDegrees: 90), name: "starLeft"),
+            frontPart(.accentLight, Rig.star(cx: 0.56, cy: 1.22, outerRadius: 0.078, innerRadius: 0.032, points: 4, rotationDegrees: 90), name: "starRight"),
+            bodyPart(.accentLight, Rig.star(cx: -0.38, cy: -0.44, outerRadius: 0.06, innerRadius: 0.026, points: 4, rotationDegrees: 90), name: "starMarkL"),
+            bodyPart(.accentLight, Rig.star(cx: 0.40, cy: -0.36, outerRadius: 0.05, innerRadius: 0.022, points: 4, rotationDegrees: 90), name: "starMarkR"),
+            bodyPart(.accent, disc(0, -0.62, 0.145, 0.145, 0, 24), name: "moonBadge"),
+            bodyPart(.accentShade, Rig.crescent(cx: 0, cy: -0.603, outerRadius: 0.105, biteRadius: 0.096, sx: 0, sy: 0.035), extrude: false, name: "moonInlay"),
         ]
         return FlatGreekSpec(
             god: .artemis,
@@ -404,38 +447,40 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Ares — crimson helmet clay + swept gold crest + brow gem
+    // MARK: - Ares — war-helm bust (pauldrons, cheek guards, chin) + swept crest + baldric & war boss
 
     private static func ares() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.66, -0.40, 0.40, 0.46, rot: 14),
-            lobe(0.64, -0.42, 0.39, 0.44, rot: -12),
-            lobe(-0.02, -0.76, 0.34, 0.26, rot: 0, s: 0.25),
-            lobe(0.0, -0.02, 0.84, 0.80, rot: 0, s: 0.34),
+            lobe(0.0, -0.86, 0.36, 0.32, rot: 0, s: 0.26),
+            lobe(-0.56, -0.52, 0.34, 0.42, rot: 8, s: 0.27),
+            lobe(0.56, -0.52, 0.34, 0.42, rot: -8, s: 0.27),
+            lobe(-0.80, 0.10, 0.34, 0.40, rot: 16, s: 0.27),
+            lobe(0.80, 0.10, 0.34, 0.40, rot: -16, s: 0.27),
+            lobe(0.0, -0.04, 0.82, 0.80, rot: 0, s: 0.34),
         ]
         let crest = [
-            leaf(-0.56, 0.34, -1.06, 0.90, 0.125, .feather, -0.10),
-            leaf(-0.42, 0.46, -0.90, 1.22, 0.155, .feather, -0.15),
-            leaf(-0.22, 0.54, -0.56, 1.48, 0.175, .feather, -0.17),
-            leaf(0.02, 0.56, -0.10, 1.62, 0.19, .feather, -0.14),
-            leaf(0.30, 0.50, 0.18, 1.32, 0.14, .feather, -0.06),
+            leaf(-0.56, 0.34, -1.06, 0.90, 0.125, .feather, -0.10, 14),
+            leaf(-0.42, 0.46, -0.90, 1.22, 0.155, .feather, -0.15, 14),
+            leaf(-0.22, 0.54, -0.56, 1.46, 0.175, .feather, -0.17, 14),
+            leaf(0.02, 0.56, -0.10, 1.60, 0.19, .feather, -0.14, 14),
+            leaf(0.30, 0.50, 0.18, 1.32, 0.14, .feather, -0.06, 14),
         ]
-        let crestShine = leaf(0.16, 0.76, 0.12, 1.24, 0.042, .leaf, 0, 10)
-        let crestShine2 = leaf(-0.14, 0.78, -0.30, 1.32, 0.04, .leaf, -0.05, 10)
-        let bcy = -1.22
-        let bandR = 1.98
-        let bandPoly = band(0, bcy, bandR, 0.175, 90, 14.5, 24)
-        let bandShine = band(0, bcy, bandR + 0.02, 0.045, 99, 4.8, 8)
-        let browGem = Rig.diamond(cx: 0, cy: 0.785, rx: 0.085, ry: 0.115)
         var parts: [FlatGreekRigPart] = []
         for (i, p) in crest.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "crest\(i)"))
+            parts.append(backPart(.accent, p, name: "crestPlume\(i)"))
         }
-        parts.append(fPart(.accentLight, crestShine, layer: .back, extrude: false, name: "crestShine"))
-        parts.append(fPart(.accentLight, crestShine2, layer: .back, extrude: false, name: "crestShine2"))
-        parts.append(fPart(.accent, bandPoly, name: "browBand"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
-        parts.append(fPart(.accentLight, browGem, name: "browGem"))
+        parts += [
+            backPart(.accentLight, leaf(0.16, 0.76, 0.12, 1.24, 0.042, .leaf, 0, 10), extrude: false, name: "crestShineR"),
+            backPart(.accentLight, leaf(-0.14, 0.78, -0.30, 1.32, 0.04, .leaf, -0.05, 10), extrude: false, name: "crestShineL"),
+            frontPart(.accent, band(0, -1.22, 1.98, 0.175, 90, 14.5, 24), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.22, 2.0, 0.045, 99, 4.8, 8), extrude: false, name: "browBandShine"),
+            frontPart(.accentLight, Rig.diamond(cx: 0, cy: 0.785, rx: 0.085, ry: 0.115), name: "browGem"),
+            bodyPart(.accent, Rig.capsule(-0.52, 0.02, 0.54, -0.66, radius: 0.065, capSegments: 8), name: "baldric"),
+            bodyPart(.accent, disc(0, -0.56, 0.155, 0.155, 0, 24), name: "warBoss"),
+            bodyPart(.accentLight, Rig.star(cx: 0, cy: -0.56, outerRadius: 0.085, innerRadius: 0.036, points: 4, rotationDegrees: 90), extrude: false, name: "warBossCore"),
+            bodyPart(.accentLight, disc(-0.80, 0.14, 0.06, 0.06, 0, 14), name: "pauldronStudL"),
+            bodyPart(.accentLight, disc(0.80, 0.14, 0.06, 0.06, 0, 14), name: "pauldronStudR"),
+        ]
         return FlatGreekSpec(
             god: .ares,
             palette: FlatGreekPalette(
@@ -444,46 +489,48 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.15),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
 
-    // MARK: - Aphrodite — rose clay + scallop shell fan + pearl band
+    // MARK: - Aphrodite — scallop-shell fan body + pearl sash + rose brooch + pearl tiara
 
     private static func aphrodite() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.62, -0.42, 0.36, 0.46, rot: 16, s: 0.26),
-            lobe(0.60, -0.44, 0.35, 0.44, rot: -14, s: 0.26),
-            lobe(-0.02, -0.74, 0.36, 0.30, rot: 0, s: 0.25),
-            lobe(0.0, -0.04, 0.84, 0.80, rot: 0, s: 0.34),
+            lobe(0.0, -0.88, 0.26, 0.20, rot: 0, s: 0.26),
+            lobe(-0.82, -0.30, 0.27, 0.60, rot: 46, s: 0.27),
+            lobe(0.82, -0.30, 0.27, 0.60, rot: -46, s: 0.27),
+            lobe(-0.46, -0.06, 0.36, 0.74, rot: 22, s: 0.28),
+            lobe(0.46, -0.06, 0.36, 0.74, rot: -22, s: 0.28),
+            lobe(0.0, 0.0, 0.64, 0.80, rot: 0, s: 0.34),
         ]
-        let scx = 0.0
-        let scy = 0.10
-        let shellAngles: [Double] = [-72, -36, 0, 36, 72]
-        let shellTips: [Double] = [1.42, 1.58, 1.66, 1.58, 1.42]
-        let ribs = (0..<shellAngles.count).map { i in
-            rleaf(scx, scy, shellAngles[i], 0.24, shellTips[i], 0.235, .round)
-        }
-        let grooveAngles: [Double] = [-54, -18, 18, 54]
-        let grooves = grooveAngles.map { a -> [FlatGreekPoint] in
-            let root = Rig.polar(cx: scx, cy: scy, angleFromUpDegrees: a, radius: 0.50)
-            let tip = Rig.polar(cx: scx, cy: scy, angleFromUpDegrees: a, radius: 1.26)
-            return leaf(root.x, root.y, tip.x, tip.y, 0.048, .leaf, 0, 8)
-        }
-        let bcy = -1.25
-        let bandR = 2.0
-        let bandPoly = band(0, bcy, bandR, 0.16, 90, 12.5, 24)
-        let pearl = Rig.ellipse(cx: 0, cy: 0.79, rx: 0.095, ry: 0.095, rotationDegrees: 0, segments: 22)
+        let grooves = [
+            rleaf(0, -0.74, -42, 0.42, 1.10, 0.032, .leaf, 0),
+            rleaf(0, -0.74, 42, 0.42, 1.10, 0.032, .leaf, 0),
+        ]
         var parts: [FlatGreekRigPart] = []
-        for (i, p) in ribs.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "shellRib\(i)"))
-        }
         for (i, p) in grooves.enumerated() {
-            parts.append(fPart(.accentShade, p, layer: .back, extrude: false, name: "shellGroove\(i)"))
+            parts.append(bodyPart(.accentShade, p, extrude: false, name: "shellGroove\(i)"))
         }
-        parts.append(fPart(.accent, bandPoly, name: "browBand"))
-        parts.append(fPart(.accentLight, pearl, name: "pearl"))
+        for i in 0..<6 {
+            let t = Double(i) / 5
+            let x = -0.46 + 0.84 * t
+            let y = 0.06 - 0.50 * t - 0.10 * sin(Double.pi * t)
+            parts.append(bodyPart(.accentLight, disc(x, y, 0.052, 0.052, 0, 16), name: "pearl\(i)"))
+        }
+        let rx0 = 0.34
+        let ry0 = -0.62
+        for (i, a) in [0.0, 72, 144, 216, 288].enumerated() {
+            let petal = rleaf(rx0, ry0, a, 0.03, 0.17, 0.08, .round, 0)
+            parts.append(bodyPart(.accent, petal, name: "rosePetal\(i)"))
+        }
+        parts += [
+            bodyPart(.accentLight, disc(rx0, ry0, 0.055, 0.055, 0, 16), name: "roseCenter"),
+            frontPart(.accent, band(0, -1.25, 2.0, 0.15, 90, 12.5, 24), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.25, 2.016, 0.04, 99, 4.2, 8), extrude: false, name: "browBandShine"),
+            frontPart(.accentLight, disc(0, 0.79, 0.085, 0.085, 0, 20), name: "tiaraPearl"),
+        ]
         return FlatGreekSpec(
             god: .aphrodite,
             palette: FlatGreekPalette(
@@ -497,34 +544,27 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Hephaestus — copper forge clay + anvil crown
+    // MARK: - Hephaestus — anvil body (horn, waist, base) + forge flame crest + rivets & ember bed
 
     private static func hephaestus() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.82, -0.12, 0.34, 0.40, rot: 8, s: 0.26),
-            lobe(0.80, -0.14, 0.33, 0.38, rot: -8, s: 0.26),
-            lobe(-0.50, -0.60, 0.46, 0.34, rot: 4),
-            lobe(0.48, -0.62, 0.44, 0.32, rot: -4),
-            lobe(-0.02, -0.80, 0.40, 0.26, rot: 0, s: 0.25),
-            lobe(0.0, -0.04, 0.86, 0.76, rot: 0, s: 0.34),
+            lobe(-0.88, 0.06, 0.44, 0.24, rot: 6, s: 0.27),
+            lobe(-0.46, -0.74, 0.46, 0.30, rot: 0, s: 0.27),
+            lobe(0.46, -0.74, 0.46, 0.30, rot: 0, s: 0.27),
+            lobe(0.0, -0.80, 0.40, 0.28, rot: 0, s: 0.26),
+            lobe(0.0, -0.40, 0.46, 0.34, rot: 0, s: 0.28),
+            lobe(0.06, 0.0, 0.86, 0.52, rot: 0, s: 0.34),
         ]
-        let anvilFoot = Rig.roundRect(cx: 0, cy: 0.76, width: 0.74, height: 0.17, radius: 0.06, segments: 5)
-        let anvilWaist = Rig.roundRect(cx: 0, cy: 0.92, width: 0.28, height: 0.20, radius: 0.03, segments: 4)
-        let anvilTop = Rig.roundRect(cx: 0.04, cy: 1.10, width: 0.78, height: 0.21, radius: 0.065, segments: 5)
-        let anvilHorn = [
-            FlatGreekPoint(x: -0.30, y: 1.205),
-            FlatGreekPoint(x: -0.80, y: 1.17),
-            FlatGreekPoint(x: -0.34, y: 1.045),
-        ]
-        let anvilShine = Rig.roundRect(cx: -0.14, cy: 1.155, width: 0.30, height: 0.045, radius: 0.02, segments: 4)
-        let anvilShine2 = Rig.roundRect(cx: -0.20, cy: 0.775, width: 0.24, height: 0.04, radius: 0.02, segments: 4)
-        let parts = [
-            fPart(.accent, anvilFoot, name: "anvilFoot"),
-            fPart(.accent, anvilWaist, name: "anvilWaist"),
-            fPart(.accent, anvilHorn, name: "anvilHorn"),
-            fPart(.accent, anvilTop, name: "anvilTop"),
-            fPart(.accentLight, anvilShine, extrude: false, name: "anvilShine"),
-            fPart(.accentLight, anvilShine2, extrude: false, name: "anvilShine2"),
+        let parts: [FlatGreekRigPart] = [
+            backPart(.accent, leaf(-0.30, 0.40, -0.66, 1.02, 0.17, .flame, -0.10, 14), name: "forgeFlameL"),
+            backPart(.accent, leaf(0.36, 0.40, 0.70, 0.98, 0.16, .flame, 0.10, 14), name: "forgeFlameR"),
+            backPart(.accent, leaf(0.02, 0.42, 0.10, 1.28, 0.22, .flame, 0.03, 16), name: "forgeFlameC"),
+            backPart(.accentLight, leaf(0.03, 0.50, 0.08, 1.02, 0.09, .flame, 0.02, 12), extrude: false, name: "forgeCore"),
+            bodyPart(.accent, band(0, -1.08, 1.50, 0.11, 90, 20, 22), name: "anvilTrim"),
+            bodyPart(.accentLight, band(0, -1.08, 1.498, 0.032, 100, 4, 8), extrude: false, name: "anvilTrimShine"),
+            bodyPart(.accentLight, disc(0, -0.84, 0.15, 0.07, 0, 20), name: "forgeGlow"),
+            bodyPart(.accentLight, disc(-0.54, -0.76, 0.055, 0.055, 0, 14), name: "rivetL"),
+            bodyPart(.accentLight, disc(0.54, -0.76, 0.055, 0.055, 0, 14), name: "rivetR"),
         ]
         return FlatGreekSpec(
             god: .hephaestus,
@@ -534,53 +574,36 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.13),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
 
-    // MARK: - Hermes — jade messenger clay + twin feather wings + band
+    // MARK: - Hermes — spread-wing body + chlamys drape, clasp & herald badge
 
     private static func hermes() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.70, -0.36, 0.42, 0.38, rot: 18),
-            lobe(-0.10, -0.76, 0.38, 0.32, rot: 0, s: 0.26),
-            lobe(0.60, -0.46, 0.34, 0.32, rot: -12, s: 0.26),
-            lobe(0.82, 0.04, 0.30, 0.30, rot: 8, s: 0.26),
-            lobe(0.0, -0.02, 0.86, 0.80, rot: 0, s: 0.34),
+            lobe(-0.10, -0.80, 0.36, 0.32, rot: 0, s: 0.26),
+            lobe(-0.92, -0.22, 0.28, 0.44, rot: 56, s: 0.27),
+            lobe(0.92, -0.22, 0.28, 0.44, rot: -56, s: 0.27),
+            lobe(-0.72, 0.44, 0.40, 0.58, rot: 34, s: 0.28),
+            lobe(0.72, 0.44, 0.40, 0.58, rot: -34, s: 0.28),
+            lobe(0.0, -0.04, 0.80, 0.78, rot: 0, s: 0.34),
         ]
-        let wingSpecs: [(Double, Double, Double, Double)] = [
-            (0.34, 1.58, 0.155, 0.05),
-            (0.96, 1.40, 0.16, 0.04),
-            (1.30, 0.92, 0.14, 0.0),
+        let parts: [FlatGreekRigPart] = [
+            frontPart(.accent, band(0, -1.25, 2.0, 0.16, 90, 13, 24), name: "browBand"),
+            frontPart(.accentLight, band(0, -1.25, 2.016, 0.042, 98, 4.4, 8), extrude: false, name: "browBandShine"),
+            frontPart(.accentLight, Rig.diamond(cx: 0, cy: 0.79, rx: 0.075, ry: 0.10), name: "browGem"),
+            bodyPart(.accentLight, leaf(-0.82, 0.52, -1.04, 0.86, 0.065, .leaf, 0.03, 12), extrude: false, name: "wingShineL1"),
+            bodyPart(.accentLight, leaf(-1.02, -0.08, -1.26, -0.18, 0.055, .leaf, -0.03, 12), extrude: false, name: "wingShineL2"),
+            bodyPart(.accentLight, leaf(0.82, 0.52, 1.04, 0.86, 0.065, .leaf, -0.03, 12), extrude: false, name: "wingShineR1"),
+            bodyPart(.accentLight, leaf(1.02, -0.08, 1.26, -0.18, 0.055, .leaf, 0.03, 12), extrude: false, name: "wingShineR2"),
+            bodyPart(.bodyLight, leaf(-0.50, 0.04, 0.36, -0.56, 0.21, .round, 0.06, 16), name: "chlamysDrape"),
+            bodyPart(.accent, disc(-0.46, 0.02, 0.10, 0.10, 0, 20), name: "cloakClasp"),
+            bodyPart(.accentLight, disc(-0.46, 0.02, 0.045, 0.045, 0, 14), name: "claspCore"),
+            bodyPart(.accent, disc(0.38, -0.42, 0.15, 0.15, 0, 24), name: "heraldBadge"),
+            bodyPart(.accentLight, Rig.diamond(cx: 0.38, cy: -0.42, rx: 0.065, ry: 0.095), name: "heraldCore"),
         ]
-        var wings: [[FlatGreekPoint]] = []
-        for side in [-1.0, 1.0] {
-            let rootX = side * 0.24
-            let rootY = 0.44
-            for spec in wingSpecs {
-                wings.append(leaf(
-                    rootX, rootY, side * spec.0, spec.1,
-                    spec.2, .feather, side * spec.3, 14
-                ))
-            }
-        }
-        let wingShineL = leaf(-0.28, 0.76, -0.44, 1.36, 0.036, .leaf, 0, 10)
-        let wingShineR = leaf(0.28, 0.76, 0.44, 1.34, 0.036, .leaf, 0, 10)
-        let bcy = -1.25
-        let bandR = 2.0
-        let bandPoly = band(0, bcy, bandR, 0.165, 90, 13, 24)
-        let bandShine = band(0, bcy, bandR + 0.018, 0.042, 98, 4.4, 8)
-        let gem = Rig.diamond(cx: 0, cy: 0.79, rx: 0.075, ry: 0.10)
-        var parts: [FlatGreekRigPart] = []
-        for (i, p) in wings.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "wing\(i)"))
-        }
-        parts.append(fPart(.accentLight, wingShineL, layer: .back, extrude: false, name: "wingShineLeft"))
-        parts.append(fPart(.accentLight, wingShineR, layer: .back, extrude: false, name: "wingShineRight"))
-        parts.append(fPart(.accent, bandPoly, name: "browBand"))
-        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
-        parts.append(fPart(.accentLight, gem, name: "browGem"))
         return FlatGreekSpec(
             god: .hermes,
             palette: FlatGreekPalette(
@@ -594,40 +617,39 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Dionysus — vine purple + leaves + hanging grape bunch
+    // MARK: - Dionysus — amphora body (lip, neck, shoulders, belly, foot, loops) + grapes, leaves & belly band
 
     private static func dionysus() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.68, -0.32, 0.38, 0.44, rot: 14, s: 0.26),
-            lobe(0.66, -0.34, 0.36, 0.42, rot: -12, s: 0.26),
-            lobe(-0.02, -0.76, 0.40, 0.32, rot: 0, s: 0.26),
-            lobe(0.0, -0.04, 0.84, 0.80, rot: 0, s: 0.34),
+            lobe(0.0, -0.92, 0.52, 0.20, rot: 0, s: 0.27),
+            lobe(0.0, 1.02, 0.50, 0.18, rot: 0, s: 0.27),
+            lobe(0.0, 0.66, 0.34, 0.32, rot: 0, s: 0.27),
+            lobe(-0.42, 0.20, 0.40, 0.34, rot: 12, s: 0.27),
+            lobe(0.42, 0.20, 0.40, 0.34, rot: -12, s: 0.27),
+            lobe(0.0, -0.12, 0.84, 0.72, rot: 0, s: 0.34),
         ]
-        let vine = band(0, -0.10, 0.92, 0.075, 90, 46, 26)
-        let leaves = [
-            leaf(0.40, 0.68, 0.94, 1.14, 0.17, .leaf, 0.10, 14),
-            leaf(0.12, 0.80, 0.48, 1.46, 0.16, .leaf, -0.08, 14),
-            leaf(-0.60, 0.60, -0.96, 0.46, 0.14, .leaf, -0.10, 12),
-        ]
-        let gcx = -0.34
-        let gcy = 1.08
+        let gcx = -0.50
+        let gcy = 0.50
         let grapeOffsets: [(Double, Double)] = [
-            (-0.155, 0.115), (0.0, 0.13), (0.155, 0.115),
-            (-0.08, -0.02), (0.08, -0.02),
-            (0.0, -0.165),
+            (-0.135, 0.10), (0.0, 0.115), (0.135, 0.10),
+            (-0.068, -0.01), (0.068, -0.01), (0.0, -0.135),
         ]
-        let grapes = grapeOffsets.map { off in
-            Rig.ellipse(cx: gcx + off.0, cy: gcy + off.1, rx: 0.118, ry: 0.118, rotationDegrees: 0, segments: 20)
+        var parts: [FlatGreekRigPart] = [
+            backPart(.accent, band(-0.46, 0.60, 0.30, 0.095, 180, 78, 18), swing: 0, name: "jugLoopL"),
+            backPart(.accent, band(0.46, 0.60, 0.30, 0.095, 0, 78, 18), swing: 0, name: "jugLoopR"),
+            bodyPart(.accent, Rig.roundRect(cx: 0, cy: -0.56, width: 1.10, height: 0.12, radius: 0.055, segments: 5), name: "bellyBand"),
+            bodyPart(.accentLight, Rig.roundRect(cx: -0.01, cy: -0.475, width: 0.94, height: 0.032, radius: 0.015, segments: 4), extrude: false, name: "bellyBandShine"),
+        ]
+        for (i, off) in grapeOffsets.enumerated() {
+            let g = disc(gcx + off.0, gcy + off.1, 0.105, 0.105, 0, 18)
+            parts.append(bodyPart(.bodyLight, g, name: "grape\(i)"))
         }
-        let leafShine = leaf(0.42, 0.78, 0.74, 1.06, 0.032, .leaf, 0.03, 8)
-        var parts: [FlatGreekRigPart] = [fPart(.accent, vine, layer: .back, name: "vineArc")]
-        for (i, g) in grapes.enumerated() {
-            parts.append(fPart(.bodyLight, g, name: "grape\(i)"))
-        }
-        for (i, l) in leaves.enumerated() {
-            parts.append(fPart(.accent, l, name: "vineLeaf\(i)"))
-        }
-        parts.append(fPart(.accentLight, leafShine, extrude: false, name: "leafShine"))
+        parts += [
+            bodyPart(.accent, leaf(-0.30, 0.94, -0.68, 1.24, 0.13, .leaf, -0.08, 14), name: "rimLeafL"),
+            bodyPart(.accent, leaf(0.26, 0.96, 0.64, 1.26, 0.12, .leaf, 0.08, 14), name: "rimLeafR"),
+            bodyPart(.accent, leaf(0.0, 0.98, 0.04, 1.34, 0.115, .leaf, 0, 14), name: "rimLeafC"),
+            bodyPart(.accentLight, leaf(0.02, 1.02, 0.04, 1.26, 0.028, .leaf, 0, 8), extrude: false, name: "leafShine"),
+        ]
         return FlatGreekSpec(
             god: .dionysus,
             palette: FlatGreekPalette(
@@ -641,41 +663,41 @@ public enum FlatGreekCatalog {
         )
     }
 
-    // MARK: - Hades — hooded indigo cowl + five violet crystals
+    // MARK: - Hades — tall hooded cloak body + violet crystal tiara + clasp chain & wisps
 
     private static func hades() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.60, 0.34, 0.40, 0.54, rot: 16),
-            lobe(0.58, 0.34, 0.38, 0.52, rot: -14),
-            lobe(-0.58, -0.54, 0.46, 0.38, rot: 6),
-            lobe(0.56, -0.56, 0.44, 0.36, rot: -6),
-            lobe(-0.02, -0.82, 0.40, 0.28, rot: 0, s: 0.25),
-            lobe(0.0, -0.06, 0.82, 0.80, rot: 0, s: 0.34),
+            lobe(0.0, -0.92, 0.36, 0.26, rot: 0, s: 0.26),
+            lobe(-0.36, -0.86, 0.42, 0.30, rot: 6, s: 0.27),
+            lobe(0.36, -0.86, 0.40, 0.28, rot: -6, s: 0.27),
+            lobe(-0.66, -0.38, 0.42, 0.56, rot: 8, s: 0.28),
+            lobe(0.64, -0.40, 0.40, 0.54, rot: -8, s: 0.28),
+            lobe(0.0, 0.58, 0.52, 0.50, rot: 0, s: 0.28),
+            lobe(0.05, 1.06, 0.26, 0.34, rot: 6, s: 0.27),
+            lobe(0.0, -0.06, 0.80, 0.76, rot: 0, s: 0.34),
         ]
-        let ccx = 0.0
-        let ccy = 0.26
-        let cAngles: [Double] = [144, 117, 90, 63, 36]
-        let cLens: [Double] = [0.66, 1.04, 1.34, 1.04, 0.66]
-        let cWidths: [Double] = [0.10, 0.135, 0.155, 0.135, 0.10]
-        var crystals: [[FlatGreekPoint]] = []
-        for i in 0..<cAngles.count {
-            crystals.append(Rig.crystalPoint(
-                cx: ccx, cy: ccy, angleDeg: cAngles[i], rRoot: 0.42,
-                length: cLens[i], halfWidth: cWidths[i]
-            ))
-        }
-        let shine1 = spike(ccx, ccy, 94, 0.72, 0.42, 0.028, taper: 0.5, roundTip: true)
-        let shine2 = spike(ccx, ccy, 121, 0.66, 0.26, 0.024, taper: 0.5, roundTip: true)
-        let shine3 = spike(ccx, ccy, 59, 0.66, 0.26, 0.024, taper: 0.5, roundTip: true)
-        let bandPoly = band(0, -1.2, 1.94, 0.14, 90, 12, 22)
+        let cAngles: [Double] = [142, 116, 90, 64, 38]
+        let cLens: [Double] = [0.30, 0.42, 0.56, 0.42, 0.30]
+        let cWidths: [Double] = [0.075, 0.095, 0.11, 0.095, 0.075]
         var parts: [FlatGreekRigPart] = []
-        for (i, p) in crystals.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "crystal\(i)"))
+        for i in 0..<cAngles.count {
+            let crystal = Rig.crystalPoint(
+                cx: 0, cy: 0.12, angleDeg: cAngles[i], rRoot: 0.54,
+                length: cLens[i], halfWidth: cWidths[i]
+            )
+            parts.append(frontPart(.accent, crystal, name: "crystal\(i)"))
         }
-        parts.append(fPart(.accentLight, shine1, layer: .back, extrude: false, name: "crystalShine1"))
-        parts.append(fPart(.accentLight, shine2, layer: .back, extrude: false, name: "crystalShine2"))
-        parts.append(fPart(.accentLight, shine3, layer: .back, extrude: false, name: "crystalShine3"))
-        parts.append(fPart(.accent, bandPoly, name: "hoodRim"))
+        parts += [
+            frontPart(.accentLight, spike(0, 0.12, 94, 0.68, 0.38, 0.026, taper: 0.5, roundTip: true), extrude: false, name: "crystalShineC"),
+            frontPart(.accentLight, spike(0, 0.12, 119, 0.64, 0.24, 0.022, taper: 0.5, roundTip: true), extrude: false, name: "crystalShineL"),
+            frontPart(.accentLight, spike(0, 0.12, 61, 0.64, 0.24, 0.022, taper: 0.5, roundTip: true), extrude: false, name: "crystalShineR"),
+            bodyPart(.accent, Rig.capsule(-0.44, 0.04, -0.02, -0.46, radius: 0.032, capSegments: 6), name: "claspChainL"),
+            bodyPart(.accent, Rig.capsule(0.44, 0.04, 0.02, -0.46, radius: 0.032, capSegments: 6), name: "claspChainR"),
+            bodyPart(.accent, disc(0, -0.50, 0.145, 0.145, 0, 24), name: "cloakClasp"),
+            bodyPart(.accentLight, Rig.diamond(cx: 0, cy: -0.50, rx: 0.07, ry: 0.10), name: "cloakClaspGem"),
+            bodyPart(.accentLight, leaf(-0.64, -0.94, -0.84, -0.52, 0.075, .flame, -0.06, 12), extrude: false, name: "specterWispL"),
+            bodyPart(.accentLight, leaf(0.62, -0.94, 0.82, -0.54, 0.07, .flame, 0.06, 12), extrude: false, name: "specterWispR"),
+        ]
         return FlatGreekSpec(
             god: .hades,
             palette: FlatGreekPalette(
@@ -684,47 +706,47 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.13),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
 
-    // MARK: - Persephone — spring orchid clay + leaf fan + pomegranate
+    // MARK: - Persephone — six-petal blossom body + spring leaves + pomegranate brooch + blossom
 
     private static func persephone() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.56, -0.46, 0.42, 0.44, rot: 22),
-            lobe(0.54, -0.48, 0.40, 0.42, rot: -20),
-            lobe(0.0, -0.76, 0.38, 0.30, rot: 0, s: 0.25),
-            lobe(0.0, -0.04, 0.82, 0.80, rot: 0, s: 0.34),
+            lobe(-0.42, 0.50, 0.34, 0.42, rot: 26, s: 0.27),
+            lobe(0.42, 0.50, 0.34, 0.42, rot: -26, s: 0.27),
+            lobe(-0.64, -0.16, 0.32, 0.42, rot: 60, s: 0.27),
+            lobe(0.64, -0.16, 0.32, 0.42, rot: -60, s: 0.27),
+            lobe(-0.38, -0.62, 0.36, 0.40, rot: 26, s: 0.27),
+            lobe(0.38, -0.62, 0.36, 0.40, rot: -26, s: 0.27),
+            lobe(0.0, 0.0, 0.68, 0.68, rot: 0, s: 0.34),
         ]
-        let lcx = 0.0
-        let lcy = 0.15
-        let lAngles: [Double] = [-76, -42, 0, 42, 76]
-        let lTips: [Double] = [1.10, 1.38, 1.60, 1.38, 1.10]
-        var leaves: [[FlatGreekPoint]] = []
-        for i in 0..<lAngles.count {
-            leaves.append(rleaf(
-                lcx, lcy, lAngles[i], 0.36, lTips[i], 0.155, .leaf,
-                i % 2 == 0 ? -0.05 : 0.05
-            ))
-        }
-        let fruit = Rig.ellipse(cx: 0, cy: 0.98, rx: 0.34, ry: 0.32, rotationDegrees: 0, segments: 34)
-        let calyx = [
-            spike(0, 1.26, 90, 0.0, 0.18, 0.065, taper: 0.6, roundTip: false),
-            spike(0, 1.26, 60, 0.0, 0.15, 0.055, taper: 0.6, roundTip: false),
-            spike(0, 1.26, 120, 0.0, 0.15, 0.055, taper: 0.6, roundTip: false),
-        ]
-        let fruitShine = Rig.ellipse(cx: -0.12, cy: 1.08, rx: 0.075, ry: 0.045, rotationDegrees: -35, segments: 14)
+        let leafAngles: [Double] = [-70, -35, 35, 70]
+        let leafTips: [Double] = [1.02, 1.12, 1.12, 1.02]
         var parts: [FlatGreekRigPart] = []
-        for (i, p) in leaves.enumerated() {
-            parts.append(fPart(.accent, p, layer: .back, name: "springLeaf\(i)"))
+        for i in 0..<leafAngles.count {
+            let p = rleaf(0, 0, leafAngles[i], 0.58, leafTips[i], 0.135, .leaf, i < 2 ? 0.05 : -0.05)
+            parts.append(backPart(.accent, p, swing: 0, name: "springLeaf\(i)"))
         }
-        parts.append(fPart(.bodyLight, fruit, name: "pomegranate"))
-        for (i, p) in calyx.enumerated() {
-            parts.append(fPart(.bodyLight, p, name: "calyx\(i)"))
-        }
-        parts.append(fPart(.accentLight, fruitShine, extrude: false, name: "fruitShine"))
+        parts.append(backPart(.accentLight, rleaf(0, 0, 35, 0.86, 1.08, 0.028, .leaf, 0), extrude: false, swing: 0, name: "leafShine"))
+        let fx = 0.36
+        let fy = -0.52
+        let calyx = [
+            point(fx - 0.105, fy + 0.15), point(fx - 0.155, fy + 0.29), point(fx - 0.062, fy + 0.24),
+            point(fx, fy + 0.38), point(fx + 0.062, fy + 0.24), point(fx + 0.155, fy + 0.29),
+            point(fx + 0.105, fy + 0.15),
+        ]
+        parts += [
+            bodyPart(.bodyLight, disc(fx, fy, 0.17, 0.155, 0, 22), name: "fruitBrooch"),
+            bodyPart(.accent, calyx, name: "fruitCalyx"),
+            bodyPart(.accentLight, disc(fx - 0.065, fy + 0.055, 0.06, 0.037, -35, 12), extrude: false, name: "fruitShine"),
+            bodyPart(.accentLight, rleaf(0, 0.64, -34, 0.04, 0.26, 0.095, .round, 0), extrude: false, name: "browPetal0"),
+            bodyPart(.accentLight, rleaf(0, 0.64, 34, 0.04, 0.26, 0.095, .round, 0), extrude: false, name: "browPetal1"),
+            bodyPart(.accentLight, rleaf(0, 0.64, 0, 0.04, 0.32, 0.095, .round, 0), extrude: false, name: "browPetal2"),
+            bodyPart(.accent, disc(0, 0.62, 0.05, 0.05, 0, 14), name: "browDot"),
+        ]
         return FlatGreekSpec(
             god: .persephone,
             palette: FlatGreekPalette(
@@ -734,37 +756,34 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.13),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
 
-    // MARK: - Hestia — hearth terracotta + three-flame crown + band
+    // MARK: - Hestia — hearth flame body (tongues, ember base) + flame plumes, woven shawl & badge
 
     private static func hestia() -> FlatGreekSpec {
         let lobes = [
-            lobe(-0.58, 0.40, 0.40, 0.44, rot: 14, s: 0.26),
-            lobe(0.56, 0.40, 0.38, 0.42, rot: -12, s: 0.26),
-            lobe(-0.60, -0.50, 0.44, 0.36, rot: 8),
-            lobe(0.58, -0.52, 0.42, 0.34, rot: -8),
-            lobe(-0.02, -0.78, 0.40, 0.28, rot: 0, s: 0.25),
-            lobe(0.0, -0.06, 0.82, 0.80, rot: 0, s: 0.34),
+            lobe(-0.52, -0.62, 0.42, 0.32, rot: 8, s: 0.27),
+            lobe(0.50, -0.64, 0.40, 0.30, rot: -8, s: 0.27),
+            lobe(0.0, -0.86, 0.44, 0.30, rot: 0, s: 0.26),
+            lobe(-0.42, 0.50, 0.28, 0.46, rot: 10, s: 0.27),
+            lobe(0.44, 0.46, 0.26, 0.42, rot: -12, s: 0.27),
+            lobe(0.03, 0.78, 0.36, 0.62, rot: -4, s: 0.28),
+            lobe(0.0, -0.08, 0.82, 0.74, rot: 0, s: 0.34),
         ]
-        let flameL = leaf(-0.24, 0.56, -0.52, 1.24, 0.19, .flame, -0.12, 14)
-        let flameR = leaf(0.26, 0.54, 0.52, 1.22, 0.18, .flame, 0.12, 14)
-        let flameC = leaf(0.0, 0.56, 0.06, 1.66, 0.27, .flame, 0.04, 16)
-        let flameCore = leaf(0.02, 0.66, 0.04, 1.32, 0.115, .flame, 0.03, 12)
-        let bcy = -1.22
-        let bandR = 1.98
-        let bandPoly = band(0, bcy, bandR, 0.175, 90, 14, 24)
-        let bandShine = band(0, bcy, bandR + 0.02, 0.045, 98.5, 4.6, 8)
-        let parts = [
-            fPart(.accent, flameL, name: "flameLeft"),
-            fPart(.accent, flameR, name: "flameRight"),
-            fPart(.accent, flameC, name: "flameCenter"),
-            fPart(.accentLight, flameCore, extrude: false, name: "flameCore"),
-            fPart(.accent, bandPoly, name: "hearthBand"),
-            fPart(.accentLight, bandShine, extrude: false, name: "bandShine"),
+        let parts: [FlatGreekRigPart] = [
+            backPart(.accent, leaf(-0.34, 0.30, -0.68, 1.06, 0.17, .flame, -0.10, 14), name: "flamePlumeL"),
+            backPart(.accent, leaf(0.36, 0.28, 0.70, 1.02, 0.16, .flame, 0.10, 14), name: "flamePlumeR"),
+            backPart(.accent, leaf(0.02, 0.36, 0.06, 1.60, 0.24, .flame, 0.04, 16), name: "flamePlumeC"),
+            frontPart(.accentLight, leaf(0.02, 0.42, 0.05, 1.16, 0.10, .flame, 0.02, 12), extrude: false, name: "flameCore"),
+            bodyPart(.bodyLight, leaf(-0.62, -0.04, 0.46, -0.74, 0.17, .round, 0.05, 16), name: "wovenShawl"),
+            bodyPart(.accent, disc(0, -0.64, 0.145, 0.145, 0, 24), name: "hearthBadge"),
+            bodyPart(.accentLight, leaf(0, -0.705, 0, -0.565, 0.043, .flame, 0.01, 10), extrude: false, name: "hearthFlame"),
+            bodyPart(.accentLight, Rig.diamond(cx: -0.86, cy: 0.84, rx: 0.065, ry: 0.09), name: "sparkA"),
+            bodyPart(.accentLight, Rig.diamond(cx: 0.84, cy: 0.94, rx: 0.055, ry: 0.075), name: "sparkB"),
+            bodyPart(.accentLight, Rig.star(cx: 0.62, cy: 1.28, outerRadius: 0.065, innerRadius: 0.026, points: 4, rotationDegrees: 90), extrude: false, name: "sparkC"),
         ]
         return FlatGreekSpec(
             god: .hestia,
@@ -774,7 +793,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.00, y: 0.13),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }

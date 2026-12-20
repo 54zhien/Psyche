@@ -130,14 +130,14 @@ enum FlatGreekContactSheet {
 
         out.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
         out.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-        out.append("<title>Flat Greek v2 — clay &amp; enamel god avatars</title>")
+        out.append("<title>Flat Greek v3 — domain-form clay gods</title>")
         out.append("<style>\(css)</style></head><body><div class=\"page\">")
 
         // Header
         out.append("<header class=\"hero\">")
-        out.append("<div class=\"eyebrow\">Psyche · Bot Avatars · Redesign v2</div>")
-        out.append("<h1>Flat Greek <em>v2</em></h1>")
-        out.append("<p class=\"lede\">Cel-shaded clay &amp; enamel relics: every god is a handful of soft clay lobes with hard crescent shadows, beveled accent ornaments that hug the body, and big solid ivory eyes. Pure flat vector — no gradients, blur, filters or external assets.</p>")
+        out.append("<div class=\"eyebrow\">Psyche · Bot Avatars · Redesign v3</div>")
+        out.append("<h1>Flat Greek <em>v3</em></h1>")
+        out.append("<p class=\"lede\">Domain-form clay gods: each body silhouette is its own symbol — Apollo is a sun disc with eight ray lobes, Poseidon a water drop with a wave crest, Dionysus an amphora — dressed in body regalia (peplos belt and pleats, pearl sash, baldric, woven shawl, medals and brooches) with hard crescent shadows, beveled accents and big solid ivory eyes. Pure flat vector — no gradients, blur, filters or external assets.</p>")
         out.append("<div class=\"stats\">")
         let stats: [(String, String)] = [
             ("15", "gods"),
@@ -153,7 +153,7 @@ enum FlatGreekContactSheet {
 
         // Spotlight: Zeus on three grounds
         out.append("<section class=\"section\"><h2>Zeus — master rig on light, warm &amp; dark grounds</h2>")
-        out.append("<p class=\"sub\">Storm-cloud clay with a three-point gold crown hugging the brow, beveled crown band with a pale enamel shine, and big solid ivory eyes that sit level on the face and slide across it with their gaze. Hard-edged crescent shadows plus a lit-side rim highlight on every lobe give flat dimensionality without a single gradient.</p>")
+        out.append("<p class=\"sub\">Storm-cloud body with a three-point gold crown hugging the brow, a pale enamel lightning-bolt sash across the chest, beveled crown band with shine, and big solid ivory eyes that sit level on the face and slide across it with their gaze. Hard-edged crescent shadows plus a lit-side rim highlight on every lobe give flat dimensionality without a single gradient.</p>")
         out.append("<div class=\"spot-grid\">")
         let zeusID = idleIDs[.zeus] ?? ""
         out.append(spotCard(id: zeusID, label: "Light · cream card", cls: "light", size: 300))
@@ -201,7 +201,7 @@ enum FlatGreekContactSheet {
 
         // Closeups
         out.append("<section class=\"section\"><h2>Closeups — 340px</h2>")
-        out.append("<p class=\"sub\">Readable silhouette → one large crown / body motif → a few high-contrast accents → clean face space. Each god lists its lobes, accent solids and 8-tone palette.</p>")
+        out.append("<p class=\"sub\">Readable domain silhouette → crown + body regalia (garments, sashes, badges, brooches pinned to the clay) → a few high-contrast accents → clean face space. Each god lists its lobes, accent solids and 8-tone palette.</p>")
         out.append("<div class=\"close-grid\">")
         for god in gods {
             let id = idleIDs[god] ?? ""
@@ -394,7 +394,7 @@ enum FlatGreekContactSheet {
         out.append("</div></section>")
 
         // Anatomy / design language
-        out.append("<section class=\"section\"><h2>Design language — how v2 fixes v1</h2>")
+        out.append("<section class=\"section\"><h2>Design language — v3 domain forms</h2>")
         out.append("<div class=\"notes\">")
         out.append(noteCard(
             title: "1 · Flat dimensionality",
@@ -402,11 +402,11 @@ enum FlatGreekContactSheet {
         ))
         out.append(noteCard(
             title: "2 · Clear hierarchy",
-            body: "Silhouette first (4–10 chunky lobes), then one large crown or body motif, then two or three high-contrast accents and clean face space. Beveled bands, wreaths and plumes root themselves into the brow or body contour instead of floating as stickers."
+            body: "Silhouette first (4–10 chunky lobes shaped like the god's domain symbol), then crown and body regalia — garments, sashes, badges and brooches rooted in the clay (swing: 0 so they stay on the body instead of swinging around the crown pivot) — then two or three high-contrast accents and clean face space. Nothing floats as a sticker; the face zone stays clear of centered ornaments that would read as a nose or smile."
         ))
         out.append(noteCard(
             title: "3 · Intentional shapes",
-            body: "Zeus storm cloud + curved three-point crown · Hera peacock feather fan · Poseidon breaking wave crest · Demeter wheat ears · Athena owl ear tufts + olive wreath · Apollo sunburst · Artemis crescent moon · Ares swept horsehair crest · Aphrodite scallop shell · Hephaestus anvil crown · Hermes twin feather wings · Dionysus vine + grape bunch · Hades hood + violet crystals · Persephone pomegranate in spring leaves · Hestia three-flame hearth crown."
+            body: "Zeus storm-cloud puffs + lightning-bolt sash · Hera bell peplos gown + pleated skirt, belt, hem & brooch + peacock fan · Poseidon water drop + breaking wave crest + shell medallion & foam bubbles · Demeter wheat-ear sheaf + husk leaves + grain crown & harvest medallion · Athena owl body (ear tufts, folded wings, tail) + olive wreath + aegis badge · Apollo sun disc ringed by eight ray lobes + lyre medallion · Artemis crescent-moon cradle horns + star constellation + phase medallion · Ares war-helm bust (pauldrons, cheek guards, chin) + swept crest + baldric & war boss · Aphrodite scallop-shell fan + pearl sash + rose brooch + tiara pearl · Hephaestus anvil body (horn, waist, base) + forge flames + rivets & ember bed · Hermes spread-wing body + chlamys drape, clasp & herald badge · Dionysus amphora body (lip, neck, shoulders, belly, foot, loops) + grapes, leaves & belly band · Hades tall hooded cloak + crystal tiara + clasp chain & wisps · Persephone six-petal blossom body + spring leaves + pomegranate brooch + blossom · Hestia hearth flame body + flame plumes + woven shawl & hearth badge."
         ))
         out.append(noteCard(
             title: "Eyes & gaze",

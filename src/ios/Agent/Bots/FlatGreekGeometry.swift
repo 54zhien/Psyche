@@ -332,6 +332,34 @@ public enum FlatGreekRig {
         ]
     }
 
+    /// Axis-aligned rectangle centred on (cx, cy).
+    public static func rect(cx: Double, cy: Double, width: Double, height: Double) -> [FlatGreekPoint] {
+        let hw = width * 0.5
+        let hh = height * 0.5
+        return [
+            FlatGreekPoint(x: cx - hw, y: cy - hh),
+            FlatGreekPoint(x: cx + hw, y: cy - hh),
+            FlatGreekPoint(x: cx + hw, y: cy + hh),
+            FlatGreekPoint(x: cx - hw, y: cy + hh),
+        ]
+    }
+
+    /// Alternating star polygon; `rotationDegrees: 90` puts the first point up.
+    public static func star(
+        cx: Double, cy: Double, outerRadius: Double, innerRadius: Double,
+        points: Int = 4, rotationDegrees: Double = 0
+    ) -> [FlatGreekPoint] {
+        let n = max(3, points)
+        var pts: [FlatGreekPoint] = []
+        pts.reserveCapacity(n * 2)
+        for i in 0..<(n * 2) {
+            let a = (rotationDegrees + Double(i) * 180.0 / Double(n)) * deg2rad
+            let r = i % 2 == 0 ? outerRadius : innerRadius
+            pts.append(FlatGreekPoint(x: cx + r * cos(a), y: cy + r * sin(a)))
+        }
+        return pts
+    }
+
     public static func roundRect(
         cx: Double, cy: Double, width: Double, height: Double, radius: Double, segments: Int = 5
     ) -> [FlatGreekPoint] {
