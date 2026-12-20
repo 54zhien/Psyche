@@ -132,7 +132,10 @@ extension ContentView {
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .bottom)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        // Do NOT ignore the keyboard safe area here: SwiftUI's system keyboard
+        // avoidance moves the dock (and the whole safe-area layout) in lockstep
+        // with the keyboard animation curve from the first frame, instead of
+        // waiting for a manual observer to report the final keyboard frame.
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: searchFocused) { focused in
             if focused, isFilterBarExpanded {
@@ -731,6 +734,9 @@ private struct HomeBottomSearchDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var localFocused: Bool
     @State private var isEditingSearch = false
+    /// Actual rendered width of the New capsule; the old estimate under-measured
+    /// the live capsule and left a sliver on screen when search expanded.
+    @State private var newButtonWidth: CGFloat = 0
 
     private var isSearchExpanded: Bool {
         localFocused || isEditingSearch
@@ -772,21 +778,15 @@ private struct HomeBottomSearchDock: View {
         }
     }
 
-    /// Distance between the dock's bottom edge and the screen bottom. The dock
-    /// is positioned against its container bottom (keyboard + container safe
-    /// areas ignored by the home root), keeping the same clearance above the
-    /// live keyboard frame during the system animation.
+    /// Distance between the dock's bottom edge and its container bottom. With
+    /// the keyboard up, SwiftUI's keyboard safe area has already moved the
+    /// container bottom to the keyboard's top edge on every frame of the
+    /// system animation, so only a fixed clearance is added here (no manual
+    /// keyboard-frame math that would lag behind the keyboard). At rest the
+    /// dock keeps the concentric edge inset above the physical screen bottom.
     private func bottomInset(containerBottom: CGFloat) -> CGFloat {
         if isKeyboardVisible || keyboardOverlapHeight > 0 {
-            if let keyboardTopY {
-                if containerBottom > 0 {
-                    return max(0, containerBottom - keyboardTopY) + Layout.keyboardClearance
-                }
-                if keyboardWindowHeight > 0 {
-                    return max(0, keyboardWindowHeight - keyboardTopY) + Layout.keyboardClearance
-                }
-            }
-            return keyboardOverlapHeight + Layout.keyboardClearance
+            return Layout.keyboardClearance
         }
         if keyboardWindowHeight > 0 && containerBottom > 0 {
             let distanceToWindowBottom = max(0, keyboardWindowHeight - containerBottom)
@@ -802,16 +802,24 @@ private struct HomeBottomSearchDock: View {
     private func dockRow(availableWidth: CGFloat) -> some View {
         let horizontalInset = concentricEdgeInset
         let rowWidth = max(0, availableWidth - horizontalInset * 2)
-        let newWidth = measuredNewButtonWidth()
+        let newWidth = newButtonWidth > 0 ? newButtonWidth : measuredNewButtonWidth()
         let collapsedSearchWidth = max(0, rowWidth - newWidth - Layout.gap)
         let searchWidth = isSearchExpanded ? rowWidth : collapsedSearchWidth
 
         return PsycheLiquidGlassContainer(spacing: Layout.gap) {
             ZStack(alignment: .bottomLeading) {
                 // Keep the Menu at its intrinsic width so its tap target stays
-                // the capsule; the leading offset slides it out while search grows.
+                // the capsule; when search expands it slides left by its own
+                // measured width plus the row's screen inset, so it leaves the
+                // display completely instead of leaving a sliver on screen.
                 newButtonMenu
-                    .offset(x: isSearchExpanded ? -(newWidth + Layout.gap) : 0)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.width
+                    } action: { width in
+                        guard width > 0, abs(width - newButtonWidth) > 0.5 else { return }
+                        newButtonWidth = width
+                    }
+                    .offset(x: isSearchExpanded ? -(horizontalInset + newWidth + Layout.gap) : 0)
                     .opacity(isSearchExpanded ? 0 : 1)
                     .allowsHitTesting(!isSearchExpanded)
                     .accessibilityHidden(isSearchExpanded)

@@ -181,17 +181,19 @@ struct SideThreadPanelHost: View {
     }
 
     private func panelTrack(layout: SideThreadPanelLayout, windowOriginY: CGFloat) -> some View {
-        let stride = max(layout.stride, 1)
-        let trackX = layout.panelX - pager.position * stride
-        return HStack(spacing: layout.pageGap) {
+        SideThreadPagerTrack(
+            pager: pager,
+            panelX: layout.panelX,
+            panelY: layout.panelY,
+            stride: max(layout.stride, 1),
+            windowSize: layout.windowSize,
+            pageGap: layout.pageGap
+        ) {
             ForEach(coordinator.threads) { thread in
                 pageSlot(thread: thread, layout: layout)
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
         .simultaneousGesture(pagerDragGesture(layout: layout, windowOriginY: windowOriginY))
-        .offset(x: trackX, y: layout.panelY)
-        .frame(width: layout.windowSize.width, height: layout.windowSize.height, alignment: .topLeading)
     }
 
     @ViewBuilder
@@ -217,6 +219,7 @@ struct SideThreadPanelHost: View {
                     coordinator.scheduleForegroundReconcile()
                 }
             )
+            .equatable()
         } else {
             Color.clear
                 .frame(width: layout.panelWidth, height: layout.panelHeight)
@@ -284,7 +287,7 @@ struct SideThreadPanelHost: View {
         let resisted = SideThreadPagerRubberBand.apply(rawPosition, lower: 0, upper: CGFloat(maxIndex))
         pager.setInteractivePosition(resisted)
         let nearest = min(max(Int(resisted.rounded()), 0), maxIndex)
-        coordinator.ensureLoadedWindow(center: nearest)
+        coordinator.ensureLoadedPage(at: nearest)
     }
 
     private func handlePagerDragEnded(_ value: DragGesture.Value, layout: SideThreadPanelLayout) {
@@ -426,5 +429,43 @@ struct SideThreadPanelHost: View {
         if let id = archiveConfirmThreadId, !threadIDs.contains(id) {
             archiveConfirmThreadId = nil
         }
+    }
+}
+
+/// Reads the pager's `@Published position` in its own tiny view so per-frame
+/// spring/drag ticks only re-apply an offset here instead of re-evaluating
+/// `SideThreadPanelHost` and the embedded chat pages.
+private struct SideThreadPagerTrack<Content: View>: View {
+    @ObservedObject var pager: SideThreadPagerAnimator
+    let panelX: CGFloat
+    let panelY: CGFloat
+    let stride: CGFloat
+    let windowSize: CGSize
+    let pageGap: CGFloat
+    let content: Content
+
+    init(
+        pager: SideThreadPagerAnimator,
+        panelX: CGFloat,
+        panelY: CGFloat,
+        stride: CGFloat,
+        windowSize: CGSize,
+        pageGap: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) {
+        _pager = ObservedObject(wrappedValue: pager)
+        self.panelX = panelX
+        self.panelY = panelY
+        self.stride = stride
+        self.windowSize = windowSize
+        self.pageGap = pageGap
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: pageGap) { content }
+            .fixedSize(horizontal: true, vertical: false)
+            .offset(x: panelX - pager.position * stride, y: panelY)
+            .frame(width: windowSize.width, height: windowSize.height, alignment: .topLeading)
     }
 }

@@ -331,7 +331,6 @@ struct PhotoLibraryFloatingSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.floatingSheetSafeAreaInsets) private var sheetSafeAreaInsets
     @State private var isExpanded = false
-    @State private var dragTranslation: CGFloat = 0
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: FloatingSheetMetrics.photoGridSpacing),
@@ -341,24 +340,38 @@ struct PhotoLibraryFloatingSheet: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let heights = FloatingSheetMetrics.photoLibraryHeights(for: proxy.size.height)
-            let baseHeight = isExpanded ? heights.expanded : heights.collapsed
-            let minimumDragHeight: CGFloat = isExpanded ? heights.collapsed : min(180, heights.collapsed)
-            let height = min(heights.expanded, max(minimumDragHeight, baseHeight - dragTranslation))
-            let bottomInset = max(sheetSafeAreaInsets.bottom, proxy.safeAreaInsets.bottom)
-            let bottomPadding = FloatingSheetMetrics.controlBottomPadding(safeBottom: bottomInset)
-            let leadingPadding = max(sheetSafeAreaInsets.leading, FloatingSheetMetrics.controlEdgeInset)
-            let trailingPadding = max(sheetSafeAreaInsets.trailing, FloatingSheetMetrics.controlEdgeInset)
-
-            sheetBody(
-                height: height,
-                bottomPadding: bottomPadding,
-                leadingPadding: leadingPadding,
-                trailingPadding: trailingPadding
+            let margin = FloatingSheetMetrics.panelMargin
+            let sideMargin = max(margin, max(sheetSafeAreaInsets.leading, sheetSafeAreaInsets.trailing))
+            let topSafeArea = max(sheetSafeAreaInsets.top, proxy.safeAreaInsets.top)
+            let availableHeight = FloatingSheetMetrics.availableHeight(
+                windowSize: proxy.size,
+                topSafeArea: topSafeArea,
+                margin: margin
             )
-                .frame(width: proxy.size.width, height: height, alignment: .top)
-                .psycheFloatingGlassSheet(in: FloatingSheetMetrics.topRoundedShape(), showsShadow: true)
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+            let heights = FloatingSheetMetrics.photoLibraryHeights(for: availableHeight)
+            let cornerRadius = FloatingSheetMetrics.panelCornerRadius(margin: margin)
+            let revision = UUID()
+
+            PhotoSheetPanel(
+                containerSize: proxy.size,
+                panelWidth: max(1, proxy.size.width - sideMargin * 2),
+                bottomMargin: margin,
+                collapsedHeight: heights.collapsed,
+                expandedHeight: heights.expanded,
+                cornerRadius: cornerRadius,
+                isExpanded: $isExpanded,
+                reduceMotion: reduceMotion,
+                onDismiss: { dismissSheet() }
+            ) {
+                PhotoSheetContentBox(revision: revision) {
+                    sheetBody(
+                        bottomPadding: FloatingSheetMetrics.panelControlBottomPadding,
+                        leadingPadding: FloatingSheetMetrics.controlEdgeInset,
+                        trailingPadding: FloatingSheetMetrics.controlEdgeInset
+                    )
+                }
+                .equatable()
+            }
         }
         .onAppear { viewModel.start() }
         .onDisappear { viewModel.stop() }
@@ -370,21 +383,12 @@ struct PhotoLibraryFloatingSheet: View {
     // MARK: Sheet Chrome
 
     private func sheetBody(
-        height: CGFloat,
         bottomPadding: CGFloat,
         leadingPadding: CGFloat,
         trailingPadding: CGFloat
     ) -> some View {
         contentArea(bottomPadding: bottomPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                grabber
-            }
-            .overlay(alignment: .topLeading) {
-                photosLabel
-                    .padding(.leading, leadingPadding)
-                    .padding(.top, 12)
-            }
             .overlay(alignment: .bottom) {
                 VStack(spacing: PsycheSpacing.sm) {
                     notices
@@ -394,32 +398,6 @@ struct PhotoLibraryFloatingSheet: View {
                 .padding(.trailing, trailingPadding)
                 .padding(.bottom, bottomPadding)
             }
-            .frame(height: height, alignment: .top)
-    }
-
-    private var grabber: some View {
-        FloatingSheetGrabber(style: .surface)
-            .padding(.top, 8)
-            .frame(width: 160, height: 44, alignment: .top)
-            .contentShape(Rectangle())
-            .gesture(grabberDragGesture)
-            .accessibilityHidden(true)
-    }
-
-    private var photosLabel: some View {
-        HStack(spacing: PsycheSpacing.xsPlus) {
-            PsycheIconView(.photos, size: 15)
-            Text("Photos")
-                .font(PsycheTypography.labelLarge)
-                .lineLimit(1)
-        }
-        .foregroundStyle(PsycheColors.textPrimary)
-        .padding(.horizontal, PsycheSpacing.mdPlus)
-        .frame(height: FloatingSheetMetrics.controlHitSize)
-        .floatingGlassControl(in: Capsule(), interactive: false)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("Photos"))
     }
 
     private var bottomControls: some View {
@@ -520,37 +498,6 @@ struct PhotoLibraryFloatingSheet: View {
             in: RoundedRectangle(cornerRadius: 18, style: .continuous),
             interactive: false
         )
-    }
-
-    private var grabberDragGesture: some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .local)
-            .onChanged { value in
-                dragTranslation = value.translation.height
-            }
-            .onEnded { value in
-                let translation = value.translation.height
-                let predicted = value.predictedEndTranslation.height
-                let animation = PsycheMotion.resolved(PsycheMotion.layout, reduceMotion: reduceMotion)
-                if isExpanded {
-                    if translation > 70 || predicted > 180 {
-                        withAnimation(animation) {
-                            isExpanded = false
-                            dragTranslation = 0
-                        }
-                    } else {
-                        withAnimation(animation) { dragTranslation = 0 }
-                    }
-                } else if translation < -60 || predicted < -150 {
-                    withAnimation(animation) {
-                        isExpanded = true
-                        dragTranslation = 0
-                    }
-                } else if translation > 70 || predicted > 170 {
-                    dismissSheet()
-                } else {
-                    withAnimation(animation) { dragTranslation = 0 }
-                }
-            }
     }
 
     // MARK: Content
@@ -718,7 +665,6 @@ struct PhotoLibraryFloatingSheet: View {
     private func toggleExpanded() {
         withAnimation(PsycheMotion.resolved(PsycheMotion.layout, reduceMotion: reduceMotion)) {
             isExpanded.toggle()
-            dragTranslation = 0
         }
     }
 
@@ -733,6 +679,133 @@ struct PhotoLibraryFloatingSheet: View {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
         }
+    }
+}
+
+// MARK: - Floating Panel
+
+/// Freezes the sheet's grid/chrome body while the top handle is dragged. The
+/// parent mints a new revision whenever it re-evaluates (assets, selection,
+/// expansion); drag frames reuse the same revision, so SwiftUI skips
+/// re-evaluating the grid and its cells.
+private struct PhotoSheetContentBox<Content: View>: View, Equatable {
+    let revision: UUID
+    let content: Content
+
+    init(revision: UUID, @ViewBuilder content: () -> Content) {
+        self.revision = revision
+        self.content = content()
+    }
+
+    static func == (lhs: PhotoSheetContentBox<Content>, rhs: PhotoSheetContentBox<Content>) -> Bool {
+        lhs.revision == rhs.revision
+    }
+
+    var body: some View { content }
+}
+
+/// Owns the drag-expansion state in its own small view so dragging the top
+/// handle only changes this panel's frame; the boxed photo grid is not
+/// re-evaluated per frame.
+private struct PhotoSheetPanel<Content: View>: View {
+    let containerSize: CGSize
+    let panelWidth: CGFloat
+    let bottomMargin: CGFloat
+    let collapsedHeight: CGFloat
+    let expandedHeight: CGFloat
+    let cornerRadius: CGFloat
+    @Binding var isExpanded: Bool
+    let reduceMotion: Bool
+    let onDismiss: () -> Void
+    let content: Content
+
+    @State private var dragTranslation: CGFloat = 0
+
+    init(
+        containerSize: CGSize,
+        panelWidth: CGFloat,
+        bottomMargin: CGFloat,
+        collapsedHeight: CGFloat,
+        expandedHeight: CGFloat,
+        cornerRadius: CGFloat,
+        isExpanded: Binding<Bool>,
+        reduceMotion: Bool,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.containerSize = containerSize
+        self.panelWidth = panelWidth
+        self.bottomMargin = bottomMargin
+        self.collapsedHeight = collapsedHeight
+        self.expandedHeight = expandedHeight
+        self.cornerRadius = cornerRadius
+        self._isExpanded = isExpanded
+        self.reduceMotion = reduceMotion
+        self.onDismiss = onDismiss
+        self.content = content()
+    }
+
+    private var minimumDragHeight: CGFloat {
+        isExpanded ? collapsedHeight : min(180, collapsedHeight)
+    }
+
+    private var panelHeight: CGFloat {
+        let base = isExpanded ? expandedHeight : collapsedHeight
+        return min(expandedHeight, max(minimumDragHeight, base - dragTranslation))
+    }
+
+    var body: some View {
+        let height = panelHeight
+        let shape = FloatingSheetMetrics.panelShape(cornerRadius: min(cornerRadius, height / 2))
+        ZStack(alignment: .bottom) {
+            content
+                .frame(width: panelWidth, height: height, alignment: .top)
+                .psycheFloatingGlassSheet(in: shape, showsShadow: true)
+                .overlay(alignment: .top) { grabber }
+                .padding(.bottom, bottomMargin)
+        }
+        .frame(width: containerSize.width, height: containerSize.height, alignment: .bottom)
+    }
+
+    private var grabber: some View {
+        FloatingSheetGrabber(style: .surface)
+            .padding(.top, 8)
+            .frame(width: 160, height: 44, alignment: .top)
+            .contentShape(Rectangle())
+            .gesture(dragGesture)
+            .accessibilityHidden(true)
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .local)
+            .onChanged { value in
+                dragTranslation = value.translation.height
+            }
+            .onEnded { value in
+                let translation = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+                let animation = PsycheMotion.resolved(PsycheMotion.layout, reduceMotion: reduceMotion)
+                if isExpanded {
+                    if translation > 70 || predicted > 180 {
+                        withAnimation(animation) {
+                            isExpanded = false
+                            dragTranslation = 0
+                        }
+                    } else {
+                        withAnimation(animation) { dragTranslation = 0 }
+                    }
+                } else if translation < -60 || predicted < -150 {
+                    withAnimation(animation) {
+                        isExpanded = true
+                        dragTranslation = 0
+                    }
+                } else if translation > 70 || predicted > 170 {
+                    withAnimation(animation) { dragTranslation = 0 }
+                    onDismiss()
+                } else {
+                    withAnimation(animation) { dragTranslation = 0 }
+                }
+            }
     }
 }
 

@@ -87,9 +87,14 @@ extension AIChatView {
 
     /// Single-capsule row in text mode: `[+ | field | edit-exit | mic | send]`.
     /// `ComposerInputRowLayout` animates the send reveal and the simultaneous
-    /// mic/field shift without changing the capsule's outer width.
+    /// mic/field shift without changing the capsule's outer width. The send
+    /// ellipse fades and scales up in its own slot (it never slides in from
+    /// off-screen), while the slightly under-damped spring lets the mic
+    /// overshoot left a touch before settling — the elastic push the user
+    /// asked for.
     func composerRow(showsSend: Bool) -> AnyView {
-        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        let revealSpring = Animation.spring(response: 0.34, dampingFraction: 0.72)
+        let reveal = PsycheMotion.resolved(revealSpring, reduceMotion: reduceMotion)
         return AnyView(
             ComposerInputRowLayout(sendReveal: showsSend ? 1 : 0) {
                 attachmentGlyphButton
@@ -98,12 +103,12 @@ extension AIChatView {
                 micButtonContainer
                 sendButton
                     .opacity(showsSend ? 1 : 0)
-                    .scaleEffect(showsSend ? 1 : 0.72, anchor: .trailing)
+                    .scaleEffect(showsSend ? 1 : 0.55)
                     .allowsHitTesting(showsSend)
                     .accessibilityHidden(!showsSend)
             }
             .frame(maxWidth: .infinity)
-            .animation(quick, value: showsSend)
+            .animation(reveal, value: showsSend)
             .overlay(alignment: .top) {
                 if composerResizeEnabled { composerResizeHandle }
             }
@@ -124,7 +129,8 @@ extension AIChatView {
     /// Voice / recording layout: full-width panel or waveform above a control
     /// row `[+ | read-aloud/edit | mic | send]` inside the same capsule.
     func stackedComposerRow(showsSend: Bool) -> AnyView {
-        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        let quick = PsycheMotion.resolved(Animation.spring(response: 0.34, dampingFraction: 0.72),
+                                          reduceMotion: reduceMotion)
         return AnyView(
             VStack(spacing: 0) {
                 voiceOrRecordingContent()
@@ -142,7 +148,7 @@ extension AIChatView {
                                alignment: .trailing)
                         .clipped()
                         .opacity(showsSend ? 1 : 0)
-                        .scaleEffect(showsSend ? 1 : 0.72, anchor: .trailing)
+                        .scaleEffect(showsSend ? 1 : 0.55)
                         .allowsHitTesting(showsSend)
                         .accessibilityHidden(!showsSend)
                 }

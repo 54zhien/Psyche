@@ -26,7 +26,7 @@ import UIKit
 /// Maps the interface orientation to an AVFoundation connection orientation.
 /// Uses the iOS 17 rotation-angle API when available and falls back to the
 /// deprecated `videoOrientation` setter on iOS 16.
-struct CameraVideoOrientation {
+struct CameraVideoOrientation: Equatable {
     enum InterfaceOrientation {
         case portrait
         case portraitUpsideDown
@@ -628,13 +628,13 @@ private final class CameraPhotoCaptureProcessor: NSObject, AVCapturePhotoCapture
 
 private struct CameraPreviewRepresentable: UIViewRepresentable {
     let session: AVCaptureSession
-    var topCornerRadius: CGFloat = FloatingSheetMetrics.topCornerRadius
+    var cornerRadius: CGFloat = FloatingSheetMetrics.panelCornerRadius()
 
     func makeUIView(context: Context) -> CameraPreviewUIView {
         let view = CameraPreviewUIView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
-        view.topCornerRadius = topCornerRadius
+        view.cornerRadius = cornerRadius
         return view
     }
 
@@ -643,10 +643,9 @@ private struct CameraPreviewRepresentable: UIViewRepresentable {
             view.previewLayer.session = session
         }
         view.previewLayer.videoGravity = .resizeAspectFill
-        if view.topCornerRadius != topCornerRadius {
-            view.topCornerRadius = topCornerRadius
+        if view.cornerRadius != cornerRadius {
+            view.cornerRadius = cornerRadius
         }
-        view.updateVideoOrientation()
     }
 }
 
@@ -661,34 +660,39 @@ final class CameraPreviewUIView: UIView {
         layer as! AVCaptureVideoPreviewLayer
     }
 
-    /// Mirrors the bottom sheet's rounded top corners on the preview layer itself
+    /// Mirrors the floating card's corner radius on the preview layer itself
     /// (in addition to the SwiftUI clip) so the hosted video layer cannot spill
-    /// past the sheet corners.
-    var topCornerRadius: CGFloat = FloatingSheetMetrics.topCornerRadius {
-        didSet { applyTopCornerMask() }
+    /// past the card corners.
+    var cornerRadius: CGFloat = FloatingSheetMetrics.panelCornerRadius() {
+        didSet { applyCornerMask() }
     }
+
+    private var appliedOrientation: CameraVideoOrientation?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
         clipsToBounds = true
         previewLayer.videoGravity = .resizeAspectFill
-        applyTopCornerMask()
+        applyCornerMask()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func applyTopCornerMask() {
+    private func applyCornerMask() {
         layer.cornerCurve = .continuous
-        layer.cornerRadius = topCornerRadius
-        layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        layer.cornerRadius = cornerRadius
+        layer.maskedCorners = [
+            .layerMinXMinYCorner, .layerMaxXMinYCorner,
+            .layerMinXMaxYCorner, .layerMaxXMaxYCorner
+        ]
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        applyTopCornerMask()
+        applyCornerMask()
         updateVideoOrientation()
     }
 
@@ -699,7 +703,13 @@ final class CameraPreviewUIView: UIView {
 
     func updateVideoOrientation() {
         guard let connection = previewLayer.connection else { return }
-        CameraVideoOrientation.current().apply(to: connection)
+        let orientation = CameraVideoOrientation.current()
+        // Only touch the connection when the interface orientation actually
+        // changes; re-applying on every SwiftUI update churns the capture
+        // pipeline.
+        guard orientation != appliedOrientation else { return }
+        appliedOrientation = orientation
+        orientation.apply(to: connection)
     }
 }
 
@@ -724,32 +734,42 @@ struct CameraFloatingSheet: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let height = FloatingSheetMetrics.cameraSheetHeight(for: proxy.size.height)
-            let bottomInset = max(sheetSafeAreaInsets.bottom, proxy.safeAreaInsets.bottom)
-            let bottomPadding = FloatingSheetMetrics.controlBottomPadding(
-                safeBottom: bottomInset,
-                minimum: FloatingSheetMetrics.cameraMinimumControlBottomPadding
+            let margin = FloatingSheetMetrics.panelMargin
+            let topSafeArea = max(sheetSafeAreaInsets.top, proxy.safeAreaInsets.top)
+            let availableHeight = FloatingSheetMetrics.availableHeight(
+                windowSize: proxy.size,
+                topSafeArea: topSafeArea,
+                margin: margin
             )
-            let leadingPadding = max(sheetSafeAreaInsets.leading, FloatingSheetMetrics.cameraControlEdgeInset)
-            let trailingPadding = max(sheetSafeAreaInsets.trailing, FloatingSheetMetrics.cameraControlEdgeInset)
-            Group {
-                if controller.accessState == .ready {
-                    readySheet(
-                        height: height,
-                        bottomPadding: bottomPadding,
-                        leadingPadding: leadingPadding,
-                        trailingPadding: trailingPadding
-                    )
-                } else {
-                    statusSheet(
-                        height: height,
-                        bottomPadding: bottomPadding,
-                        leadingPadding: leadingPadding,
-                        trailingPadding: trailingPadding
-                    )
+            let height = FloatingSheetMetrics.cameraSheetHeight(for: availableHeight)
+            let panelWidth = max(1, proxy.size.width - margin * 2)
+            let cornerRadius = FloatingSheetMetrics.panelCornerRadius(margin: margin)
+            let bottomPadding = FloatingSheetMetrics.cameraMinimumControlBottomPadding
+            let leadingPadding = FloatingSheetMetrics.cameraControlEdgeInset
+            let trailingPadding = FloatingSheetMetrics.cameraControlEdgeInset
+            ZStack(alignment: .bottom) {
+                Group {
+                    if controller.accessState == .ready {
+                        readySheet(
+                            height: height,
+                            cornerRadius: cornerRadius,
+                            bottomPadding: bottomPadding,
+                            leadingPadding: leadingPadding,
+                            trailingPadding: trailingPadding
+                        )
+                    } else {
+                        statusSheet(
+                            height: height,
+                            cornerRadius: cornerRadius,
+                            bottomPadding: bottomPadding,
+                            leadingPadding: leadingPadding,
+                            trailingPadding: trailingPadding
+                        )
+                    }
                 }
+                .frame(width: panelWidth, height: height, alignment: .top)
+                .padding(.bottom, margin)
             }
-            .frame(width: proxy.size.width, height: height, alignment: .top)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
         }
         .onAppear {
@@ -773,6 +793,7 @@ struct CameraFloatingSheet: View {
 
     private func readySheet(
         height: CGFloat,
+        cornerRadius: CGFloat,
         bottomPadding: CGFloat,
         leadingPadding: CGFloat,
         trailingPadding: CGFloat
@@ -780,7 +801,7 @@ struct CameraFloatingSheet: View {
         ZStack {
             CameraPreviewRepresentable(
                 session: controller.session,
-                topCornerRadius: FloatingSheetMetrics.topCornerRadius
+                cornerRadius: cornerRadius
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(true)
@@ -793,12 +814,7 @@ struct CameraFloatingSheet: View {
             captureErrorToast
         }
         .frame(height: height)
-        .clipShape(FloatingSheetMetrics.topRoundedShape())
-        .overlay(alignment: .top) {
-            FloatingSheetGrabber(style: .onMedia)
-                .padding(.top, 10)
-                .allowsHitTesting(false)
-        }
+        .clipShape(FloatingSheetMetrics.panelShape(cornerRadius: cornerRadius))
         .overlay(alignment: .bottom) {
             bottomControlRow(
                 bottomPadding: bottomPadding,
@@ -824,7 +840,7 @@ struct CameraFloatingSheet: View {
                 .padding(.vertical, PsycheSpacing.xsPlus)
                 .background(Color.black.opacity(0.68), in: Capsule())
                 .padding(.horizontal, PsycheSpacing.xxl)
-                .padding(.top, 48)
+                .padding(.top, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -938,14 +954,18 @@ struct CameraFloatingSheet: View {
         .accessibilityLabel(Text("Back"))
     }
 
+    /// The expanded column's X only collapses the column back to `...`; leaving
+    /// the camera stays the job of the back chevron.
     private func closeButton(style: FloatingGlassControlStyle) -> some View {
         Button {
-            dismissCamera()
+            withAnimation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)) {
+                showsMoreControls = false
+            }
         } label: {
             glassCircleGlyph(PsycheIconView(.close, size: 17), style: style)
         }
         .buttonStyle(PsychePressableButtonStyle())
-        .accessibilityLabel(Text("Close"))
+        .accessibilityLabel(Text("Collapse"))
     }
 
     private func glassCircleGlyph<Glyph: View>(
@@ -1018,6 +1038,7 @@ struct CameraFloatingSheet: View {
 
     private func statusSheet(
         height: CGFloat,
+        cornerRadius: CGFloat,
         bottomPadding: CGFloat,
         leadingPadding: CGFloat,
         trailingPadding: CGFloat
@@ -1028,8 +1049,6 @@ struct CameraFloatingSheet: View {
                 .padding(.top, 44)
                 .padding(.bottom, bottomPadding + controlSize + 16)
             VStack(spacing: 0) {
-                FloatingSheetGrabber(style: .surface)
-                    .padding(.top, 10)
                 Spacer(minLength: 0)
                 HStack {
                     backButton(style: .standard)
@@ -1042,7 +1061,10 @@ struct CameraFloatingSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: height)
-        .psycheFloatingGlassSheet(in: FloatingSheetMetrics.topRoundedShape(), showsShadow: true)
+        .psycheFloatingGlassSheet(
+            in: FloatingSheetMetrics.panelShape(cornerRadius: cornerRadius),
+            showsShadow: true
+        )
     }
 
     @ViewBuilder

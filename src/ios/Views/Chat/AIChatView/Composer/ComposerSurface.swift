@@ -29,16 +29,25 @@ import WebKit
 /// group chat rooms.
 ///
 /// One capsule (no detached leading/trailing halves) rests at `baseHeight`
-/// (76 pt) with a 38 pt corner radius. When edge-to-edge, the outer inset is
+/// (64 pt) with a 32 pt corner radius. When edge-to-edge, the outer inset is
 /// `concentricEdgeInset(forCapsuleHeight: baseHeight)` so the capsule's corner
 /// circle centers coincide with the physical display corner circle centers.
-/// The corner radius stays fixed at 38 while the capsule grows multiline so
+/// The corner radius stays fixed at 32 while the capsule grows multiline so
 /// the corner curve never jumps or changes shape mid-edit.
+///
+/// The send ellipse is concentric with the capsule's trailing cap: both are
+/// vertically centred, and the ellipse's 12 pt trailing inset equals
+/// `cornerRadius - sendSize.height / 2` (32 - 20) = `(baseHeight - 40) / 2`,
+/// so the capsule's right-edge arc centre and the ellipse's arc centre are
+/// the same point.
 enum PsycheComposerGeometry {
-    static let baseHeight: CGFloat = 76
+    static let baseHeight: CGFloat = 64
     static let cornerRadius: CGFloat = baseHeight / 2
     static let horizontalPadding: CGFloat = 12
-    static let verticalPadding: CGFloat = 14
+    /// Also the send ellipse's trailing inset: 32 - 20 = 12, concentric with
+    /// the capsule's trailing cap. Keep `horizontalPadding` equal to
+    /// `cornerRadius - sendSize.height / 2`.
+    static let verticalPadding: CGFloat = (baseHeight - sendSize.height) / 2
     static let controlSpacing: CGFloat = PsycheMetrics.Composer.buttonSpacing
     /// Horizontal ellipse (wider than tall) for the send/queue/stop control.
     static let sendSize = CGSize(width: 68, height: 40)
@@ -53,7 +62,7 @@ enum PsycheComposerGeometry {
     /// Outer margins around the capsule.
     ///
     /// - Edge-to-edge (phone): horizontal inset is the concentric inset for the
-    ///   resting capsule (16 fallback on Home-button devices, max(12, R - 38)
+    ///   resting capsule (16 fallback on Home-button devices, max(12, R - 32)
     ///   on Face ID screens). At rest the bottom inset is the same distance
     ///   from the physical screen bottom; with the keyboard raised it is the
     ///   fixed `raisedBottomSpacing` above the keyboard instead.
@@ -94,10 +103,14 @@ enum PsycheComposerGeometry {
 /// - The capsule height is `max(minHeight, tallestContent + 2 * verticalPadding)`,
 ///   so the field grows multiline while the controls stay vertically centered.
 /// - `sendReveal` (0...1, animatable) reserves `send.width + spacing` on the
-///   trailing side and slides the send control in from beyond the clipped right
-///   edge. The trailing control (mic) slides left by the same reserve, giving
-///   the field a smooth width change instead of a snap. When `sendReveal` is 0
-///   the trailing side of the field extends to the capsule's right padding.
+///   trailing side so the trailing control (mic) is pushed left and the field
+///   narrows. The send control itself never slides: it always sits at its
+///   final slot (`trailing inset = horizontalPadding`, concentric with the
+///   capsule cap) and the view fades/scales it in place. The spring may
+///   overshoot past 1 slightly (and undershoot below 0 on the way back), which
+///   is what gives the mic its elastic push-and-settle rather than a hard stop.
+///   When `sendReveal` is 0 the trailing side of the field extends to the
+///   capsule's right padding.
 struct ComposerInputRowLayout: Layout, Animatable {
     var sendReveal: CGFloat
     var spacing: CGFloat = PsycheComposerGeometry.controlSpacing
@@ -148,7 +161,10 @@ struct ComposerInputRowLayout: Layout, Animatable {
         let trailingSize = subviews[3].sizeThatFits(.unspecified)
         let sendSize = subviews[4].sizeThatFits(.unspecified)
 
-        let reveal = min(1, max(0, sendReveal))
+        // Allow a little spring overshoot past the endpoints: the mic/field
+        // overshoot left slightly on the way in (the elastic "q弹" push) and
+        // snap back to rest. Clamped so a wild release can never invert layout.
+        let reveal = min(1.06, max(-0.04, sendReveal))
         let leadingW = leadingSize.width > 0.5 ? leadingSize.width : 0
         let centerW = centerSize.width > 0.5 ? centerSize.width : 0
         let trailingW = trailingSize.width > 0.5 ? trailingSize.width : 0
@@ -175,11 +191,10 @@ struct ComposerInputRowLayout: Layout, Animatable {
                           trailingSize.height, sendSize.height)
         let height = max(minHeight, tallest + 2 * verticalPadding)
 
-        // Send slides in from just outside the clipped right edge. At reveal 1
-        // it rests at `horizontalPadding` from the right; at reveal 0 it sits
-        // fully off-screen (the capsule's clipShape hides it).
+        // Send stays at its final slot the whole time (concentric with the
+        // capsule's trailing cap); only its opacity/scale animate in place, so
+        // it never slides in from outside the clipped edge.
         let sendX = width - horizontalPadding - sendW
-            + (1 - reveal) * (sendW + horizontalPadding + 4)
 
         return RowFrames(
             leading: CGRect(

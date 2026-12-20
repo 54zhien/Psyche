@@ -1,38 +1,55 @@
 //
 //  ComposerPullUpSheet.swift
-//  Psyche - composer pull-up navigation bar + floating glass sheet host
+//  Psyche - composer pull-up handle + floating glass sheet host
 //
-//  A reusable host that renders a small, flat (non-Liquid-Glass, no-shadow) drag
-//  bar directly above the composer capsule and a floating glass sheet behind the
-//  composer. The sheet is layered BELOW the composer in the same ZStack, so the
-//  composer always stays visible and usable above it.
+//  A reusable host that renders a small grey drag bar directly above the
+//  composer capsule and a floating glass sheet behind the composer. The sheet
+//  is layered BELOW the composer in the same ZStack, so the composer always
+//  stays visible and usable above it.
 //
 //  Interaction contract:
-//  - The bar only drags: a tap (or a sub-threshold wiggle) never toggles the
-//    sheet. Drafted by a DragGesture with a 4pt minimum distance and an
+//  - The handle bar only drags: a tap (or a sub-threshold wiggle) never toggles
+//    the sheet. Drafted by a DragGesture with a 4pt minimum distance and an
 //    `isDragging` guard on end.
 //  - Dragging up grows the sheet from behind the composer: width, height and
 //    corner radius all interpolate with the live progress; release snaps to
 //    expanded/collapsed by projected progress (velocity-aware) with a
 //    critically damped, interruptible spring.
-//  - Dragging down from the bar or the sheet's top grabber collapses it. The
-//    top grabber appears once the sheet is expanded/settled; it stays part of
-//    the same continuous drag model.
+//  - The handle follows the sheet's top edge during the drag (it rides up off
+//    the composer and ends up sitting just above the expanded panel). There is
+//    no separate grabber inside the panel any more.
 //  - The area outside the sheet is not dimmed or hit-blocked: the sheet is
 //    non-modal and only its own rounded shape receives touches.
 //
-//  Geometry:
+//  Geometry ("套娃" concentric corners):
+//  - The expanded panel is a floating card inset `panelMargin` (12pt) from the
+//    physical screen's left/right/bottom edges; its bottom corner radius is
+//    `screenRadius - panelMargin`, so the panel's bottom corner circles share
+//    the display's bottom corner circle centres.
+//  - The composer keeps its resting position and size. Its corner radius is
+//    `capsuleRadius` (32pt) and its trailing/bottom inset in the panel is the
+//    difference between its own concentric edge inset and the panel margin, so
+//    `panelRadius - nestedInset == capsuleRadius` and the composer's corner
+//    circles share the panel's corner circle centres as well.
 //  - The composer attaches `.composerPullUpSheetAnchor()` to the capsule/chrome
-//    it wants the bar and sheet anchored to. Its rect is measured in the host's
-//    named coordinate space, so keyboard rises, multiline growth, voice mode,
-//    edit mode and attachment grids all move the bar with the actual capsule
-//    top instead of a hard-coded offset.
+//    it wants the handle and sheet anchored to. Its rect is measured in the
+//    host's named coordinate space, so keyboard rises, multiline growth, voice
+//    mode, edit mode and attachment grids all move the handle with the actual
+//    capsule top instead of a hard-coded offset.
 //  - Sheet height is computed from the window height (not the host's keyboard-
 //    affected height) so dismissing the keyboard while a drag begins cannot
 //    resize the sheet mid-drag.
 //  - Callers reserve `ComposerPullUpSheetMetrics.reservedTopHeight` above the
-//    anchored capsule so the bar's hit region never overlaps content sitting
+//    anchored capsule so the handle's hit region never overlaps content sitting
 //    directly above the composer (approval banners, tool previews, mentions).
+//
+//  Performance contract:
+//  - The host only re-renders when the anchor/geometry state changes. During a
+//    drag or spring the controller publishes `progress` every display-link
+//    frame, but only the lightweight chrome layer and the handle observe it.
+//    The picker content is wrapped in an Equatable box keyed on a revision
+//    minted by the host, so its body is NOT re-evaluated on progress frames —
+//    only the glass frame/position and the content opacity change.
 //
 //  The picker and the read-only room member list are separate views supplied
 //  through `sheetContent`; this file knows nothing about models.
@@ -47,18 +64,15 @@ struct ComposerPullUpSheetConfiguration {
     var expandedHeightFraction: CGFloat = 0.5
     var minimumExpandedHeight: CGFloat = 220
     var maximumWidth: CGFloat = 720
-    var horizontalMargin: CGFloat = 12
-    /// Keeps the expanded sheet's top below the status/navigation chrome.
+    /// Physical-screen-edge inset of the expanded panel (left, right, bottom).
+    var panelMargin: CGFloat = 12
+    /// Keeps the expanded panel's top (and the handle above it) below the
+    /// status/navigation chrome.
     var sheetTopClearance: CGFloat = 64
-    /// How much narrower (and shorter) the sheet starts while hidden behind
-    /// the composer; both dimensions still interpolate with progress.
-    var collapsedWidthReduction: CGFloat = 96
-    var collapsedHeight: CGFloat = 48
-    var collapsedCornerRadius: CGFloat = 28
-    var expandedCornerRadius: CGFloat = 38
-    /// Top strip of the sheet that hosts the pull-down grabber (also its drag
-    /// target once expanded). The picker content starts below it.
-    var topGrabberStripHeight: CGFloat = 30
+    /// Top padding between the panel's top edge and the picker content. The
+    /// panel has no grabber strip of its own; the shared grey handle sits above
+    /// the panel edge and moves with it.
+    var contentTopPadding: CGFloat = 28
     /// Gap between expanded content and the top of the composer stack (the
     /// handle band and anything stacked above the capsule, such as approval
     /// banners, tool previews or the room's live-speaker/mention strips).
@@ -68,6 +82,11 @@ struct ComposerPullUpSheetConfiguration {
     /// composer (attachment grid, expanded multiline field) would leave less
     /// than this, the sheet grows upward instead of squeezing its content away.
     var minimumContentHeight: CGFloat = 220
+    /// True in full-screen chat: the panel's bottom edge is measured from the
+    /// physical display bottom (so its corners are concentric with the display
+    /// corners). False when the chat is embedded in a floating panel (side
+    /// thread), where the panel stops at the host's own bottom edge instead.
+    var anchorsToScreenBottom: Bool = true
     /// Critically damped snap response, in seconds.
     var springResponse: CGFloat = 0.34
     var accessibilityLabel: LocalizedStringKey = "Model Picker"
@@ -87,14 +106,17 @@ extension ComposerPullUpSheetConfiguration {
 
 enum ComposerPullUpSheetMetrics {
     static let handleHitSize = CGSize(width: 96, height: 28)
-    static let handleBarSize = CGSize(width: 44, height: 18)
-    static let handleBarDraggingWidth: CGFloat = 52
-    static let handleBottomInset: CGFloat = 2
-    static let handleBarBottomInset: CGFloat = 4
-    /// Height callers must reserve above the anchored capsule: hit height
-    /// (28) + bottom inset (2). The bar itself sits inside this band.
-    static let reservedTopHeight: CGFloat = 30
-    static let sheetGrabberSize = CGSize(width: 38, height: 4)
+    /// Only the grey bar is drawn now (no outer capsule): thicker and wider
+    /// than the old inner grip so it stays easy to see on the glass.
+    static let handleBarSize = CGSize(width: 40, height: 5)
+    static let handleBarDraggingWidth: CGFloat = 48
+    /// Gap between the handle bar's bottom edge and the anchor's top edge (the
+    /// composer capsule at rest, the expanded panel's top edge when raised).
+    static let handleGap: CGFloat = 5
+    /// Height callers must reserve above the anchored capsule for the handle
+    /// hit band (hit height 28 centred on the bar: 7.5 above the capsule top
+    /// plus half the hit height ≈ 21.5 → round up).
+    static let reservedTopHeight: CGFloat = 24
 }
 
 /// Dismissal handle passed to `sheetContent`. Calling it collapses the sheet
@@ -111,6 +133,25 @@ struct ComposerPullUpSheetDismissAction {
     }
 }
 
+/// Immutable layout snapshot for one progress value, shared by the sheet layer
+/// and the handle so the grey bar always rides exactly on the panel's top edge.
+private struct ComposerPullUpSheetLayout {
+    let panelWidth: CGFloat
+    let panelHeight: CGFloat
+    let panelMidX: CGFloat
+    let panelMidY: CGFloat
+    let panelTopY: CGFloat
+    let cornerRadius: CGFloat
+    let contentWidth: CGFloat
+    let contentHeight: CGFloat
+    let contentTopOffset: CGFloat
+    let sheetOpacity: Double
+    let contentOpacity: Double
+    let contentInteractive: Bool
+    let handleCenterY: CGFloat
+    let travel: CGFloat
+}
+
 /// Shared geometry math for the handle and the sheet layer so both use the
 /// exact same finger-to-progress travel.
 @MainActor
@@ -125,50 +166,116 @@ private enum ComposerPullUpSheetGeometry {
         return max(fallback, 1)
     }
 
-    /// Distance reserved above the capsule's top edge for the handle band AND
-    /// any chrome stacked above the composer (approval banners, tool previews,
-    /// live-speaker/mention strips). Measured from the composer closure's actual
-    /// top edge so expanded sheet content is never hidden underneath it.
-    static func topClearance(
+    private static func smoothstep(_ value: CGFloat, _ edge0: CGFloat, _ edge1: CGFloat) -> CGFloat {
+        let denominator = max(0.0001, edge1 - edge0)
+        let t = min(1, max(0, (value - edge0) / denominator))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Corner radius of the expanded panel: concentric with the display's
+    /// bottom corners (`screenRadius - panelMargin`) when anchored to the
+    /// screen, otherwise a plain floating-card radius for embedded hosts.
+    private static func expandedCornerRadius(
         configuration: ComposerPullUpSheetConfiguration,
+        panelHeight: CGFloat
+    ) -> CGFloat {
+        let base: CGFloat
+        if configuration.anchorsToScreenBottom {
+            let screenRadius = PsycheDisplayGeometry.displayCornerRadius
+            base = screenRadius > 0 ? max(16, screenRadius - configuration.panelMargin) : 34
+        } else {
+            base = 34
+        }
+        return min(base, panelHeight / 2)
+    }
+
+    static func makeLayout(
+        configuration: ComposerPullUpSheetConfiguration,
+        containerSize: CGSize,
+        windowHeight: CGFloat,
+        hostBottomGap: CGFloat,
         capsuleFrame: CGRect,
-        composerTopY: CGFloat?
-    ) -> CGFloat {
-        let minimum = ComposerPullUpSheetMetrics.reservedTopHeight + configuration.composerGap
-        guard let composerTopY, composerTopY.isFinite else { return minimum }
-        let overlap = capsuleFrame.minY - composerTopY
-        return max(minimum, overlap + configuration.composerGap)
-    }
-
-    static func expandedHeight(
-        configuration: ComposerPullUpSheetConfiguration,
-        windowHeight: CGFloat,
-        capsuleHeight: CGFloat,
-        topClearance: CGFloat
-    ) -> CGFloat {
-        let halfScreen = windowHeight * configuration.expandedHeightFraction
-        let chrome = capsuleHeight + topClearance
-        let withMinimumContent = chrome
-            + configuration.topGrabberStripHeight
-            + configuration.minimumContentHeight
-        let desired = max(configuration.minimumExpandedHeight, halfScreen, withMinimumContent)
-        let cap = max(configuration.minimumExpandedHeight, windowHeight - configuration.sheetTopClearance)
-        return min(desired, cap)
-    }
-
-    static func travel(
-        configuration: ComposerPullUpSheetConfiguration,
-        windowHeight: CGFloat,
-        capsuleHeight: CGFloat,
-        topClearance: CGFloat
-    ) -> CGFloat {
-        let expanded = expandedHeight(
-            configuration: configuration,
-            windowHeight: windowHeight,
-            capsuleHeight: capsuleHeight,
-            topClearance: topClearance
+        composerTopY: CGFloat?,
+        progress: CGFloat,
+        isDragging: Bool,
+        isExpanded: Bool
+    ) -> ComposerPullUpSheetLayout {
+        let screenBottom: CGFloat
+        let availableHeight: CGFloat
+        if configuration.anchorsToScreenBottom {
+            screenBottom = containerSize.height + max(0, hostBottomGap)
+            availableHeight = windowHeight
+        } else {
+            screenBottom = containerSize.height
+            availableHeight = containerSize.height
+        }
+        let panelBottomFinal = screenBottom - configuration.panelMargin
+        let expandedWidth = max(
+            120,
+            min(containerSize.width - 2 * configuration.panelMargin, configuration.maximumWidth)
         )
-        return max(1, expanded - configuration.collapsedHeight)
+        let expandedMidX = containerSize.width / 2
+
+        // The composer stack top (approval banner / tool preview / input bar)
+        // is always at or above the anchored capsule's top.
+        let composerTop: CGFloat
+        if let composerTopY, composerTopY.isFinite, composerTopY <= capsuleFrame.minY + 1 {
+            composerTop = composerTopY
+        } else {
+            composerTop = capsuleFrame.minY
+        }
+
+        // Space below the content: from the panel's bottom edge up to just
+        // above the composer stack.
+        let chrome = max(0, panelBottomFinal - composerTop) + configuration.composerGap
+        let desired = max(
+            configuration.minimumExpandedHeight,
+            availableHeight * configuration.expandedHeightFraction,
+            chrome + configuration.contentTopPadding + configuration.minimumContentHeight
+        )
+        let maxHeight = max(
+            configuration.minimumExpandedHeight,
+            availableHeight - configuration.panelMargin - configuration.sheetTopClearance
+                - ComposerPullUpSheetMetrics.reservedTopHeight
+        )
+        let expandedHeight = min(desired, maxHeight)
+        let expandedTop = panelBottomFinal - expandedHeight
+        let finalCornerRadius = expandedCornerRadius(configuration: configuration, panelHeight: expandedHeight)
+
+        let p = min(1, max(0, progress))
+        let panelTop = capsuleFrame.minY + (expandedTop - capsuleFrame.minY) * p
+        let panelBottom = capsuleFrame.maxY + (panelBottomFinal - capsuleFrame.maxY) * p
+        let panelWidth = capsuleFrame.width + (expandedWidth - capsuleFrame.width) * p
+        let panelMidX = capsuleFrame.midX + (expandedMidX - capsuleFrame.midX) * p
+        let panelHeight = max(1, panelBottom - panelTop)
+        let restCornerRadius = min(capsuleFrame.height / 2, panelHeight / 2)
+        let cornerRadius = restCornerRadius + (finalCornerRadius - restCornerRadius) * p
+
+        let contentHeight = max(0, expandedHeight - configuration.contentTopPadding - chrome)
+        let contentOpacity = p <= 0 ? 0 : Double(smoothstep(p, 0.35, 0.85))
+        let sheetOpacity = Double(min(1, p / 0.12))
+        let contentInteractive = !isDragging && isExpanded && p >= 0.995
+        let travel = max(1, capsuleFrame.minY - expandedTop)
+        let handleCenterY = panelTop
+            - ComposerPullUpSheetMetrics.handleGap
+            - ComposerPullUpSheetMetrics.handleBarSize.height / 2
+
+        return ComposerPullUpSheetLayout(
+            panelWidth: panelWidth,
+            panelHeight: panelHeight,
+            panelMidX: panelMidX,
+            panelMidY: panelTop + panelHeight / 2,
+            panelTopY: panelTop,
+            cornerRadius: max(0, cornerRadius),
+            contentWidth: expandedWidth,
+            contentHeight: contentHeight,
+            contentTopOffset: configuration.contentTopPadding,
+            sheetOpacity: sheetOpacity,
+            contentOpacity: contentOpacity,
+            contentInteractive: contentInteractive,
+            handleCenterY: handleCenterY,
+            travel: travel
+        )
     }
 }
 
@@ -228,18 +335,31 @@ struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let hostFrame = proxy.frame(in: .global)
             let windowHeight = ComposerPullUpSheetGeometry.windowHeight(fallback: proxy.size.height)
+            let hostBottomGap = configuration.anchorsToScreenBottom
+                ? max(0, windowHeight - hostFrame.maxY)
+                : 0
+            // Minted per HOST render (the host does not observe controller
+            // progress, so this is stable across drag/spring frames). The
+            // Equatable box only re-evaluates its content when it changes.
+            let contentRevision = UUID()
+            let dismissAction = ComposerPullUpSheetDismissAction { [controller] in
+                controller.collapse(reduceMotion: reduceMotion)
+            }
+            let sheet = sheetContent(dismissAction)
+
             ZStack(alignment: .bottom) {
                 ComposerPullUpSheetLayer(
                     controller: controller,
                     configuration: configuration,
                     containerSize: proxy.size,
                     windowHeight: windowHeight,
+                    hostBottomGap: hostBottomGap,
                     capsuleFrame: capsuleFrame,
                     composerTopY: composerTopY,
-                    reduceMotion: reduceMotion,
-                    onPullBegan: onPullBegan,
-                    content: sheetContent
+                    contentRevision: contentRevision,
+                    content: sheet
                 )
 
                 composer()
@@ -253,8 +373,10 @@ struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
                     ComposerPullUpHandleView(
                         controller: controller,
                         configuration: configuration,
-                        capsuleFrame: capsuleFrame,
+                        containerSize: proxy.size,
                         windowHeight: windowHeight,
+                        hostBottomGap: hostBottomGap,
+                        capsuleFrame: capsuleFrame,
                         composerTopY: composerTopY,
                         reduceMotion: reduceMotion,
                         onPullBegan: onPullBegan
@@ -366,19 +488,20 @@ extension View {
 
 // MARK: - Sheet layer
 
-private struct ComposerPullUpSheetLayout {
-    let sheetWidth: CGFloat
-    let sheetHeight: CGFloat
-    let sheetMidX: CGFloat
-    let sheetMidY: CGFloat
-    let cornerRadius: CGFloat
-    let expandedWidth: CGFloat
-    let expandedHeight: CGFloat
-    let contentHeight: CGFloat
-    let sheetOpacity: Double
-    let contentOpacity: Double
-    let contentInteractive: Bool
-    let travel: CGFloat
+/// Stable-identity wrapper around the sheet content. The layer re-renders on
+/// every progress frame but passes the same revision until the host itself
+/// re-renders; SwiftUI then skips re-evaluating the picker's (heavy) body.
+private struct PullUpSheetContentBox<Content: View>: View, Equatable {
+    let content: Content
+    let revision: UUID
+
+    static func == (lhs: PullUpSheetContentBox<Content>, rhs: PullUpSheetContentBox<Content>) -> Bool {
+        lhs.revision == rhs.revision
+    }
+
+    var body: some View {
+        content
+    }
 }
 
 private struct ComposerPullUpSheetLayer<Content: View>: View {
@@ -386,11 +509,11 @@ private struct ComposerPullUpSheetLayer<Content: View>: View {
     let configuration: ComposerPullUpSheetConfiguration
     let containerSize: CGSize
     let windowHeight: CGFloat
+    let hostBottomGap: CGFloat
     let capsuleFrame: CGRect
     let composerTopY: CGFloat?
-    let reduceMotion: Bool
-    let onPullBegan: () -> Void
-    let content: (ComposerPullUpSheetDismissAction) -> Content
+    let contentRevision: UUID
+    let content: Content
 
     var body: some View {
         if controller.isSheetMounted,
@@ -402,124 +525,86 @@ private struct ComposerPullUpSheetLayer<Content: View>: View {
     }
 
     private func makeLayout() -> ComposerPullUpSheetLayout {
-        let progress = min(1, max(0, controller.progress))
-
-        let availableWidth = max(0, containerSize.width - 2 * configuration.horizontalMargin)
-        let expandedWidth = max(120, min(availableWidth, configuration.maximumWidth))
-        let collapsedWidthLimit = min(
-            expandedWidth - configuration.collapsedWidthReduction,
-            capsuleFrame.width - configuration.collapsedWidthReduction
-        )
-        let collapsedWidth = max(80, collapsedWidthLimit)
-
-        let topClearance = ComposerPullUpSheetGeometry.topClearance(
+        ComposerPullUpSheetGeometry.makeLayout(
             configuration: configuration,
+            containerSize: containerSize,
+            windowHeight: windowHeight,
+            hostBottomGap: hostBottomGap,
             capsuleFrame: capsuleFrame,
-            composerTopY: composerTopY
-        )
-        let expandedHeight = ComposerPullUpSheetGeometry.expandedHeight(
-            configuration: configuration,
-            windowHeight: windowHeight,
-            capsuleHeight: capsuleFrame.height,
-            topClearance: topClearance
-        )
-
-        let sheetWidth = collapsedWidth + (expandedWidth - collapsedWidth) * progress
-        let sheetHeight = configuration.collapsedHeight
-            + (expandedHeight - configuration.collapsedHeight) * progress
-        let cornerRadius = configuration.collapsedCornerRadius
-            + (configuration.expandedCornerRadius - configuration.collapsedCornerRadius) * progress
-
-        // The sheet's bottom edge stays glued to the composer's bottom edge, so
-        // at progress 0 it sits entirely behind the capsule and grows upward
-        // from behind it. The expanded sheet remains half-screen sized while
-        // its lower part tucks under the composer.
-        let sheetBottom = capsuleFrame.maxY
-        let sheetTop = sheetBottom - sheetHeight
-        let sheetMidX = capsuleFrame.midX
-        let sheetMidY = sheetTop + sheetHeight * 0.5
-
-        // Reserve the capsule height AND everything stacked above it (handle
-        // band, approval banners, tool previews, room strips) so expanded
-        // content is never covered by the composer chrome.
-        let clearance = capsuleFrame.height + topClearance
-        let contentHeight = max(0, expandedHeight - configuration.topGrabberStripHeight - clearance)
-        let travel = ComposerPullUpSheetGeometry.travel(
-            configuration: configuration,
-            windowHeight: windowHeight,
-            capsuleHeight: capsuleFrame.height,
-            topClearance: topClearance
-        )
-
-        let sheetOpacity = Double(min(1, progress / 0.14))
-        let contentOpacity = Double(smoothstep(progress, 0.35, 0.85))
-        let contentInteractive = !controller.isDragging
-            && controller.isExpanded
-            && progress >= 0.995
-
-        return ComposerPullUpSheetLayout(
-            sheetWidth: sheetWidth,
-            sheetHeight: sheetHeight,
-            sheetMidX: sheetMidX,
-            sheetMidY: sheetMidY,
-            cornerRadius: cornerRadius,
-            expandedWidth: expandedWidth,
-            expandedHeight: expandedHeight,
-            contentHeight: contentHeight,
-            sheetOpacity: sheetOpacity,
-            contentOpacity: contentOpacity,
-            contentInteractive: contentInteractive,
-            travel: travel
+            composerTopY: composerTopY,
+            progress: controller.progress,
+            isDragging: controller.isDragging,
+            isExpanded: controller.isExpanded
         )
     }
 
     private func sheetView(layout: ComposerPullUpSheetLayout) -> some View {
-        let dismissAction = ComposerPullUpSheetDismissAction { [controller] in
-            controller.collapse(reduceMotion: reduceMotion)
-        }
         let shape = RoundedRectangle(cornerRadius: layout.cornerRadius, style: .continuous)
         return ZStack(alignment: .top) {
-            content(dismissAction)
-                .frame(width: layout.expandedWidth, height: layout.contentHeight, alignment: .top)
-                .padding(.top, configuration.topGrabberStripHeight)
+            PullUpSheetContentBox(content: content, revision: contentRevision)
+                .equatable()
+                .frame(width: layout.contentWidth, height: layout.contentHeight, alignment: .top)
+                .padding(.top, layout.contentTopOffset)
                 .opacity(layout.contentOpacity)
                 .allowsHitTesting(layout.contentInteractive)
                 .accessibilityHidden(!layout.contentInteractive)
-
-            sheetGrabber(layout: layout)
-                .accessibilityHidden(!layout.contentInteractive)
         }
-        .frame(width: layout.sheetWidth, height: layout.sheetHeight, alignment: .top)
+        .frame(width: layout.panelWidth, height: layout.panelHeight, alignment: .top)
         .psycheFloatingGlassSheet(in: shape, tint: nil, interactive: false, showsShadow: true)
         .opacity(layout.sheetOpacity)
-        .position(x: layout.sheetMidX, y: layout.sheetMidY)
+        .position(x: layout.panelMidX, y: layout.panelMidY)
     }
+}
 
-    private func sheetGrabber(layout: ComposerPullUpSheetLayout) -> some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .fill(PsycheColors.iconSecondary.opacity(controller.isDragging ? 0.9 : 0.6))
-                .frame(
-                    width: ComposerPullUpSheetMetrics.sheetGrabberSize.width,
-                    height: ComposerPullUpSheetMetrics.sheetGrabberSize.height
-                )
-        }
-        .frame(width: layout.sheetWidth, height: configuration.topGrabberStripHeight)
-        .contentShape(Rectangle())
-        .gesture(dragGesture(travel: layout.travel))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(configuration.accessibilityLabel))
-        .accessibilityValue(accessibilityStateText)
-        .accessibilityHint(Text(configuration.collapseHint))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment:
-                controller.expand(reduceMotion: reduceMotion)
-            case .decrement:
-                controller.collapse(reduceMotion: reduceMotion)
-            @unknown default:
-                break
+// MARK: - Handle
+
+private struct ComposerPullUpHandleView: View {
+    @ObservedObject var controller: ComposerPullUpSheetController
+    let configuration: ComposerPullUpSheetConfiguration
+    let containerSize: CGSize
+    let windowHeight: CGFloat
+    let hostBottomGap: CGFloat
+    let capsuleFrame: CGRect
+    let composerTopY: CGFloat?
+    let reduceMotion: Bool
+    let onPullBegan: () -> Void
+
+    var body: some View {
+        if capsuleFrame.width > 0.5, capsuleFrame.height > 0.5, containerSize.width > 0.5 {
+            let layout = ComposerPullUpSheetGeometry.makeLayout(
+                configuration: configuration,
+                containerSize: containerSize,
+                windowHeight: windowHeight,
+                hostBottomGap: hostBottomGap,
+                capsuleFrame: capsuleFrame,
+                composerTopY: composerTopY,
+                progress: controller.progress,
+                isDragging: controller.isDragging,
+                isExpanded: controller.isExpanded
+            )
+            let hitSize = ComposerPullUpSheetMetrics.handleHitSize
+            ZStack {
+                Color.clear
+                ComposerPullUpHandle(isDragging: controller.isDragging, reduceMotion: reduceMotion)
             }
+            .frame(width: hitSize.width, height: hitSize.height)
+            .contentShape(Rectangle())
+            .gesture(dragGesture(travel: layout.travel))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(configuration.accessibilityLabel))
+            .accessibilityValue(accessibilityStateText)
+            .accessibilityHint(Text(configuration.accessibilityHint))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    controller.expand(reduceMotion: reduceMotion)
+                case .decrement:
+                    controller.collapse(reduceMotion: reduceMotion)
+                @unknown default:
+                    break
+                }
+            }
+            .position(x: layout.panelMidX, y: layout.handleCenterY)
         }
     }
 
@@ -544,100 +629,11 @@ private struct ComposerPullUpSheetLayer<Content: View>: View {
                 )
             }
     }
-
-    private func smoothstep(_ value: CGFloat, _ edge0: CGFloat, _ edge1: CGFloat) -> CGFloat {
-        let denominator = max(0.0001, edge1 - edge0)
-        let t = min(1, max(0, (value - edge0) / denominator))
-        return t * t * (3 - 2 * t)
-    }
 }
 
-// MARK: - Handle
-
-private struct ComposerPullUpHandleView: View {
-    @ObservedObject var controller: ComposerPullUpSheetController
-    let configuration: ComposerPullUpSheetConfiguration
-    let capsuleFrame: CGRect
-    let windowHeight: CGFloat
-    let composerTopY: CGFloat?
-    let reduceMotion: Bool
-    let onPullBegan: () -> Void
-
-    var body: some View {
-        if capsuleFrame.width > 0.5, capsuleFrame.height > 0.5 {
-            let hitSize = ComposerPullUpSheetMetrics.handleHitSize
-            let centerY = capsuleFrame.minY
-                - ComposerPullUpSheetMetrics.handleBottomInset
-                - hitSize.height * 0.5
-
-            ZStack(alignment: .bottom) {
-                Color.clear
-                ComposerPullUpHandle(isDragging: controller.isDragging, reduceMotion: reduceMotion)
-                    .padding(.bottom, ComposerPullUpSheetMetrics.handleBarBottomInset)
-            }
-            .frame(width: hitSize.width, height: hitSize.height, alignment: .bottom)
-            .contentShape(Rectangle())
-            .gesture(dragGesture)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(configuration.accessibilityLabel))
-            .accessibilityValue(accessibilityStateText)
-            .accessibilityHint(Text(configuration.accessibilityHint))
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment:
-                    controller.expand(reduceMotion: reduceMotion)
-                case .decrement:
-                    controller.collapse(reduceMotion: reduceMotion)
-                @unknown default:
-                    break
-                }
-            }
-            .position(x: capsuleFrame.midX, y: centerY)
-        }
-    }
-
-    private var accessibilityStateText: Text {
-        controller.isExpanded ? Text("Expanded") : Text("Collapsed")
-    }
-
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
-            .onChanged { value in
-                if !controller.isDragging {
-                    onPullBegan()
-                    controller.beginDrag(travel: currentTravel)
-                }
-                controller.updateDrag(translation: value.translation.height)
-            }
-            .onEnded { value in
-                guard controller.isDragging else { return }
-                controller.endDrag(
-                    predictedTranslation: value.predictedEndTranslation.height,
-                    reduceMotion: reduceMotion
-                )
-            }
-    }
-
-    /// Same finger-to-progress travel as the sheet layout, so dragging from
-    /// the handle and from the top grabber feel identical.
-    private var currentTravel: CGFloat {
-        let topClearance = ComposerPullUpSheetGeometry.topClearance(
-            configuration: configuration,
-            capsuleFrame: capsuleFrame,
-            composerTopY: composerTopY
-        )
-        return ComposerPullUpSheetGeometry.travel(
-            configuration: configuration,
-            windowHeight: windowHeight,
-            capsuleHeight: capsuleFrame.height,
-            topClearance: topClearance
-        )
-    }
-}
-
-/// The non-Liquid, shadowless navigation bar above the composer. Flat capsule
-/// fill + hairline border + a small grip line; grows slightly while dragging as
-/// direct feedback that the gesture is active.
+/// The handle: a single grey rounded bar, no outer capsule. Grows slightly
+/// wider while dragging as direct feedback that the gesture is active. Its
+/// position is driven by the shared layout so it rides the panel's top edge.
 private struct ComposerPullUpHandle: View {
     let isDragging: Bool
     let reduceMotion: Bool
@@ -646,17 +642,9 @@ private struct ComposerPullUpHandle: View {
         let width = isDragging
             ? ComposerPullUpSheetMetrics.handleBarDraggingWidth
             : ComposerPullUpSheetMetrics.handleBarSize.width
-        ZStack {
-            Capsule(style: .continuous)
-                .fill(PsycheColors.bgElevatedPrimary)
-            Capsule(style: .continuous)
-                .strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
-                .allowsHitTesting(false)
-            Capsule(style: .continuous)
-                .fill(PsycheColors.iconSecondary.opacity(isDragging ? 0.95 : 0.62))
-                .frame(width: isDragging ? 26 : 20, height: 3)
-        }
-        .frame(width: width, height: ComposerPullUpSheetMetrics.handleBarSize.height)
-        .animation(PsycheMotion.resolved(.easeOut(duration: 0.14), reduceMotion: reduceMotion), value: isDragging)
+        Capsule(style: .continuous)
+            .fill(PsycheColors.iconSecondary.opacity(isDragging ? 0.95 : 0.62))
+            .frame(width: width, height: ComposerPullUpSheetMetrics.handleBarSize.height)
+            .animation(PsycheMotion.resolved(.easeOut(duration: 0.12), reduceMotion: reduceMotion), value: isDragging)
     }
 }

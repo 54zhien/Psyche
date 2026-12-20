@@ -116,6 +116,7 @@ final class SideThreadPanelCoordinator: ObservableObject {
 
     private var refreshTask: Task<Void, Never>?
     private var openTask: Task<Void, Never>?
+    private var preloadTask: Task<Void, Never>?
     private var refreshToken = UUID()
     private var createToken: UUID?
     /// Current page plus one neighbor on each side, with two extra slots kept
@@ -143,6 +144,8 @@ final class SideThreadPanelCoordinator: ObservableObject {
         refreshTask = nil
         openTask?.cancel()
         openTask = nil
+        preloadTask?.cancel()
+        preloadTask = nil
         refreshToken = UUID()
         createToken = nil
 
@@ -245,11 +248,16 @@ final class SideThreadPanelCoordinator: ObservableObject {
 
     // MARK: Lazy page loading
 
-    func ensureLoadedWindow(center: Int) {
+    /// Mount the selected page immediately; neighbors are added either after
+    /// the open animation settles (`includeNeighbors == false` path) or when
+    /// the pager actually moves toward them, so opening the panel never has to
+    /// instantiate three full `AIChatView`s in the same frame.
+    func ensureLoadedWindow(center: Int, includeNeighbors: Bool = true) {
         guard isPanelVisible, !threads.isEmpty else { return }
         let clamped = min(max(center, 0), threads.count - 1)
         var desired = loadedThreadIds
-        for offset in -1...1 {
+        let offsets = includeNeighbors ? -1...1 : 0...0
+        for offset in offsets {
             let idx = clamped + offset
             if threads.indices.contains(idx) {
                 desired.insert(threads[idx].id)
@@ -282,6 +290,27 @@ final class SideThreadPanelCoordinator: ObservableObject {
         if desired != loadedThreadIds {
             loadedThreadIds = desired
             scheduleForegroundReconcile()
+        }
+    }
+
+    /// Mount exactly the page at `index` (used while the pager drags toward a
+    /// neighbor that has not been preloaded yet).
+    func ensureLoadedPage(at index: Int) {
+        guard isPanelVisible, threads.indices.contains(index) else { return }
+        let id = threads[index].id
+        guard !loadedThreadIds.contains(id) else { return }
+        loadedThreadIds.insert(id)
+    }
+
+    /// Preload the selected page's neighbors once the panel has finished
+    /// presenting, off the open-animation frames.
+    private func scheduleNeighborPreload(center: Int) {
+        preloadTask?.cancel()
+        preloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, let self, self.isPanelVisible else { return }
+            let current = self.selectedIndex ?? center
+            self.ensureLoadedWindow(center: current, includeNeighbors: true)
         }
     }
 
@@ -383,7 +412,8 @@ final class SideThreadPanelCoordinator: ObservableObject {
         if !isPanelVisible {
             isPanelVisible = true
         }
-        ensureLoadedWindow(center: index)
+        ensureLoadedWindow(center: index, includeNeighbors: false)
+        scheduleNeighborPreload(center: index)
         reconcileForegroundOwner()
         scheduleForegroundReconcile()
     }

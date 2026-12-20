@@ -3,17 +3,19 @@
 //  Psyche - floating media sheet presentation (AIChatView composer)
 //
 //  Shared presentation plumbing for the custom photo-library and camera
-//  sheets. Both are bottom-attached, full-width sheets layered above the entire
-//  app window (not system `.sheet` half-sheets and not full-screen covers) so
-//  they can sit over the composer and rooms alike: rounded top corners only,
-//  window-edge bleed, dimmed backdrop, keyboard immunity and Reduce Motion
-//  aware enter/exit transitions.
+//  sheets. Both are floating glass cards layered above the entire app window
+//  (not system `.sheet` half-sheets and not full-screen covers) so they can sit
+//  over the composer and rooms alike: inset from every display edge with
+//  concentric corner radii, a dimming backdrop, keyboard immunity, and
+//  UIKit-driven spring present / ease-in dismiss transitions (a SwiftUI
+//  `onAppear` animation never runs because the hosting controller is attached
+//  straight to the window without a presentation transaction).
 //
 //  The SwiftUI view that owns the `isPresented` binding keeps a tiny
 //  `UIViewRepresentable` anchor in its background. When the binding flips to
 //  true, the anchor's coordinator attaches a `UIHostingController` root view to
 //  the key window; when it flips back (or the content calls the environment's
-//  `floatingSheetDismiss` action), the host fades out and detaches.
+//  `floatingSheetDismiss` action), the card slides down and detaches.
 //
 
 import SwiftUI
@@ -21,12 +23,16 @@ import UIKit
 
 // MARK: - Metrics
 
-/// Shared geometry for the bottom-attached photo-library and camera sheets.
+/// Shared geometry for the floating photo-library and camera cards.
 enum FloatingSheetMetrics {
-    /// Continuous radius of the two top corners (bottom corners stay square and flush).
-    static let topCornerRadius: CGFloat = 34
+    /// Gap between the card and every display edge. Matching it on the sides
+    /// and bottom keeps the card's bottom corners concentric with the display's.
+    static let panelMargin: CGFloat = 8
 
-    /// Fraction of the available window height used by the photo sheet at rest / expanded.
+    /// Fallback corner radius when the display corner radius is unavailable.
+    static let fallbackCornerRadius: CGFloat = 34
+
+    /// Fraction of the available card height used by the photo sheet at rest / expanded.
     static let photoCollapsedFraction: CGFloat = 0.50
     static let photoExpandedFraction: CGFloat = 0.90
     static let photoCollapsedMinimum: CGFloat = 280
@@ -45,6 +51,8 @@ enum FloatingSheetMetrics {
     static let cameraShutterRingWidth: CGFloat = 4
     static let minimumControlBottomPadding: CGFloat = 16
     static let cameraMinimumControlBottomPadding: CGFloat = 24
+    /// Inset of controls from the inside bottom edge of a floating card.
+    static let panelControlBottomPadding: CGFloat = 20
     /// Clearance below the photo grid so its last row scrolls above the floating controls.
     static let photoGridBottomClearance: CGFloat = 24
 
@@ -52,15 +60,22 @@ enum FloatingSheetMetrics {
     static let photoGridSpacing: CGFloat = 2
     static let photoGridCornerRadius: CGFloat = 2
 
-    /// Sheet shape: continuous top corners, square bottom corners flush with the window edge.
-    static func topRoundedShape(radius: CGFloat = topCornerRadius) -> UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: radius,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: radius,
-            style: .continuous
-        )
+    /// Corner radius concentric with the display corner: display radius minus
+    /// the card's inset from the display edge.
+    static func panelCornerRadius(margin: CGFloat = panelMargin) -> CGFloat {
+        let screenRadius = PsycheDisplayGeometry.displayCornerRadius
+        return screenRadius > margin ? screenRadius - margin : fallbackCornerRadius
+    }
+
+    /// Continuous rounded-rectangle shape for a floating media card.
+    static func panelShape(cornerRadius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: max(0, cornerRadius), style: .continuous)
+    }
+
+    /// Available height for the sheet height fractions: the window minus the
+    /// status bar area and the card margins.
+    static func availableHeight(windowSize: CGSize, topSafeArea: CGFloat, margin: CGFloat = panelMargin) -> CGFloat {
+        max(1, windowSize.height - max(0, topSafeArea) - margin * 2)
     }
 
     static func photoLibraryHeights(for availableHeight: CGFloat) -> (collapsed: CGFloat, expanded: CGFloat) {
@@ -125,34 +140,26 @@ extension EnvironmentValues {
 
 // MARK: - Root / Scaffold
 
-/// Hosting root for a bottom-attached sheet: dimmed backdrop that fades in,
-/// sheet content that slides up from the bottom edge, tap-backdrop dismissal
-/// and the environment dismiss action. The full window area is exposed to the
-/// sheet so it can bleed under the home indicator and compute height fractions
-/// from the window height, while the real bottom inset travels via environment.
+/// Hosting root for a floating media card. The dimming scrim and the spring
+/// slide transition are owned by `FloatingSheetHostController` (UIKit), so
+/// this root only supplies the full-window geometry, tap-backdrop dismissal,
+/// the environment dismiss action, and the real safe-area insets.
 private struct FloatingSheetRoot<Content: View>: View {
     let content: Content
     let dismiss: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var appeared = false
 
     var body: some View {
         GeometryReader { safeProxy in
             let safeAreaInsets = safeProxy.safeAreaInsets
             GeometryReader { proxy in
                 ZStack(alignment: .bottom) {
-                    Color.black
-                        .opacity((appeared ? 1 : 0) * (reduceTransparency ? 0.46 : 0.34))
-                        .ignoresSafeArea()
+                    Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { dismiss() }
                         .accessibilityHidden(true)
 
                     content
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
-                        .offset(y: appeared ? 0 : (reduceMotion ? 0 : proxy.size.height))
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
                 .environment(\.floatingSheetSafeAreaInsets, safeAreaInsets)
@@ -162,11 +169,6 @@ private struct FloatingSheetRoot<Content: View>: View {
         .ignoresSafeArea(.keyboard)
         .background(Color.clear)
         .environment(\.floatingSheetDismiss, dismiss)
-        .onAppear {
-            withAnimation(PsycheMotion.resolved(PsycheMotion.layout, reduceMotion: reduceMotion)) {
-                appeared = true
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
@@ -175,11 +177,16 @@ private struct FloatingSheetRoot<Content: View>: View {
 // MARK: - Window Host
 
 /// Keeps the hosting controller for one presented floating sheet alive and
-/// attaches/detaches its view directly on the key window.
+/// attaches/detaches its view directly on the key window. The scrim fades and
+/// the card slides up from the bottom edge under a UIKit spring; dismissal
+/// slides it back down and fades the scrim with the same animator, so present
+/// and dismiss can interrupt each other cleanly.
 final class FloatingSheetHostController {
     private let rootView: AnyView
     private weak var window: UIWindow?
     private var hosting: UIHostingController<AnyView>?
+    private let scrim = UIView()
+    private var transitionAnimator: UIViewPropertyAnimator?
 
     init(rootView: AnyView) {
         self.rootView = rootView
@@ -194,14 +201,36 @@ final class FloatingSheetHostController {
         controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         controller.view.accessibilityViewIsModal = true
         hosting = controller
+
+        scrim.backgroundColor = UIColor.black.withAlphaComponent(
+            UIAccessibility.isReduceTransparencyEnabled ? 0.46 : 0.34)
+        scrim.frame = window.bounds
+        scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        scrim.isUserInteractionEnabled = false
+        scrim.alpha = 0
+
         // A hosting controller added straight to a window never receives
         // UIKit appearance callbacks on its own; without these SwiftUI's
-        // `onAppear`/`onDisappear` (enter animation, camera and photo
-        // library start/stop) would not fire.
+        // `onAppear`/`onDisappear` (camera and photo library start/stop)
+        // would not fire.
         controller.beginAppearanceTransition(true, animated: false)
+        window.addSubview(scrim)
         window.addSubview(controller.view)
         window.bringSubviewToFront(controller.view)
         controller.endAppearanceTransition()
+
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            scrim.alpha = 1
+            return
+        }
+        let travel = window.bounds.height
+        controller.view.transform = CGAffineTransform(translationX: 0, y: travel)
+        let animator = UIViewPropertyAnimator(duration: 0.44, dampingRatio: 0.86) { [weak self, weak controller] in
+            controller?.view.transform = .identity
+            self?.scrim.alpha = 1
+        }
+        transitionAnimator = animator
+        animator.startAnimation()
     }
 
     func dismiss(animated: Bool, completion: @escaping () -> Void) {
@@ -209,18 +238,24 @@ final class FloatingSheetHostController {
             completion()
             return
         }
+        if let current = transitionAnimator, current.state == .active {
+            current.stopAnimation(false)
+            current.finishAnimation(at: .current)
+        }
+        transitionAnimator = nil
         let finish: () -> Void = { [weak self] in
             self?.detachHosting()
             completion()
         }
         if animated && !UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(
-                withDuration: 0.18,
-                delay: 0,
-                options: [.beginFromCurrentState, .curveEaseIn],
-                animations: { view.alpha = 0 },
-                completion: { _ in finish() }
-            )
+            let travel = window?.bounds.height ?? view.bounds.height
+            let animator = UIViewPropertyAnimator(duration: 0.28, curve: .easeIn) { [weak self, weak view] in
+                view?.transform = CGAffineTransform(translationX: 0, y: travel)
+                self?.scrim.alpha = 0
+            }
+            transitionAnimator = animator
+            animator.addCompletion { _ in finish() }
+            animator.startAnimation()
         } else {
             finish()
         }
@@ -232,11 +267,14 @@ final class FloatingSheetHostController {
     }
 
     private func detachHosting() {
+        transitionAnimator?.stopAnimation(true)
+        transitionAnimator = nil
         if let controller = hosting, controller.view.superview != nil {
             controller.beginAppearanceTransition(false, animated: false)
             controller.view.removeFromSuperview()
             controller.endAppearanceTransition()
         }
+        scrim.removeFromSuperview()
         hosting = nil
         window = nil
     }

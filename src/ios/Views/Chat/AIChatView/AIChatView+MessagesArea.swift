@@ -104,6 +104,7 @@ extension AIChatView {
                     // children, so the message list and slash/mention catcher
                     // keep receiving touches.
                     ComposerPullUpSheetHost(
+                        configuration: composerPullUpSheetConfiguration,
                         isHandleVisible: isComposerPullUpHandleVisible,
                         onPullBegan: {
                             dismissChatKeyboard()

@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-struct SideThreadPanelPageView: View {
+struct SideThreadPanelPageView: View, Equatable {
     let thread: ChatSession
     let panelWidth: CGFloat
     let panelHeight: CGFloat
@@ -23,6 +23,15 @@ struct SideThreadPanelPageView: View {
     let onPageAppear: () -> Void
 
     @State private var hasOnScreenClaim = false
+
+    static func == (lhs: SideThreadPanelPageView, rhs: SideThreadPanelPageView) -> Bool {
+        lhs.thread == rhs.thread
+            && lhs.panelWidth == rhs.panelWidth
+            && lhs.panelHeight == rhs.panelHeight
+            && lhs.keyboardVisible == rhs.keyboardVisible
+            && lhs.phoneCompact == rhs.phoneCompact
+            && lhs.isArchiving == rhs.isArchiving
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -107,20 +116,12 @@ struct SideThreadPanelPageView: View {
     }
 
     private func chromeButtonLabel(_ icon: PsycheIcon) -> some View {
-        ZStack {
-            Circle()
-                .fill(PsycheColors.interactiveSecondaryBg.opacity(0.92))
-                .overlay {
-                    Circle()
-                        .strokeBorder(PsycheColors.borderDefault.opacity(0.6), lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
-                .frame(width: 34, height: 34)
-            PsycheIconView(icon, size: 15)
-                .foregroundStyle(PsycheColors.iconPrimary)
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
+        PsycheIconView(icon, size: 15)
+            .foregroundStyle(PsycheColors.iconPrimary)
+            .frame(width: 34, height: 34)
+            .floatingGlassControl(in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }
 

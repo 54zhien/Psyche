@@ -224,6 +224,15 @@ struct AIChatView: View {
     @Environment(\.novaNewChatAction) var novaNewChatAction
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.chatPanelEmbedded) private var chatPanelEmbedded
+    /// In the side-thread floating panel the chat is embedded in a card, so the
+    /// model pull-up sheet anchors to the host's own bottom instead of the
+    /// physical display bottom (its display-concentric corners would otherwise
+    /// fall outside the containing card and get clipped).
+    var composerPullUpSheetConfiguration: ComposerPullUpSheetConfiguration {
+        var config = ComposerPullUpSheetConfiguration()
+        config.anchorsToScreenBottom = !chatPanelEmbedded
+        return config
+    }
     @Environment(\.dynamicTypeSize) var chatDynamicTypeSize
     @State var inputFocused: Bool = false
     @State private var composerFocusLossRevision = 0
