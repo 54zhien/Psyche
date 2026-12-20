@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Flat Greek Geometry (v2)
+// MARK: - Flat Greek Geometry (v3)
 //
 // Rig-space (body units, +x right, +y up, body radius ~1) polygon builders,
 // palette derivation, the crescent lobe shadow and a tiny 2D affine helper.

@@ -1,30 +1,36 @@
-# Flat Greek 希腊神头像（iOS）· v2
+# Flat Greek 希腊神头像（iOS）· v3
 
-Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是「Cel-shaded clay / enamel relics（平涂陶土与珐琅浮雕）」路线：每一帧由 `Foundation` 纯数学实时算出，只包含不透明纯色多边形填充——没有渐变、模糊、滤镜、描边叠加、蒙版或位图资源；所谓「体积」全部来自硬边月牙阴影和斜面挤出。它替代了 App 内旧的 Olympus 渲染器（旧 `Olympus*.swift` 保留作为 legacy / 参考）。
+Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v3 在 v2「Cel-shaded clay / enamel relics（平涂陶土与珐琅浮雕）」基础上把每位神的身体升级成其神域象征的形态（Domain-form clay gods），并加上头饰之外的身体服饰与勋章。每一帧由 `Foundation` 纯数学实时算出，只包含不透明纯色多边形填充——没有渐变、模糊、滤镜、描边叠加、蒙版或位图资源；所谓「体积」全部来自硬边月牙阴影和斜面挤出。它替代了 App 内旧的 Olympus 渲染器（旧 `Olympus*.swift` 保留作为 legacy / 参考）。
 
-## v2 相对 v1 的三处修正
+## v3 造型升级：神域形态与全身配饰
+
+1. **身体剪影就是象征**：每位神用 4–10 个陶土球（`FlatGreekLobe`）拼出可辨识的神域轮廓，而不只是「圆球 + 头饰」。例如 Apollo 是八道日芒环绕的太阳盘、Poseidon 是带浪冠和浪尖的水滴、Dionysus 是带瓶耳与瓶口的双耳细颈陶瓶、Hephaestus 是带砧角/砧腰/砧脚的铁砧、Hermes 是上下双翼的展翼形、Persephone 是六瓣春花、Artemis 是带内弯月角的新月摇篮、Athena 是带耳羽簇/收翼/尾羽的猫头鹰、Demeter 是麦穗捆、Hera 是钟形裙袍。
+2. **身体配饰不止头饰**：`FlatGreekCatalog` 用 `backPart / frontPart / bodyPart` 区分层。`bodyPart` 固定在 `front` 层且 `swing: 0`（不绕头冠枢轴 `(0, 0.55)` 摆动），把服饰与徽章直接「钉」在陶土上：Hera 的 peplos 腰带、三道裙褶、下摆、侧胸针（金 + 珐琅芯）；Aphrodite 的珍珠斜带、臀部玫瑰胸针、扇贝槽；Ares 的斜挎带与战徽星芒、肩甲铆钉；Hermes 的 chlamys 披巾、斗篷扣与信使徽章；Hades 的斗篷扣链与紫晶胸扣；Persephone 的侧腰石榴胸针与额心花蕊；Hestia 的编织披肩与炉火徽章；Athena 的翼斑与羊皮盾徽；Apollo 的里拉琴徽章；Demeter 的麦壳与丰收徽章；Poseidon 的水光条、贝壳徽章与泡沫；Zeus 的闪电胸带；Hephaestus 的炉火余烬与铆钉；Dionysus 的瓶身束带、藤叶、3-2-1 葡萄串与瓶耳；Artemis 的星点与月亮胸针。所有五官周围保持留白，避免居中饰物被读成鼻子或嘴。
+3. **形状语言（v3 定型）**：剪影两两 IoU 上限 0.88（实测最大 0.823，dionysus/persephone）。
+
+| 神 | 身体形态 | 头饰 | 身体配饰（服饰 / 徽章） |
+|---|---|---|---|
+| Zeus | 风暴云团（7 个云团球 + 主球） | 三尖金冠 + 加厚冠带与高光 | 淡金闪电胸带（`accentLight`） |
+| Hera | 钟形裙袍（肩、裙摆、裙边 8 球） | 五根孔雀羽扇（扩宽羽片 + 羽眼 + 深色羽心）+ 眉带宝珠 | peplos 腰带、三道裙褶（`accentShade`）、下摆、侧胸针与珐琅芯 |
+| Poseidon | 水滴（主球 + 锥形尖端 + 顶滴 + 两侧浪花） | 三簇碎浪卷冠 + 浪花高光 | 水滴高光条、贝壳徽章（三瓣圆叶）、三颗泡沫 |
+| Demeter | 麦穗捆（麦穗球 + 主球） | 粗麦粒麦穗 + 两片侧麦粒 + 眉带 | 两片麦壳叶（`bodyLight`）、丰收徽章与芯 |
+| Athena | 猫头鹰（耳羽簇、收翼、尾羽、主球） | 五片金橄榄叶月桂 + 高光 + 眉带 | 翼板（`bodyLight`）、翼斑、羊皮盾徽与菱形芯 |
+| Apollo | 太阳盘（8 道日芒球长短相间 + 主球） | 细额环 + 高光 + 菱形额宝 | 右胸里拉琴徽章（圆底 + 双臂 + 琴箱 + 横梁 + 弦） |
+| Artemis | 新月摇篮（两侧内弯月角 + 腹球 + 主球） | 月牙额冠 + 内圈高光 + 三颗四芒星 | 星点、月亮胸针（含月牙嵌件 `accentShade`） |
+| Ares | 战盔半身（肩甲、颊甲、下颌、主球） | 后掠金鬃冠 + 两道高光 + 额心宝石 | 斜挎带（baldric）、战徽圆章 + 四芒星芯、肩甲铆钉 |
+| Aphrodite | 扇贝扇（铰部 + 外肋/侧肋 5 球 + 主球） | 珍珠额冠（眉带 + 顶珠） | 贝壳槽（`accentShade`）、六颗珍珠斜带、玫瑰胸针（五瓣圆叶 + 花芯） |
+| Hephaestus | 铁砧（砧角、砧腰、砧座三球、主球） | 三簇炉焰 + 浅色焰芯 | 砧座饰带 + 高光、余烬口、两颗铆钉 |
+| Hermes | 展翼（上下双翼 + 尾球 + 主球） | 眉带 + 宝石 | 翼面高光 ×4、chlamys 披巾（`bodyLight`）、斗篷扣与芯、信使徽章 + 菱形芯 |
+| Dionysus | 双耳细颈陶瓶（瓶足、瓶口、瓶颈、双肩、瓶腹、瓶耳） | —（瓶口藤叶 + 高光） | 瓶身束带与高光、3-2-1 葡萄串（`bodyLight`）、三片瓶口藤叶 |
+| Hades | 高领斗篷（兜帽、帽尖、侧披、下摆、主球） | 五枚紫水晶 + 三道晶面高光 | 斗篷扣链、紫晶胸扣、两缕幽魂火（`accentLight`） |
+| Persephone | 六瓣春花（六片花瓣球 + 花心主球） | 额心三瓣花蕊 + 花心点 | 四片春叶 + 叶脉高光、侧腰石榴胸针 + 萼冠 + 高光 |
+| Hestia | 炉火（底部余烬三球 + 两簇侧焰 + 中焰 + 主球） | 三簇金焰 + 浅色焰芯 | 编织披肩（`bodyLight`）、炉火圆徽 + 焰芯、三颗火星（菱形 + 四芒星） |
+
+## v2 相对 v1 的三处修正（继承）
 
 1. **平面立体感**：每位神由 4–10 个「陶土球」（`FlatGreekLobe`）堆叠，每个球先画底色椭圆，再画受光侧硬边轮廓高光（`light` 色），最后画硬边月牙阴影（在椭圆单位空间里解析计算；静止主光为左上 `normalize(-0.60, 0.80)`，动画中主光可绕形态旋转并改变强度）。所有配饰都是硬边实心体，带斜面挤出副本（静止方向 `(0.030, -0.034)`，随主光旋转与伸缩）。全套 15 位神共享同一套 8 色调色板，没有任何渐变/模糊/滤镜，也不靠描边堆层次。
-2. **清晰层级**：剪影 → 一个大型头冠/身体母题 → 2–3 个高对比珐琅点缀 → 干净的脸部留白。头带、月桂、羽冠、晶体都从眉线或身体轮廓里长出来（`layer: .back` 在身体之后、`.front` 在身体之前），不是浮在表面的贴纸。
-3. **有意图的形状语言**：每位神有独立母题与轮廓，见下表；剪影两两 IoU 上限 0.88（实测最大 0.835，zeus/poseidon）。
-
-| 神 | 造型母题 |
-|---|---|
-| Zeus | 风暴云团 + 三尖金冠（圆尖、加厚弧形冠带 + 珐琅高光） |
-| Hera | 青绿披袍陶土 + 五根孔雀羽扇（浅色羽眼 + 深色羽心）+ 眉带宝珠 |
-| Poseidon | 海蓝云团 + 青绿碎浪卷冠 + 浪沫眉带 |
-| Demeter | 橄榄绿丰收陶土 + 三株麦穗（粗麦粒）+ 眉带 |
-| Athena | 石板灰猫头鹰陶土 + 本体色耳羽簇 + 五片金橄榄叶月桂 + 眉带 |
-| Apollo | 琥珀橙太阳陶土 + 九道放射日芒（长短相间）+ 细额环 |
-| Artemis | 靛银月夜陶土 + 粗月牙额冠（带内圈高光） |
-| Ares | 绯红战盔陶土 + 后掠金鬃冠 + 眉带与额心宝石 |
-| Aphrodite | 玫瑰酒红陶土 + 扇贝芒纹冠（圆头肋板 + 沟槽 + 珍珠）+ 眉带 |
-| Hephaestus | 赤铜熔炉陶土 + 金砧冠（砧角、砧面、砧腰、砧脚 + 高光） |
-| Hermes | 翡翠绿信使陶土 + 双翼羽冠（每侧三根羽毛 + 高光）+ 眉带宝石 |
-| Dionysus | 藤紫陶土 + 藤蔓弧 + 三片葡萄叶 + 3-2-1 淡紫葡萄串（`bodyLight`） |
-| Hades | 靛紫兜帽陶土 + 五枚紫水晶（风筝切面）+ 兜帽边 |
-| Persephone | 兰花紫春神陶土 + 五片春叶扇 + 石榴果（`bodyLight`）+ 萼冠 + 高光 |
-| Hestia | 赤陶炉火陶土 + 三簇火焰冠（浅色焰芯）+ 炉边眉带 |
+2. **清晰层级**：剪影 → 头冠 + 身体服饰/徽章 → 2–3 个高对比珐琅点缀 → 干净的脸部留白。头带、月桂、羽冠、晶体都从眉线或身体轮廓里长出来（`layer: .back` 在身体之后、`.front` 在身体之前），不是浮在表面的贴纸。
+3. **有意图的形状语言**：每位神有独立母题与轮廓，见上表；剪影两两 IoU 上限 0.88。
 
 ### 朝向、眼睛摆放、凝视与主光跟随
 
@@ -56,12 +62,12 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 | 文件 | 作用 |
 |---|---|
 | `src/ios/Agent/Bots/FlatGreekModel.swift` | 共享契约：点/矩形/RGB/调色板（含覆盖项）、`FlatGreekGod`、16 表情、13 状态与 `activity(_:)` 映射、`FlatGreekLobe`、`FlatGreekRigPart`、`FlatGreekSpec`、`FlatGreekPose`（含 `lightSwing / lightGain`）/ `lerp`、`FlatGreekFrame` |
-| `src/ios/Agent/Bots/FlatGreekGeometry.swift` | `FlatGreekRig`：调色板派生（`deriveColors`）、2D 仿射、花瓣/叶/麦穗/水晶/弧带/月牙等多边形构造、解析月牙阴影 `shadePolygon(for:light:innerScale:)`（同一求解器反向用于受光侧轮廓高光） |
+| `src/ios/Agent/Bots/FlatGreekGeometry.swift` | `FlatGreekRig`：调色板派生（`deriveColors`）、2D 仿射、花瓣/叶/麦穗/水晶/弧带/月牙/矩形/星形等多边形构造、解析月牙阴影 `shadePolygon(for:light:innerScale:)`（同一求解器反向用于受光侧轮廓高光） |
 | `src/ios/Agent/Bots/FlatGreekFace.swift` | 弯胶囊象牙眼、16 个表情预设、眼睛对放置与位移（`gazeTravel`、gaze / faceOffset / tilt / openness / roll） |
 | `src/ios/Agent/Bots/FlatGreekEngine.swift` | 纯 `Foundation` 引擎：rig 几何（视线弯曲 `followFactor`、摆动主光 `lightAngleDegrees`、月牙阴影 `shadowPolygon`、轮廓高光 `highlightPolygon`、斜面随光旋转/伸缩）、自动适配、姿态变换、13 状态行为、idle 循环与参考眨眼曲线、`lerp` 交叉过渡 |
-| `src/ios/Agent/Bots/FlatGreekCatalog.swift` | 15 位神的 `FlatGreekSpec`（陶土球 + 珐琅配饰 + 8 色调色板） |
+| `src/ios/Agent/Bots/FlatGreekCatalog.swift` | 15 位神的 `FlatGreekSpec`（神域形态陶土球 + 头冠/身体配饰 + 8 色调色板） |
 | `src/ios/Agent/Bots/FlatGreekAvatarView.swift` | SwiftUI `Canvas` + `TimelineView` 视图、状态过渡、`FlatGreekGodPicker` / `FlatGreekGodPickerSheet` |
-| `src/ios/PsycheTests/Standalone/FlatGreekChecks.swift` | 独立 Swift 检查（不依赖 XCTest / SwiftUI，共 6600+ 条断言） |
+| `src/ios/PsycheTests/Standalone/FlatGreekChecks.swift` | 独立 Swift 检查（不依赖 XCTest / SwiftUI，当前 8850 条断言） |
 | `src/ios/PsycheTests/Standalone/FlatGreekContactSheet.swift` | 纯 HTML/SVG 联系表预览（symbol/use 复用，约 2 MB） |
 
 旧的 `Olympus*.swift` / `Grok*.swift` 仍参与编译（fallback / reference），不要删除。
@@ -113,13 +119,13 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 2. 在 `FlatGreekCatalog.swift` 为它写一个 private builder 和 `FlatGreekSpec`：
    - `palette`：`body / accent / ink / ivory`，建议同时给 `accentShade / accentLight`；中调 body 需满足与 ivory 的对比 ≥ 2.0:1、与其他 body 距离 ≥ 0.10；
    - `lobes`：4–10 个 `lobe(x, y, rx, ry, rot:, s:)` 陶土球（`s` 为阴影厚度 0.2–0.42）；
-   - `parts`：2–26 个配饰，用 `leaf / rleaf / band / spike / Rig.wheatEar / Rig.crescent / Rig.crystalPoint / Rig.roundRect / Rig.diamond` 构造，取好 `layer`（`.back` 在身体后、`.front` 在身体前）、`ink` 材质与 `extrude`（高光用 `false`），并给每个 part 唯一 `name`（禁止出现手/武器类词）；
+   - `parts`：2–26 个配饰，用 `backPart / frontPart / bodyPart` 或 `leaf / rleaf / band / spike / Rig.wheatEar / Rig.crescent / Rig.crystalPoint / Rig.roundRect / Rig.rect / Rig.star / Rig.diamond` 构造；头饰用 `backPart`（身体后）或 `frontPart`（身体前），身体服饰/徽章用 `bodyPart`（`front` 层 + `swing: 0`，不随头冠摆动）；`ink` 材质与 `extrude`（高光用 `false`）按需指定，并给每个 part 唯一 `name`（禁止出现手/武器类词）；
    - `face`（眼睛锚点：放在最大主球的正上方居中，`x ≈ 0`、`y ≈ 0.13–0.15`，检查要求落在主球归一化半径 0.35 内）、`leanDegrees`（−8…0，默认为 −4/−5 的右倾）、`restingExpression`、`cycle`。
 3. 在 `spec(for:)` 的 `switch` 里接上 builder，然后运行独立检查与联系表（下面命令 / CI），确认自动适配 448pt、眼睛最后绘制且为实心象牙色、18px 小尺寸可读、剪影与其他神 IoU ≤ 0.88。
 
 ## 验证与预览
 
-独立检查（`ios-build.yml` 中为 "Verify flat Greek avatars" 步骤；当前 7749 条断言全部通过）：
+独立检查（`ios-build.yml` 中为 "Verify flat Greek avatars" 步骤；当前 8850 条断言全部通过）：
 
 ```bash
 xcrun swiftc -O \
@@ -135,7 +141,7 @@ xcrun swiftc -O \
 
 检查范围：catalog/token 解析、调色板约束、spec 几何与月牙阴影面积占比、静止帧（两枚象牙眼最后绘制、无其他 ivory 填充、眼睛尺寸、**静止眼对水平并排**（|Δy| ≤ 0.8px）、每颗有阴影的球都发射 `light` 色轮廓高光、448pt 自动适配与居中、动画 idle 仍在画布内、确定性）、眼睛摆放与凝视跟随（合成单球 rig 验证 gaze 平移恰为 `gazeTravel`、身体按比例部分跟随、月牙随视线摆动且歪头时光向在屏幕保持固定；15 位神逐一验证静止眼对居中对准主球、±gaze 时眼睛位移 ≥ 18px、身体同向部分倾斜、月牙变化、idle 全周期眼睛横向位移 ≥ 12px 且始终留在身体轮廓内）、主光动效（合成单球 + 方形挤出配饰上验证 7 个填充顺序与色调、高光比阴影细且位于相反侧（方向余弦 ≤ −0.85）、`lightSwing ±30°` 时阴影/高光/斜面各转动 ≥ 45°、`lightGain 0.72→1.32` 时阴影加厚 ≥ ×1.2、高光变细 ≥ ×1.05、斜面伸长 ≥ ×1.5、`lightSwing` 钳制 ±48°、`lightGain` 钳制 0.70–1.35；idle 全周期主光摆幅 ≥ 40°、强度跨度 ≥ 0.24；13 状态每态主光摆幅 ≥ 5°、强度跨度 ≥ 0.02）、40×40 像素代理网格（剪影/象牙/配饰/身体占比 + 两两 IoU）、16 表情唯一性 + 左右眼边界最小间距 ≥ 4pt（不重合）+ `neutral/happy/laughing` 等高、13 状态动作幅度与关键断言、idle 循环覆盖与参考眨眼曲线（起始全开、闭合到 ≤ 0.101、回弹峰值 ≥ 1.04、闭合快于睁开）、活动映射、`lerp`（含 `lightSwing / lightGain`）。
 
-联系表：`.github/workflows/flat-greek-preview.yml` 在 push / pull_request（改动 `FlatGreek*.swift` 或 workflow 本身）及 `workflow_dispatch` 时触发，编译运行 `FlatGreekChecks` 与 `FlatGreekContactSheet`，把静态 HTML/SVG 输出到 `build/flat-greek/index.html` 并上传 artifact `flat-greek-avatar-preview`。联系表包含：Zeus 三底色主视觉、动效预览、15 位神 190px 卡片（含明/暗小尺寸）、340px 近景（陶土球/配饰数量与调色板）、Gaze/body/light follow 区块（Zeus / Hera / Hestia × 左看 / 居中 / 右看 / 上看 / 下看 显式姿态）、**Key light sweep — Zeus** 区块（Orbit `lightSwing −30°…+30°` 与 Strength `lightGain 0.72…1.32` 两行显式姿态，身体不动只动光）、20–84pt 明暗尺寸表、4 位神 × 16 表情、2 位神 × 13 状态、Zeus 关键帧序列（眨眼 / wink / celebrate / thinking / sleeping）、选择器与设置页场景模拟、设计说明与全套调色板色卡。
+联系表：`.github/workflows/flat-greek-preview.yml` 在 push / pull_request（改动 `FlatGreek*.swift` 或 workflow 本身）及 `workflow_dispatch` 时触发，编译运行 `FlatGreekChecks` 与 `FlatGreekContactSheet`，把静态 HTML/SVG 输出到 `build/flat-greek/index.html` 并上传 artifact `flat-greek-avatar-preview`。联系表包含：Zeus 三底色主视觉、动效预览、15 位神 190px 卡片（含明/暗小尺寸）、340px 近景（陶土球/配饰数量与调色板）、Gaze/body/light follow 区块（Zeus / Hera / Hestia × 左看 / 居中 / 右看 / 上看 / 下看 显式姿态）、**Key light sweep — Zeus** 区块（Orbit `lightSwing −30°…+30°` 与 Strength `lightGain 0.72…1.32` 两行显式姿态，身体不动只动光）、20–84pt 明暗尺寸表、4 位神 × 16 表情、2 位神 × 13 状态、Zeus 关键帧序列（眨眼 / wink / celebrate / thinking / sleeping）、选择器与设置页场景模拟、v3 设计说明（神域形态 + 身体配饰）与全套调色板色卡。
 
 动效预览：在 macOS 上 `FlatGreekContactSheet` 额外用 CoreGraphics 位图填充 + ImageIO GIF 编码 + CoreText 标签，按 0.06s 帧间隔逐帧渲染真实引擎输出到 `build/flat-greek/motion/`，并嵌进联系表顶部的 "Motion previews" 区块：
 

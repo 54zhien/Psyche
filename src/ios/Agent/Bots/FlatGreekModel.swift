@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Flat Greek Avatar Model (v2 — cel-shaded clay / enamel relics)
+// MARK: - Flat Greek Avatar Model (v3 — domain-form clay / enamel relics)
 //
 // Pure, flat vector avatars for the Greek gods. Every god is sculpted from
 // a handful of soft "clay" lobes (a storm cloud, a draped robe, a wave

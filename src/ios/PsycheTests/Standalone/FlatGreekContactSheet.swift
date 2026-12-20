@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 import CoreText
 #endif
 
-/// Offline Flat Greek v2 contact sheet generator.
+/// Offline Flat Greek v3 contact sheet generator.
 ///
 /// Usage: `flat-greek-contact-sheet [output.html]`
 /// Defaults to `build/flat-greek/index.html` and creates parent directories.
