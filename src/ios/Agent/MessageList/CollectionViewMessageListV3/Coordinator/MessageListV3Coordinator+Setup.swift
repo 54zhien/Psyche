@@ -244,6 +244,9 @@ private final class MessageListSheetOverlayHost: UIHostingController<SheetOverla
         super.viewWillAppear(animated)
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, let collectionView {
             bindScrollEdges(to: collectionView)
+            // Bind before the push transition starts and let the list engage the native edge
+            // effect on its first laid-out frame, instead of only after `viewDidAppear`.
+            (parent as? MessageListViewController)?.updateTopScrollEdgeVisibilityIfNeeded()
         }
     }
 
@@ -251,7 +254,11 @@ private final class MessageListSheetOverlayHost: UIHostingController<SheetOverla
         super.viewDidAppear(animated)
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, let collectionView {
             bindScrollEdges(to: collectionView)
-            collectionView.settlePsycheScrollEdgeEffect()
+            if let list = parent as? MessageListViewController {
+                list.updateTopScrollEdgeVisibilityIfNeeded()
+            } else {
+                collectionView.settlePsycheScrollEdgeEffect()
+            }
         }
     }
 
