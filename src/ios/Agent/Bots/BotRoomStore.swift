@@ -175,6 +175,15 @@ final class BotRoomStore: ObservableObject {
         return .success(updated)
     }
 
+    /// Toggles a room's star (pinned) state without bumping `updatedAt`, so
+    /// starring preserves the room's list timestamp and secondary sort order.
+    func togglePin(roomId: String) async {
+        guard var targetRoom = await resolveRoom(roomId) else { return }
+        targetRoom.pinnedAt = targetRoom.isPinned ? nil : Date()
+        await ChatStore.shared.upsertRoom(targetRoom)
+        await reload()
+    }
+
     // MARK: - Advanced Room Settings & Planning Mutations
 
     /// Applies an arbitrary update block to an existing room through the same

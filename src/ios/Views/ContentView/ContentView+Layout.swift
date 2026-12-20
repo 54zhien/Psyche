@@ -5,17 +5,23 @@ enum HomeNavRoute: Hashable {
 }
 
 enum HomeFilterKind: String, CaseIterable, Identifiable {
-    case bots
-    case privateBots
-    case rooms
+    case working
+    case needsReply
+    case paused
+    case idle
+    case failed
+    case scheduled
 
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
         switch self {
-        case .bots: "Bot"
-        case .privateBots: "Private"
-        case .rooms: "Rooms"
+        case .working: "Working"
+        case .needsReply: "Needs Reply"
+        case .paused: "Paused"
+        case .idle: "Idle"
+        case .failed: "Failed"
+        case .scheduled: "Scheduled"
         }
     }
 }
