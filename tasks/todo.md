@@ -217,5 +217,10 @@
 - [x] 新建按钮实测宽度并彻底挤出屏幕
 
 ### 验证
-- [ ] 静态检查 + 提交 push + CI ios-build.yml 成功
-- [ ] 下载新 IPA 替换 `artifacts/ipa/` 旧包并报告
+- [x] 静态检查 + 提交 push + CI ios-build.yml 成功（9ac0375 首跑 50619010444 因 FloatingMediaSheet `panelCornerRadius` 跨 MainActor 编译失败 → 6f26c01 修复，50620132527 success）
+- [x] 下载新 IPA 替换 `artifacts/ipa/` 旧包并报告（Psyche-0.1.0-6f26c01-unsigned.ipa，93,520,172 B，SHA-256 a4da750e84df957d5beccf9207d1109786cf33f41c94410723f43805d8dcaf07）
+
+### Review
+- 全部四项（A 输入区/模型面板/发送/加号菜单、B 照片相机悬浮、C 侧边对话、D 首页搜索）已提交并构建成功，待真机验证。
+- 未完成/待确认：侧边对话分页手势与页内横向滚动仲裁未改；侧边宿主仍为原 overlay（未改窗口级）；侧边 `attach` 仍走 `SideThreadPanelHost.onAppear/onChange(pageContext)`。
+- 遗留隐患：`sideThreadPanelPage` 放宽后，若 `navigationPath` 在非 Bot 页但栈顶会话带 `botId` 且非 child 会显示胶囊，需真机确认不误显示。
