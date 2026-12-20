@@ -21,13 +21,6 @@ import UniformTypeIdentifiers
 import WebKit
 
 extension AIChatView {
-    func openComposerModelSheet() {
-        guard !voiceInputActive, speechManager.state != .recording else { return }
-        dismissChatKeyboard()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        showModelPicker = true
-    }
-
     func dismissChatKeyboard() {
         inputFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -430,8 +423,8 @@ extension AIChatView {
     }
 
     /// [T-ipad-composer-resize] Wraps the text field with its (optional) fixed
-    /// height and the unfocused tap/long-press shield. The resize handle is
-    /// attached to the row itself by `composerRow`.
+    /// height and the unfocused tap shield. The resize handle is attached to
+    /// the row itself by `composerRow`.
     ///
     /// `.fixedSize(vertical:)` and an explicit `.frame(height:)` are mutually
     /// exclusive: fixedSize asks the view for its intrinsic height, which is
@@ -447,16 +440,12 @@ extension AIChatView {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
-            // While unfocused, intercept taps (focus keyboard) and long-presses (expand into
-            // the Model & Thinking sheet) above the UIKit UITextView so UITextView never
-            // swallows the long-press with a text-loupe gesture.
+            // While unfocused, intercept taps (focus keyboard) above the UIKit
+            // UITextView so a tap reliably raises the keyboard.
             if !inputFocused && !voiceInputActive && speechManager.state != .recording {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { inputFocused = true }
-                    .onLongPressGesture(minimumDuration: 0.38) {
-                        openComposerModelSheet()
-                    }
             }
         }
     }

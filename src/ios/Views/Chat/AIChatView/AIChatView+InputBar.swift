@@ -187,17 +187,10 @@ extension AIChatView {
                 .overlay {
                     ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
                 }
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.45)
-                        .onEnded { _ in
-                            guard !voiceInputActive,
-                                  speechManager.state != .recording,
-                                  !inputHasSelection,
-                                  !vm.showSlashMenu,
-                                  !vm.showMentionMenu else { return }
-                            openComposerModelSheet()
-                        }
-                )
+                // Lets the pull-up sheet host anchor its handle and sheet to the
+                // capsule's actual frame (keyboard, voice, edit, attachments,
+                // multiline growth), instead of a hard-coded bottom offset.
+                .composerPullUpSheetAnchor()
                 // [T-ios-de-voice-toolbar] Observe the usable control row width.
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width - 2 * PsycheComposerGeometry.horizontalPadding
@@ -206,7 +199,6 @@ extension AIChatView {
                     inputBottomRowWidth = w
                 }
             }
-            .modifier(ComposerZoomSourceModifier(id: "composerModelSheet", namespace: composerSheetNamespace))
             .onReceive(speechManager.$recognizedText) { text in
                 guard speechManager.state == .recording || !text.isEmpty else { return }
                 // Append only the new delta to preserve existing input text
@@ -220,7 +212,9 @@ extension AIChatView {
             .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
             .frame(maxWidth: maxContentWidth)
             .padding(.horizontal, insets.leading)
-            .padding(.top, PsycheSpacing.xs)
+            // Reserve the pull-up handle band above the capsule. The extra
+            // space grows the bar upward (capsule stays bottom-anchored).
+            .padding(.top, PsycheSpacing.xs + ComposerPullUpSheetMetrics.reservedTopHeight)
             .padding(.bottom, insets.bottom)
             .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
