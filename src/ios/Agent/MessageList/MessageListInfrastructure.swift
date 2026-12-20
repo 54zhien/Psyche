@@ -1113,6 +1113,12 @@ final class MessageListViewController: UIViewController {
     private var bottomScrollEdgeHostView: UIView?
     private var bottomScrollEdgeHostSpacer: UIView?
 
+    /// One-shot iOS 26 settle state for the current appearance. The native top edge effect only
+    /// renders after the first content move, so it must be engaged as soon as the list has
+    /// scrolled content on screen (not when `viewDidAppear` finally fires after the push).
+    private var scrollEdgeEffectEngaged = false
+    private var scrollEdgeSettleScheduled = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -1145,10 +1151,20 @@ final class MessageListViewController: UIViewController {
         installTopScrollEdgeHostIfAvailable()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
+            prepareScrollEdgeEffectForAppearance()
+        }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            collectionView.settlePsycheScrollEdgeEffect()
+            // Re-arm and settle once the push completes as well: an early nudge fired during
+            // the transition can be dropped by the system, so this matches the previous
+            // guaranteed `viewDidAppear` settle while the early path covers the first frames.
+            prepareScrollEdgeEffectForAppearance()
         }
     }
 
@@ -1249,6 +1265,18 @@ final class MessageListViewController: UIViewController {
         updateTopScrollEdgeVisibilityIfNeeded()
     }
 
+    /// Re-arms the iOS 26 scroll-edge settle for a new appearance. SwiftUI can reuse the
+    /// hosting controller across pushes, so the native effect has to be engaged again for each
+    /// presentation — before the push transition finishes if possible.
+    @available(iOS 26.0, *)
+    private func prepareScrollEdgeEffectForAppearance() {
+        guard !MacOS27GlassWorkaround.isActive else { return }
+        scrollEdgeEffectEngaged = false
+        collectionView.topEdgeEffect.style = .soft
+        collectionView.bottomEdgeEffect.style = .soft
+        updateTopScrollEdgeVisibilityIfNeeded()
+    }
+
     @available(iOS 26.0, *)
     func updateTopScrollEdgeVisibilityIfNeeded() {
         guard !MacOS27GlassWorkaround.isActive, let collectionView else { return }
@@ -1260,6 +1288,46 @@ final class MessageListViewController: UIViewController {
         if let host = topScrollEdgeHostView {
             let extra = max(PsycheMetrics.Conversation.topFadeExtraHeight, topScrollEdgeExtensionHeight)
             host.isHidden = !shouldShow || extra <= 0.5 || host.frame.isEmpty
+        }
+        if shouldShow, !scrollEdgeEffectEngaged, !scrollEdgeSettleScheduled {
+            scheduleScrollEdgeEffectSettleIfNeeded()
+        }
+    }
+
+    /// Schedules the 1pt settle nudge for the first laid-out frame that has scrolled content,
+    /// during `viewWillAppear`/the first layout pass instead of waiting for `viewDidAppear`
+    /// (which only runs after a push transition completes) or the next user scroll.
+    ///
+    /// If the nudge cannot run yet (off-screen, not laid out, user is dragging, or the list is
+    /// still loading), `scrollEdgeEffectEngaged` stays false so the next layout/scroll event
+    /// retries.
+    @available(iOS 26.0, *)
+    private func scheduleScrollEdgeEffectSettleIfNeeded() {
+        guard !MacOS27GlassWorkaround.isActive,
+              !scrollEdgeEffectEngaged,
+              !scrollEdgeSettleScheduled,
+              let collectionView,
+              collectionView.window != nil,
+              collectionView.bounds.height > 0 else { return }
+        let topThreshold = -collectionView.adjustedContentInset.top + 2
+        guard collectionView.contentOffset.y > topThreshold else { return }
+        scrollEdgeSettleScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let cv = self.collectionView, cv.window != nil else {
+                    self.scrollEdgeSettleScheduled = false
+                    return
+                }
+                // Keep `scrollEdgeSettleScheduled` true while refreshing visibility so the
+                // nested call cannot queue a second settle.
+                self.updateTopScrollEdgeVisibilityIfNeeded()
+                self.scrollEdgeSettleScheduled = false
+                guard !self.scrollEdgeEffectEngaged, !cv.topEdgeEffect.isHidden else { return }
+                if cv.settlePsycheScrollEdgeEffect() {
+                    self.scrollEdgeEffectEngaged = true
+                }
+            }
         }
     }
 
