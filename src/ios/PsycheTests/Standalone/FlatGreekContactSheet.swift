@@ -4,6 +4,12 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
+#if canImport(CoreGraphics) && canImport(ImageIO) && canImport(UniformTypeIdentifiers)
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+import CoreText
+#endif
 
 /// Offline Flat Greek v2 contact sheet generator.
 ///
@@ -21,7 +27,6 @@ enum FlatGreekContactSheet {
         let outputPath = arguments.count > 1 && !arguments[1].isEmpty ? arguments[1] : "build/flat-greek/index.html"
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let outputURL = URL(fileURLWithPath: outputPath, relativeTo: cwd).standardizedFileURL
-        let html = buildHTML()
 
         do {
             try FileManager.default.createDirectory(
@@ -29,8 +34,16 @@ enum FlatGreekContactSheet {
                 withIntermediateDirectories: true,
                 attributes: nil
             )
+            // Animated GIFs are rendered alongside the HTML when CoreGraphics /
+            // ImageIO are available (macOS CI). Elsewhere the sheet is HTML-only.
+            let motionDirectory = outputURL.deletingLastPathComponent().appendingPathComponent("motion", isDirectory: true)
+            let motion = writeMotionPreviews(into: motionDirectory)
+            let html = buildHTML(motion: motion)
             try html.write(to: outputURL, atomically: true, encoding: .utf8)
             print("Wrote \(outputURL.path) (\(html.utf8.count) bytes)")
+            for clip in motion {
+                print("Linked motion \(clip.file)")
+            }
         } catch {
             print("Failed to write \(outputURL.path): \(error)")
             exit(1)
@@ -94,7 +107,7 @@ enum FlatGreekContactSheet {
 
     // MARK: - HTML assembly
 
-    private static func buildHTML() -> String {
+    private static func buildHTML(motion: [FlatGreekMotionClip]) -> String {
         let sheet = Sheet()
         var out: [String] = []
         let gods = FlatGreekGod.allCases
@@ -147,6 +160,18 @@ enum FlatGreekContactSheet {
         out.append(spotCard(id: zeusID, label: "Warm · parchment card", cls: "warm", size: 300))
         out.append(spotCard(id: zeusID, label: "Dark · night card", cls: "dark", size: 300))
         out.append("</div></section>")
+
+        // Motion previews (animated GIFs rendered by the Swift engine on CI)
+        if !motion.isEmpty {
+            out.append("<section class=\"section\"><h2>Motion previews — animated GIFs</h2>")
+            out.append("<p class=\"sub\">Frame-by-frame renders of the same Swift engine the app runs (poses sampled every 0.06s). They show live breathing, gaze drift and blinking, the full idle cycle, and how the app's 0.32s pose cross-fade moves between all 13 activity states.</p>")
+            out.append("<div class=\"motion-grid\">")
+            for clip in motion {
+                let cls = clip.width > 420 ? "motion-card wide" : "motion-card"
+                out.append("<figure class=\"\(cls)\"><img src=\"\(clip.file)\" alt=\"\(clip.title)\" width=\"\(clip.width)\" height=\"\(clip.height)\" loading=\"lazy\"><figcaption><strong>\(clip.title)</strong><span>\(clip.detail)</span></figcaption></figure>")
+            }
+            out.append("</div></section>")
+        }
 
         // All 15 gods
         out.append("<section class=\"section\"><h2>All 15 gods</h2>")
@@ -515,6 +540,14 @@ enum FlatGreekContactSheet {
       .size-row, .anatomy .size-row { grid-template-columns: 1fr; }
       .strip { grid-template-columns: 1fr; }
     }
+    .motion-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+    .motion-card { margin: 0; background: var(--bg-soft); border: 1px solid var(--line); border-radius: 22px; padding: 12px; flex: 1 1 280px; display: flex; flex-direction: column; align-items: center; }
+    .motion-card.wide { flex-basis: 100%; align-items: stretch; }
+    .motion-card img { display: block; width: auto; max-width: 100%; height: auto; border-radius: 14px; background: #F6F1E7; }
+    .motion-card.wide img { margin: 0 auto; }
+    .motion-card figcaption { margin-top: 10px; align-self: stretch; }
+    .motion-card strong { display: block; font-size: 13.5px; letter-spacing: -0.005em; }
+    .motion-card span { display: block; font-size: 11.5px; line-height: 1.5; color: var(--muted); margin-top: 3px; }
     @media (max-width: 560px) {
       .page { padding: 28px 16px 52px; }
       h1 { font-size: 34px; }
@@ -522,3 +555,287 @@ enum FlatGreekContactSheet {
     }
     """
 }
+
+// MARK: - Motion previews (animated GIFs)
+
+private struct FlatGreekMotionClip: Sendable {
+    let file: String
+    let title: String
+    let detail: String
+    let width: Int
+    let height: Int
+}
+
+private static func writeMotionPreviews(into directory: URL) -> [FlatGreekMotionClip] {
+#if canImport(CoreGraphics) && canImport(ImageIO) && canImport(UniformTypeIdentifiers)
+    return FlatGreekMotionGIF.writeAll(into: directory)
+#else
+    _ = directory
+    return []
+#endif
+}
+
+#if canImport(CoreGraphics) && canImport(ImageIO) && canImport(UniformTypeIdentifiers)
+
+/// Renders a few short animated GIF loops straight from `FlatGreekEngine`
+/// using CoreGraphics (bitmap fills) + ImageIO (GIF encoding) + CoreText
+/// (labels). Only compiled on Apple platforms; the HTML sheet is unchanged
+/// elsewhere.
+private enum FlatGreekMotionGIF {
+
+    static let frameDelay = 0.06
+    static let cardBackground = FlatGreekRGB(hex: 0xF6F1E7)
+    static let labelInk = FlatGreekRGB(hex: 0x4A3F58)
+
+    static func writeAll(into directory: URL) -> [FlatGreekMotionClip] {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        } catch {
+            print("Failed to create motion directory: \(error)")
+            return []
+        }
+        var clips: [FlatGreekMotionClip] = []
+        if let clip = writeLineupIdle(into: directory) { clips.append(clip) }
+        if let clip = writeZeusIdleCycle(into: directory) { clips.append(clip) }
+        if let clip = writeZeusStates(into: directory) { clips.append(clip) }
+        return clips
+    }
+
+    // MARK: Clips
+
+    /// All 15 gods breathing/blinking side by side for 4.8 seconds.
+    static func writeLineupIdle(into directory: URL) -> FlatGreekMotionClip? {
+        let gods = FlatGreekGod.allCases
+        let specs = gods.map { FlatGreekCatalog.spec(for: $0) }
+        let cols = 5
+        let rows = 3
+        let cellW = 160
+        let cellH = 158
+        let width = cols * cellW
+        let height = rows * cellH
+        let icon = 132.0
+        let duration = 4.8
+        let frames = Int((duration / frameDelay).rounded())
+        let url = directory.appendingPathComponent("lineup-idle.gif")
+        let ok = encodeGIF(to: url, width: width, height: height, frameCount: frames) { index, ctx in
+            let t = Double(index) * frameDelay
+            for (i, spec) in specs.enumerated() {
+                let col = i % cols
+                let row = i / cols
+                let frame = FlatGreekEngine.frame(spec: spec, state: .idle, time: t)
+                let cellX = Double(col * cellW)
+                let cellY = Double(row * cellH)
+                let x = cellX + (Double(cellW) - icon) * 0.5
+                draw(frame, in: ctx, x: x, y: cellY + 4, size: icon)
+                drawCenteredText(
+                    gods[i].displayName,
+                    in: ctx,
+                    centerX: cellX + Double(cellW) * 0.5,
+                    baselineY: cellY + Double(cellH) - 12,
+                    fontSize: 12.5,
+                    color: labelInk
+                )
+            }
+        }
+        guard ok else { return nil }
+        print("Wrote motion \(url.lastPathComponent) (\(frames) frames, \(String(format: "%.2f", duration))s)")
+        return FlatGreekMotionClip(
+            file: "motion/lineup-idle.gif",
+            title: "All 15 gods · idle lineup",
+            detail: "4.8s — breathing, swaying crowns and per-god gaze drift; every god auto-blinks once and several catch the wink or curious block of their idle cycle. Row-major catalog order: Zeus … Hestia.",
+            width: width,
+            height: height
+        )
+    }
+
+    /// One full 10.22s Zeus idle cycle: calm → blink → wink block → curious block.
+    static func writeZeusIdleCycle(into directory: URL) -> FlatGreekMotionClip? {
+        let spec = FlatGreekCatalog.spec(for: .zeus)
+        let total = spec.cycle.reduce(0) { $0 + max(0.05, $1.duration) }
+        let frames = max(1, Int((total / frameDelay).rounded(.down)))
+        let size = 256
+        let url = directory.appendingPathComponent("zeus-idle-cycle.gif")
+        let ok = encodeGIF(to: url, width: size, height: size, frameCount: frames) { index, ctx in
+            let t = Double(index) * frameDelay
+            let frame = FlatGreekEngine.frame(spec: spec, state: .idle, time: t)
+            draw(frame, in: ctx, x: 0, y: 0, size: Double(size))
+        }
+        guard ok else { return nil }
+        print("Wrote motion \(url.lastPathComponent) (\(frames) frames, \(String(format: "%.2f", total))s)")
+        return FlatGreekMotionClip(
+            file: "motion/zeus-idle-cycle.gif",
+            title: "Zeus · full idle cycle",
+            detail: "10.22s loop — calm breathing, gaze drift and auto-blink, then the 0.42s wink block and the 1.6s curious block before looping.",
+            width: size,
+            height: size
+        )
+    }
+
+    /// Zeus walking all 13 activity states with the view's 0.32s cross-fade.
+    static func writeZeusStates(into directory: URL) -> FlatGreekMotionClip? {
+        let spec = FlatGreekCatalog.spec(for: .zeus)
+        let states = FlatGreekState.allCases
+        let hold = 1.5
+        let transition = 0.32
+        let segment = hold + transition
+        let total = Double(states.count) * segment
+        let frames = Int((total / frameDelay).rounded())
+        let size = 256
+        let icon = 232.0
+        let url = directory.appendingPathComponent("zeus-states.gif")
+        let ok = encodeGIF(to: url, width: size, height: size, frameCount: frames) { index, ctx in
+            let t = Double(index) * frameDelay
+            let wrapped = t.truncatingRemainder(dividingBy: total)
+            let seg = min(states.count - 1, max(0, Int(wrapped / segment)))
+            let local = wrapped - Double(seg) * segment
+            let state = states[seg]
+            let frame: FlatGreekFrame
+            if local < transition {
+                let previous = states[(seg + states.count - 1) % states.count]
+                let poseA = FlatGreekEngine.pose(spec: spec, state: previous, time: t)
+                let poseB = FlatGreekEngine.pose(spec: spec, state: state, time: t)
+                let k = local / transition
+                let eased = k * k * (3 - 2 * k)
+                let pose = FlatGreekPose.lerp(poseA, poseB, t: eased)
+                frame = FlatGreekEngine.render(spec: spec, pose: pose, time: t)
+            } else {
+                frame = FlatGreekEngine.frame(spec: spec, state: state, time: t)
+            }
+            draw(frame, in: ctx, x: (Double(size) - icon) * 0.5, y: 2, size: icon)
+            drawCenteredText(
+                state.rawValue,
+                in: ctx,
+                centerX: Double(size) * 0.5,
+                baselineY: Double(size) - 10,
+                fontSize: 15,
+                color: labelInk
+            )
+        }
+        guard ok else { return nil }
+        print("Wrote motion \(url.lastPathComponent) (\(frames) frames, \(String(format: "%.2f", total))s)")
+        return FlatGreekMotionClip(
+            file: "motion/zeus-states.gif",
+            title: "Zeus · 13 activity states",
+            detail: "23.7s reel — idle, thinking, working, streaming, waiting, happy, celebrate, sleeping, wink, curious, surprised, confused, sad; each held 1.5s with the app's 0.32s pose cross-fade.",
+            width: size,
+            height: size
+        )
+    }
+
+    // MARK: GIF encoding
+
+    static func encodeGIF(
+        to url: URL,
+        width: Int,
+        height: Int,
+        frameCount: Int,
+        body: (Int, CGContext) -> Void
+    ) -> Bool {
+        guard frameCount > 0 else { return false }
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.gif.identifier as CFString, frameCount, nil
+        ) else {
+            print("GIF destination failed: \(url.lastPathComponent)")
+            return false
+        }
+        let fileProperties: [String: Any] = [
+            kCGImagePropertyGIFDictionary as String: [
+                kCGImagePropertyGIFLoopCount as String: 0
+            ]
+        ]
+        CGImageDestinationSetProperties(destination, fileProperties as CFDictionary)
+        let frameProperties: [String: Any] = [
+            kCGImagePropertyGIFDictionary as String: [
+                kCGImagePropertyGIFDelayTime as String: frameDelay,
+                kCGImagePropertyGIFUnclampedDelayTime as String: frameDelay
+            ]
+        ]
+        for index in 0..<frameCount {
+            guard let ctx = makeContext(width: width, height: height) else {
+                print("GIF context failed: \(url.lastPathComponent)")
+                return false
+            }
+            body(index, ctx)
+            guard let image = ctx.makeImage() else {
+                print("GIF image failed: \(url.lastPathComponent)")
+                return false
+            }
+            CGImageDestinationAddImage(destination, image, frameProperties as CFDictionary)
+        }
+        guard CGImageDestinationFinalize(destination) else {
+            print("GIF finalize failed: \(url.lastPathComponent)")
+            return false
+        }
+        return true
+    }
+
+    static func makeContext(width: Int, height: Int) -> CGContext? {
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.setShouldAntialias(true)
+        ctx.setAllowsAntialiasing(true)
+        // Map canvas coordinates (top-left origin, +y down) onto the bitmap.
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(red: cardBackground.r, green: cardBackground.g, blue: cardBackground.b, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+        return ctx
+    }
+
+    static func draw(_ frame: FlatGreekFrame, in ctx: CGContext, x: Double, y: Double, size: Double) {
+        let scale = size / FlatGreekEngine.canvasSize
+        ctx.saveGState()
+        ctx.translateBy(x: CGFloat(x), y: CGFloat(y))
+        ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        for fill in frame.fills {
+            ctx.setFillColor(red: fill.color.r, green: fill.color.g, blue: fill.color.b, alpha: 1)
+            for polygon in fill.polygons where polygon.count >= 3 {
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: polygon[0].x, y: polygon[0].y))
+                for point in polygon.dropFirst() {
+                    ctx.addLine(to: CGPoint(x: point.x, y: point.y))
+                }
+                ctx.closePath()
+                // The engine never emits even-odd fills; plain fill is exact.
+                ctx.fillPath()
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawCenteredText(
+        _ text: String,
+        in ctx: CGContext,
+        centerX: Double,
+        baselineY: Double,
+        fontSize: Double,
+        color: FlatGreekRGB
+    ) {
+        let font = CTFontCreateWithName("Helvetica-Bold" as CFString, CGFloat(fontSize), nil)
+        let cgColor = CGColor(red: color.r, green: color.g, blue: color.b, alpha: 1)
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): cgColor
+        ]
+        let attributed = NSAttributedString(string: text, attributes: attributes)
+        let line = CTLineCreateWithAttributedString(attributed)
+        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        ctx.saveGState()
+        // The bitmap context is y-flipped; flip locally so glyphs stay upright.
+        ctx.translateBy(x: CGFloat(centerX - width * 0.5), y: CGFloat(baselineY))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.textMatrix = .identity
+        ctx.textPosition = .zero
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+    }
+}
+
+#endif

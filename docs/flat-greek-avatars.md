@@ -131,4 +131,12 @@ xcrun swiftc -O \
 
 检查范围：catalog/token 解析、调色板约束、spec 几何与月牙阴影面积占比、静止帧（两枚象牙眼最后绘制、无其他 ivory 填充、眼睛尺寸/位置/右上凝视、448pt 自动适配与居中、动画 idle 仍在画布内、确定性）、40×40 像素代理网格（剪影/象牙/配饰/身体占比 + 两两 IoU）、16 表情唯一性、13 状态动作幅度与关键断言、idle 循环覆盖与眨眼、活动映射、`lerp`。
 
-联系表：`.github/workflows/flat-greek-preview.yml` 在 push / pull_request（改动 `FlatGreek*.swift` 或 workflow 本身）及 `workflow_dispatch` 时触发，编译运行 `FlatGreekChecks` 与 `FlatGreekContactSheet`，把静态 HTML/SVG 输出到 `build/flat-greek/index.html` 并上传 artifact `flat-greek-avatar-preview`。联系表包含：Zeus 三底色主视觉、15 位神 190px 卡片（含明/暗小尺寸）、340px 近景（陶土球/配饰数量与调色板）、20–84pt 明暗尺寸表、4 位神 × 16 表情、2 位神 × 13 状态、Zeus 关键帧序列（眨眼 / wink / celebrate / thinking / sleeping）、选择器与设置页场景模拟、设计说明与全套调色板色卡。
+联系表：`.github/workflows/flat-greek-preview.yml` 在 push / pull_request（改动 `FlatGreek*.swift` 或 workflow 本身）及 `workflow_dispatch` 时触发，编译运行 `FlatGreekChecks` 与 `FlatGreekContactSheet`，把静态 HTML/SVG 输出到 `build/flat-greek/index.html` 并上传 artifact `flat-greek-avatar-preview`。联系表包含：Zeus 三底色主视觉、动效预览、15 位神 190px 卡片（含明/暗小尺寸）、340px 近景（陶土球/配饰数量与调色板）、20–84pt 明暗尺寸表、4 位神 × 16 表情、2 位神 × 13 状态、Zeus 关键帧序列（眨眼 / wink / celebrate / thinking / sleeping）、选择器与设置页场景模拟、设计说明与全套调色板色卡。
+
+动效预览：在 macOS 上 `FlatGreekContactSheet` 额外用 CoreGraphics 位图填充 + ImageIO GIF 编码 + CoreText 标签，按 0.06s 帧间隔逐帧渲染真实引擎输出到 `build/flat-greek/motion/`，并嵌进联系表顶部的 "Motion previews" 区块：
+
+- `motion/lineup-idle.gif`：15 位神 5×3 同屏 idle 4.8s（呼吸、头冠摆动、视线漂移、每人自动眨眼一次，部分神在片段内触发 wink / curious 块）。
+- `motion/zeus-idle-cycle.gif`：Zeus 完整 10.22s idle 循环（平稳 → 眨眼 → wink 0.42s → curious 1.6s → 循环）。
+- `motion/zeus-states.gif`：Zeus 13 个状态轮播（每态停留 1.5s，状态间用与视图一致的 0.32s smoothstep `FlatGreekPose.lerp` 交叉过渡）。
+
+非 Apple 平台上（`canImport(CoreGraphics)` 为假）联系表只输出 HTML，不生成 GIF，也不影响检查。联系表 HTML 在动效 GIF 未生成时不显示该区块。
