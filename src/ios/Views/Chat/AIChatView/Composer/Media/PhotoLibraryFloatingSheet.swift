@@ -710,7 +710,7 @@ private struct PhotoLibraryGridCell: View {
     let isVideo: Bool
     let duration: TimeInterval
     let cachedThumbnail: () -> UIImage?
-    let requestThumbnail: (@escaping (UIImage?) -> Void) -> PHImageRequestID
+    let requestThumbnail: ((UIImage?) -> Void) -> PHImageRequestID
     let cancelThumbnailRequest: (PHImageRequestID) -> Void
     let onCellAppear: () -> Void
     let onTap: () -> Void

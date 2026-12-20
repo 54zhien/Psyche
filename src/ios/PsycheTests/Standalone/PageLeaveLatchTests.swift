@@ -144,16 +144,16 @@ check("hook action still runs only for committed leaves (cancelled swipe skipped
 check("hook refreshes both closures on update",
       hookFile.contains("controller.action = action\n        controller.onWillAppear = onWillAppear"))
 check("chat latches leaving first, then releases focus as before (8bb07702c kept)",
-      chat.contains("ViewWillDisappearHook(action: { [composerActions, pageLeaveLatch] in\n            pageLeaveLatch.markLeaving()\n            _ = composerActions.send(.releaseFocus)")
+      chat.contains("ViewWillDisappearHook(action: { [composerActions, composerAttachmentPanel, pageLeaveLatch] in\n            pageLeaveLatch.markLeaving()\n            composerAttachmentPanel.cancel()\n            _ = composerActions.send(.releaseFocus)")
       && chat.contains("released the keyboard before the transition"))
 check("hook closures capture the latch, not the view",
       chat.contains("}, onWillAppear: { [pageLeaveLatch] in\n            pageLeaveLatch.markAppeared()"))
 check("onAppear clears the latch too",
       chat.contains("isChatViewVisible = true\n            pageLeaveLatch.markAppeared()"))
 check("draft 0.6 s autofocus uses the guard",
-      chat.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {\n                    guard !hasOverlayPresented, canRunDelayedComposerFocus(\"draft\") else { return }"))
+      chat.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {\n                    guard composerFocusLossRevision == focusRevision,\n                          !hasOverlayPresented, canRunDelayedComposerFocus(\"draft\") else { return }"))
 check("after-reply 1.5 s autofocus uses the guard",
-      chat.contains("guard !hasOverlayPresented, canRunDelayedComposerFocus(\"after-reply\") else { return }"))
+      chat.contains("guard composerFocusLossRevision == focusRevision,\n                              !hasOverlayPresented, canRunDelayedComposerFocus(\"after-reply\") else { return }"))
 check("share 0.3 s and transfer 0.6 s use the guard",
       share.contains("guard self.canRunDelayedComposerFocus(\"share\") else { return }")
       && share.contains("guard self.canRunDelayedComposerFocus(\"transfer\") else { return }"))

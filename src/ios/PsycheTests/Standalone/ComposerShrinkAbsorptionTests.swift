@@ -257,7 +257,7 @@ check("the glide is additive, presentation-only and honours Reduce Motion",
       glideFn.contains("glide.isAdditive = true") && glideFn.contains("CABasicAnimation(keyPath: \"bounds.origin\")")
       && glideFn.contains("!UIAccessibility.isReduceMotionEnabled") && !code(glideFn).contains("layoutIfNeeded"))
 check("the composer reports its undebounced height, on-screen samples only",
-      inputBar.contains("if onscreen {\n                    latestInputBarFrameH = newH\n                    composerLiveHeight.report(newH)\n                }"))
+      inputBar.contains("if onscreen {\n                    composerLiveHeight.report(newH)\n                }"))
 check("the chat's list gets the live height; the debounce itself is untouched",
       messagesArea.contains("composerLiveHeight: composerLiveHeight")
       && inputBar.contains("try? await Task.sleep(for: .milliseconds(380))")

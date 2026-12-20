@@ -22,27 +22,6 @@ import WebKit
 
 private let psycheLogger = AppLogger(category: "PsycheURL")
 
-/// Theme-colored horizontal ellipse for the send control, shared by the main
-/// chat composer and group chat rooms so send / queue / stop / round-stop all
-/// keep the same capsule shape instead of morphing circle ↔ ellipse.
-///
-/// Uses the interactive primary theme tokens: light mode = black ellipse with
-/// a white glyph, dark mode = white ellipse with a dark glyph.
-struct ComposerSendIcon: View {
-    let icon: PsycheIcon
-    var enabled: Bool = true
-
-    var body: some View {
-        PsycheIconView(icon, size: 22)
-            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-            .frame(width: PsycheComposerGeometry.sendSize.width,
-                   height: PsycheComposerGeometry.sendSize.height)
-            .background(PsycheColors.interactivePrimaryBg, in: Capsule())
-            .opacity(enabled ? 1 : PsycheMotion.disabledOpacity)
-            .contentShape(ComposerControlHitShape())
-    }
-}
-
 // MARK: - Composer send / stop button  [T-sub-agents-busy]
 
 /// The composer's trailing button, in its own struct so it can observe
@@ -443,3 +422,26 @@ enum StopConfirmPolicy {
     }
 }
 // END StopConfirmPolicy
+
+// MARK: - Shared send glyph
+
+/// Theme-colored horizontal ellipse for the send control, shared by the main
+/// chat composer and group chat rooms so send / queue / stop / round-stop all
+/// keep the same capsule shape instead of morphing circle ↔ ellipse.
+///
+/// Uses the interactive primary theme tokens: light mode = black ellipse with
+/// a white glyph, dark mode = white ellipse with a dark glyph.
+struct ComposerSendIcon: View {
+    let icon: PsycheIcon
+    var enabled: Bool = true
+
+    var body: some View {
+        PsycheIconView(icon, size: 22)
+            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+            .frame(width: PsycheComposerGeometry.sendSize.width,
+                   height: PsycheComposerGeometry.sendSize.height)
+            .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+            .opacity(enabled ? 1 : PsycheMotion.disabledOpacity)
+            .contentShape(ComposerControlHitShape())
+    }
+}

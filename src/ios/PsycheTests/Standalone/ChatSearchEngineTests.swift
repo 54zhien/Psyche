@@ -199,7 +199,7 @@ let toolbar = source("Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift")
 check("… menu item is static (no search state in the menu key)",
       toolbar.contains("UIAction(title: AppLocalized(\"Search in Chat\")") && !toolbar.contains("searchActive"))
 check("composer hidden while searching, kept in layout",
-      source("Views/Chat/AIChatView/AIChatView.swift").contains(".modifier(ChatSearchComposerHider(hidden: isChatSearchActive))"))
+      source("Views/Chat/AIChatView/AIChatView+MessagesArea.swift").contains(".modifier(ChatSearchComposerHider(hidden: isChatSearchActive))"))
 let catalog = source("Localizable.xcstrings")
 for key in ["Search in Chat", "Search this chat", "Wrapped to the first result", "Wrapped to the last result",
             "Previous Result", "Next Result", "Result %lld of %lld"] {

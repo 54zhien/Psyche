@@ -63,7 +63,7 @@ check("hook refreshes its action on update", chat.contains("controller.action = 
 check("chat attaches the hook, which ends editing",
       chat.contains(".background(ViewWillDisappearHook(action: {") && chat.contains("released the keyboard before the transition"))
 guard let hook = chat.range(of: ".background(ViewWillDisappearHook(action: {"),
-      let disappear = chat.range(of: ".onDisappear {\n            isChatViewVisible = false") else {
+      let disappear = chat.range(of: ".onDisappear {\n            composerAttachmentPanel.cancel()\n            isChatViewVisible = false") else {
     check("hook and onDisappear located", false); exit(1)
 }
 check("hook sits on the same chain, just before onDisappear", hook.lowerBound < disappear.lowerBound
@@ -74,7 +74,7 @@ check("onDisappear keeps its own release as the backstop",
 check("hook clears the focus state through the channel (no view capture)",
       // [T-pop-keyboard-late-autofocus] The hook now also latches the page as
       // leaving (PageLeaveLatch) before releasing focus.
-      chat.contains(".background(ViewWillDisappearHook(action: { [composerActions, pageLeaveLatch] in\n            pageLeaveLatch.markLeaving()\n            _ = composerActions.send(.releaseFocus)"))
+      chat.contains(".background(ViewWillDisappearHook(action: { [composerActions, composerAttachmentPanel, pageLeaveLatch] in\n            pageLeaveLatch.markLeaving()\n            composerAttachmentPanel.cancel()\n            _ = composerActions.send(.releaseFocus)"))
 check("channel handles releaseFocus", chat.contains("case .releaseFocus: inputFocused = false; return true"))
 check("focus sync skips re-focus while the page is leaving",
       bar.contains("if w.isMovingFromParent || w.isBeingDismissed { return (true, w.transitionCoordinator) }")
@@ -117,7 +117,8 @@ check("source: transition completion releases the hold", bar.contains("self?.hol
 check("source: refocus honours the hold", bar.contains("let leaving = leavingNow || coordinator.holdFocusForTransition"))
 check("source: focus gained clears the hold", bar.contains("// Focus is back (user tap or restore): no transition hold applies.\n            holdFocusForTransition = false"))
 check("a cancelled swipe gets its focus back",
-      bar.contains("guard context.isCancelled, let tv, tv.window != nil, !tv.isFirstResponder else { return }"))
+      bar.contains("guard context.isCancelled, let tv, let coordinator,")
+      && bar.contains("tv.window != nil, !tv.isFirstResponder else { return }"))
 
 // Round 5 (lldb, iOS 16.1): SwiftUI's hosting controller resigns the text view
 // from viewWillDisappear at swipe start, and the LEVEL-triggered focus sync
@@ -142,11 +143,13 @@ do {
     check("a later inputFocused = true still focuses (binding was not stale)", t.focused && t.becomeCalls == 1)
 }
 check("source: sync acts only when the request changed",
-      bar.contains("let requestChanged = context.coordinator.lastRequestedFocus != wantsFocus")
-      && bar.contains("if requestChanged && wantsFocus != hasFocus {"))
+      bar.contains("if coordinator.lastRequestedFocus != wantsFocus {")
+      && bar.contains("if wantsFocus != hasFocus {"))
 check("source: external resign writes the binding back",
-      bar.contains("if !isResigningForSync {\n                if parent.isFocused { parent.isFocused = false }"))
-check("source: own resign is marked", bar.contains("coordinator.isResigningForSync = true\n                    tv.resignFirstResponder()"))
+      bar.contains("if !isResigningForSync {")
+      && bar.contains("if parent.isFocused { parent.isFocused = false }"))
+check("source: own resign is marked",
+      bar.contains("coordinator.isResigningForSync = true\n                        tv.resignFirstResponder()"))
 check("source: modal-blocked focus retries later", bar.contains("coordinator.lastRequestedFocus = nil"))
 check("source: cancelled swipe restores focus after an external resign",
       bar.contains("pasteLog.debug(\"[Coordinator] swipe cancelled — restoring focus\")"))

@@ -80,7 +80,7 @@ check("hardware-keyboard shortcut bar (short, at the bottom) → keeps normal av
 
 print("▶️  wiring (AIChatView)")
 check("one .ignoresSafeArea(.keyboard) covers the voice panel AND the undocked keyboard",
-      view.contains("edges: ((voiceInputActive && !voiceVM.isEditingTranscript) || keyboardUndocked) ? .bottom : []"))
+      view.contains("edges: ((voiceInputActive && !voiceVM.isEditingTranscript)\n                || keyboardUndocked || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []"))
 check("detection is iPad-only", view.contains("guard UIDevice.current.userInterfaceIdiom == .pad,"))
 check("compares against the screen (Stage Manager windows are smaller)",
       view.contains("KeyboardDockRules.isUndocked(keyboardFrame: frame, screenBounds: bounds)"))
