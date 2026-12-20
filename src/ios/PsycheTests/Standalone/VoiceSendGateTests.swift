@@ -234,7 +234,7 @@ check("leaving voice mode does, and so does clearing the panel",
       starts("    func reset(clearTranscript: Bool = true) {", with: "abandonFinishForSend(.voiceDismissed)")
       && starts("    func clearAndRearm() {", with: "abandonFinishForSend(.cancelled)"))
 check("leaving the chat page does",
-      block(chat, "        .onDisappear {\n            isChatViewVisible = false").contains("voiceVM.abandonFinishForSend(.chatLeft)"))
+      block(chat, "        .onDisappear {\n            composerAttachmentPanel.cancel()\n            isChatViewVisible = false").contains("voiceVM.abandonFinishForSend(.chatLeft)"))
 check("the timer cannot outlive the view model", block(vm, "    deinit {").contains("finishPollTimer?.invalidate()"))
 
 let submit = block(send, "    func submitAfterVoice() {")

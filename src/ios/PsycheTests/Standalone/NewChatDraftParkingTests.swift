@@ -161,7 +161,7 @@ check("existing sessions never consult the parking slot",
         return g.lowerBound < t.lowerBound && cvm.contains("} else if let parked") }())
 check("AIChatView passes its group to CachedViewModel",
       view.contains("CachedViewModel(sessionId: sessionId, initialGroupId: initialGroupId)"))
-let disappear = between(view, ".onDisappear {\n            isChatViewVisible = false", "🔑DRAFT AIChatView.onDisappear") ?? ""
+let disappear = between(view, ".onDisappear {\n            composerAttachmentPanel.cancel()\n            isChatViewVisible = false", "🔑DRAFT AIChatView.onDisappear") ?? ""
 check("leaving parks the chat", disappear.contains("ViewModelCache.shared.parkNewChatIfUnsent(vm, groupId: initialGroupId)"))
 check("parking runs after the voice cleanup", { guard let v = disappear.range(of: "abandonFinishForSend"),
                                                       let p = disappear.range(of: "parkNewChatIfUnsent") else { return false }

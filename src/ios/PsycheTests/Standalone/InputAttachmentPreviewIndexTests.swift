@@ -36,6 +36,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].map { source("Views/Chat/" + $0) }.joined(separator: "\n")
+    .replacingOccurrences(of: "\r\n", with: "\n")
 guard let block = between(bar, "// BEGIN previewStartIndex", "// END previewStartIndex") else {
     print("❌ previewStartIndex block not found"); exit(1)
 }
@@ -70,7 +71,7 @@ func code(_ s: String) -> String {
     s.split(separator: "\n", omittingEmptySubsequences: false)
         .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
 }
-let chip = code(between(bar, "private struct AttachmentChip: View {", "// MARK: - Pasted-text chips") ?? "")
+let chip = code(between(bar, "struct AttachmentChip: View {", "// MARK: - Pasted-text chips") ?? "")
 check("a chip no longer presents its own sheet", !chip.isEmpty && !chip.contains(".sheet(") && !chip.contains("showPreview"))
 check("a loaded chip's tap reports up", chip.contains(".onTapGesture { onPreview() }"))
 let grid = code(between(bar, "struct InputAttachmentGridView: View {", "struct AttachmentPreviewTarget") ?? "")
@@ -80,7 +81,7 @@ check("the strip owns exactly one sheet, keyed by that id",
       grid.components(separatedBy: ".sheet(").count - 1 == 1 && grid.contains(".sheet(item: $previewTarget) { target in"))
 check("the preview gets every loaded attachment and the tapped id",
       grid.contains("attachments: attachments.filter { $0.loadState == .ready },\n                initialID: target.id,"))
-let preview = between(bar, "private struct AttachmentPreviewView: UIViewControllerRepresentable {", "// MARK: - Video File Transferable") ?? ""
+let preview = between(bar, "private struct AttachmentPreviewView: UIViewControllerRepresentable {", "// MARK: - Code Block Copy Button") ?? ""
 check("QuickLook opens on the tapped item (index set before it is shown)",
       preview.contains("controller.dataSource = context.coordinator\n        // Set before the controller is shown, so it opens on the tapped item.\n        controller.currentPreviewItemIndex = initialIndex"))
 check("QuickLook lists all of them", preview.contains("func numberOfPreviewItems(in controller: QLPreviewController) -> Int { urls.count }"))

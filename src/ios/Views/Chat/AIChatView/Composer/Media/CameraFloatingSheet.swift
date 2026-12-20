@@ -23,7 +23,6 @@ import UIKit
 /// Maps the interface orientation to an AVFoundation connection orientation.
 /// Uses the iOS 17 rotation-angle API when available and falls back to the
 /// deprecated `videoOrientation` setter on iOS 16.
-@MainActor
 struct CameraVideoOrientation {
     enum InterfaceOrientation {
         case portrait
@@ -34,6 +33,7 @@ struct CameraVideoOrientation {
 
     let interface: InterfaceOrientation
 
+    @MainActor
     static func current() -> CameraVideoOrientation {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
