@@ -3,10 +3,11 @@
 //  Psyche - floating media sheet presentation (AIChatView composer)
 //
 //  Shared presentation plumbing for the custom photo-library and camera
-//  sheets. Both are floating glass cards layered above the entire app window
-//  (not system `.sheet` half-sheets and not full-screen covers) so they can sit
-//  over the composer and rooms alike, with a dimmed backdrop, safe-area-aware
-//  margins, keyboard immunity and Reduce Motion aware enter/exit transitions.
+//  sheets. Both are bottom-attached, full-width sheets layered above the entire
+//  app window (not system `.sheet` half-sheets and not full-screen covers) so
+//  they can sit over the composer and rooms alike: rounded top corners only,
+//  window-edge bleed, dimmed backdrop, keyboard immunity and Reduce Motion
+//  aware enter/exit transitions.
 //
 //  The SwiftUI view that owns the `isPresented` binding keeps a tiny
 //  `UIViewRepresentable` anchor in its background. When the binding flips to
@@ -20,14 +21,66 @@ import UIKit
 
 // MARK: - Metrics
 
+/// Shared geometry for the bottom-attached photo-library and camera sheets.
 enum FloatingSheetMetrics {
-    /// Continuous corner radius of both floating media sheets.
-    static let cornerRadius: CGFloat = PsycheRadius.section
-    /// Minimum gap between the floating card and the safe-area edges.
-    static let horizontalMargin: CGFloat = 12
-    static let verticalMargin: CGFloat = 12
-    /// Widest the card grows on regular-width screens (iPad).
-    static let maximumWidth: CGFloat = 520
+    /// Continuous radius of the two top corners (bottom corners stay square and flush).
+    static let topCornerRadius: CGFloat = 34
+
+    /// Fraction of the available window height used by the photo sheet at rest / expanded.
+    static let photoCollapsedFraction: CGFloat = 0.50
+    static let photoExpandedFraction: CGFloat = 0.90
+    static let photoCollapsedMinimum: CGFloat = 280
+    /// Fraction of the available window height used by the camera sheet.
+    static let cameraHeightFraction: CGFloat = 0.58
+    static let cameraMinimumHeight: CGFloat = 300
+
+    /// Floating glass controls (buttons, capsules, tags).
+    static let controlVisualSize: CGFloat = 50
+    static let controlHitSize: CGFloat = 44
+    static let controlEdgeInset: CGFloat = 16
+    static let cameraControlEdgeInset: CGFloat = 24
+    static let cameraControlSpacing: CGFloat = 12
+    static let cameraShutterOuterSize: CGFloat = 74
+    static let cameraShutterInnerSize: CGFloat = 60
+    static let cameraShutterRingWidth: CGFloat = 4
+    static let minimumControlBottomPadding: CGFloat = 16
+    static let cameraMinimumControlBottomPadding: CGFloat = 24
+    /// Clearance below the photo grid so its last row scrolls above the floating controls.
+    static let photoGridBottomClearance: CGFloat = 24
+
+    /// Photo thumbnail grid.
+    static let photoGridSpacing: CGFloat = 2
+    static let photoGridCornerRadius: CGFloat = 2
+
+    /// Sheet shape: continuous top corners, square bottom corners flush with the window edge.
+    static func topRoundedShape(radius: CGFloat = topCornerRadius) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: radius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: radius,
+            style: .continuous
+        )
+    }
+
+    static func photoLibraryHeights(for availableHeight: CGFloat) -> (collapsed: CGFloat, expanded: CGFloat) {
+        let height = max(1, availableHeight)
+        let collapsed = min(height, max(photoCollapsedMinimum, height * photoCollapsedFraction))
+        let expanded = min(height, max(collapsed, height * photoExpandedFraction))
+        return (collapsed, expanded)
+    }
+
+    static func cameraSheetHeight(for availableHeight: CGFloat) -> CGFloat {
+        let height = max(1, availableHeight)
+        return min(height, max(cameraMinimumHeight, height * cameraHeightFraction))
+    }
+
+    static func controlBottomPadding(
+        safeBottom: CGFloat,
+        minimum: CGFloat = minimumControlBottomPadding
+    ) -> CGFloat {
+        max(safeBottom, minimum)
+    }
 }
 
 /// Formats a duration as `mm:ss` (or `h:mm:ss` past an hour) for video badges.
@@ -50,19 +103,33 @@ private struct FloatingSheetDismissKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
 
+private struct FloatingSheetSafeAreaInsetsKey: EnvironmentKey {
+    static let defaultValue = EdgeInsets()
+}
+
 extension EnvironmentValues {
     /// Closes the enclosing floating media sheet with its exit transition.
     var floatingSheetDismiss: () -> Void {
         get { self[FloatingSheetDismissKey.self] }
         set { self[FloatingSheetDismissKey.self] = newValue }
     }
+
+    /// Safe-area insets of the host window. The sheet root ignores safe areas
+    /// so sheets bleed to the screen edge; sheets read this to keep floating
+    /// controls clear of the home indicator and (in landscape) the notch.
+    var floatingSheetSafeAreaInsets: EdgeInsets {
+        get { self[FloatingSheetSafeAreaInsetsKey.self] }
+        set { self[FloatingSheetSafeAreaInsetsKey.self] = newValue }
+    }
 }
 
 // MARK: - Root / Scaffold
 
-/// Hosting root for a floating sheet: dimmed backdrop, enter animation and the
-/// environment dismiss action. Laid out inside the host window's safe area so
-/// cards stay clear of the notch / home indicator.
+/// Hosting root for a bottom-attached sheet: dimmed backdrop that fades in,
+/// sheet content that slides up from the bottom edge, tap-backdrop dismissal
+/// and the environment dismiss action. The full window area is exposed to the
+/// sheet so it can bleed under the home indicator and compute height fractions
+/// from the window height, while the real bottom inset travels via environment.
 private struct FloatingSheetRoot<Content: View>: View {
     let content: Content
     let dismiss: () -> Void
@@ -72,22 +139,28 @@ private struct FloatingSheetRoot<Content: View>: View {
     @State private var appeared = false
 
     var body: some View {
-        ZStack {
-            Color.black
-                .opacity((appeared ? 1 : 0) * (reduceTransparency ? 0.46 : 0.34))
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { dismiss() }
-                .accessibilityHidden(true)
+        GeometryReader { safeProxy in
+            let safeAreaInsets = safeProxy.safeAreaInsets
+            GeometryReader { proxy in
+                ZStack(alignment: .bottom) {
+                    Color.black
+                        .opacity((appeared ? 1 : 0) * (reduceTransparency ? 0.46 : 0.34))
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { dismiss() }
+                        .accessibilityHidden(true)
 
-            content
-                .opacity(appeared ? 1 : 0)
-                .scaleEffect(appeared ? 1 : (reduceMotion ? 1 : 0.94), anchor: .center)
-                .offset(y: appeared ? 0 : (reduceMotion ? 0 : 16))
+                    content
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+                        .offset(y: appeared ? 0 : (reduceMotion ? 0 : proxy.size.height))
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+                .environment(\.floatingSheetSafeAreaInsets, safeAreaInsets)
+            }
+            .ignoresSafeArea()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.clear)
         .ignoresSafeArea(.keyboard)
+        .background(Color.clear)
         .environment(\.floatingSheetDismiss, dismiss)
         .onAppear {
             withAnimation(PsycheMotion.resolved(PsycheMotion.layout, reduceMotion: reduceMotion)) {
@@ -324,8 +397,8 @@ private struct FloatingSheetPresenterModifier<SheetContent: View>: ViewModifier 
 }
 
 extension View {
-    /// Presents `sheetContent` as a floating glass card layered over the app
-    /// window while `isPresented` is true.
+    /// Presents `sheetContent` as a bottom-attached, full-width sheet layered
+    /// over the app window while `isPresented` is true.
     func floatingSheet<SheetContent: View>(
         isPresented: Binding<Bool>,
         onDismiss: (() -> Void)? = nil,

@@ -2,11 +2,14 @@
 //  PhotoLibraryFloatingSheet.swift
 //  Psyche - custom floating photo-library sheet (AIChatView composer)
 //
-//  Replaces the system PhotosPicker UI with an in-app floating glass sheet:
-//  a Photos-framework grid (PHAsset + PHCachingImageManager) sorted newest
-//  first, supporting images and videos, multi-select up to 50 with numbered
-//  badges, video durations, "Expand / Collapse" height toggle, drag-to-expand /
-//  drag-to-dismiss, limited-library banner and explicit permission states.
+//  Replaces the system PhotosPicker UI with a bottom-attached, full-width
+//  sheet (rounded top corners, flush bottom): a Photos-framework grid
+//  (PHAsset + PHCachingImageManager) sorted newest first, supporting images
+//  and videos, multi-select up to 50 with numbered badges, video durations,
+//  a "View All" height toggle (50% collapsed / 90% expanded), grabber-driven
+//  drag-to-expand / collapse / dismiss, limited-library banner and explicit
+//  permission states. Controls float over the edge-to-edge grid as native
+//  Liquid Glass capsules and circles.
 //
 //  Selecting "Add (n)" hands the ordered PHAssets to `onAdd` (which feeds them
 //  into the existing placeholder/finalize attachment pipeline) and dismisses.
@@ -326,31 +329,36 @@ struct PhotoLibraryFloatingSheet: View {
     @StateObject private var viewModel = PhotoLibraryViewModel()
     @Environment(\.floatingSheetDismiss) private var dismissSheet
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.floatingSheetSafeAreaInsets) private var sheetSafeAreaInsets
     @State private var isExpanded = false
     @State private var dragTranslation: CGFloat = 0
 
     private let gridColumns = [
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2)
+        GridItem(.flexible(), spacing: FloatingSheetMetrics.photoGridSpacing),
+        GridItem(.flexible(), spacing: FloatingSheetMetrics.photoGridSpacing),
+        GridItem(.flexible(), spacing: FloatingSheetMetrics.photoGridSpacing)
     ]
 
     var body: some View {
         GeometryReader { proxy in
-            let width = min(
-                max(0, proxy.size.width - 2 * FloatingSheetMetrics.horizontalMargin),
-                FloatingSheetMetrics.maximumWidth
-            )
-            let availableHeight = max(220, proxy.size.height - 2 * FloatingSheetMetrics.verticalMargin)
-            let collapsedHeight = min(availableHeight, max(300, proxy.size.height * 0.50))
-            let expandedHeight = min(availableHeight, max(collapsedHeight, proxy.size.height * 0.90))
-            let baseHeight = isExpanded ? expandedHeight : collapsedHeight
-            let height = min(expandedHeight, max(180, baseHeight - dragTranslation))
+            let heights = FloatingSheetMetrics.photoLibraryHeights(for: proxy.size.height)
+            let baseHeight = isExpanded ? heights.expanded : heights.collapsed
+            let minimumDragHeight: CGFloat = isExpanded ? heights.collapsed : min(180, heights.collapsed)
+            let height = min(heights.expanded, max(minimumDragHeight, baseHeight - dragTranslation))
+            let bottomInset = max(sheetSafeAreaInsets.bottom, proxy.safeAreaInsets.bottom)
+            let bottomPadding = FloatingSheetMetrics.controlBottomPadding(safeBottom: bottomInset)
+            let leadingPadding = max(sheetSafeAreaInsets.leading, FloatingSheetMetrics.controlEdgeInset)
+            let trailingPadding = max(sheetSafeAreaInsets.trailing, FloatingSheetMetrics.controlEdgeInset)
 
-            sheetBody(width: width, height: height)
-                .frame(width: width, height: height, alignment: .top)
-                .psycheFloatingGlassSheet(cornerRadius: FloatingSheetMetrics.cornerRadius, showsShadow: true)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            sheetBody(
+                height: height,
+                bottomPadding: bottomPadding,
+                leadingPadding: leadingPadding,
+                trailingPadding: trailingPadding
+            )
+                .frame(width: proxy.size.width, height: height, alignment: .top)
+                .psycheFloatingGlassSheet(in: FloatingSheetMetrics.topRoundedShape(), showsShadow: true)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
         }
         .onAppear { viewModel.start() }
         .onDisappear { viewModel.stop() }
@@ -359,76 +367,162 @@ struct PhotoLibraryFloatingSheet: View {
         }
     }
 
-    // MARK: Chrome
+    // MARK: Sheet Chrome
 
-    private func sheetBody(width: CGFloat, height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            header
-            if viewModel.accessState == .limited {
-                limitedAccessBanner
+    private func sheetBody(
+        height: CGFloat,
+        bottomPadding: CGFloat,
+        leadingPadding: CGFloat,
+        trailingPadding: CGFloat
+    ) -> some View {
+        contentArea(bottomPadding: bottomPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                grabber
             }
-            contentArea
-            if showsFooter {
-                footer
+            .overlay(alignment: .topLeading) {
+                photosLabel
+                    .padding(.leading, leadingPadding)
+                    .padding(.top, 12)
             }
-        }
-        .frame(width: width, height: height, alignment: .top)
-        .background(Color.clear)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: PsycheSpacing.sm) {
+                    notices
+                    bottomControls
+                }
+                .padding(.leading, leadingPadding)
+                .padding(.trailing, trailingPadding)
+                .padding(.bottom, bottomPadding)
+            }
+            .frame(height: height, alignment: .top)
     }
 
-    private var header: some View {
-        VStack(spacing: PsycheSpacing.xs) {
-            Capsule()
-                .fill(PsycheColors.textTertiary.opacity(0.45))
-                .frame(width: 36, height: 4)
-                .padding(.top, PsycheSpacing.sm)
-                .accessibilityHidden(true)
+    private var grabber: some View {
+        FloatingSheetGrabber(style: .surface)
+            .padding(.top, 8)
+            .frame(width: 160, height: 44, alignment: .top)
+            .contentShape(Rectangle())
+            .gesture(grabberDragGesture)
+            .accessibilityHidden(true)
+    }
 
-            HStack(spacing: PsycheSpacing.sm) {
-                Button {
-                    dismissSheet()
-                } label: {
-                    PsycheIconView(.close, size: 14)
-                        .foregroundStyle(PsycheColors.iconPrimary)
-                        .frame(width: 30, height: 30)
-                        .background(PsycheColors.bgTertiary, in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PsychePressableButtonStyle())
-                .accessibilityLabel(Text("Close"))
+    private var photosLabel: some View {
+        HStack(spacing: PsycheSpacing.xsPlus) {
+            PsycheIconView(.photos, size: 15)
+            Text("Photos")
+                .font(PsycheTypography.labelLarge)
+                .lineLimit(1)
+        }
+        .foregroundStyle(PsycheColors.textPrimary)
+        .padding(.horizontal, PsycheSpacing.mdPlus)
+        .frame(height: FloatingSheetMetrics.controlHitSize)
+        .floatingGlassControl(in: Capsule(), interactive: false)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Photos"))
+    }
 
-                Text("Photo Library")
-                    .font(PsycheTypography.titleSmall)
+    private var bottomControls: some View {
+        HStack(alignment: .center, spacing: PsycheSpacing.sm) {
+            Button {
+                dismissSheet()
+            } label: {
+                PsycheIconView(.close, size: 16)
                     .foregroundStyle(PsycheColors.textPrimary)
-                    .lineLimit(1)
-
-                Spacer(minLength: PsycheSpacing.xs)
-
-                Button {
-                    toggleExpanded()
-                } label: {
-                    HStack(spacing: PsycheSpacing.xxs) {
-                        PsycheIconView(isExpanded ? .chevronDown : .chevronUp, size: 11)
-                        Text(isExpanded ? "Collapse" : "Expand")
-                            .font(PsycheTypography.labelMedium)
-                    }
-                    .foregroundStyle(PsycheColors.textAccent)
-                    .padding(.horizontal, PsycheSpacing.smPlus)
-                    .padding(.vertical, PsycheSpacing.xsPlus)
-                    .background(PsycheColors.bgTertiary, in: Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(PsychePressableButtonStyle())
-                .accessibilityLabel(Text(isExpanded ? "Collapse" : "Expand"))
+                    .frame(
+                        width: FloatingSheetMetrics.controlVisualSize,
+                        height: FloatingSheetMetrics.controlVisualSize
+                    )
+                    .floatingGlassControl(in: Circle())
             }
-            .padding(.horizontal, PsycheSpacing.md)
+            .buttonStyle(PsychePressableButtonStyle())
+            .accessibilityLabel(Text("Close"))
+
+            Spacer(minLength: PsycheSpacing.sm)
+
+            trailingActionButton
         }
-        .padding(.bottom, PsycheSpacing.sm)
-        .contentShape(Rectangle())
-        .gesture(headerDragGesture)
+        .frame(maxWidth: .infinity)
     }
 
-    private var headerDragGesture: some Gesture {
+    @ViewBuilder
+    private var trailingActionButton: some View {
+        if canAdd {
+            Button {
+                confirmSelection()
+            } label: {
+                Text(addButtonTitle)
+                    .font(PsycheTypography.labelLarge)
+                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .padding(.horizontal, PsycheSpacing.xl)
+                    .frame(minHeight: FloatingSheetMetrics.controlVisualSize)
+                    .floatingGlassControl(in: Capsule(), style: .prominent)
+            }
+            .buttonStyle(PsychePressableButtonStyle())
+            .accessibilityLabel(Text(addButtonTitle))
+        } else if showsViewAllAction {
+            Button {
+                toggleExpanded()
+            } label: {
+                HStack(spacing: PsycheSpacing.xsPlus) {
+                    PsycheIconView(isExpanded ? .chevronDown : .expand, size: 13)
+                    Text(isExpanded ? "Collapse" : "View All")
+                        .font(PsycheTypography.labelLarge)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(PsycheColors.textPrimary)
+                .padding(.horizontal, PsycheSpacing.lg)
+                .frame(minHeight: FloatingSheetMetrics.controlVisualSize)
+                .floatingGlassControl(in: Capsule())
+            }
+            .buttonStyle(PsychePressableButtonStyle())
+            .accessibilityLabel(Text(isExpanded ? "Collapse" : "View All"))
+        }
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        if viewModel.isAtLimit {
+            Text("You can attach up to 50 items.")
+                .font(PsycheTypography.labelMedium)
+                .foregroundStyle(PsycheColors.statusWarningText)
+                .padding(.horizontal, PsycheSpacing.mdPlus)
+                .frame(minHeight: 36)
+                .floatingGlassControl(in: Capsule(), interactive: false)
+                .accessibilityElement(children: .combine)
+        }
+        if viewModel.accessState == .limited {
+            limitedAccessBanner
+        }
+    }
+
+    private var limitedAccessBanner: some View {
+        HStack(spacing: PsycheSpacing.xsPlus) {
+            Text("Limited photo access. You can only see the photos you've allowed.")
+                .font(PsycheTypography.labelSmall)
+                .foregroundStyle(PsycheColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: PsycheSpacing.xs)
+            Button {
+                openSettings()
+            } label: {
+                Text("Open Settings")
+                    .font(PsycheTypography.labelMedium)
+                    .foregroundStyle(PsycheColors.textAccent)
+                    .padding(.vertical, PsycheSpacing.xs)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, PsycheSpacing.md)
+        .padding(.vertical, PsycheSpacing.sm)
+        .floatingGlassControl(
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous),
+            interactive: false
+        )
+    }
+
+    private var grabberDragGesture: some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .local)
             .onChanged { value in
                 dragTranslation = value.translation.height
@@ -459,41 +553,13 @@ struct PhotoLibraryFloatingSheet: View {
             }
     }
 
-    private var limitedAccessBanner: some View {
-        HStack(spacing: PsycheSpacing.xsPlus) {
-            Text("Limited photo access. You can only see the photos you've allowed.")
-                .font(PsycheTypography.labelSmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: PsycheSpacing.xs)
-            Button {
-                openSettings()
-            } label: {
-                Text("Open Settings")
-                    .font(PsycheTypography.labelMedium)
-                    .foregroundStyle(PsycheColors.textAccent)
-                    .padding(.vertical, PsycheSpacing.xs)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, PsycheSpacing.smPlus)
-        .padding(.vertical, PsycheSpacing.xsPlus)
-        .background(
-            PsycheColors.statusWarningBg.opacity(0.7),
-            in: RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-        )
-        .padding(.horizontal, PsycheSpacing.md)
-        .padding(.bottom, PsycheSpacing.sm)
-    }
-
     // MARK: Content
 
     @ViewBuilder
-    private var contentArea: some View {
+    private func contentArea(bottomPadding: CGFloat) -> some View {
         switch viewModel.accessState {
         case .requesting:
-            stateMessage {
+            stateMessage(bottomPadding: bottomPadding) {
                 ProgressView()
                     .controlSize(.regular)
                 Text("Requesting photo access…")
@@ -506,41 +572,51 @@ struct PhotoLibraryFloatingSheet: View {
                 icon: .photos,
                 title: AppLocalized("Photo access is off"),
                 message: AppLocalized("Allow access to your photos and videos in Settings to attach them."),
-                showsSettingsButton: true
+                showsSettingsButton: true,
+                bottomPadding: bottomPadding
             )
         case .restricted:
             permissionStateView(
                 icon: .photos,
                 title: AppLocalized("Photo access is restricted"),
                 message: AppLocalized("Photo access is restricted on this device."),
-                showsSettingsButton: true
+                showsSettingsButton: true,
+                bottomPadding: bottomPadding
             )
         case .authorized, .limited:
-            libraryContent
+            libraryContent(bottomPadding: bottomPadding)
         }
     }
 
-    private var libraryContent: some View {
-        Group {
-            if viewModel.totalCount == 0 {
-                stateMessage {
-                    PsycheIconView(.photos, size: 30)
-                        .foregroundStyle(PsycheColors.iconSecondary)
-                    Text("No photos or videos")
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                }
-            } else {
-                photoGrid
+    @ViewBuilder
+    private func libraryContent(bottomPadding: CGFloat) -> some View {
+        if viewModel.totalCount == 0 {
+            stateMessage(bottomPadding: bottomPadding) {
+                PsycheIconView(.photos, size: 30)
+                    .foregroundStyle(PsycheColors.iconSecondary)
+                Text("No photos or videos")
+                    .font(PsycheTypography.bodyMedium)
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .multilineTextAlignment(.center)
             }
+        } else {
+            photoGrid(bottomPadding: bottomPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var photoGrid: some View {
+    /// Extra scroll clearance when the floating limit / limited-access notices
+    /// stack above the bottom controls.
+    private var noticeClearance: CGFloat {
+        var extra: CGFloat = 0
+        if viewModel.isAtLimit { extra += 44 }
+        if viewModel.accessState == .limited { extra += 72 }
+        return extra
+    }
+
+    private func photoGrid(bottomPadding: CGFloat) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
-            LazyVGrid(columns: gridColumns, spacing: 2) {
+            LazyVGrid(columns: gridColumns, spacing: FloatingSheetMetrics.photoGridSpacing) {
                 ForEach(viewModel.assets.indices, id: \.self) { index in
                     let asset = viewModel.assets[index]
                     PhotoLibraryGridCell(
@@ -559,24 +635,35 @@ struct PhotoLibraryFloatingSheet: View {
                     )
                 }
             }
-            .padding(.horizontal, PsycheSpacing.xxs)
-            .padding(.bottom, PsycheSpacing.sm)
+            .padding(
+                .bottom,
+                bottomPadding
+                    + FloatingSheetMetrics.controlVisualSize
+                    + FloatingSheetMetrics.photoGridBottomClearance
+                    + noticeClearance
+            )
         }
     }
 
-    private func stateMessage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func stateMessage<Content: View>(
+        bottomPadding: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(spacing: PsycheSpacing.md) {
             content()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(PsycheSpacing.xxl)
+        .padding(.horizontal, PsycheSpacing.xxl)
+        .padding(.top, PsycheSpacing.sm)
+        .padding(.bottom, bottomPadding + FloatingSheetMetrics.controlVisualSize)
     }
 
     private func permissionStateView(
         icon: PsycheIcon,
         title: String,
         message: String,
-        showsSettingsButton: Bool
+        showsSettingsButton: Bool,
+        bottomPadding: CGFloat
     ) -> some View {
         VStack(spacing: PsycheSpacing.md) {
             PsycheIconView(icon, size: 32)
@@ -598,10 +685,9 @@ struct PhotoLibraryFloatingSheet: View {
                     Text("Open Settings")
                         .font(PsycheTypography.labelLarge)
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                        .padding(.horizontal, PsycheSpacing.lg)
-                        .padding(.vertical, PsycheSpacing.smPlus)
-                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
-                        .contentShape(Capsule())
+                        .padding(.horizontal, PsycheSpacing.xl)
+                        .frame(minHeight: FloatingSheetMetrics.controlHitSize)
+                        .floatingGlassControl(in: Capsule(), style: .prominent)
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .padding(.top, PsycheSpacing.xs)
@@ -609,75 +695,27 @@ struct PhotoLibraryFloatingSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, PsycheSpacing.xxl)
-        .padding(.vertical, PsycheSpacing.lg)
+        .padding(.top, PsycheSpacing.sm)
+        .padding(.bottom, bottomPadding + FloatingSheetMetrics.controlVisualSize)
     }
 
-    // MARK: Footer
-
-    private var showsFooter: Bool {
-        switch viewModel.accessState {
-        case .authorized, .limited: return true
-        default: return false
-        }
-    }
+    // MARK: State
 
     private var canAdd: Bool {
         !viewModel.selectedAssets.isEmpty
     }
 
+    private var showsViewAllAction: Bool {
+        switch viewModel.accessState {
+        case .authorized, .limited:
+            return viewModel.totalCount > 0
+        default:
+            return false
+        }
+    }
+
     private var addButtonTitle: String {
-        let count = viewModel.selectedAssets.count
-        return count > 0
-            ? String(format: AppLocalized("Add (%lld)"), count)
-            : AppLocalized("Add")
-    }
-
-    private var footer: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(PsycheColors.borderLight)
-                .frame(height: PsycheSpacing.px)
-            HStack(spacing: PsycheSpacing.md) {
-                footerHint
-                    .font(PsycheTypography.labelSmall)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-
-                Spacer(minLength: 0)
-
-                Button {
-                    confirmSelection()
-                } label: {
-                    Text(addButtonTitle)
-                        .font(PsycheTypography.labelLarge)
-                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                        .padding(.horizontal, PsycheSpacing.lg)
-                        .padding(.vertical, PsycheSpacing.sm)
-                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
-                        .opacity(canAdd ? 1 : PsycheMotion.disabledOpacity)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PsychePressableButtonStyle())
-                .disabled(!canAdd)
-                .accessibilityLabel(Text(addButtonTitle))
-            }
-            .padding(.horizontal, PsycheSpacing.md)
-            .padding(.vertical, PsycheSpacing.sm)
-        }
-    }
-
-    @ViewBuilder
-    private var footerHint: some View {
-        if viewModel.isAtLimit {
-            Text("You can attach up to 50 items.")
-                .foregroundStyle(PsycheColors.statusWarningText)
-        } else if viewModel.selectedAssets.isEmpty {
-            Text("Select photos and videos")
-                .foregroundStyle(PsycheColors.textSecondary)
-        } else {
-            Text(String(format: AppLocalized("%lld selected"), viewModel.selectedAssets.count))
-                .foregroundStyle(PsycheColors.textSecondary)
-        }
+        String(format: AppLocalized("Add (%lld)"), viewModel.selectedAssets.count)
     }
 
     // MARK: Actions
@@ -718,14 +756,18 @@ private struct PhotoLibraryGridCell: View {
     @State private var image: UIImage?
     @State private var requestID: PHImageRequestID = PHInvalidImageRequestID
 
+    private var cellShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: FloatingSheetMetrics.photoGridCornerRadius, style: .continuous)
+    }
+
     var body: some View {
         Button(action: onTap) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { thumbnail }
-                .clipShape(RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous))
+                .clipShape(cellShape)
                 .overlay { selectionRing }
-                .contentShape(RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous))
+                .contentShape(cellShape)
         }
         .buttonStyle(.plain)
         .onAppear {
@@ -788,24 +830,26 @@ private struct PhotoLibraryGridCell: View {
             Text(verbatim: "\(selectionIndex)")
                 .font(PsycheTypography.labelMedium.monospacedDigit())
                 .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                .frame(width: 24, height: 24)
+                .frame(width: 26, height: 26)
                 .background(PsycheColors.interactivePrimaryBg, in: Circle())
                 .overlay {
                     Circle()
-                        .strokeBorder(Color.white.opacity(0.9), lineWidth: 1.5)
+                        .strokeBorder(Color.white.opacity(0.92), lineWidth: 1.5)
                 }
+                .shadow(color: Color.black.opacity(0.25), radius: 2, y: 1)
         } else {
             Circle()
                 .strokeBorder(Color.white.opacity(0.95), lineWidth: 1.5)
                 .background(Circle().fill(Color.black.opacity(0.22)))
-                .frame(width: 24, height: 24)
+                .frame(width: 26, height: 26)
+                .shadow(color: Color.black.opacity(0.2), radius: 2, y: 1)
         }
     }
 
     @ViewBuilder
     private var selectionRing: some View {
         if selectionIndex != nil {
-            RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous)
+            cellShape
                 .strokeBorder(PsycheColors.interactivePrimaryBg, lineWidth: 3)
         }
     }

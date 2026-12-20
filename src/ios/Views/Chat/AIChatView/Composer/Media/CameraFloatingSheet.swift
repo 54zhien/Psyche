@@ -1,12 +1,15 @@
 //
 //  CameraFloatingSheet.swift
-//  Psyche - custom AVFoundation camera floating sheet (AIChatView composer)
+//  Psyche - custom AVFoundation camera bottom sheet (AIChatView composer)
 //
 //  Replaces the old full-screen `UIImagePickerController` camera with a
-//  floating glass card: live `AVCaptureVideoPreviewLayer` preview, shutter,
-//  front/back switch and cancel. Captures are handed back as `UIImage`s and the
-//  sheet stays open for consecutive shots; the capture session only runs while
-//  the sheet is visible and the app is active.
+//  bottom-attached, full-width sheet (rounded top corners, flush bottom) whose
+//  live `AVCaptureVideoPreviewLayer` preview fills the whole sheet. Floating
+//  Liquid Glass controls sit over the preview: back chevron, large shutter and
+//  an ellipsis that expands into a vertical flash / switch-camera / close stack
+//  on the trailing side. Captures are handed back as `UIImage`s and the sheet
+//  stays open for consecutive shots; the capture session only runs while the
+//  sheet is visible and the app is active.
 //
 //  All `AVCaptureSession` work (`startRunning`, configuration, input swaps,
 //  capture) happens on a dedicated serial queue so the main thread never blocks.
@@ -84,6 +87,42 @@ struct CameraVideoOrientation {
     }
 }
 
+// MARK: - Flash
+
+/// Tri-state flash setting cycled by the camera sheet's flash button:
+/// off -> auto -> on -> off (skipping modes the active camera does not support).
+enum CameraFlashMode: CaseIterable, Equatable {
+    case off
+    case auto
+    case on
+
+    var deviceMode: AVCaptureDevice.FlashMode {
+        switch self {
+        case .off: return .off
+        case .auto: return .auto
+        case .on: return .on
+        }
+    }
+
+    /// SF Symbol base glyph. Auto adds the "A" badge in the view, which keeps
+    /// the indicator reliable on every iOS 16+ system.
+    var symbolName: String {
+        switch self {
+        case .off: return "bolt.slash"
+        case .auto, .on: return "bolt.fill"
+        }
+    }
+
+    /// Localized accessibility value (`Flash Off` / `Flash Auto` / `Flash On`).
+    var accessibilityTitle: String {
+        switch self {
+        case .off: return AppLocalized("Flash Off")
+        case .auto: return AppLocalized("Flash Auto")
+        case .on: return AppLocalized("Flash On")
+        }
+    }
+}
+
 // MARK: - Session Controller
 
 private enum CameraConfigurationError: Error {
@@ -114,6 +153,14 @@ final class CameraSessionController: ObservableObject {
     @Published private(set) var isCapturing = false
     @Published private(set) var isSwitchingCamera = false
     @Published private(set) var captureError: String?
+    @Published private(set) var flashMode: CameraFlashMode = .off
+    /// Flash modes the active camera supports, in cycle order; always contains `.off`.
+    @Published private(set) var supportedFlashModes: [CameraFlashMode] = [.off]
+
+    /// False for front cameras and cameras without a flash; the flash control is disabled.
+    var canUseFlash: Bool {
+        supportedFlashModes.count > 1
+    }
 
     /// Invoked on the main actor for every successfully captured frame.
     var onCapture: ((UIImage) -> Void)?
@@ -239,10 +286,12 @@ final class CameraSessionController: ObservableObject {
             guard let self else { return }
             let canSwitch: Bool
             let activePosition: AVCaptureDevice.Position
+            let flashModes: [CameraFlashMode]
             do {
                 try self.configureSessionIfNeeded(position: desiredPosition)
                 activePosition = self.currentPosition
                 canSwitch = Self.availableCameraPositions().count > 1
+                flashModes = Self.supportedFlashModes(for: self.videoInput?.device)
             } catch {
                 let state = Self.accessState(for: error)
                 Task { @MainActor [weak self] in
@@ -256,9 +305,47 @@ final class CameraSessionController: ObservableObject {
                 self.accessState = .ready
                 self.position = activePosition
                 self.canSwitchCamera = canSwitch
+                self.applyFlashSupport(flashModes)
                 self.resumeRunning()
             }
         }
+    }
+
+    /// Cycle order is off -> auto -> on -> off, skipping modes the current
+    /// camera does not support. Front cameras and devices without a flash keep
+    /// only `.off`, which disables the flash control.
+    private static func supportedFlashModes(for device: AVCaptureDevice?) -> [CameraFlashMode] {
+        guard let device, device.hasFlash else { return [.off] }
+        return CameraFlashMode.allCases.filter { mode in
+            mode == .off || device.isFlashModeSupported(mode.deviceMode)
+        }
+    }
+
+    /// Applies the active camera's flash capabilities and falls back to `.off`
+    /// when the current selection is no longer supported (e.g. after switching
+    /// to the front camera).
+    @MainActor
+    private func applyFlashSupport(_ modes: [CameraFlashMode]) {
+        let resolved = modes.contains(.off) ? modes : [.off] + modes
+        supportedFlashModes = resolved
+        if !resolved.contains(flashMode) {
+            flashMode = .off
+        }
+    }
+
+    /// Advances the flash setting to the next mode supported by the active camera.
+    @MainActor
+    func cycleFlashMode() {
+        let modes = supportedFlashModes
+        guard modes.count > 1 else {
+            flashMode = .off
+            return
+        }
+        guard let currentIndex = modes.firstIndex(of: flashMode) else {
+            flashMode = modes[0]
+            return
+        }
+        flashMode = modes[(currentIndex + 1) % modes.count]
     }
 
     private func configureSessionIfNeeded(position: AVCaptureDevice.Position) throws {
@@ -359,6 +446,7 @@ final class CameraSessionController: ObservableObject {
             }
             let newPosition = self.currentPosition
             let newCanSwitch = Self.availableCameraPositions().count > 1
+            let flashModes = Self.supportedFlashModes(for: self.videoInput?.device)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isSwitchingCamera = false
@@ -367,6 +455,7 @@ final class CameraSessionController: ObservableObject {
                 } else {
                     self.position = newPosition
                     self.canSwitchCamera = newCanSwitch
+                    self.applyFlashSupport(flashModes)
                 }
             }
         }
@@ -403,6 +492,7 @@ final class CameraSessionController: ObservableObject {
     func capturePhoto() {
         guard accessState == .ready, !isCapturing, isStarted, isSheetActive else { return }
         let orientation = CameraVideoOrientation.current()
+        let requestedFlash = flashMode
         isCapturing = true
         if captureError != nil {
             captureError = nil
@@ -422,6 +512,14 @@ final class CameraSessionController: ObservableObject {
                 settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             } else {
                 settings = AVCapturePhotoSettings()
+            }
+            // Only apply a flash mode the active device actually supports;
+            // front cameras / flashless devices always capture with `.off`.
+            let device = self.videoInput?.device
+            if let device, device.hasFlash, device.isFlashModeSupported(requestedFlash.deviceMode) {
+                settings.flashMode = requestedFlash.deviceMode
+            } else {
+                settings.flashMode = .off
             }
             if let connection = output.connection(with: .video) {
                 orientation.apply(to: connection)
@@ -530,11 +628,13 @@ private final class CameraPhotoCaptureProcessor: NSObject, AVCapturePhotoCapture
 
 private struct CameraPreviewRepresentable: UIViewRepresentable {
     let session: AVCaptureSession
+    var topCornerRadius: CGFloat = FloatingSheetMetrics.topCornerRadius
 
     func makeUIView(context: Context) -> CameraPreviewUIView {
         let view = CameraPreviewUIView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
+        view.topCornerRadius = topCornerRadius
         return view
     }
 
@@ -543,6 +643,9 @@ private struct CameraPreviewRepresentable: UIViewRepresentable {
             view.previewLayer.session = session
         }
         view.previewLayer.videoGravity = .resizeAspectFill
+        if view.topCornerRadius != topCornerRadius {
+            view.topCornerRadius = topCornerRadius
+        }
         view.updateVideoOrientation()
     }
 }
@@ -558,19 +661,34 @@ final class CameraPreviewUIView: UIView {
         layer as! AVCaptureVideoPreviewLayer
     }
 
+    /// Mirrors the bottom sheet's rounded top corners on the preview layer itself
+    /// (in addition to the SwiftUI clip) so the hosted video layer cannot spill
+    /// past the sheet corners.
+    var topCornerRadius: CGFloat = FloatingSheetMetrics.topCornerRadius {
+        didSet { applyTopCornerMask() }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
         clipsToBounds = true
         previewLayer.videoGravity = .resizeAspectFill
+        applyTopCornerMask()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private func applyTopCornerMask() {
+        layer.cornerCurve = .continuous
+        layer.cornerRadius = topCornerRadius
+        layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        applyTopCornerMask()
         updateVideoOrientation()
     }
 
@@ -587,37 +705,60 @@ final class CameraPreviewUIView: UIView {
 
 // MARK: - Floating Sheet
 
-/// Camera card shown by `ComposerMediaSheetsModifier`. Keeps the session alive
-/// for consecutive captures and hands each photo to `onCapture` on the main
-/// thread; dismiss through the environment action or the Cancel button.
+/// Camera bottom sheet shown by `ComposerMediaSheetsModifier`. Keeps the
+/// session alive for consecutive captures and hands each photo to `onCapture`
+/// on the main thread; dismiss through the environment action, the back
+/// chevron or the expanded close button.
 struct CameraFloatingSheet: View {
     let onCapture: (UIImage) -> Void
 
     @StateObject private var controller = CameraSessionController()
     @Environment(\.floatingSheetDismiss) private var dismissSheet
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.floatingSheetSafeAreaInsets) private var sheetSafeAreaInsets
     @State private var flashOpacity: Double = 0
+    @State private var showsMoreControls = false
 
-    private let controlsHeight: CGFloat = 96
+    private let controlSize = FloatingSheetMetrics.controlVisualSize
+    private let shutterSize = FloatingSheetMetrics.cameraShutterOuterSize
 
     var body: some View {
         GeometryReader { proxy in
-            let cardWidth = min(
-                max(0, proxy.size.width - 2 * FloatingSheetMetrics.horizontalMargin),
-                FloatingSheetMetrics.maximumWidth
+            let height = FloatingSheetMetrics.cameraSheetHeight(for: proxy.size.height)
+            let bottomInset = max(sheetSafeAreaInsets.bottom, proxy.safeAreaInsets.bottom)
+            let bottomPadding = FloatingSheetMetrics.controlBottomPadding(
+                safeBottom: bottomInset,
+                minimum: FloatingSheetMetrics.cameraMinimumControlBottomPadding
             )
-            let maxCardHeight = max(220, proxy.size.height - 2 * FloatingSheetMetrics.verticalMargin)
-            if controller.accessState == .ready {
-                readyCard(width: cardWidth, maxHeight: maxCardHeight)
-            } else {
-                statusCard(width: cardWidth, maxHeight: maxCardHeight)
+            let leadingPadding = max(sheetSafeAreaInsets.leading, FloatingSheetMetrics.cameraControlEdgeInset)
+            let trailingPadding = max(sheetSafeAreaInsets.trailing, FloatingSheetMetrics.cameraControlEdgeInset)
+            Group {
+                if controller.accessState == .ready {
+                    readySheet(
+                        height: height,
+                        bottomPadding: bottomPadding,
+                        leadingPadding: leadingPadding,
+                        trailingPadding: trailingPadding
+                    )
+                } else {
+                    statusSheet(
+                        height: height,
+                        bottomPadding: bottomPadding,
+                        leadingPadding: leadingPadding,
+                        trailingPadding: trailingPadding
+                    )
+                }
             }
+            .frame(width: proxy.size.width, height: height, alignment: .top)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
         }
         .onAppear {
+            showsMoreControls = false
             controller.onCapture = onCapture
             controller.start()
         }
         .onDisappear {
+            showsMoreControls = false
             controller.stop()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
@@ -628,101 +769,228 @@ struct CameraFloatingSheet: View {
         }
     }
 
-    // MARK: Ready Card
+    // MARK: Ready Sheet
 
-    private func readyCard(width: CGFloat, maxHeight: CGFloat) -> some View {
-        let maxPreview = max(140, maxHeight - controlsHeight)
-        let previewHeight = min(width * 4 / 3, maxPreview)
-        let cardHeight = previewHeight + controlsHeight
-        return VStack(spacing: 0) {
-            ZStack {
-                CameraPreviewRepresentable(session: controller.session)
-                    .frame(width: width, height: previewHeight)
-                    .accessibilityHidden(true)
+    private func readySheet(
+        height: CGFloat,
+        bottomPadding: CGFloat,
+        leadingPadding: CGFloat,
+        trailingPadding: CGFloat
+    ) -> some View {
+        ZStack {
+            CameraPreviewRepresentable(
+                session: controller.session,
+                topCornerRadius: FloatingSheetMetrics.topCornerRadius
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(true)
 
-                Color.white
-                    .opacity(flashOpacity)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            Color.white
+                .opacity(flashOpacity)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
-                if let error = controller.captureError {
-                    Text(error)
-                        .font(PsycheTypography.labelMedium)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, PsycheSpacing.md)
-                        .padding(.vertical, PsycheSpacing.xsPlus)
-                        .background(Color.black.opacity(0.68), in: Capsule())
-                        .padding(.horizontal, PsycheSpacing.md)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, PsycheSpacing.sm)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(width: width, height: previewHeight)
-            .clipped()
-
-            controlsBar
+            captureErrorToast
         }
-        .frame(width: width, height: cardHeight, alignment: .top)
-        .psycheFloatingGlassSheet(cornerRadius: FloatingSheetMetrics.cornerRadius, showsShadow: true)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(height: height)
+        .clipShape(FloatingSheetMetrics.topRoundedShape())
+        .overlay(alignment: .top) {
+            FloatingSheetGrabber(style: .onMedia)
+                .padding(.top, 10)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+            bottomControlRow(
+                bottomPadding: bottomPadding,
+                leadingPadding: leadingPadding,
+                trailingPadding: trailingPadding
+            )
+        }
+        .overlay(alignment: .bottomTrailing) {
+            trailingControlsColumn
+                .padding(.trailing, trailingPadding)
+                .padding(.bottom, bottomPadding + (shutterSize - controlSize) / 2)
+        }
     }
 
-    private var controlsBar: some View {
-        HStack(spacing: PsycheSpacing.sm) {
-            Button {
-                controller.stop()
-                dismissSheet()
-            } label: {
-                Text("Cancel")
-                    .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(.white)
-                    .frame(width: 84, height: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-            .accessibilityLabel(Text("Cancel"))
-
-            Spacer(minLength: 0)
-
-            Button {
-                capture()
-            } label: {
-                ZStack {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.92), lineWidth: 4)
-                        .frame(width: 70, height: 70)
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 56, height: 56)
-                }
-                .opacity(controller.isCapturing ? 0.55 : 1)
-                .contentShape(Circle())
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-            .disabled(controller.isCapturing)
-            .accessibilityLabel(Text("Take Photo"))
-
-            Spacer(minLength: 0)
-
-            Button {
-                controller.switchCamera()
-            } label: {
-                PsycheIconView(systemName: "arrow.triangle.2.circlepath.camera", size: 24, fallbackWeight: .medium)
-                    .foregroundStyle(.white)
-                    .frame(width: 84, height: 44, alignment: .trailing)
-                    .opacity(controller.canSwitchCamera && !controller.isSwitchingCamera ? 1 : 0.35)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-            .disabled(!controller.canSwitchCamera || controller.isSwitchingCamera || controller.isCapturing)
-            .accessibilityLabel(Text("Switch Camera"))
+    @ViewBuilder
+    private var captureErrorToast: some View {
+        if let error = controller.captureError {
+            Text(error)
+                .font(PsycheTypography.labelMedium)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, PsycheSpacing.md)
+                .padding(.vertical, PsycheSpacing.xsPlus)
+                .background(Color.black.opacity(0.68), in: Capsule())
+                .padding(.horizontal, PsycheSpacing.xxl)
+                .padding(.top, 48)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, PsycheSpacing.lg)
-        .frame(height: controlsHeight)
-        .background(Color.black.opacity(0.78))
+    }
+
+    private func bottomControlRow(
+        bottomPadding: CGFloat,
+        leadingPadding: CGFloat,
+        trailingPadding: CGFloat
+    ) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            backButton(style: .onMedia)
+            Spacer(minLength: 0)
+            shutterButton
+            Spacer(minLength: 0)
+            Color.clear
+                .frame(width: controlSize, height: controlSize)
+                .allowsHitTesting(false)
+        }
+        .padding(.leading, leadingPadding)
+        .padding(.trailing, trailingPadding)
+        .padding(.bottom, bottomPadding)
+    }
+
+    private var trailingControlsColumn: some View {
+        VStack(spacing: FloatingSheetMetrics.cameraControlSpacing) {
+            if showsMoreControls {
+                flashButton
+                    .transition(controlTransition)
+                switchCameraButton
+                    .transition(controlTransition)
+                closeButton(style: .onMedia)
+                    .transition(controlTransition)
+            } else {
+                moreButton
+                    .transition(controlTransition)
+            }
+        }
+    }
+
+    private var controlTransition: AnyTransition {
+        .opacity.combined(with: .scale(scale: 0.7, anchor: .bottom))
+    }
+
+    private var moreButton: some View {
+        Button {
+            withAnimation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)) {
+                showsMoreControls = true
+            }
+        } label: {
+            glassCircleGlyph(PsycheIconView(.ellipsis, size: 18), style: .onMedia)
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityLabel(Text("More"))
+    }
+
+    private var flashButton: some View {
+        let mode = controller.flashMode
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            controller.cycleFlashMode()
+        } label: {
+            glassCircleGlyph(flashGlyph(for: mode), style: .onMedia, disabled: !controller.canUseFlash)
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .disabled(!controller.canUseFlash)
+        .accessibilityLabel(Text("Flash"))
+        .accessibilityValue(Text(mode.accessibilityTitle))
+    }
+
+    private func flashGlyph(for mode: CameraFlashMode) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            PsycheIconView(systemName: mode.symbolName, size: 20, fallbackWeight: .semibold)
+            if mode == .auto {
+                Text(verbatim: "A")
+                    .font(.system(size: 8, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.black)
+                    .frame(width: 12, height: 12)
+                    .background(Color.white, in: Circle())
+                    .offset(x: 5, y: 4)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var switchCameraButton: some View {
+        let isDisabled = !controller.canSwitchCamera || controller.isSwitchingCamera || controller.isCapturing
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            controller.switchCamera()
+        } label: {
+            glassCircleGlyph(
+                PsycheIconView(systemName: "arrow.triangle.2.circlepath.camera", size: 20, fallbackWeight: .semibold),
+                style: .onMedia,
+                disabled: isDisabled
+            )
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .disabled(isDisabled)
+        .accessibilityLabel(Text("Switch Camera"))
+    }
+
+    private func backButton(style: FloatingGlassControlStyle) -> some View {
+        Button {
+            dismissCamera()
+        } label: {
+            glassCircleGlyph(PsycheIconView(.chevronLeft, size: 18), style: style)
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityLabel(Text("Back"))
+    }
+
+    private func closeButton(style: FloatingGlassControlStyle) -> some View {
+        Button {
+            dismissCamera()
+        } label: {
+            glassCircleGlyph(PsycheIconView(.close, size: 17), style: style)
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityLabel(Text("Close"))
+    }
+
+    private func glassCircleGlyph<Glyph: View>(
+        _ glyph: Glyph,
+        style: FloatingGlassControlStyle,
+        disabled: Bool = false
+    ) -> some View {
+        glyph
+            .foregroundStyle(style.foregroundColor)
+            .shadow(color: style.glyphShadowColor, radius: 1.5, y: 0.5)
+            .frame(width: controlSize, height: controlSize)
+            .floatingGlassControl(in: Circle(), style: style)
+            .opacity(disabled ? 0.35 : 1)
+    }
+
+    private var shutterButton: some View {
+        Button {
+            capture()
+        } label: {
+            ZStack {
+                Circle()
+                    .strokeBorder(
+                        Color.white.opacity(0.95),
+                        lineWidth: FloatingSheetMetrics.cameraShutterRingWidth
+                    )
+                    .frame(width: shutterSize, height: shutterSize)
+                Circle()
+                    .fill(Color.white)
+                    .frame(
+                        width: FloatingSheetMetrics.cameraShutterInnerSize,
+                        height: FloatingSheetMetrics.cameraShutterInnerSize
+                    )
+            }
+            .shadow(color: Color.black.opacity(0.24), radius: 6, y: 2)
+            .opacity(controller.isCapturing ? 0.55 : 1)
+            .scaleEffect(controller.isCapturing && !reduceMotion ? 0.94 : 1)
+            .animation(
+                PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion),
+                value: controller.isCapturing
+            )
+            .contentShape(Circle())
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .disabled(controller.isCapturing)
+        .accessibilityLabel(Text("Take Photo"))
     }
 
     private func capture() {
@@ -741,36 +1009,40 @@ struct CameraFloatingSheet: View {
         controller.capturePhoto()
     }
 
-    // MARK: Status Card (permission / unavailable / failed)
+    private func dismissCamera() {
+        controller.stop()
+        dismissSheet()
+    }
 
-    private func statusCard(width: CGFloat, maxHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: PsycheSpacing.sm) {
-                Text("Camera")
-                    .font(PsycheTypography.titleSmall)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                Spacer(minLength: 0)
-                Button {
-                    dismissSheet()
-                } label: {
-                    PsycheIconView(.close, size: 14)
-                        .foregroundStyle(PsycheColors.iconPrimary)
-                        .frame(width: 30, height: 30)
-                        .background(PsycheColors.bgTertiary, in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PsychePressableButtonStyle())
-                .accessibilityLabel(Text("Close"))
-            }
-            .padding(.horizontal, PsycheSpacing.md)
-            .padding(.top, PsycheSpacing.md)
-            .padding(.bottom, PsycheSpacing.sm)
+    // MARK: Status Sheet (permission / unavailable / failed)
 
+    private func statusSheet(
+        height: CGFloat,
+        bottomPadding: CGFloat,
+        leadingPadding: CGFloat,
+        trailingPadding: CGFloat
+    ) -> some View {
+        ZStack {
             statusContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, 44)
+                .padding(.bottom, bottomPadding + controlSize + 16)
+            VStack(spacing: 0) {
+                FloatingSheetGrabber(style: .surface)
+                    .padding(.top, 10)
+                Spacer(minLength: 0)
+                HStack {
+                    backButton(style: .standard)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, leadingPadding)
+                .padding(.trailing, trailingPadding)
+                .padding(.bottom, bottomPadding)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: width, height: min(maxHeight, 320), alignment: .top)
-        .psycheFloatingGlassSheet(cornerRadius: FloatingSheetMetrics.cornerRadius, showsShadow: true)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(height: height)
+        .psycheFloatingGlassSheet(in: FloatingSheetMetrics.topRoundedShape(), showsShadow: true)
     }
 
     @ViewBuilder
@@ -856,10 +1128,9 @@ struct CameraFloatingSheet: View {
                     Text("Open Settings")
                         .font(PsycheTypography.labelLarge)
                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                        .padding(.horizontal, PsycheSpacing.lg)
-                        .frame(height: 40)
-                        .background(PsycheColors.interactivePrimaryBg, in: Capsule())
-                        .contentShape(Capsule())
+                        .padding(.horizontal, PsycheSpacing.xl)
+                        .frame(minHeight: FloatingSheetMetrics.controlHitSize)
+                        .floatingGlassControl(in: Capsule(), style: .prominent)
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .padding(.top, PsycheSpacing.xs)
