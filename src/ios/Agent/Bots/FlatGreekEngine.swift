@@ -356,15 +356,18 @@ public enum FlatGreekEngine {
     }
 
     /// Periodic eye blink factor following the reference Grok timing: snap
-    /// shut (smoothstep over the first ~30% of the 0.26s window) to 0.10
-    /// openness, brief hold, then reopen with a small +6% overshoot that
-    /// settles back to 1.
+    /// shut (smoothstep ramp over 0.0795s) to 0.10 openness, hold for
+    /// 0.0708s, then reopen over 0.1097s with the official +6% overshoot
+    /// (`openOvershoot`) settling back to 1. Total window 0.26s.
     static func blinkFactor(time: Double, phase: Double, period: Double = 3.4, window: Double = 0.26) -> Double {
         let s = positiveMod(time + phase * 1.7, period)
         guard s < window else { return 1 }
         let closed = 0.10
-        let closeEnd = window * 0.30
-        let holdEnd = closeEnd + window * 0.14
+        // Official phaseWindow(isBlink: true, duration: 0.26): u1 = 0.3056,
+        // u2 = 0.5780 of the window → close ramp 79.5ms, hold 70.8ms,
+        // reopen 109.7ms.
+        let closeEnd = window * 0.3056
+        let holdEnd = window * 0.5780
         if s < closeEnd {
             let u = s / max(1e-9, closeEnd)
             return 1 - (1 - closed) * FlatGreekRig.smoothstep(u)

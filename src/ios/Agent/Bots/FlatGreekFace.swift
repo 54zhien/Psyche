@@ -10,7 +10,8 @@ import Foundation
 //
 // Reference notes (official Grok face kit): the neutral pair is level and
 // symmetric, the two eyes keep a clear gap at every expression (Grok's ∩
-// happy arcs leave ~8% of the pair width between them), asymmetry comes from
+// happy arcs leave ~8% of the pair width between them; our ∩ and ∪ presets
+// keep ≥13% so the two humps never read as one at 28px), asymmetry comes from
 // per-expression shapes rather than a permanently staggered pair, and the
 // only tilt is intentional expression slant. Accordingly every preset uses
 // `pairTilt = 0` with matching slot heights; the engine levels the resting
@@ -130,16 +131,17 @@ public enum FlatGreekFace {
                 rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.405, centerX: 0.0, centerY: 0.015
             )
         case .happy:
-            // ∩ arches kept narrow enough that the two eyes never touch:
-            // 0.44 gap vs 0.185 half-width each → 0.07 rig units of clearance.
+            // ∩ arches kept narrow enough that the two eyes read as two
+            // separate humps even at 28px: 0.49 gap vs 0.364 eye width →
+            // 0.126 rig units (~15% of the pair width) of clear daylight.
             return EyePreset(
                 left: archUp(0.21, 0.125, T * 0.78), right: archUp(0.21, 0.125, T * 0.78),
-                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.44, centerX: 0.0, centerY: -0.005
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.49, centerX: 0.0, centerY: -0.005
             )
         case .laughing:
             return EyePreset(
                 left: archUp(0.225, 0.15, T * 0.82), right: archUp(0.225, 0.15, T * 0.82),
-                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.465, centerX: 0.0, centerY: 0.0
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.52, centerX: 0.0, centerY: 0.0
             )
         case .angry:
             // Outer corners raised, inner corners low: "\ /" glare.
@@ -191,7 +193,7 @@ public enum FlatGreekFace {
         case .sleepy:
             return EyePreset(
                 left: archDown(0.22, 0.085, T * 0.58), right: archDown(0.22, 0.085, T * 0.58),
-                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.42, centerX: 0.0, centerY: -0.012
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.445, centerX: 0.0, centerY: -0.012
             )
         }
     }
