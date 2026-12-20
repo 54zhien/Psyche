@@ -171,13 +171,8 @@ struct HomeStatusSnapshot {
         return isFresh(latestRoomActivityByBotId[botId], matching: .working)
     }
 
-    private func isFresh(_ entry: BotRoomActivityEntry?) -> Bool {
-        guard let entry else { return false }
-        return isFresh(entry)
-    }
-
-    private func isFresh(_ entry: BotRoomActivityEntry, matching activity: BotRoomActivity) -> Bool {
-        guard entry.activity == activity else { return false }
+    private func isFresh(_ entry: BotRoomActivityEntry?, matching activity: BotRoomActivity) -> Bool {
+        guard let entry, entry.activity == activity else { return false }
         return isFresh(entry)
     }
 

@@ -620,16 +620,11 @@ struct PhotoLibraryFloatingSheet: View {
                 ForEach(viewModel.assets.indices, id: \.self) { index in
                     let asset = viewModel.assets[index]
                     PhotoLibraryGridCell(
+                        asset: asset,
+                        viewModel: viewModel,
                         selectionIndex: viewModel.selectionIndex(for: asset),
                         isVideo: asset.mediaType == .video,
                         duration: asset.duration,
-                        cachedThumbnail: { viewModel.cachedThumbnail(for: asset) },
-                        requestThumbnail: { completion in
-                            viewModel.requestThumbnail(for: asset, completion: completion)
-                        },
-                        cancelThumbnailRequest: { requestID in
-                            viewModel.cancelThumbnailRequest(requestID)
-                        },
                         onCellAppear: { viewModel.updatePrefetchWindow(centerIndex: index) },
                         onTap: { viewModel.toggleSelection(asset) }
                     )
@@ -744,12 +739,11 @@ struct PhotoLibraryFloatingSheet: View {
 // MARK: - Grid Cell
 
 private struct PhotoLibraryGridCell: View {
+    let asset: PHAsset
+    let viewModel: PhotoLibraryViewModel
     let selectionIndex: Int?
     let isVideo: Bool
     let duration: TimeInterval
-    let cachedThumbnail: () -> UIImage?
-    let requestThumbnail: ((UIImage?) -> Void) -> PHImageRequestID
-    let cancelThumbnailRequest: (PHImageRequestID) -> Void
     let onCellAppear: () -> Void
     let onTap: () -> Void
 
@@ -776,7 +770,7 @@ private struct PhotoLibraryGridCell: View {
         }
         .onDisappear {
             if requestID != PHInvalidImageRequestID {
-                cancelThumbnailRequest(requestID)
+                viewModel.cancelThumbnailRequest(requestID)
                 requestID = PHInvalidImageRequestID
             }
         }
@@ -855,12 +849,12 @@ private struct PhotoLibraryGridCell: View {
     }
 
     private func loadThumbnailIfNeeded() {
-        if let cached = cachedThumbnail() {
+        if let cached = viewModel.cachedThumbnail(for: asset) {
             image = cached
             return
         }
         guard requestID == PHInvalidImageRequestID else { return }
-        requestID = requestThumbnail { loaded in
+        requestID = viewModel.requestThumbnail(for: asset) { loaded in
             guard let loaded else { return }
             self.image = loaded
         }

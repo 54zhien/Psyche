@@ -61,12 +61,12 @@ enum PhotoLibraryAssetLoader {
         return await withCheckedContinuation { (continuation: CheckedContinuation<PhotoLibraryImagePayload?, Never>) in
             let gate = LoaderContinuationGate(continuation)
             PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, dataUTI, _, info in
-                if let degraded = info[PHImageResultIsDegradedKey] as? Bool, degraded { return }
-                if let cancelled = info[PHImageCancelledKey] as? Bool, cancelled {
+                if let degraded = info?[PHImageResultIsDegradedKey] as? Bool, degraded { return }
+                if let cancelled = info?[PHImageCancelledKey] as? Bool, cancelled {
                     gate.finish(nil)
                     return
                 }
-                if info[PHImageErrorKey] != nil {
+                if info?[PHImageErrorKey] != nil {
                     gate.finish(nil)
                     return
                 }

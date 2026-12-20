@@ -248,7 +248,7 @@ final class FloatingSheetWindowCoordinator {
     weak var anchorView: UIView?
     var onRequestDismiss: () -> Void = {}
     var onDismissed: () -> Void = {}
-    var makeRoot: (() -> Void) -> AnyView = { _ in AnyView(EmptyView()) }
+    var makeRoot: () -> AnyView = { AnyView(EmptyView()) }
 
     private var host: FloatingSheetHostController?
     private var isDismissing = false
@@ -291,9 +291,7 @@ final class FloatingSheetWindowCoordinator {
     }
 
     private func present(in window: UIWindow) {
-        let controller = FloatingSheetHostController(rootView: makeRoot({ [weak self] in
-            self?.requestDismiss()
-        }))
+        let controller = FloatingSheetHostController(rootView: makeRoot())
         host = controller
         controller.show(in: window)
     }
@@ -360,8 +358,10 @@ private struct FloatingSheetWindowAnchor<Content: View>: UIViewRepresentable {
     private func configure(_ coordinator: FloatingSheetWindowCoordinator) {
         coordinator.onRequestDismiss = onRequestDismiss
         coordinator.onDismissed = onDismissed
-        coordinator.makeRoot = { dismiss in
-            AnyView(FloatingSheetRoot(content: makeContent(), dismiss: dismiss))
+        coordinator.makeRoot = { [weak coordinator] in
+            AnyView(FloatingSheetRoot(content: makeContent(), dismiss: { [weak coordinator] in
+                coordinator?.requestDismiss()
+            }))
         }
     }
 }

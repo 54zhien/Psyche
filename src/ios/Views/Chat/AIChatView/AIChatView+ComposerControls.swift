@@ -88,7 +88,7 @@ extension AIChatView {
     /// Single-capsule row in text mode: `[+ | field | edit-exit | mic | send]`.
     /// `ComposerInputRowLayout` animates the send reveal and the simultaneous
     /// mic/field shift without changing the capsule's outer width.
-    private func composerRow(showsSend: Bool) -> AnyView {
+    func composerRow(showsSend: Bool) -> AnyView {
         let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
         return AnyView(
             ComposerInputRowLayout(sendReveal: showsSend ? 1 : 0) {
@@ -123,7 +123,7 @@ extension AIChatView {
 
     /// Voice / recording layout: full-width panel or waveform above a control
     /// row `[+ | read-aloud/edit | mic | send]` inside the same capsule.
-    private func stackedComposerRow(showsSend: Bool) -> AnyView {
+    func stackedComposerRow(showsSend: Bool) -> AnyView {
         let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
         return AnyView(
             VStack(spacing: 0) {
