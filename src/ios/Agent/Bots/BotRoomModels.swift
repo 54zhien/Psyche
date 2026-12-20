@@ -1112,7 +1112,7 @@ enum BotRoomAttachmentStorage {
         return BotRoomAttachment(
             kind: kind,
             fileName: displayName,
-            mimeType: mimeType ?? mimeType(forFileName: displayName),
+            mimeType: mimeType ?? BotRoomAttachmentStorage.mimeType(forFileName: displayName),
             relativePath: "\(dirName)/\(storedName)",
             fileSize: size,
             width: width,
