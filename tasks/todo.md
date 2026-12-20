@@ -175,5 +175,7 @@
 ### 最终整合
 - [x] 非 Bot 页外部新建入口（快捷指令 / startNewNovaChat 等）改走主会话，不再 createSideThread+push
 - [x] 主代理整合审查、静态检查、提交 push main
-- [ ] 等待 CI `ios-build.yml` 成功，失败则修复重跑
-- [ ] 下载新 IPA 替换 `artifacts/ipa/` 旧包，报告 commit、run、路径、大小、SHA-256
+- [x] 等待 CI `ios-build.yml` 成功，失败则修复重跑（50606550329 success）
+- [x] 下载新 IPA 替换 `artifacts/ipa/` 旧包，报告 commit、run、路径、大小、SHA-256（Psyche-0.1.0-f3f68eb-unsigned.ipa，93,492,134 bytes，7b9210cbaae9fb0f6b0718f322937d3e66ada5d3576d57a5437c841431ac1fbb）
+
+- CI 过程：50605037790（BotRoomModels.swift:1115 `mimeType` 参数遮蔽同名函数）→ 50605215256（26 个 standalone 检查全过，Xcode 主构建 8 个编译错误：HomeStatusResolver 可选 entry、FloatingMediaSheet/PhotoLibraryFloatingSheet 非逃逸闭包转发、PhotoLibraryAssetLoader optional info、ComposerControls 跨文件 private）→ 50606550329 success（f3f68eb）。
