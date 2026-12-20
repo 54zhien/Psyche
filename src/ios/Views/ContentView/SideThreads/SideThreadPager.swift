@@ -132,12 +132,27 @@ final class SideThreadPagerAnimator: ObservableObject {
         guard dt > 0 else { return }
         dt = min(dt, 1.0 / 30.0)
 
+        // Integrate the whole frame locally and assign `position` once, so
+        // `@Published` fires a single time per frame instead of once per
+        // sub-step (up to eight SwiftUI invalidations per frame).
+        let omega = 2 * CGFloat.pi / max(springResponse, 0.1)
+        let stiffness = omega * omega
+        let damping = 2 * springDamping * omega
+        var newPosition = position
+        var newVelocity = velocity
         let maxStep = 1.0 / 240.0
         var remaining = dt
         while remaining > 0 {
             let step = min(remaining, maxStep)
-            integrate(step: step)
+            let displacement = newPosition - targetPosition
+            // Semi-implicit Euler in small fixed sub-steps.
+            newVelocity += (-stiffness * displacement - damping * newVelocity) * step
+            newPosition += newVelocity * step
             remaining -= step
+        }
+        velocity = newVelocity
+        if newPosition != position {
+            position = newPosition
         }
 
         if abs(velocity) < 0.015 && abs(position - targetPosition) < 0.001 {
@@ -146,19 +161,6 @@ final class SideThreadPagerAnimator: ObservableObject {
             if position != finalPosition {
                 position = finalPosition
             }
-        }
-    }
-
-    private func integrate(step: CGFloat) {
-        let omega = 2 * CGFloat.pi / max(springResponse, 0.1)
-        let stiffness = omega * omega
-        let damping = 2 * springDamping * omega
-        let displacement = position - targetPosition
-        // Semi-implicit Euler in small fixed sub-steps.
-        velocity += (-stiffness * displacement - damping * velocity) * step
-        let newPosition = position + velocity * step
-        if newPosition != position {
-            position = newPosition
         }
     }
 }

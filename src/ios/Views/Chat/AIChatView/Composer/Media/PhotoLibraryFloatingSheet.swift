@@ -83,9 +83,12 @@ final class PhotoLibraryViewModel: ObservableObject {
     }
 
     /// Called when the app returns to the foreground (e.g. back from Settings).
+    /// Always re-fetches the library: granting/revoking access or editing the
+    /// Limited selection in Settings leaves the status (`.limited` /
+    /// `.authorized`) unchanged, so only a forced reload picks up the change.
     func handleSceneActive() {
         guard hasStarted else { return }
-        refreshAuthorization(allowRequest: false)
+        refreshAuthorization(allowRequest: false, forceReload: true)
     }
 
     func stop() {
@@ -96,12 +99,12 @@ final class PhotoLibraryViewModel: ObservableObject {
 
     // MARK: Authorization
 
-    private func refreshAuthorization(allowRequest: Bool) {
+    private func refreshAuthorization(allowRequest: Bool, forceReload: Bool = false) {
         switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
         case .authorized:
-            applyAuthorized(limited: false)
+            applyAuthorized(limited: false, forceReload: forceReload)
         case .limited:
-            applyAuthorized(limited: true)
+            applyAuthorized(limited: true, forceReload: forceReload)
         case .denied:
             accessState = .denied
         case .restricted:
@@ -141,9 +144,9 @@ final class PhotoLibraryViewModel: ObservableObject {
         }
     }
 
-    private func applyAuthorized(limited: Bool) {
+    private func applyAuthorized(limited: Bool, forceReload: Bool = false) {
         accessState = limited ? .limited : .authorized
-        if fetchResult == nil || loadedLimited != limited {
+        if forceReload || fetchResult == nil || loadedLimited != limited {
             reloadLibrary(limited: limited)
         }
     }

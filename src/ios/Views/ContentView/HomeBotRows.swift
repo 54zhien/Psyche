@@ -93,7 +93,6 @@ struct HomeBotListRow: View {
     let isActive: Bool
     let previewText: String?
     let timestamp: Date
-    let sideThreadCount: Int
     var highlightQuery: String? = nil
     let onOpen: () -> Void
     let onEdit: () -> Void
@@ -120,7 +119,6 @@ struct HomeBotListRow: View {
             menu: {
                 HomeBotContextMenu(
                     bot: bot,
-                    sideThreadCount: sideThreadCount,
                     onEdit: onEdit,
                     onTogglePin: onTogglePin,
                     onDelete: canDelete ? onDelete : nil
@@ -191,11 +189,10 @@ struct HomeRoomListRow: View {
 // MARK: - Context Menus
 
 /// Long-press menu for a Bot. Marker rows are informational (disabled) so
-/// Chief / Private / Pinned / remote target / side-thread count stay available
-/// without adding visual chrome to the flat row.
+/// Chief / Private / Pinned / remote target status stays available without
+/// adding visual chrome to the flat row.
 struct HomeBotContextMenu: View {
     let bot: BotProfile
-    let sideThreadCount: Int
     var onEdit: (() -> Void)? = nil
     var onTogglePin: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -203,7 +200,7 @@ struct HomeBotContextMenu: View {
     private var isRemote: Bool { !bot.executionTarget.isLocal }
 
     private var hasMarkers: Bool {
-        bot.isMain || bot.isPrivate || bot.isPinned || isRemote || sideThreadCount > 0
+        bot.isMain || bot.isPrivate || bot.isPinned || isRemote
     }
 
     var body: some View {
@@ -218,12 +215,6 @@ struct HomeBotContextMenu: View {
         }
         if isRemote {
             infoItem("Remote Execution", icon: .monitor)
-        }
-        if sideThreadCount > 0 {
-            Button(action: {}) {
-                PsycheLabel(LocalizedStringKey("Side Threads (\(sideThreadCount))"), icon: .chatBubbles)
-            }
-            .disabled(true)
         }
 
         if hasMarkers {

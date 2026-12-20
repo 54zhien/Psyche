@@ -74,6 +74,26 @@ enum SideThreadActivity {
         }
         return false
     }
+
+    /// Stops any in-flight work for a side thread before it is archived.
+    /// Shared by the floating panel and the Bot threads sheet so both archive
+    /// paths leave nothing running for a removed thread.
+    static func stopRuntime(sessionId: String) {
+        if let vm = ViewModelCache.shared.get(for: sessionId) {
+            // `stopByUser()` runs the full Stop path (turn, sub agents, timers,
+            // queued delegations) when a VM is cached for the thread.
+            vm.stopByUser()
+            return
+        }
+        LocalSwiftBotRuntime.shared.cancel(sessionId: sessionId)
+        // A background thread can be busy through scheduled timers or
+        // delegated sub agents without a cached VM; stop those directly so
+        // archiving does not leave work running for a removed thread.
+        let registry = AgentJobRegistry.shared
+        registry.dropQueuedDelegations(parent: sessionId, reason: "side thread archived")
+        registry.cancelAll(parent: sessionId, reason: "side thread archived", silent: true)
+        _ = registry.cancelScheduled(createdBy: sessionId, reason: "side thread archived")
+    }
 }
 
 // MARK: - Coordinator
@@ -432,25 +452,8 @@ final class SideThreadPanelCoordinator: ObservableObject {
     /// archive the thread.
     @discardableResult
     func stopAndArchiveSideThread(threadId: String) async -> Bool {
-        stopRuntime(threadId: threadId)
+        SideThreadActivity.stopRuntime(sessionId: threadId)
         return await archiveSideThread(threadId: threadId)
-    }
-
-    private func stopRuntime(threadId: String) {
-        if let vm = ViewModelCache.shared.get(for: threadId) {
-            // `stopByUser()` runs the full Stop path (turn, sub agents, timers,
-            // queued delegations) when a VM is cached for the thread.
-            vm.stopByUser()
-            return
-        }
-        LocalSwiftBotRuntime.shared.cancel(sessionId: threadId)
-        // A background thread can be busy through scheduled timers or
-        // delegated sub agents without a cached VM; stop those directly so
-        // archiving does not leave work running for a removed thread.
-        let registry = AgentJobRegistry.shared
-        registry.dropQueuedDelegations(parent: threadId, reason: "side thread archived")
-        registry.cancelAll(parent: threadId, reason: "side thread archived", silent: true)
-        _ = registry.cancelScheduled(createdBy: threadId, reason: "side thread archived")
     }
 
     private func applyArchivedThreads(_ open: [ChatSession], archivedId: String, previousIndex: Int) {

@@ -12,7 +12,6 @@ struct HomeStarStrip: View {
     let starredRooms: [BotRoom]
     let memberBots: (BotRoom) -> [BotProfile]
     let isBotRunning: (BotProfile) -> Bool
-    let sideThreadCount: (BotProfile) -> Int
     let onOpenBot: (BotProfile) -> Void
     let onEditBot: (BotProfile) -> Void
     let onOpenRoom: (String) -> Void
@@ -57,7 +56,6 @@ struct HomeStarStrip: View {
         .contextMenu {
             HomeBotContextMenu(
                 bot: bot,
-                sideThreadCount: sideThreadCount(bot),
                 onEdit: { onEditBot(bot) }
             )
         }

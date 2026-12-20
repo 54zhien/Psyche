@@ -178,7 +178,6 @@ struct ContentView: View {
     @State var isFilterBarExpanded: Bool = false
     @State var showNewRoomSheet: Bool = false
     @State var roomSettingsRoom: BotRoom? = nil
-    @State var sideThreadsExpanded: Bool = true
     @State var roomLastMessagePreviews: [String: String] = [:]
     /// [T-ios-session-list-equatable-jank] id → ChatSession lookup backing the
     /// home rows. Held in @State so reading it costs nothing per frame.
