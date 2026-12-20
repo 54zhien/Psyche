@@ -62,6 +62,7 @@ enum FloatingSheetMetrics {
 
     /// Corner radius concentric with the display corner: display radius minus
     /// the card's inset from the display edge.
+    @MainActor
     static func panelCornerRadius(margin: CGFloat = panelMargin) -> CGFloat {
         let screenRadius = PsycheDisplayGeometry.displayCornerRadius
         return screenRadius > margin ? screenRadius - margin : fallbackCornerRadius

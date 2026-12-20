@@ -628,7 +628,7 @@ private final class CameraPhotoCaptureProcessor: NSObject, AVCapturePhotoCapture
 
 private struct CameraPreviewRepresentable: UIViewRepresentable {
     let session: AVCaptureSession
-    var cornerRadius: CGFloat = FloatingSheetMetrics.panelCornerRadius()
+    var cornerRadius: CGFloat = FloatingSheetMetrics.fallbackCornerRadius
 
     func makeUIView(context: Context) -> CameraPreviewUIView {
         let view = CameraPreviewUIView()
@@ -663,7 +663,7 @@ final class CameraPreviewUIView: UIView {
     /// Mirrors the floating card's corner radius on the preview layer itself
     /// (in addition to the SwiftUI clip) so the hosted video layer cannot spill
     /// past the card corners.
-    var cornerRadius: CGFloat = FloatingSheetMetrics.panelCornerRadius() {
+    var cornerRadius: CGFloat = FloatingSheetMetrics.fallbackCornerRadius {
         didSet { applyCornerMask() }
     }
 
