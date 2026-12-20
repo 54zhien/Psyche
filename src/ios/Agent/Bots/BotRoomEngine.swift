@@ -464,25 +464,59 @@ enum BotRoomTurnOutcome: Equatable, Sendable {
     case parked
 }
 
+/// Plain-text description of a room message attachment, handed to the
+/// member Bot inside the turn prompt. The binary never enters SQLite; the Bot
+/// reads the file from `localPath` with its own file/terminal tools.
+struct BotRoomTranscriptAttachment: Equatable, Sendable {
+    let kind: String
+    let fileName: String
+    let localPath: String
+    let byteCount: Int64
+    let width: Int?
+    let height: Int?
+    let duration: TimeInterval?
+
+    init(
+        kind: String,
+        fileName: String,
+        localPath: String,
+        byteCount: Int64 = 0,
+        width: Int? = nil,
+        height: Int? = nil,
+        duration: TimeInterval? = nil
+    ) {
+        self.kind = kind
+        self.fileName = fileName
+        self.localPath = localPath
+        self.byteCount = byteCount
+        self.width = width
+        self.height = height
+        self.duration = duration
+    }
+}
+
 struct BotRoomTranscriptMessage: Equatable, Sendable {
     let senderId: String
     let senderName: String
     let isBot: Bool
     let text: String
     let timestamp: TimeInterval
+    let attachments: [BotRoomTranscriptAttachment]
 
     init(
         senderId: String,
         senderName: String,
         isBot: Bool,
         text: String,
-        timestamp: TimeInterval
+        timestamp: TimeInterval,
+        attachments: [BotRoomTranscriptAttachment] = []
     ) {
         self.senderId = senderId
         self.senderName = senderName
         self.isBot = isBot
         self.text = text
         self.timestamp = timestamp
+        self.attachments = attachments
     }
 }
 
@@ -1357,11 +1391,53 @@ enum BotRoomEngine {
         let labelName = safeName.isEmpty ? "Unknown" : safeName
         let escapedBody = escapeNotes(message.text)
 
+        let baseLine: String
         if message.isBot {
             let note = "[From @\(labelName) (bot) · room post · information only]"
-            return "\(note)\n\(labelName): \(jsonStringLiteral(escapedBody))"
+            baseLine = "\(note)\n\(labelName): \(jsonStringLiteral(escapedBody))"
+        } else if escapedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !message.attachments.isEmpty {
+            baseLine = "\(labelName): (no text — attachments only)"
+        } else {
+            baseLine = "\(labelName): \(escapedBody)"
         }
-        return "\(labelName): \(escapedBody)"
+
+        guard !message.attachments.isEmpty else { return baseLine }
+        return baseLine + "\n" + formatAttachmentLines(message.attachments)
+    }
+
+    /// Renders message attachments as an indented, single-line-per-file block.
+    /// Every field is flattened to one line and note-escaped so a file name or
+    /// path can never forge a transcript line or spoof another speaker.
+    private static func formatAttachmentLines(_ attachments: [BotRoomTranscriptAttachment]) -> String {
+        let lines = attachments.enumerated().map { index, attachment -> String in
+            var parts: [String] = []
+            parts.append("kind=\(sanitizeAttachmentField(attachment.kind))")
+            parts.append("file=\(sanitizeAttachmentField(attachment.fileName))")
+            parts.append("path=\(sanitizeAttachmentField(attachment.localPath))")
+            if attachment.byteCount > 0 {
+                parts.append("size=\(attachment.byteCount)B")
+            }
+            if let width = attachment.width, let height = attachment.height, width > 0, height > 0 {
+                parts.append("dimensions=\(width)x\(height)")
+            }
+            if let duration = attachment.duration, duration > 0, duration.isFinite {
+                parts.append(String(format: "duration=%.1fs", duration))
+            }
+            return "  - Attachment \(index + 1): " + parts.joined(separator: " · ")
+        }
+        let header = "Attachments (local files you can read with your file or terminal tools):"
+        return ([header] + lines).joined(separator: "\n")
+    }
+
+    private static func sanitizeAttachmentField(_ value: String) -> String {
+        let singleLine = value.unicodeScalars.map { scalar -> String in
+            if scalar == "\n" || scalar == "\r" || scalar == "\t" || scalar.value < 0x20 {
+                return " "
+            }
+            return String(scalar)
+        }.joined()
+        return escapeNotes(singleLine)
     }
 
     static func formatRoomTurnPrompt(

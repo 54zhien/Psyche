@@ -76,7 +76,6 @@ import AVFoundation
 import AVKit
 import Combine
 import GameController
-import PhotosUI
 import QuickLook
 import QuickLook
 import SwiftUI
@@ -417,7 +416,6 @@ struct AIChatView: View {
     @State private var providerImportResult: String?
     /// [T-multi-select-share] The open share picker (long-press "Share…" or "…" → Share…).
     @State var shareRequest: ChatShareRequest?
-    @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State var attachmentGridHeight: CGFloat = 0
     @State var transcriptHeight: CGFloat = 0
     /// Tracks how much of recognizedText has already been appended to inputText.
@@ -1098,97 +1096,21 @@ struct AIChatView: View {
             }
             .preferredColorScheme(.dark)
         }
-        .fullScreenCover(isPresented: $showCamera, onDismiss: {
-            psycheLogger.info("[QuickAction] fullScreenCover(camera) onDismiss showCamera=\(showCamera)")
-        }) {
-            // AnyView erases the camera sheet's view tree from the
-            // outer body's generic chain. Without it, AIChatView.body's
-            // mangled type pushes Swift's runtime type decoder past its
-            // recursion limit on cold launch via the share/quick-action
-            // path — SIGSEGV in __swift_instantiateConcreteTypeFromMangledNameV2
-            // with `attachmentMenuButton.getter` at the stack top (a
-            // bystander; whichever leaf the decoder reached when the
-            // stack ran out gets named). Same class of crash as the
-            // 2026-04-17 `inputBar.getter` blow-up — the
-            // `.observingQuickActions(modifier:)` modifier added by
-            // T-quick-action-workflow tipped a chain that was already
-            // sitting at the threshold. AnyView here is the minimal,
-            // surgical cut: it sinks the largest closure in this
-            // modifier (CameraPicker + .ignoresSafeArea + .onAppear)
-            // into an erased subtree so the outer body type stays
-            // demangle-able. Keep until the body is structurally split
-            // into separate View structs (v1.10 follow-up).
-            AnyView(
-                CameraPicker { image in
-                    psycheLogger.info("[QuickAction] CameraPicker onCapture size=\(Int(image.size.width))x\(Int(image.size.height))")
-                    vm.addImageAttachment(image)
-                }
-                .ignoresSafeArea()
-                .onAppear {
-                    psycheLogger.info("[QuickAction] fullScreenCover(camera) content onAppear — notifying workflow")
-                    QuickActionWorkflow.shared.markCoverPresented()
-                }
-            )
-        }
-        .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItems,
-                      maxSelectionCount: 50, matching: .any(of: [.images, .videos]))
-        .onChange(of: selectedPhotoItems) { items in
-            guard !items.isEmpty else { return }
-            // [T-ios-photo-pick-placeholder] 1) Insert a loading placeholder chip
-            // for every picked item RIGHT NOW (one main-actor batch update), so the
-            // user immediately sees how many they picked instead of watching photos
-            // trickle in one-by-one. 2) Load all of them CONCURRENTLY via a
-            // TaskGroup. 3) Resolve each placeholder in place as its bytes arrive
-            // (success → real thumbnail, failure → error chip). The send button is
-            // gated on `hasLoadingAttachments` until every item settles.
-            let kinds = items.map { item -> InputAttachment.Kind in
-                item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) ? .video : .image
+        .modifier(ComposerMediaSheetsModifier(
+            showPhotoLibrary: $showPhotoPicker,
+            showCamera: $showCamera,
+            onImportPhotos: { [vm] assets in
+                vm.importPhotoLibraryAssets(assets)
+            },
+            onCapturePhoto: { [vm] image in
+                psycheLogger.info("[QuickAction] Camera sheet onCapture size=\(Int(image.size.width))x\(Int(image.size.height))")
+                vm.addImageAttachment(image)
+            },
+            onCameraPresented: {
+                psycheLogger.info("[QuickAction] camera sheet onAppear — notifying workflow")
+                QuickActionWorkflow.shared.markCoverPresented()
             }
-            let placeholderIDs = vm.addLoadingPlaceholders(kinds: kinds)
-
-            // Snapshot per-item metadata synchronously (PHAsset fetch + UTI) so the
-            // concurrent loaders don't touch SwiftUI state or PhotosUI mid-flight.
-            struct PickJob { let id: UUID; let item: PhotosPickerItem; let isVideo: Bool; let ext: String?; let date: Date? }
-            let jobs: [PickJob] = zip(placeholderIDs, items).map { pid, item in
-                let isVideo = item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
-                var assetDate: Date?
-                if let aid = item.itemIdentifier,
-                   let asset = PHAsset.fetchAssets(withLocalIdentifiers: [aid], options: nil).firstObject {
-                    assetDate = asset.creationDate
-                }
-                let ext = item.supportedContentTypes
-                    .first(where: { $0.conforms(to: .image) })?
-                    .preferredFilenameExtension
-                return PickJob(id: pid, item: item, isVideo: isVideo, ext: ext, date: assetDate)
-            }
-            selectedPhotoItems = []
-
-            Task {
-                await withTaskGroup(of: Void.self) { group in
-                    for job in jobs {
-                        group.addTask {
-                            if job.isVideo {
-                                if let videoURL = try? await job.item.loadTransferable(type: VideoFileTransferable.self) {
-                                    await MainActor.run {
-                                        vm.finalizeVideoPlaceholder(id: job.id, from: videoURL.url, originalDate: job.date)
-                                    }
-                                } else {
-                                    await MainActor.run { vm.markPlaceholderFailed(id: job.id) }
-                                }
-                            } else if let data = try? await job.item.loadTransferable(type: Data.self) {
-                                // Preserve original encoded bytes (PNG transparency,
-                                // HEIC, animated GIFs, EXIF) — written verbatim.
-                                await MainActor.run {
-                                    vm.finalizeImagePlaceholder(id: job.id, data: data, fileExtension: job.ext, originalDate: job.date)
-                                }
-                            } else {
-                                await MainActor.run { vm.markPlaceholderFailed(id: job.id) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        ))
         .fileImporter(
             isPresented: $showDocumentPicker,
             allowedContentTypes: [.image, .pdf, .plainText, .json, .sourceCode, .presentation, .spreadsheet, .data],

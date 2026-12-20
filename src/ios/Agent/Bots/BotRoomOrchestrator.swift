@@ -54,6 +54,7 @@ final class BotRoomOrchestrator: ObservableObject {
     func sendHumanMessage(
         roomId: String,
         text: String,
+        attachments: [BotRoomAttachment] = [],
         senderName: String = "User"
     ) async -> RoomRoundSummary? {
         guard var room = await resolveRoom(roomId) else {
@@ -74,7 +75,8 @@ final class BotRoomOrchestrator: ObservableObject {
             text: text,
             mentionedBotIds: mentionedBotIds,
             passIndex: 1,
-            createdAt: now
+            createdAt: now,
+            attachments: attachments
         )
         await BotRoomStore.shared.appendMessage(humanMessage)
 
@@ -155,6 +157,19 @@ final class BotRoomOrchestrator: ObservableObject {
                 await BotRoomStore.shared.reload()
                 room = cleared
             }
+        }
+        // An attachment-only post still needs an audience even when the room's
+        // default responder is `none`: fall back to the auto lead pick.
+        if responders.isEmpty,
+           text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !attachments.isEmpty {
+            responders = BotRoomEngine.selectResponders(
+                messageText: "",
+                members: memberRoster,
+                heldIds: heldIds,
+                defaultResponder: .auto(fallbackBotId: nil),
+                history: priorMessages.map { $0.asHistoryEntry() }
+            )
         }
 
         let steps = BotRoomEngine.roundSteps(
@@ -476,9 +491,6 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let recentMessages = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 40)
         let triggerMsg = recentMessages.last ?? fallbackTrigger
-        let historyTranscript = recentMessages
-            .dropLast(recentMessages.isEmpty ? 0 : 1)
-            .map { $0.asTranscriptMessage() }
 
         let finalNotice = BotRoomEngine.finalTurnBlock(
             turnsPerMember: room.turnsPerMember,
@@ -492,6 +504,21 @@ final class BotRoomOrchestrator: ObservableObject {
             roomName: room.name,
             modelId: modelId
         )
+
+        // Stage every attachment referenced by the transcript into this Bot's
+        // `/var/psyche/attachments` directory so file/terminal tools can read it.
+        let transcriptMessages = recentMessages.isEmpty ? [fallbackTrigger] : recentMessages
+        let stagedAttachmentPaths = await BotRoomAttachmentStaging.stage(
+            transcriptMessages.flatMap(\.attachments),
+            sessionId: roomSession.id
+        )
+        let resolveAttachmentPath: (BotRoomAttachment) -> String = { attachment in
+            stagedAttachmentPaths[attachment.id]
+                ?? BotRoomAttachmentStorage.fileURL(for: attachment).path
+        }
+        let historyTranscript = recentMessages
+            .dropLast(recentMessages.isEmpty ? 0 : 1)
+            .map { $0.asTranscriptMessage(attachmentPathResolver: resolveAttachmentPath) }
 
         let runtime = BotRuntimeRegistry.shared.runtime(for: bot.executionTarget)
             ?? LocalSwiftBotRuntime.shared
@@ -549,7 +576,7 @@ final class BotRoomOrchestrator: ObservableObject {
             members: memberRoster,
             outsidePeers: outsidePeers,
             recentMessages: historyTranscript,
-            triggeringMessage: triggerMsg.asTranscriptMessage(),
+            triggeringMessage: triggerMsg.asTranscriptMessage(attachmentPathResolver: resolveAttachmentPath),
             finalTurnNotice: finalNotice,
             roomGoal: room.goal,
             planContext: planContext,
