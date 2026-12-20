@@ -53,6 +53,10 @@ struct BotRoomChatView: View {
     @State private var isSubmittingDraft = false
     @State private var draftPreviewTarget: AttachmentPreviewTarget?
     @State private var sendRelay = RoomSendRelay()
+    /// Measured height of the room's bottom chrome (banners + composer). Used as
+    /// the transparent bottom scroll inset so the list clears the composer that
+    /// now lives in the pull-up sheet host overlay.
+    @State private var roomBottomOverlayHeight: CGFloat = 0
     @FocusState private var isComposerFocused: Bool
 
     private var room: BotRoom? {
@@ -176,6 +180,7 @@ struct BotRoomChatView: View {
     }
 
     var body: some View {
+        ZStack(alignment: .bottom) {
         ScrollViewReader { proxy in
             ScrollView {
                 if let room {
@@ -205,9 +210,14 @@ struct BotRoomChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
+            // The composer lives in the pull-up host overlay below the list. A
+            // transparent inset only reserves its height for scroll indicators
+            // and scroll-to-bottom: hosting the composer inside the inset would
+            // clip the expanded sheet to the inset's bounds and drop hit-testing.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomOverlayStack
-                    .padding(.bottom, composerAttachmentPanel.keyboardReservation)
+                Color.clear
+                    .frame(height: roomBottomOverlayHeight)
+                    .allowsHitTesting(false)
             }
             .ignoresSafeArea(
                 .keyboard,
@@ -222,6 +232,30 @@ struct BotRoomChatView: View {
             .onAppear {
                 scrollToBottom(proxy: proxy, targetId: messages.last?.id, animated: false)
             }
+        }
+
+        // Groups have no shared model, so the pull-up sheet lists each member's
+        // own default model read-only. The keyboard collapses as soon as a pull
+        // begins; the sheet needs the full height behind the composer.
+        ComposerPullUpSheetHost(
+            configuration: .roomMemberModels,
+            isHandleVisible: room != nil,
+            onPullBegan: {
+                isComposerFocused = false
+            }
+        ) {
+            bottomOverlayStack
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    guard height > 0, abs(height - roomBottomOverlayHeight) > 0.5 else { return }
+                    roomBottomOverlayHeight = height
+                }
+        } sheetContent: { _ in
+            RoomMemberModelsSheet(roomId: roomId)
+        }
+        .padding(.bottom, composerAttachmentPanel.keyboardReservation)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -616,9 +650,14 @@ struct BotRoomChatView: View {
             isComposerFocused = true
         }
         .modifier(ComposerSurface())
+        // Measure the actual capsule (before the width cap and outer padding)
+        // so the pull-up handle and glass sheet stay glued to it through
+        // keyboard, voice, edit and attachment-grid changes.
+        .composerPullUpSheetAnchor()
         .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
         .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
         .padding(.horizontal, insets.leading)
+        .padding(.top, PsycheSpacing.xs + ComposerPullUpSheetMetrics.reservedTopHeight)
         .padding(.bottom, insets.bottom)
         .animation(quick, value: showsTrailing)
         .animation(quick, value: voiceInputActive)
