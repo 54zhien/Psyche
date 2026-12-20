@@ -75,33 +75,46 @@ extension AIChatView {
         vm.inputCaret = caret
     }
 
-    var usesCompactSingleRowComposer: Bool {
-        guard !voiceInputActive && vm.editingMessageIndex == nil
-            && vm.attachments.isEmpty && vm.loadingVideoCount == 0 && vm.pastedTexts.isEmpty
-            && !vm.showSlashMenu && !vm.showMentionMenu
-            && !vm.inputText.contains("\n") && vm.inputText.count < 32
-            && !composerResizeEnabled && !chatDynamicTypeSize.isAccessibilitySize
-            && speechManager.state != .recording && !(hasInjectedShareContent && hasMovableShareContent)
-        else { return false }
-
-        // A short draft can still wrap on a narrow phone or in a wider script.
-        guard inputBottomRowWidth > 0, !vm.inputText.isEmpty else { return true }
-        let available = inputBottomRowWidth + 2 * PsycheMetrics.Composer.paddingH
-        let font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
-        let textWidth = (vm.inputText as NSString).size(withAttributes: [.font: font]).width
-        return ceil(textWidth) <= available - ComposerRowsLayout.compactChromeWidth
+    /// Fixed "Move to…" pill row shown inside the capsule while a share has
+    /// movable content.
+    @ViewBuilder
+    private var moveToSharePill: some View {
+        // Only offer "Move to…" when there is actually something to move.
+        // hasInjectedShareContent is flipped true after EVERY share ingestion,
+        // even when the share produced no text and no attachments (e.g. an
+        // unrecognized item, or all items diverted to Provider-import). Gate on
+        // real movable content so the pill doesn't linger over an empty
+        // composer. [T-ios-moveto-empty-content]
+        if hasInjectedShareContent && hasMovableShareContent {
+            HStack {
+                Spacer(minLength: 0)
+                Button { showMoveToSheet = true } label: {
+                    PsycheLabel("Move to…", systemName: "arrow.right.circle", iconSize: 13)
+                        .font(PsycheTypography.labelMedium)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .padding(.horizontal, PsycheSpacing.sm)
+                        .padding(.vertical, PsycheSpacing.xs)
+                        .background {
+                            RoundedRectangle(cornerRadius: PsycheRadius.pill, style: .continuous)
+                                .fill(PsycheColors.interactiveSecondaryBg)
+                        }
+                }
+                .buttonStyle(PsychePressableButtonStyle())
+            }
+            .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
+            .padding(.top, PsycheSpacing.xs)
+        }
     }
 
     var inputBar: some View {
-        let compact = usesCompactSingleRowComposer
         let raised = !voiceInputActive && speechManager.state != .recording
             && (composerAttachmentPanel.keyboardExpected
                 || (inputFocused && (composerAttachmentPanel.keyboardVisible || GCKeyboard.coalesced != nil))
                 || composerAttachmentPanel.keyboardReservation > 0)
         let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil
-        let restingInsets = PsycheRaisedComposerGeometry.restingInsets(
-            compact: compact, edgeToEdge: edgeToEdge
-        )
+        let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: raised)
+        let showsSend = showsComposerSendControl
+        let isTextRow = !voiceInputActive && speechManager.state != .recording
         return VStack(spacing: 0) {
             if vm.isSuspended {
                 HStack(spacing: PsycheSpacing.sm) {
@@ -126,19 +139,10 @@ extension AIChatView {
             // [T-ios-chat-body-stack-erase] Same as body: erase the composer
             // before its modifier chain so each opaque step copies a pointer,
             // not the whole composer (30 dynamic stack buffers in this closure).
-            let isExpanded = raised || !compact
-            let leadingWidth = edgeToEdge ? PsycheSplitComposerGeometry.leadingPillWidth : PsycheSplitComposerGeometry.restingHeight
-            let outerBleed = edgeToEdge ? PsycheSplitComposerGeometry.outerBleed : 0
             PsycheLiquidGlassContainer(spacing: 12) {
-                SplitComposerRowLayout(
-                    leadingWidth: leadingWidth,
-                    gap: PsycheSplitComposerGeometry.splitGap,
-                    minHeight: PsycheSplitComposerGeometry.restingHeight,
-                    outerBleed: outerBleed
-                ) {
-                    leadingSplitCapsule(isExpanded: isExpanded, raised: raised, edgeToEdge: edgeToEdge)
-
-                    AnyView(VStack(spacing: PsycheSpacing.xs) {
+                AnyView(
+                    VStack(spacing: PsycheSpacing.xs) {
+                        moveToSharePill
                         // [T-paste-placeholder] Stashed long pastes referenced by the
                         // draft. Removal also strips the literal from the input text.
                         if !vm.pastedTexts.isEmpty {
@@ -159,61 +163,47 @@ extension AIChatView {
                             .padding(.top, 8)
                         }
 
-                        composerRows(compact: compact, raised: raised, edgeToEdge: edgeToEdge)
-                    }
-                    .padding(.trailing, outerBleed))
-                    .frame(maxWidth: .infinity)
-                    .contentShape(composerTrailingHalfCapsuleShape(compact: compact, raised: raised, edgeToEdge: edgeToEdge))
-                    .onTapGesture {
-                        // Start the raise with the tap, not with the focus binding's
-                        // async round-trip: the composer morph then runs alongside the
-                        // keyboard animation instead of a frame behind it.
-                        composerAttachmentPanel.expectKeyboard()
-                        inputFocused = true
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        // Only offer "Move to…" when there is actually something to
-                        // move. hasInjectedShareContent is flipped true after EVERY
-                        // share ingestion, even when the share produced no text and no
-                        // attachments (e.g. an unrecognized item, or all items diverted
-                        // to Provider-import). Gate on real movable content so the pill
-                        // doesn't linger over an empty composer. [T-ios-moveto-empty-content]
-                        if hasInjectedShareContent && hasMovableShareContent {
-                            Button { showMoveToSheet = true } label: {
-                                PsycheLabel("Move to…", systemName: "arrow.right.circle", iconSize: 13)
-                                    .font(PsycheTypography.labelMedium)
-                                    .foregroundStyle(PsycheColors.textSecondary)
-                                    .padding(.horizontal, PsycheSpacing.sm)
-                                    .padding(.vertical, PsycheSpacing.xs)
-                                    .background {
-                                        RoundedRectangle(cornerRadius: PsycheRadius.pill, style: .continuous)
-                                            .fill(PsycheColors.interactiveSecondaryBg)
-                                    }
-                            }
-                            .buttonStyle(PsychePressableButtonStyle())
-                            .padding(.top, PsycheSpacing.xsPlus)
-                            .padding(.trailing, PsycheMetrics.Composer.paddingH + outerBleed)
+                        if isTextRow {
+                            composerRow(showsSend: showsSend)
+                        } else {
+                            stackedComposerRow(showsSend: showsSend)
                         }
                     }
-                    .modifier(ComposerSurface(isRaised: raised, edgeToEdge: edgeToEdge))
-                    // [T-ios-context-usage-hint] Inner glow along the glass wall.
-                    // An overlay ABOVE the material (so the Liquid Glass backdrop
-                    // sampler never sees it) that clips itself to the same shape, so
-                    // it cannot spill past the outline (see ComposerContextGlow).
-                    .overlay {
-                        ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal, isRaised: raised, edgeToEdge: edgeToEdge)
-                    }
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.45)
-                            .onEnded { _ in
-                                guard !voiceInputActive,
-                                      speechManager.state != .recording,
-                                      !inputHasSelection,
-                                      !vm.showSlashMenu,
-                                      !vm.showMentionMenu else { return }
-                                openComposerModelSheet()
-                            }
-                    )
+                    .frame(maxWidth: .infinity)
+                )
+                .contentShape(PsycheComposerGeometry.shape)
+                .onTapGesture {
+                    // Start the raise with the tap, not with the focus binding's
+                    // async round-trip: the composer morph then runs alongside the
+                    // keyboard animation instead of a frame behind it.
+                    composerAttachmentPanel.expectKeyboard()
+                    inputFocused = true
+                }
+                .modifier(ComposerSurface())
+                // [T-ios-context-usage-hint] Inner glow along the glass wall.
+                // An overlay ABOVE the material (so the Liquid Glass backdrop
+                // sampler never sees it) that clips itself to the same shape, so
+                // it cannot spill past the outline (see ComposerContextGlow).
+                .overlay {
+                    ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
+                }
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.45)
+                        .onEnded { _ in
+                            guard !voiceInputActive,
+                                  speechManager.state != .recording,
+                                  !inputHasSelection,
+                                  !vm.showSlashMenu,
+                                  !vm.showMentionMenu else { return }
+                            openComposerModelSheet()
+                        }
+                )
+                // [T-ios-de-voice-toolbar] Observe the usable control row width.
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width - 2 * PsycheComposerGeometry.horizontalPadding
+                } action: { w in
+                    guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
+                    inputBottomRowWidth = w
                 }
             }
             .modifier(ComposerZoomSourceModifier(id: "composerModelSheet", namespace: composerSheetNamespace))
@@ -228,12 +218,10 @@ extension AIChatView {
                 lastRecognizedLength = newLength
             }
             .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
-            .environment(\.isCompactComposer, compact)
-            .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: compact)
             .frame(maxWidth: maxContentWidth)
-            .padding(.horizontal, edgeToEdge ? 0 : (raised ? PsycheRaisedComposerGeometry.edgeInset : restingInsets.leading))
+            .padding(.horizontal, insets.leading)
             .padding(.top, PsycheSpacing.xs)
-            .padding(.bottom, raised ? PsycheRaisedComposerGeometry.bottomSpacing : restingInsets.bottom)
+            .padding(.bottom, insets.bottom)
             .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the

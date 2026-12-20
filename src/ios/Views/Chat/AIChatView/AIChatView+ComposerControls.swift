@@ -33,46 +33,37 @@ extension AIChatView {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
-    /// Detached leading half-capsule: `+` when resting, and model picker stacked
-    /// above `+` while matching the expanded input capsule's height.
-    func leadingSplitCapsule(isExpanded: Bool, raised: Bool, edgeToEdge: Bool) -> some View {
-        VStack(spacing: 0) {
-            if isExpanded {
-                modelPickerSplitButton(edgeToEdge: edgeToEdge)
-                    .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 56)
-                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                Spacer(minLength: 0)
-            }
-            attachmentSplitGlyphButton(isExpanded: isExpanded, edgeToEdge: edgeToEdge)
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: isExpanded ? 38 : PsycheSplitComposerGeometry.restingHeight,
-                    maxHeight: isExpanded ? 56 : .infinity
-                )
-        }
-        .padding(.leading, edgeToEdge ? PsycheSplitComposerGeometry.outerBleed : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ComposerLeadingCapsuleSurface(isRaised: raised, edgeToEdge: edgeToEdge))
+    /// Whether the send ellipse must be shown: typed content, a ready
+    /// attachment, a busy / stop / queue state, or voice input that still owes
+    /// text (or is being sent). When false the control is hidden so the mic
+    /// takes the trailing slot next to the field; typing reveals Send with a
+    /// spring and slides the mic left to make room.
+    var showsComposerSendControl: Bool {
+        if isWaitingToSendVoice || vm.isProcessing || composerExternalSendBusy { return true }
+        if voiceInputActive && (voiceVM.hasUntranscribedAudio || voiceVM.isFinishingForSend) { return true }
+        if !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if vm.attachments.contains(where: { $0.loadState == .ready }) { return true }
+        if vm.loadingVideoCount > 0 || !vm.pastedTexts.isEmpty { return true }
+        return false
     }
 
-    private func modelPickerSplitButton(edgeToEdge: Bool) -> some View {
-        let modelDisabled = voiceInputActive || speechManager.state == .recording
-        return Button {
-            openComposerModelSheet()
-        } label: {
-            PsycheIconView(.cpu, size: 22)
-                .foregroundStyle(PsycheColors.iconPrimary)
-                .padding(.leading, edgeToEdge ? 4 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PsychePressableButtonStyle())
-        .disabled(modelDisabled)
-        .opacity(modelDisabled ? PsycheMotion.disabledOpacity : 1)
-        .accessibilityLabel(Text("Switch model"))
+    /// Fixed composer placeholder: "Chat with <bot name>".
+    ///
+    /// Uses the active bot profile's name; when the chat has no bot profile it
+    /// falls back to the Soul name (the default "Psyche" persona) and finally
+    /// to the generic localized "Bot". The text view is told
+    /// `placeholderRotationEnabled: false`, so this placeholder never cycles.
+    var composerPlaceholderText: String {
+        let botName = (vm.activeBotProfile?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let soul = soulName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = !botName.isEmpty ? botName : (!soul.isEmpty ? soul : AppLocalized("Bot"))
+        return String(format: AppLocalized("Chat with %@"), name)
     }
 
-    private func attachmentSplitGlyphButton(isExpanded: Bool, edgeToEdge: Bool) -> some View {
+    /// Bare `+` control at the leading edge of the unified capsule. Keeps the
+    /// floating attachment panel behavior (toggle, glyph rotation, anchor
+    /// registration for the panel's source/morph origin).
+    private var attachmentGlyphButton: some View {
         let menuExpanded = composerAttachmentPanel.keyboardGlyphExpanded
         let focus = $inputFocused
         let camera = $showCamera
@@ -92,45 +83,91 @@ extension AIChatView {
         } label: {
             ComposerAttachmentGlyph(panel: composerAttachmentPanel)
                 .foregroundStyle(PsycheColors.iconPrimary)
-                .padding(.leading, edgeToEdge ? 4 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
+                .frame(width: PsycheMetrics.Composer.buttonVisualSize,
+                       height: PsycheMetrics.Composer.buttonVisualSize)
+                .contentShape(ComposerControlHitShape())
                 .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel) }
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(menuExpanded ? Text("Close menu") : Text("Add attachment"))
     }
 
-    /// Erase the rows before applying the input bar's modifier chain.
-    /// Inside the right input capsule: leading = mic, field, center, trailing = send.
-    func composerRows(compact: Bool, raised: Bool, edgeToEdge: Bool = true) -> AnyView {
-        return AnyView(ComposerRowsLayout(compact: compact, raised: raised, edgeToEdge: edgeToEdge) {
-            micButtonContainer
-            inputFieldOrWaveform(raised: raised)
-            ZStack {
-                Color.clear.frame(width: 0, height: 0)
-                if vm.editingMessageIndex != nil {
-                    editExitButton
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if voiceInputActive {
-                    readAloudToolbarToggle
-                }
+    /// Single-capsule row in text mode: `[+ | field | edit-exit | mic | send]`.
+    /// `ComposerInputRowLayout` animates the send reveal and the simultaneous
+    /// mic/field shift without changing the capsule's outer width.
+    private func composerRow(showsSend: Bool) -> AnyView {
+        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        return AnyView(
+            ComposerInputRowLayout(sendReveal: showsSend ? 1 : 0) {
+                attachmentGlyphButton
+                textInputField
+                composerCenterSlot
+                micButtonContainer
+                sendButton
+                    .opacity(showsSend ? 1 : 0)
+                    .scaleEffect(showsSend ? 1 : 0.72, anchor: .trailing)
+                    .allowsHitTesting(showsSend)
+                    .accessibilityHidden(!showsSend)
             }
-            sendButton
-        }
-        // [T-ios-de-voice-toolbar] Observe the usable control row width.
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width - 2 * PsycheMetrics.Composer.paddingH
-        } action: { w in
-            guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
-            inputBottomRowWidth = w
-        })
+            .frame(maxWidth: .infinity)
+            .animation(quick, value: showsSend)
+            .overlay(alignment: .top) {
+                if composerResizeEnabled { composerResizeHandle }
+            }
+        )
     }
 
-    /// Width occupied by the microphone, send and their spacing inside the input capsule.
+    /// Center slot of the text row: "Exit Edit Mode" while editing a message.
+    /// Empty (zero-size) otherwise so the field extends up to the mic.
+    private var composerCenterSlot: some View {
+        ZStack {
+            Color.clear.frame(width: 0, height: 0)
+            if vm.editingMessageIndex != nil {
+                editExitButton
+            }
+        }
+    }
+
+    /// Voice / recording layout: full-width panel or waveform above a control
+    /// row `[+ | read-aloud/edit | mic | send]` inside the same capsule.
+    private func stackedComposerRow(showsSend: Bool) -> AnyView {
+        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        return AnyView(
+            VStack(spacing: 0) {
+                voiceOrRecordingContent()
+                HStack(spacing: PsycheComposerGeometry.controlSpacing) {
+                    attachmentGlyphButton
+                    Spacer(minLength: 0)
+                    if vm.editingMessageIndex != nil {
+                        editExitButton
+                    } else if voiceInputActive {
+                        readAloudToolbarToggle
+                    }
+                    micButtonContainer
+                    sendButton
+                        .frame(width: showsSend ? PsycheComposerGeometry.sendSize.width : 0,
+                               alignment: .trailing)
+                        .clipped()
+                        .opacity(showsSend ? 1 : 0)
+                        .scaleEffect(showsSend ? 1 : 0.72, anchor: .trailing)
+                        .allowsHitTesting(showsSend)
+                        .accessibilityHidden(!showsSend)
+                }
+                .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
+                .padding(.top, PsycheSpacing.sm)
+                .padding(.bottom, PsycheComposerGeometry.horizontalPadding)
+                .animation(quick, value: showsSend)
+            }
+        )
+    }
+
+    /// Width occupied by the leading `+`, mic, send and their gaps inside the
+    /// stacked control row (the "Read replies" capsule takes the remaining
+    /// width). Row: `[+ | Spacer | toggle | mic | send]` → two 32pt icons, the
+    /// 68pt send ellipse and four 8pt gaps.
     private static let readAloudRowFixedWidth: CGFloat =
-        PsycheMetrics.Composer.buttonVisualSize + ChatSendButton.visualSize
-        + PsycheMetrics.Composer.buttonSpacing * 2
+        PsycheMetrics.Composer.buttonVisualSize * 2 + PsycheComposerGeometry.sendSize.width
+        + PsycheMetrics.Composer.buttonSpacing * 4
 
     /// Free width below which the toggle drops its text and becomes icon-only.
     ///
@@ -319,81 +356,19 @@ extension AIChatView {
                        canEnqueue: canEnqueue,
                        isWaitingToSendVoice: isWaitingToSendVoice,
                        onSend: { performSend() },
-                       onEnqueue: { performEnqueue() })
+                       onEnqueue: { performEnqueue() },
+                       onBusyChange: { composerExternalSendBusy = $0 })
     }
 
-    /// Either the multi-line text field or the audio waveform, depending on
-    /// whether speech recording is active. Returning `AnyView` erases the
+    /// The multi-line text field for text mode. Its own `AnyView` erases the
     /// nested `PastableTextView` generic so SwiftUI's runtime type metadata
     /// decoder doesn't recurse past its stack limit (see crash 2026-04-17
     /// where `AIChatView.inputBar.getter` blew the stack via
     /// `__swift_instantiateConcreteTypeFromMangledNameV2`).
-    private func inputFieldOrWaveform(raised: Bool) -> AnyView {
+    private var textInputField: AnyView {
         // [T-ios-chat-body-stack-erase] Deepest app frame of the chat page's
         // body; record how much main-thread stack is left here (new lows only).
         MainStackHeadroom.note("chat-input")
-        let topPadding = PsycheMetrics.Composer.paddingV + (composerResizeEnabled ? PsycheSpacing.xsPlus : 0)
-        if voiceInputActive {
-            return AnyView(
-                // [voice-correction §6] Recent conversation turns, straight from the
-                // already-loaded in-memory list (§12.1 forbids a DB query on this path),
-                // budgeted by CorrectionContextBuilder.
-                InlineVoiceInputView(
-                    viewModel: voiceVM,
-                    inputText: inputTextBinding,
-                    onPasteImage: { image in vm.addImageAttachment(image) },
-                    onPasteFile: { url in vm.addFileAttachment(from: url) },
-                    onPasteLongText: { text in vm.stashPastedText(text) },
-                    conversationContext: {
-                        voiceCorrectionContext(from: vm.messages,
-                                               viewport: vm.captureViewportSnapshot?())
-                    },
-                    // [T-ios-context-usage-hint] Same request the text composer
-                    // gets; the voice panel renders it in its status line.
-                    contextUsageHint: vm.contextUsageHint
-                )
-            )
-        }
-        if speechManager.state == .recording {
-            // Transcript area grows with content up to a cap (~5 lines),
-            // then scrolls internally. ScrollView is greedy in its scroll
-            // axis, so we measure the Text's intrinsic height via a
-            // GeometryReader preference and clamp the ScrollView frame to
-            // min(measured, cap).
-            let transcriptMaxHeight: CGFloat = 100
-            let waveform = VStack(spacing: 6) {
-                AudioWaveformView(levels: speechManager.audioLevels)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 8)
-                if !speechManager.recognizedText.isEmpty {
-                    ScrollViewReader { proxy in
-                        ScrollView(.vertical, showsIndicators: true) {
-                            Text(speechManager.recognizedText)
-                                .font(PsycheTypography.bodyMedium)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .background(GeometryReader { geo in
-                                    Color.clear.preference(key: TranscriptHeightKey.self, value: geo.size.height)
-                                })
-                                .id("transcriptTail")
-                        }
-                        .frame(height: min(max(transcriptHeight, 22), transcriptMaxHeight))
-                        .onPreferenceChange(TranscriptHeightKey.self) { transcriptHeight = $0 }
-                        .onReceive(speechManager.$recognizedText) { _ in
-                            withAnimation(.linear(duration: 0.1)) {
-                                proxy.scrollTo("transcriptTail", anchor: .bottom)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, PsycheMetrics.Composer.paddingH)
-            .padding(.vertical, PsycheMetrics.Composer.paddingV)
-            .frame(minHeight: PsycheMetrics.Composer.minHeight)
-            return AnyView(waveform)
-        }
-        let compact = usesCompactSingleRowComposer
         _ = returnKeyBehavior  // [T-send-longpress-return-mode] dependency, see declaration
         let field = PastableTextView(
             text: inputTextBinding,
@@ -401,7 +376,8 @@ extension AIChatView {
             hasSelection: $inputHasSelection,
             isScrollable: $inputIsScrollable,
             isAtScrollBottom: $inputAtScrollBottom,
-            placeholder: AppLocalized("Press and hold the input field to switch models"),
+            placeholder: composerPlaceholderText,
+            placeholderRotationEnabled: false,
             // [T-ios-context-usage-hint] One request per finished turn; the
             // Coordinator debounces and shows it for a few seconds.
             contextUsageHint: vm.contextUsageHint,
@@ -450,29 +426,26 @@ extension AIChatView {
             // 120pt inside a taller box and the extra space would be dead.
             maxHeightOverride: composerTextHeight
         )
-        return AnyView(composerBody(field: field, topPadding: topPadding, compact: compact, raised: raised))
+        return AnyView(composerFieldBody(field: field))
     }
 
     /// [T-ipad-composer-resize] Wraps the text field with its (optional) fixed
-    /// height and the iPad drag handle.
+    /// height and the unfocused tap/long-press shield. The resize handle is
+    /// attached to the row itself by `composerRow`.
     ///
     /// `.fixedSize(vertical:)` and an explicit `.frame(height:)` are mutually
     /// exclusive: fixedSize asks the view for its intrinsic height, which is
     /// exactly what we're overriding once the user has resized. So the two
     /// modes are separate branches rather than modifiers stacked on one view.
-    private func composerBody(field: PastableTextView, topPadding: CGFloat, compact: Bool, raised: Bool) -> some View {
-        let padded = !compact && !raised
-        return Group {
+    private func composerFieldBody(field: PastableTextView) -> some View {
+        Group {
             if let height = composerTextHeight {
                 field.frame(height: height)
             } else {
                 field.fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, padded ? PsycheMetrics.Composer.paddingH : 0)
-        .padding(.top, padded || (raised && composerResizeEnabled) ? topPadding : 0)
-        .padding(.bottom, padded ? PsycheMetrics.Composer.paddingV : 0)
-        .frame(minHeight: padded ? PsycheMetrics.Composer.minHeight : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
             // While unfocused, intercept taps (focus keyboard) and long-presses (expand into
             // the Model & Thinking sheet) above the UIKit UITextView so UITextView never
@@ -486,9 +459,71 @@ extension AIChatView {
                     }
             }
         }
-        .overlay(alignment: .top) {
-            if composerResizeEnabled { composerResizeHandle }
+    }
+
+    /// Content above the control row in voice / recording mode: the inline
+    /// voice panel, or the live recording waveform + transcript.
+    private func voiceOrRecordingContent() -> AnyView {
+        // [T-ios-chat-body-stack-erase] Deepest app frame of the chat page's
+        // body; record how much main-thread stack is left here (new lows only).
+        MainStackHeadroom.note("chat-input")
+        if voiceInputActive {
+            return AnyView(
+                // [voice-correction §6] Recent conversation turns, straight from the
+                // already-loaded in-memory list (§12.1 forbids a DB query on this path),
+                // budgeted by CorrectionContextBuilder.
+                InlineVoiceInputView(
+                    viewModel: voiceVM,
+                    inputText: inputTextBinding,
+                    onPasteImage: { image in vm.addImageAttachment(image) },
+                    onPasteFile: { url in vm.addFileAttachment(from: url) },
+                    onPasteLongText: { text in vm.stashPastedText(text) },
+                    conversationContext: {
+                        voiceCorrectionContext(from: vm.messages,
+                                               viewport: vm.captureViewportSnapshot?())
+                    },
+                    // [T-ios-context-usage-hint] Same request the text composer
+                    // gets; the voice panel renders it in its status line.
+                    contextUsageHint: vm.contextUsageHint
+                )
+            )
         }
+        // Transcript area grows with content up to a cap (~5 lines),
+        // then scrolls internally. ScrollView is greedy in its scroll
+        // axis, so we measure the Text's intrinsic height via a
+        // GeometryReader preference and clamp the ScrollView frame to
+        // min(measured, cap).
+        let transcriptMaxHeight: CGFloat = 100
+        let waveform = VStack(spacing: 6) {
+            AudioWaveformView(levels: speechManager.audioLevels)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 8)
+            if !speechManager.recognizedText.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        Text(speechManager.recognizedText)
+                            .font(PsycheTypography.bodyMedium)
+                            .foregroundStyle(PsycheColors.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .background(GeometryReader { geo in
+                                Color.clear.preference(key: TranscriptHeightKey.self, value: geo.size.height)
+                            })
+                            .id("transcriptTail")
+                    }
+                    .frame(height: min(max(transcriptHeight, 22), transcriptMaxHeight))
+                    .onPreferenceChange(TranscriptHeightKey.self) { transcriptHeight = $0 }
+                    .onReceive(speechManager.$recognizedText) { _ in
+                        withAnimation(.linear(duration: 0.1)) {
+                            proxy.scrollTo("transcriptTail", anchor: .bottom)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, PsycheMetrics.Composer.paddingH)
+        .padding(.top, PsycheSpacing.smPlus)
+        return AnyView(waveform)
     }
 
     /// The grab affordance. Dragging UP makes the composer taller, so the drag

@@ -3,10 +3,11 @@
 //  Psyche - chat page (AIChatView)
 //
 //  Surfaces of the composer and the floating buttons: FloatingCircleButtonSurface
-//  (scroll / download buttons, also used by BrowserSheetView), ComposerSurface
-//  (the composer's rounded container) and ComposerContextGlow (context-usage
-//  glow). The "Swipe-to-Send Hint" note at the end documents SwipeToSendHint,
-//  which lives in ChatInputBar.swift.
+//  (scroll / download buttons, also used by BrowserSheetView), the shared
+//  single-capsule composer geometry + ComposerInputRowLayout + ComposerSurface
+//  (used by AIChatView and BotRoomChatView) and ComposerContextGlow
+//  (context-usage glow). The "Swipe-to-Send Hint" note at the end documents
+//  SwipeToSendHint, which lives in ChatInputBar.swift.
 //
 //  Map of the AIChatView files: AIChatView/AIChatView.swift.
 //
@@ -22,121 +23,99 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
-// MARK: - Composer Surface
+// MARK: - Composer Geometry
 
-private struct CompactComposerKey: EnvironmentKey {
-    static let defaultValue = false
-}
+/// Geometry of the unified single-capsule composer shared by the main chat and
+/// group chat rooms.
+///
+/// One capsule (no detached leading/trailing halves) rests at `baseHeight`
+/// (76 pt) with a 38 pt corner radius. When edge-to-edge, the outer inset is
+/// `concentricEdgeInset(forCapsuleHeight: baseHeight)` so the capsule's corner
+/// circle centers coincide with the physical display corner circle centers.
+/// The corner radius stays fixed at 38 while the capsule grows multiline so
+/// the corner curve never jumps or changes shape mid-edit.
+enum PsycheComposerGeometry {
+    static let baseHeight: CGFloat = 76
+    static let cornerRadius: CGFloat = baseHeight / 2
+    static let horizontalPadding: CGFloat = 12
+    static let verticalPadding: CGFloat = 14
+    static let controlSpacing: CGFloat = PsycheMetrics.Composer.buttonSpacing
+    /// Horizontal ellipse (wider than tall) for the send/queue/stop control.
+    static let sendSize = CGSize(width: 68, height: 40)
+    /// Distance kept above the keyboard when raised (unchanged from before).
+    static let raisedBottomSpacing: CGFloat = 12
 
-extension EnvironmentValues {
-    var isCompactComposer: Bool {
-        get { self[CompactComposerKey.self] }
-        set { self[CompactComposerKey.self] = newValue }
+    /// Single capsule outline: constant radius, continuous vertical growth.
+    static var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .circular)
     }
-}
 
-/// Geometry for the split edge-bleeding liquid glass composer:
-/// a short left half-capsule for `+` and a trailing half-capsule for
-/// `[Mic | TextField | Send]` separated by `splitGap`.
-enum PsycheSplitComposerGeometry {
-    static let splitGap: CGFloat = 11
-    static let outerBleed: CGFloat = 28
-    static let leadingPillWidth: CGFloat = 76
-    static let restingHeight: CGFloat = 66
-    static let trailingEndInset: CGFloat = 14
-}
-
-/// Composer geometry from Zen's ComposerGeometry and ComposerShapeToken.
-enum PsycheRaisedComposerGeometry {
-    static let edgeInset: CGFloat = 16
-    static let textInset: CGFloat = 12
-    static let editorTopInset: CGFloat = 14
-    static let controlRailMinHeight: CGFloat = 52
-    static let minHeight: CGFloat = 124
-    static let bottomSpacing: CGFloat = 12
-    static let cornerRadius = max(18, controlRailMinHeight / 2)
-
-    static let restingHeight: CGFloat = PsycheSplitComposerGeometry.restingHeight
-
+    /// Outer margins around the capsule.
+    ///
+    /// - Edge-to-edge (phone): horizontal inset is the concentric inset for the
+    ///   resting capsule (16 fallback on Home-button devices, max(12, R - 38)
+    ///   on Face ID screens). At rest the bottom inset is the same distance
+    ///   from the physical screen bottom; with the keyboard raised it is the
+    ///   fixed `raisedBottomSpacing` above the keyboard instead.
+    /// - Full-width on regular width (iPad): 16 pt side margins, 8 pt bottom
+    ///   at rest, 12 pt when raised.
+    /// - Widths away from the screen edge (regular width / non-phone): rests at
+    ///   `outerMarginH` / `outerMarginBottom`.
     @MainActor
-    static func restingInsets(compact: Bool, edgeToEdge: Bool) -> EdgeInsets {
+    static func outerInsets(edgeToEdge: Bool, raised: Bool) -> EdgeInsets {
+        let horizontal: CGFloat
         if edgeToEdge {
-            // Outer ends protrude off-screen left/right; vertically align resting gap
-            // above the Home Indicator (~8pt) with the distance below it (~8pt).
-            let safeBottom = PsycheDisplayGeometry.bottomSafeAreaInset
-            let bottom: CGFloat = safeBottom >= 20
-                ? -(safeBottom - 21)
-                : PsycheMetrics.Composer.outerMarginBottom
-            return EdgeInsets(
-                top: 0,
-                leading: 0,
-                bottom: bottom,
-                trailing: 0
-            )
+            horizontal = PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: baseHeight)
+        } else {
+            horizontal = PsycheMetrics.Composer.outerMarginH
         }
-        return EdgeInsets(
-            top: 0,
-            leading: PsycheMetrics.Composer.outerMarginH,
-            bottom: PsycheMetrics.Composer.outerMarginBottom,
-            trailing: PsycheMetrics.Composer.outerMarginH
-        )
+        let bottom: CGFloat
+        if raised {
+            bottom = raisedBottomSpacing
+        } else if edgeToEdge {
+            bottom = horizontal - PsycheDisplayGeometry.bottomSafeAreaInset
+        } else {
+            bottom = PsycheMetrics.Composer.outerMarginBottom
+        }
+        return EdgeInsets(top: 0, leading: horizontal, bottom: bottom, trailing: horizontal)
     }
 }
 
-func composerLeadingHalfCapsuleShape(compact: Bool = true, raised: Bool = false, edgeToEdge: Bool = true) -> UnevenRoundedRectangle {
-    let radius = raised ? PsycheRaisedComposerGeometry.cornerRadius
-        : compact ? PsycheSplitComposerGeometry.restingHeight / 2 : PsycheMetrics.Composer.cornerRadius
-    return UnevenRoundedRectangle(
-        topLeadingRadius: radius,
-        bottomLeadingRadius: radius,
-        bottomTrailingRadius: radius,
-        topTrailingRadius: radius,
-        style: .circular
-    )
-}
+/// Horizontal row inside the unified capsule, shared by the main chat composer
+/// and room composers.
+///
+/// Five fixed slots, left to right:
+/// `[leading (+), field, center (edit-exit), trailing (mic), send]`.
+/// A slot rendered as a zero-size placeholder (`Color.clear.frame(width: 0,
+/// height: 0)`) is skipped and adds no spacing, so a host with fewer controls
+/// (the room composer has only the field and send) gets a clean field row.
+///
+/// Sizing & reveal:
+/// - The capsule height is `max(minHeight, tallestContent + 2 * verticalPadding)`,
+///   so the field grows multiline while the controls stay vertically centered.
+/// - `sendReveal` (0...1, animatable) reserves `send.width + spacing` on the
+///   trailing side and slides the send control in from beyond the clipped right
+///   edge. The trailing control (mic) slides left by the same reserve, giving
+///   the field a smooth width change instead of a snap. When `sendReveal` is 0
+///   the trailing side of the field extends to the capsule's right padding.
+struct ComposerInputRowLayout: Layout, Animatable {
+    var sendReveal: CGFloat
+    var spacing: CGFloat = PsycheComposerGeometry.controlSpacing
+    var horizontalPadding: CGFloat = PsycheComposerGeometry.horizontalPadding
+    var verticalPadding: CGFloat = PsycheComposerGeometry.verticalPadding
+    var minHeight: CGFloat = PsycheComposerGeometry.baseHeight
 
-func composerTrailingHalfCapsuleShape(compact: Bool, raised: Bool = false, edgeToEdge: Bool = true) -> UnevenRoundedRectangle {
-    let radius = raised ? PsycheRaisedComposerGeometry.cornerRadius
-        : compact ? PsycheSplitComposerGeometry.restingHeight / 2 : PsycheMetrics.Composer.cornerRadius
-    // One interpolatable full-capsule outline; when edge-to-edge, outer ends bleed off-screen.
-    return UnevenRoundedRectangle(
-        topLeadingRadius: radius,
-        bottomLeadingRadius: radius,
-        bottomTrailingRadius: radius,
-        topTrailingRadius: radius,
-        style: .circular
-    )
-}
-
-func composerShape(compact: Bool, raised: Bool = false) -> RoundedRectangle {
-    let radius = raised ? PsycheRaisedComposerGeometry.cornerRadius
-        : compact ? PsycheSplitComposerGeometry.restingHeight / 2 : PsycheMetrics.Composer.cornerRadius
-    return RoundedRectangle(cornerRadius: radius, style: .circular)
-}
-
-/// Positions the same editor and controls in both modes so changing rows
-/// keeps the UIKit text view's first responder, selection and marked text.
-/// Inside the right input capsule: `subviews[0]` = leading mic button,
-/// `subviews[1]` = input field/waveform, `subviews[2]` = center badge/toggle,
-/// `subviews[3]` = trailing send/stop button.
-struct ComposerRowsLayout: Layout {
-    let compact: Bool
-    let raised: Bool
-    var edgeToEdge: Bool = true
-    private let spacing = PsycheMetrics.Composer.buttonSpacing
-    private static let compactHorizontalPadding: CGFloat = 12
-
-    static var compactChromeWidth: CGFloat {
-        compactHorizontalPadding + PsycheSplitComposerGeometry.trailingEndInset
-            + PsycheMetrics.Composer.buttonVisualSize + ChatSendButton.visualSize
-            + 2 * PsycheMetrics.Composer.buttonSpacing
+    var animatableData: CGFloat {
+        get { sendReveal }
+        set { sendReveal = newValue }
     }
 
-    private struct Rows {
-        var field: CGRect
+    private struct RowFrames {
         var leading: CGRect
+        var field: CGRect
         var center: CGRect
         var trailing: CGRect
+        var send: CGRect
         var height: CGFloat
     }
 
@@ -145,82 +124,95 @@ struct ComposerRowsLayout: Layout {
         if let proposedWidth = proposal.width, proposedWidth.isFinite {
             width = proposedWidth
         } else {
-            let fieldWidth = subviews[1].sizeThatFits(.unspecified).width
-            width = compact ? fieldWidth + Self.compactChromeWidth : fieldWidth
+            width = 320
         }
-        return CGSize(width: width, height: displayedRows(width: width, subviews: subviews).height)
+        let frames = resolvedFrames(width: width, subviews: subviews)
+        return CGSize(width: width, height: frames.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rows = displayedRows(width: bounds.width, subviews: subviews)
-        for (view, frame) in zip(subviews, [rows.leading, rows.field, rows.center, rows.trailing]) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
-        }
-    }
-
-    private func displayedRows(width: CGFloat, subviews: Subviews) -> Rows {
-        raised ? raisedRows(width: width, subviews: subviews) : rows(width: width, subviews: subviews)
-    }
-
-    private func raisedRows(width: CGFloat, subviews: Subviews) -> Rows {
-        let leadingInset = PsycheRaisedComposerGeometry.textInset
-        let trailingInset = edgeToEdge ? PsycheSplitComposerGeometry.trailingEndInset : PsycheRaisedComposerGeometry.textInset
-        let textWidth = max(0, width - leadingInset - trailingInset)
-        let field = subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil))
-        let leading = subviews[0].sizeThatFits(.unspecified)
-        let trailing = subviews[3].sizeThatFits(.unspecified)
-        let centerWidth = max(0, textWidth - leading.width - trailing.width - 2 * spacing)
-        let center = subviews[2].sizeThatFits(ProposedViewSize(width: centerWidth, height: nil))
-        let rail = max(PsycheRaisedComposerGeometry.controlRailMinHeight, leading.height, trailing.height, center.height)
-        let top = PsycheRaisedComposerGeometry.editorTopInset
-        let height = max(PsycheRaisedComposerGeometry.minHeight, top + field.height + rail)
-        let railCenter = height - rail / 2
-        return Rows(
-            field: CGRect(x: leadingInset, y: top, width: textWidth, height: field.height),
-            leading: CGRect(origin: CGPoint(x: leadingInset, y: railCenter - leading.height / 2), size: leading),
-            center: CGRect(x: leadingInset + leading.width + spacing, y: railCenter - center.height / 2,
-                           width: centerWidth, height: center.height),
-            trailing: CGRect(origin: CGPoint(x: width - trailingInset - trailing.width, y: railCenter - trailing.height / 2),
-                             size: trailing),
-            height: height
-        )
-    }
-
-    private func rows(width: CGFloat, subviews: Subviews) -> Rows {
-        let leading = subviews[0].sizeThatFits(.unspecified)
-        let trailing = subviews[3].sizeThatFits(.unspecified)
-        let leadingHorizontal = compact ? Self.compactHorizontalPadding : PsycheMetrics.Composer.paddingH
-        let trailingHorizontal = edgeToEdge ? PsycheSplitComposerGeometry.trailingEndInset : leadingHorizontal
-        let rowWidth = max(0, width - leadingHorizontal - trailingHorizontal - leading.width - trailing.width - 2 * spacing)
-
-        if compact {
-            let vertical: CGFloat = 8
-            let field = subviews[1].sizeThatFits(ProposedViewSize(width: rowWidth, height: nil))
-            let height = max(PsycheSplitComposerGeometry.restingHeight,
-                             max(field.height, leading.height, trailing.height) + 2 * vertical)
-            return Rows(
-                field: CGRect(x: leadingHorizontal + leading.width + spacing, y: (height - field.height) / 2,
-                              width: rowWidth, height: field.height),
-                leading: CGRect(origin: CGPoint(x: leadingHorizontal, y: (height - leading.height) / 2), size: leading),
-                center: .zero,
-                trailing: CGRect(origin: CGPoint(x: width - trailingHorizontal - trailing.width, y: (height - trailing.height) / 2), size: trailing),
-                height: height
+        let frames = resolvedFrames(width: bounds.width, subviews: subviews)
+        let placements: [CGRect] = [frames.leading, frames.field, frames.center, frames.trailing, frames.send]
+        for (view, frame) in zip(subviews, placements) {
+            view.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
             )
         }
+    }
 
-        let field = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
-        let center = subviews[2].sizeThatFits(ProposedViewSize(width: rowWidth, height: nil))
-        let rowHeight = max(leading.height, center.height, trailing.height)
-        let rowTop = field.height + PsycheSpacing.xs
-        return Rows(
-            field: CGRect(x: 0, y: 0, width: width, height: field.height),
-            leading: CGRect(origin: CGPoint(x: leadingHorizontal, y: rowTop + (rowHeight - leading.height) / 2), size: leading),
-            center: CGRect(x: leadingHorizontal + leading.width + spacing, y: rowTop + (rowHeight - center.height) / 2,
-                           width: rowWidth, height: center.height),
-            trailing: CGRect(origin: CGPoint(x: width - trailingHorizontal - trailing.width, y: rowTop + (rowHeight - trailing.height) / 2),
-                             size: trailing),
-            height: rowTop + rowHeight + PsycheMetrics.Composer.paddingV
+    private func resolvedFrames(width: CGFloat, subviews: Subviews) -> RowFrames {
+        let leadingSize = subviews[0].sizeThatFits(.unspecified)
+        let centerSize = subviews[2].sizeThatFits(.unspecified)
+        let trailingSize = subviews[3].sizeThatFits(.unspecified)
+        let sendSize = subviews[4].sizeThatFits(.unspecified)
+
+        let reveal = min(1, max(0, sendReveal))
+        let leadingW = leadingSize.width > 0.5 ? leadingSize.width : 0
+        let centerW = centerSize.width > 0.5 ? centerSize.width : 0
+        let trailingW = trailingSize.width > 0.5 ? trailingSize.width : 0
+        let sendW = sendSize.width > 0.5 ? sendSize.width : 0
+
+        // Left side: leading control (when present) is pinned to the capsule's
+        // horizontal padding; the field begins after it plus one control gap.
+        let fieldX = horizontalPadding + (leadingW > 0 ? leadingW + spacing : 0)
+
+        // Right side: anchor from the trailing edge inward, reserving room for
+        // the send ellipse in proportion to the reveal progress so the trailing
+        // control (mic) and the field shift smoothly left as Send appears.
+        let sendReserve = reveal * (sendW > 0 ? sendW + spacing : 0)
+        let trailingEdge = width - horizontalPadding - sendReserve
+        let trailingX = trailingEdge - trailingW
+        let centerEdge = trailingW > 0 ? trailingX - spacing : trailingEdge
+        let centerX = centerEdge - centerW
+        let fieldRight = centerW > 0 ? centerX - spacing : centerEdge
+        let fieldWidth = max(0, fieldRight - fieldX)
+
+        let fieldSize = subviews[1].sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil))
+        let tallest = max(fieldSize.height,
+                          leadingSize.height, centerSize.height,
+                          trailingSize.height, sendSize.height)
+        let height = max(minHeight, tallest + 2 * verticalPadding)
+
+        // Send slides in from just outside the clipped right edge. At reveal 1
+        // it rests at `horizontalPadding` from the right; at reveal 0 it sits
+        // fully off-screen (the capsule's clipShape hides it).
+        let sendX = width - horizontalPadding - sendW
+            + (1 - reveal) * (sendW + horizontalPadding + 4)
+
+        return RowFrames(
+            leading: CGRect(
+                x: horizontalPadding,
+                y: (height - leadingSize.height) / 2,
+                width: leadingSize.width,
+                height: leadingSize.height
+            ),
+            field: CGRect(
+                x: fieldX,
+                y: (height - fieldSize.height) / 2,
+                width: fieldWidth,
+                height: fieldSize.height
+            ),
+            center: CGRect(
+                x: centerX,
+                y: (height - centerSize.height) / 2,
+                width: centerSize.width,
+                height: centerSize.height
+            ),
+            trailing: CGRect(
+                x: trailingX,
+                y: (height - trailingSize.height) / 2,
+                width: trailingSize.width,
+                height: trailingSize.height
+            ),
+            send: CGRect(
+                x: sendX,
+                y: (height - sendSize.height) / 2,
+                width: sendSize.width,
+                height: sendSize.height
+            ),
+            height: height
         )
     }
 }
@@ -276,7 +268,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
     }
 }
 
-/// Background + shadow for the composer's outer rounded container.
+/// Background + shadow for the composer's single unified capsule.
 ///
 /// **[T-popup-white-patch 7a0e3d62] — the invariant both branches must keep.**
 /// The fill is painted INSIDE a rounded shape, never as a rectangular
@@ -286,7 +278,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
 /// applied, flashing a square of colour around the rounded corners mid-animation.
 /// Filling the shape directly leaves the host layer's `backgroundColor` at
 /// `.clear`, so the snapshot is already rounded. `clipShape` is still applied so
-/// child views (text view, attachment grid) are clipped to the same rect.
+/// child views (text view, attachment grid) are clipped to the same capsule.
 ///
 /// `glassEffect(in:)` composites the material into the shape it is given, for
 /// the same reason: it does not set a rectangular layer background, so it
@@ -295,56 +287,15 @@ struct FloatingCircleButtonSurface: ViewModifier {
 ///
 /// Liquid Glass draws its own edge and shadow. The opaque surface keeps a
 /// border and lift on earlier systems and when Reduce Transparency is enabled.
-/// Places the detached leading half-capsule and trailing input half-capsule
-/// side-by-side while syncing the leading capsule's height to the input box
-/// across resting, multiline, attachment, and keyboard-raised states.
-struct SplitComposerRowLayout: Layout {
-    let leadingWidth: CGFloat
-    let gap: CGFloat
-    let minHeight: CGFloat
-    var outerBleed: CGFloat = 0
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let totalWidth = proposal.width ?? (leadingWidth + gap + 200)
-        let trailingWidth = max(0, totalWidth - leadingWidth - gap) + outerBleed
-        let trailingSize = subviews[1].sizeThatFits(ProposedViewSize(width: trailingWidth, height: nil))
-        let height = max(minHeight, trailingSize.height)
-        return CGSize(width: totalWidth, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let trailingWidth = max(0, bounds.width - leadingWidth - gap) + outerBleed
-        let trailingSize = subviews[1].sizeThatFits(ProposedViewSize(width: trailingWidth, height: nil))
-        let height = max(minHeight, trailingSize.height)
-
-        subviews[0].place(
-            at: CGPoint(x: bounds.minX - outerBleed, y: bounds.minY),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: leadingWidth + outerBleed, height: height)
-        )
-        subviews[1].place(
-            at: CGPoint(x: bounds.minX + leadingWidth + gap, y: bounds.minY),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: trailingWidth, height: height)
-        )
-    }
-}
-
-/// Liquid Glass surface for the detached leading full capsule (`+` and, when expanded, model picker).
-struct ComposerLeadingCapsuleSurface: ViewModifier {
-    var isRaised: Bool = false
-    var edgeToEdge: Bool = true
+struct ComposerSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.isCompactComposer) private var isCompact
 
     func body(content: Content) -> some View {
-        let compact = isCompact && !isRaised
-        let shape = composerLeadingHalfCapsuleShape(compact: isCompact, raised: isRaised, edgeToEdge: edgeToEdge)
+        let shape = PsycheComposerGeometry.shape
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .contentShape(shape)
                 .clipShape(shape)
-                .glassEffect(compact ? .regular.interactive() : .regular, in: shape)
+                .glassEffect(.regular.interactive(), in: shape)
         } else {
             content
                 .background {
@@ -355,7 +306,6 @@ struct ComposerLeadingCapsuleSurface: ViewModifier {
                         shape.fill(PsycheColors.bgElevatedPrimary)
                     }
                 }
-                .contentShape(shape)
                 .clipShape(shape)
                 .overlay {
                     shape.stroke(PsycheColors.borderInput, lineWidth: 2 * PsycheSpacing.px)
@@ -363,44 +313,6 @@ struct ComposerLeadingCapsuleSurface: ViewModifier {
                         .allowsHitTesting(false)
                 }
                 .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
-        }
-    }
-}
-
-struct ComposerSurface: ViewModifier {
-    var isRaised = false
-    var edgeToEdge = true
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.isCompactComposer) private var isCompact
-
-    func body(content: Content) -> some View {
-        let compact = isCompact && !isRaised
-        let shape = composerTrailingHalfCapsuleShape(compact: isCompact, raised: isRaised, edgeToEdge: edgeToEdge)
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            // Keep the same material host and editor across the focus morph.
-            content
-                .clipShape(shape)
-                .glassEffect(compact ? .regular.interactive() : .regular, in: shape)
-        } else {
-            content
-                .background {
-                    if compact && !reduceTransparency && !MacOS27GlassWorkaround.isActive {
-                        shape.fill(.ultraThinMaterial)
-                            .overlay { shape.fill(PsycheColors.bgElevatedPrimary.opacity(0.55)) }
-                    } else {
-                        shape.fill(compact ? PsycheColors.bgElevatedPrimary : PsycheColors.bgPrimary)
-                    }
-                }
-                .clipShape(shape)
-                .overlay {
-                    shape.stroke(PsycheColors.borderInput, lineWidth: 2 * PsycheSpacing.px)
-                        .clipShape(shape)
-                        .allowsHitTesting(false)
-                }
-                .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
-                .shadow(color: compact ? .clear : Color(UIColor {
-                    $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.5) : .clear
-                }), radius: 8, x: 0, y: -4)
         }
     }
 }
@@ -433,17 +345,14 @@ struct ComposerSurface: ViewModifier {
 /// never sees it.
 struct ComposerContextGlow: View {
     let tier: ContextUsage.Tier
-    var isRaised = false
-    var edgeToEdge = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isCompactComposer) private var isCompact
     @State private var breathing = false
 
     /// Must match ComposerSurface's shape exactly: it is the stroke path and
     /// the clip that keeps the glow inside the wall.
-    private var shape: UnevenRoundedRectangle {
-        composerTrailingHalfCapsuleShape(compact: isCompact, raised: isRaised, edgeToEdge: edgeToEdge)
+    private var shape: RoundedRectangle {
+        PsycheComposerGeometry.shape
     }
     private var color: Color {
         tier == .critical ? Color(UIColor.systemRed) : Color(UIColor.systemOrange)

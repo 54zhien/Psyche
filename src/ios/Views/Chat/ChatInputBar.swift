@@ -203,7 +203,7 @@ struct InputAttachmentGridView: View {
             }
         }
         .padding(.horizontal, PsycheMetrics.Composer.paddingH)
-        .padding(.top, PsycheSpacing.xsPlus)  // room for the remove button
+        .padding(.top, PsycheSpacing.sm)  // room for the remove button (also clears the capsule's 38pt corner)
         .sheet(item: $previewTarget) { target in
             AttachmentPreviewSheet(
                 attachments: attachments.filter { $0.loadState == .ready },
@@ -556,7 +556,7 @@ struct PastedTextChipRow: View {
                 }
             }
             .padding(.horizontal, PsycheMetrics.Composer.paddingH)
-            .padding(.top, PsycheSpacing.xsPlus)
+            .padding(.top, PsycheSpacing.sm)
         }
         .sheet(item: $previewEntry) { entry in
             NavigationStack {
