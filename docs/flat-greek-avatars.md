@@ -26,10 +26,13 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 | Persephone | 兰花紫春神陶土 + 五片春叶扇 + 石榴果（`bodyLight`）+ 萼冠 + 高光 |
 | Hestia | 赤陶炉火陶土 + 三簇火焰冠（浅色焰芯）+ 炉边眉带 |
 
-### 朝向与凝视
+### 朝向、眼睛摆放与凝视跟随
 
 - 每位神都有轻微右倾（`leanDegrees` 为 −4° 或 −5°），配饰随身体一起倾斜。
-- 静止凝视沿用官方 Grok 式「向右上」版式：一对弯胶囊眼（`FlatGreekFace`，默认 `pairTilt 12°`、双眼 `roll -15°`，右眼略高，`centerX 0.115 / centerY 0.165`）；状态动画持续改变 gaze / tilt / head tilt / partSway，让脸始终正面、鲜活、有方向感。
+- **眼睛锚点居中**：`FlatGreekSpec.face` 是整对眼睛的锚点（不是偏移量），15 位神都在主头部陶土球中心正上方（`x = 0.00`，`y = 0.13–0.15`，约主球半径的 0.20–0.24 高度处）；表情预设里的 `centerX / centerY` 都是相对该锚点的小偏移（`neutral` 为 `0, 0`）。静止时眼对中点就在主球正上方居中，只保留轻微的 Grok 式右上神态：`pairTilt 7°–12°`（右眼略高）、双眼 `roll -11°` 左右、胶囊向右微倾。
+- **gaze 是真正的位移**：`FlatGreekFace.gazeTravel = (0.17, 0.11)` rig 单位（|gaze| = 1 时），gaze 把整对眼睛在脸上平移；`pose.faceOffset` 提供额外的眼对平移（状态用来做更大的左右扫视）。静止帧（`FlatGreekPose(state: .idle, expression: restingExpression)`，gaze = 0）眼睛居中；动画一开始眼睛就明显在脸上滑动。
+- **身体跟随**：引擎用同一个眼睛位移向量 `look = eyeDisplacement(gaze, faceOffset)` 对全部陶土球和配饰做平滑弯曲——底部只跟随 6%，越往上越多，头冠约 40%（`followFactor(y)`）。眼睛相对脸仍有约 70% 的位移，看起来就是「眼睛先动，身体朝视线方向倾过去」。
+- **光影跟随**：主光不再是固定方向，而是在 rig 空间里随 `look` 和姿态摆动（`lightAngleDegrees = clamp(120·look.x − 70·look.y − pose.rotationDegrees, ±28°)`，`FlatGreekRig.keyLight(swingDegrees:)`）；月牙阴影用旋转后的光向量重新解析计算，配饰的斜面挤出向量也同步旋转。`− pose.rotationDegrees` 抵消姿态旋转，让光在屏幕上保持大致固定——身体歪头时阴影会沿轮廓滑动。
 - 全部纯平填色：`evenOdd` 默认 `false`，不使用 `destinationOut` 或混合模式。
 
 ### 实心象牙眼
@@ -41,7 +44,7 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 ## 引擎管线
 
 1. **Rig 几何**（`FlatGreekEngine.buildRigGeometry`，rig 单位：+x 向右、+y 向上、身体半径约 1）：
-   `back` 配饰 → 每个陶土球（底色椭圆 + 月牙阴影）→ `front` 配饰（斜面阴影副本 + 底色；`extrude == false` 的珐琅高光不挤出）→ 最后两只象牙眼。
+   `back` 配饰 → 每个陶土球（底色椭圆 + 月牙阴影）→ `front` 配饰（斜面阴影副本 + 底色；`extrude == false` 的珐琅高光不挤出）→ 最后两只象牙眼。进入这一步前先由 `gaze` / `faceOffset` 算出 `look`，再得到摆动的光向量与斜面向量；所有非眼睛多边形都经 `warpedPolygon(_, look:)` 跟随视线，月牙阴影用摆动后的光方向解析求解。
 2. **自动适配**（`restFit`）：用静止姿态（`restingExpression`、lean 已应用）计算整体包围盒，等比缩放居中进 512×512 画布上的 448pt 方框（`fitSize = 448`，中心 256,256），再翻转 y 映射到屏幕坐标。
 3. **姿态变换**：`translate(pose.translation) ∘ rotate(lean + pose.rotationDegrees) ∘ scale(scaleX, scaleY)`，保证缩放/旋转都围绕身体原点。
 4. **确定性**：所有通道都是 `time` 的周期函数加每位神的固定相位偏移（`idx * 0.37`）；无随机数、无全局可变状态。同一 `(spec, pose, time)` 必然得到同一帧。
@@ -53,8 +56,8 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 |---|---|
 | `src/ios/Agent/Bots/FlatGreekModel.swift` | 共享契约：点/矩形/RGB/调色板（含覆盖项）、`FlatGreekGod`、16 表情、13 状态与 `activity(_:)` 映射、`FlatGreekLobe`、`FlatGreekRigPart`、`FlatGreekSpec`、`FlatGreekPose` / `lerp`、`FlatGreekFrame` |
 | `src/ios/Agent/Bots/FlatGreekGeometry.swift` | `FlatGreekRig`：调色板派生（`deriveColors`）、2D 仿射、花瓣/叶/麦穗/水晶/弧带/月牙等多边形构造、解析月牙阴影 `shadePolygon` |
-| `src/ios/Agent/Bots/FlatGreekFace.swift` | 弯胶囊象牙眼、16 个表情预设、眼睛对放置（gaze / tilt / openness / roll） |
-| `src/ios/Agent/Bots/FlatGreekEngine.swift` | 纯 `Foundation` 引擎：rig 几何、自动适配、姿态变换、13 状态行为、idle 循环与眨眼、`lerp` 交叉过渡 |
+| `src/ios/Agent/Bots/FlatGreekFace.swift` | 弯胶囊象牙眼、16 个表情预设、眼睛对放置与位移（`gazeTravel`、gaze / faceOffset / tilt / openness / roll） |
+| `src/ios/Agent/Bots/FlatGreekEngine.swift` | 纯 `Foundation` 引擎：rig 几何（视线弯曲 `followFactor`、摆动主光 `lightAngleDegrees`）、自动适配、姿态变换、13 状态行为、idle 循环与眨眼、`lerp` 交叉过渡 |
 | `src/ios/Agent/Bots/FlatGreekCatalog.swift` | 15 位神的 `FlatGreekSpec`（陶土球 + 珐琅配饰 + 8 色调色板） |
 | `src/ios/Agent/Bots/FlatGreekAvatarView.swift` | SwiftUI `Canvas` + `TimelineView` 视图、状态过渡、`FlatGreekGodPicker` / `FlatGreekGodPickerSheet` |
 | `src/ios/PsycheTests/Standalone/FlatGreekChecks.swift` | 独立 Swift 检查（不依赖 XCTest / SwiftUI，共 6600+ 条断言） |
@@ -81,10 +84,10 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 
 ## 状态、表情与 idle 循环
 
-- **13 个状态**（`FlatGreekState`）：`idle`、`thinking`、`working`、`streaming`、`waiting`、`happy`、`celebrate`、`sleeping`、`wink`、`curious`、`surprised`、`confused`、`sad`。每个状态有自己的表情、凝视、节奏与头冠摆动（`partSway` 绕头冠枢轴 `(0, 0.55)` 旋转配饰）：
-  - `thinking` 右上游移凝视 + 缓慢头倾；`working` 2.2Hz 专注节奏律动、眼睛向下；`streaming` 2Hz 弹跳 + 兴奋大眼向上；`waiting` 缓慢左右张望 + 规律眨眼；
-  - `happy` ∩ 笑眼挤压弹跳；`celebrate` 大笑眼 + 胜利跳（`scaleY +0.06`、`translation.y +0.055`、6° 摆动）；`sleeping` ∪ 睡眼 + 下沉慢呼吸（`scaleY ≈ 0.955`、前倾 4.5°）；`wink` 左眼睁大、右眼眨起（偶尔偷看脉冲）并左右摇摆；
-  - `curious` 歪头 + 上挑好奇眼；`surprised` 瞪大 + 1.2s 脉冲 + 2/4Hz 抖动；`confused` 左右歪头 + 大小眼；`sad` 低头下沉 + 下垂眼。
+- **13 个状态**（`FlatGreekState`）：`idle`、`thinking`、`working`、`streaming`、`waiting`、`happy`、`celebrate`、`sleeping`、`wink`、`curious`、`surprised`、`confused`、`sad`。每个状态有自己的表情、凝视/眼位、节奏与头冠摆动（`partSway` 绕头冠枢轴 `(0, 0.55)` 旋转配饰），眼睛在脸上来回移动，身体与光影跟着走：
+  - `thinking` 右上游移凝视 + 缓慢头倾；`working` 2.2Hz 专注节奏律动、眼睛向下并在任务上来回扫视；`streaming` 2Hz 弹跳 + 兴奋大眼向上小幅游移；`waiting` 眼睛大幅左右扫过整张脸（配合 `faceOffset` 摆动），规律眨眼；
+  - `happy` ∩ 笑眼挤压弹跳 + 小幅左右看；`celebrate` 大笑眼 + 胜利跳（`scaleY +0.06`、`translation.y +0.055`、6° 摆动）并随节拍左右晃眼；`sleeping` ∪ 睡眼 + 下沉慢呼吸（`scaleY ≈ 0.955`、前倾 4.5°）+ 缓慢眼漂移；`wink` 左眼睁大、右眼眨起（偶尔偷看脉冲）并左右摇摆、眼神跟着甩动；
+  - `curious` 歪头 + 上挑好奇眼并朝倾斜一侧看；`surprised` 瞪大 + 1.2s 脉冲 + 2/4Hz 抖动 + 眼神快速左右找；`confused` 左右歪头 + 大小眼 + 眼睛明显左右来回扫视；`sad` 低头下沉 + 下垂眼下沉。
 - **活动映射**（`FlatGreekState.activity(raw)`，输入来自 `OlympusActivityCenter.rawState(for:)`）：
   - `sleeping/sleepy/sleep` → `sleeping`；`waiting/blocked/queued` → `waiting`；`sad/failed/error` → `sad`
   - `finished/done/happy` → `happy`；`wave/celebrate` → `celebrate`；`streaming/uploading` → `streaming`；`wink` → `wink`
@@ -92,7 +95,7 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
   - `thinking/planning/inspecting/downloading` → `thinking`；`surprised` / `confused` / `curious` 保持同名
   - 其余 → `idle`（空串与未知值都安全回退）
 - **16 个表情**（`FlatGreekExpression`）：`neutral`、`attentive`、`surprised`、`excited`、`happy`、`laughing`、`angry`、`sad`、`scared`、`wary`、`confused`、`curious`、`proud`、`shy`、`unimpressed`、`sleepy`。
-- **idle 循环**（`FlatGreekSpec.defaultCycle`，共 10.22s）：`idle` 3.2s → `wink` 0.42s → `idle` 2.2s → `curious` 1.6s → `idle` 2.8s。请求状态为 `.idle` 时引擎按 `cycle` 播放，`FlatGreekFrame.blockIndex` 返回当前块（`pose(state: .idle)` 的 `blockIndex` 同）；静止 idle 段自带 3.6s 呼吸、7.2s 摆动、3.4s 周期确定性自动眨眼与右上凝视漂移。
+- **idle 循环**（`FlatGreekSpec.defaultCycle`，共 10.22s）：`idle` 3.2s → `wink` 0.42s → `idle` 2.2s → `curious` 1.6s → `idle` 2.8s。请求状态为 `.idle` 时引擎按 `cycle` 播放，`FlatGreekFrame.blockIndex` 返回当前块（`pose(state: .idle)` 的 `blockIndex` 同）；静止 idle 段自带 3.6s 呼吸、7.2s 摆动、3.4s 周期确定性自动眨眼，以及 5.6s 周期的左右眼神巡游（gaze 叠加 `faceOffset`），身体与光影随眼睛位移一起变化。
 - **视图行为**：`FlatGreekAvatarView` 在 `animated && !reduceMotion` 时用 `TimelineView(.periodic)` 以 24fps 采样；`botId` 映射活动状态，状态变化在 0.32s 内用 smoothstep + `FlatGreekPose.lerp` 过渡（连续通道插值，离散的 state / expression / blockIndex 在 t ≥ 0.5 时切换）。`overrideState` 用于选择器展示（忽略活动）；无 `animated` / Reduce Motion 时渲染 t=0.6 的静态帧。每个头像按 `god.rawValue + botId` 做确定性相位偏移，避免同屏同步摆动。
 
 ## 集成位置
@@ -110,7 +113,7 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
    - `palette`：`body / accent / ink / ivory`，建议同时给 `accentShade / accentLight`；中调 body 需满足与 ivory 的对比 ≥ 2.0:1、与其他 body 距离 ≥ 0.10；
    - `lobes`：4–10 个 `lobe(x, y, rx, ry, rot:, s:)` 陶土球（`s` 为阴影厚度 0.2–0.42）；
    - `parts`：2–26 个配饰，用 `leaf / rleaf / band / spike / Rig.wheatEar / Rig.crescent / Rig.crystalPoint / Rig.roundRect / Rig.diamond` 构造，取好 `layer`（`.back` 在身体后、`.front` 在身体前）、`ink` 材质与 `extrude`（高光用 `false`），并给每个 part 唯一 `name`（禁止出现手/武器类词）；
-   - `face`、`leanDegrees`（−8…0，默认为 −4/−5 的右倾）、`restingExpression`、`cycle`。
+   - `face`（眼睛锚点：放在最大主球的正上方居中，`x ≈ 0`、`y ≈ 0.13–0.15`，检查要求落在主球归一化半径 0.35 内）、`leanDegrees`（−8…0，默认为 −4/−5 的右倾）、`restingExpression`、`cycle`。
 3. 在 `spec(for:)` 的 `switch` 里接上 builder，然后运行独立检查与联系表（下面命令 / CI），确认自动适配 448pt、眼睛最后绘制且为实心象牙色、18px 小尺寸可读、剪影与其他神 IoU ≤ 0.88。
 
 ## 验证与预览
@@ -129,9 +132,9 @@ xcrun swiftc -O \
 ./build/flat-greek-checks
 ```
 
-检查范围：catalog/token 解析、调色板约束、spec 几何与月牙阴影面积占比、静止帧（两枚象牙眼最后绘制、无其他 ivory 填充、眼睛尺寸/位置/右上凝视、448pt 自动适配与居中、动画 idle 仍在画布内、确定性）、40×40 像素代理网格（剪影/象牙/配饰/身体占比 + 两两 IoU）、16 表情唯一性、13 状态动作幅度与关键断言、idle 循环覆盖与眨眼、活动映射、`lerp`。
+检查范围：catalog/token 解析、调色板约束、spec 几何与月牙阴影面积占比、静止帧（两枚象牙眼最后绘制、无其他 ivory 填充、眼睛尺寸/位置/右上凝视、448pt 自动适配与居中、动画 idle 仍在画布内、确定性）、眼睛摆放与凝视跟随（合成单球 rig 上验证 gaze 平移恰为 `gazeTravel`、身体按比例部分跟随、月牙随视线摆动且歪头时光向在屏幕保持固定；15 位神逐一验证静止眼对居中对准主球、±gaze 时眼睛位移 ≥ 18px、身体同向部分倾斜、月牙变化、idle 全周期眼睛横向位移 ≥ 12px 且始终留在身体轮廓内）、40×40 像素代理网格（剪影/象牙/配饰/身体占比 + 两两 IoU）、16 表情唯一性、13 状态动作幅度与关键断言、idle 循环覆盖与眨眼、活动映射、`lerp`。
 
-联系表：`.github/workflows/flat-greek-preview.yml` 在 push / pull_request（改动 `FlatGreek*.swift` 或 workflow 本身）及 `workflow_dispatch` 时触发，编译运行 `FlatGreekChecks` 与 `FlatGreekContactSheet`，把静态 HTML/SVG 输出到 `build/flat-greek/index.html` 并上传 artifact `flat-greek-avatar-preview`。联系表包含：Zeus 三底色主视觉、动效预览、15 位神 190px 卡片（含明/暗小尺寸）、340px 近景（陶土球/配饰数量与调色板）、20–84pt 明暗尺寸表、4 位神 × 16 表情、2 位神 × 13 状态、Zeus 关键帧序列（眨眼 / wink / celebrate / thinking / sleeping）、选择器与设置页场景模拟、设计说明与全套调色板色卡。
+联系表：`.github/workflows/flat-greek-preview.yml` 在 push / pull_request（改动 `FlatGreek*.swift` 或 workflow 本身）及 `workflow_dispatch` 时触发，编译运行 `FlatGreekChecks` 与 `FlatGreekContactSheet`，把静态 HTML/SVG 输出到 `build/flat-greek/index.html` 并上传 artifact `flat-greek-avatar-preview`。联系表包含：Zeus 三底色主视觉、动效预览、15 位神 190px 卡片（含明/暗小尺寸）、340px 近景（陶土球/配饰数量与调色板）、Gaze/body/light follow 区块（Zeus / Hera / Hestia × 左看 / 居中 / 右看 / 上看 / 下看 显式姿态）、20–84pt 明暗尺寸表、4 位神 × 16 表情、2 位神 × 13 状态、Zeus 关键帧序列（眨眼 / wink / celebrate / thinking / sleeping）、选择器与设置页场景模拟、设计说明与全套调色板色卡。
 
 动效预览：在 macOS 上 `FlatGreekContactSheet` 额外用 CoreGraphics 位图填充 + ImageIO GIF 编码 + CoreText 标签，按 0.06s 帧间隔逐帧渲染真实引擎输出到 `build/flat-greek/motion/`，并嵌进联系表顶部的 "Motion previews" 区块：
 

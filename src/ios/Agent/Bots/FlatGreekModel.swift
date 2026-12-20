@@ -439,7 +439,8 @@ public struct FlatGreekSpec: Equatable, Sendable {
     public var lobes: [FlatGreekLobe]
     /// Beveled accent solids (crowns, wreaths, plumes, crystals…).
     public var parts: [FlatGreekRigPart]
-    /// Face offset in rig units applied to the eye pair.
+    /// Eye-pair anchor in rig units (centre of the resting eye pair). Eye
+    /// presets and gaze offsets are applied relative to this point.
     public var face: FlatGreekPoint
     /// Whole-body attitude: negative leans the top toward the right.
     public var leanDegrees: Double
@@ -494,13 +495,16 @@ public struct FlatGreekPose: Equatable, Sendable {
     public var eyeOpenRight: Double
     /// Overall eye scale (1 = neutral).
     public var eyeScale: Double
-    /// Gaze offset in -1...1 for x (right) and y (up).
+    /// Gaze offset in -1...1 for x (right) and y (up). Translates the eye pair
+    /// across the face by `FlatGreekFace.gazeTravel` rig units per 1.0; the
+    /// clay body leans after it and the key light swings with it.
     public var gaze: FlatGreekPoint
     /// Additive pair-tilt (degrees), gap scale and per-eye roll (degrees).
     public var eyeTilt: Double
     public var eyeGapScale: Double
     public var eyeRoll: Double
-    /// Extra face-pair offset in rig units.
+    /// Extra face-pair offset in rig units (shifts the eyes; body and light
+    /// follow the combined displacement just like gaze).
     public var faceOffset: FlatGreekPoint
     /// Secondary sway of accent parts around the crown pivot (degrees).
     public var partSway: Double

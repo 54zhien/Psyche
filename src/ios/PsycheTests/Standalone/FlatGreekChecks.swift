@@ -38,6 +38,7 @@ enum FlatGreekChecks {
         checkPalettes(&report)
         checkSpecs(&report)
         checkRestFramesAndReadability(&report)
+        checkGazeFollow(&report)
         checkExpressions(&report)
         checkStates(&report)
         checkIdleCycleAndBlink(&report)
@@ -168,7 +169,14 @@ enum FlatGreekChecks {
                     report.expect(!part.name.lowercased().contains(fragment), "\(god.rawValue).\(part.name) forbidden fragment \(fragment)")
                 }
             }
-            report.expect(spec.face.x.isFinite && spec.face.y.isFinite, "\(god.rawValue) face offset not finite")
+            report.expect(spec.face.x.isFinite && spec.face.y.isFinite, "\(god.rawValue) face anchor not finite")
+            report.expect(abs(spec.face.x) <= 0.03, "\(god.rawValue) face anchor x should be centred (\(fixed2(spec.face.x)))")
+            report.expect(spec.face.y >= 0.10 && spec.face.y <= 0.18, "\(god.rawValue) face anchor y out of range (\(fixed2(spec.face.y)))")
+            if let main = spec.lobes.max(by: { $0.rx * $0.ry < $1.rx * $1.ry }) {
+                let nx = (spec.face.x - main.x) / main.rx
+                let ny = (spec.face.y - main.y) / main.ry
+                report.expect(nx * nx + ny * ny <= 0.35, "\(god.rawValue) face anchor outside main lobe")
+            }
             report.expect(spec.leanDegrees <= 0 && spec.leanDegrees >= -8, "\(god.rawValue) lean should be a gentle rightward lean")
         }
     }
@@ -279,6 +287,181 @@ enum FlatGreekChecks {
         }
         print("  max silhouette IoU: \(fixed3(maxIoU)) (\(maxPair))")
         report.expect(maxIoU <= 0.88, "silhouettes too similar: \(maxPair) IoU \(fixed3(maxIoU))")
+    }
+
+    // MARK: - Eye placement, gaze travel & gaze-following body/light
+
+    private static func eyePairMid(_ frame: FlatGreekFrame) -> FlatGreekPoint {
+        guard frame.eyes.count == 2 else { return .zero }
+        let a = centroid(frame.eyes[0])
+        let b = centroid(frame.eyes[1])
+        return FlatGreekPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
+    }
+
+    private static func nonEyeBounds(_ frame: FlatGreekFrame) -> FlatGreekRect? {
+        let drop = min(2, frame.fills.count)
+        let polys = frame.fills.dropLast(drop).flatMap { $0.polygons }
+        return FlatGreekRect(polygons: polys)
+    }
+
+    /// Signed angular difference in degrees, wrapped to (-180, 180].
+    private static func angleDeltaDegrees(_ a: Double, _ b: Double) -> Double {
+        var d = (a - b).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 }
+        if d <= -180 { d += 360 }
+        return d
+    }
+
+    private static func checkGazeFollow(_ report: inout Report) {
+        // 1. Synthetic single-lobe rig: exact numbers for gaze travel, partial
+        // body follow and the swinging key light.
+        let unit = FlatGreekSpec(
+            god: .zeus,
+            palette: FlatGreekPalette(
+                body: 0x4B5BEF, accent: 0xF5B93B, ink: 0x1E1B4B, ivory: 0xFFF7E8,
+                accentShade: 0xD98F22, accentLight: 0xF7DF9E
+            ),
+            lobes: [FlatGreekLobe(x: 0, y: 0, rx: 1, ry: 1, rotationDegrees: 0, shade: 0.30)],
+            parts: [],
+            face: FlatGreekPoint(x: 0, y: 0),
+            leanDegrees: 0
+        )
+        let unitScale = FlatGreekEngine.fitSize / 2 // circle of radius 1 in the 448 box
+        let poseLeft = FlatGreekPose(state: .idle, expression: .neutral, gaze: FlatGreekPoint(x: -0.6, y: 0))
+        let poseRight = FlatGreekPose(state: .idle, expression: .neutral, gaze: FlatGreekPoint(x: 0.6, y: 0))
+        let unitLeft = FlatGreekEngine.render(spec: unit, pose: poseLeft, time: 0)
+        let unitRight = FlatGreekEngine.render(spec: unit, pose: poseRight, time: 0)
+        report.expect(unitLeft.fills.count == 4, "synthetic rig should have base, shadow and two eyes")
+
+        let unitEyeShift = eyePairMid(unitRight).x - eyePairMid(unitLeft).x
+        let expectedEyeShift = 1.2 * FlatGreekFace.gazeTravel.x * unitScale
+        report.expect(
+            abs(unitEyeShift - expectedEyeShift) <= 1.5,
+            "gaze should translate the eye pair by gazeTravel (\(fixed1(unitEyeShift))px vs \(fixed1(expectedEyeShift))px)"
+        )
+
+        if unitLeft.fills.count == 4 && unitRight.fills.count == 4 {
+            let bodyL = centroid(unitLeft.fills[0].polygons[0])
+            let bodyR = centroid(unitRight.fills[0].polygons[0])
+            let shadowL = centroid(unitLeft.fills[1].polygons[0])
+            let shadowR = centroid(unitRight.fills[1].polygons[0])
+            let bodyShift = bodyR.x - bodyL.x
+            report.expect(bodyShift > 0, "body should lean after the gaze")
+            let ratio = bodyShift / max(1e-6, unitEyeShift)
+            report.expect(ratio >= 0.18 && ratio <= 0.40, "body should follow the gaze partially (ratio \(fixed3(ratio)))")
+
+            // Crescent shadows re-aim with the light when the eyes slide.
+            let angleL = atan2(shadowL.y - bodyL.y, shadowL.x - bodyL.x) * 180 / Double.pi
+            let angleR = atan2(shadowR.y - bodyR.y, shadowR.x - bodyR.x) * 180 / Double.pi
+            let lightDelta = angleDeltaDegrees(angleR, angleL)
+            report.expect(abs(lightDelta) >= 8, "crescent shadow should swing with the gaze (\(fixed1(lightDelta))°)")
+            // Rest shadow sits lower-right of the lit form (canvas +y is down).
+            let restAngle = atan2(shadowR.y - bodyR.y, shadowR.x - bodyR.x) * 180 / Double.pi
+            report.expect(restAngle > 20 && restAngle < 85, "rest shadow should sit on the lower-right side (\(fixed1(restAngle))°)")
+
+            // Key light counter-rotates pose tilt, so a tilted pale rig keeps
+            // its shadow in the same screen direction.
+            let tilted = FlatGreekEngine.render(
+                spec: unit,
+                pose: FlatGreekPose(state: .idle, expression: .neutral, rotationDegrees: 8),
+                time: 0
+            )
+            let flat = FlatGreekEngine.render(
+                spec: unit,
+                pose: FlatGreekPose(state: .idle, expression: .neutral),
+                time: 0
+            )
+            if tilted.fills.count == 4 && flat.fills.count == 4 {
+                let bT = centroid(tilted.fills[0].polygons[0])
+                let sT = centroid(tilted.fills[1].polygons[0])
+                let bF = centroid(flat.fills[0].polygons[0])
+                let sF = centroid(flat.fills[1].polygons[0])
+                let aT = atan2(sT.y - bT.y, sT.x - bT.x) * 180 / Double.pi
+                let aF = atan2(sF.y - bF.y, sF.x - bF.x) * 180 / Double.pi
+                report.expect(abs(angleDeltaDegrees(aT, aF)) <= 2.0, "key light should stay screen-fixed under pose tilt (\(fixed1(angleDeltaDegrees(aT, aF)))°)")
+            }
+        }
+
+        // 2. Every god: eyes centred on the main lobe and sliding with gaze,
+        // body leaning after them, crescents changing, and lively idle eyes.
+        for god in FlatGreekGod.allCases {
+            let spec = FlatGreekCatalog.spec(for: god)
+            let colors = FlatGreekCatalog.colors(for: god)
+            let expr = spec.restingExpression
+            if let main = spec.lobes.max(by: { $0.rx * $0.ry < $1.rx * $1.ry }) {
+                // Rest eye-pair midpoint in rig space should sit over the
+                // centre of the main head lobe, not drift to its upper-right.
+                let rigEyes = FlatGreekFace.eyePolygons(face: spec.face, expression: expr)
+                let mid = FlatGreekPoint(
+                    x: (centroid(rigEyes[0]).x + centroid(rigEyes[1]).x) * 0.5,
+                    y: (centroid(rigEyes[0]).y + centroid(rigEyes[1]).y) * 0.5
+                )
+                let nx = (mid.x - main.x) / main.rx
+                let ny = (mid.y - main.y) / main.ry
+                report.expect(abs(nx) <= 0.12, "\(god.rawValue) eyes should sit centred on the main lobe (nx \(fixed2(nx)))")
+                report.expect(ny >= 0.10 && ny <= 0.42, "\(god.rawValue) eyes should sit in the upper face of the main lobe (ny \(fixed2(ny)))")
+            }
+
+            let left = FlatGreekEngine.render(
+                spec: spec,
+                pose: FlatGreekPose(state: .idle, expression: expr, gaze: FlatGreekPoint(x: -0.6, y: 0)),
+                time: 3.3
+            )
+            let right = FlatGreekEngine.render(
+                spec: spec,
+                pose: FlatGreekPose(state: .idle, expression: expr, gaze: FlatGreekPoint(x: 0.6, y: 0)),
+                time: 3.3
+            )
+            let eyeShift = eyePairMid(right).x - eyePairMid(left).x
+            report.expect(eyeShift >= 18, "\(god.rawValue) gaze should slide eyes across the face (\(fixed1(eyeShift))px)")
+            if let lb = nonEyeBounds(left), let rb = nonEyeBounds(right) {
+                let bodyShift = rb.center.x - lb.center.x
+                report.expect(bodyShift >= 2.0, "\(god.rawValue) body should lean after the gaze (\(fixed1(bodyShift))px)")
+                report.expect(bodyShift < eyeShift * 0.7, "\(god.rawValue) body should follow eyes partially, not fully")
+            } else {
+                report.expect(false, "\(god.rawValue) missing non-eye bounds")
+            }
+            let shadeL = left.fills.filter { $0.color == colors.shade }
+            let shadeR = right.fills.filter { $0.color == colors.shade }
+            report.expect(!shadeL.isEmpty && shadeL != shadeR, "\(god.rawValue) crescent shadows should re-aim with the gaze")
+            report.expect(left != right, "\(god.rawValue) gaze frames should differ")
+
+            // Idle animation: eyes keep travelling across the face and stay
+            // inside the body silhouette for the whole cycle.
+            let total = spec.cycle.reduce(0) { $0 + max(0.05, $1.duration) }
+            var minMidX = Double.infinity
+            var maxMidX = -Double.infinity
+            var minMidY = Double.infinity
+            var maxMidY = -Double.infinity
+            let steps = 24
+            for i in 0..<steps {
+                let t = total * Double(i) / Double(steps) + 0.03
+                let pose = FlatGreekEngine.pose(spec: spec, state: .idle, time: t)
+                let frame = FlatGreekEngine.render(spec: spec, pose: pose, time: t)
+                guard frame.eyes.count == 2, let bounds = nonEyeBounds(frame) else {
+                    report.expect(false, "\(god.rawValue) idle gaze frame malformed at t=\(fixed1(t))")
+                    continue
+                }
+                let mid = eyePairMid(frame)
+                minMidX = min(minMidX, mid.x)
+                maxMidX = max(maxMidX, mid.x)
+                minMidY = min(minMidY, mid.y)
+                maxMidY = max(maxMidY, mid.y)
+                let insetX = bounds.width * 0.10
+                let insetY = bounds.height * 0.10
+                for eye in frame.eyes {
+                    guard let eb = FlatGreekRect(points: eye) else {
+                        report.expect(false, "\(god.rawValue) idle eye has no bbox")
+                        continue
+                    }
+                    let inside = eb.minX >= bounds.minX + insetX && eb.maxX <= bounds.maxX - insetX
+                        && eb.minY >= bounds.minY + insetY && eb.maxY <= bounds.maxY - insetY
+                    report.expect(inside, "\(god.rawValue) idle eye leaves the body at t=\(fixed1(t))")
+                }
+            }
+            report.expect(maxMidX - minMidX >= 12.0, "\(god.rawValue) idle eyes should travel horizontally (\(fixed1(maxMidX - minMidX))px)")
+            report.expect(maxMidY - minMidY >= 3.0, "\(god.rawValue) idle eyes should drift vertically (\(fixed1(maxMidY - minMidY))px)")
+        }
     }
 
     // MARK: - Expressions

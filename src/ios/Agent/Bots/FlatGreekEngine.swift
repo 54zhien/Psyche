@@ -114,32 +114,42 @@ public enum FlatGreekEngine {
     /// Builds all fills in rig coordinates (+x right, +y up), before fit.
     static func buildRigGeometry(spec: FlatGreekSpec, pose: FlatGreekPose) -> RigGeometry {
         let colors = FlatGreekRig.deriveColors(spec.palette)
-        let light = FlatGreekRig.lightDirection
+        // Eyes, clay body and key light are coupled: the pair's total
+        // displacement (`look`) warps the body after it and swings the light.
+        let look = FlatGreekFace.eyeDisplacement(
+            gazeX: pose.gaze.x, gazeY: pose.gaze.y,
+            dx: pose.faceOffset.x, dy: pose.faceOffset.y
+        )
+        let lightAngle = lightAngleDegrees(pose: pose, look: look)
+        let light = FlatGreekRig.keyLight(swingDegrees: lightAngle)
+        let bevelVec = FlatGreekRig.rotatedVector(bevel, degrees: lightAngle)
         var fills: [FlatGreekFill] = []
         fills.reserveCapacity(spec.lobes.count * 2 + spec.parts.count * 2 + 8)
         var eyes: [[FlatGreekPoint]] = []
 
         // 1. Back accents (behind the body: feathers, wings, curls, crystals…)
         for part in spec.parts where part.layer == .back {
-            emitPart(part, colors: colors, pose: pose, into: &fills)
+            emitPart(part, colors: colors, pose: pose, look: look, bevel: bevelVec, into: &fills)
         }
 
-        // 2. Clay lobes, back to front: base ellipse + crescent shadow
+        // 2. Clay lobes, back to front: base ellipse + crescent shadow.
+        //    Lobes are warped so the clay leans after the eyes, and the
+        //    crescent re-aims with the swinging key light.
         for lobe in spec.lobes {
             let base = FlatGreekRig.ellipse(
                 cx: lobe.x, cy: lobe.y, rx: lobe.rx, ry: lobe.ry,
                 rotationDegrees: lobe.rotationDegrees, segments: 56
             )
-            fills.append(FlatGreekFill(color: colors.body, polygon: base))
+            fills.append(FlatGreekFill(color: colors.body, polygon: warpedPolygon(base, look: look)))
             if lobe.shade > 0 {
                 let shadow = FlatGreekRig.shadePolygon(for: lobe, light: light)
-                fills.append(FlatGreekFill(color: colors.shade, polygon: shadow))
+                fills.append(FlatGreekFill(color: colors.shade, polygon: warpedPolygon(shadow, look: look)))
             }
         }
 
         // 3. Front accents (wreaths, bands, flames, grapes, pomegranate…)
         for part in spec.parts where part.layer == .front {
-            emitPart(part, colors: colors, pose: pose, into: &fills)
+            emitPart(part, colors: colors, pose: pose, look: look, bevel: bevelVec, into: &fills)
         }
 
         // 4. Eyes: always solid ivory, drawn last, never holes.
@@ -168,6 +178,8 @@ public enum FlatGreekEngine {
         _ part: FlatGreekRigPart,
         colors: FlatGreekColors,
         pose: FlatGreekPose,
+        look: FlatGreekPoint,
+        bevel: FlatGreekPoint,
         into fills: inout [FlatGreekFill]
     ) {
         let resolvedBase: FlatGreekRGB
@@ -199,11 +211,41 @@ public enum FlatGreekEngine {
         }
         if part.extrude {
             let beveled = polys.map { poly in
-                poly.map { FlatGreekPoint(x: $0.x + bevel.x, y: $0.y + bevel.y) }
+                warpedPolygon(
+                    poly.map { FlatGreekPoint(x: $0.x + bevel.x, y: $0.y + bevel.y) },
+                    look: look
+                )
             }
             fills.append(FlatGreekFill(color: resolvedShade, polygons: beveled))
         }
-        fills.append(FlatGreekFill(color: resolvedBase, polygons: polys))
+        fills.append(FlatGreekFill(color: resolvedBase, polygons: polys.map { warpedPolygon($0, look: look) }))
+    }
+
+    // MARK: - Gaze follow & swinging key light
+
+    /// Fraction of the eye-pair displacement that the clay body follows at rig
+    /// height `y`: nearly planted at the base (0.06), rising smoothly to ~0.40
+    /// at the crown so the mass leans after the look while the eyes stay free
+    /// to slide across the face.
+    static func followFactor(y: Double) -> Double {
+        let t = FlatGreekRig.clamp((y + 0.90) / 1.55, 0, 1)
+        return 0.06 + 0.34 * FlatGreekRig.smoothstep(t)
+    }
+
+    static func warped(_ p: FlatGreekPoint, look: FlatGreekPoint) -> FlatGreekPoint {
+        let k = followFactor(y: p.y)
+        return FlatGreekPoint(x: p.x + look.x * k, y: p.y + look.y * k)
+    }
+
+    static func warpedPolygon(_ poly: [FlatGreekPoint], look: FlatGreekPoint) -> [FlatGreekPoint] {
+        poly.map { warped($0, look: look) }
+    }
+
+    /// Rig-space key-light swing: the light leans with the eyes and the body
+    /// lean, and counter-rotates pose tilt so it reads screen-fixed.
+    static func lightAngleDegrees(pose: FlatGreekPose, look: FlatGreekPoint) -> Double {
+        let swing = 120 * look.x - 70 * look.y - pose.rotationDegrees
+        return FlatGreekRig.clamp(swing, -28, 28)
     }
 
     // MARK: - Auto-fit
@@ -313,13 +355,14 @@ public enum FlatGreekEngine {
     }
 
     /// Gentle resting pose used inside the idle cycle: breathing, slow sway
-    /// of the crown accents, a wandering up-right gaze and auto-blinks.
+    /// of the crown accents, eyes sliding across the face (body and light
+    /// follow the look) and auto-blinks.
     static func idleBasePose(spec: FlatGreekSpec, t: Double, phase: Double, blockIndex: Int?) -> FlatGreekPose {
         let breath = sin(twoPi * t / 3.6)
         let sway = sin(twoPi * t / 7.2)
         let blink = blinkFactor(time: t, phase: phase)
-        let gazeX = 0.22 + 0.14 * sin(twoPi * t / 5.6)
-        let gazeY = 0.16 + 0.10 * sin(twoPi * t / 4.6 + 0.8)
+        let gazeX = 0.26 + 0.34 * sin(twoPi * t / 5.6)
+        let gazeY = 0.16 + 0.16 * sin(twoPi * t / 4.6 + 0.8)
         return FlatGreekPose(
             state: .idle,
             expression: spec.restingExpression,
@@ -334,7 +377,10 @@ public enum FlatGreekEngine {
             eyeTilt: 0.6 * sin(twoPi * t / 5.6),
             eyeGapScale: 1,
             eyeRoll: 0,
-            faceOffset: .zero,
+            faceOffset: FlatGreekPoint(
+                x: 0.030 * sin(twoPi * t / 8.4 + 0.4),
+                y: 0.012 * sin(twoPi * t / 6.8 + 0.9)
+            ),
             partSway: 2.2 * sin(twoPi * t / 3.6 - 0.6),
             blockIndex: blockIndex
         )
@@ -370,13 +416,17 @@ public enum FlatGreekEngine {
                 eyeTilt: 2.0 + 1.4 * sin(twoPi * t / 3.2),
                 eyeGapScale: 1,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(
+                    x: 0.018 * sin(twoPi * t / 4.4 + 0.4),
+                    y: 0.016 * sin(twoPi * t / 3.6)
+                ),
                 partSway: 1.8 * sin(twoPi * t / 3.2 - 0.7)
             )
 
         case .working:
-            // Focused rhythmic pump, eyes down on the task.
+            // Focused rhythmic pump, eyes scanning down across the task.
             let beat = sin(twoPi * t * 2.2)
+            let scan = sin(twoPi * t / 2.4 + 0.3)
             return FlatGreekPose(
                 state: .working,
                 expression: .attentive,
@@ -387,11 +437,11 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 4.6),
                 eyeOpenRight: blinkFactor(time: t, phase: phase, period: 4.6),
                 eyeScale: 0.99,
-                gaze: FlatGreekPoint(x: 0.02, y: -0.16),
+                gaze: FlatGreekPoint(x: 0.02 + 0.26 * scan, y: -0.20 + 0.04 * sin(twoPi * t / 1.8)),
                 eyeTilt: -1.5,
                 eyeGapScale: 1,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(x: 0.022 * scan, y: 0),
                 partSway: 1.6 * sin(twoPi * t * 1.1 - 0.5)
             )
 
@@ -408,17 +458,21 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: 1,
                 eyeOpenRight: 1,
                 eyeScale: 1.03 + 0.02 * sin(twoPi * t * 1.0),
-                gaze: FlatGreekPoint(x: 0.14, y: 0.40),
+                gaze: FlatGreekPoint(x: 0.16, y: 0.40 + 0.04 * sin(twoPi * t * 1.0)),
                 eyeTilt: 1.0,
                 eyeGapScale: 1,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(
+                    x: 0.020 * sin(twoPi * t * 2.0),
+                    y: 0.008 * cos(twoPi * t * 2.0)
+                ),
                 partSway: 3.6 * sin(twoPi * t * 2.0 - 0.7)
             )
 
         case .waiting:
-            // Patient look-around: slow gaze drift, regular relaxed blinks.
-            let gazeX = 0.30 + 0.22 * sin(twoPi * t / 3.6)
+            // Patient look-around: eyes sweep left and right across the face,
+            // dragging the body lean and light with them; relaxed blinks.
+            let scan = sin(twoPi * t / 3.6)
             let sway = sin(twoPi * t / 4.8)
             return FlatGreekPose(
                 state: .waiting,
@@ -430,11 +484,14 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 2.4),
                 eyeOpenRight: blinkFactor(time: t, phase: phase, period: 2.4),
                 eyeScale: 1.0,
-                gaze: FlatGreekPoint(x: gazeX, y: 0.06),
+                gaze: FlatGreekPoint(x: 0.44 * scan, y: 0.08),
                 eyeTilt: 1.2 * sway,
                 eyeGapScale: 1,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(
+                    x: 0.045 * sin(twoPi * t / 3.6 - 0.45),
+                    y: 0.010 * sin(twoPi * t / 1.8)
+                ),
                 partSway: 1.8 * sin(twoPi * t / 4.8 - 0.6)
             )
 
@@ -451,11 +508,11 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: 1,
                 eyeOpenRight: 1,
                 eyeScale: 1.02,
-                gaze: FlatGreekPoint(x: 0.18, y: 0.24),
+                gaze: FlatGreekPoint(x: 0.15 + 0.05 * sin(twoPi * t * 0.625), y: 0.24),
                 eyeTilt: 0,
                 eyeGapScale: 1,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(x: 0.025 * sin(twoPi * t * 0.625), y: 0),
                 partSway: 4.0 * sin(twoPi * t * 1.25 - 0.8)
             )
 
@@ -477,7 +534,7 @@ public enum FlatGreekEngine {
                 eyeTilt: 0,
                 eyeGapScale: 1,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(x: 0.032 * beat, y: 0),
                 partSway: 6.0 * sin(twoPi * t * 1.25 - 0.9)
             )
 
@@ -494,7 +551,7 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: 1,
                 eyeOpenRight: 1,
                 eyeScale: 1.0,
-                gaze: FlatGreekPoint(x: 0.0, y: -0.35),
+                gaze: FlatGreekPoint(x: 0.05 * sin(twoPi * t / 5.0), y: -0.35),
                 eyeTilt: 0,
                 eyeGapScale: 1,
                 eyeRoll: 0,
@@ -516,7 +573,7 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: 1.05,
                 eyeOpenRight: 0.14 + 0.45 * peek,
                 eyeScale: 1.0,
-                gaze: FlatGreekPoint(x: 0.30, y: 0.16),
+                gaze: FlatGreekPoint(x: 0.30 + 0.10 * sin(twoPi * t * 1.5), y: 0.16),
                 eyeTilt: 0,
                 eyeGapScale: 1,
                 eyeRoll: 0,
@@ -541,7 +598,10 @@ public enum FlatGreekEngine {
                 eyeTilt: 2.0,
                 eyeGapScale: 1.0,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(
+                    x: 0.025 * tilt,
+                    y: 0.008 * sin(twoPi * t / 1.6)
+                ),
                 partSway: 2.4 * sin(twoPi * t / 2.4 - 0.6)
             )
 
@@ -559,7 +619,7 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: 1.04,
                 eyeOpenRight: 1.04,
                 eyeScale: 1.07 + 0.04 * sin(twoPi * t / 1.2),
-                gaze: FlatGreekPoint(x: 0.05, y: 0.30),
+                gaze: FlatGreekPoint(x: 0.05 + 0.12 * sin(twoPi * t / 1.0), y: 0.30),
                 eyeTilt: 0,
                 eyeGapScale: 1.03,
                 eyeRoll: 0,
@@ -580,11 +640,14 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 3.0),
                 eyeOpenRight: blinkFactor(time: t, phase: phase, period: 3.0),
                 eyeScale: 1.0,
-                gaze: FlatGreekPoint(x: 0.26 * tilt + 0.05, y: 0.06),
+                gaze: FlatGreekPoint(x: 0.42 * tilt + 0.04, y: 0.06),
                 eyeTilt: 1.6 * sin(twoPi * t / 2.8 + 0.5),
                 eyeGapScale: 1.0,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(
+                    x: 0.050 * tilt,
+                    y: 0.008 * sin(twoPi * t / 1.4)
+                ),
                 partSway: 2.0 * sin(twoPi * t / 2.8 - 0.8)
             )
 
@@ -601,11 +664,11 @@ public enum FlatGreekEngine {
                 eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 4.4),
                 eyeOpenRight: blinkFactor(time: t, phase: phase, period: 4.4),
                 eyeScale: 0.98,
-                gaze: FlatGreekPoint(x: 0.0, y: -0.35),
+                gaze: FlatGreekPoint(x: 0.04 * sin(twoPi * t / 4.0), y: -0.35),
                 eyeTilt: -2.0,
                 eyeGapScale: 1.0,
                 eyeRoll: 0,
-                faceOffset: .zero,
+                faceOffset: FlatGreekPoint(x: 0, y: -0.012),
                 partSway: 1.6 * sin(twoPi * t / 4.0 - 1.0)
             )
         }

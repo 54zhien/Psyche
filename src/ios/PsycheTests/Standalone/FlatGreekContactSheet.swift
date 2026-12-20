@@ -164,7 +164,7 @@ enum FlatGreekContactSheet {
         // Motion previews (animated GIFs rendered by the Swift engine on CI)
         if !motion.isEmpty {
             out.append("<section class=\"section\"><h2>Motion previews — animated GIFs</h2>")
-            out.append("<p class=\"sub\">Frame-by-frame renders of the same Swift engine the app runs (poses sampled every 0.06s). They show live breathing, gaze drift and blinking, the full idle cycle, and how the app's 0.32s pose cross-fade moves between all 13 activity states.</p>")
+            out.append("<p class=\"sub\">Frame-by-frame renders of the same Swift engine the app runs (poses sampled every 0.06s). They show live breathing, eyes sliding across the face with the body leaning and the light swinging after them, blinking, the full idle cycle, and how the app's 0.32s pose cross-fade moves between all 13 activity states.</p>")
             out.append("<div class=\"motion-grid\">")
             for clip in motion {
                 let cls = clip.width > 420 ? "motion-card wide" : "motion-card"
@@ -234,6 +234,29 @@ enum FlatGreekContactSheet {
             out.append("</div></article>")
         }
         out.append("</div></section>")
+
+        // Gaze, body & light follow
+        out.append("<section class=\"section\"><h2>Gaze, body &amp; light follow</h2>")
+        out.append("<p class=\"sub\">Gaze is real pair translation: the eyes slide across the face instead of only tilting in place. The same displacement warps the clay body (less at the base, more toward the crown) so the mass leans after the look, while the key light swings and every crescent shadow and accent bevel re-aims with it. Explicit poses, no idle cycle, so each step of the coupling is visible.</p>")
+        let followGods: [FlatGreekGod] = [.zeus, .hera, .hestia]
+        let followPoses: [(String, FlatGreekPose)] = [
+            ("look left", FlatGreekPose(state: .idle, expression: .neutral, rotationDegrees: -3, gaze: FlatGreekPoint(x: -0.6, y: -0.1), faceOffset: FlatGreekPoint(x: -0.04, y: 0))),
+            ("centre", FlatGreekPose(state: .idle, expression: .neutral)),
+            ("look right", FlatGreekPose(state: .idle, expression: .neutral, rotationDegrees: 3, gaze: FlatGreekPoint(x: 0.6, y: 0.1), faceOffset: FlatGreekPoint(x: 0.04, y: 0))),
+            ("look up", FlatGreekPose(state: .idle, expression: .neutral, gaze: FlatGreekPoint(x: 0.05, y: 0.6))),
+            ("look down", FlatGreekPose(state: .idle, expression: .neutral, gaze: FlatGreekPoint(x: 0.05, y: -0.55))),
+        ]
+        for god in followGods {
+            guard let spec = specs[god] else { continue }
+            out.append("<h3 class=\"sub-h\">\(god.displayName)</h3><div class=\"cell-grid\">")
+            for (i, item) in followPoses.enumerated() {
+                let frame = FlatGreekEngine.render(spec: spec, pose: item.1, time: 0)
+                let id = sheet.define("g-\(god.rawValue)-look-\(i)", frame)
+                out.append(cell(id: id, label: item.0, size: 120))
+            }
+            out.append("</div>")
+        }
+        out.append("</section>")
 
         // Sizes at a glance
         out.append("<section class=\"section\"><h2>Sizes at a glance — light &amp; dark</h2>")
@@ -360,7 +383,7 @@ enum FlatGreekContactSheet {
         ))
         out.append(noteCard(
             title: "Facing & gaze",
-            body: "Every god leans gently right (lean −4° / −5°), carries the Grok-style rest gaze with the right eye raised and both pills leaning right, and animates gaze, tilt and crown sway so the face always feels alive and front-facing. No hands, no weapons — ornaments merge into body, brow or crown."
+            body: "Every god leans gently right (lean −4° / −5°) with the eye pair anchored on the centre of its main head lobe and a light up-right tilt (right eye slightly raised, pills leaning right). Gaze translates the pair across the face — idle wander, waiting scans, confused side-to-side, working glances — and the clay body leans after the eyes while the key light swings with them, keeping the face alive and front-facing. No hands, no weapons — ornaments merge into body, brow or crown."
         ))
         out.append(noteCard(
             title: "Eyes stay solid",
@@ -642,7 +665,7 @@ private enum FlatGreekMotionGIF {
         return FlatGreekMotionClip(
             file: "motion/lineup-idle.gif",
             title: "All 15 gods · idle lineup",
-            detail: "4.8s — breathing, swaying crowns and per-god gaze drift; every god auto-blinks once and several catch the wink or curious block of their idle cycle. Row-major catalog order: Zeus … Hestia.",
+            detail: "4.8s — breathing, swaying crowns, eyes sliding around the face with body and light following; every god auto-blinks once and several catch the wink or curious block of their idle cycle. Row-major catalog order: Zeus … Hestia.",
             width: width,
             height: height
         )
@@ -665,7 +688,7 @@ private enum FlatGreekMotionGIF {
         return FlatGreekMotionClip(
             file: "motion/zeus-idle-cycle.gif",
             title: "Zeus · full idle cycle",
-            detail: "10.22s loop — calm breathing, gaze drift and auto-blink, then the 0.42s wink block and the 1.6s curious block before looping.",
+            detail: "10.22s loop — calm breathing, eyes wandering with the body and light following, auto-blink, then the 0.42s wink block and the 1.6s curious block before looping.",
             width: size,
             height: size
         )
@@ -716,7 +739,7 @@ private enum FlatGreekMotionGIF {
         return FlatGreekMotionClip(
             file: "motion/zeus-states.gif",
             title: "Zeus · 13 activity states",
-            detail: "23.7s reel — idle, thinking, working, streaming, waiting, happy, celebrate, sleeping, wink, curious, surprised, confused, sad; each held 1.5s with the app's 0.32s pose cross-fade.",
+            detail: "23.7s reel — idle, thinking, working, streaming, waiting, happy, celebrate, sleeping, wink, curious, surprised, confused, sad; each state walks its eyes around the face with the body leaning and the light swinging, held 1.5s with the app's 0.32s pose cross-fade.",
             width: size,
             height: size
         )

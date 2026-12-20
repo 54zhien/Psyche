@@ -148,7 +148,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.04, y: 0.02),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -5
         )
     }
@@ -205,7 +205,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
@@ -245,7 +245,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.04, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.15),
             leanDegrees: -5
         )
     }
@@ -283,7 +283,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.15),
             leanDegrees: -4
         )
     }
@@ -330,7 +330,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
@@ -371,7 +371,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.03),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
@@ -399,7 +399,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
@@ -444,7 +444,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.15),
             leanDegrees: -4
         )
     }
@@ -492,7 +492,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
@@ -534,7 +534,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: -0.02),
+            face: FlatGreekPoint(x: 0.00, y: 0.13),
             leanDegrees: -4
         )
     }
@@ -589,7 +589,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -5
         )
     }
@@ -636,7 +636,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.02),
+            face: FlatGreekPoint(x: 0.00, y: 0.14),
             leanDegrees: -4
         )
     }
@@ -684,7 +684,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.02),
+            face: FlatGreekPoint(x: 0.00, y: 0.13),
             leanDegrees: -4
         )
     }
@@ -734,7 +734,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.02, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.13),
             leanDegrees: -4
         )
     }
@@ -774,7 +774,7 @@ public enum FlatGreekCatalog {
             ),
             lobes: lobes,
             parts: parts,
-            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            face: FlatGreekPoint(x: 0.00, y: 0.13),
             leanDegrees: -4
         )
     }

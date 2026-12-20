@@ -27,6 +27,20 @@ public enum FlatGreekRig {
         return FlatGreekPoint(x: lx / len, y: ly / len)
     }()
 
+    /// Rotates a vector by `degrees` counter-clockwise in +y-up rig space.
+    public static func rotatedVector(_ vector: FlatGreekPoint, degrees: Double) -> FlatGreekPoint {
+        let r = degrees * deg2rad
+        let c = cos(r)
+        let s = sin(r)
+        return FlatGreekPoint(x: vector.x * c - vector.y * s, y: vector.x * s + vector.y * c)
+    }
+
+    /// Key light direction rotated by `swingDegrees` from the upper-left rest
+    /// direction; the crescent shadows and accent bevels follow it.
+    public static func keyLight(swingDegrees: Double) -> FlatGreekPoint {
+        rotatedVector(lightDirection, degrees: swingDegrees)
+    }
+
     // MARK: - Palette derivation
 
     public static func mix(_ a: FlatGreekRGB, _ b: FlatGreekRGB, _ t: Double) -> FlatGreekRGB {
