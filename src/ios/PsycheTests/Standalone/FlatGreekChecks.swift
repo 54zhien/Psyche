@@ -332,6 +332,7 @@ enum FlatGreekChecks {
                 var avgSY = 0.0
                 var avgTY = 0.0
                 var avgGazeY = 0.0
+                var avgRot = 0.0
                 for t in sampleTimes {
                     let p = FlatGreekEngine.pose(spec: spec, state: state, time: t)
                     let frame = FlatGreekEngine.frame(spec: spec, state: state, time: t)
@@ -358,11 +359,13 @@ enum FlatGreekChecks {
                     avgSY += p.scaleY
                     avgTY += p.translation.y
                     avgGazeY += p.gaze.y
+                    avgRot += p.rotationDegrees
                 }
                 let n = Double(sampleTimes.count)
                 avgSY /= n
                 avgTY /= n
                 avgGazeY /= n
+                avgRot /= n
                 report.expect(span > 0.15, "\(god.rawValue) \(state.rawValue) should animate (span \(fixed3(span)))")
                 let sig = "\(poseAt.expression.rawValue)|\(Int((poseAt.rotationDegrees * 10).rounded()))|\(Int((poseAt.gaze.x * 100).rounded()))|\(Int((poseAt.gaze.y * 100).rounded()))|\(Int((poseAt.scaleX * 100).rounded()))|\(Int((poseAt.scaleY * 100).rounded()))|\(Int((poseAt.translation.y * 100).rounded()))|\(Int((poseAt.eyeOpenRight * 100).rounded()))"
                 signatures.insert(sig)
