@@ -5,12 +5,17 @@ import Darwin
 import Glibc
 #endif
 
-/// Offline Flat Greek contact sheet generator.
+/// Offline Flat Greek v2 contact sheet generator.
 ///
 /// Usage: `flat-greek-contact-sheet [output.html]`
 /// Defaults to `build/flat-greek/index.html` and creates parent directories.
+///
+/// Every preview is emitted as plain SVG polygons produced by
+/// `FlatGreekEngine` — the same frames the app draws with SwiftUI Canvas.
+/// Repeated stills are shared through <symbol>/<use> to keep the page small.
 @main
 enum FlatGreekContactSheet {
+
     static func main() {
         let arguments = CommandLine.arguments
         let outputPath = arguments.count > 1 && !arguments[1].isEmpty ? arguments[1] : "build/flat-greek/index.html"
@@ -32,398 +37,488 @@ enum FlatGreekContactSheet {
         }
     }
 
-    // MARK: - Document
+    // MARK: - Symbol registry
+
+    private final class Sheet {
+        var symbols: [String] = []
+        var symbolIDs = Set<String>()
+
+        /// Registers `frame` as a reusable SVG symbol and returns its id.
+        func define(_ id: String, _ frame: FlatGreekFrame) -> String {
+            if !symbolIDs.contains(id) {
+                symbolIDs.insert(id)
+                symbols.append("<symbol id=\"\(id)\" viewBox=\"0 0 512 512\">\(Sheet.frameBody(frame))</symbol>")
+            }
+            return id
+        }
+
+        static func frameBody(_ frame: FlatGreekFrame) -> String {
+            var parts: [String] = []
+            parts.reserveCapacity(frame.fills.count)
+            for fill in frame.fills {
+                let hex = contactHex(fill.color)
+                for poly in fill.polygons where poly.count >= 3 {
+                    var s = "<polygon fill=\"#\(hex)\" points=\""
+                    for (i, p) in poly.enumerated() {
+                        if i > 0 { s.append(" ") }
+                        s.append(contactFmt1(p.x))
+                        s.append(",")
+                        s.append(contactFmt1(p.y))
+                    }
+                    s.append("\"/>")
+                    parts.append(s)
+                }
+            }
+            return parts.joined()
+        }
+    }
+
+    private static func contactHex(_ c: FlatGreekRGB) -> String {
+        String(format: "%06X", c.hex)
+    }
+
+    private static func contactFmt1(_ value: Double) -> String {
+        guard value.isFinite else { return "0" }
+        return String(format: "%.1f", value)
+    }
+
+    private static func contactFmt2(_ value: Double) -> String {
+        guard value.isFinite else { return "0" }
+        return String(format: "%.2f", value)
+    }
+
+    private static func contactFmtInt(_ value: Double) -> String {
+        guard value.isFinite else { return "0" }
+        return String(format: "%.0f", value)
+    }
+
+    // MARK: - HTML assembly
 
     private static func buildHTML() -> String {
-        var lines: [String] = []
-        lines.append("<!DOCTYPE html>")
-        lines.append("<html lang=\"en\">")
-        lines.append("<head>")
-        lines.append("<meta charset=\"utf-8\">")
-        lines.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-        lines.append("<title>Flat Greek · pure flat Olympians</title>")
-        lines.append("<style>")
-        lines.append(css)
-        lines.append("</style>")
-        lines.append("</head>")
-        lines.append("<body>")
-        lines.append("<div class=\"page\">")
-        lines.append(headerHTML())
-        lines.append(heroSectionHTML())
-        lines.append(smallSizesSectionHTML())
-        lines.append(statesSectionHTML())
-        lines.append(expressionsSectionHTML())
-        lines.append(anatomySectionHTML())
-        lines.append(footerHTML())
-        lines.append("</div>")
-        lines.append("</body>")
-        lines.append("</html>")
-        return lines.joined(separator: "\n")
-    }
-
-    private static func headerHTML() -> String {
-        """
-        <header class="hero">
-          <div class="eyebrow">Psyche · Avatar system</div>
-          <h1>Flat Greek · pure flat Olympians</h1>
-          <p class="lede">Fifteen Greek gods as pure flat Bloub-style emblems: one organic harmonic body silhouette, deeply embedded accent and ink motifs, and solid ivory eyes gazing up-right. Props are merged into the body as pattern, headpiece or contour — never held.</p>
-          <div class="legend">
-            <span><strong>15</strong> gods</span>
-            <span><strong>13</strong> states</span>
-            <span><strong>16</strong> expressions</span>
-            <span><strong>0</strong> assets</span>
-            <span><strong>0</strong> hands</span>
-            <span><strong>0</strong> weapons</span>
-            <span><strong>3</strong> inks + shared ivory</span>
-            <span>solid ivory up-right eyes</span>
-          </div>
-          <nav class="toc">
-            <a href="#hero">Hero grid</a>
-            <a href="#sizes">Small sizes</a>
-            <a href="#states">All 13 states</a>
-            <a href="#expressions">16 expressions</a>
-            <a href="#anatomy">Anatomy &amp; palette</a>
-          </nav>
-        </header>
-        """
-    }
-
-    private static func footerHTML() -> String {
-        let godCount = FlatGreekGod.allCases.count
-        let stateCount = FlatGreekState.allCases.count
-        let expressionCount = FlatGreekExpression.allCases.count
-        return """
-        <footer class="footer">
-          <p>Generated offline from FlatGreekCatalog and FlatGreekEngine · \(godCount) gods · \(stateCount) states · \(expressionCount) expressions · flat vector fills on a 512×512 canvas · no strokes, no gradients, no JavaScript, no external assets.</p>
-        </footer>
-        """
-    }
-
-    // MARK: - Sections
-
-    private static func heroSectionHTML() -> String {
+        let sheet = Sheet()
         var out: [String] = []
-        out.append("<section id=\"hero\" class=\"section\">")
-        out.append("  <div class=\"section-head\"><h2>Hero grid</h2><p class=\"section-sub\">Every god at 190 px across idle, happy, thinking, surprised, sleeping and their signature cycle state. Hades' showcase card uses a dark background (#17132A) to prove dark-mode readability.</p></div>")
-        for god in FlatGreekGod.allCases {
+        let gods = FlatGreekGod.allCases
+        var specs: [FlatGreekGod: FlatGreekSpec] = [:]
+        var colors: [FlatGreekGod: FlatGreekColors] = [:]
+        var idleIDs: [FlatGreekGod: String] = [:]
+        var idleFrames: [FlatGreekGod: FlatGreekFrame] = [:]
+
+        for god in gods {
             let spec = FlatGreekCatalog.spec(for: god)
-            let showcase = showcaseState(for: spec)
-            let showcaseLabel = "SHOWCASE · " + titleCase(showcase.rawValue)
-            let cards: [(String, FlatGreekFrame)] = [
-                ("IDLE", FlatGreekEngine.frame(god: god, state: .idle, time: 0.6)),
-                ("HAPPY", FlatGreekEngine.frame(god: god, state: .happy, time: 0.9)),
-                ("THINKING", FlatGreekEngine.frame(god: god, state: .thinking, time: 0.9)),
-                ("SURPRISED", FlatGreekEngine.frame(god: god, state: .surprised, time: 0.9)),
-                ("SLEEPING", FlatGreekEngine.frame(god: god, state: .sleeping, time: 1.2)),
-                (showcaseLabel, FlatGreekEngine.frame(god: god, state: showcase, time: 0.9))
+            specs[god] = spec
+            colors[god] = FlatGreekCatalog.colors(for: god)
+            // Clean rest still: resting expression, no blink/gaze drift, so
+            // every hero card shows both solid ivory eyes open.
+            let restPose = FlatGreekPose(state: .idle, expression: spec.restingExpression)
+            let frame = FlatGreekEngine.render(spec: spec, pose: restPose, time: 0)
+            idleFrames[god] = frame
+            idleIDs[god] = sheet.define("g-\(god.rawValue)-idle", frame)
+        }
+
+        out.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+        out.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+        out.append("<title>Flat Greek v2 — clay &amp; enamel god avatars</title>")
+        out.append("<style>\(css)</style></head><body><div class=\"page\">")
+
+        // Header
+        out.append("<header class=\"hero\">")
+        out.append("<div class=\"eyebrow\">Psyche · Bot Avatars · Redesign v2</div>")
+        out.append("<h1>Flat Greek <em>v2</em></h1>")
+        out.append("<p class=\"lede\">Cel-shaded clay &amp; enamel relics: every god is a handful of soft clay lobes with hard crescent shadows, beveled accent ornaments that hug the body, and big solid ivory eyes. Pure flat vector — no gradients, blur, filters or external assets.</p>")
+        out.append("<div class=\"stats\">")
+        let stats: [(String, String)] = [
+            ("15", "gods"),
+            ("13", "activity states"),
+            ("16", "eye expressions"),
+            ("8", "flat tones per god"),
+            ("448pt", "auto-fit box"),
+        ]
+        for (value, label) in stats {
+            out.append("<div class=\"stat\"><strong>\(value)</strong><span>\(label)</span></div>")
+        }
+        out.append("</div></header>")
+
+        // Spotlight: Zeus on three grounds
+        out.append("<section class=\"section\"><h2>Zeus — master rig on light, warm &amp; dark grounds</h2>")
+        out.append("<p class=\"sub\">Storm-cloud clay with a three-point gold crown hugging the brow, beveled crown band with a pale enamel shine, and big tilted ivory pills gazing up-right. Hard-edged crescent shadows on every lobe give flat dimensionality without a single gradient.</p>")
+        out.append("<div class=\"spot-grid\">")
+        let zeusID = idleIDs[.zeus] ?? ""
+        out.append(spotCard(id: zeusID, label: "Light · cream card", cls: "light", size: 300))
+        out.append(spotCard(id: zeusID, label: "Warm · parchment card", cls: "warm", size: 300))
+        out.append(spotCard(id: zeusID, label: "Dark · night card", cls: "dark", size: 300))
+        out.append("</div></section>")
+
+        // All 15 gods
+        out.append("<section class=\"section\"><h2>All 15 gods</h2>")
+        out.append("<p class=\"sub\">Each card: 190px idle still, name, SOUL.md token, light small sizes (20–56px) and dark micro chips (20/28/40px). Every god answers to <code>greek:&lt;god&gt;</code>.</p>")
+        out.append("<div class=\"god-grid\">")
+        for god in gods {
+            let id = idleIDs[god] ?? ""
+            out.append("<article class=\"god-card\">")
+            out.append("<div class=\"god-art\">\(useSVG(id, size: 190))</div>")
+            out.append("<div class=\"god-name\">\(god.displayName)</div>")
+            out.append("<div class=\"god-title\">\(god.title)</div>")
+            out.append("<code class=\"token\">\(god.iconToken)</code>")
+            out.append("<div class=\"mini-sizes\">")
+            for s in [20, 24, 28, 40, 56] {
+                out.append("<span class=\"sz\">\(useSVG(id, size: s))<i>\(s)</i></span>")
+            }
+            out.append("</div>")
+            out.append("<div class=\"mini-dark\">")
+            out.append("<span class=\"dark-tag\">dark</span>")
+            for s in [20, 28, 40] {
+                out.append("<span class=\"sz sz-dark\">\(useSVG(id, size: s))<i>\(s)</i></span>")
+            }
+            out.append("</div>")
+            out.append("</article>")
+        }
+        out.append("</div></section>")
+
+        // Closeups
+        out.append("<section class=\"section\"><h2>Closeups — 340px</h2>")
+        out.append("<p class=\"sub\">Readable silhouette → one large crown / body motif → a few high-contrast accents → clean face space. Each god lists its lobes, accent solids and 8-tone palette.</p>")
+        out.append("<div class=\"close-grid\">")
+        for god in gods {
+            let id = idleIDs[god] ?? ""
+            guard let spec = specs[god], let cols = colors[god] else { continue }
+            out.append("<article class=\"close-card\">")
+            out.append("<div class=\"close-art\">\(useSVG(id, size: 340))</div>")
+            out.append("<div class=\"close-meta\">")
+            out.append("<div><strong>\(god.displayName)</strong> <span>\(god.title)</span></div>")
+            out.append("<code>\(god.iconToken)</code>")
+            out.append("</div>")
+            out.append("<div class=\"chips\">")
+            out.append("<span class=\"chip\">\(spec.lobes.count) lobes</span>")
+            out.append("<span class=\"chip\">\(spec.parts.count) accent solids</span>")
+            out.append("<span class=\"chip\">lean \(contactFmtInt(spec.leanDegrees))°</span>")
+            if let frame = idleFrames[god] {
+                out.append("<span class=\"chip\">rest \(contactFmtInt(frame.bounds.width))×\(contactFmtInt(frame.bounds.height))pt</span>")
+            }
+            out.append("</div>")
+            out.append("<div class=\"swatches\">")
+            let tones: [(String, FlatGreekRGB)] = [
+                ("body", cols.body), ("shade", cols.shade), ("light", cols.light),
+                ("accent", cols.accent), ("accShade", cols.accentShade), ("accLight", cols.accentLight),
+                ("ink", cols.ink), ("ivory", cols.ivory),
             ]
-            out.append("  <article class=\"god-block\" id=\"god-\(escapeHTML(god.rawValue))\">")
-            out.append("    <div class=\"god-head\">")
-            out.append("      <div class=\"god-name\"><h3>\(escapeHTML(god.displayName))</h3><span class=\"god-title\">\(escapeHTML(god.title))</span></div>")
-            out.append("      <div class=\"god-meta\">radius \(formatShort(spec.radius)) · \(spec.parts.count) parts · rest \(escapeHTML(spec.restingExpression.rawValue)) · \(escapeHTML(cycleSummary(for: spec)))</div>")
-            out.append("    </div>")
-            out.append("    <div class=\"hero-grid\">")
-            for card in cards {
-                let cardLabel = card.0
-                let cardFrame = card.1
-                let isDark = god == .hades && cardLabel.hasPrefix("SHOWCASE")
-                let cardClass = isDark ? "card hero-card dark" : "card hero-card"
-                let aria = "\(god.displayName) — \(god.title): \(cardLabel)"
-                let svgMarkup = svg(for: cardFrame, size: 190, label: aria)
-                out.append("      <div class=\"\(cardClass)\">")
-                out.append("        <div class=\"art\">\(svgMarkup)</div>")
-                out.append("        <div class=\"card-label\">\(escapeHTML(cardLabel))</div>")
-                out.append("      </div>")
+            for (name, c) in tones {
+                let hex = contactHex(c)
+                out.append("<span class=\"sw\" title=\"\(name) #\(hex)\" style=\"background:#\(hex)\"></span>")
             }
-            out.append("    </div>")
-            out.append("  </article>")
+            out.append("<span class=\"sw-note\">body · shade · light · accent · accentShade · accentLight · ink · ivory</span>")
+            out.append("</div></article>")
         }
-        out.append("</section>")
-        return out.joined(separator: "\n")
-    }
+        out.append("</div></section>")
 
-    private static func smallSizesSectionHTML() -> String {
-        let sizes = [20, 28, 40, 56, 84]
-        var out: [String] = []
-        out.append("<section id=\"sizes\" class=\"section\">")
-        out.append("  <div class=\"section-head\"><h2>Small sizes — 20 / 28 / 40 / 56 / 84 px</h2><p class=\"section-sub\">Idle at 0.6 s rendered at exact pixel sizes on cream strips: body silhouette, crown motif, ink accents and up-right eyes must stay readable down to 20 px.</p></div>")
-        out.append("  <div class=\"size-rows\">")
-        for god in FlatGreekGod.allCases {
-            let frame = FlatGreekEngine.frame(god: god, state: .idle, time: 0.6)
-            out.append("    <div class=\"size-row\">")
-            out.append("      <div class=\"size-god\"><strong>\(escapeHTML(god.displayName))</strong><span>\(escapeHTML(god.title))</span></div>")
-            out.append("      <div class=\"size-items\">")
-            for size in sizes {
-                let svgMarkup = svg(for: frame, size: size, label: "\(god.displayName) at \(size) px")
-                out.append("        <div class=\"size-item\">\(svgMarkup)<span class=\"size-tag\">\(size) px</span></div>")
+        // Sizes at a glance
+        out.append("<section class=\"section\"><h2>Sizes at a glance — light &amp; dark</h2>")
+        out.append("<p class=\"sub\">Same rest still at 20 / 24 / 28 / 40 / 56 / 84pt on cream and night grounds. App icons run 18–36pt; settings preview 72pt.</p>")
+        out.append("<div class=\"size-table\">")
+        for god in gods {
+            let id = idleIDs[god] ?? ""
+            out.append("<div class=\"size-row\">")
+            out.append("<div class=\"size-name\">\(god.displayName)</div>")
+            out.append("<div class=\"size-strip light-strip\">")
+            for s in [20, 24, 28, 40, 56, 84] {
+                out.append("<span class=\"sz\">\(useSVG(id, size: s))<i>\(s)</i></span>")
             }
-            out.append("      </div>")
-            out.append("    </div>")
+            out.append("</div>")
+            out.append("<div class=\"size-strip dark-strip\">")
+            for s in [20, 24, 28, 40, 56, 84] {
+                out.append("<span class=\"sz sz-dark\">\(useSVG(id, size: s))<i>\(s)</i></span>")
+            }
+            out.append("</div></div>")
         }
-        out.append("  </div>")
-        out.append("</section>")
-        return out.joined(separator: "\n")
-    }
+        out.append("</div></section>")
 
-    private static func statesSectionHTML() -> String {
-        var out: [String] = []
-        out.append("<section id=\"states\" class=\"section\">")
-        out.append("  <div class=\"section-head\"><h2>All 13 states — Zeus at 0.9 s</h2><p class=\"section-sub\">Every FlatGreekState rendered directly (not through the idle cycle), each with its own pose, expression and eye geometry.</p></div>")
-        out.append("  <div class=\"state-grid\">")
-        for state in FlatGreekState.allCases {
-            let frame = FlatGreekEngine.frame(god: .zeus, state: state, time: 0.9)
-            let label = titleCase(state.rawValue)
-            let svgMarkup = svg(for: frame, size: 150, label: "Zeus — \(label)")
-            out.append("    <div class=\"card state-card\"><div class=\"art\">\(svgMarkup)</div><div class=\"card-label\">\(escapeHTML(label))</div></div>")
+        // Expressions
+        out.append("<section class=\"section\"><h2>Expressions — 16 eye presets</h2>")
+        out.append("<p class=\"sub\">Bent-capsule eyes: tall pills, wide surprises, ∩ happy arches, ∪ sleepy arcs, slanted angry brows, side-eye wary dashes and the flat unimpressed line. Every eye stays a solid ivory fill.</p>")
+        let expressionGods: [FlatGreekGod] = [.zeus, .athena, .hades, .aphrodite]
+        for god in expressionGods {
+            guard let spec = specs[god] else { continue }
+            out.append("<h3 class=\"sub-h\">\(god.displayName)</h3><div class=\"cell-grid\">")
+            for expression in FlatGreekExpression.allCases {
+                let pose = FlatGreekPose(state: .idle, expression: expression)
+                let frame = FlatGreekEngine.render(spec: spec, pose: pose, time: 0)
+                let id = sheet.define("g-\(god.rawValue)-e-\(expression.rawValue)", frame)
+                out.append(cell(id: id, label: expression.rawValue, size: 104))
+            }
+            out.append("</div>")
         }
-        out.append("  </div>")
         out.append("</section>")
-        return out.joined(separator: "\n")
-    }
 
-    private static func expressionsSectionHTML() -> String {
-        let spec = FlatGreekCatalog.spec(for: .zeus)
-        let basePose = FlatGreekEngine.pose(spec: spec, state: .idle, time: 0.6)
-        var out: [String] = []
-        out.append("<section id=\"expressions\" class=\"section\">")
-        out.append("  <div class=\"section-head\"><h2>16 expressions — Zeus</h2><p class=\"section-sub\">Idle pose at 0.6 s with the expression overridden, eyes forced open (1 / 1) and no cycle block, then rendered through FlatGreekEngine.render(spec:pose:time:).</p></div>")
-        out.append("  <div class=\"expr-grid\">")
-        for expression in FlatGreekExpression.allCases {
-            var pose = basePose
-            pose.expression = expression
-            pose.eyeOpenLeft = 1
-            pose.eyeOpenRight = 1
-            pose.blockIndex = nil
-            let frame = FlatGreekEngine.render(spec: spec, pose: pose, time: 0.6)
-            let label = titleCase(expression.rawValue)
-            let svgMarkup = svg(for: frame, size: 130, label: "Zeus — \(label)")
-            out.append("    <div class=\"card expr-card\"><div class=\"art\">\(svgMarkup)</div><div class=\"card-label\">\(escapeHTML(label))</div></div>")
+        // States
+        out.append("<section class=\"section\"><h2>Activity states — 13 poses in motion</h2>")
+        out.append("<p class=\"sub\">OlympusActivityCenter raw kinds map through <code>FlatGreekState.activity(_:)</code>. Each state has its own expression, gaze, rhythm and crown sway; frames sampled at t = 1.2s.</p>")
+        for god in [FlatGreekGod.zeus, .hades] {
+            guard let spec = specs[god] else { continue }
+            out.append("<h3 class=\"sub-h\">\(god.displayName)</h3><div class=\"cell-grid state-grid\">")
+            for state in FlatGreekState.allCases {
+                let frame = FlatGreekEngine.frame(spec: spec, state: state, time: 1.2)
+                let id = sheet.define("g-\(god.rawValue)-s-\(state.rawValue)", frame)
+                out.append(cell(id: id, label: state.rawValue, size: 112))
+            }
+            out.append("</div>")
         }
-        out.append("  </div>")
-        out.append("</section>")
-        return out.joined(separator: "\n")
-    }
 
-    private static func anatomySectionHTML() -> String {
-        var out: [String] = []
-        out.append("<section id=\"anatomy\" class=\"section\">")
-        out.append("  <div class=\"section-head\"><h2>Anatomy &amp; palette</h2><p class=\"section-sub\">Three inks per god (body, accent, ink) plus shared ivory, with part names, layers and inks. Pure flat fills only — no strokes, gradients, shadows or extra colours.</p></div>")
-        out.append("  <div class=\"table-wrap\">")
-        out.append("    <table class=\"anatomy\">")
-        out.append("      <thead><tr><th>God</th><th>Palette</th><th>Parts</th></tr></thead>")
-        out.append("      <tbody>")
-        for god in FlatGreekGod.allCases {
-            let spec = FlatGreekCatalog.spec(for: god)
-            let palette = spec.palette
-            out.append("        <tr>")
-            out.append("          <td class=\"god-cell\"><strong>\(escapeHTML(god.displayName))</strong><span class=\"cell-sub\">\(escapeHTML(god.title))</span><span class=\"cell-meta\">radius \(formatShort(spec.radius)) · \(spec.parts.count) parts · cycle \(formatShort(totalCycleDuration(spec)))s</span></td>")
-            let swatches: [(String, FlatGreekRGB)] = [
-                ("Body", palette.body),
-                ("Accent", palette.accent),
-                ("Ink", palette.ink),
-                ("Ivory", palette.ivory)
+        // Motion strips
+        out.append("<h3 class=\"sub-h\">Zeus keyframe strips</h3>")
+        out.append("<p class=\"sub\">Six consecutive frames across each motion: idle blink, the wink block of the idle cycle, celebrate hop, thinking drift and sleeping breath.</p>")
+        if let zeusSpec = specs[.zeus] {
+            let strips: [(String, FlatGreekState, [Double])] = [
+                ("idle · blink", .idle, [0.0, 0.043, 0.087, 0.13, 0.173, 0.217]),
+                ("idle cycle · wink block", .idle, [3.22, 3.30, 3.38, 3.46, 3.54, 3.60]),
+                ("celebrate · hop", .celebrate, [0.90, 0.98, 1.06, 1.14, 1.22, 1.30]),
+                ("thinking · drift", .thinking, [0.90, 1.15, 1.40, 1.65, 1.90, 2.15]),
+                ("sleeping · breath", .sleeping, [0.90, 1.35, 1.80, 2.25, 2.70, 3.15]),
             ]
-            out.append("          <td class=\"palette-cell\">")
-            for swatch in swatches {
-                let hex = hexString(swatch.1)
-                out.append("            <div class=\"swatch-line\"><span class=\"swatch\" style=\"background:\(hex)\"></span><span class=\"swatch-name\">\(swatch.0)</span><code>\(hex)</code></div>")
+            out.append("<div class=\"strips\">")
+            for (si, item) in strips.enumerated() {
+                let (title, state, times) = item
+                out.append("<div class=\"strip\"><div class=\"strip-title\">\(title)</div><div class=\"strip-frames\">")
+                for (i, t) in times.enumerated() {
+                    let frame = FlatGreekEngine.frame(spec: zeusSpec, state: state, time: t)
+                    let id = sheet.define("m-zeus-\(si)-\(i)", frame)
+                    out.append("<span class=\"strip-frame\">\(useSVG(id, size: 78))<i>t=\(contactFmt2(t))</i></span>")
+                }
+                out.append("</div></div>")
             }
-            out.append("          </td>")
-            out.append("          <td class=\"parts-cell\">")
-            for part in spec.parts {
-                out.append("            <span class=\"chip\"><strong>\(escapeHTML(part.name))</strong> <span class=\"chip-lite\">\(escapeHTML(part.layer.rawValue)) · \(escapeHTML(part.ink.rawValue))</span></span>")
-            }
-            out.append("          </td>")
-            out.append("        </tr>")
+            out.append("</div>")
         }
-        out.append("      </tbody>")
-        out.append("    </table>")
-        out.append("  </div>")
         out.append("</section>")
+
+        // App contexts
+        out.append("<section class=\"section\"><h2>App contexts — picker &amp; settings</h2>")
+        out.append("<p class=\"sub\">Simulated picker tiles at 34pt (BotEditorSheet strip · 56pt grid in Soul Settings) and a 72pt settings preview on light &amp; dark surfaces.</p>")
+        out.append("<div class=\"context\">")
+        out.append("<div class=\"ctx-label\">Picker strip · 34pt icons in 44pt tiles</div>")
+        out.append("<div class=\"tile-row\">")
+        for god in gods {
+            out.append("<div class=\"tile tile-light\">\(useSVG(idleIDs[god] ?? "", size: 34))</div>")
+        }
+        out.append("</div>")
+        out.append("<div class=\"ctx-label\">Grid tiles · 56pt icons</div>")
+        out.append("<div class=\"grid-row\">")
+        for god in gods {
+            out.append("<div class=\"picker-tile\"><div class=\"picker-art\">\(useSVG(idleIDs[god] ?? "", size: 56))</div><strong>\(god.displayName)</strong><span>\(god.title)</span></div>")
+        }
+        out.append("</div>")
+        out.append("<div class=\"ctx-label\">Settings preview · 72pt (light)</div>")
+        out.append("<div class=\"preview-row\">")
+        for god in [FlatGreekGod.zeus, .athena, .aphrodite, .hermes, .hades] {
+            out.append("<div class=\"preview-card light\"><div class=\"preview-art\">\(useSVG(idleIDs[god] ?? "", size: 72))</div><div><strong>\(god.displayName)</strong><span>\(god.title)</span><code>\(god.iconToken)</code></div></div>")
+        }
+        out.append("</div>")
+        out.append("<div class=\"ctx-label\">Settings preview · 72pt (dark)</div>")
+        out.append("<div class=\"preview-row dark-row\">")
+        for god in [FlatGreekGod.poseidon, .artemis, .hephaestus, .dionysus, .hestia] {
+            out.append("<div class=\"preview-card dark\"><div class=\"preview-art\">\(useSVG(idleIDs[god] ?? "", size: 72))</div><div><strong>\(god.displayName)</strong><span>\(god.title)</span><code>\(god.iconToken)</code></div></div>")
+        }
+        out.append("</div>")
+        out.append("</div></section>")
+
+        // Anatomy / design language
+        out.append("<section class=\"section\"><h2>Design language — how v2 fixes v1</h2>")
+        out.append("<div class=\"notes\">")
+        out.append(noteCard(
+            title: "1 · Flat dimensionality",
+            body: "Every clay lobe is a flat base color plus a hard-edged crescent shadow computed analytically in ellipse space (light from the upper left). Every accent solid is beveled with a down-right shade copy. No gradients, blur, filters or outline stacks — eight tones per god reused consistently across all 15."
+        ))
+        out.append(noteCard(
+            title: "2 · Clear hierarchy",
+            body: "Silhouette first (4–10 chunky lobes), then one large crown or body motif, then two or three high-contrast accents and clean face space. Beveled bands, wreaths and plumes root themselves into the brow or body contour instead of floating as stickers."
+        ))
+        out.append(noteCard(
+            title: "3 · Intentional shapes",
+            body: "Zeus storm cloud + curved three-point crown · Hera peacock feather fan · Poseidon breaking wave crest · Demeter wheat ears · Athena owl ear tufts + olive wreath · Apollo sunburst · Artemis crescent moon · Ares swept horsehair crest · Aphrodite scallop shell · Hephaestus anvil crown · Hermes twin feather wings · Dionysus vine + grape bunch · Hades hood + violet crystals · Persephone pomegranate in spring leaves · Hestia three-flame hearth crown."
+        ))
+        out.append(noteCard(
+            title: "Facing & gaze",
+            body: "Every god leans gently right (lean −4° / −5°), carries the Grok-style rest gaze with the right eye raised and both pills leaning right, and animates gaze, tilt and crown sway so the face always feels alive and front-facing. No hands, no weapons — ornaments merge into body, brow or crown."
+        ))
+        out.append(noteCard(
+            title: "Eyes stay solid",
+            body: "The two ivory eyes are always the final fills — drawn as solid bent capsules (Bezier centerline + round caps), never holes, never destinationOut. They survive every expression, state, cross-fade and small size."
+        ))
+        out.append(noteCard(
+            title: "Pure Swift vectors",
+            body: "Model, geometry, face, engine and catalog are Foundation-only value types with deterministic math and no global mutable state. SwiftUI Canvas draws the flat RGB polygons; the standalone checks compile the same five files on CI."
+        ))
+        out.append("</div></section>")
+
+        // Anatomy table
+        out.append("<section class=\"section\"><h2>Catalog anatomy</h2>")
+        out.append("<div class=\"size-table anatomy\">")
+        for god in gods {
+            guard let spec = specs[god], let cols = colors[god] else { continue }
+            out.append("<div class=\"size-row\">")
+            out.append("<div class=\"size-name\">\(god.displayName)<code>\(god.iconToken)</code></div>")
+            out.append("<div class=\"anat-meta\"><span>\(spec.lobes.count) lobes</span><span>\(spec.parts.count) parts</span><span>lean \(contactFmtInt(spec.leanDegrees))°</span><span>resting \(spec.restingExpression.rawValue)</span></div>")
+            out.append("<div class=\"anat-swatches\">")
+            let tones: [FlatGreekRGB] = [cols.body, cols.shade, cols.light, cols.accent, cols.accentShade, cols.accentLight, cols.ink, cols.ivory]
+            for c in tones {
+                let hex = contactHex(c)
+                out.append("<span class=\"anat-sw\" style=\"background:#\(hex)\"><i>#\(hex)</i></span>")
+            }
+            out.append("</div></div>")
+        }
+        out.append("</div></section>")
+
+        out.append("<footer>Generated offline by <code>FlatGreekContactSheet</code> from the same vector engine the app renders. 512×512 canvas · rest silhouette auto-fit into a 448pt box · deterministic poses.</footer>")
+        out.append("</div>")
+
+        // Hidden symbol sheet
+        out.append("<svg width=\"0\" height=\"0\" style=\"position:absolute\" aria-hidden=\"true\"><defs>")
+        out.append(sheet.symbols.joined())
+        out.append("</defs></svg>")
+        out.append("</body></html>")
         return out.joined(separator: "\n")
     }
 
-    // MARK: - Helpers
+    // MARK: - Small HTML helpers
 
-    private static func showcaseState(for spec: FlatGreekSpec) -> FlatGreekState {
-        for block in spec.cycle {
-            if block.state != .idle && block.state != .wink && block.state != .curious {
-                return block.state
-            }
-        }
-        return .celebrate
+    private static func useSVG(_ id: String, size: Int) -> String {
+        "<svg class=\"av\" viewBox=\"0 0 512 512\" width=\"\(size)\" height=\"\(size)\" aria-hidden=\"true\"><use href=\"#\(id)\"/></svg>"
     }
 
-    private static func totalCycleDuration(_ spec: FlatGreekSpec) -> Double {
-        spec.cycle.reduce(0.0) { $0 + ($1.duration.isFinite ? $1.duration : 0.0) }
+    private static func spotCard(id: String, label: String, cls: String, size: Int) -> String {
+        "<figure class=\"spot-card \(cls)\"><div>\(useSVG(id, size: size))</div><figcaption>\(label)</figcaption></figure>"
     }
 
-    private static func cycleSummary(for spec: FlatGreekSpec) -> String {
-        let sequence = spec.cycle.map { "\($0.state.rawValue) \(formatShort($0.duration))s" }.joined(separator: " → ")
-        return "cycle \(formatShort(totalCycleDuration(spec)))s · \(sequence)"
+    private static func cell(id: String, label: String, size: Int) -> String {
+        "<figure class=\"cell light\"><div>\(useSVG(id, size: size))</div><figcaption>\(label)</figcaption></figure>"
     }
 
-    private static func titleCase(_ raw: String) -> String {
-        guard let first = raw.first else { return raw }
-        return String(first).uppercased() + String(raw.dropFirst())
-    }
-
-    private static func escapeHTML(_ text: String) -> String {
-        var result = ""
-        result.reserveCapacity(text.count + 8)
-        for character in text {
-            switch character {
-            case "&": result += "&amp;"
-            case "<": result += "&lt;"
-            case ">": result += "&gt;"
-            case "\"": result += "&quot;"
-            case "'": result += "&#39;"
-            default: result.append(character)
-            }
-        }
-        return result
-    }
-
-    private static func hexString(_ color: FlatGreekRGB) -> String {
-        func component(_ value: Double) -> String {
-            let byte = max(0, min(255, Int((value * 255.0).rounded())))
-            let hex = String(byte, radix: 16, uppercase: true)
-            return byte < 16 ? "0" + hex : hex
-        }
-        return "#" + component(color.r) + component(color.g) + component(color.b)
-    }
-
-    private static func number(_ value: Double) -> String {
-        formatNumber(value, decimals: 1)
-    }
-
-    private static func formatShort(_ value: Double) -> String {
-        var text = formatNumber(value, decimals: 2)
-        while text.hasSuffix("0") { text.removeLast() }
-        if text.hasSuffix(".") { text.removeLast() }
-        if text.isEmpty || text == "-0" || text == "-" { return "0" }
-        return text
-    }
-
-    private static func formatNumber(_ value: Double, decimals: Int) -> String {
-        guard value.isFinite else { return "0" }
-        var scale = 1.0
-        for _ in 0..<decimals { scale *= 10.0 }
-        let rounded = (value * scale).rounded() / scale
-        let negative = rounded < 0
-        let magnitude = abs(rounded)
-        var whole = Int(magnitude)
-        var fraction = decimals > 0 ? Int(((magnitude - Double(whole)) * scale).rounded()) : 0
-        if fraction >= Int(scale) {
-            whole += 1
-            fraction = 0
-        }
-        let sign = (negative && !(whole == 0 && fraction == 0)) ? "-" : ""
-        if decimals == 0 { return sign + "\(whole)" }
-        var fractionText = String(fraction)
-        while fractionText.count < decimals { fractionText = "0" + fractionText }
-        return sign + "\(whole)." + fractionText
-    }
-
-    private static func svg(for frame: FlatGreekFrame, size: Int, label: String) -> String {
-        var polygons: [String] = []
-        polygons.reserveCapacity(frame.fills.count + 4)
-        for fill in frame.fills {
-            let hex = hexString(fill.color)
-            for polygon in fill.polygons where polygon.count >= 3 {
-                let points = polygon.map { number($0.x) + "," + number($0.y) }.joined(separator: " ")
-                polygons.append("<polygon points=\"\(points)\" fill=\"\(hex)\"/>")
-            }
-        }
-        let body = polygons.joined()
-        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"\(size)\" height=\"\(size)\" role=\"img\" aria-label=\"\(escapeHTML(label))\" shape-rendering=\"geometricPrecision\">\(body)</svg>"
+    private static func noteCard(title: String, body: String) -> String {
+        "<article class=\"note\"><h3>\(title)</h3><p>\(body)</p></article>"
     }
 
     // MARK: - Stylesheet
 
     private static let css = """
     :root {
-      --ink: #0E0B14;
-      --panel: #F6F1E7;
-      --panel-ink: #2B2233;
-      --panel-muted: #776C80;
-      --text: #F3ECDF;
-      --muted: #B4A8C2;
-      --line: rgba(243, 236, 223, 0.14);
-      --gold: #E6C17A;
+      --bg: #14111b;
+      --bg-soft: #1c1727;
+      --ink: #f3ecdf;
+      --muted: #b8acc8;
+      --line: #332a45;
+      --card: #F6F1E7;
+      --card-warm: #F1D7B0;
+      --card-dark: #17131f;
+      --text-on-card: #2b2233;
+      --gold: #F5B93B;
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      background: var(--ink);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      line-height: 1.45;
-      -webkit-font-smoothing: antialiased;
-    }
-    .page { max-width: 1270px; margin: 0 auto; padding: 48px 28px 80px; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); }
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    .page { max-width: 1180px; margin: 0 auto; padding: 44px 24px 72px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    svg.av { display: block; }
     .hero { padding-bottom: 8px; }
-    .eyebrow { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
-    h1 { margin: 10px 0 12px; font-size: clamp(32px, 5vw, 54px); line-height: 1.04; letter-spacing: -0.02em; font-weight: 700; color: #FBF5EA; }
-    .lede { margin: 0 0 18px; max-width: 880px; color: var(--muted); font-size: 15.5px; }
-    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 16px; }
-    .legend span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: #DCD2E7; background: rgba(255, 255, 255, 0.025); }
-    .legend strong { color: var(--gold); font-weight: 700; }
-    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .toc a { color: #CFC3DD; text-decoration: none; font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid transparent; }
-    .toc a:hover { border-color: var(--line); color: #FBF5EA; }
-    .section { margin-top: 54px; scroll-margin-top: 18px; }
-    .section-head h2 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.01em; color: #FBF5EA; }
-    .section-sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; max-width: 840px; }
-    .god-block { margin-top: 30px; }
-    .god-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 22px; padding-bottom: 8px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
-    .god-name { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-    .god-name h3 { margin: 0; font-size: 19px; color: #FBF5EA; letter-spacing: -0.01em; }
-    .god-title { font-size: 12px; color: var(--gold); letter-spacing: 0.04em; }
-    .god-meta { font-size: 12px; color: #9F93AE; }
-    .hero-grid { display: grid; grid-template-columns: repeat(auto-fill, 190px); gap: 14px; }
-    .card { background: var(--panel); color: var(--panel-ink); border-radius: 20px; display: flex; flex-direction: column; align-items: center; }
-    .art { line-height: 0; }
-    .art svg { display: block; }
-    .hero-grid .card { width: 190px; padding: 10px 0 11px; }
-    .state-grid { display: grid; grid-template-columns: repeat(auto-fill, 150px); gap: 14px; }
-    .state-grid .card { width: 150px; padding: 8px 0 10px; }
-    .expr-grid { display: grid; grid-template-columns: repeat(auto-fill, 130px); gap: 14px; }
-    .expr-grid .card { width: 130px; padding: 8px 0 10px; }
-    .card-label { margin-top: 6px; padding: 0 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #4A3F58; text-align: center; line-height: 1.35; }
-    .hero-card.dark { background: #17132A; color: #F6F1E7; border: 1px solid #342A50; }
-    .hero-card.dark .card-label { color: #EFE6FF; }
-    .size-rows { display: flex; flex-direction: column; gap: 10px; }
-    .size-row { display: flex; align-items: center; gap: 16px; background: var(--panel); color: var(--panel-ink); border-radius: 16px; padding: 10px 18px; overflow-x: auto; }
-    .size-god { flex: 0 0 112px; display: flex; flex-direction: column; line-height: 1.25; }
-    .size-god strong { font-size: 13px; letter-spacing: 0.01em; }
-    .size-god span { font-size: 10px; color: var(--panel-muted); }
-    .size-items { display: flex; align-items: flex-end; gap: 24px; padding-left: 6px; }
-    .size-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-    .size-item svg { display: block; }
-    .size-tag { font-size: 9.5px; letter-spacing: 0.04em; color: var(--panel-muted); white-space: nowrap; }
-    .table-wrap { overflow-x: auto; border-radius: 16px; }
-    .anatomy { width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0 8px; }
-    .anatomy th { text-align: left; padding: 0 14px 4px; font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #A99DB8; font-weight: 700; }
-    .anatomy td { background: var(--panel); color: var(--panel-ink); padding: 13px 14px; vertical-align: top; font-size: 12px; }
-    .anatomy tbody tr td:first-child { border-radius: 16px 0 0 16px; width: 24%; }
-    .anatomy tbody tr td:nth-child(2) { width: 24%; }
-    .anatomy tbody tr td:last-child { border-radius: 0 16px 16px 0; width: 42%; }
-    .god-cell strong { display: block; font-size: 15px; letter-spacing: -0.01em; }
-    .cell-sub { display: block; font-size: 11px; color: var(--panel-muted); margin-top: 1px; }
-    .cell-meta { display: block; font-size: 10px; color: #8A7F94; margin-top: 5px; letter-spacing: 0.01em; }
-    .swatch-line { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-    .swatch { width: 16px; height: 16px; border-radius: 50%; display: inline-block; flex: 0 0 16px; box-shadow: inset 0 0 0 1px rgba(43, 34, 51, 0.18); }
-    .swatch-name { font-size: 11px; color: #5B4F69; min-width: 42px; }
-    .swatch-line code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; color: #40364D; }
-    .chip { display: inline-block; background: #EBE3D6; border-radius: 999px; padding: 3px 9px; margin: 0 4px 4px 0; font-size: 10.5px; line-height: 1.5; }
-    .chip strong { font-weight: 700; color: #322840; }
-    .chip-lite { color: #7A6F86; }
-    .footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid var(--line); color: #8E83A0; font-size: 11.5px; }
-    @media (max-width: 640px) {
-      .page { padding: 28px 16px 56px; }
-      .section { margin-top: 40px; }
+    .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); margin-bottom: 12px; }
+    h1 { font-size: 46px; line-height: 1.02; letter-spacing: -0.025em; margin: 0 0 14px; }
+    h1 em { font-style: normal; color: var(--gold); }
+    .lede { font-size: 16px; line-height: 1.55; color: var(--muted); max-width: 820px; margin: 0 0 22px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 10px; }
+    .stat { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 14px; padding: 10px 16px; display: flex; align-items: baseline; gap: 8px; }
+    .stat strong { font-size: 20px; letter-spacing: -0.01em; }
+    .stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+    .section { margin-top: 52px; }
+    .section h2 { font-size: 24px; letter-spacing: -0.015em; margin: 0 0 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .sub { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin: 10px 0 18px; max-width: 860px; }
+    .sub-h { font-size: 15px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); margin: 26px 0 10px; }
+    .spot-grid { display: flex; flex-wrap: wrap; gap: 16px; }
+    .spot-card { margin: 0; border-radius: 26px; padding: 14px 14px 12px; display: flex; flex-direction: column; align-items: center; }
+    .spot-card figcaption { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 8px; color: #4A3F58; }
+    .spot-card.light { background: var(--card); color: var(--text-on-card); }
+    .spot-card.warm { background: var(--card-warm); color: var(--text-on-card); }
+    .spot-card.dark { background: var(--card-dark); border: 1px solid #342a50; }
+    .spot-card.dark figcaption { color: #EFE6FF; }
+    .god-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 14px; }
+    .god-card { background: var(--card); color: var(--text-on-card); border-radius: 24px; padding: 12px 12px 12px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .god-art { border-radius: 18px; }
+    .god-name { font-size: 17px; font-weight: 750; letter-spacing: -0.01em; margin-top: 4px; }
+    .god-title { font-size: 11.5px; color: #6C6078; margin-top: 1px; }
+    .token { margin-top: 6px; font-size: 10.5px; background: #ECE4D6; color: #4A3F58; border-radius: 999px; padding: 2px 9px; }
+    .mini-sizes { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+    .mini-sizes .sz { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .mini-sizes i { font-style: normal; font-size: 8.5px; color: #8A7E94; }
+    .mini-dark { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; background: var(--card-dark); border-radius: 12px; padding: 6px 10px; }
+    .dark-tag { font-size: 8.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #B8ACC8; align-self: center; }
+    .sz-dark i { color: #9A8EB0; }
+    .close-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .close-card { background: var(--card); color: var(--text-on-card); border-radius: 26px; padding: 10px 14px 14px; display: flex; flex-direction: column; }
+    .close-art { display: flex; justify-content: center; }
+    .close-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; }
+    .close-meta strong { font-size: 17px; letter-spacing: -0.01em; }
+    .close-meta span { font-size: 11.5px; color: #6C6078; margin-left: 4px; }
+    .close-meta code { font-size: 10px; color: #6C6078; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .chip { background: #ECE4D6; color: #4A3F58; border-radius: 999px; padding: 2px 8px; font-size: 10px; }
+    .swatches { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+    .sw { width: 15px; height: 15px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(43, 34, 51, 0.16); flex: 0 0 15px; }
+    .sw-note { font-size: 9px; color: #8A7E94; margin-left: 4px; }
+    .size-table { display: flex; flex-direction: column; gap: 10px; }
+    .size-row { display: grid; grid-template-columns: 128px 1fr 1fr; gap: 12px; align-items: center; }
+    .size-name { font-size: 14px; font-weight: 700; letter-spacing: -0.005em; display: flex; flex-direction: column; gap: 2px; }
+    .size-name code { font-size: 10px; font-weight: 400; color: var(--muted); }
+    .size-strip { display: flex; align-items: flex-end; gap: 14px; border-radius: 16px; padding: 10px 14px; }
+    .size-strip .sz { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .size-strip i { font-style: normal; font-size: 9px; }
+    .light-strip { background: var(--card); color: var(--text-on-card); }
+    .light-strip i { color: #8A7E94; }
+    .dark-strip { background: var(--card-dark); border: 1px solid #2c2440; }
+    .dark-strip i { color: #9A8EB0; }
+    .cell-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+    .cell { margin: 0; background: var(--card); color: var(--text-on-card); border-radius: 18px; padding: 8px 6px 7px; display: flex; flex-direction: column; align-items: center; }
+    .cell figcaption { font-size: 10px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #4A3F58; margin-top: 4px; }
+    .strips { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+    .strip { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 12px; }
+    .strip-title { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+    .strip-frames { display: flex; flex-wrap: wrap; gap: 8px; }
+    .strip-frame { background: var(--card); border-radius: 14px; padding: 6px 6px 5px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .strip-frame i { font-style: normal; font-size: 8.5px; color: #8A7E94; }
+    .context { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 24px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+    .ctx-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .tile-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tile { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+    .tile-light { background: #EFE9F3; }
+    .grid-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; }
+    .picker-tile { background: #F7F3FA; color: #2b2233; border-radius: 18px; padding: 10px 6px 10px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .picker-art { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; }
+    .picker-tile strong { font-size: 12px; margin-top: 4px; }
+    .picker-tile span { font-size: 9.5px; color: #776c80; }
+    .preview-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 8px; }
+    .preview-card { border-radius: 18px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
+    .preview-card.light { background: var(--card); color: var(--text-on-card); }
+    .preview-card.dark { background: var(--card-dark); border: 1px solid #342a50; }
+    .preview-art { width: 76px; height: 76px; display: flex; align-items: center; justify-content: center; flex: 0 0 76px; }
+    .preview-card strong { display: block; font-size: 14px; }
+    .preview-card span { display: block; font-size: 11px; opacity: 0.72; margin-top: 1px; }
+    .preview-card code { display: block; font-size: 10px; opacity: 0.62; margin-top: 4px; }
+    .dark-row { margin-top: 0; }
+    .dark-row .preview-card { background: var(--card-dark); border: 1px solid #2c2440; }
+    .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+    .note { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; }
+    .note h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: -0.005em; color: var(--gold); }
+    .note p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+    .anatomy .size-row { grid-template-columns: 128px 190px 1fr; }
+    .anat-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+    .anat-meta span { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 10px; color: var(--muted); }
+    .anat-swatches { display: flex; flex-wrap: wrap; gap: 5px; }
+    .anat-sw { width: 54px; height: 34px; border-radius: 9px; display: flex; align-items: flex-end; justify-content: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); overflow: hidden; }
+    .anat-sw i { font-style: normal; font-size: 7.5px; color: rgba(255, 255, 255, 0.86); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55); letter-spacing: 0.02em; padding-bottom: 1px; }
+    footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: #8E83A0; font-size: 11.5px; line-height: 1.6; }
+    @media (max-width: 900px) {
+      .close-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .size-row, .anatomy .size-row { grid-template-columns: 1fr; }
+      .strip { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .page { padding: 28px 16px 52px; }
+      h1 { font-size: 34px; }
+      .close-grid { grid-template-columns: 1fr; }
     }
     """
 }

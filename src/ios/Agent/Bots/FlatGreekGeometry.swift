@@ -1,508 +1,563 @@
 import Foundation
 
-// MARK: - Flat Greek Geometry
+// MARK: - Flat Greek Geometry (v2)
 //
-// Pure-Foundation geometry helpers for the Flat Greek avatar renderer.
-//
-// Coordinate systems
-// ------------------
-// * Local / body units: +x right, +y UP, origin at the body centre, body
-//   radius = 1. Shapes, anchors, eyes and poses are authored in body units.
-// * Canvas units: 512x512 design canvas, +x right, +y DOWN, body centre at
-//   `designCenter` (256, 278). `BodyTransform` projects body-unit points to
-//   canvas coordinates:
-//       1. scale local point by (pose.scaleX, pose.scaleY)
-//       2. rotate by pose.rotationDegrees (CCW in +y-up model space, which
-//          reads as visually CCW on screen after the y flip)
-//       3. multiply by spec.radius
-//       4. add designCenter and pose.translation * spec.radius
-//       5. flip y: canvasY = designCenter.y - totalY
-//
-// Every tessellated shape yields zero or more simple closed polygons. A
-// polygon is implicitly closed (its first point is NOT repeated at the end)
-// and is expected to be filled with non-zero winding (`evenOdd = false`).
+// Rig-space (body units, +x right, +y up, body radius ~1) polygon builders,
+// palette derivation, the crescent lobe shadow and a tiny 2D affine helper.
+// Everything is pure math on value types: deterministic, no global state.
 
-enum FlatGreekGeometry {
-    static let canvasSize: Double = 512
-    static let designCenter = FlatGreekPoint(x: 256, y: 278)
+public enum FlatGreekRig {
 
-    // MARK: - Scalar helpers
+    static let deg2rad = Double.pi / 180
 
-    static func clamp(_ value: Double, _ lower: Double, _ upper: Double) -> Double {
-        if value.isNaN { return lower }
-        return min(upper, max(lower, value))
+    public static func clamp(_ value: Double, _ lo: Double, _ hi: Double) -> Double {
+        min(hi, max(lo, value))
     }
 
-    static func rotate(_ point: FlatGreekPoint, radians: Double) -> FlatGreekPoint {
-        let c = cos(radians)
-        let s = sin(radians)
-        return FlatGreekPoint(
-            x: point.x * c - point.y * s,
-            y: point.x * s + point.y * c
+    static func smoothstep(_ t: Double) -> Double {
+        let k = clamp(t, 0, 1)
+        return k * k * (3 - 2 * k)
+    }
+
+    /// Screen-space key light (from the upper left) in rig coordinates.
+    public static let lightDirection: FlatGreekPoint = {
+        let lx = -0.60
+        let ly = 0.80
+        let len = (lx * lx + ly * ly).squareRoot()
+        return FlatGreekPoint(x: lx / len, y: ly / len)
+    }()
+
+    // MARK: - Palette derivation
+
+    public static func mix(_ a: FlatGreekRGB, _ b: FlatGreekRGB, _ t: Double) -> FlatGreekRGB {
+        let k = clamp(t, 0, 1)
+        return FlatGreekRGB(
+            r: a.r + (b.r - a.r) * k,
+            g: a.g + (b.g - a.g) * k,
+            b: a.b + (b.b - a.b) * k
         )
     }
 
-    // MARK: - Body projection
-
-    /// Projects body-unit points (+y up, relative to body centre) into the
-    /// 512x512 canvas (+y down). Pose translation is in body units and is
-    /// applied around `designCenter` in design units (`translation * radius`),
-    /// outside pose scale/rotation.
-    struct BodyTransform: Sendable {
-        let radius: Double
-        let scaleX: Double
-        let scaleY: Double
-        let cosRotation: Double
-        let sinRotation: Double
-        let translationX: Double
-        let translationY: Double
-        let centerX: Double
-        let centerY: Double
-
-        init(spec: FlatGreekSpec, pose: FlatGreekPose) {
-            self.radius = spec.radius.isFinite ? spec.radius : 122
-            self.scaleX = pose.scaleX.isFinite ? pose.scaleX : 1
-            self.scaleY = pose.scaleY.isFinite ? pose.scaleY : 1
-            let degrees = pose.rotationDegrees.isFinite ? pose.rotationDegrees : 0
-            let radians = degrees * Double.pi / 180
-            self.cosRotation = cos(radians)
-            self.sinRotation = sin(radians)
-            self.translationX = pose.translation.x.isFinite ? pose.translation.x : 0
-            self.translationY = pose.translation.y.isFinite ? pose.translation.y : 0
-            self.centerX = FlatGreekGeometry.designCenter.x
-            self.centerY = FlatGreekGeometry.designCenter.y
-        }
-
-        func apply(_ point: FlatGreekPoint) -> FlatGreekPoint {
-            let sx = point.x * scaleX
-            let sy = point.y * scaleY
-            let rx = sx * cosRotation - sy * sinRotation
-            let ry = sx * sinRotation + sy * cosRotation
-            let canvasX = centerX + (translationX + rx) * radius
-            let canvasY = centerY - (translationY + ry) * radius
-            return FlatGreekPoint(
-                x: canvasX.isFinite ? canvasX : centerX,
-                y: canvasY.isFinite ? canvasY : centerY
-            )
-        }
-    }
-
-    // MARK: - Rest contour & harmonics
-
-    /// Radial harmonic profile at `theta` (radians, +y-up model space):
-    /// `r(theta) = 1 + sum(amplitude * cos(frequency * theta - phase))`,
-    /// clamped to >= 0.35 for safety. Does not include `spec.radius`.
-    static func restRadius(spec: FlatGreekSpec, theta: Double) -> Double {
-        var value = 1.0
-        for harmonic in spec.harmonics {
-            let amplitude = harmonic.amplitude.isFinite ? harmonic.amplitude : 0
-            let phase = harmonic.phase.isFinite ? harmonic.phase : 0
-            let frequency = Double(harmonic.frequency)
-            value += amplitude * cos(frequency * theta - phase)
-        }
-        if !value.isFinite { return 1 }
-        return max(0.35, value)
-    }
-
-    /// Rest contour point in BODY UNITS (+x right, +y up), without
-    /// `spec.radius` multiplication and without wobble.
-    static func contourPoint(spec: FlatGreekSpec, angleRadians: Double) -> FlatGreekPoint {
-        let theta = angleRadians.isFinite ? angleRadians : 0
-        let r = restRadius(spec: spec, theta: theta)
-        return FlatGreekPoint(x: r * cos(theta), y: r * sin(theta))
-    }
-
-    /// Anchor position in body units: rest-contour point at the polar angle,
-    /// scaled by `radial`, plus `offset` (both applied before the body
-    /// transform). Accessories stay attached to the rest silhouette.
-    static func anchorPoint(spec: FlatGreekSpec, anchor: FlatGreekAnchor) -> FlatGreekPoint {
-        let angleDegrees = anchor.angleDegrees.isFinite ? anchor.angleDegrees : 90
-        let angleRadians = angleDegrees * Double.pi / 180
-        let base = contourPoint(spec: spec, angleRadians: angleRadians)
-        let radial = anchor.radial.isFinite ? anchor.radial : 1
-        let offsetX = anchor.offset.x.isFinite ? anchor.offset.x : 0
-        let offsetY = anchor.offset.y.isFinite ? anchor.offset.y : 0
-        return FlatGreekPoint(
-            x: base.x * radial + offsetX,
-            y: base.y * radial + offsetY
-        )
-    }
-
-    // MARK: - Body silhouette
-
-    static let bodySegmentCount = 96
-
-    /// Wobbling body silhouette in body units (+y up): 96 samples around the
-    /// full circle (implicitly closed). Effective wobble amplitude is
-    /// `w = (0.015 + pose.wobbleAmount) * spec.wobble` and
-    /// `r(theta, t) = profile(theta) + w * (0.62*cos(2*theta - 1.9*t + 0.4)
-    /// + 0.38*cos(3*theta + 1.3*t + 1.1) + 0.22*cos(5*theta - 0.7*t))`.
-    static func bodyLocalPoints(spec: FlatGreekSpec, pose: FlatGreekPose, time: Double) -> [FlatGreekPoint] {
-        let count = bodySegmentCount
-        let t = time.isFinite ? time : 0
-        let wobbleMultiplier = spec.wobble.isFinite ? spec.wobble : 1
-        let wobbleAmount = pose.wobbleAmount.isFinite ? pose.wobbleAmount : 0
-        let w = (0.015 + wobbleAmount) * wobbleMultiplier
-        var points: [FlatGreekPoint] = []
-        points.reserveCapacity(count)
-        let step = 2 * Double.pi / Double(count)
-        for index in 0..<count {
-            let theta = step * Double(index)
-            let profile = restRadius(spec: spec, theta: theta)
-            let wobble = 0.62 * cos(2 * theta - t * 1.9 + 0.4) +
-                0.38 * cos(3 * theta + t * 1.3 + 1.1) +
-                0.22 * cos(5 * theta - t * 0.7)
-            var r = profile + w * wobble
-            if !r.isFinite { r = profile }
-            r = max(0.2, r)
-            points.append(FlatGreekPoint(x: r * cos(theta), y: r * sin(theta)))
-        }
-        return points
-    }
-
-    // MARK: - Shape tessellation
-
-    /// Tessellates a `FlatGreekShape` (local body units, +y up) into zero or
-    /// more simple closed polygons.
-    static func tessellate(_ shape: FlatGreekShape) -> [[FlatGreekPoint]] {
-        switch shape {
-        case .polygon(let points):
-            guard points.count >= 3,
-                  points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
-                return []
-            }
-            return [points]
-
-        case .ellipse(let center, let radii):
-            let rx = abs(radii.x)
-            let ry = abs(radii.y)
-            guard center.x.isFinite, center.y.isFinite,
-                  rx.isFinite, ry.isFinite, rx > 1e-6, ry > 1e-6 else {
-                return []
-            }
-            return [ellipseOutline(center: center, rx: rx, ry: ry, segments: 40)]
-
-        case .capsule(let a, let b, let radius):
-            let r = abs(radius)
-            guard a.x.isFinite, a.y.isFinite, b.x.isFinite, b.y.isFinite,
-                  r.isFinite, r > 1e-6 else {
-                return []
-            }
-            let outline = capsuleOutline(a: a, b: b, radius: r, capSegments: 16)
-            return outline.count >= 3 ? [outline] : []
-
-        case .ring(let center, let radius, let thickness):
-            return ringPolygons(center: center, radius: radius, thickness: thickness)
-
-        case .crescent(let center, let radius, let offset, let biteRadius):
-            return crescentPolygons(center: center, radius: radius, offset: offset, biteRadius: biteRadius)
-        }
-    }
-
-    /// Axis-aligned ellipse with `segments` samples, CCW in +y-up space.
-    static func ellipseOutline(center: FlatGreekPoint, rx: Double, ry: Double, segments: Int) -> [FlatGreekPoint] {
-        let count = max(8, segments)
-        var points: [FlatGreekPoint] = []
-        points.reserveCapacity(count)
-        for index in 0..<count {
-            let angle = 2 * Double.pi * Double(index) / Double(count)
-            points.append(FlatGreekPoint(
-                x: center.x + rx * cos(angle),
-                y: center.y + ry * sin(angle)
-            ))
-        }
-        return points
-    }
-
-    /// Thick round-capped line (stadium/capsule) outline: two half-circles
-    /// (one per cap) connected by the two tangent lines, CCW in +y-up space.
-    /// `capSegments` is the number of arc segments per cap (16 by default).
-    static func capsuleOutline(a: FlatGreekPoint, b: FlatGreekPoint, radius: Double, capSegments: Int) -> [FlatGreekPoint] {
-        let r = abs(radius)
-        let dx = b.x - a.x
-        let dy = b.y - a.y
-        let length = (dx * dx + dy * dy).squareRoot()
-        let segments = max(2, capSegments)
-        if !length.isFinite || length < 1e-9 {
-            let circleSegments = max(24, segments * 2 + 8)
-            return ellipseOutline(center: a, rx: r, ry: r, segments: circleSegments)
-        }
-        let phi = atan2(dy, dx)
-        var points: [FlatGreekPoint] = []
-        points.reserveCapacity(2 * (segments + 1))
-        // Cap around `b`: from phi - pi/2 to phi + pi/2 (CCW, through the front).
-        for index in 0...segments {
-            let angle = phi - Double.pi / 2 + Double.pi * Double(index) / Double(segments)
-            points.append(FlatGreekPoint(
-                x: b.x + r * cos(angle),
-                y: b.y + r * sin(angle)
-            ))
-        }
-        // Cap around `a`: from phi + pi/2 to phi + 3*pi/2 (CCW, through the back).
-        for index in 0...segments {
-            let angle = phi + Double.pi / 2 + Double.pi * Double(index) / Double(segments)
-            points.append(FlatGreekPoint(
-                x: a.x + r * cos(angle),
-                y: a.y + r * sin(angle)
-            ))
-        }
-        return points
-    }
-
-    /// Upright (or flat, when height < width) rounded pill outline centered at
-    /// the origin, CCW in +y-up space. When the height is at least the width
-    /// this is a vertical capsule with cap radius width/2 and total height
-    /// `height`; when the width exceeds the height it smoothly becomes a
-    /// horizontal capsule (a squashed stadium / slit) so the shape never
-    /// degenerates. `taper` (0...0.55) narrows the top half horizontally.
-    static func pillOutline(width: Double, height: Double, taper: Double) -> [FlatGreekPoint] {
-        let w = max(1e-5, abs(width))
-        let h = max(1e-5, abs(height))
-        let halfWidth = w * 0.5
-        let halfHeight = h * 0.5
-        var points: [FlatGreekPoint]
-        if halfHeight >= halfWidth {
-            let halfSegment = halfHeight - halfWidth
-            points = capsuleOutline(
-                a: FlatGreekPoint(x: 0, y: -halfSegment),
-                b: FlatGreekPoint(x: 0, y: halfSegment),
-                radius: halfWidth,
-                capSegments: 16
-            )
+    public static func rgbToHSL(_ c: FlatGreekRGB) -> (h: Double, s: Double, l: Double) {
+        let mx = max(c.r, c.g, c.b)
+        let mn = min(c.r, c.g, c.b)
+        let l = (mx + mn) * 0.5
+        if mx == mn { return (0, 0, l) }
+        let d = mx - mn
+        let s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn)
+        var h: Double
+        if mx == c.r {
+            h = (c.g - c.b) / d + (c.g < c.b ? 6 : 0)
+        } else if mx == c.g {
+            h = (c.b - c.r) / d + 2
         } else {
-            let halfSegment = halfWidth - halfHeight
-            points = capsuleOutline(
-                a: FlatGreekPoint(x: -halfSegment, y: 0),
-                b: FlatGreekPoint(x: halfSegment, y: 0),
-                radius: halfHeight,
-                capSegments: 16
+            h = (c.r - c.g) / d + 4
+        }
+        h *= 60
+        return (h, s, l)
+    }
+
+    public static func hslToRGB(h: Double, s: Double, l: Double) -> FlatGreekRGB {
+        var hue = h.truncatingRemainder(dividingBy: 360)
+        if hue < 0 { hue += 360 }
+        let c = (1 - abs(2 * l - 1)) * clamp(s, 0, 1)
+        let hp = hue / 60
+        let x = c * (1 - abs(hp.truncatingRemainder(dividingBy: 2) - 1))
+        var rgb = (r: 0.0, g: 0.0, b: 0.0)
+        if hp < 1 { rgb = (c, x, 0) }
+        else if hp < 2 { rgb = (x, c, 0) }
+        else if hp < 3 { rgb = (0, c, x) }
+        else if hp < 4 { rgb = (0, x, c) }
+        else if hp < 5 { rgb = (x, 0, c) }
+        else { rgb = (c, 0, x) }
+        let m = l - c * 0.5
+        return FlatGreekRGB(r: rgb.r + m, g: rgb.g + m, b: rgb.b + m)
+    }
+
+    /// Resolves the 8-tone flat rendering palette for a spec palette.
+    public static func deriveColors(_ p: FlatGreekPalette) -> FlatGreekColors {
+        let indigo = FlatGreekRGB(r: 58.0 / 255.0, g: 38.0 / 255.0, b: 104.0 / 255.0)
+        let cream = FlatGreekRGB(r: 1.0, g: 246.0 / 255.0, b: 224.0 / 255.0)
+
+        var shade = p.shade
+        if shade == nil {
+            let dark = FlatGreekRGB(r: p.body.r * 0.66, g: p.body.g * 0.66, b: p.body.b * 0.66)
+            shade = mix(dark, indigo, 0.22)
+        }
+        var light = p.light
+        if light == nil {
+            light = mix(p.body, cream, 0.36)
+        }
+        var bodyLight = p.bodyLight
+        if bodyLight == nil {
+            bodyLight = mix(p.body, cream, 0.46)
+        }
+        var accentShade = p.accentShade
+        if accentShade == nil {
+            let h = rgbToHSL(p.accent)
+            let ch = hslToRGB(
+                h: h.h - (h.h < 70 ? 16 : 8),
+                s: clamp(h.s * 1.04 + 0.02, 0, 1),
+                l: clamp(h.l * 0.77, 0.20, 0.62)
+            )
+            accentShade = ch
+        }
+        var accentLight = p.accentLight
+        if accentLight == nil {
+            let h = rgbToHSL(p.accent)
+            let ch = hslToRGB(
+                h: h.h + 6,
+                s: clamp(h.s * 0.85, 0, 1),
+                l: clamp(h.l + (1 - h.l) * 0.42, 0, 0.94)
+            )
+            accentLight = ch
+        }
+        return FlatGreekColors(
+            body: p.body,
+            shade: shade ?? p.body,
+            light: light ?? p.body,
+            bodyLight: bodyLight ?? p.body,
+            accent: p.accent,
+            accentShade: accentShade ?? p.accent,
+            accentLight: accentLight ?? p.accent,
+            ink: p.ink,
+            ivory: p.ivory
+        )
+    }
+
+    // MARK: - Affine (rig -> rig pose -> canvas)
+
+    public struct Affine: Equatable, Sendable {
+        public var a: Double
+        public var b: Double
+        public var c: Double
+        public var d: Double
+        public var e: Double
+        public var f: Double
+
+        public init(a: Double, b: Double, c: Double, d: Double, e: Double, f: Double) {
+            self.a = a
+            self.b = b
+            self.c = c
+            self.d = d
+            self.e = e
+            self.f = f
+        }
+
+        public static let identity = Affine(a: 1, b: 0, c: 0, d: 1, e: 0, f: 0)
+
+        public static func translate(_ x: Double, _ y: Double) -> Affine {
+            Affine(a: 1, b: 0, c: 0, d: 1, e: x, f: y)
+        }
+
+        public static func rotate(degrees: Double) -> Affine {
+            let r = degrees * Double.pi / 180
+            let cs = cos(r)
+            let sn = sin(r)
+            return Affine(a: cs, b: -sn, c: sn, d: cs, e: 0, f: 0)
+        }
+
+        public static func scale(_ sx: Double, _ sy: Double) -> Affine {
+            Affine(a: sx, b: 0, c: 0, d: sy, e: 0, f: 0)
+        }
+
+        /// Returns `A * B`: applies `B` first, then `A`.
+        public static func multiply(_ A: Affine, _ B: Affine) -> Affine {
+            Affine(
+                a: A.a * B.a + A.b * B.c,
+                b: A.a * B.b + A.b * B.d,
+                c: A.c * B.a + A.d * B.c,
+                d: A.c * B.b + A.d * B.d,
+                e: A.a * B.e + A.b * B.f + A.e,
+                f: A.c * B.e + A.d * B.f + A.f
             )
         }
-        let taperAmount = clamp(taper.isFinite ? taper : 0, 0, 0.55)
-        if taperAmount > 0.001 && halfHeight > 1e-6 {
-            var tapered: [FlatGreekPoint] = []
-            tapered.reserveCapacity(points.count)
-            for point in points {
-                if point.y > 0 {
-                    let ratio = min(1.0, point.y / halfHeight)
-                    let factor = 1 - taperAmount * ratio
-                    tapered.append(FlatGreekPoint(x: point.x * factor, y: point.y))
-                } else {
-                    tapered.append(point)
-                }
-            }
-            points = tapered
+
+        public func apply(_ p: FlatGreekPoint) -> FlatGreekPoint {
+            FlatGreekPoint(x: a * p.x + b * p.y + e, y: c * p.x + d * p.y + f)
         }
-        return points
+
+        public func apply(_ pts: [FlatGreekPoint]) -> [FlatGreekPoint] {
+            pts.map { apply($0) }
+        }
     }
 
-    /// Thick circular arc stroke as a simple annular-sector polygon centered
-    /// at the origin in +y-up space. `archUp == true` produces a ∩ arch (an
-    /// upside-down U, opening down); `archUp == false` produces a ∪ arch
-    /// (opening up). `halfSpanRadians` is half of the angular sweep around the
-    /// top/bottom; `outerRadius` is the outer circle radius and `thickness` is
-    /// the radial stroke thickness (clamped to a sane fraction of the radius
-    /// so the inner arc always remains non-degenerate).
-    static func arcStrokeOutline(outerRadius: Double, thickness: Double, halfSpanRadians: Double, archUp: Bool) -> [FlatGreekPoint] {
-        let ro = max(1e-5, abs(outerRadius))
-        let requestedThickness = abs(thickness)
-        let effectiveThickness = clamp(requestedThickness, ro * 0.12, ro * 0.84)
-        let ri = ro - effectiveThickness
-        let span = clamp(halfSpanRadians, 0.25, Double.pi * 0.62)
-        let drop = ro * (1 + cos(span)) * 0.5
-        let count = 20
-        let start = Double.pi * 0.5 - span
-        let end = Double.pi * 0.5 + span
-        var points: [FlatGreekPoint] = []
-        points.reserveCapacity(2 * (count + 1))
-        // Outer arc: CCW from start to end around the arc centre (0, -drop).
-        for index in 0...count {
-            let angle = start + (end - start) * Double(index) / Double(count)
-            points.append(FlatGreekPoint(
-                x: ro * cos(angle),
-                y: -drop + ro * sin(angle)
-            ))
-        }
-        // Inner arc: back from end to start (CW), closing the annular sector.
-        for index in 0...count {
-            let angle = end - (end - start) * Double(index) / Double(count)
-            points.append(FlatGreekPoint(
-                x: ri * cos(angle),
-                y: -drop + ri * sin(angle)
-            ))
-        }
-        guard !archUp else { return points }
-        // Mirror across the x axis, reversing order to keep CCW winding.
-        var mirrored: [FlatGreekPoint] = []
-        mirrored.reserveCapacity(points.count)
-        for point in points.reversed() {
-            mirrored.append(FlatGreekPoint(x: point.x, y: -point.y))
-        }
-        return mirrored
+    // MARK: - Basic polygon helpers
+
+    public static func polar(cx: Double, cy: Double, angleFromUpDegrees: Double, radius: Double) -> FlatGreekPoint {
+        let a = angleFromUpDegrees * deg2rad
+        return FlatGreekPoint(x: cx + sin(a) * radius, y: cy + cos(a) * radius)
     }
 
-    /// Annulus (ring) as one polygon: outer arc 0 -> 2*pi (CCW, 64 segments)
-    /// followed by the inner arc 2*pi -> 0 (CW, 64 segments), connected by a
-    /// zero-width radial slit at angle 0. Under non-zero winding the band has
-    /// winding 1 and the hole has winding 0, so no even-odd fill is needed.
-    /// `radius` is the outer radius and `thickness` the radial band width; if
-    /// the band is at least the radius the result falls back to a full disc.
-    private static func ringPolygons(center: FlatGreekPoint, radius: Double, thickness: Double) -> [[FlatGreekPoint]] {
-        let outer = abs(radius)
-        let band = abs(thickness)
-        guard center.x.isFinite, center.y.isFinite,
-              outer.isFinite, band.isFinite,
-              outer > 1e-6, band > 1e-6 else {
-            return []
+    public static func ellipse(
+        cx: Double, cy: Double, rx: Double, ry: Double,
+        rotationDegrees: Double = 0, segments: Int = 56
+    ) -> [FlatGreekPoint] {
+        let r = rotationDegrees * deg2rad
+        let c = cos(r)
+        let s = sin(r)
+        var pts: [FlatGreekPoint] = []
+        pts.reserveCapacity(segments)
+        let n = max(3, segments)
+        for i in 0..<n {
+            let t = Double(i) / Double(n) * 2 * Double.pi
+            let x = rx * cos(t)
+            let y = ry * sin(t)
+            pts.append(FlatGreekPoint(x: cx + x * c - y * s, y: cy + x * s + y * c))
         }
-        let inner = outer - band
-        let segments = 64
-        if inner <= outer * 1e-4 {
-            return [ellipseOutline(center: center, rx: outer, ry: outer, segments: segments)]
-        }
-        var points: [FlatGreekPoint] = []
-        points.reserveCapacity((segments + 1) * 2)
-        for index in 0...segments {
-            let angle = 2 * Double.pi * Double(index) / Double(segments)
-            points.append(FlatGreekPoint(
-                x: center.x + outer * cos(angle),
-                y: center.y + outer * sin(angle)
-            ))
-        }
-        for index in stride(from: segments, through: 0, by: -1) {
-            let angle = 2 * Double.pi * Double(index) / Double(segments)
-            points.append(FlatGreekPoint(
-                x: center.x + inner * cos(angle),
-                y: center.y + inner * sin(angle)
-            ))
-        }
-        return [points]
+        return pts
     }
 
-    /// Crescent: outer circle (radius `radius` at `center`) minus a bite circle
-    /// (radius `biteRadius` at `center + offset`). Traces the outer arc that
-    /// stays outside the bite circle plus the bite arc that falls inside the
-    /// outer circle, forming one simple concave polygon (CCW in +y-up space).
-    /// Works for any `|offset| < radius + biteRadius`. Graceful fallbacks:
-    ///   * bite radius <= 0 / disjoint / contained inside outer -> full disc
-    ///   * bite circle covers the entire outer disc -> empty (no polygons)
-    private static func crescentPolygons(center: FlatGreekPoint, radius: Double, offset: FlatGreekPoint, biteRadius: Double) -> [[FlatGreekPoint]] {
-        let outer = abs(radius)
-        let r = abs(biteRadius)
-        guard center.x.isFinite, center.y.isFinite,
-              offset.x.isFinite, offset.y.isFinite,
-              outer.isFinite, r.isFinite, outer > 1e-6 else {
-            return []
-        }
-        let disc = ellipseOutline(center: center, rx: outer, ry: outer, segments: 48)
-        if r <= 1e-9 { return [disc] }
-        let d = (offset.x * offset.x + offset.y * offset.y).squareRoot()
-        if d < 1e-9 {
-            if r >= outer { return [] }
-            return [disc]
-        }
-        // Bite circle contains the entire outer disc.
-        if d + outer <= r + 1e-9 { return [] }
-        // Disjoint or tangent externally: nothing is cut.
-        if d >= outer + r - 1e-9 { return [disc] }
-        // Bite circle sits entirely inside the outer circle (or contains it,
-        // already handled): cannot carve a simple crescent -> full disc.
-        if d <= abs(outer - r) + 1e-9 { return [disc] }
-
-        let alpha = atan2(offset.y, offset.x)
-        let cosBeta = clamp((d * d + outer * outer - r * r) / (2 * d * outer), -1, 1)
-        let beta = acos(cosBeta)
-        let cosGamma = clamp((d * d + r * r - outer * outer) / (2 * d * r), -1, 1)
-        let gamma = acos(cosGamma)
-        let sweepOuter = 2 * Double.pi - 2 * beta
-        let sweepInner = 2 * gamma
-        guard sweepOuter.isFinite, sweepInner.isFinite,
-              sweepOuter > 1e-4, sweepInner > 1e-4 else {
-            return [disc]
-        }
-        let outerCount = max(6, min(96, Int((64 * sweepOuter / (2 * Double.pi)).rounded(.up))))
-        let innerCount = max(4, min(96, Int((64 * sweepInner / (2 * Double.pi)).rounded(.up))))
-        let biteCenter = FlatGreekPoint(x: center.x + offset.x, y: center.y + offset.y)
-        var points: [FlatGreekPoint] = []
-        points.reserveCapacity(outerCount + innerCount + 2)
-
-        // Retained outer arc: from the first intersection (alpha + beta) CCW
-        // around the far side of the outer circle to the second (alpha + 2pi - beta).
-        let outerStart = alpha + beta
-        for index in 0...outerCount {
-            let angle = outerStart + sweepOuter * Double(index) / Double(outerCount)
-            points.append(FlatGreekPoint(
-                x: center.x + outer * cos(angle),
-                y: center.y + outer * sin(angle)
-            ))
-        }
-        // Bite arc inside the outer circle: from angle (alpha + pi + gamma) on
-        // the bite circle back (decreasing angle) to (alpha + pi - gamma),
-        // skipping both endpoints since they coincide with the outer arc ends.
-        let innerStart = alpha + Double.pi + gamma
-        for index in 1..<innerCount {
-            let angle = innerStart - sweepInner * Double(index) / Double(innerCount)
-            points.append(FlatGreekPoint(
-                x: biteCenter.x + r * cos(angle),
-                y: biteCenter.y + r * sin(angle)
-            ))
-        }
-        return points.count >= 3 ? [points] : [disc]
+    public static func rotatePoints(
+        _ pts: [FlatGreekPoint], cx: Double, cy: Double, degrees: Double
+    ) -> [FlatGreekPoint] {
+        let pivot = FlatGreekPoint(x: cx, y: cy)
+        return pts.map { $0.rotated(around: pivot, degrees: degrees) }
     }
 
-    // MARK: - Parts
+    public static func translatePoints(
+        _ pts: [FlatGreekPoint], dx: Double, dy: Double
+    ) -> [FlatGreekPoint] {
+        pts.map { FlatGreekPoint(x: $0.x + dx, y: $0.y + dy) }
+    }
 
-    /// Tessellates and transforms all shapes of a part into canvas polygons.
-    /// Each shape polygon is rotated around the part's anchor origin
-    /// (`part.rotationDegrees`, CCW in +y-up), translated by `anchor`, then
-    /// projected with the body transform.
-    static func partPolygons(part: FlatGreekPart, anchor: FlatGreekPoint, transform: BodyTransform) -> [[FlatGreekPoint]] {
-        let rotationRadians = (part.rotationDegrees.isFinite ? part.rotationDegrees : 0) * Double.pi / 180
-        let c = cos(rotationRadians)
-        let s = sin(rotationRadians)
-        var polygons: [[FlatGreekPoint]] = []
-        for shape in part.shapes {
-            let tessellated = tessellate(shape)
-            for polygon in tessellated {
-                guard polygon.count >= 3 else { continue }
-                var mapped: [FlatGreekPoint] = []
-                mapped.reserveCapacity(polygon.count)
-                for point in polygon {
-                    let lx = point.x * c - point.y * s + anchor.x
-                    let ly = point.x * s + point.y * c + anchor.y
-                    mapped.append(transform.apply(FlatGreekPoint(x: lx, y: ly)))
-                }
-                polygons.append(mapped)
+    public static func capsule(
+        _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double,
+        radius: Double, capSegments: Int = 10
+    ) -> [FlatGreekPoint] {
+        let dx = x2 - x1
+        let dy = y2 - y1
+        let len = (dx * dx + dy * dy).squareRoot()
+        if len < 1e-9 { return ellipse(cx: x1, cy: y1, rx: radius, ry: radius) }
+        let ang = atan2(dy, dx)
+        var pts: [FlatGreekPoint] = []
+        let n = max(2, capSegments)
+        for i in 0...n {
+            let a = ang - Double.pi / 2 + Double(i) / Double(n) * Double.pi
+            pts.append(FlatGreekPoint(x: x2 + radius * cos(a), y: y2 + radius * sin(a)))
+        }
+        for i in 0...n {
+            let a = ang + Double.pi / 2 + Double(i) / Double(n) * Double.pi
+            pts.append(FlatGreekPoint(x: x1 + radius * cos(a), y: y1 + radius * sin(a)))
+        }
+        return pts
+    }
+
+    public enum PetalProfile: String, Sendable {
+        case leaf, feather, flame, spike, drop, grain, round
+    }
+
+    /// Petal / leaf / flame / spike / grain from root to tip.
+    static func petalProfile(_ profile: PetalProfile, _ t: Double) -> Double {
+        let s = max(0, sin(Double.pi * t))
+        switch profile {
+        case .leaf:
+            return pow(s, 0.72) * (1 - 0.18 * t)
+        case .feather:
+            return pow(max(0, sin(Double.pi * pow(t, 0.78))), 0.62) * (1 - 0.25 * t) * 1.05
+        case .flame:
+            return pow(max(0, sin(Double.pi * pow(t, 0.62))), 0.85) * (1 - 0.35 * t) * 1.15
+        case .spike:
+            return (1 - t) * (0.92 + 0.08 * sin(Double.pi * t))
+        case .drop:
+            return pow(max(0, sin(Double.pi * min(1, t * 0.92 + 0.06))), 0.9) * (0.75 + 0.25 * sin(Double.pi * t))
+        case .grain:
+            return pow(s, 0.55)
+        case .round:
+            let q = max(0, 1 - pow(2 * t - 1, 2))
+            return q.squareRoot() * 0.92 + 0.08 * sin(Double.pi * t)
+        }
+    }
+
+    public static func petal(
+        rootX: Double, rootY: Double, tipX: Double, tipY: Double,
+        halfWidth: Double, profile: PetalProfile = .leaf, bend: Double = 0, segments: Int = 14
+    ) -> [FlatGreekPoint] {
+        let dx = tipX - rootX
+        let dy = tipY - rootY
+        let len = max(1e-9, (dx * dx + dy * dy).squareRoot())
+        let ux = dx / len
+        let uy = dy / len
+        let nx = -uy
+        let ny = ux
+        var left: [FlatGreekPoint] = []
+        var right: [FlatGreekPoint] = []
+        let n = max(2, segments)
+        for i in 0...n {
+            let t = Double(i) / Double(n)
+            let bow = bend * sin(Double.pi * t)
+            let cx = rootX + ux * len * t + nx * bow
+            let cy = rootY + uy * len * t + ny * bow
+            let w = halfWidth * petalProfile(profile, t)
+            left.append(FlatGreekPoint(x: cx + nx * w, y: cy + ny * w))
+            right.append(FlatGreekPoint(x: cx - nx * w, y: cy - ny * w))
+        }
+        let tail = Array(right.reversed().dropFirst().dropLast())
+        return left + tail
+    }
+
+    /// Leaf radiating from (cx, cy); angle measured from straight up, clockwise.
+    public static func radiatingLeaf(
+        cx: Double, cy: Double, angleFromUp: Double, rootRadius: Double, tipRadius: Double,
+        halfWidth: Double, profile: PetalProfile = .leaf, bend: Double = 0
+    ) -> [FlatGreekPoint] {
+        let root = polar(cx: cx, cy: cy, angleFromUpDegrees: angleFromUp, radius: rootRadius)
+        let tip = polar(cx: cx, cy: cy, angleFromUpDegrees: angleFromUp, radius: tipRadius)
+        return petal(
+            rootX: root.x, rootY: root.y, tipX: tip.x, tipY: tip.y,
+            halfWidth: halfWidth, profile: profile, bend: bend
+        )
+    }
+
+    public static func diamond(cx: Double, cy: Double, rx: Double, ry: Double) -> [FlatGreekPoint] {
+        [
+            FlatGreekPoint(x: cx, y: cy + ry),
+            FlatGreekPoint(x: cx + rx, y: cy),
+            FlatGreekPoint(x: cx, y: cy - ry),
+            FlatGreekPoint(x: cx - rx, y: cy),
+        ]
+    }
+
+    public static func roundRect(
+        cx: Double, cy: Double, width: Double, height: Double, radius: Double, segments: Int = 5
+    ) -> [FlatGreekPoint] {
+        let hw = width * 0.5
+        let hh = height * 0.5
+        let r = min(radius, hw, hh)
+        let n = max(1, segments)
+        let corners: [(Double, Double, Double)] = [
+            (hw - r, hh - r, 0),
+            (-(hw - r), hh - r, 90),
+            (-(hw - r), -(hh - r), 180),
+            (hw - r, -(hh - r), 270),
+        ]
+        var pts: [FlatGreekPoint] = []
+        for (x, y, start) in corners {
+            for i in 0...n {
+                let a = (start + Double(i) / Double(n) * 90) * deg2rad
+                pts.append(FlatGreekPoint(x: cx + x + r * cos(a), y: cy + y + r * sin(a)))
             }
         }
-        return polygons
+        return pts
     }
 
-    // MARK: - Bounds
+    /// Curved annulus sector centered at (cx, cy), spanning `centerDeg ± halfDeg`
+    /// counter-clockwise (90 = top).
+    public static func arcBand(
+        cx: Double, cy: Double, radius: Double, thickness: Double,
+        centerDeg: Double, halfDeg: Double, segments: Int = 24
+    ) -> [FlatGreekPoint] {
+        let r0 = radius - thickness * 0.5
+        let r1 = radius + thickness * 0.5
+        let a0 = (centerDeg - halfDeg) * deg2rad
+        let a1 = (centerDeg + halfDeg) * deg2rad
+        let n = max(2, segments)
+        var outer: [FlatGreekPoint] = []
+        var inner: [FlatGreekPoint] = []
+        for i in 0...n {
+            let a = a0 + (a1 - a0) * Double(i) / Double(n)
+            outer.append(FlatGreekPoint(x: cx + r1 * cos(a), y: cy + r1 * sin(a)))
+            inner.append(FlatGreekPoint(x: cx + r0 * cos(a), y: cy + r0 * sin(a)))
+        }
+        return outer + inner.reversed()
+    }
 
-    /// Bounding box over all polygon points in canvas coordinates. Always
-    /// returns a finite rectangle (falls back to a zero-size box at
-    /// `designCenter` when no finite points exist).
-    static func bounds(of polygons: [[FlatGreekPoint]]) -> FlatGreekRect {
-        var minX = Double.greatestFiniteMagnitude
-        var minY = Double.greatestFiniteMagnitude
-        var maxX = -Double.greatestFiniteMagnitude
-        var maxY = -Double.greatestFiniteMagnitude
-        var found = false
-        for polygon in polygons {
-            for point in polygon {
-                guard point.x.isFinite, point.y.isFinite else { continue }
-                found = true
-                if point.x < minX { minX = point.x }
-                if point.y < minY { minY = point.y }
-                if point.x > maxX { maxX = point.x }
-                if point.y > maxY { maxY = point.y }
+    static func sampleArc(
+        cx: Double, cy: Double, radius: Double, startAngle: Double, endAngle: Double, segments: Int
+    ) -> [FlatGreekPoint] {
+        var pts: [FlatGreekPoint] = []
+        let n = max(2, segments)
+        for i in 0...n {
+            let a = startAngle + (endAngle - startAngle) * Double(i) / Double(n)
+            pts.append(FlatGreekPoint(x: cx + radius * cos(a), y: cy + radius * sin(a)))
+        }
+        return pts
+    }
+
+    /// Outer circle (cx, cy, R) minus a bite circle centered at (cx + sx, cy + sy).
+    public static func crescent(
+        cx: Double, cy: Double, outerRadius R: Double, biteRadius r: Double,
+        sx: Double, sy: Double
+    ) -> [FlatGreekPoint] {
+        let d = (sx * sx + sy * sy).squareRoot()
+        if d < 1e-6 || d + r <= R + 1e-6 || d >= R + r - 1e-6 {
+            return ellipse(cx: cx, cy: cy, rx: R, ry: R, rotationDegrees: 0, segments: 44)
+        }
+        let a = (R * R - r * r + d * d) / (2 * d)
+        let h = max(0, R * R - a * a).squareRoot()
+        let thetaq = atan2(sy, sx)
+        let phi = atan2(h, a)
+        let twoPi = 2 * Double.pi
+        let outer = sampleArc(cx: 0, cy: 0, radius: R, startAngle: thetaq + phi, endAngle: thetaq + twoPi - phi, segments: 36)
+        let bAngle = thetaq + twoPi - phi
+        let bx = R * cos(bAngle)
+        let by = R * sin(bAngle)
+        let vx = bx - sx
+        let vy = by - sy
+        let alphaB = atan2(vy, vx)
+        let alphaA = atan2(-vy, -vx)
+        func norm(_ value: Double) -> Double {
+            var x = value.truncatingRemainder(dividingBy: twoPi)
+            if x < 0 { x += twoPi }
+            return x
+        }
+        let through = norm(thetaq + Double.pi - alphaB)
+        let ccwToA = norm(alphaA - alphaB)
+        let aEnd = through <= ccwToA ? alphaB + ccwToA : alphaB - (twoPi - ccwToA)
+        let inner = sampleArc(cx: sx, cy: sy, radius: r, startAngle: alphaB, endAngle: aEnd, segments: 24)
+        let pts = Array(outer.dropLast()) + Array(inner.dropLast())
+        return pts.map { FlatGreekPoint(x: $0.x + cx, y: $0.y + cy) }
+    }
+
+    /// Radial crown spike rooted at polar (cx + rRoot at angleDeg) pointing outward.
+    public static func radialPoint(
+        cx: Double, cy: Double, angleDeg: Double, rRoot: Double, length: Double,
+        halfWidth: Double, taper: Double = 0.72, roundTip: Bool = false
+    ) -> [FlatGreekPoint] {
+        let a = angleDeg * deg2rad
+        let ux = cos(a)
+        let uy = sin(a)
+        let nx = -uy
+        let ny = ux
+        var left: [FlatGreekPoint] = []
+        var right: [FlatGreekPoint] = []
+        let n = 12
+        for i in 0...n {
+            let t = Double(i) / Double(n)
+            let hw: Double
+            if roundTip {
+                hw = halfWidth * pow(max(0, 1 - pow(t, 2.3)), 0.58)
+            } else {
+                hw = halfWidth * pow(max(0, 1 - t), taper)
+            }
+            let rx = cx + ux * (rRoot + length * t)
+            let ry = cy + uy * (rRoot + length * t)
+            left.append(FlatGreekPoint(x: rx + nx * hw, y: ry + ny * hw))
+            right.append(FlatGreekPoint(x: rx - nx * hw, y: ry - ny * hw))
+        }
+        let tail = Array(right.reversed().dropFirst().dropLast())
+        return left + tail
+    }
+
+    /// Kite-shaped crystal shard from root along a radial direction.
+    public static func crystalPoint(
+        cx: Double, cy: Double, angleDeg: Double, rRoot: Double, length: Double, halfWidth: Double
+    ) -> [FlatGreekPoint] {
+        let a = angleDeg * deg2rad
+        let ux = cos(a)
+        let uy = sin(a)
+        let nx = -uy
+        let ny = ux
+        var left: [FlatGreekPoint] = []
+        var right: [FlatGreekPoint] = []
+        let n = 12
+        for i in 0...n {
+            let t = Double(i) / Double(n)
+            let hw: Double
+            if t < 0.28 {
+                hw = halfWidth * (0.55 + 0.45 * sin((t / 0.28) * Double.pi / 2))
+            } else {
+                hw = halfWidth * cos(((t - 0.28) / 0.72) * Double.pi / 2)
+            }
+            let rx = cx + ux * (rRoot + length * t)
+            let ry = cy + uy * (rRoot + length * t)
+            left.append(FlatGreekPoint(x: rx + nx * hw, y: ry + ny * hw))
+            right.append(FlatGreekPoint(x: rx - nx * hw, y: ry - ny * hw))
+        }
+        let tail = Array(right.reversed().dropFirst().dropLast())
+        return left + tail
+    }
+
+    /// Wheat ear: a chunky stalk with paired grains along the top portion.
+    public static func wheatEar(
+        rootX: Double, rootY: Double, tipX: Double, tipY: Double,
+        grainLength: Double, grainWidth: Double, pairs: Int
+    ) -> [[FlatGreekPoint]] {
+        var out: [[FlatGreekPoint]] = []
+        let dx = tipX - rootX
+        let dy = tipY - rootY
+        let len = max(1e-9, (dx * dx + dy * dy).squareRoot())
+        let ux = dx / len
+        let uy = dy / len
+        let ang = atan2(dy, dx) * 180 / Double.pi
+        out.append(capsule(
+            rootX, rootY,
+            rootX + ux * len * 0.86, rootY + uy * len * 0.86,
+            radius: max(0.028, grainWidth * 0.26), capSegments: 6
+        ))
+        let count = max(1, pairs)
+        for i in 0..<count {
+            let t = 0.42 + (Double(i) / Double(max(1, count - 1))) * 0.44
+            let bx = rootX + ux * len * t
+            let by = rootY + uy * len * t
+            for side in [-1.0, 1.0] {
+                let ga = (ang + side * 34) * deg2rad
+                let gx = bx + cos(ga) * grainLength * 0.55
+                let gy = by + sin(ga) * grainLength * 0.55
+                out.append(petal(
+                    rootX: bx, rootY: by, tipX: gx, tipY: gy,
+                    halfWidth: grainWidth, profile: .grain, bend: side * 0.04, segments: 10
+                ))
             }
         }
-        if !found {
-            let c = FlatGreekGeometry.designCenter
-            return FlatGreekRect(minX: c.x, minY: c.y, maxX: c.x, maxY: c.y)
+        out.append(petal(
+            rootX: rootX + ux * len * 0.80, rootY: rootY + uy * len * 0.80,
+            tipX: tipX, tipY: tipY,
+            halfWidth: grainWidth * 0.9, profile: .grain, bend: 0, segments: 10
+        ))
+        return out
+    }
+
+    // MARK: - Crescent lobe shadow
+
+    /// Hard-edged crescent shadow for a clay lobe: the lobe ellipse minus a
+    /// light-shifted inner ellipse (`k = 0.93`), with thickness `lobe.shade`
+    /// (fraction of radius) at the far side. Light comes from the upper left.
+    public static func shadePolygon(
+        for lobe: FlatGreekLobe, light: FlatGreekPoint = FlatGreekRig.lightDirection
+    ) -> [FlatGreekPoint] {
+        let k = 0.93
+        let shift = (1 - k) + max(0, lobe.shade)
+        let r = lobe.rotationDegrees * deg2rad
+        let c = cos(r)
+        let s = sin(r)
+        let lx = light.x * c + light.y * s
+        let ly = -light.x * s + light.y * c
+        var dx = lx / max(1e-9, lobe.rx)
+        var dy = ly / max(1e-9, lobe.ry)
+        let dl = (dx * dx + dy * dy).squareRoot()
+        if dl > 1e-9 { dx /= dl; dy /= dl }
+        let d = clamp(shift, abs(1 - k) + 0.02, (1 + k) * 0.985)
+        let qx = dx * d
+        let qy = dy * d
+        let thetaq = atan2(qy, qx)
+        let a = (1 - k * k + d * d) / (2 * d)
+        let h = max(0, 1 - a * a).squareRoot()
+        let phi = atan2(h, a)
+        let twoPi = 2 * Double.pi
+        let outer = sampleArc(cx: 0, cy: 0, radius: 1, startAngle: thetaq + phi, endAngle: thetaq + twoPi - phi, segments: 28)
+        let bAngle = thetaq + twoPi - phi
+        let bpx = cos(bAngle)
+        let bpy = sin(bAngle)
+        let vx = bpx - qx
+        let vy = bpy - qy
+        let alphaB = atan2(vy, vx)
+        let alphaA = atan2(-vy, -vx)
+        func norm(_ value: Double) -> Double {
+            var x = value.truncatingRemainder(dividingBy: twoPi)
+            if x < 0 { x += twoPi }
+            return x
         }
-        return FlatGreekRect(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
+        let through = norm(thetaq + Double.pi - alphaB)
+        let ccwToA = norm(alphaA - alphaB)
+        let aEnd = through <= ccwToA ? alphaB + ccwToA : alphaB - (twoPi - ccwToA)
+        let inner = sampleArc(cx: qx, cy: qy, radius: k, startAngle: alphaB, endAngle: aEnd, segments: 20)
+        let unitPts = Array(outer.dropLast()) + Array(inner.dropLast())
+        return unitPts.map { p in
+            FlatGreekPoint(
+                x: lobe.x + (p.x * lobe.rx) * c - (p.y * lobe.ry) * s,
+                y: lobe.y + (p.x * lobe.rx) * s + (p.y * lobe.ry) * c
+            )
+        }
     }
 }

@@ -1,370 +1,329 @@
 import Foundation
 
-// MARK: - Flat Greek Face
+// MARK: - Flat Greek Face (v2)
 //
-// Pure, flat, solid-ivory eyes for the Flat Greek avatars. Eyes are ordinary
-// opaque fills (never holes, never background-coloured cutouts) and are drawn
-// above the body and body-layer parts.
+// Big, lively Grok-style ivory eyes built from bent capsules: every eye is a
+// quadratic Bezier centerline swept into a round-capped ribbon. Sixteen
+// expression presets cover the full range from tall attentive pills to ∩
+// happy arcs, ∪ sleepy arcs, slanted angry brows, side-eye wary dashes and
+// the unimpressed flat line.
 //
-// Eye plane
-// ---------
-// The eye pair is laid out in an "eye plane" (body units, +x right, +y up):
-//   * pair centre = spec.eye.center + gaze offset
-//       gaze offset = (pose.gaze.x * 0.035, pose.gaze.y * 0.030) body units
-//     plus a small per-expression pair offset.
-//   * eye centres in eye-plane space: left (-gap/2, 0), right (+gap/2, 0).
-//   * the whole eye plane is rotated by `spec.eye.tiltDegrees` (+24° at rest
-//     means the right eye sits higher — the official up-right Grok rest gaze).
-//   * each eye polygon is authored around its own centre, optionally rotated
-//     by an expression-specific local angle (angry/sad slants).
-//   * finally the same body transform as the body silhouette (pose scale,
-//     rotation, translation, radius and design centre) is applied, so the
-//     eyes squash and rotate with the body.
-//
-// `eyePolygons` always returns exactly two polygons in 512x512 canvas
-// coordinates (+x right, +y down): left eye first, right eye second.
-//
-// Expressions
-// -----------
-// All 16 `FlatGreekExpression` cases override the neutral upright pill:
-//   neutral      pill 1.00 x 1.00
-//   attentive    pill 1.04 x 1.10
-//   surprised    pill 1.16 x 1.16 (bigger, rounder oval)
-//   excited      pill 1.10 x 1.22
-//   happy        pill 1.12 x 0.95 (squashed happy pills)
-//   laughing     two thick upward-closed ∩ arcs (annular sectors)
-//   angry        pills 1.04 x 1.00, slanted inward ±14°, tapered narrower top
-//   sad          pills 1.00 x 0.95, rotated outward ±12°, pair lowered
-//   scared       small ovals 0.90 x 0.95, wider gap, pair raised slightly
-//   wary         uneven: left 1.05 x 0.85, right 0.95 x 0.55
-//   confused     left normal pill, right 0.90 x 0.35 short dash
-//   curious      pills 1.02 x 1.12 (right 1.08 wider), pair raised slightly
-//   proud        half-lidded pills 1.05 x 0.62, extra upward tilt
-//   shy          small pills 0.85 x 0.70, pair lowered
-//   unimpressed  flat horizontal pills 1.12 x 0.32
-//   sleepy       downward-curved closed ∪ arcs
-//
-// `pose.eyeOpenLeft` / `pose.eyeOpenRight` multiply pill height (with a slim
-// minimum visible slit so a closed pill never degenerates) and modulate arc
-// stroke thickness slightly. `pose.eyeScale` scales both width and height.
-// Width is never allowed below 0.6 * spec.eye.size.x.
+// The eye pair keeps the official rest gaze: tilted up-right (right eye
+// raised, both pills leaning right). Eyes are always solid ivory fills
+// drawn last, never holes or cut-outs.
 
 public enum FlatGreekFace {
-    /// Returns exactly two ivory eye polygons in canvas coordinates:
-    /// `[left, right]`. Both are simple, non-degenerate and finite.
-    public static func eyePolygons(spec: FlatGreekSpec, pose: FlatGreekPose) -> [[FlatGreekPoint]] {
-        let config = FlatGreekEyeConfig(expression: pose.expression)
-        let transform = FlatGreekGeometry.BodyTransform(spec: spec, pose: pose)
-        let eye = spec.eye
 
-        let baseWidth = eye.size.x.isFinite ? max(2e-4, abs(eye.size.x)) : 0.21
-        let baseHeight = eye.size.y.isFinite ? max(2e-4, abs(eye.size.y)) : 0.46
-        let baseGap = eye.gap.isFinite ? max(0, eye.gap) : 0.42
-        let gapFactor = config.gapFactor.isFinite ? max(0.2, config.gapFactor) : 1
-        let gap = baseGap * gapFactor
-        let eyeScale = pose.eyeScale.isFinite ? FlatGreekGeometry.clamp(pose.eyeScale, 0.05, 3.0) : 1
-        let gazeX = pose.gaze.x.isFinite ? FlatGreekGeometry.clamp(pose.gaze.x, -1.5, 1.5) : 0
-        let gazeY = pose.gaze.y.isFinite ? FlatGreekGeometry.clamp(pose.gaze.y, -1.5, 1.5) : 0
-        let centerX = (eye.center.x.isFinite ? eye.center.x : 0.14) +
-            gazeX * 0.035 + config.pairOffsetX
-        let centerY = (eye.center.y.isFinite ? eye.center.y : 0.10) +
-            gazeY * 0.030 + config.pairOffsetY
-        let tiltBase = eye.tiltDegrees.isFinite ? eye.tiltDegrees : 24
-        let tiltRadians = (tiltBase + config.tiltDeltaDegrees) * Double.pi / 180
-        let openLeft = pose.eyeOpenLeft.isFinite ? max(0, pose.eyeOpenLeft) : 1
-        let openRight = pose.eyeOpenRight.isFinite ? max(0, pose.eyeOpenRight) : 1
+    public struct EyeStroke: Equatable, Sendable {
+        public var a: FlatGreekPoint
+        public var b: FlatGreekPoint
+        public var c: FlatGreekPoint
+        public var thickness: Double
 
-        let params = FlatGreekEyeParams(
-            baseWidth: baseWidth,
-            baseHeight: baseHeight,
-            gap: gap,
-            pairCenter: FlatGreekPoint(x: centerX, y: centerY),
-            tiltRadians: tiltRadians,
-            eyeScale: eyeScale,
-            transform: transform
+        public init(a: FlatGreekPoint, b: FlatGreekPoint, c: FlatGreekPoint, thickness: Double) {
+            self.a = a
+            self.b = b
+            self.c = c
+            self.thickness = thickness
+        }
+    }
+
+    public struct EyePreset: Equatable, Sendable {
+        public var left: EyeStroke
+        public var right: EyeStroke
+        public var rollLeft: Double
+        public var rollRight: Double
+        public var pairTilt: Double
+        public var gap: Double
+        public var centerX: Double
+        public var centerY: Double
+    }
+
+    // MARK: Stroke builders (eye-local coords, +u right, +v up)
+
+    public static func pill(_ length: Double, _ thickness: Double) -> EyeStroke {
+        EyeStroke(
+            a: FlatGreekPoint(x: 0, y: -length / 2),
+            b: FlatGreekPoint(x: 0, y: length / 2),
+            c: FlatGreekPoint(x: 0, y: 0),
+            thickness: thickness
         )
+    }
 
-        var left = makeEye(
-            side: -1,
-            widthFactor: config.leftWidth,
-            heightFactor: config.leftHeight,
-            localRotationDegrees: config.leftRotationDegrees,
-            taper: config.leftTaper,
-            mode: config.leftMode,
-            open: openLeft,
-            params: params
+    /// ∩ arch: endpoints at y = -height/2, apex at +height/2.
+    public static func archUp(_ width: Double, _ height: Double, _ thickness: Double) -> EyeStroke {
+        let y0 = -height / 2
+        return EyeStroke(
+            a: FlatGreekPoint(x: -width / 2, y: y0),
+            b: FlatGreekPoint(x: width / 2, y: y0),
+            c: FlatGreekPoint(x: 0, y: 1.5 * height),
+            thickness: thickness
         )
-        var right = makeEye(
-            side: 1,
-            widthFactor: config.rightWidth,
-            heightFactor: config.rightHeight,
-            localRotationDegrees: config.rightRotationDegrees,
-            taper: config.rightTaper,
-            mode: config.rightMode,
-            open: openRight,
-            params: params
+    }
+
+    /// ∪ arch: endpoints at y = +height/2, bottom at -height/2.
+    public static func archDown(_ width: Double, _ height: Double, _ thickness: Double) -> EyeStroke {
+        let y0 = height / 2
+        return EyeStroke(
+            a: FlatGreekPoint(x: -width / 2, y: y0),
+            b: FlatGreekPoint(x: width / 2, y: y0),
+            c: FlatGreekPoint(x: 0, y: -1.5 * height),
+            thickness: thickness
         )
-        if !isValidPolygon(left) {
-            left = fallbackEye(side: -1, params: params)
-        }
-        if !isValidPolygon(right) {
-            right = fallbackEye(side: 1, params: params)
-        }
-        return [left, right]
     }
 
-    // MARK: - Eye construction
-
-    private static func makeEye(
-        side: Double,
-        widthFactor: Double,
-        heightFactor: Double,
-        localRotationDegrees: Double,
-        taper: Double,
-        mode: FlatGreekEyeMode,
-        open: Double,
-        params: FlatGreekEyeParams
-    ) -> [FlatGreekPoint] {
-        let width = params.baseWidth *
-            (widthFactor.isFinite ? max(0.6, widthFactor) : 1) *
-            params.eyeScale
-        let safeHeightFactor = heightFactor.isFinite ? max(0.05, heightFactor) : 1
-        let safeOpen = min(2.0, max(0.0, open.isFinite ? open : 1))
-        var local: [FlatGreekPoint]
-        switch mode {
-        case .pill:
-            let rawHeight = params.baseHeight * safeHeightFactor * safeOpen * params.eyeScale
-            // Closed eyes keep a slim visible slit; never a zero-area polygon.
-            let minimumHeight = 0.11 * params.baseWidth * params.eyeScale
-            let height = max(rawHeight, minimumHeight)
-            local = FlatGreekGeometry.pillOutline(width: width, height: height, taper: taper)
-
-        case .archUp:
-            // Thick ∩ crescent (laughing): outer radius 0.78x, stroke ~0.7x
-            // eye width; openness modulates stroke thickness slightly.
-            let thicknessOpen = 0.68 + 0.32 * min(1.25, safeOpen)
-            let outerRadius = 0.78 * params.baseWidth * params.eyeScale
-            let thickness = 0.70 * params.baseWidth * params.eyeScale * thicknessOpen
-            local = FlatGreekGeometry.arcStrokeOutline(
-                outerRadius: outerRadius,
-                thickness: thickness,
-                halfSpanRadians: 100 * Double.pi / 180,
-                archUp: true
-            )
-
-        case .archDown:
-            // Downward-curved closed ∪ arc (sleepy).
-            let thicknessOpen = 0.68 + 0.32 * min(1.25, safeOpen)
-            let outerRadius = 0.60 * params.baseWidth * params.eyeScale
-            let thickness = 0.40 * params.baseWidth * params.eyeScale * thicknessOpen
-            local = FlatGreekGeometry.arcStrokeOutline(
-                outerRadius: outerRadius,
-                thickness: thickness,
-                halfSpanRadians: 96 * Double.pi / 180,
-                archUp: false
-            )
-        }
-
-        let localRotationRadians = (localRotationDegrees.isFinite ? localRotationDegrees : 0) * Double.pi / 180
-        let localC = cos(localRotationRadians)
-        let localS = sin(localRotationRadians)
-        let tiltC = cos(params.tiltRadians)
-        let tiltS = sin(params.tiltRadians)
-        let eyePlaneX = side * params.gap * 0.5
-        var result: [FlatGreekPoint] = []
-        result.reserveCapacity(local.count)
-        for point in local {
-            // Local rotation around the eye's own centre.
-            let rx = point.x * localC - point.y * localS
-            let ry = point.x * localS + point.y * localC
-            // Eye centre in eye-plane coordinates.
-            let planeX = rx + eyePlaneX
-            let planeY = ry
-            // Tilt the whole eye plane (+24° at rest: right eye raised).
-            let tiltX = planeX * tiltC - planeY * tiltS
-            let tiltY = planeX * tiltS + planeY * tiltC
-            // Pair centre in body units, then body transform to canvas.
-            let world = FlatGreekPoint(
-                x: params.pairCenter.x + tiltX,
-                y: params.pairCenter.y + tiltY
-            )
-            result.append(params.transform.apply(world))
-        }
-        return result
+    public static func dash(_ width: Double, _ thickness: Double) -> EyeStroke {
+        EyeStroke(
+            a: FlatGreekPoint(x: -width / 2, y: 0),
+            b: FlatGreekPoint(x: width / 2, y: 0),
+            c: FlatGreekPoint(x: 0, y: 0),
+            thickness: thickness
+        )
     }
 
-    /// Safe neutral circle used only if an authored eye polygon ever comes out
-    /// degenerate (never expected for valid specs/poses).
-    private static func fallbackEye(side: Double, params: FlatGreekEyeParams) -> [FlatGreekPoint] {
-        let tiltC = cos(params.tiltRadians)
-        let tiltS = sin(params.tiltRadians)
-        let eyePlaneX = side * params.gap * 0.5
-        let radius = max(0.004, 0.35 * params.baseWidth * params.eyeScale)
-        let count = 16
-        var result: [FlatGreekPoint] = []
-        result.reserveCapacity(count)
-        for index in 0..<count {
-            let angle = 2 * Double.pi * Double(index) / Double(count)
-            let planeX = eyePlaneX + radius * cos(angle)
-            let planeY = radius * sin(angle)
-            let tiltX = planeX * tiltC - planeY * tiltS
-            let tiltY = planeX * tiltS + planeY * tiltC
-            let world = FlatGreekPoint(
-                x: params.pairCenter.x + tiltX,
-                y: params.pairCenter.y + tiltY
-            )
-            result.append(params.transform.apply(world))
-        }
-        return result
-    }
+    // MARK: Expression presets
 
-    private static func isValidPolygon(_ polygon: [FlatGreekPoint]) -> Bool {
-        guard polygon.count >= 3 else { return false }
-        var area = 0.0
-        var previous = polygon[polygon.count - 1]
-        for point in polygon {
-            if !point.x.isFinite || !point.y.isFinite { return false }
-            area += previous.x * point.y - point.x * previous.y
-            previous = point
-        }
-        return abs(area) * 0.5 > 1e-9
-    }
-}
+    static let strokeThickness = 0.205
 
-// MARK: - Internal configuration
-
-private enum FlatGreekEyeMode: Sendable {
-    case pill
-    case archUp
-    case archDown
-}
-
-private struct FlatGreekEyeParams: Sendable {
-    let baseWidth: Double
-    let baseHeight: Double
-    let gap: Double
-    let pairCenter: FlatGreekPoint
-    let tiltRadians: Double
-    let eyeScale: Double
-    let transform: FlatGreekGeometry.BodyTransform
-}
-
-private struct FlatGreekEyeConfig: Sendable {
-    var leftWidth = 1.0
-    var rightWidth = 1.0
-    var leftHeight = 1.0
-    var rightHeight = 1.0
-    var leftRotationDegrees = 0.0
-    var rightRotationDegrees = 0.0
-    var leftTaper = 0.0
-    var rightTaper = 0.0
-    var leftMode: FlatGreekEyeMode = .pill
-    var rightMode: FlatGreekEyeMode = .pill
-    var pairOffsetX = 0.0
-    var pairOffsetY = 0.0
-    var gapFactor = 1.0
-    var tiltDeltaDegrees = 0.0
-
-    init(expression: FlatGreekExpression) {
+    public static func preset(for expression: FlatGreekExpression) -> EyePreset {
+        let T = strokeThickness
         switch expression {
         case .neutral:
-            break
-
+            return EyePreset(
+                left: pill(0.345, T), right: pill(0.345, T),
+                rollLeft: -15, rollRight: -15, pairTilt: 12, gap: 0.395, centerX: 0.115, centerY: 0.165
+            )
         case .attentive:
-            leftWidth = 1.04
-            rightWidth = 1.04
-            leftHeight = 1.10
-            rightHeight = 1.10
-
+            return EyePreset(
+                left: pill(0.38, T * 0.98), right: pill(0.38, T * 0.98),
+                rollLeft: -16, rollRight: -16, pairTilt: 13, gap: 0.39, centerX: 0.115, centerY: 0.175
+            )
         case .surprised:
-            leftWidth = 1.16
-            rightWidth = 1.16
-            leftHeight = 1.16
-            rightHeight = 1.16
-
+            return EyePreset(
+                left: pill(0.35, T * 1.28), right: pill(0.35, T * 1.28),
+                rollLeft: -8, rollRight: -8, pairTilt: 8, gap: 0.42, centerX: 0.115, centerY: 0.18
+            )
         case .excited:
-            leftWidth = 1.10
-            rightWidth = 1.10
-            leftHeight = 1.22
-            rightHeight = 1.22
-
+            return EyePreset(
+                left: pill(0.395, T * 1.10), right: pill(0.395, T * 1.10),
+                rollLeft: -13, rollRight: -13, pairTilt: 13, gap: 0.405, centerX: 0.115, centerY: 0.18
+            )
         case .happy:
-            leftWidth = 1.12
-            rightWidth = 1.12
-            leftHeight = 0.95
-            rightHeight = 0.95
-
+            return EyePreset(
+                left: archUp(0.27, 0.13, T * 0.86), right: archUp(0.27, 0.13, T * 0.86),
+                rollLeft: 0, rollRight: 0, pairTilt: 8, gap: 0.375, centerX: 0.115, centerY: 0.16
+            )
         case .laughing:
-            leftMode = .archUp
-            rightMode = .archUp
-
+            return EyePreset(
+                left: archUp(0.30, 0.165, T * 0.92), right: archUp(0.30, 0.165, T * 0.92),
+                rollLeft: 0, rollRight: 0, pairTilt: 10, gap: 0.385, centerX: 0.115, centerY: 0.165
+            )
         case .angry:
-            leftWidth = 1.04
-            rightWidth = 1.04
-            leftRotationDegrees = -14
-            rightRotationDegrees = 14
-            leftTaper = 0.30
-            rightTaper = 0.30
-
+            return EyePreset(
+                left: pill(0.30, T * 1.04), right: pill(0.30, T * 1.04),
+                rollLeft: 14, rollRight: -14, pairTilt: 6, gap: 0.39, centerX: 0.115, centerY: 0.15
+            )
         case .sad:
-            leftHeight = 0.95
-            rightHeight = 0.95
-            leftRotationDegrees = 12
-            rightRotationDegrees = -12
-            pairOffsetY = -0.016
-
+            return EyePreset(
+                left: pill(0.31, T * 0.94), right: pill(0.31, T * 0.94),
+                rollLeft: -27, rollRight: -3, pairTilt: 4, gap: 0.395, centerX: 0.115, centerY: 0.125
+            )
         case .scared:
-            leftWidth = 0.90
-            rightWidth = 0.90
-            leftHeight = 0.95
-            rightHeight = 0.95
-            gapFactor = 1.10
-            pairOffsetY = 0.010
-
+            return EyePreset(
+                left: pill(0.25, T * 1.12), right: pill(0.25, T * 1.12),
+                rollLeft: -8, rollRight: -8, pairTilt: 8, gap: 0.435, centerX: 0.115, centerY: 0.19
+            )
         case .wary:
-            leftWidth = 1.05
-            leftHeight = 0.85
-            rightWidth = 0.95
-            rightHeight = 0.55
-
+            return EyePreset(
+                left: pill(0.32, T * 0.98), right: pill(0.18, T * 0.86),
+                rollLeft: -14, rollRight: -14, pairTilt: 10, gap: 0.40, centerX: 0.13, centerY: 0.16
+            )
         case .confused:
-            leftWidth = 1.0
-            leftHeight = 1.0
-            rightWidth = 0.90
-            rightHeight = 0.35
-
+            return EyePreset(
+                left: pill(0.31, T * 0.98), right: pill(0.20, T * 0.92),
+                rollLeft: -16, rollRight: -6, pairTilt: 11, gap: 0.40, centerX: 0.115, centerY: 0.165
+            )
         case .curious:
-            leftWidth = 1.02
-            rightWidth = 1.02 * 1.08
-            leftHeight = 1.12
-            rightHeight = 1.12
-            pairOffsetY = 0.012
-
+            return EyePreset(
+                left: pill(0.365, T * 1.06), right: pill(0.40, T * 1.10),
+                rollLeft: -15, rollRight: -15, pairTilt: 14, gap: 0.40, centerX: 0.12, centerY: 0.185
+            )
         case .proud:
-            leftWidth = 1.05
-            rightWidth = 1.05
-            leftHeight = 0.62
-            rightHeight = 0.62
-            pairOffsetY = 0.008
-            tiltDeltaDegrees = 6
-
+            return EyePreset(
+                left: pill(0.24, T * 1.10), right: pill(0.24, T * 1.10),
+                rollLeft: -17, rollRight: -17, pairTilt: 17, gap: 0.405, centerX: 0.115, centerY: 0.18
+            )
         case .shy:
-            leftWidth = 0.85
-            rightWidth = 0.85
-            leftHeight = 0.70
-            rightHeight = 0.70
-            pairOffsetY = -0.018
-
+            return EyePreset(
+                left: pill(0.23, T * 0.82), right: pill(0.23, T * 0.82),
+                rollLeft: -10, rollRight: -10, pairTilt: 8, gap: 0.375, centerX: 0.11, centerY: 0.135
+            )
         case .unimpressed:
-            leftWidth = 1.12
-            rightWidth = 1.12
-            leftHeight = 0.32
-            rightHeight = 0.32
-
+            return EyePreset(
+                left: dash(0.245, T * 0.52), right: dash(0.245, T * 0.52),
+                rollLeft: 0, rollRight: 0, pairTilt: 5, gap: 0.395, centerX: 0.115, centerY: 0.165
+            )
         case .sleepy:
-            leftMode = .archDown
-            rightMode = .archDown
-            pairOffsetY = -0.006
+            return EyePreset(
+                left: archDown(0.23, 0.085, T * 0.56), right: archDown(0.23, 0.085, T * 0.56),
+                rollLeft: 0, rollRight: 0, pairTilt: 5, gap: 0.39, centerX: 0.115, centerY: 0.15
+            )
         }
+    }
+
+    /// True for expressions whose eyes are already arcs / dashes; blinking
+    /// scales them only gently so they never collapse to a hairline.
+    public static func isClosedArcExpression(_ expression: FlatGreekExpression) -> Bool {
+        switch expression {
+        case .happy, .laughing, .sleepy, .unimpressed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: Bent-capsule ribbon
+
+    /// Sweeps a quadratic Bezier centerline into a round-capped ribbon.
+    /// `verticalScale` is the eye openness (1 = neutral; <1 narrows the
+    /// stroke vertically before rotation, never below 0.10).
+    public static func bezierStroke(
+        _ stroke: EyeStroke, verticalScale: Double = 1, segments: Int = 22, capSegments: Int = 9
+    ) -> [FlatGreekPoint] {
+        let a = stroke.a
+        let b = stroke.b
+        let c = stroke.c
+        let thick = stroke.thickness
+        let sv = max(0.10, verticalScale)
+        let n = max(2, segments)
+
+        func point(_ t: Double) -> FlatGreekPoint {
+            let u = 1 - t
+            let x = u * u * a.x + 2 * u * t * c.x + t * t * b.x
+            let yRaw = u * u * a.y + 2 * u * t * c.y + t * t * b.y
+            return FlatGreekPoint(x: x, y: yRaw * sv)
+        }
+        func derivative(_ t: Double) -> FlatGreekPoint {
+            let u = 1 - t
+            let x = 2 * u * (c.x - a.x) + 2 * t * (b.x - c.x)
+            let y = (2 * u * (c.y - a.y) + 2 * t * (b.y - c.y)) * sv
+            return FlatGreekPoint(x: x, y: y)
+        }
+
+        var pts: [FlatGreekPoint] = []
+        pts.reserveCapacity(n + 1)
+        for i in 0...n { pts.append(point(Double(i) / Double(n))) }
+
+        var tangents: [FlatGreekPoint] = []
+        tangents.reserveCapacity(n + 1)
+        for i in 0...n {
+            var d = derivative(Double(i) / Double(n))
+            if d.length < 1e-6 {
+                let hi = pts[min(n, i + 1)]
+                let lo = pts[max(0, i - 1)]
+                d = FlatGreekPoint(x: hi.x - lo.x, y: hi.y - lo.y)
+            }
+            let l = max(1e-9, d.length)
+            tangents.append(FlatGreekPoint(x: d.x / l, y: d.y / l))
+        }
+
+        let hw = thick / 2
+        var left: [FlatGreekPoint] = []
+        var right: [FlatGreekPoint] = []
+        left.reserveCapacity(n + 1)
+        right.reserveCapacity(n + 1)
+        for i in 0...n {
+            let t = tangents[i]
+            let nx = -t.y
+            let ny = t.x
+            left.append(FlatGreekPoint(x: pts[i].x + nx * hw, y: pts[i].y + ny * hw))
+            right.append(FlatGreekPoint(x: pts[i].x - nx * hw, y: pts[i].y - ny * hw))
+        }
+
+        let capN = max(2, capSegments)
+        let tB = tangents[n]
+        let angB = atan2(tB.y, tB.x)
+        var capB: [FlatGreekPoint] = []
+        if capN > 1 {
+            for i in 1..<capN {
+                let ang = angB + Double.pi / 2 - Double(i) / Double(capN) * Double.pi
+                capB.append(FlatGreekPoint(x: pts[n].x + hw * cos(ang), y: pts[n].y + hw * sin(ang)))
+            }
+        }
+        let tA = tangents[0]
+        let angA = atan2(tA.y, tA.x)
+        var capA: [FlatGreekPoint] = []
+        if capN > 1 {
+            for i in 1..<capN {
+                let ang = angA - Double.pi / 2 - Double(i) / Double(capN) * Double.pi
+                capA.append(FlatGreekPoint(x: pts[0].x + hw * cos(ang), y: pts[0].y + hw * sin(ang)))
+            }
+        }
+        return left + capB + right.reversed() + capA
+    }
+
+    // MARK: Eye pair
+
+    /// Returns `[leftEye, rightEye]` polygons in rig coordinates (+x right,
+    /// +y up). `face` is the god's face offset; `dx`/`dy` are extra offsets
+    /// (pose face offset + state micro motion) in rig units.
+    public static func eyePolygons(
+        face: FlatGreekPoint,
+        expression: FlatGreekExpression,
+        gazeX: Double = 0,
+        gazeY: Double = 0,
+        openLeft: Double = 1,
+        openRight: Double = 1,
+        eyeScale: Double = 1,
+        tiltDelta: Double = 0,
+        gapScale: Double = 1,
+        rollDelta: Double = 0,
+        dx: Double = 0,
+        dy: Double = 0
+    ) -> [[FlatGreekPoint]] {
+        let preset = FlatGreekFace.preset(for: expression)
+        let scale = max(0.4, eyeScale)
+        let pairTilt = (preset.pairTilt + tiltDelta) * FlatGreekRig.deg2rad
+        let gap = preset.gap * gapScale * scale
+        let centerX = preset.centerX + face.x + gazeX * 0.030 + dx
+        let centerY = preset.centerY + face.y + gazeY * 0.026 + dy
+        let tiltC = cos(pairTilt)
+        let tiltS = sin(pairTilt)
+
+        var polygons: [[FlatGreekPoint]] = []
+        let sides: [Double] = [-1, 1]
+        for side in sides {
+            let shape = side < 0 ? preset.left : preset.right
+            let roll = (side < 0 ? preset.rollLeft : preset.rollRight) + rollDelta
+            let openRaw = side < 0 ? openLeft : openRight
+            // For arc/dash expressions, compress the openness change so the
+            // shape stays readable even during a blink or a wink.
+            let clampedOpen = FlatGreekRig.clamp(openRaw, 0.10, 2.0)
+            let vertical = FlatGreekFace.isClosedArcExpression(expression)
+                ? 0.55 + 0.45 * clampedOpen
+                : clampedOpen
+
+            // Stroke in eye-local coords, scaled by eye size and openness.
+            var local = FlatGreekFace.bezierStroke(
+                EyeStroke(
+                    a: shape.a, b: shape.b, c: shape.c,
+                    thickness: shape.thickness * scale
+                ),
+                verticalScale: vertical
+            )
+            local = FlatGreekRig.rotatePoints(local, cx: 0, cy: 0, degrees: roll)
+
+            // Place at the eye slot inside the tilted eye plane.
+            let ex = side * gap / 2
+            let poly = local.map { p -> FlatGreekPoint in
+                let px = p.x + ex
+                let py = p.y
+                let rx = px * tiltC - py * tiltS
+                let ry = px * tiltS + py * tiltC
+                return FlatGreekPoint(x: centerX + rx, y: centerY + ry)
+            }
+            polygons.append(poly)
+        }
+        return polygons
     }
 }

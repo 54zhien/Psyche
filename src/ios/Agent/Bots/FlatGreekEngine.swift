@@ -1,397 +1,99 @@
 import Foundation
 
-// MARK: - Flat Greek Engine
+// MARK: - Flat Greek Engine (v2)
 //
-// Pure-Foundation, deterministic renderer for the Flat Greek avatar system.
-// No SwiftUI / CoreGraphics / SceneKit; every frame is a pure function of
-// (spec, state, time). All fills are opaque solid RGB polygons (no gradients,
-// strokes, shadows or masks) and eyes are solid ivory fills, never holes.
+// Turns a `FlatGreekSpec` + `FlatGreekPose` into a `FlatGreekFrame`:
+//   1. builds the rig geometry in body units (back accents, clay lobes with
+//      crescent shadows, front accents, ivory eyes),
+//   2. auto-fits the rest silhouette (lean applied) into a 448pt box on the
+//      512x512 canvas,
+//   3. applies the pose transform (scale -> rotate(lean + pose rotation) ->
+//      translate) and maps to canvas coordinates (+y down).
 //
-// Rendering pipeline (`render`)
-// -----------------------------
-//   1. all `.back` parts in catalog order (palette colour per `part.ink`)
-//   2. body silhouette fill (palette.body), 96-point wobbling harmonic contour
-//   3. all `.body` parts in catalog order
-//   4. ivory eye fill (palette.ivory), exactly two polygons
-//   5. all `.front` parts in catalog order
-// Every fill uses `evenOdd = false` (non-zero winding) and no overlap masking.
-//
-// Motion (`pose`)
-// --------------
-// Always-on base motion for every state: gentle inverse breathing
-// (±0.035 scale, ~3.6s period), slow sway rotation (±1.8°), bob
-// (`spec.bobAmplitude * sin(...)`) plus tiny x drift, and a soft radial
-// wobble (`wobbleAmount` around 0.018-0.035). State-specific motion is layered
-// on top using absolute time for continuous oscillators and block-local
-// elapsed time for idle-cycle entry envelopes. When the requested state is
-// `.idle` and `spec.cycle` is non-empty, the cycle block's state is played
-// and `blockIndex` is reported; otherwise the requested state is played with
-// `blockIndex == nil`.
-//
-// Auto-blink: deterministic triangular eyelid closure (1 -> 0.08 -> 1) lasting
-// 0.16s every 4.2s, phase-offset per god. Applied multiplicatively to eye
-// openness for all states except `.sleeping` (and never to the winking right
-// eye). The phase offset is placed in [0.5, 3.0] seconds so t = 0 and the
-// preview time 0.6 never land inside a blink for any god.
+// `pose(spec:state:time:)` produces the deterministic animation pose for the
+// 13 states. Every channel is a periodic function of time plus a per-god
+// phase offset: no randomness, no global mutable state.
 
 public enum FlatGreekEngine {
+
     public static let canvasSize: Double = 512
-    public static let designCenter = FlatGreekPoint(x: 256, y: 278)
+    /// Side of the fitted rest silhouette box, centered on the canvas.
+    public static let fitSize: Double = 448
+    public static let fitCenterX: Double = 256
+    public static let fitCenterY: Double = 256
 
-    // MARK: - Contour
+    static let bevel = FlatGreekPoint(x: 0.030, y: -0.034)
+    static let crownPivot = FlatGreekPoint(x: 0, y: 0.55)
 
-    /// Rest body-contour point in body units (+x right, +y up) at
-    /// `angleRadians`, WITHOUT `spec.radius` multiplication and WITHOUT
-    /// wobble (`r(theta) = 1 + sum(amplitude * cos(frequency*theta - phase))`,
-    /// clamped to >= 0.35). Used for part anchors so accessories stay attached
-    /// to the rest silhouette while the body breathes/wobbles.
-    public static func contourPoint(spec: FlatGreekSpec, angleRadians: Double) -> FlatGreekPoint {
-        FlatGreekGeometry.contourPoint(spec: spec, angleRadians: angleRadians)
+    // MARK: - Public API
+
+    /// Deterministic still used by pickers and Reduce Motion.
+    public static func previewFrame(
+        god: FlatGreekGod,
+        state: FlatGreekState,
+        time: Double = 0.6
+    ) -> FlatGreekFrame {
+        let spec = FlatGreekCatalog.spec(for: god)
+        return frame(spec: spec, state: state, time: time)
     }
 
-    // MARK: - Idle cycle
-
-    /// Locates `time` inside `spec.cycle` (wrapping modulo the total duration).
-    /// Returns nil when the cycle is empty or its total duration is <= 0.
-    public static func cyclePosition(spec: FlatGreekSpec, time: Double) -> (index: Int, block: FlatGreekBlock, elapsed: Double)? {
-        guard !spec.cycle.isEmpty else { return nil }
-        var durations: [Double] = []
-        durations.reserveCapacity(spec.cycle.count)
-        var total = 0.0
-        for block in spec.cycle {
-            let duration = (block.duration.isFinite && block.duration > 0) ? block.duration : 0
-            durations.append(duration)
-            total += duration
+    /// Pose for `state` at `time` (deterministic, periodic).
+    public static func pose(
+        spec: FlatGreekSpec,
+        state: FlatGreekState,
+        time: Double
+    ) -> FlatGreekPose {
+        let phase = phaseOffset(for: spec.god)
+        let t = time + phase
+        if state == .idle {
+            return idleCyclePose(spec: spec, time: t, phase: phase)
         }
-        guard total.isFinite, total > 0 else { return nil }
-        let rawTime = time.isFinite ? time : 0
-        var wrapped = rawTime.truncatingRemainder(dividingBy: total)
-        if wrapped < 0 { wrapped += total }
-        if wrapped >= total || !wrapped.isFinite { wrapped = 0 }
-        var start = 0.0
-        var lastIndex: Int?
-        for index in spec.cycle.indices {
-            let duration = durations[index]
-            if duration <= 0 { continue }
-            lastIndex = index
-            let end = start + duration
-            if wrapped < end {
-                let elapsed = max(0, min(duration, wrapped - start))
-                return (index: index, block: spec.cycle[index], elapsed: elapsed)
-            }
-            start = end
-        }
-        if let index = lastIndex {
-            let duration = durations[index]
-            let elapsed = max(0, min(duration, wrapped - (total - duration)))
-            return (index: index, block: spec.cycle[index], elapsed: elapsed)
-        }
-        return nil
+        return behaviorPose(spec: spec, state: state, t: t, phase: phase)
     }
 
-    // MARK: - Pose
+    /// Convenience: pose + render with the idle cycle applied for `.idle`.
+    public static func frame(
+        spec: FlatGreekSpec,
+        state: FlatGreekState,
+        time: Double
+    ) -> FlatGreekFrame {
+        let p = pose(spec: spec, state: state, time: time)
+        return render(spec: spec, pose: p, time: time)
+    }
 
-    /// Pure, deterministic pose for `(spec, state, time)`.
-    ///
-    /// When `state == .idle` and `spec.cycle` is non-empty, the current cycle
-    /// block is played: the returned pose reports the block's `state`,
-    /// `expression` and `blockIndex`, and uses absolute `time` for continuous
-    /// motion plus the block-local `elapsed` for a small entry envelope.
-    /// Otherwise the requested state is played at `time` with `blockIndex = nil`.
-    public static func pose(spec: FlatGreekSpec, state: FlatGreekState = .idle, time: Double = 0) -> FlatGreekPose {
-        let t = time.isFinite ? time : 0
-        var effectiveState = state
-        var blockIndex: Int?
-        var elapsed = 0.0
-        if state == .idle, let position = cyclePosition(spec: spec, time: t) {
-            effectiveState = position.block.state
-            blockIndex = position.index
-            elapsed = position.elapsed
-        }
+    /// Renders a frame for an explicit pose (used for cross-state morphs).
+    public static func render(
+        spec: FlatGreekSpec,
+        pose: FlatGreekPose,
+        time: Double
+    ) -> FlatGreekFrame {
+        _ = time
+        let fit = restFit(spec: spec)
+        let rig = buildRigGeometry(spec: spec, pose: pose)
 
-        let phase = FlatGreekPhase(god: spec.god)
-        let bobAmp = spec.bobAmplitude.isFinite ? spec.bobAmplitude : 0.035
-
-        // Always-on base motion: gentle inverse breathing, slow sway, bob, drift.
-        let breath = sin(2 * Double.pi * t / 3.6 + phase.breath)
-        var baseScaleX = 1 + 0.035 * breath
-        var baseScaleY = 1 - 0.035 * breath
-        let sway = 1.8 * sin(2 * Double.pi * t / 4.4 + phase.sway)
-        let baseBob = bobAmp * sin(2 * Double.pi * t / 3.0 + phase.bob)
-        let drift = 0.010 * sin(2 * Double.pi * t / 5.3 + phase.drift)
-        let baseWobble = 0.024 + 0.008 * sin(2 * Double.pi * t / 4.1 + phase.wobble)
-
-        if effectiveState == .sleeping {
-            // Slow, deeper sleep breathing replaces the standard breath cycle.
-            let slowBreath = sin(2 * Double.pi * t / 5.2 + phase.breath)
-            baseScaleX = 1 - 0.018 * slowBreath
-            baseScaleY = 1 + 0.045 * slowBreath
-        }
-
-        var expression: FlatGreekExpression = spec.restingExpression
-        var rotation = sway
-        var translationX = drift
-        var translationY = baseBob
-        var scaleDeltaX = 0.0
-        var scaleDeltaY = 0.0
-        var pulseX = 0.0
-        var pulseY = 0.0
-        var gaze = FlatGreekPoint(x: 0.25, y: 0.12)
-        var eyeOpenLeft = 1.0
-        var eyeOpenRight = 1.0
-        var eyeScale = 1.0
-        var wobbleAmount = baseWobble
-        var entryAmount = 0.0
-
-        switch effectiveState {
-        case .idle:
-            expression = spec.restingExpression
-            gaze = FlatGreekPoint(x: 0.25, y: 0.12)
-
-        case .thinking:
-            expression = .curious
-            gaze = FlatGreekPoint(x: 0.5, y: 0.5)
-            let nod = 1.4 * sin(2 * Double.pi * t / 2.8 + phase.stateA)
-            rotation = sway + 7.0 + nod
-            scaleDeltaX = -0.004
-            scaleDeltaY = -0.004
-            translationY = baseBob * 0.7
-            wobbleAmount = baseWobble + 0.010
-            entryAmount = 0.010
-
-        case .working:
-            expression = .attentive
-            gaze = FlatGreekPoint(x: -0.25, y: -0.15)
-            rotation = sway + 4.6 * sin(2 * Double.pi * 1.1 * t + phase.stateA)
-            scaleDeltaX = 0.03
-            scaleDeltaY = -0.03
-            translationX = drift + 0.012 * sin(2 * Double.pi * 1.1 * t + phase.stateB)
-            translationY = baseBob * 1.1
-            wobbleAmount = baseWobble + 0.008
-            entryAmount = 0.012
-
-        case .streaming:
-            expression = .excited
-            gaze = FlatGreekPoint(x: 0.0, y: 0.45)
-            let pulse = sin(2 * Double.pi * 1.8 * t)
-            pulseX = 0.045 * pulse
-            pulseY = -0.045 * pulse
-            rotation = sway + 1.6 * sin(2 * Double.pi * 1.8 * t + phase.stateA)
-            translationY = baseBob * 0.8 + 0.012 +
-                bobAmp * 0.8 * sin(2 * Double.pi * 1.8 * t + 0.8)
-            wobbleAmount = baseWobble + 0.006
-            eyeScale = 1.03
-            eyeOpenLeft = 1.03
-            eyeOpenRight = 1.03
-            entryAmount = 0.015
-
-        case .waiting:
-            expression = .attentive
-            gaze = FlatGreekPoint(
-                x: 0.55 * sin(2 * Double.pi * t / 3.6 + phase.stateC),
-                y: 0.08
+        let leanRot = spec.leanDegrees + pose.rotationDegrees
+        let poseM = FlatGreekRig.Affine.multiply(
+            FlatGreekRig.Affine.translate(pose.translation.x, pose.translation.y),
+            FlatGreekRig.Affine.multiply(
+                FlatGreekRig.Affine.rotate(degrees: leanRot),
+                FlatGreekRig.Affine.scale(pose.scaleX, pose.scaleY)
             )
-            rotation = sway + 5.4 * sin(2 * Double.pi * t / 2.8 + phase.stateA)
-            scaleDeltaX = -0.01
-            scaleDeltaY = -0.02
-            translationY = baseBob * 0.8
-            entryAmount = 0.010
-
-        case .happy:
-            expression = .happy
-            gaze = FlatGreekPoint(x: 0.18, y: 0.18)
-            let bounce = 0.5 - 0.5 * cos(2 * Double.pi * t / 1.1 + phase.stateB)
-            rotation = sway + 4.0 * sin(2 * Double.pi * t / 1.1 + phase.stateA)
-            scaleDeltaX = 0.02
-            scaleDeltaY = 0.01
-            pulseX = 0.03 * bounce
-            pulseY = 0.02 * bounce
-            translationY = baseBob + bobAmp * 1.2 * bounce
-            eyeScale = 1.04
-            eyeOpenLeft = 1.04
-            eyeOpenRight = 1.04
-            entryAmount = 0.018
-
-        case .celebrate:
-            expression = .laughing
-            gaze = FlatGreekPoint(x: 0.0, y: 0.32)
-            let hop = 0.5 - 0.5 * cos(2 * Double.pi * t / 1.5 + phase.stateA)
-            rotation = sway + 7.2 * sin(2 * Double.pi * t / 1.5 + phase.stateA + 0.5)
-            pulseX = 0.03 * sin(2 * Double.pi * t / 1.5 + phase.stateB)
-            pulseY = 0.02 * sin(2 * Double.pi * t / 1.5 + phase.stateB)
-            translationY = baseBob + bobAmp * 2.4 * hop
-            wobbleAmount = baseWobble + 0.010
-            eyeScale = 1.05
-            eyeOpenLeft = 1.05
-            eyeOpenRight = 1.05
-            entryAmount = 0.030
-
-        case .sleeping:
-            expression = .sleepy
-            gaze = FlatGreekPoint(x: 0.0, y: -0.15)
-            rotation = 1.0 * sin(2 * Double.pi * t / 4.4 + phase.sway)
-            translationY = baseBob * 0.45 - 0.02
-            wobbleAmount = max(0.008, baseWobble - 0.012)
-            eyeScale = 1.0
-            eyeOpenLeft = 0.05
-            eyeOpenRight = 0.05
-
-        case .wink:
-            expression = spec.restingExpression
-            gaze = FlatGreekPoint(x: 0.25, y: 0.12)
-            rotation = sway + 3.5 * sin(2 * Double.pi * t / 1.7 + phase.stateA)
-            scaleDeltaX = 0.01
-            let bounceWink = 0.5 - 0.5 * cos(2 * Double.pi * t / 0.9 + phase.stateB)
-            translationY = baseBob + bobAmp * 0.6 * bounceWink
-            eyeOpenLeft = 1.0
-            eyeOpenRight = 0.12
-            eyeScale = 1.0
-            entryAmount = 0.020
-
-        case .curious:
-            expression = .curious
-            gaze = FlatGreekPoint(x: 0.35, y: 0.35)
-            rotation = sway + 10.0 + 1.2 * sin(2 * Double.pi * t / 2.9 + phase.stateA)
-            scaleDeltaY = 0.01
-            translationY = baseBob + bobAmp * 0.35 * sin(2 * Double.pi * t / 2.2 + phase.stateB)
-            eyeScale = 1.12
-            eyeOpenLeft = 1.08
-            eyeOpenRight = 1.08
-            entryAmount = 0.020
-
-        case .surprised:
-            expression = .surprised
-            gaze = FlatGreekPoint(x: 0.0, y: 0.28)
-            scaleDeltaX = 0.05
-            scaleDeltaY = 0.06
-            pulseX = 0.015 * sin(2 * Double.pi * t / 1.7 + phase.stateA)
-            pulseY = pulseX
-            translationY = baseBob * 0.6 + 0.035 +
-                bobAmp * 0.4 * sin(2 * Double.pi * t / 1.4 + phase.stateB)
-            wobbleAmount = baseWobble + 0.004
-            eyeScale = 1.2
-            eyeOpenLeft = 1.25
-            eyeOpenRight = 1.25
-            entryAmount = 0.035
-
-        case .confused:
-            expression = .confused
-            gaze = FlatGreekPoint(
-                x: 0.5 * sin(2 * Double.pi * t / 2.7 + phase.stateC),
-                y: 0.06
-            )
-            rotation = sway + 5.5 * sin(2 * Double.pi * t / 3.4 + phase.stateA)
-            scaleDeltaX = -0.005 + 0.01 * sin(2 * Double.pi * t / 3.4 + phase.stateB)
-            translationY = baseBob * 0.8
-            entryAmount = 0.012
-
-        case .sad:
-            expression = .sad
-            gaze = FlatGreekPoint(x: 0.0, y: -0.35)
-            rotation = sway - 5.0 + 1.0 * sin(2 * Double.pi * t / 4.2 + phase.stateA)
-            scaleDeltaX = -0.015
-            scaleDeltaY = -0.035
-            translationY = baseBob * 0.4 - 0.035 +
-                bobAmp * 0.35 * sin(2 * Double.pi * t / 4.6 + phase.stateB)
-            wobbleAmount = baseWobble - 0.004
-            entryAmount = 0.008
-        }
-
-        // Gentle scale pop when entering a non-idle idle-cycle block (driven by
-        // block-local elapsed time); direct non-idle state calls have no block
-        // and therefore no entry envelope.
-        if blockIndex != nil && entryAmount > 0 {
-            let entry = exp(-max(0.0, elapsed) * 4.8)
-            let boost = entryAmount * entry
-            scaleDeltaX += boost
-            scaleDeltaY += boost
-        }
-
-        // Deterministic auto-blink from absolute time (continuous across cycle
-        // block boundaries). Skipped while sleeping; the winking right eye holds
-        // its closed value.
-        let blink = FlatGreekPhase.blinkFactor(time: t, phase: phase.blink)
-        var finalOpenLeft = eyeOpenLeft
-        var finalOpenRight = eyeOpenRight
-        if effectiveState != .sleeping {
-            finalOpenLeft *= blink
-            if effectiveState != .wink {
-                finalOpenRight *= blink
-            }
-        }
-
-        var scaleX = baseScaleX + scaleDeltaX + pulseX
-        var scaleY = baseScaleY + scaleDeltaY + pulseY
-        if !scaleX.isFinite { scaleX = 1 }
-        if !scaleY.isFinite { scaleY = 1 }
-        scaleX = FlatGreekGeometry.clamp(scaleX, 0.45, 1.7)
-        scaleY = FlatGreekGeometry.clamp(scaleY, 0.45, 1.7)
-
-        let finalGazeX = FlatGreekGeometry.clamp(gaze.x.isFinite ? gaze.x : 0, -1, 1)
-        let finalGazeY = FlatGreekGeometry.clamp(gaze.y.isFinite ? gaze.y : 0, -1, 1)
-        let finalEyeScale = FlatGreekGeometry.clamp(eyeScale.isFinite ? eyeScale : 1, 0.2, 2.5)
-        let finalOpenLeftClamped = FlatGreekGeometry.clamp(finalOpenLeft.isFinite ? finalOpenLeft : 1, 0.02, 2.0)
-        let finalOpenRightClamped = FlatGreekGeometry.clamp(finalOpenRight.isFinite ? finalOpenRight : 1, 0.02, 2.0)
-        let finalWobble = FlatGreekGeometry.clamp(wobbleAmount.isFinite ? wobbleAmount : 0.024, 0.008, 0.12)
-        let finalRotation = rotation.isFinite ? rotation : 0
-        let finalTranslationX = translationX.isFinite ? translationX : 0
-        let finalTranslationY = translationY.isFinite ? translationY : 0
-
-        return FlatGreekPose(
-            state: effectiveState,
-            expression: expression,
-            scaleX: scaleX,
-            scaleY: scaleY,
-            rotationDegrees: finalRotation,
-            translation: FlatGreekPoint(x: finalTranslationX, y: finalTranslationY),
-            wobbleAmount: finalWobble,
-            eyeOpenLeft: finalOpenLeftClamped,
-            eyeOpenRight: finalOpenRightClamped,
-            eyeScale: finalEyeScale,
-            gaze: FlatGreekPoint(x: finalGazeX, y: finalGazeY),
-            blockIndex: blockIndex
         )
-    }
+        let canvasM = FlatGreekRig.Affine.multiply(fit.toCanvas, poseM)
 
-    // MARK: - Render
-
-    /// Renders `pose` into a `FlatGreekFrame` (canvas polygons). `time` only
-    /// drives the body's radial wobble; parts and eyes are attached to the
-    /// rest contour and depend solely on the pose.
-    public static func render(spec: FlatGreekSpec, pose: FlatGreekPose, time: Double = 0) -> FlatGreekFrame {
-        let t = time.isFinite ? time : 0
-        let transform = FlatGreekGeometry.BodyTransform(spec: spec, pose: pose)
         var fills: [FlatGreekFill] = []
-        fills.reserveCapacity(spec.parts.count + 2)
-
-        // 1. Back parts (catalog order).
-        appendPartFills(layer: .back, spec: spec, transform: transform, fills: &fills)
-
-        // 2. Body silhouette.
-        let bodyLocal = FlatGreekGeometry.bodyLocalPoints(spec: spec, pose: pose, time: t)
-        var bodyCanvas: [FlatGreekPoint] = []
-        bodyCanvas.reserveCapacity(bodyLocal.count)
-        for point in bodyLocal {
-            bodyCanvas.append(transform.apply(point))
+        fills.reserveCapacity(rig.fills.count)
+        for fill in rig.fills {
+            let polys = fill.polygons.map { poly in
+                poly.map { canvasM.apply($0) }
+            }
+            fills.append(FlatGreekFill(color: fill.color, polygons: polys, evenOdd: fill.evenOdd))
         }
-        fills.append(FlatGreekFill(color: spec.palette.body, polygons: [bodyCanvas], evenOdd: false))
-
-        // 3. Body-layer parts (catalog order).
-        appendPartFills(layer: .body, spec: spec, transform: transform, fills: &fills)
-
-        // 4. Ivory eyes (solid fill, never a hole).
-        let eyePolygons = FlatGreekFace.eyePolygons(spec: spec, pose: pose)
-        fills.append(FlatGreekFill(color: spec.palette.ivory, polygons: eyePolygons, evenOdd: false))
-
-        // 5. Front parts (catalog order).
-        appendPartFills(layer: .front, spec: spec, transform: transform, fills: &fills)
-
-        var allPolygons: [[FlatGreekPoint]] = []
-        for fill in fills {
-            allPolygons.append(contentsOf: fill.polygons)
+        let eyePolygons = rig.eyes.map { poly in
+            poly.map { canvasM.apply($0) }
         }
-        let bounds = FlatGreekGeometry.bounds(of: allPolygons)
-
+        let allPolys = fills.flatMap { $0.polygons }
+        let bounds = FlatGreekRect(polygons: allPolys) ?? .zero
         return FlatGreekFrame(
             fills: fills,
             eyes: eyePolygons,
@@ -402,111 +104,507 @@ public enum FlatGreekEngine {
         )
     }
 
-    private static func appendPartFills(
-        layer: FlatGreekPartLayer,
-        spec: FlatGreekSpec,
-        transform: FlatGreekGeometry.BodyTransform,
-        fills: inout [FlatGreekFill]
-    ) {
-        for part in spec.parts where part.layer == layer {
-            let anchor = FlatGreekGeometry.anchorPoint(spec: spec, anchor: part.anchor)
-            let polygons = FlatGreekGeometry.partPolygons(part: part, anchor: anchor, transform: transform)
-            let color: FlatGreekRGB
-            switch part.ink {
-            case .accent:
-                color = spec.palette.accent
-            case .ink:
-                color = spec.palette.ink
-            case .ivory:
-                color = spec.palette.ivory
+    // MARK: - Rig geometry
+
+    struct RigGeometry {
+        var fills: [FlatGreekFill]
+        var eyes: [[FlatGreekPoint]]
+    }
+
+    /// Builds all fills in rig coordinates (+x right, +y up), before fit.
+    static func buildRigGeometry(spec: FlatGreekSpec, pose: FlatGreekPose) -> RigGeometry {
+        let colors = FlatGreekRig.deriveColors(spec.palette)
+        let light = FlatGreekRig.lightDirection
+        var fills: [FlatGreekFill] = []
+        fills.reserveCapacity(spec.lobes.count * 2 + spec.parts.count * 2 + 8)
+        var eyes: [[FlatGreekPoint]] = []
+
+        // 1. Back accents (behind the body: feathers, wings, curls, crystals…)
+        for part in spec.parts where part.layer == .back {
+            emitPart(part, colors: colors, pose: pose, into: &fills)
+        }
+
+        // 2. Clay lobes, back to front: base ellipse + crescent shadow
+        for lobe in spec.lobes {
+            let base = FlatGreekRig.ellipse(
+                cx: lobe.x, cy: lobe.y, rx: lobe.rx, ry: lobe.ry,
+                rotationDegrees: lobe.rotationDegrees, segments: 56
+            )
+            fills.append(FlatGreekFill(color: colors.body, polygon: base))
+            if lobe.shade > 0 {
+                let shadow = FlatGreekRig.shadePolygon(for: lobe, light: light)
+                fills.append(FlatGreekFill(color: colors.shade, polygon: shadow))
             }
-            fills.append(FlatGreekFill(color: color, polygons: polygons, evenOdd: false))
         }
-    }
 
-    // MARK: - Convenience frames
-
-    /// Builds the pose for `(spec, state, time)` and renders it. When
-    /// `state == .idle` the idle cycle is resolved (block index, state and
-    /// expression) inside `pose`.
-    public static func frame(spec: FlatGreekSpec, state: FlatGreekState = .idle, time: Double = 0) -> FlatGreekFrame {
-        let pose = FlatGreekEngine.pose(spec: spec, state: state, time: time)
-        return FlatGreekEngine.render(spec: spec, pose: pose, time: time)
-    }
-
-    public static func frame(god: FlatGreekGod, state: FlatGreekState = .idle, time: Double = 0) -> FlatGreekFrame {
-        let spec = FlatGreekCatalog.spec(for: god)
-        return FlatGreekEngine.frame(spec: spec, state: state, time: time)
-    }
-
-    public static func previewFrame(god: FlatGreekGod, state: FlatGreekState = .idle, time: Double = 0.6) -> FlatGreekFrame {
-        let spec = FlatGreekCatalog.spec(for: god)
-        return FlatGreekEngine.frame(spec: spec, state: state, time: time)
-    }
-}
-
-// MARK: - Deterministic per-god phases
-
-private struct FlatGreekPhase: Sendable {
-    let breath: Double
-    let sway: Double
-    let bob: Double
-    let drift: Double
-    let wobble: Double
-    let blink: Double
-    let stateA: Double
-    let stateB: Double
-    let stateC: Double
-
-    init(god: FlatGreekGod) {
-        let seed = FlatGreekPhase.fnv1a(god.rawValue)
-        breath = FlatGreekPhase.unit(seed, 1) * 2 * Double.pi
-        sway = FlatGreekPhase.unit(seed, 2) * 2 * Double.pi
-        bob = FlatGreekPhase.unit(seed, 3) * 2 * Double.pi
-        drift = FlatGreekPhase.unit(seed, 4) * 2 * Double.pi
-        wobble = FlatGreekPhase.unit(seed, 5) * 2 * Double.pi
-        // Offset within [0.5, 3.0]s of the 4.2s blink period so neither t = 0
-        // nor the 0.6s preview still lands inside a blink.
-        blink = 0.5 + FlatGreekPhase.unit(seed, 6) * 2.5
-        stateA = FlatGreekPhase.unit(seed, 7) * 2 * Double.pi
-        stateB = FlatGreekPhase.unit(seed, 8) * 2 * Double.pi
-        stateC = FlatGreekPhase.unit(seed, 9) * 2 * Double.pi
-    }
-
-    private static func fnv1a(_ string: String) -> UInt32 {
-        var hash: UInt32 = 2166136261
-        for byte in string.utf8 {
-            hash ^= UInt32(byte)
-            hash = hash &* 16777619
+        // 3. Front accents (wreaths, bands, flames, grapes, pomegranate…)
+        for part in spec.parts where part.layer == .front {
+            emitPart(part, colors: colors, pose: pose, into: &fills)
         }
-        return hash
+
+        // 4. Eyes: always solid ivory, drawn last, never holes.
+        let eyePolys = FlatGreekFace.eyePolygons(
+            face: spec.face,
+            expression: pose.expression,
+            gazeX: pose.gaze.x,
+            gazeY: pose.gaze.y,
+            openLeft: pose.eyeOpenLeft,
+            openRight: pose.eyeOpenRight,
+            eyeScale: pose.eyeScale,
+            tiltDelta: pose.eyeTilt,
+            gapScale: pose.eyeGapScale,
+            rollDelta: pose.eyeRoll,
+            dx: pose.faceOffset.x,
+            dy: pose.faceOffset.y
+        )
+        for poly in eyePolys {
+            fills.append(FlatGreekFill(color: colors.ivory, polygon: poly))
+            eyes.append(poly)
+        }
+        return RigGeometry(fills: fills, eyes: eyes)
     }
 
-    private static func scramble(_ value: UInt32) -> UInt32 {
-        var x = value
-        x = (x ^ (x >> 16)) &* 0x85EBCA6B
-        x = (x ^ (x >> 13)) &* 0xC2B2AE35
-        x = x ^ (x >> 16)
-        return x
+    private static func emitPart(
+        _ part: FlatGreekRigPart,
+        colors: FlatGreekColors,
+        pose: FlatGreekPose,
+        into fills: inout [FlatGreekFill]
+    ) {
+        let resolvedBase: FlatGreekRGB
+        let resolvedShade: FlatGreekRGB
+        switch part.ink {
+        case .accent:
+            resolvedBase = colors.accent
+            resolvedShade = colors.accentShade
+        case .accentLight:
+            resolvedBase = colors.accentLight
+            resolvedShade = colors.accentShade
+        case .body:
+            resolvedBase = colors.body
+            resolvedShade = colors.shade
+        case .bodyLight:
+            resolvedBase = colors.bodyLight
+            resolvedShade = colors.shade
+        }
+
+        let sway = pose.partSway * part.swing
+        var polys = part.polygons
+        if abs(sway) > 1e-9 {
+            polys = polys.map { poly in
+                poly.map { $0.rotated(around: crownPivot, degrees: sway) }
+            }
+        }
+        if part.extrude {
+            let beveled = polys.map { poly in
+                poly.map { FlatGreekPoint(x: $0.x + bevel.x, y: $0.y + bevel.y) }
+            }
+            fills.append(FlatGreekFill(color: resolvedShade, polygons: beveled))
+        }
+        fills.append(FlatGreekFill(color: resolvedBase, polygons: polys))
     }
 
-    private static func unit(_ seed: UInt32, _ salt: UInt32) -> Double {
-        let mixed = scramble(seed ^ (salt &* 0x9E3779B2))
-        return Double(mixed % 10000) / 10000.0
+    // MARK: - Auto-fit
+
+    struct Fit {
+        /// Canvas transform for rig-space points at rest.
+        let toCanvas: FlatGreekRig.Affine
+        let scale: Double
+        let restBox: FlatGreekRect
     }
 
-    /// Smooth triangular eyelid closure: 1 -> 0.08 -> 1 over `duration` seconds
-    /// every `period` seconds, phase-shifted by `phase`.
-    static func blinkFactor(time: Double, phase: Double) -> Double {
-        let period = 4.2
-        let duration = 0.16
-        let t = time.isFinite ? time : 0
-        let offset = phase.isFinite ? phase : 0
-        var local = (t + offset).truncatingRemainder(dividingBy: period)
-        if local < 0 { local += period }
-        if local >= duration || !local.isFinite { return 1 }
-        let progress = min(1, max(0, local / duration))
-        let triangle = progress < 0.5 ? progress * 2 : (1 - progress) * 2
-        return 1 - 0.92 * triangle
+    static func restFit(spec: FlatGreekSpec) -> Fit {
+        let restPose = FlatGreekPose(
+            state: .idle,
+            expression: spec.restingExpression
+        )
+        let rig = buildRigGeometry(spec: spec, pose: restPose)
+        let leanM = FlatGreekRig.Affine.rotate(degrees: spec.leanDegrees)
+
+        var minX = Double.infinity
+        var minY = Double.infinity
+        var maxX = -Double.infinity
+        var maxY = -Double.infinity
+        for fill in rig.fills {
+            for poly in fill.polygons {
+                for p in poly {
+                    let q = leanM.apply(p)
+                    if q.x < minX { minX = q.x }
+                    if q.x > maxX { maxX = q.x }
+                    if q.y < minY { minY = q.y }
+                    if q.y > maxY { maxY = q.y }
+                }
+            }
+        }
+        guard minX.isFinite, maxX > minX, maxY > minY else {
+            return Fit(
+                toCanvas: FlatGreekRig.Affine(a: 1, b: 0, c: 0, d: -1, e: 256, f: 256),
+                scale: 1,
+                restBox: FlatGreekRect(minX: -1, minY: -1, maxX: 1, maxY: 1)
+            )
+        }
+        let width = maxX - minX
+        let height = maxY - minY
+        let s = min(fitSize / width, fitSize / height)
+        let bcx = (minX + maxX) * 0.5
+        let bcy = (minY + maxY) * 0.5
+        let toCanvas = FlatGreekRig.Affine(
+            a: s, b: 0,
+            c: 0, d: -s,
+            e: fitCenterX - s * bcx,
+            f: fitCenterY + s * bcy
+        )
+        return Fit(
+            toCanvas: toCanvas,
+            scale: s,
+            restBox: FlatGreekRect(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
+        )
+    }
+
+    // MARK: - Animation helpers
+
+    static func positiveMod(_ value: Double, _ period: Double) -> Double {
+        guard period > 1e-9 else { return 0 }
+        let r = value.truncatingRemainder(dividingBy: period)
+        return r < 0 ? r + period : r
+    }
+
+    static let twoPi = 2 * Double.pi
+
+    static func phaseOffset(for god: FlatGreekGod) -> Double {
+        let idx = FlatGreekGod.allCases.firstIndex(of: god) ?? 0
+        return Double(idx) * 0.37
+    }
+
+    /// Periodic eye blink factor: 1 while open, dipping toward 0.1 during a
+    /// short deterministic blink window.
+    static func blinkFactor(time: Double, phase: Double, period: Double = 3.4, window: Double = 0.26) -> Double {
+        let s = positiveMod(time + phase * 1.7, period)
+        guard s < window else { return 1 }
+        let u = s / window
+        let dip = pow(max(0, sin(Double.pi * u)), 0.75)
+        return 1 - 0.90 * dip
+    }
+
+    /// Idle cycle: walks `spec.cycle` blocks by time, returning a pose whose
+    /// state stays `.idle` with `blockIndex` set to the active block.
+    static func idleCyclePose(spec: FlatGreekSpec, time: Double, phase: Double) -> FlatGreekPose {
+        let blocks = spec.cycle
+        let total = blocks.reduce(0) { $0 + max(0.05, $1.duration) }
+        guard total > 0 else { return idleBasePose(spec: spec, t: time, phase: phase, blockIndex: nil) }
+        let u = positiveMod(time, total)
+        var acc = 0.0
+        for (idx, block) in blocks.enumerated() {
+            let d = max(0.05, block.duration)
+            if u < acc + d {
+                if block.state == .idle {
+                    return idleBasePose(spec: spec, t: time, phase: phase, blockIndex: idx)
+                }
+                var p = behaviorPose(spec: spec, state: block.state, t: time, phase: phase)
+                p.state = .idle
+                p.blockIndex = idx
+                return p
+            }
+            acc += d
+        }
+        return idleBasePose(spec: spec, t: time, phase: phase, blockIndex: blocks.count - 1)
+    }
+
+    /// Gentle resting pose used inside the idle cycle: breathing, slow sway
+    /// of the crown accents, a wandering up-right gaze and auto-blinks.
+    static func idleBasePose(spec: FlatGreekSpec, t: Double, phase: Double, blockIndex: Int?) -> FlatGreekPose {
+        let breath = sin(twoPi * t / 3.6)
+        let sway = sin(twoPi * t / 7.2)
+        let blink = blinkFactor(time: t, phase: phase)
+        let gazeX = 0.22 + 0.14 * sin(twoPi * t / 5.6)
+        let gazeY = 0.16 + 0.10 * sin(twoPi * t / 4.6 + 0.8)
+        return FlatGreekPose(
+            state: .idle,
+            expression: spec.restingExpression,
+            rotationDegrees: 1.6 * sway,
+            scaleX: 1 - 0.012 * breath,
+            scaleY: 1 + 0.022 * breath,
+            translation: FlatGreekPoint(x: 0, y: 0.016 * sin(twoPi * t / 3.6 + 0.5)),
+            eyeOpenLeft: blink,
+            eyeOpenRight: blink,
+            eyeScale: 1,
+            gaze: FlatGreekPoint(x: gazeX, y: gazeY),
+            eyeTilt: 0.6 * sin(twoPi * t / 5.6),
+            eyeGapScale: 1,
+            eyeRoll: 0,
+            faceOffset: .zero,
+            partSway: 2.2 * sin(twoPi * t / 3.6 - 0.6),
+            blockIndex: blockIndex
+        )
+    }
+
+    /// Animates a non-idle state at phase-shifted local time `t`.
+    static func behaviorPose(
+        spec: FlatGreekSpec,
+        state: FlatGreekState,
+        t: Double,
+        phase: Double
+    ) -> FlatGreekPose {
+        let blink = blinkFactor(time: t, phase: phase)
+        switch state {
+        case .idle:
+            return idleBasePose(spec: spec, t: t, phase: phase, blockIndex: nil)
+
+        case .thinking:
+            // Pondering: slow lean, eyes drifting up-right, head tilting.
+            let gazeX = 0.48 + 0.12 * sin(twoPi * t / 2.8)
+            let gazeY = 0.52 + 0.08 * sin(twoPi * t / 3.4 + 0.6)
+            return FlatGreekPose(
+                state: .thinking,
+                expression: .attentive,
+                rotationDegrees: -2.0 + 3.0 * sin(twoPi * t / 3.2),
+                scaleX: 1 - 0.008 * sin(twoPi * t / 3.2),
+                scaleY: 1 + 0.014 * sin(twoPi * t / 3.2),
+                translation: FlatGreekPoint(x: 0, y: 0.018 * sin(twoPi * t / 2.4 + 0.4)),
+                eyeOpenLeft: blink,
+                eyeOpenRight: blink,
+                eyeScale: 1.02,
+                gaze: FlatGreekPoint(x: gazeX, y: gazeY),
+                eyeTilt: 2.0 + 1.4 * sin(twoPi * t / 3.2),
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 1.8 * sin(twoPi * t / 3.2 - 0.7)
+            )
+
+        case .working:
+            // Focused rhythmic pump, eyes down on the task.
+            let beat = sin(twoPi * t * 2.2)
+            return FlatGreekPose(
+                state: .working,
+                expression: .attentive,
+                rotationDegrees: -1.8 + 1.2 * sin(twoPi * t * 1.1),
+                scaleX: 1 + 0.020 * beat,
+                scaleY: 1 - 0.020 * beat,
+                translation: FlatGreekPoint(x: 0, y: 0.012 * sin(twoPi * t * 2.2 + 0.6)),
+                eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 4.6),
+                eyeOpenRight: blinkFactor(time: t, phase: phase, period: 4.6),
+                eyeScale: 0.99,
+                gaze: FlatGreekPoint(x: 0.02, y: -0.16),
+                eyeTilt: -1.5,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 1.6 * sin(twoPi * t * 1.1 - 0.5)
+            )
+
+        case .streaming:
+            // Energetic output: quick bounce, wide excited eyes up-right.
+            let beat = sin(twoPi * t * 2.0)
+            return FlatGreekPose(
+                state: .streaming,
+                expression: .excited,
+                rotationDegrees: -3.0 + 2.4 * sin(twoPi * t * 1.0),
+                scaleX: 1 - 0.016 * beat,
+                scaleY: 1 + 0.030 * beat,
+                translation: FlatGreekPoint(x: 0, y: 0.028 * beat),
+                eyeOpenLeft: 1,
+                eyeOpenRight: 1,
+                eyeScale: 1.03 + 0.02 * sin(twoPi * t * 1.0),
+                gaze: FlatGreekPoint(x: 0.14, y: 0.40),
+                eyeTilt: 1.0,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 3.6 * sin(twoPi * t * 2.0 - 0.7)
+            )
+
+        case .waiting:
+            // Patient look-around: slow gaze drift, regular relaxed blinks.
+            let gazeX = 0.30 + 0.22 * sin(twoPi * t / 3.6)
+            let sway = sin(twoPi * t / 4.8)
+            return FlatGreekPose(
+                state: .waiting,
+                expression: .attentive,
+                rotationDegrees: 1.4 * sway,
+                scaleX: 1 - 0.008 * sin(twoPi * t / 3.0),
+                scaleY: 1 + 0.014 * sin(twoPi * t / 3.0),
+                translation: FlatGreekPoint(x: 0, y: 0.010 * sin(twoPi * t / 3.0 + 0.4)),
+                eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 2.4),
+                eyeOpenRight: blinkFactor(time: t, phase: phase, period: 2.4),
+                eyeScale: 1.0,
+                gaze: FlatGreekPoint(x: gazeX, y: 0.06),
+                eyeTilt: 1.2 * sway,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 1.8 * sin(twoPi * t / 4.8 - 0.6)
+            )
+
+        case .happy:
+            // Cheerful squash-and-stretch bounce with ∩ smile eyes.
+            let beat = sin(twoPi * t * 1.25)
+            return FlatGreekPose(
+                state: .happy,
+                expression: .happy,
+                rotationDegrees: -2.5 + 2.0 * sin(twoPi * t * 0.625),
+                scaleX: 1 - 0.020 * beat,
+                scaleY: 1 + 0.036 * beat,
+                translation: FlatGreekPoint(x: 0, y: 0.030 * beat),
+                eyeOpenLeft: 1,
+                eyeOpenRight: 1,
+                eyeScale: 1.02,
+                gaze: FlatGreekPoint(x: 0.18, y: 0.24),
+                eyeTilt: 0,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 4.0 * sin(twoPi * t * 1.25 - 0.8)
+            )
+
+        case .celebrate:
+            // Victory hop: stretch on the way up, squash on landing, wiggle.
+            let beat = sin(twoPi * t * 1.25)
+            let hop = max(0, beat)
+            return FlatGreekPose(
+                state: .celebrate,
+                expression: .laughing,
+                rotationDegrees: 3.5 * sin(twoPi * t * 0.625),
+                scaleX: 1 - 0.035 * beat,
+                scaleY: 1 + 0.060 * beat,
+                translation: FlatGreekPoint(x: 0, y: 0.055 * hop),
+                eyeOpenLeft: 1,
+                eyeOpenRight: 1,
+                eyeScale: 1.03,
+                gaze: FlatGreekPoint(x: 0.05, y: 0.32),
+                eyeTilt: 0,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 6.0 * sin(twoPi * t * 1.25 - 0.9)
+            )
+
+        case .sleeping:
+            // Slow deep breathing, drooping lean, ∪ sleepy arcs.
+            let breath = sin(twoPi * t / 3.6)
+            return FlatGreekPose(
+                state: .sleeping,
+                expression: .sleepy,
+                rotationDegrees: 4.5 + 1.2 * sin(twoPi * t / 3.6 - 0.4),
+                scaleX: 1 + 0.020 * breath,
+                scaleY: 0.955 + 0.032 * breath,
+                translation: FlatGreekPoint(x: 0, y: -0.026 + 0.014 * breath),
+                eyeOpenLeft: 1,
+                eyeOpenRight: 1,
+                eyeScale: 1.0,
+                gaze: FlatGreekPoint(x: 0.0, y: -0.35),
+                eyeTilt: 0,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 1.8 * sin(twoPi * t / 3.6 - 0.9)
+            )
+
+        case .wink:
+            // Playful wink: right eye closed (with a rare peeking pulse).
+            let beat = sin(twoPi * t * 1.5)
+            let peek = pow(max(0, sin(twoPi * t / 1.6)), 16)
+            return FlatGreekPose(
+                state: .wink,
+                expression: .neutral,
+                rotationDegrees: -3.0 + 2.5 * sin(twoPi * t * 1.5),
+                scaleX: 1 - 0.014 * beat,
+                scaleY: 1 + 0.026 * beat,
+                translation: FlatGreekPoint(x: 0, y: 0.020 * abs(beat)),
+                eyeOpenLeft: 1.05,
+                eyeOpenRight: 0.14 + 0.45 * peek,
+                eyeScale: 1.0,
+                gaze: FlatGreekPoint(x: 0.30, y: 0.16),
+                eyeTilt: 0,
+                eyeGapScale: 1,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 2.6 * sin(twoPi * t * 1.5 - 0.7)
+            )
+
+        case .curious:
+            // Inquisitive head tilt with an upward sideways look.
+            let tilt = sin(twoPi * t / 2.4)
+            return FlatGreekPose(
+                state: .curious,
+                expression: .curious,
+                rotationDegrees: 5.5 + 2.5 * tilt,
+                scaleX: 1.0,
+                scaleY: 1.01 + 0.010 * sin(twoPi * t / 1.6),
+                translation: FlatGreekPoint(x: 0.012 * tilt, y: 0.014 * sin(twoPi * t / 1.6)),
+                eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 3.2),
+                eyeOpenRight: blinkFactor(time: t, phase: phase, period: 3.2),
+                eyeScale: 1.02,
+                gaze: FlatGreekPoint(x: 0.42 + 0.06 * tilt, y: 0.32),
+                eyeTilt: 2.0,
+                eyeGapScale: 1.0,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 2.4 * sin(twoPi * t / 2.4 - 0.6)
+            )
+
+        case .surprised:
+            // Startled pop: puff up, jitter, wide eyes.
+            let pulse = sin(twoPi * t / 1.2)
+            let jitter = sin(twoPi * t * 4.0)
+            return FlatGreekPose(
+                state: .surprised,
+                expression: .surprised,
+                rotationDegrees: 0.8 * jitter,
+                scaleX: 1.035 + 0.020 * pulse,
+                scaleY: 1.045 + 0.020 * pulse,
+                translation: FlatGreekPoint(x: 0, y: 0.036 + 0.022 * sin(twoPi * t / 0.8)),
+                eyeOpenLeft: 1.04,
+                eyeOpenRight: 1.04,
+                eyeScale: 1.04 + 0.05 * sin(twoPi * t / 1.2),
+                gaze: FlatGreekPoint(x: 0.05, y: 0.30),
+                eyeTilt: 0,
+                eyeGapScale: 1.03,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 4.6 * sin(twoPi * t * 2.0 - 0.5)
+            )
+
+        case .confused:
+            // Puzzled: head tilts left and right, uneven eyes scan sideways.
+            let tilt = sin(twoPi * t / 2.8)
+            return FlatGreekPose(
+                state: .confused,
+                expression: .confused,
+                rotationDegrees: 4.5 * tilt,
+                scaleX: 1.0,
+                scaleY: 1.0 + 0.010 * sin(twoPi * t / 2.8 + 0.7),
+                translation: FlatGreekPoint(x: 0.022 * tilt, y: 0.010 * sin(twoPi * t / 1.4)),
+                eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 3.0),
+                eyeOpenRight: blinkFactor(time: t, phase: phase, period: 3.0),
+                eyeScale: 1.0,
+                gaze: FlatGreekPoint(x: 0.26 * tilt + 0.05, y: 0.06),
+                eyeTilt: 1.6 * sin(twoPi * t / 2.8 + 0.5),
+                eyeGapScale: 1.0,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 2.0 * sin(twoPi * t / 2.8 - 0.8)
+            )
+
+        case .sad:
+            // Drooping sigh: slumped lean, downcast gaze, slow sway.
+            let sigh = sin(twoPi * t / 4.0)
+            return FlatGreekPose(
+                state: .sad,
+                expression: .sad,
+                rotationDegrees: 4.0 + 1.2 * sigh,
+                scaleX: 1.015,
+                scaleY: 0.965 + 0.010 * sigh,
+                translation: FlatGreekPoint(x: 0, y: -0.045 + 0.012 * sigh),
+                eyeOpenLeft: blinkFactor(time: t, phase: phase, period: 4.4),
+                eyeOpenRight: blinkFactor(time: t, phase: phase, period: 4.4),
+                eyeScale: 0.98,
+                gaze: FlatGreekPoint(x: 0.0, y: -0.35),
+                eyeTilt: -2.0,
+                eyeGapScale: 1.0,
+                eyeRoll: 0,
+                faceOffset: .zero,
+                partSway: 1.6 * sin(twoPi * t / 4.0 - 1.0)
+            )
+        }
     }
 }

@@ -1,1086 +1,781 @@
 import Foundation
 
-// MARK: - Flat Greek catalog
+// MARK: - Flat Greek Catalog (v2 — cel-shaded clay / enamel relics)
+//
+// Rig specs for all 15 gods. Every god is built from:
+//   1. a handful of clay lobes (cloud puffs, robes, waves, wings…),
+//   2. a few beveled accent solids that hug the silhouette and brow,
+//   3. one signature crown ornament rising above the head.
+// Coordinates are rig units (+x right, +y up, body radius ~1). The engine
+// auto-fits every god into the same 448pt box on the 512 canvas.
+//
+// Materials: body / bodyLight share the base clay; accent / accentLight are
+// the "enamel" ornament tones. No hands, no weapons — decorations grow out
+// of the body, brow or crown.
 
-/// Hand-authored catalog of the fifteen Flat Greek Olympians.
-///
-/// Every god is a pure flat emblem: a radial-harmonic body silhouette, three
-/// inks (`body`, `accent`, `ink`) plus shared ivory eyes, and four to eight
-/// embedded motif parts. No hands, no weapons, no outlines, no gradients.
-///
-/// `spec(for:)` and `all` are computed fresh on every access: no mutable
-/// global state, fully deterministic and `Sendable`-safe.
+private typealias Rig = FlatGreekRig
+
+private func lobe(
+    _ x: Double, _ y: Double, _ rx: Double, _ ry: Double,
+    rot: Double = 0, s: Double = 0.27
+) -> FlatGreekLobe {
+    FlatGreekLobe(x: x, y: y, rx: rx, ry: ry, rotationDegrees: rot, shade: s)
+}
+
+private func fPart(
+    _ ink: FlatGreekInk = .accent,
+    _ polygon: [FlatGreekPoint],
+    layer: FlatGreekPartLayer = .front,
+    extrude: Bool = true,
+    swing: Double = 1,
+    name: String = "part"
+) -> FlatGreekRigPart {
+    FlatGreekRigPart(
+        name: name, layer: layer, ink: ink,
+        polygon: polygon, extrude: extrude, swing: swing
+    )
+}
+
+private func leaf(
+    _ rootX: Double, _ rootY: Double, _ tipX: Double, _ tipY: Double,
+    _ halfWidth: Double, _ profile: Rig.PetalProfile = .leaf,
+    _ bend: Double = 0, _ segments: Int = 14
+) -> [FlatGreekPoint] {
+    Rig.petal(
+        rootX: rootX, rootY: rootY, tipX: tipX, tipY: tipY,
+        halfWidth: halfWidth, profile: profile, bend: bend, segments: segments
+    )
+}
+
+private func rleaf(
+    _ cx: Double, _ cy: Double, _ angleFromUp: Double,
+    _ rootRadius: Double, _ tipRadius: Double, _ halfWidth: Double,
+    _ profile: Rig.PetalProfile = .leaf, _ bend: Double = 0
+) -> [FlatGreekPoint] {
+    Rig.radiatingLeaf(
+        cx: cx, cy: cy, angleFromUp: angleFromUp,
+        rootRadius: rootRadius, tipRadius: tipRadius,
+        halfWidth: halfWidth, profile: profile, bend: bend
+    )
+}
+
+private func band(
+    _ cx: Double, _ cy: Double, _ radius: Double, _ thickness: Double,
+    _ centerDeg: Double, _ halfDeg: Double, _ segments: Int = 24
+) -> [FlatGreekPoint] {
+    Rig.arcBand(
+        cx: cx, cy: cy, radius: radius, thickness: thickness,
+        centerDeg: centerDeg, halfDeg: halfDeg, segments: segments
+    )
+}
+
+private func spike(
+    _ cx: Double, _ cy: Double, _ angleDeg: Double, _ rRoot: Double,
+    _ length: Double, _ halfWidth: Double,
+    taper: Double = 0.72, roundTip: Bool = true
+) -> [FlatGreekPoint] {
+    Rig.radialPoint(
+        cx: cx, cy: cy, angleDeg: angleDeg, rRoot: rRoot, length: length,
+        halfWidth: halfWidth, taper: taper, roundTip: roundTip
+    )
+}
+
 public enum FlatGreekCatalog {
-    /// All fifteen gods in `FlatGreekGod.allCases` order.
-    public static var all: [FlatGreekSpec] {
-        FlatGreekGod.allCases.map { spec(for: $0) }
-    }
 
-    /// Returns the deterministic avatar spec for `god`.
     public static func spec(for god: FlatGreekGod) -> FlatGreekSpec {
         switch god {
-        case .zeus: return zeus
-        case .hera: return hera
-        case .poseidon: return poseidon
-        case .demeter: return demeter
-        case .athena: return athena
-        case .apollo: return apollo
-        case .artemis: return artemis
-        case .ares: return ares
-        case .aphrodite: return aphrodite
-        case .hephaestus: return hephaestus
-        case .hermes: return hermes
-        case .dionysus: return dionysus
-        case .hades: return hades
-        case .persephone: return persephone
-        case .hestia: return hestia
+        case .zeus: return zeus()
+        case .hera: return hera()
+        case .poseidon: return poseidon()
+        case .demeter: return demeter()
+        case .athena: return athena()
+        case .apollo: return apollo()
+        case .artemis: return artemis()
+        case .ares: return ares()
+        case .aphrodite: return aphrodite()
+        case .hephaestus: return hephaestus()
+        case .hermes: return hermes()
+        case .dionysus: return dionysus()
+        case .hades: return hades()
+        case .persephone: return persephone()
+        case .hestia: return hestia()
         }
     }
 
-    // MARK: - Construction helpers
-
-    private static func palette(
-        body: UInt32,
-        accent: UInt32,
-        ink: UInt32,
-        ivory: UInt32 = 0xF7F2E8
-    ) -> FlatGreekPalette {
-        FlatGreekPalette(
-            body: FlatGreekRGB(hex: body),
-            accent: FlatGreekRGB(hex: accent),
-            ink: FlatGreekRGB(hex: ink),
-            ivory: FlatGreekRGB(hex: ivory)
-        )
+    public static func allSpecs() -> [FlatGreekSpec] {
+        FlatGreekGod.allCases.map { spec(for: $0) }
     }
 
-    /// Grok-like up-right eye pair shared by all fifteen gods: pair centre
-    /// (0.14, 0.10) body units, gap 0.42, 0.21 x 0.46 pills, +24 degree tilt.
-    private static var standardEye: FlatGreekEyeSpec {
-        FlatGreekEyeSpec(
-            center: FlatGreekPoint(x: 0.14, y: 0.10),
-            gap: 0.42,
-            size: FlatGreekPoint(x: 0.21, y: 0.46),
-            tiltDegrees: 24
-        )
+    /// Resolved 8-tone palette for a god.
+    public static func colors(for god: FlatGreekGod) -> FlatGreekColors {
+        FlatGreekRig.deriveColors(spec(for: god).palette)
     }
 
-    private static func makeSpec(
-        god: FlatGreekGod,
-        palette: FlatGreekPalette,
-        radius: Double,
-        harmonics: [FlatGreekHarmonic],
-        wobble: Double,
-        parts: [FlatGreekPart],
-        cycle: [FlatGreekBlock],
-        restingExpression: FlatGreekExpression,
-        bobAmplitude: Double
-    ) -> FlatGreekSpec {
-        FlatGreekSpec(
-            god: god,
-            palette: palette,
-            radius: radius,
-            harmonics: harmonics,
-            wobble: wobble,
-            parts: parts,
-            eye: standardEye,
-            cycle: cycle,
-            restingExpression: restingExpression,
-            bobAmplitude: bobAmplitude
-        )
-    }
+    // MARK: - Zeus — storm cloud + curved three-point crown
 
-    private static func harmonic(_ frequency: Int, _ amplitude: Double, _ phase: Double = 0) -> FlatGreekHarmonic {
-        FlatGreekHarmonic(frequency: frequency, amplitude: amplitude, phase: phase)
-    }
-
-    private static func part(
-        _ name: String,
-        _ layer: FlatGreekPartLayer,
-        _ ink: FlatGreekInk,
-        _ angle: Double,
-        _ radial: Double,
-        _ shapes: [FlatGreekShape]
-    ) -> FlatGreekPart {
-        FlatGreekPart(
-            name: name,
-            layer: layer,
-            ink: ink,
-            anchor: FlatGreekAnchor(angleDegrees: angle, radial: radial),
-            shapes: shapes
-        )
-    }
-
-    private static func polygon(_ points: (Double, Double)...) -> FlatGreekShape {
-        .polygon(points.map { FlatGreekPoint(x: $0.0, y: $0.1) })
-    }
-
-    private static func ellipse(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double) -> FlatGreekShape {
-        .ellipse(center: FlatGreekPoint(x: x, y: y), radii: FlatGreekPoint(x: rx, y: ry))
-    }
-
-    private static func capsule(
-        _ ax: Double,
-        _ ay: Double,
-        _ bx: Double,
-        _ by: Double,
-        _ radius: Double
-    ) -> FlatGreekShape {
-        .capsule(a: FlatGreekPoint(x: ax, y: ay), b: FlatGreekPoint(x: bx, y: by), radius: radius)
-    }
-
-    private static func crescent(
-        _ x: Double,
-        _ y: Double,
-        _ radius: Double,
-        _ ox: Double,
-        _ oy: Double,
-        _ bite: Double
-    ) -> FlatGreekShape {
-        .crescent(
-            center: FlatGreekPoint(x: x, y: y),
-            radius: radius,
-            offset: FlatGreekPoint(x: ox, y: oy),
-            biteRadius: bite
-        )
-    }
-
-    private static func block(_ state: FlatGreekState, _ duration: Double) -> FlatGreekBlock {
-        FlatGreekBlock(state: state, duration: duration)
-    }
-
-    // MARK: - Gods
-
-    // MARK: - Zeus
-    // Intent: King of Olympus: cloud-lobe silhouette with a golden thunder-crown woven behind the brow; ink cloud-belly swirl and cheek bolts.
-    // Motifs: bolt-crown, cloud-puffs, cloud-belly, brow-gem, cheek-bolts, crown-band.
-    private static var zeus: FlatGreekSpec {
-        makeSpec(
+    private static func zeus() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.48, 0.56, 0.44, 0.40, rot: -10),
+            lobe(0.44, 0.58, 0.36, 0.34, rot: 8),
+            lobe(-0.92, 0.04, 0.40, 0.36, rot: -12),
+            lobe(0.90, -0.08, 0.34, 0.32, rot: 10),
+            lobe(-0.62, -0.50, 0.48, 0.44, rot: -6),
+            lobe(0.54, -0.56, 0.38, 0.34, rot: 8),
+            lobe(-0.04, -0.76, 0.42, 0.36, rot: 0),
+            lobe(-0.02, -0.04, 0.90, 0.78, rot: 3, s: 0.34),
+        ]
+        let bcx = -0.02
+        let bcy = -1.30
+        let bandR = 2.10
+        let bandPoly = band(bcx, bcy, bandR, 0.23, 90, 16, 26)
+        let bandShine = band(bcx, bcy, bandR + 0.02, 0.05, 101, 4.2, 8)
+        let points = [
+            spike(bcx, bcy, 90 + 11.5, bandR + 0.02, 0.44, 0.098),
+            spike(bcx, bcy, 90 - 11.5, bandR + 0.02, 0.44, 0.098),
+            spike(bcx, bcy, 90, bandR + 0.02, 0.68, 0.125),
+        ]
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in points.enumerated() {
+            parts.append(fPart(.accent, p, name: "crownPoint\(i)"))
+        }
+        parts.append(fPart(.accent, bandPoly, name: "crownBand"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "crownShine"))
+        return FlatGreekSpec(
             god: .zeus,
-            palette: palette(body: 0x4B5BEF, accent: 0xF5C24A, ink: 0x1E2466),
-            radius: 126,
-            harmonics: [
-                harmonic(2, 0.055, 0.4),
-                harmonic(3, 0.06, 1.2),
-                harmonic(5, 0.035, 0.2),
-            ],
-            wobble: 1.0,
-            parts: [
-                part("bolt-crown", .back, .accent, 90, 0.86, [
-                    polygon(
-                        (-0.075, -0.06), (0.06, -0.06), (0.02, 0.1), (0.12, 0.1), (-0.02, 0.44), (0.01, 0.18),
-                        (-0.09, 0.18),
-                    ),
-                    polygon(
-                        (-0.24, -0.04), (-0.15, -0.04), (-0.18, 0.08), (-0.1, 0.08), (-0.24, 0.34),
-                        (-0.21, 0.16), (-0.29, 0.16),
-                    ),
-                    polygon(
-                        (0.24, -0.04), (0.15, -0.04), (0.18, 0.08), (0.29, 0.16), (0.21, 0.16), (0.24, 0.34),
-                        (0.1, 0.08),
-                    ),
-                ]),
-                part("cloud-puffs", .back, .accent, 90, 0.86, [
-                    ellipse(-0.34, 0.06, 0.15, 0.13),
-                    ellipse(0.34, 0.06, 0.15, 0.13),
-                ]),
-                part("cloud-belly", .body, .ink, 270, 0.52, [
-                    ellipse(0.0, -0.02, 0.3, 0.17),
-                    ellipse(-0.17, 0.07, 0.15, 0.11),
-                    ellipse(0.16, 0.05, 0.16, 0.11),
-                ]),
-                part("brow-gem", .front, .accent, 90, 0.72, [
-                    polygon((0.0, 0.11), (0.075, 0.01), (0.0, -0.09), (-0.075, 0.01)),
-                ]),
-                part("cheek-bolts", .front, .ink, 270, 0.42, [
-                    polygon(
-                        (-0.4, -0.02), (-0.34, -0.02), (-0.36, 0.04), (-0.31, 0.04), (-0.4, 0.16),
-                        (-0.38, 0.09), (-0.43, 0.09),
-                    ),
-                    polygon(
-                        (0.4, -0.02), (0.34, -0.02), (0.36, 0.04), (0.31, 0.04), (0.4, 0.16), (0.38, 0.09),
-                        (0.43, 0.09),
-                    ),
-                ]),
-                part("crown-band", .front, .ink, 90, 0.62, [capsule(-0.36, 0.0, 0.36, 0.0, 0.035)]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.34),
-                block(.idle, 1.8),
-                block(.curious, 1.4),
-                block(.idle, 1.8),
-                block(.celebrate, 1.3),
-            ],
-            restingExpression: .attentive,
-            bobAmplitude: 0.04
+            palette: FlatGreekPalette(
+                body: 0x4B5BEF, accent: 0xF5B93B, ink: 0x1E1B4B, ivory: 0xFFF7E8,
+                accentShade: 0xD98F22, accentLight: 0xF7DF9E
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.04, y: 0.02),
+            leanDegrees: -5
         )
     }
 
-    // MARK: - Hera
-    // Intent: Queen of Olympus: stately wide silhouette with a peacock-feather fan and ink feather-eyes behind the head; diadem and embedded peacock rings.
-    // Motifs: peacock-fan, peacock-eyes, peacock-rings, peacock-pupils, diadem, diadem-gem, diadem-ribbons.
-    private static var hera: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Hera — draped teal queen + peacock feather fan
+
+    private static func hera() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.62, -0.34, 0.42, 0.56, rot: 14),
+            lobe(0.60, -0.38, 0.40, 0.54, rot: -12),
+            lobe(-0.02, -0.78, 0.40, 0.32, rot: 0, s: 0.26),
+            lobe(0.0, -0.04, 0.86, 0.80, rot: 0, s: 0.34),
+        ]
+        let fcx = 0.0
+        let fcy = 0.16
+        let fanAngles: [Double] = [-80, -42, 0, 42, 80]
+        let fanTips: [Double] = [1.32, 1.76, 2.00, 1.76, 1.32]
+        var feathers: [FlatGreekPoint] = []
+        var eyes: [FlatGreekPoint] = []
+        var seeds: [FlatGreekPoint] = []
+        for i in 0..<fanAngles.count {
+            let a = fanAngles[i]
+            let tipR = fanTips[i]
+            feathers.append(rleaf(fcx, fcy, a, 0.36, tipR, 0.185, .feather))
+            let tipPos = Rig.polar(cx: fcx, cy: fcy, angleFromUpDegrees: a, radius: tipR - 0.27)
+            let tipIn = Rig.polar(cx: fcx, cy: fcy, angleFromUpDegrees: a, radius: tipR - 0.10)
+            eyes.append(leaf(tipIn.x, tipIn.y, tipPos.x, tipPos.y, 0.115, .drop, 0, 10))
+            seeds.append(Rig.ellipse(cx: tipPos.x, cy: tipPos.y, rx: 0.052, ry: 0.052, rotationDegrees: 0, segments: 14))
+        }
+        let bcy = -1.25
+        let bandR = 2.0
+        let bandPoly = band(0, bcy, bandR, 0.165, 90, 13, 24)
+        let bandShine = band(0, bcy, bandR + 0.018, 0.042, 99, 4.4, 8)
+        let jewel = leaf(0, 0.70, 0, 0.92, 0.085, .drop, 0, 10)
+
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in feathers.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "feather\(i)"))
+        }
+        for (i, p) in eyes.enumerated() {
+            parts.append(fPart(.accentLight, p, layer: .back, extrude: false, name: "featherEye\(i)"))
+        }
+        for (i, p) in seeds.enumerated() {
+            parts.append(fPart(.accentShade, p, layer: .back, extrude: false, name: "featherSeed\(i)"))
+        }
+        parts.append(fPart(.accent, jewel, name: "jewel"))
+        parts.append(fPart(.accent, bandPoly, name: "browBand"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        return FlatGreekSpec(
             god: .hera,
-            palette: palette(body: 0x2F7F86, accent: 0xF3C35B, ink: 0x123540),
-            radius: 118,
-            harmonics: [
-                harmonic(2, 0.06, 0.0),
-                harmonic(6, 0.03, 0.5),
-            ],
-            wobble: 0.9,
-            parts: [
-                part("peacock-fan", .back, .accent, 90, 0.84, [
-                    capsule(0.0, -0.04, -0.4, 0.16, 0.065),
-                    capsule(0.0, -0.04, -0.21, 0.35, 0.07),
-                    capsule(0.0, -0.04, 0.0, 0.44, 0.075),
-                    capsule(0.0, -0.04, 0.21, 0.35, 0.07),
-                    capsule(0.0, -0.04, 0.4, 0.16, 0.065),
-                    ellipse(0.0, 0.0, 0.22, 0.1),
-                ]),
-                part("peacock-eyes", .back, .ink, 90, 0.84, [
-                    ellipse(-0.34, 0.18, 0.042, 0.048),
-                    ellipse(0.34, 0.18, 0.042, 0.048),
-                    ellipse(0.0, 0.38, 0.046, 0.052),
-                    ellipse(-0.19, 0.32, 0.038, 0.044),
-                    ellipse(0.19, 0.32, 0.038, 0.044),
-                    ellipse(-0.13, 0.15, 0.038, 0.044),
-                    ellipse(0.13, 0.15, 0.038, 0.044),
-                ]),
-                part("peacock-rings", .body, .accent, 270, 0.55, [
-                    ellipse(-0.35, 0.02, 0.095, 0.115),
-                    ellipse(0.35, 0.02, 0.095, 0.115),
-                ]),
-                part("peacock-pupils", .body, .ink, 270, 0.55, [
-                    ellipse(-0.35, 0.02, 0.048, 0.062),
-                    ellipse(0.35, 0.02, 0.048, 0.062),
-                ]),
-                part("diadem", .front, .accent, 90, 0.7, [
-                    capsule(-0.4, 0.0, 0.4, 0.0, 0.045),
-                    polygon((0.0, 0.17), (0.085, 0.05), (0.0, -0.05), (-0.085, 0.05)),
-                    polygon((-0.24, 0.15), (-0.18, 0.05), (-0.12, 0.15)),
-                    polygon((0.24, 0.15), (0.18, 0.05), (0.12, 0.15)),
-                ]),
-                part("diadem-gem", .front, .ink, 90, 0.7, [ellipse(0.0, 0.0, 0.055, 0.07)]),
-                part("diadem-ribbons", .front, .ink, 90, 0.7, [
-                    capsule(-0.42, 0.0, -0.5, -0.24, 0.032),
-                    capsule(0.42, 0.0, 0.5, -0.24, 0.032),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.2),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.5),
-                block(.idle, 1.6),
-                block(.happy, 1.6),
-            ],
-            restingExpression: .proud,
-            bobAmplitude: 0.034
+            palette: FlatGreekPalette(
+                body: 0x1E8290, accent: 0xF3C45A, ink: 0x0F3A44, ivory: 0xFFF7E8,
+                accentShade: 0xCE902B, accentLight: 0xF8E1A6
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Poseidon
-    // Intent: Lord of the Seas: wave-curl silhouette; three-pronged wave crest merged into the forehead contour, curling ink wave chest and accent foam.
-    // Motifs: wave-crest, wave-chest, chest-foam, brow-wave, brow-wave-core, cheek-foam.
-    private static var poseidon: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Poseidon — ocean clay + breaking seafoam wave crest
+
+    private static func poseidon() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.52, -0.58, 0.42, 0.40, rot: 20),
+            lobe(-0.02, -0.78, 0.42, 0.38, rot: 0),
+            lobe(0.50, -0.60, 0.40, 0.38, rot: -16),
+            lobe(-0.86, -0.10, 0.34, 0.36, rot: -18, s: 0.26),
+            lobe(0.84, -0.14, 0.32, 0.34, rot: 14, s: 0.26),
+            lobe(0.0, -0.02, 0.86, 0.82, rot: 0, s: 0.34),
+        ]
+        let curlBig = leaf(-0.16, 0.56, 0.54, 1.46, 0.27, .flame, 0.30, 16)
+        let curlLeft = leaf(-0.46, 0.50, -0.94, 1.06, 0.20, .flame, -0.18, 14)
+        let curlRight = leaf(0.34, 0.50, 0.99, 0.92, 0.18, .flame, 0.14, 14)
+        let curlShine = leaf(-0.06, 0.78, 0.34, 1.32, 0.065, .leaf, 0.2, 12)
+        let bcy = -1.25
+        let bandR = 2.0
+        let bandPoly = band(0, bcy, bandR, 0.16, 90, 12.5, 24)
+        let bandShine = band(0, bcy, bandR + 0.018, 0.04, 99, 4.2, 8)
+        let parts = [
+            fPart(.accent, curlLeft, layer: .back, name: "waveLeft"),
+            fPart(.accent, curlRight, layer: .back, name: "waveRight"),
+            fPart(.accent, curlBig, layer: .back, name: "waveCrest"),
+            fPart(.accentLight, curlShine, layer: .back, extrude: false, name: "waveShine"),
+            fPart(.accent, bandPoly, name: "foamBand"),
+            fPart(.accentLight, bandShine, extrude: false, name: "bandShine"),
+        ]
+        return FlatGreekSpec(
             god: .poseidon,
-            palette: palette(body: 0x1F6F8B, accent: 0xF2C14E, ink: 0x0C2C3E),
-            radius: 124,
-            harmonics: [
-                harmonic(3, 0.075, 0.8),
-                harmonic(5, 0.045, 2.1),
-                harmonic(2, 0.03, 0.2),
-            ],
-            wobble: 1.15,
-            parts: [
-                part("wave-crest", .back, .accent, 90, 0.84, [
-                    ellipse(0.0, -0.02, 0.27, 0.11),
-                    capsule(0.0, -0.06, 0.05, 0.46, 0.085),
-                    capsule(-0.12, -0.04, -0.32, 0.28, 0.07),
-                    capsule(0.12, -0.04, 0.32, 0.28, 0.07),
-                ]),
-                part("wave-chest", .body, .ink, 270, 0.45, [
-                    crescent(0.02, 0.02, 0.22, -0.1, -0.06, 0.17),
-                    capsule(-0.34, -0.06, -0.12, -0.02, 0.045),
-                    capsule(-0.3, -0.17, -0.08, -0.13, 0.04),
-                ]),
-                part("chest-foam", .body, .accent, 270, 0.52, [
-                    ellipse(-0.31, 0.1, 0.05, 0.05),
-                    ellipse(-0.21, 0.19, 0.035, 0.035),
-                    ellipse(0.28, 0.06, 0.045, 0.045),
-                    ellipse(0.37, 0.15, 0.03, 0.03),
-                ]),
-                part("brow-wave", .front, .accent, 90, 0.62, [
-                    crescent(0.0, 0.01, 0.1, -0.055, -0.02, 0.075),
-                    ellipse(0.07, 0.04, 0.03, 0.03),
-                ]),
-                part("brow-wave-core", .front, .ink, 90, 0.62, [ellipse(-0.02, 0.0, 0.032, 0.032)]),
-                part("cheek-foam", .front, .accent, 270, 0.44, [
-                    ellipse(-0.42, 0.05, 0.045, 0.045),
-                    ellipse(0.42, 0.05, 0.045, 0.045),
-                    ellipse(-0.33, -0.06, 0.028, 0.028),
-                    ellipse(0.33, -0.06, 0.028, 0.028),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.36),
-                block(.idle, 2.0),
-                block(.curious, 1.4),
-                block(.idle, 1.8),
-                block(.streaming, 1.6),
-            ],
-            restingExpression: .proud,
-            bobAmplitude: 0.042
+            palette: FlatGreekPalette(
+                body: 0x2E6FB8, accent: 0x8AE6DA, ink: 0x12325A, ivory: 0xF5FAF8,
+                accentShade: 0x3FA9AC, accentLight: 0xD8FCF6
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.04, y: 0.0),
+            leanDegrees: -5
         )
     }
 
-    // MARK: - Demeter
-    // Intent: Bringer of Harvest: gentle pear silhouette; wheat-ear crown of capsule grains, ink sheaf belly and harvest dots.
-    // Motifs: wheat-ears, wheat-grains, sheaf-belly, harvest-dots, brow-band, cheek-leaves.
-    private static var demeter: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Demeter — harvest green + golden wheat sheaf
+
+    private static func demeter() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.54, -0.46, 0.40, 0.46, rot: 32),
+            lobe(0.52, -0.50, 0.38, 0.44, rot: -30),
+            lobe(-0.02, -0.72, 0.38, 0.32, rot: 0, s: 0.26),
+            lobe(0.0, -0.02, 0.84, 0.82, rot: 0, s: 0.34),
+        ]
+        var ears: [[FlatGreekPoint]] = []
+        ears += Rig.wheatEar(rootX: 0.0, rootY: 0.40, tipX: 0.0, tipY: 1.46, grainLength: 0.21, grainWidth: 0.118, pairs: 2)
+        ears += Rig.wheatEar(rootX: -0.14, rootY: 0.36, tipX: -0.60, tipY: 1.24, grainLength: 0.19, grainWidth: 0.106, pairs: 2)
+        ears += Rig.wheatEar(rootX: 0.14, rootY: 0.38, tipX: 0.58, tipY: 1.20, grainLength: 0.19, grainWidth: 0.106, pairs: 2)
+        let earShine = leaf(0.045, 0.92, 0.04, 1.28, 0.028, .leaf, 0, 8)
+        let bcy = -1.25
+        let bandR = 2.0
+        let bandPoly = band(0, bcy, bandR, 0.16, 90, 13, 24)
+        let bandShine = band(0, bcy, bandR + 0.018, 0.04, 98, 4.2, 8)
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in ears.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "wheat\(i)"))
+        }
+        parts.append(fPart(.accentLight, earShine, layer: .back, extrude: false, name: "wheatShine"))
+        parts.append(fPart(.accent, bandPoly, name: "browBand"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        return FlatGreekSpec(
             god: .demeter,
-            palette: palette(body: 0xB98A3C, accent: 0xFFDD7A, ink: 0x573A15),
-            radius: 116,
-            harmonics: [
-                harmonic(2, 0.05, 3.14),
-                harmonic(3, 0.045, 0.2),
-                harmonic(5, 0.025, 1.0),
-            ],
-            wobble: 0.95,
-            parts: [
-                part("wheat-ears", .back, .ink, 90, 0.82, [
-                    capsule(0.0, -0.06, -0.24, 0.4, 0.032),
-                    capsule(0.0, -0.06, 0.0, 0.46, 0.035),
-                    capsule(0.0, -0.06, 0.24, 0.4, 0.032),
-                    capsule(-0.13, 0.16, -0.19, 0.27, 0.055),
-                    capsule(-0.18, 0.28, -0.24, 0.39, 0.05),
-                    capsule(0.0, 0.13, 0.0, 0.24, 0.06),
-                    capsule(0.0, 0.27, 0.0, 0.38, 0.058),
-                    capsule(0.0, 0.41, 0.0, 0.5, 0.052),
-                    capsule(0.13, 0.16, 0.19, 0.27, 0.055),
-                    capsule(0.18, 0.28, 0.24, 0.39, 0.05),
-                ]),
-                part("wheat-grains", .back, .accent, 90, 0.82, [
-                    capsule(-0.13, 0.175, -0.185, 0.27, 0.03),
-                    capsule(-0.175, 0.295, -0.235, 0.385, 0.028),
-                    capsule(0.0, 0.14, 0.0, 0.235, 0.034),
-                    capsule(0.0, 0.28, 0.0, 0.37, 0.033),
-                    capsule(0.0, 0.42, 0.0, 0.49, 0.03),
-                    capsule(0.13, 0.175, 0.185, 0.27, 0.03),
-                    capsule(0.175, 0.295, 0.235, 0.385, 0.028),
-                ]),
-                part("sheaf-belly", .body, .ink, 270, 0.44, [
-                    capsule(-0.12, -0.16, -0.18, 0.14, 0.032),
-                    capsule(0.0, -0.18, 0.0, 0.16, 0.032),
-                    capsule(0.12, -0.16, 0.18, 0.14, 0.032),
-                    capsule(-0.26, 0.0, 0.26, 0.0, 0.04),
-                ]),
-                part("harvest-dots", .body, .accent, 270, 0.56, [
-                    ellipse(-0.26, 0.12, 0.045, 0.045),
-                    ellipse(0.24, 0.1, 0.045, 0.045),
-                    ellipse(-0.1, -0.02, 0.036, 0.036),
-                    ellipse(0.1, 0.2, 0.036, 0.036),
-                ]),
-                part("brow-band", .front, .ink, 90, 0.62, [
-                    capsule(-0.3, 0.0, 0.3, 0.0, 0.04),
-                    ellipse(0.0, 0.02, 0.06, 0.075),
-                ]),
-                part("cheek-leaves", .front, .accent, 270, 0.44, [
-                    capsule(-0.42, -0.04, -0.31, 0.05, 0.05),
-                    capsule(0.42, -0.04, 0.31, 0.05, 0.05),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.2),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.5),
-                block(.idle, 1.5),
-                block(.happy, 1.6),
-            ],
-            restingExpression: .happy,
-            bobAmplitude: 0.036
+            palette: FlatGreekPalette(
+                body: 0x7E9B45, accent: 0xFFD666, ink: 0x2C3C16, ivory: 0xFFF7E8,
+                accentShade: 0xC9932C, accentLight: 0xFFF0B5
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Athena
-    // Intent: Goddess of Wisdom: owl-wide aegis-like silhouette; embedded owl eyes and beak on the chest, olive sprig at the temple, low helmet crest.
-    // Motifs: helmet-crest, owl-discs, owl-pupils, olive-sprig, brow-gem, helmet-brow-band.
-    private static var athena: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Athena — slate owl + ear tufts + golden olive wreath
+
+    private static func athena() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.72, -0.34, 0.36, 0.40, rot: 12, s: 0.26),
+            lobe(0.70, -0.36, 0.35, 0.38, rot: -10, s: 0.26),
+            lobe(-0.02, -0.70, 0.34, 0.26, rot: 0, s: 0.25),
+            lobe(0.0, -0.04, 0.84, 0.80, rot: 0, s: 0.34),
+        ]
+        let tuftL = leaf(-0.42, 0.38, -0.92, 1.24, 0.25, .spike, -0.04, 12)
+        let tuftR = leaf(0.40, 0.38, 0.88, 1.20, 0.24, .spike, 0.04, 12)
+        let bcy = -1.22
+        let bandR = 1.98
+        let bandPoly = band(0, bcy, bandR, 0.17, 90, 15, 24)
+        let bandShine = band(0, bcy, bandR + 0.018, 0.042, 100, 4.4, 8)
+        let leafSpecs: [(Double, Double, Double, Double, Double, Double)] = [
+            (-0.48, 0.46, -0.94, 0.92, 0.108, -0.05),
+            (0.48, 0.46, 0.94, 0.92, 0.108, 0.05),
+            (-0.27, 0.56, -0.52, 1.20, 0.112, -0.04),
+            (0.27, 0.56, 0.52, 1.20, 0.112, 0.04),
+            (0.0, 0.62, 0.0, 1.30, 0.118, 0.0),
+        ]
+        let wreath = leafSpecs.map { leaf($0.0, $0.1, $0.2, $0.3, $0.4, .leaf, $0.5, 14) }
+        let leafShine = leaf(-0.03, 0.86, -0.03, 1.14, 0.028, .leaf, 0, 8)
+        var parts: [FlatGreekRigPart] = [
+            fPart(.body, tuftL, layer: .back, name: "earTuftLeft"),
+            fPart(.body, tuftR, layer: .back, name: "earTuftRight"),
+        ]
+        for (i, p) in wreath.enumerated() {
+            parts.append(fPart(.accent, p, name: "laurelLeaf\(i)"))
+        }
+        parts.append(fPart(.accentLight, leafShine, extrude: false, name: "laurelShine"))
+        parts.append(fPart(.accent, bandPoly, name: "browBand"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        return FlatGreekSpec(
             god: .athena,
-            palette: palette(body: 0x5D7F78, accent: 0xF2C14E, ink: 0x1F3533),
-            radius: 120,
-            harmonics: [
-                harmonic(2, 0.045, 0.0),
-                harmonic(4, 0.055, 0.0),
-                harmonic(6, 0.025, 0.4),
-            ],
-            wobble: 0.85,
-            parts: [
-                part("helmet-crest", .back, .accent, 90, 0.86, [
-                    ellipse(0.0, 0.0, 0.36, 0.12),
-                    capsule(-0.32, 0.02, 0.0, 0.28, 0.085),
-                    capsule(0.0, 0.28, 0.32, 0.02, 0.085),
-                ]),
-                part("owl-discs", .body, .accent, 270, 0.4, [
-                    ellipse(-0.16, 0.02, 0.13, 0.14),
-                    ellipse(0.16, 0.02, 0.13, 0.14),
-                ]),
-                part("owl-pupils", .body, .ink, 270, 0.4, [
-                    ellipse(-0.16, 0.02, 0.062, 0.072),
-                    ellipse(0.16, 0.02, 0.062, 0.072),
-                    polygon((0.0, 0.02), (-0.055, -0.07), (0.055, -0.07)),
-                ]),
-                part("olive-sprig", .front, .accent, 165, 0.73, [
-                    capsule(-0.1, -0.1, -0.04, 0.06, 0.028),
-                    capsule(-0.1, -0.08, -0.18, -0.01, 0.05),
-                    capsule(-0.07, -0.01, 0.0, 0.06, 0.05),
-                    capsule(-0.09, -0.11, -0.03, -0.06, 0.04),
-                ]),
-                part("brow-gem", .front, .ink, 90, 0.6, [
-                    polygon((0.0, 0.09), (0.06, 0.0), (0.0, -0.09), (-0.06, 0.0)),
-                ]),
-                part("helmet-brow-band", .front, .ink, 90, 0.56, [capsule(-0.32, 0.0, 0.32, 0.0, 0.035)]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.thinking, 1.8),
-                block(.idle, 1.8),
-                block(.curious, 1.3),
-            ],
-            restingExpression: .attentive,
-            bobAmplitude: 0.033
+            palette: FlatGreekPalette(
+                body: 0x627C86, accent: 0xF2C14E, ink: 0x20343C, ivory: 0xFFF7E8,
+                accentShade: 0xCA8E27, accentLight: 0xF7DE9E
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Apollo
-    // Intent: Lord of the Sun: sun-star silhouette with capsule ray crown; ink sun-disc with an embedded accent lyre motif and brow sun.
-    // Motifs: sun-rays, sun-disc, lyre-motif, brow-sun, brow-sun-core, cheek-freckles.
-    private static var apollo: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Apollo — sun clay + nine-ray sunburst + slim circlet
+
+    private static func apollo() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.62, -0.44, 0.38, 0.36, rot: -14, s: 0.26),
+            lobe(0.62, -0.46, 0.38, 0.36, rot: 12, s: 0.26),
+            lobe(-0.02, -0.74, 0.38, 0.32, rot: 0, s: 0.26),
+            lobe(0.0, -0.04, 0.86, 0.80, rot: 0, s: 0.34),
+        ]
+        let rcx = 0.0
+        let rcy = 0.04
+        let rayAngles: [Double] = [186, 162, 138, 114, 90, 66, 42, 18, -6]
+        let rayTips: [Double] = [1.22, 1.46, 1.28, 1.50, 1.72, 1.50, 1.28, 1.46, 1.22]
+        var parts: [FlatGreekRigPart] = []
+        for i in 0..<rayAngles.count {
+            let long = i % 2 == 1 || i == 4
+            let ray = spike(
+                rcx, rcy, rayAngles[i], 0.56, rayTips[i] - 0.56,
+                long ? 0.14 : 0.115, taper: 0.82, roundTip: true
+            )
+            parts.append(fPart(.accent, ray, layer: .back, name: "ray\(i)"))
+        }
+        let bcy = -1.25
+        let bandR = 2.0
+        let bandPoly = band(0, bcy, bandR, 0.15, 90, 11.5, 22)
+        let bandShine = band(0, bcy, bandR + 0.016, 0.038, 99, 4, 8)
+        parts.append(fPart(.accent, bandPoly, name: "circlet"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        return FlatGreekSpec(
             god: .apollo,
-            palette: palette(body: 0xE2923A, accent: 0xFFD45C, ink: 0x5E2E0E),
-            radius: 120,
-            harmonics: [
-                harmonic(2, 0.025, 0.0),
-                harmonic(8, 0.06, 0.0),
-                harmonic(10, 0.03, 0.2),
-            ],
-            wobble: 1.05,
-            parts: [
-                part("sun-rays", .back, .accent, 90, 0.84, [
-                    capsule(0.0, -0.08, -0.46, 0.19, 0.06),
-                    capsule(0.0, -0.08, -0.28, 0.4, 0.06),
-                    capsule(0.0, -0.08, 0.0, 0.5, 0.065),
-                    capsule(0.0, -0.08, 0.28, 0.4, 0.06),
-                    capsule(0.0, -0.08, 0.46, 0.19, 0.06),
-                    ellipse(0.0, -0.02, 0.24, 0.1),
-                ]),
-                part("sun-disc", .body, .ink, 270, 0.42, [ellipse(0.0, 0.0, 0.24, 0.2)]),
-                part("lyre-motif", .body, .accent, 270, 0.42, [
-                    capsule(-0.12, -0.1, -0.14, 0.1, 0.035),
-                    capsule(0.12, -0.1, 0.14, 0.1, 0.035),
-                    capsule(-0.17, -0.12, 0.17, -0.12, 0.038),
-                    capsule(-0.16, 0.12, 0.16, 0.12, 0.03),
-                    capsule(0.0, -0.08, 0.0, 0.08, 0.02),
-                    capsule(-0.065, -0.08, -0.065, 0.08, 0.018),
-                    capsule(0.065, -0.08, 0.065, 0.08, 0.018),
-                ]),
-                part("brow-sun", .front, .accent, 90, 0.6, [
-                    ellipse(0.0, 0.0, 0.06, 0.06),
-                    ellipse(-0.13, 0.0, 0.026, 0.026),
-                    ellipse(0.13, 0.0, 0.026, 0.026),
-                    ellipse(0.0, 0.13, 0.026, 0.026),
-                    ellipse(0.0, -0.13, 0.026, 0.026),
-                ]),
-                part("brow-sun-core", .front, .ink, 90, 0.6, [ellipse(0.0, 0.0, 0.032, 0.032)]),
-                part("cheek-freckles", .front, .accent, 270, 0.5, [
-                    ellipse(-0.38, 0.1, 0.036, 0.036),
-                    ellipse(0.38, 0.1, 0.036, 0.036),
-                    ellipse(-0.44, -0.02, 0.026, 0.026),
-                    ellipse(0.44, -0.02, 0.026, 0.026),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.34),
-                block(.idle, 1.8),
-                block(.curious, 1.4),
-                block(.idle, 1.6),
-                block(.celebrate, 1.6),
-            ],
-            restingExpression: .happy,
-            bobAmplitude: 0.043
+            palette: FlatGreekPalette(
+                body: 0xEC8A3A, accent: 0xFFD65C, ink: 0x5A2A14, ivory: 0xFFF7E8,
+                accentShade: 0xD08124, accentLight: 0xFFF0B0
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.03),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Artemis
-    // Intent: Goddess of the Hunt: slender crescent silhouette; crescent-moon crown, moon-phase dots and ink moon slivers, with a star motif.
-    // Motifs: crescent-moon, moon-phases, moon-slivers, star-motif, star-core, temple-stars.
-    private static var artemis: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Artemis — moonlit silver + chunky crescent diadem
+
+    private static func artemis() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.64, -0.30, 0.34, 0.50, rot: 16, s: 0.26),
+            lobe(0.62, -0.32, 0.33, 0.48, rot: -14, s: 0.26),
+            lobe(-0.02, -0.74, 0.34, 0.32, rot: 0, s: 0.25),
+            lobe(0.0, -0.04, 0.80, 0.84, rot: 0, s: 0.34),
+        ]
+        let moon = Rig.crescent(cx: 0, cy: 1.30, outerRadius: 0.68, biteRadius: 0.56, sx: 0, sy: 0.20)
+        let moonShine = Rig.crescent(cx: 0, cy: 1.315, outerRadius: 0.60, biteRadius: 0.525, sx: 0, sy: 0.165)
+        let parts = [
+            fPart(.accent, moon, layer: .back, name: "moonCrescent"),
+            fPart(.accentLight, moonShine, layer: .back, extrude: false, name: "moonShine"),
+        ]
+        return FlatGreekSpec(
             god: .artemis,
-            palette: palette(body: 0x6F95AD, accent: 0xF2D488, ink: 0x263D50),
-            radius: 116,
-            harmonics: [
-                harmonic(2, 0.07, 3.1416),
-                harmonic(6, 0.03, 0.4),
-                harmonic(4, 0.025, 0.0),
-            ],
-            wobble: 0.9,
-            parts: [
-                part("crescent-moon", .back, .accent, 90, 0.82, [crescent(0.0, 0.08, 0.4, 0.0, 0.2, 0.33)]),
-                part("moon-phases", .body, .accent, 270, 0.42, [
-                    ellipse(-0.24, 0.1, 0.065, 0.065),
-                    ellipse(0.0, 0.16, 0.055, 0.055),
-                    ellipse(0.24, 0.1, 0.042, 0.055),
-                ]),
-                part("moon-slivers", .body, .ink, 270, 0.35, [
-                    crescent(-0.38, 0.06, 0.1, 0.05, 0.0, 0.085),
-                    crescent(0.38, 0.06, 0.1, -0.05, 0.0, 0.085),
-                ]),
-                part("star-motif", .front, .accent, 90, 0.56, [
-                    polygon(
-                        (0.0, 0.12), (0.035, 0.035), (0.12, 0.0), (0.035, -0.035), (0.0, -0.12),
-                        (-0.035, -0.035), (-0.12, 0.0), (-0.035, 0.035),
-                    ),
-                ]),
-                part("star-core", .front, .ink, 90, 0.56, [ellipse(0.0, 0.0, 0.032, 0.032)]),
-                part("temple-stars", .front, .accent, 270, 0.42, [
-                    ellipse(-0.36, -0.06, 0.035, 0.035),
-                    ellipse(0.36, -0.04, 0.03, 0.03),
-                    ellipse(0.28, 0.1, 0.025, 0.025),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.2),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.5),
-                block(.idle, 1.8),
-                block(.sleeping, 1.6),
-            ],
-            restingExpression: .curious,
-            bobAmplitude: 0.038
+            palette: FlatGreekPalette(
+                body: 0x8FA6C4, accent: 0xF6DA8E, ink: 0x2B3A5C, ivory: 0xF8FBFF,
+                accentShade: 0xCFA44B, accentLight: 0xFFF1C9
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Ares
-    // Intent: God of War: wide-jawed silhouette; Corinthian helmet crest merged into the crown, ink cheek guards, brow guard and war chevron.
-    // Motifs: helmet-crest, cheek-guards, temple-studs, brow-guard, brow-rivet, war-chevron.
-    private static var ares: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Ares — crimson helmet clay + swept gold crest + brow gem
+
+    private static func ares() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.66, -0.40, 0.40, 0.46, rot: 14),
+            lobe(0.64, -0.42, 0.39, 0.44, rot: -12),
+            lobe(-0.02, -0.76, 0.34, 0.26, rot: 0, s: 0.25),
+            lobe(0.0, -0.02, 0.84, 0.80, rot: 0, s: 0.34),
+        ]
+        let crest = [
+            leaf(-0.56, 0.34, -1.06, 0.90, 0.125, .feather, -0.10),
+            leaf(-0.42, 0.46, -0.90, 1.22, 0.155, .feather, -0.15),
+            leaf(-0.22, 0.54, -0.56, 1.48, 0.175, .feather, -0.17),
+            leaf(0.02, 0.56, -0.10, 1.62, 0.19, .feather, -0.14),
+            leaf(0.30, 0.50, 0.18, 1.32, 0.14, .feather, -0.06),
+        ]
+        let crestShine = leaf(0.16, 0.76, 0.12, 1.24, 0.042, .leaf, 0, 10)
+        let crestShine2 = leaf(-0.14, 0.78, -0.30, 1.32, 0.04, .leaf, -0.05, 10)
+        let bcy = -1.22
+        let bandR = 1.98
+        let bandPoly = band(0, bcy, bandR, 0.175, 90, 14.5, 24)
+        let bandShine = band(0, bcy, bandR + 0.02, 0.045, 99, 4.8, 8)
+        let browGem = Rig.diamond(cx: 0, cy: 0.785, rx: 0.085, ry: 0.115)
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in crest.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "crest\(i)"))
+        }
+        parts.append(fPart(.accentLight, crestShine, layer: .back, extrude: false, name: "crestShine"))
+        parts.append(fPart(.accentLight, crestShine2, layer: .back, extrude: false, name: "crestShine2"))
+        parts.append(fPart(.accent, bandPoly, name: "browBand"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        parts.append(fPart(.accentLight, browGem, name: "browGem"))
+        return FlatGreekSpec(
             god: .ares,
-            palette: palette(body: 0xB6453C, accent: 0xF2C14E, ink: 0x521411),
-            radius: 122,
-            harmonics: [
-                harmonic(4, 0.06, 0.0),
-                harmonic(2, 0.045, 0.0),
-                harmonic(3, 0.025, 1.0),
-            ],
-            wobble: 1.0,
-            parts: [
-                part("helmet-crest", .back, .accent, 90, 0.84, [
-                    ellipse(0.0, 0.02, 0.34, 0.14),
-                    capsule(-0.34, 0.04, -0.1, 0.26, 0.1),
-                    capsule(-0.1, 0.26, 0.1, 0.26, 0.11),
-                    capsule(0.1, 0.26, 0.34, 0.04, 0.1),
-                ]),
-                part("cheek-guards", .body, .ink, 270, 0.45, [
-                    polygon(
-                        (-0.46, 0.24), (-0.62, 0.16), (-0.68, -0.02), (-0.6, -0.18), (-0.5, -0.1),
-                        (-0.48, 0.08),
-                    ),
-                    polygon((0.46, 0.24), (0.62, 0.16), (0.68, -0.02), (0.6, -0.18), (0.5, -0.1), (0.48, 0.08)),
-                ]),
-                part("temple-studs", .body, .accent, 90, 0.62, [
-                    ellipse(-0.56, -0.24, 0.055, 0.075),
-                    ellipse(0.56, -0.24, 0.055, 0.075),
-                ]),
-                part("brow-guard", .front, .accent, 90, 0.58, [
-                    capsule(-0.34, 0.02, 0.0, -0.08, 0.055),
-                    capsule(0.0, -0.08, 0.34, 0.02, 0.055),
-                ]),
-                part("brow-rivet", .front, .ink, 90, 0.58, [
-                    polygon((0.0, 0.01), (0.05, -0.06), (0.0, -0.13), (-0.05, -0.06)),
-                ]),
-                part("war-chevron", .front, .ink, 270, 0.4, [
-                    capsule(-0.14, 0.1, 0.0, -0.01, 0.045),
-                    capsule(0.0, -0.01, 0.14, 0.1, 0.045),
-                    capsule(-0.09, -0.04, 0.0, -0.12, 0.032),
-                    capsule(0.0, -0.12, 0.09, -0.04, 0.032),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.3),
-                block(.idle, 1.8),
-                block(.working, 1.6),
-            ],
-            restingExpression: .unimpressed,
-            bobAmplitude: 0.036
+            palette: FlatGreekPalette(
+                body: 0xC0453A, accent: 0xF2B13E, ink: 0x4A1414, ivory: 0xFFF7E8,
+                accentShade: 0xC58022, accentLight: 0xF9DA96
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Aphrodite
-    // Intent: Goddess of Love: soft scalloped silhouette; scallop-shell fan behind the head, shell ridges on the body and ivory pearl dots.
-    // Motifs: shell-fan, shell-corset, shell-ribs, brow-shell, brow-gem, pearl-dots.
-    private static var aphrodite: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Aphrodite — rose clay + scallop shell fan + pearl band
+
+    private static func aphrodite() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.62, -0.42, 0.36, 0.46, rot: 16, s: 0.26),
+            lobe(0.60, -0.44, 0.35, 0.44, rot: -14, s: 0.26),
+            lobe(-0.02, -0.74, 0.36, 0.30, rot: 0, s: 0.25),
+            lobe(0.0, -0.04, 0.84, 0.80, rot: 0, s: 0.34),
+        ]
+        let scx = 0.0
+        let scy = 0.10
+        let shellAngles: [Double] = [-72, -36, 0, 36, 72]
+        let shellTips: [Double] = [1.42, 1.58, 1.66, 1.58, 1.42]
+        let ribs = (0..<shellAngles.count).map { i in
+            rleaf(scx, scy, shellAngles[i], 0.24, shellTips[i], 0.235, .round)
+        }
+        let grooveAngles: [Double] = [-54, -18, 18, 54]
+        let grooves = grooveAngles.map { a -> [FlatGreekPoint] in
+            let root = Rig.polar(cx: scx, cy: scy, angleFromUpDegrees: a, radius: 0.50)
+            let tip = Rig.polar(cx: scx, cy: scy, angleFromUpDegrees: a, radius: 1.26)
+            return leaf(root.x, root.y, tip.x, tip.y, 0.048, .leaf, 0, 8)
+        }
+        let bcy = -1.25
+        let bandR = 2.0
+        let bandPoly = band(0, bcy, bandR, 0.16, 90, 12.5, 24)
+        let pearl = Rig.ellipse(cx: 0, cy: 0.79, rx: 0.095, ry: 0.095, rotationDegrees: 0, segments: 22)
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in ribs.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "shellRib\(i)"))
+        }
+        for (i, p) in grooves.enumerated() {
+            parts.append(fPart(.accentShade, p, layer: .back, extrude: false, name: "shellGroove\(i)"))
+        }
+        parts.append(fPart(.accent, bandPoly, name: "browBand"))
+        parts.append(fPart(.accentLight, pearl, name: "pearl"))
+        return FlatGreekSpec(
             god: .aphrodite,
-            palette: palette(body: 0xD9789A, accent: 0xFFCF8F, ink: 0x6E2A43),
-            radius: 116,
-            harmonics: [
-                harmonic(2, 0.045, 0.0),
-                harmonic(6, 0.04, 0.3),
-                harmonic(8, 0.025, 0.0),
-            ],
-            wobble: 0.9,
-            parts: [
-                part("shell-fan", .back, .accent, 90, 0.84, [
-                    ellipse(0.0, 0.02, 0.26, 0.12),
-                    capsule(0.0, -0.06, -0.42, 0.14, 0.06),
-                    capsule(0.0, -0.06, -0.32, 0.29, 0.062),
-                    capsule(0.0, -0.06, -0.17, 0.4, 0.064),
-                    capsule(0.0, -0.06, 0.0, 0.44, 0.066),
-                    capsule(0.0, -0.06, 0.17, 0.4, 0.064),
-                    capsule(0.0, -0.06, 0.32, 0.29, 0.062),
-                    capsule(0.0, -0.06, 0.42, 0.14, 0.06),
-                ]),
-                part("shell-corset", .body, .accent, 270, 0.42, [
-                    capsule(0.0, 0.1, -0.26, -0.16, 0.045),
-                    capsule(0.0, 0.1, -0.14, -0.22, 0.045),
-                    capsule(0.0, 0.1, 0.0, -0.24, 0.045),
-                    capsule(0.0, 0.1, 0.14, -0.22, 0.045),
-                    capsule(0.0, 0.1, 0.26, -0.16, 0.045),
-                ]),
-                part("shell-ribs", .body, .ink, 270, 0.42, [
-                    capsule(0.0, 0.0, -0.2, -0.18, 0.022),
-                    capsule(0.0, 0.0, 0.0, -0.2, 0.022),
-                    capsule(0.0, 0.0, 0.2, -0.18, 0.022),
-                ]),
-                part("brow-shell", .front, .accent, 90, 0.6, [
-                    ellipse(-0.08, 0.02, 0.06, 0.075),
-                    ellipse(0.08, 0.02, 0.06, 0.075),
-                    ellipse(0.0, 0.08, 0.07, 0.08),
-                ]),
-                part("brow-gem", .front, .ink, 90, 0.6, [ellipse(0.0, 0.04, 0.035, 0.04)]),
-                part("pearl-dots", .front, .ivory, 270, 0.55, [
-                    ellipse(-0.36, 0.1, 0.04, 0.04),
-                    ellipse(0.36, 0.1, 0.04, 0.04),
-                    ellipse(0.0, 0.22, 0.03, 0.03),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.2),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.4),
-                block(.idle, 1.6),
-                block(.happy, 1.6),
-            ],
-            restingExpression: .happy,
-            bobAmplitude: 0.042
+            palette: FlatGreekPalette(
+                body: 0xDF7A9F, accent: 0xF4C08F, ink: 0x5C1F3E, ivory: 0xFFF7E8,
+                accentShade: 0xCB8A56, accentLight: 0xFDE7D2
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Hephaestus
-    // Intent: Master of the Forge: blocky hex silhouette; forge-flame crown, anvil ink emblem on the chest, ember dots and rivets.
-    // Motifs: forge-flames, anvil-motif, ember-dots, brow-flame, brow-ember, cheek-rivets.
-    private static var hephaestus: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Hephaestus — copper forge clay + anvil crown
+
+    private static func hephaestus() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.82, -0.12, 0.34, 0.40, rot: 8, s: 0.26),
+            lobe(0.80, -0.14, 0.33, 0.38, rot: -8, s: 0.26),
+            lobe(-0.50, -0.60, 0.46, 0.34, rot: 4),
+            lobe(0.48, -0.62, 0.44, 0.32, rot: -4),
+            lobe(-0.02, -0.80, 0.40, 0.26, rot: 0, s: 0.25),
+            lobe(0.0, -0.04, 0.86, 0.76, rot: 0, s: 0.34),
+        ]
+        let anvilFoot = Rig.roundRect(cx: 0, cy: 0.76, width: 0.74, height: 0.17, radius: 0.06, segments: 5)
+        let anvilWaist = Rig.roundRect(cx: 0, cy: 0.92, width: 0.28, height: 0.20, radius: 0.03, segments: 4)
+        let anvilTop = Rig.roundRect(cx: 0.04, cy: 1.10, width: 0.78, height: 0.21, radius: 0.065, segments: 5)
+        let anvilHorn = [
+            FlatGreekPoint(x: -0.30, y: 1.205),
+            FlatGreekPoint(x: -0.80, y: 1.17),
+            FlatGreekPoint(x: -0.34, y: 1.045),
+        ]
+        let anvilShine = Rig.roundRect(cx: -0.14, cy: 1.155, width: 0.30, height: 0.045, radius: 0.02, segments: 4)
+        let anvilShine2 = Rig.roundRect(cx: -0.20, cy: 0.775, width: 0.24, height: 0.04, radius: 0.02, segments: 4)
+        let parts = [
+            fPart(.accent, anvilFoot, name: "anvilFoot"),
+            fPart(.accent, anvilWaist, name: "anvilWaist"),
+            fPart(.accent, anvilHorn, name: "anvilHorn"),
+            fPart(.accent, anvilTop, name: "anvilTop"),
+            fPart(.accentLight, anvilShine, extrude: false, name: "anvilShine"),
+            fPart(.accentLight, anvilShine2, extrude: false, name: "anvilShine2"),
+        ]
+        return FlatGreekSpec(
             god: .hephaestus,
-            palette: palette(body: 0xA75D2B, accent: 0xF0B35A, ink: 0x3F1D0A),
-            radius: 118,
-            harmonics: [
-                harmonic(6, 0.075, 0.0),
-                harmonic(2, 0.035, 0.0),
-            ],
-            wobble: 0.8,
-            parts: [
-                part("forge-flames", .back, .accent, 90, 0.82, [
-                    polygon(
-                        (-0.11, -0.1), (0.11, -0.1), (0.13, 0.08), (0.05, 0.2), (0.1, 0.28), (0.0, 0.44),
-                        (-0.06, 0.3), (-0.03, 0.18), (-0.13, 0.06),
-                    ),
-                    polygon((-0.34, -0.08), (-0.22, -0.08), (-0.2, 0.06), (-0.3, 0.2), (-0.4, 0.06)),
-                    polygon((0.34, -0.08), (0.22, -0.08), (0.2, 0.06), (0.3, 0.2), (0.4, 0.06)),
-                ]),
-                part("anvil-motif", .body, .ink, 270, 0.4, [
-                    polygon((-0.38, 0.12), (-0.16, 0.12), (-0.16, 0.03), (-0.28, -0.02), (-0.34, 0.03)),
-                    polygon((-0.26, 0.12), (0.26, 0.12), (0.22, 0.03), (-0.22, 0.03)),
-                    polygon((-0.1, 0.03), (0.1, 0.03), (0.08, -0.1), (-0.08, -0.1)),
-                    polygon((-0.22, -0.1), (0.22, -0.1), (0.18, -0.22), (-0.18, -0.22)),
-                ]),
-                part("ember-dots", .body, .accent, 270, 0.55, [
-                    ellipse(-0.32, 0.14, 0.045, 0.045),
-                    ellipse(0.3, 0.16, 0.04, 0.04),
-                    ellipse(0.24, -0.02, 0.03, 0.03),
-                    ellipse(-0.28, -0.04, 0.03, 0.03),
-                ]),
-                part("brow-flame", .front, .accent, 90, 0.58, [
-                    polygon((-0.07, -0.06), (0.07, -0.06), (0.09, 0.06), (0.0, 0.2), (-0.09, 0.06)),
-                ]),
-                part("brow-ember", .front, .ink, 90, 0.58, [ellipse(0.0, 0.04, 0.03, 0.045)]),
-                part("cheek-rivets", .front, .ink, 270, 0.44, [
-                    ellipse(-0.4, 0.04, 0.035, 0.035),
-                    ellipse(0.4, 0.04, 0.035, 0.035),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.34),
-                block(.idle, 1.8),
-                block(.curious, 1.4),
-                block(.idle, 1.6),
-                block(.working, 1.8),
-            ],
-            restingExpression: .attentive,
-            bobAmplitude: 0.032
+            palette: FlatGreekPalette(
+                body: 0xA85E2C, accent: 0xF2AE45, ink: 0x3E1D0E, ivory: 0xFFF7E8,
+                accentShade: 0xC47C24, accentLight: 0xF9D79A
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: -0.02),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Hermes
-    // Intent: Messenger of the Gods: wind-swept silhouette; winged circlet with ink wing tips and intertwined caduceus waves on the chest.
-    // Motifs: winged-circlet, wing-tips, caduceus-waves, side-feathers, brow-gem, brow-gem-core, cheek-winds.
-    private static var hermes: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Hermes — jade messenger clay + twin feather wings + band
+
+    private static func hermes() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.70, -0.36, 0.42, 0.38, rot: 18),
+            lobe(-0.10, -0.76, 0.38, 0.32, rot: 0, s: 0.26),
+            lobe(0.60, -0.46, 0.34, 0.32, rot: -12, s: 0.26),
+            lobe(0.82, 0.04, 0.30, 0.30, rot: 8, s: 0.26),
+            lobe(0.0, -0.02, 0.86, 0.80, rot: 0, s: 0.34),
+        ]
+        let wingSpecs: [(Double, Double, Double, Double)] = [
+            (0.34, 1.58, 0.155, 0.05),
+            (0.96, 1.40, 0.16, 0.04),
+            (1.30, 0.92, 0.14, 0.0),
+        ]
+        var wings: [[FlatGreekPoint]] = []
+        for side in [-1.0, 1.0] {
+            let rootX = side * 0.24
+            let rootY = 0.44
+            for spec in wingSpecs {
+                wings.append(leaf(
+                    rootX, rootY, side * spec.0, spec.1,
+                    spec.2, .feather, side * spec.3, 14
+                ))
+            }
+        }
+        let wingShineL = leaf(-0.28, 0.76, -0.44, 1.36, 0.036, .leaf, 0, 10)
+        let wingShineR = leaf(0.28, 0.76, 0.44, 1.34, 0.036, .leaf, 0, 10)
+        let bcy = -1.25
+        let bandR = 2.0
+        let bandPoly = band(0, bcy, bandR, 0.165, 90, 13, 24)
+        let bandShine = band(0, bcy, bandR + 0.018, 0.042, 98, 4.4, 8)
+        let gem = Rig.diamond(cx: 0, cy: 0.79, rx: 0.075, ry: 0.10)
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in wings.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "wing\(i)"))
+        }
+        parts.append(fPart(.accentLight, wingShineL, layer: .back, extrude: false, name: "wingShineLeft"))
+        parts.append(fPart(.accentLight, wingShineR, layer: .back, extrude: false, name: "wingShineRight"))
+        parts.append(fPart(.accent, bandPoly, name: "browBand"))
+        parts.append(fPart(.accentLight, bandShine, extrude: false, name: "bandShine"))
+        parts.append(fPart(.accentLight, gem, name: "browGem"))
+        return FlatGreekSpec(
             god: .hermes,
-            palette: palette(body: 0x2F9E7C, accent: 0xF5D27A, ink: 0x0C4032),
-            radius: 116,
-            harmonics: [
-                harmonic(3, 0.07, 0.9),
-                harmonic(5, 0.04, 1.8),
-                harmonic(2, 0.03, 2.2),
-            ],
-            wobble: 1.2,
-            parts: [
-                part("winged-circlet", .back, .accent, 90, 0.86, [
-                    ellipse(0.0, -0.04, 0.34, 0.1),
-                    capsule(-0.22, -0.02, -0.56, 0.06, 0.07),
-                    capsule(-0.22, 0.02, -0.5, 0.22, 0.06),
-                    capsule(-0.22, 0.06, -0.4, 0.34, 0.055),
-                    capsule(0.22, -0.02, 0.56, 0.06, 0.07),
-                    capsule(0.22, 0.02, 0.5, 0.22, 0.06),
-                    capsule(0.22, 0.06, 0.4, 0.34, 0.055),
-                ]),
-                part("wing-tips", .back, .ink, 90, 0.86, [
-                    ellipse(0.0, -0.04, 0.3, 0.075),
-                    ellipse(-0.55, 0.07, 0.045, 0.038),
-                    ellipse(0.55, 0.07, 0.045, 0.038),
-                    ellipse(-0.39, 0.32, 0.04, 0.036),
-                    ellipse(0.39, 0.32, 0.04, 0.036),
-                    ellipse(-0.49, 0.21, 0.036, 0.032),
-                    ellipse(0.49, 0.21, 0.036, 0.032),
-                ]),
-                part("caduceus-waves", .body, .ink, 270, 0.42, [
-                    capsule(-0.16, 0.18, -0.04, 0.06, 0.04),
-                    capsule(-0.04, 0.06, 0.12, -0.02, 0.04),
-                    capsule(0.12, -0.02, 0.02, -0.14, 0.04),
-                    capsule(0.16, 0.18, 0.04, 0.06, 0.04),
-                    capsule(0.04, 0.06, -0.12, -0.02, 0.04),
-                    capsule(-0.12, -0.02, -0.02, -0.14, 0.04),
-                ]),
-                part("side-feathers", .body, .accent, 270, 0.52, [
-                    capsule(-0.4, 0.08, -0.26, 0.14, 0.035),
-                    capsule(0.4, 0.08, 0.26, 0.14, 0.035),
-                ]),
-                part("brow-gem", .front, .ink, 90, 0.62, [
-                    polygon((0.0, 0.09), (0.07, 0.0), (0.0, -0.09), (-0.07, 0.0)),
-                ]),
-                part("brow-gem-core", .front, .accent, 90, 0.62, [ellipse(0.0, 0.0, 0.035, 0.045)]),
-                part("cheek-winds", .front, .accent, 270, 0.46, [
-                    ellipse(-0.38, 0.08, 0.035, 0.035),
-                    ellipse(0.38, 0.08, 0.035, 0.035),
-                ]),
-            ],
-            cycle: [
-                block(.idle, 2.8),
-                block(.wink, 0.32),
-                block(.idle, 1.8),
-                block(.curious, 1.3),
-                block(.idle, 1.4),
-                block(.streaming, 1.8),
-            ],
-            restingExpression: .excited,
-            bobAmplitude: 0.045
+            palette: FlatGreekPalette(
+                body: 0x2BA07B, accent: 0xF5D88A, ink: 0x0F3B2C, ivory: 0xFFF7E8,
+                accentShade: 0xC79A45, accentLight: 0xFBEBC0
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -5
         )
     }
 
-    // MARK: - Dionysus
-    // Intent: God of the Vine: plump grape-cluster silhouette; ivy-leaf crown with ink berries, grape dots and a vine stem on the body.
-    // Motifs: ivy-crown, ivy-berries, grape-dots, vine-stem, ivy-leaf-forehead, brow-gem.
-    private static var dionysus: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Dionysus — vine purple + leaves + hanging grape bunch
+
+    private static func dionysus() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.68, -0.32, 0.38, 0.44, rot: 14, s: 0.26),
+            lobe(0.66, -0.34, 0.36, 0.42, rot: -12, s: 0.26),
+            lobe(-0.02, -0.76, 0.40, 0.32, rot: 0, s: 0.26),
+            lobe(0.0, -0.04, 0.84, 0.80, rot: 0, s: 0.34),
+        ]
+        let vine = band(0, -0.10, 0.92, 0.075, 90, 46, 26)
+        let leaves = [
+            leaf(0.40, 0.68, 0.94, 1.14, 0.17, .leaf, 0.10, 14),
+            leaf(0.12, 0.80, 0.48, 1.46, 0.16, .leaf, -0.08, 14),
+            leaf(-0.60, 0.60, -0.96, 0.46, 0.14, .leaf, -0.10, 12),
+        ]
+        let gcx = -0.34
+        let gcy = 1.08
+        let grapeOffsets: [(Double, Double)] = [
+            (-0.155, 0.115), (0.0, 0.13), (0.155, 0.115),
+            (-0.08, -0.02), (0.08, -0.02),
+            (0.0, -0.165),
+        ]
+        let grapes = grapeOffsets.map { off in
+            Rig.ellipse(cx: gcx + off.0, cy: gcy + off.1, rx: 0.118, ry: 0.118, rotationDegrees: 0, segments: 20)
+        }
+        let leafShine = leaf(0.42, 0.78, 0.74, 1.06, 0.032, .leaf, 0.03, 8)
+        var parts: [FlatGreekRigPart] = [fPart(.accent, vine, layer: .back, name: "vineArc")]
+        for (i, g) in grapes.enumerated() {
+            parts.append(fPart(.bodyLight, g, name: "grape\(i)"))
+        }
+        for (i, l) in leaves.enumerated() {
+            parts.append(fPart(.accent, l, name: "vineLeaf\(i)"))
+        }
+        parts.append(fPart(.accentLight, leafShine, extrude: false, name: "leafShine"))
+        return FlatGreekSpec(
             god: .dionysus,
-            palette: palette(body: 0x7A4C9C, accent: 0x9BCB6B, ink: 0x2A173F),
-            radius: 118,
-            harmonics: [
-                harmonic(2, 0.035, 0.0),
-                harmonic(5, 0.04, 0.6),
-                harmonic(7, 0.03, 0.3),
-            ],
-            wobble: 1.1,
-            parts: [
-                part("ivy-crown", .back, .accent, 90, 0.84, [
-                    ellipse(0.0, -0.04, 0.26, 0.1),
-                    capsule(0.0, 0.02, 0.0, 0.26, 0.07),
-                    capsule(-0.16, 0.0, -0.28, 0.22, 0.065),
-                    capsule(0.16, 0.0, 0.28, 0.22, 0.065),
-                    capsule(-0.3, -0.02, -0.44, 0.12, 0.06),
-                    capsule(0.3, -0.02, 0.44, 0.12, 0.06),
-                ]),
-                part("ivy-berries", .back, .ink, 90, 0.84, [
-                    ellipse(0.0, -0.04, 0.24, 0.08),
-                    ellipse(0.0, 0.27, 0.032, 0.032),
-                    ellipse(-0.28, 0.22, 0.03, 0.03),
-                    ellipse(0.28, 0.22, 0.03, 0.03),
-                    ellipse(-0.44, 0.12, 0.028, 0.028),
-                    ellipse(0.44, 0.12, 0.028, 0.028),
-                ]),
-                part("grape-dots", .body, .accent, 270, 0.42, [
-                    ellipse(-0.36, 0.14, 0.05, 0.05),
-                    ellipse(-0.3, 0.06, 0.055, 0.055),
-                    ellipse(-0.42, 0.06, 0.045, 0.045),
-                    ellipse(-0.36, -0.04, 0.05, 0.05),
-                    ellipse(0.34, 0.14, 0.05, 0.05),
-                    ellipse(0.28, 0.06, 0.05, 0.05),
-                    ellipse(0.4, 0.06, 0.045, 0.045),
-                    ellipse(0.34, -0.04, 0.05, 0.05),
-                ]),
-                part("vine-stem", .body, .ink, 270, 0.54, [
-                    capsule(-0.32, 0.1, -0.14, 0.04, 0.035),
-                    capsule(-0.14, 0.04, 0.04, 0.1, 0.035),
-                    capsule(0.04, 0.1, 0.2, 0.02, 0.035),
-                    capsule(0.2, 0.02, 0.1, -0.08, 0.03),
-                    capsule(0.1, -0.08, -0.06, -0.04, 0.03),
-                ]),
-                part("ivy-leaf-forehead", .front, .accent, 90, 0.58, [
-                    polygon((-0.1, 0.02), (-0.04, 0.1), (0.0, 0.16), (0.04, 0.1), (0.1, 0.02), (0.0, -0.04)),
-                    capsule(0.0, -0.06, 0.0, 0.02, 0.025),
-                ]),
-                part("brow-gem", .front, .ink, 90, 0.58, [ellipse(0.0, 0.05, 0.03, 0.03)]),
-            ],
-            cycle: [
-                block(.idle, 3.0),
-                block(.wink, 0.36),
-                block(.idle, 2.0),
-                block(.curious, 1.5),
-                block(.idle, 1.4),
-                block(.celebrate, 1.8),
-            ],
-            restingExpression: .happy,
-            bobAmplitude: 0.044
+            palette: FlatGreekPalette(
+                body: 0x7A4BA8, accent: 0xA8D26C, ink: 0x2E164A, ivory: 0xFFF7E8,
+                accentShade: 0x5E9C3E, accentLight: 0xDDF3B8
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.02),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Hades
-    // Intent: Keeper of the Underworld: flame silhouette; accent flame crown with ink cores, pomegranate motif and seeds on the chest, brow gem.
-    // Motifs: flame-crown, flame-cores, pomegranate-motif, pomegranate-seeds, brow-gem, brow-gem-core.
-    private static var hades: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Hades — hooded indigo cowl + five violet crystals
+
+    private static func hades() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.60, 0.34, 0.40, 0.54, rot: 16),
+            lobe(0.58, 0.34, 0.38, 0.52, rot: -14),
+            lobe(-0.58, -0.54, 0.46, 0.38, rot: 6),
+            lobe(0.56, -0.56, 0.44, 0.36, rot: -6),
+            lobe(-0.02, -0.82, 0.40, 0.28, rot: 0, s: 0.25),
+            lobe(0.0, -0.06, 0.82, 0.80, rot: 0, s: 0.34),
+        ]
+        let ccx = 0.0
+        let ccy = 0.26
+        let cAngles: [Double] = [144, 117, 90, 63, 36]
+        let cLens: [Double] = [0.66, 1.04, 1.34, 1.04, 0.66]
+        let cWidths: [Double] = [0.10, 0.135, 0.155, 0.135, 0.10]
+        var crystals: [[FlatGreekPoint]] = []
+        for i in 0..<cAngles.count {
+            crystals.append(Rig.crystalPoint(
+                cx: ccx, cy: ccy, angleDeg: cAngles[i], rRoot: 0.42,
+                length: cLens[i], halfWidth: cWidths[i]
+            ))
+        }
+        let shine1 = spike(ccx, ccy, 94, 0.72, 0.42, 0.028, taper: 0.5, roundTip: true)
+        let shine2 = spike(ccx, ccy, 121, 0.66, 0.26, 0.024, taper: 0.5, roundTip: true)
+        let shine3 = spike(ccx, ccy, 59, 0.66, 0.26, 0.024, taper: 0.5, roundTip: true)
+        let bandPoly = band(0, -1.2, 1.94, 0.14, 90, 12, 22)
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in crystals.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "crystal\(i)"))
+        }
+        parts.append(fPart(.accentLight, shine1, layer: .back, extrude: false, name: "crystalShine1"))
+        parts.append(fPart(.accentLight, shine2, layer: .back, extrude: false, name: "crystalShine2"))
+        parts.append(fPart(.accentLight, shine3, layer: .back, extrude: false, name: "crystalShine3"))
+        parts.append(fPart(.accent, bandPoly, name: "hoodRim"))
+        return FlatGreekSpec(
             god: .hades,
-            palette: palette(body: 0x5648AC, accent: 0xA98BFF, ink: 0x1E1652, ivory: 0xF2EEFF),
-            radius: 120,
-            harmonics: [
-                harmonic(3, 0.075, 0.9),
-                harmonic(6, 0.04, 0.3),
-                harmonic(2, 0.03, 0.0),
-            ],
-            wobble: 0.85,
-            parts: [
-                part("flame-crown", .back, .accent, 90, 0.84, [
-                    polygon(
-                        (-0.14, -0.1), (0.14, -0.1), (0.1, 0.08), (0.16, 0.16), (0.04, 0.3), (0.07, 0.46),
-                        (-0.02, 0.36), (-0.07, 0.22), (-0.04, 0.12), (-0.16, 0.06),
-                    ),
-                    polygon(
-                        (-0.42, -0.08), (-0.24, -0.08), (-0.2, 0.1), (-0.28, 0.22), (-0.3, 0.34), (-0.36, 0.18),
-                        (-0.44, 0.08),
-                    ),
-                    polygon(
-                        (0.42, -0.08), (0.24, -0.08), (0.2, 0.1), (0.28, 0.22), (0.3, 0.34), (0.36, 0.18),
-                        (0.44, 0.08),
-                    ),
-                ]),
-                part("flame-cores", .back, .ink, 90, 0.84, [
-                    polygon((-0.06, -0.04), (0.06, -0.04), (0.03, 0.1), (0.02, 0.22), (-0.03, 0.12), (-0.06, 0.06)),
-                    polygon(
-                        (-0.32, -0.04), (-0.26, -0.04), (-0.27, 0.08), (-0.3, 0.18), (-0.33, 0.1),
-                        (-0.35, 0.04),
-                    ),
-                    polygon((0.32, -0.04), (0.26, -0.04), (0.27, 0.08), (0.3, 0.18), (0.33, 0.1), (0.35, 0.04)),
-                ]),
-                part("pomegranate-motif", .body, .accent, 270, 0.44, [
-                    ellipse(0.0, -0.02, 0.18, 0.18),
-                    polygon(
-                        (-0.07, 0.14), (-0.05, 0.24), (-0.015, 0.17), (0.0, 0.26), (0.015, 0.17), (0.05, 0.24),
-                        (0.07, 0.14),
-                    ),
-                ]),
-                part("pomegranate-seeds", .body, .ink, 270, 0.44, [
-                    ellipse(-0.08, -0.04, 0.026, 0.03),
-                    ellipse(0.08, -0.04, 0.026, 0.03),
-                    ellipse(0.0, 0.04, 0.026, 0.03),
-                    ellipse(-0.04, -0.1, 0.024, 0.028),
-                    ellipse(0.04, -0.1, 0.024, 0.028),
-                ]),
-                part("brow-gem", .front, .accent, 90, 0.6, [
-                    polygon((0.0, 0.1), (0.07, 0.0), (0.0, -0.1), (-0.07, 0.0)),
-                ]),
-                part("brow-gem-core", .front, .ink, 90, 0.6, [ellipse(0.0, 0.0, 0.03, 0.045)]),
-            ],
-            cycle: [
-                block(.idle, 3.4),
-                block(.wink, 0.34),
-                block(.idle, 2.2),
-                block(.curious, 1.4),
-                block(.idle, 2.0),
-                block(.sleeping, 1.8),
-            ],
-            restingExpression: .wary,
-            bobAmplitude: 0.03
+            palette: FlatGreekPalette(
+                body: 0x4E3DA6, accent: 0xB49BFF, ink: 0x15102E, ivory: 0xF2EEFF,
+                accentShade: 0x6C50D8, accentLight: 0xE4DAFF
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.02),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Persephone
-    // Intent: Queen of the Spring: soft blossom silhouette; blossom crown with ink centres, pomegranate-and-leaf chest motif and spring dots.
-    // Motifs: blossom-crown, blossom-eyes, pomegranate, pomegranate-leaves, spring-dots, brow-blossom, brow-blossom-core.
-    private static var persephone: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Persephone — spring orchid clay + leaf fan + pomegranate
+
+    private static func persephone() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.56, -0.46, 0.42, 0.44, rot: 22),
+            lobe(0.54, -0.48, 0.40, 0.42, rot: -20),
+            lobe(0.0, -0.76, 0.38, 0.30, rot: 0, s: 0.25),
+            lobe(0.0, -0.04, 0.82, 0.80, rot: 0, s: 0.34),
+        ]
+        let lcx = 0.0
+        let lcy = 0.15
+        let lAngles: [Double] = [-76, -42, 0, 42, 76]
+        let lTips: [Double] = [1.10, 1.38, 1.60, 1.38, 1.10]
+        var leaves: [[FlatGreekPoint]] = []
+        for i in 0..<lAngles.count {
+            leaves.append(rleaf(
+                lcx, lcy, lAngles[i], 0.36, lTips[i], 0.155, .leaf,
+                i % 2 == 0 ? -0.05 : 0.05
+            ))
+        }
+        let fruit = Rig.ellipse(cx: 0, cy: 0.98, rx: 0.34, ry: 0.32, rotationDegrees: 0, segments: 34)
+        let calyx = [
+            spike(0, 1.26, 90, 0.0, 0.18, 0.065, taper: 0.6, roundTip: false),
+            spike(0, 1.26, 60, 0.0, 0.15, 0.055, taper: 0.6, roundTip: false),
+            spike(0, 1.26, 120, 0.0, 0.15, 0.055, taper: 0.6, roundTip: false),
+        ]
+        let fruitShine = Rig.ellipse(cx: -0.12, cy: 1.08, rx: 0.075, ry: 0.045, rotationDegrees: -35, segments: 14)
+        var parts: [FlatGreekRigPart] = []
+        for (i, p) in leaves.enumerated() {
+            parts.append(fPart(.accent, p, layer: .back, name: "springLeaf\(i)"))
+        }
+        parts.append(fPart(.bodyLight, fruit, name: "pomegranate"))
+        for (i, p) in calyx.enumerated() {
+            parts.append(fPart(.bodyLight, p, name: "calyx\(i)"))
+        }
+        parts.append(fPart(.accentLight, fruitShine, extrude: false, name: "fruitShine"))
+        return FlatGreekSpec(
             god: .persephone,
-            palette: palette(body: 0xB0639F, accent: 0x9CCB78, ink: 0x52224A),
-            radius: 116,
-            harmonics: [
-                harmonic(2, 0.035, 0.0),
-                harmonic(4, 0.05, 0.25),
-                harmonic(7, 0.035, 0.6),
-            ],
-            wobble: 0.95,
-            parts: [
-                part("blossom-crown", .back, .accent, 90, 0.84, [
-                    ellipse(0.0, -0.04, 0.26, 0.11),
-                    capsule(0.0, 0.0, 0.0, 0.32, 0.085),
-                    capsule(-0.1, -0.02, -0.26, 0.24, 0.08),
-                    capsule(0.1, -0.02, 0.26, 0.24, 0.08),
-                    capsule(-0.24, -0.06, -0.44, 0.06, 0.07),
-                    capsule(0.24, -0.06, 0.44, 0.06, 0.07),
-                ]),
-                part("blossom-eyes", .back, .ink, 90, 0.84, [
-                    ellipse(0.0, 0.3, 0.045, 0.045),
-                    ellipse(-0.24, 0.2, 0.04, 0.04),
-                    ellipse(0.24, 0.2, 0.04, 0.04),
-                    ellipse(-0.4, 0.05, 0.035, 0.035),
-                    ellipse(0.4, 0.05, 0.035, 0.035),
-                ]),
-                part("pomegranate", .body, .accent, 270, 0.42, [
-                    ellipse(0.0, -0.02, 0.16, 0.17),
-                    polygon((-0.06, 0.12), (-0.04, 0.21), (-0.01, 0.15), (0.01, 0.15), (0.04, 0.21), (0.06, 0.12)),
-                ]),
-                part("pomegranate-leaves", .body, .ink, 270, 0.42, [
-                    capsule(-0.24, 0.02, -0.36, 0.12, 0.045),
-                    capsule(0.24, 0.02, 0.36, 0.12, 0.045),
-                    ellipse(-0.05, 0.03, 0.024, 0.028),
-                    ellipse(0.05, -0.03, 0.024, 0.028),
-                    ellipse(0.05, 0.06, 0.022, 0.026),
-                    ellipse(-0.05, -0.06, 0.022, 0.026),
-                ]),
-                part("spring-dots", .body, .accent, 270, 0.55, [
-                    ellipse(-0.3, 0.12, 0.04, 0.04),
-                    ellipse(0.3, 0.1, 0.04, 0.04),
-                    ellipse(0.24, -0.02, 0.03, 0.03),
-                ]),
-                part("brow-blossom", .front, .accent, 90, 0.58, [
-                    ellipse(0.0, 0.09, 0.055, 0.06),
-                    ellipse(0.0, -0.09, 0.055, 0.06),
-                    ellipse(0.09, 0.0, 0.06, 0.055),
-                    ellipse(-0.09, 0.0, 0.06, 0.055),
-                ]),
-                part("brow-blossom-core", .front, .ink, 90, 0.58, [ellipse(0.0, 0.0, 0.04, 0.04)]),
-            ],
-            cycle: [
-                block(.idle, 3.2),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.6),
-                block(.idle, 1.6),
-                block(.happy, 1.5),
-            ],
-            restingExpression: .curious,
-            bobAmplitude: 0.038
+            palette: FlatGreekPalette(
+                body: 0xB864B0, accent: 0x9BD07A, ink: 0x3A1640, ivory: 0xFFF7E8,
+                shade: 0x7A3A7E, bodyLight: 0xE7B0DE,
+                accentShade: 0x5F9E4A, accentLight: 0xD9F2BC
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.02, y: 0.0),
+            leanDegrees: -4
         )
     }
 
-    // MARK: - Hestia
-    // Intent: Keeper of the Hearth: gentle rounded silhouette with rising hearth flames; ink inner embers, veil arc and ember dots.
-    // Motifs: hearth-flames, inner-ember, veil-arc, ember-dots, brow-flame, brow-ember.
-    private static var hestia: FlatGreekSpec {
-        makeSpec(
+    // MARK: - Hestia — hearth terracotta + three-flame crown + band
+
+    private static func hestia() -> FlatGreekSpec {
+        let lobes = [
+            lobe(-0.58, 0.40, 0.40, 0.44, rot: 14, s: 0.26),
+            lobe(0.56, 0.40, 0.38, 0.42, rot: -12, s: 0.26),
+            lobe(-0.60, -0.50, 0.44, 0.36, rot: 8),
+            lobe(0.58, -0.52, 0.42, 0.34, rot: -8),
+            lobe(-0.02, -0.78, 0.40, 0.28, rot: 0, s: 0.25),
+            lobe(0.0, -0.06, 0.82, 0.80, rot: 0, s: 0.34),
+        ]
+        let flameL = leaf(-0.24, 0.56, -0.52, 1.24, 0.19, .flame, -0.12, 14)
+        let flameR = leaf(0.26, 0.54, 0.52, 1.22, 0.18, .flame, 0.12, 14)
+        let flameC = leaf(0.0, 0.56, 0.06, 1.66, 0.27, .flame, 0.04, 16)
+        let flameCore = leaf(0.02, 0.66, 0.04, 1.32, 0.115, .flame, 0.03, 12)
+        let bcy = -1.22
+        let bandR = 1.98
+        let bandPoly = band(0, bcy, bandR, 0.175, 90, 14, 24)
+        let bandShine = band(0, bcy, bandR + 0.02, 0.045, 98.5, 4.6, 8)
+        let parts = [
+            fPart(.accent, flameL, name: "flameLeft"),
+            fPart(.accent, flameR, name: "flameRight"),
+            fPart(.accent, flameC, name: "flameCenter"),
+            fPart(.accentLight, flameCore, extrude: false, name: "flameCore"),
+            fPart(.accent, bandPoly, name: "hearthBand"),
+            fPart(.accentLight, bandShine, extrude: false, name: "bandShine"),
+        ]
+        return FlatGreekSpec(
             god: .hestia,
-            palette: palette(body: 0xC96A3D, accent: 0xF6C56B, ink: 0x61250F),
-            radius: 118,
-            harmonics: [
-                harmonic(3, 0.07, 0.6),
-                harmonic(5, 0.035, 0.2),
-                harmonic(2, 0.03, 0.0),
-            ],
-            wobble: 1.05,
-            parts: [
-                part("hearth-flames", .back, .accent, 90, 0.84, [
-                    polygon(
-                        (-0.15, -0.1), (0.15, -0.1), (0.11, 0.08), (0.16, 0.16), (0.04, 0.34), (0.06, 0.48),
-                        (-0.03, 0.36), (-0.08, 0.2), (-0.05, 0.1), (-0.17, 0.04),
-                    ),
-                    polygon(
-                        (-0.44, -0.06), (-0.24, -0.06), (-0.2, 0.12), (-0.28, 0.24), (-0.3, 0.36),
-                        (-0.36, 0.18), (-0.44, 0.08),
-                    ),
-                    polygon(
-                        (0.44, -0.06), (0.24, -0.06), (0.2, 0.12), (0.28, 0.24), (0.3, 0.36), (0.36, 0.18),
-                        (0.44, 0.08),
-                    ),
-                ]),
-                part("inner-ember", .back, .ink, 90, 0.84, [
-                    polygon((-0.06, -0.04), (0.06, -0.04), (0.03, 0.1), (0.02, 0.24), (-0.04, 0.12), (-0.06, 0.06)),
-                    polygon((-0.33, -0.02), (-0.27, -0.02), (-0.28, 0.1), (-0.3, 0.2), (-0.33, 0.12), (-0.36, 0.06)),
-                    polygon((0.33, -0.02), (0.27, -0.02), (0.28, 0.1), (0.3, 0.2), (0.33, 0.12), (0.36, 0.06)),
-                ]),
-                part("veil-arc", .body, .ink, 270, 0.38, [
-                    capsule(-0.34, 0.12, -0.18, 0.02, 0.035),
-                    capsule(-0.18, 0.02, 0.0, -0.02, 0.035),
-                    capsule(0.0, -0.02, 0.18, 0.02, 0.035),
-                    capsule(0.18, 0.02, 0.34, 0.12, 0.035),
-                ]),
-                part("ember-dots", .body, .accent, 270, 0.55, [
-                    ellipse(-0.34, 0.1, 0.045, 0.045),
-                    ellipse(0.34, 0.08, 0.045, 0.045),
-                    ellipse(0.26, -0.02, 0.03, 0.03),
-                    ellipse(-0.26, -0.02, 0.03, 0.03),
-                ]),
-                part("brow-flame", .front, .accent, 90, 0.58, [
-                    polygon((-0.07, -0.06), (0.07, -0.06), (0.08, 0.06), (0.0, 0.2), (-0.08, 0.06)),
-                ]),
-                part("brow-ember", .front, .ink, 90, 0.58, [ellipse(0.0, 0.05, 0.03, 0.05)]),
-            ],
-            cycle: [
-                block(.idle, 3.2),
-                block(.wink, 0.34),
-                block(.idle, 2.0),
-                block(.curious, 1.4),
-                block(.idle, 1.8),
-                block(.happy, 1.6),
-            ],
-            restingExpression: .happy,
-            bobAmplitude: 0.036
+            palette: FlatGreekPalette(
+                body: 0xD06A45, accent: 0xFFC45A, ink: 0x5A2416, ivory: 0xFFF7E8,
+                accentShade: 0xD08A2C, accentLight: 0xFFE9B0
+            ),
+            lobes: lobes,
+            parts: parts,
+            face: FlatGreekPoint(x: 0.03, y: 0.0),
+            leanDegrees: -4
         )
     }
 }

@@ -1,16 +1,22 @@
 import Foundation
 
-// MARK: - Flat Greek Avatar Model (shared contract)
+// MARK: - Flat Greek Avatar Model (v2 — cel-shaded clay / enamel relics)
 //
-// A pure, flat, Bloub-style vector avatar system for Greek gods.
-// Coordinates used by shapes/anchors/poses are in "body units" with
-// +x right and +y up, origin at the body centre. The body radius is 1.
-// `FlatGreekEngine` projects everything to a 512x512 design canvas with
-// +y down, body centre at (256, 278).
+// Pure, flat vector avatars for the Greek gods. Every god is sculpted from
+// a handful of soft "clay" lobes (a storm cloud, a draped robe, a wave
+// beard, an owl body…) plus a small number of beveled accent solids (crown
+// bands, laurel leaves, wheat ears, crystals…) that hug the body silhouette.
 //
-// No hands, no weapons. Accessories are accent/ink parts that sit deeply
-// embedded in the body silhouette. Eyes are solid ivory shapes with the
-// official Grok rest gaze (tilted up-right).
+// Coordinates in specs are "rig units" with +x right and +y up, body radius
+// ~1. Each lobe is drawn as a flat base ellipse plus a hard-edged crescent
+// shadow (no gradients, blur or filters). Accent parts get a hard bevel copy
+// offset down-right. Light always comes from the upper left.
+//
+// `FlatGreekEngine` rotates the rig by the god's lean, auto-fits the rest
+// pose into a 448pt box on the 512x512 design canvas and applies the pose
+// transform. Eyes are solid ivory bent capsules drawn last, always visible.
+//
+// No hands, no weapons. Accessories live on the body, brow or crown.
 
 // MARK: - Basics
 
@@ -39,6 +45,21 @@ public struct FlatGreekPoint: Equatable, Sendable {
 
     public var length: Double {
         (x * x + y * y).squareRoot()
+    }
+
+    /// Rotates this point around `pivot` by `degrees` counter-clockwise in
+    /// +y-up coordinates.
+    public func rotated(around pivot: FlatGreekPoint, degrees: Double) -> FlatGreekPoint {
+        let r = degrees * Double.pi / 180
+        let c = cos(r)
+        let s = sin(r)
+        let dx = x - pivot.x
+        let dy = y - pivot.y
+        return FlatGreekPoint(x: pivot.x + dx * c - dy * s, y: pivot.y + dx * s + dy * c)
+    }
+
+    public func translated(dx: Double, dy: Double) -> FlatGreekPoint {
+        FlatGreekPoint(x: x + dx, y: y + dy)
     }
 }
 
@@ -130,6 +151,18 @@ public struct FlatGreekRGB: Equatable, Sendable {
         self.g = Double((hex >> 8) & 0xFF) / 255.0
         self.b = Double(hex & 0xFF) / 255.0
     }
+
+    public var hex: UInt32 {
+        let rv = UInt32(max(0, min(255, (r * 255).rounded())))
+        let gv = UInt32(max(0, min(255, (g * 255).rounded())))
+        let bv = UInt32(max(0, min(255, (b * 255).rounded())))
+        return (rv << 16) | (gv << 8) | bv
+    }
+
+    /// Relative luminance (Rec. 709), useful for contrast checks.
+    public var luminance: Double {
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
 }
 
 public struct FlatGreekPalette: Equatable, Sendable {
@@ -137,6 +170,12 @@ public struct FlatGreekPalette: Equatable, Sendable {
     public var accent: FlatGreekRGB
     public var ink: FlatGreekRGB
     public var ivory: FlatGreekRGB
+    /// Optional explicit overrides; `FlatGreekRig.deriveColors` fills the rest.
+    public var shade: FlatGreekRGB?
+    public var light: FlatGreekRGB?
+    public var bodyLight: FlatGreekRGB?
+    public var accentShade: FlatGreekRGB?
+    public var accentLight: FlatGreekRGB?
 
     public static let defaultIvory = FlatGreekRGB(hex: 0xF7F2E8)
 
@@ -144,13 +183,60 @@ public struct FlatGreekPalette: Equatable, Sendable {
         body: FlatGreekRGB,
         accent: FlatGreekRGB,
         ink: FlatGreekRGB,
-        ivory: FlatGreekRGB = FlatGreekPalette.defaultIvory
+        ivory: FlatGreekRGB = FlatGreekPalette.defaultIvory,
+        shade: FlatGreekRGB? = nil,
+        light: FlatGreekRGB? = nil,
+        bodyLight: FlatGreekRGB? = nil,
+        accentShade: FlatGreekRGB? = nil,
+        accentLight: FlatGreekRGB? = nil
     ) {
         self.body = body
         self.accent = accent
         self.ink = ink
         self.ivory = ivory
+        self.shade = shade
+        self.light = light
+        self.bodyLight = bodyLight
+        self.accentShade = accentShade
+        self.accentLight = accentLight
     }
+
+    public init(
+        body: UInt32,
+        accent: UInt32,
+        ink: UInt32,
+        ivory: UInt32 = 0xFFF7E8,
+        shade: UInt32? = nil,
+        light: UInt32? = nil,
+        bodyLight: UInt32? = nil,
+        accentShade: UInt32? = nil,
+        accentLight: UInt32? = nil
+    ) {
+        self.init(
+            body: FlatGreekRGB(hex: body),
+            accent: FlatGreekRGB(hex: accent),
+            ink: FlatGreekRGB(hex: ink),
+            ivory: FlatGreekRGB(hex: ivory),
+            shade: shade.map { FlatGreekRGB(hex: $0) },
+            light: light.map { FlatGreekRGB(hex: $0) },
+            bodyLight: bodyLight.map { FlatGreekRGB(hex: $0) },
+            accentShade: accentShade.map { FlatGreekRGB(hex: $0) },
+            accentLight: accentLight.map { FlatGreekRGB(hex: $0) }
+        )
+    }
+}
+
+/// Fully resolved 8-tone rendering palette for a god.
+public struct FlatGreekColors: Equatable, Sendable {
+    public var body: FlatGreekRGB
+    public var shade: FlatGreekRGB
+    public var light: FlatGreekRGB
+    public var bodyLight: FlatGreekRGB
+    public var accent: FlatGreekRGB
+    public var accentShade: FlatGreekRGB
+    public var accentLight: FlatGreekRGB
+    public var ink: FlatGreekRGB
+    public var ivory: FlatGreekRGB
 }
 
 // MARK: - Gods
@@ -224,8 +310,8 @@ public enum FlatGreekState: String, CaseIterable, Sendable {
     case idle, thinking, working, streaming, waiting, happy, celebrate
     case sleeping, wink, curious, surprised, confused, sad
 
-    /// Maps a `SoulActivityCenter` raw kind (e.g. "thinking", "streaming",
-    /// "finished", "blocked") to one of the 13 Bloub states.
+    /// Maps an `OlympusActivityCenter` raw kind (e.g. "thinking", "streaming",
+    /// "finished", "blocked") to one of the 13 states.
     public static func activity(_ raw: String) -> FlatGreekState {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "sleeping", "sleepy", "sleep": return .sleeping
@@ -247,107 +333,89 @@ public enum FlatGreekState: String, CaseIterable, Sendable {
     }
 }
 
-// MARK: - Vector shapes (local coordinates, body units, +y up)
+// MARK: - Rig spec (clay lobes + beveled accents)
 
-public enum FlatGreekShape: Equatable, Sendable {
-    /// A simple closed polygon (at least 3 points).
-    case polygon([FlatGreekPoint])
-    /// Axis-aligned ellipse: `radii.x` horizontal, `radii.y` vertical.
-    case ellipse(center: FlatGreekPoint, radii: FlatGreekPoint)
-    /// Thick line with round caps.
-    case capsule(a: FlatGreekPoint, b: FlatGreekPoint, radius: Double)
-    /// Ring/donut outline (e.g. wreath, halo, trim).
-    case ring(center: FlatGreekPoint, radius: Double, thickness: Double)
-    /// Crescent moon: outer circle minus a shifted inner circle.
-    /// `offset` points from the outer circle's centre to the bite circle's
-    /// centre; `biteRadius` is the bite circle radius (must be < radius).
-    case crescent(center: FlatGreekPoint, radius: Double, offset: FlatGreekPoint, biteRadius: Double)
+public enum FlatGreekPartLayer: String, Equatable, Sendable {
+    case back, front
 }
 
-public struct FlatGreekAnchor: Equatable, Sendable {
-    /// Polar angle on the body contour in model space: 90 = top, 0 = right.
-    public var angleDegrees: Double
-    /// 0 = body centre, 1 = rest contour, >1 floats outside, <1 embeds.
-    public var radial: Double
-    /// Additional offset in body units, applied before the body transform.
-    public var offset: FlatGreekPoint
+/// Material used by an accent solid. `body` shares the body clay (owl ear
+/// tufts); `bodyLight` is a paler body tone (pomegranate skin, grapes).
+public enum FlatGreekInk: String, Equatable, Sendable {
+    case accent, accentLight, body, bodyLight
+}
 
-    public init(angleDegrees: Double = 90, radial: Double = 1, offset: FlatGreekPoint = .zero) {
-        self.angleDegrees = angleDegrees
-        self.radial = radial
-        self.offset = offset
+/// A soft clay lobe: ellipse in rig units (+x right, +y up).
+/// It is painted base color first, then a hard crescent shadow of thickness
+/// `shade` (fraction of the radius) on the side away from the upper-left light.
+public struct FlatGreekLobe: Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var rx: Double
+    public var ry: Double
+    public var rotationDegrees: Double
+    public var shade: Double
+
+    public init(
+        x: Double,
+        y: Double,
+        rx: Double,
+        ry: Double,
+        rotationDegrees: Double = 0,
+        shade: Double = 0.28
+    ) {
+        self.x = x
+        self.y = y
+        self.rx = rx
+        self.ry = ry
+        self.rotationDegrees = rotationDegrees
+        self.shade = shade
     }
 }
 
-public enum FlatGreekPartLayer: String, Equatable, Sendable {
-    case back, body, front
-}
-
-public enum FlatGreekInk: String, Equatable, Sendable {
-    case accent, ink, ivory
-}
-
-public struct FlatGreekPart: Equatable, Sendable {
+/// A beveled accent solid: base polygons + a hard shade copy offset by the
+/// bevel vector (down-right). `swing` scales the secondary sway around the
+/// crown pivot while the avatar animates.
+public struct FlatGreekRigPart: Equatable, Sendable {
     public var name: String
     public var layer: FlatGreekPartLayer
     public var ink: FlatGreekInk
-    public var anchor: FlatGreekAnchor
-    public var shapes: [FlatGreekShape]
-    /// Rotation around the anchor (degrees, CCW in +y-up model space).
-    public var rotationDegrees: Double
+    public var polygons: [[FlatGreekPoint]]
+    public var extrude: Bool
+    public var swing: Double
 
     public init(
         name: String,
         layer: FlatGreekPartLayer = .front,
         ink: FlatGreekInk = .accent,
-        anchor: FlatGreekAnchor = FlatGreekAnchor(),
-        shapes: [FlatGreekShape],
-        rotationDegrees: Double = 0
+        polygons: [[FlatGreekPoint]],
+        extrude: Bool = true,
+        swing: Double = 1
     ) {
         self.name = name
         self.layer = layer
         self.ink = ink
-        self.anchor = anchor
-        self.shapes = shapes
-        self.rotationDegrees = rotationDegrees
+        self.polygons = polygons
+        self.extrude = extrude
+        self.swing = swing
     }
-}
-
-/// Radial harmonic: `r(θ) = 1 + amplitude * cos(frequency * θ - phase)`.
-/// The rest contour multiplies this by `spec.radius` in design units.
-public struct FlatGreekHarmonic: Equatable, Sendable {
-    /// Integer frequency >= 2.
-    public var frequency: Int
-    public var amplitude: Double
-    public var phase: Double
-
-    public init(frequency: Int, amplitude: Double, phase: Double = 0) {
-        self.frequency = frequency
-        self.amplitude = amplitude
-        self.phase = phase
-    }
-}
-
-public struct FlatGreekEyeSpec: Equatable, Sendable {
-    /// Centre of the eye pair in body units (+x right, +y up).
-    public var center: FlatGreekPoint
-    /// Centre-to-centre distance between the two eyes, in body units.
-    public var gap: Double
-    /// Full width / height of a neutral eye, in body units.
-    public var size: FlatGreekPoint
-    /// Rest tilt of the eye axis: +24° = right eye raised (official Grok gaze).
-    public var tiltDegrees: Double
 
     public init(
-        center: FlatGreekPoint = FlatGreekPoint(x: 0.14, y: 0.10),
-        gap: Double = 0.42,
-        size: FlatGreekPoint = FlatGreekPoint(x: 0.21, y: 0.46),
-        tiltDegrees: Double = 24
+        name: String,
+        layer: FlatGreekPartLayer = .front,
+        ink: FlatGreekInk = .accent,
+        polygon: [FlatGreekPoint],
+        extrude: Bool = true,
+        swing: Double = 1
     ) {
-        self.center = center
-        self.gap = gap
-        self.size = size
-        self.tiltDegrees = tiltDegrees
+        self.init(
+            name: name,
+            layer: layer,
+            ink: ink,
+            polygons: [polygon],
+            extrude: extrude,
+            swing: swing
+        )
     }
 }
 
@@ -365,64 +433,60 @@ public struct FlatGreekBlock: Equatable, Sendable {
 public struct FlatGreekSpec: Equatable, Sendable {
     public var god: FlatGreekGod
     public var palette: FlatGreekPalette
-    /// Rest body radius in design units (512 canvas).
-    public var radius: Double
-    public var harmonics: [FlatGreekHarmonic]
-    /// Wobble amount multiplier: 1 = standard, 0 = rigid.
-    public var wobble: Double
-    public var parts: [FlatGreekPart]
-    public var eye: FlatGreekEyeSpec
-    /// Idle cycle blocks (played in order when the requested state is `.idle`).
-    public var cycle: [FlatGreekBlock]
+    /// Rig-space list of clay lobes, painted back to front.
+    public var lobes: [FlatGreekLobe]
+    /// Beveled accent solids (crowns, wreaths, plumes, crystals…).
+    public var parts: [FlatGreekRigPart]
+    /// Face offset in rig units applied to the eye pair.
+    public var face: FlatGreekPoint
+    /// Whole-body attitude: negative leans the top toward the right.
+    public var leanDegrees: Double
     public var restingExpression: FlatGreekExpression
-    /// Vertical bob amplitude in body units (e.g. 0.035).
-    public var bobAmplitude: Double
+    /// Idle cycle blocks (played in order while the requested state is `.idle`).
+    public var cycle: [FlatGreekBlock]
 
     public init(
         god: FlatGreekGod,
         palette: FlatGreekPalette,
-        radius: Double = 122,
-        harmonics: [FlatGreekHarmonic] = [],
-        wobble: Double = 1,
-        parts: [FlatGreekPart] = [],
-        eye: FlatGreekEyeSpec = FlatGreekEyeSpec(),
-        cycle: [FlatGreekBlock] = FlatGreekSpec.defaultCycle,
+        lobes: [FlatGreekLobe],
+        parts: [FlatGreekRigPart] = [],
+        face: FlatGreekPoint = .zero,
+        leanDegrees: Double = -4,
         restingExpression: FlatGreekExpression = .neutral,
-        bobAmplitude: Double = 0.035
+        cycle: [FlatGreekBlock] = FlatGreekSpec.defaultCycle
     ) {
         self.god = god
         self.palette = palette
-        self.radius = radius
-        self.harmonics = harmonics
-        self.wobble = wobble
+        self.lobes = lobes
         self.parts = parts
-        self.eye = eye
-        self.cycle = cycle
+        self.face = face
+        self.leanDegrees = leanDegrees
         self.restingExpression = restingExpression
-        self.bobAmplitude = bobAmplitude
+        self.cycle = cycle
     }
 
     public static let defaultCycle: [FlatGreekBlock] = [
         FlatGreekBlock(state: .idle, duration: 3.2),
-        FlatGreekBlock(state: .wink, duration: 0.34),
+        FlatGreekBlock(state: .wink, duration: 0.42),
         FlatGreekBlock(state: .idle, duration: 2.2),
-        FlatGreekBlock(state: .curious, duration: 1.5),
+        FlatGreekBlock(state: .curious, duration: 1.6),
         FlatGreekBlock(state: .idle, duration: 2.8)
     ]
 }
 
 // MARK: - Pose & frame
 
+/// All continuous channels that drive a frame. Discrete channels (state,
+/// expression, cycle block) are stepped by `lerp` at the halfway point.
 public struct FlatGreekPose: Equatable, Sendable {
     public var state: FlatGreekState
     public var expression: FlatGreekExpression
+    /// Extra rotation on top of the god's lean (degrees, CCW in rig space).
+    public var rotationDegrees: Double
     public var scaleX: Double
     public var scaleY: Double
-    public var rotationDegrees: Double
-    /// Translation in body units (+x right, +y up).
+    /// Translation in rig units (+x right, +y up).
     public var translation: FlatGreekPoint
-    /// Additive radial wobble amplitude (e.g. 0.03).
-    public var wobbleAmount: Double
     /// 0 = closed, 1 = neutral open, >1 wide.
     public var eyeOpenLeft: Double
     public var eyeOpenRight: Double
@@ -430,59 +494,83 @@ public struct FlatGreekPose: Equatable, Sendable {
     public var eyeScale: Double
     /// Gaze offset in -1...1 for x (right) and y (up).
     public var gaze: FlatGreekPoint
+    /// Additive pair-tilt (degrees), gap scale and per-eye roll (degrees).
+    public var eyeTilt: Double
+    public var eyeGapScale: Double
+    public var eyeRoll: Double
+    /// Extra face-pair offset in rig units.
+    public var faceOffset: FlatGreekPoint
+    /// Secondary sway of accent parts around the crown pivot (degrees).
+    public var partSway: Double
     /// Index into `spec.cycle` when the idle cycle is active.
     public var blockIndex: Int?
 
     public init(
         state: FlatGreekState = .idle,
         expression: FlatGreekExpression = .neutral,
+        rotationDegrees: Double = 0,
         scaleX: Double = 1,
         scaleY: Double = 1,
-        rotationDegrees: Double = 0,
         translation: FlatGreekPoint = .zero,
-        wobbleAmount: Double = 0,
         eyeOpenLeft: Double = 1,
         eyeOpenRight: Double = 1,
         eyeScale: Double = 1,
         gaze: FlatGreekPoint = .zero,
+        eyeTilt: Double = 0,
+        eyeGapScale: Double = 1,
+        eyeRoll: Double = 0,
+        faceOffset: FlatGreekPoint = .zero,
+        partSway: Double = 0,
         blockIndex: Int? = nil
     ) {
         self.state = state
         self.expression = expression
+        self.rotationDegrees = rotationDegrees
         self.scaleX = scaleX
         self.scaleY = scaleY
-        self.rotationDegrees = rotationDegrees
         self.translation = translation
-        self.wobbleAmount = wobbleAmount
         self.eyeOpenLeft = eyeOpenLeft
         self.eyeOpenRight = eyeOpenRight
         self.eyeScale = eyeScale
         self.gaze = gaze
+        self.eyeTilt = eyeTilt
+        self.eyeGapScale = eyeGapScale
+        self.eyeRoll = eyeRoll
+        self.faceOffset = faceOffset
+        self.partSway = partSway
         self.blockIndex = blockIndex
     }
 
-    /// Linear interpolation for continuous values, step for discrete ones.
+    /// Linear interpolation for continuous channels, step for discrete ones.
     public static func lerp(_ a: FlatGreekPose, _ b: FlatGreekPose, t: Double) -> FlatGreekPose {
         let k = max(0, min(1, t))
         let discrete = k >= 0.5
+        func mix(_ x: Double, _ y: Double) -> Double { x + (y - x) * k }
         return FlatGreekPose(
             state: discrete ? b.state : a.state,
             expression: discrete ? b.expression : a.expression,
-            scaleX: a.scaleX + (b.scaleX - a.scaleX) * k,
-            scaleY: a.scaleY + (b.scaleY - a.scaleY) * k,
-            rotationDegrees: a.rotationDegrees + (b.rotationDegrees - a.rotationDegrees) * k,
+            rotationDegrees: mix(a.rotationDegrees, b.rotationDegrees),
+            scaleX: mix(a.scaleX, b.scaleX),
+            scaleY: mix(a.scaleY, b.scaleY),
             translation: FlatGreekPoint(
-                x: a.translation.x + (b.translation.x - a.translation.x) * k,
-                y: a.translation.y + (b.translation.y - a.translation.y) * k
+                x: mix(a.translation.x, b.translation.x),
+                y: mix(a.translation.y, b.translation.y)
             ),
-            wobbleAmount: a.wobbleAmount + (b.wobbleAmount - a.wobbleAmount) * k,
-            eyeOpenLeft: a.eyeOpenLeft + (b.eyeOpenLeft - a.eyeOpenLeft) * k,
-            eyeOpenRight: a.eyeOpenRight + (b.eyeOpenRight - a.eyeOpenRight) * k,
-            eyeScale: a.eyeScale + (b.eyeScale - a.eyeScale) * k,
+            eyeOpenLeft: mix(a.eyeOpenLeft, b.eyeOpenLeft),
+            eyeOpenRight: mix(a.eyeOpenRight, b.eyeOpenRight),
+            eyeScale: mix(a.eyeScale, b.eyeScale),
             gaze: FlatGreekPoint(
-                x: a.gaze.x + (b.gaze.x - a.gaze.x) * k,
-                y: a.gaze.y + (b.gaze.y - a.gaze.y) * k
+                x: mix(a.gaze.x, b.gaze.x),
+                y: mix(a.gaze.y, b.gaze.y)
             ),
+            eyeTilt: mix(a.eyeTilt, b.eyeTilt),
+            eyeGapScale: mix(a.eyeGapScale, b.eyeGapScale),
+            eyeRoll: mix(a.eyeRoll, b.eyeRoll),
+            faceOffset: FlatGreekPoint(
+                x: mix(a.faceOffset.x, b.faceOffset.x),
+                y: mix(a.faceOffset.y, b.faceOffset.y)
+            ),
+            partSway: mix(a.partSway, b.partSway),
             blockIndex: discrete ? b.blockIndex : a.blockIndex
         )
     }
@@ -498,12 +586,17 @@ public struct FlatGreekFill: Equatable, Sendable {
         self.polygons = polygons
         self.evenOdd = evenOdd
     }
+
+    public init(color: FlatGreekRGB, polygon: [FlatGreekPoint], evenOdd: Bool = false) {
+        self.init(color: color, polygons: [polygon], evenOdd: evenOdd)
+    }
 }
 
 public struct FlatGreekFrame: Equatable, Sendable {
     public var fills: [FlatGreekFill]
     /// Ivory eye polygons (also present in `fills`), in canvas coordinates.
     public var eyes: [[FlatGreekPoint]]
+    /// Canvas-space bounding box of every fill.
     public var bounds: FlatGreekRect
     public var expression: FlatGreekExpression
     public var state: FlatGreekState
