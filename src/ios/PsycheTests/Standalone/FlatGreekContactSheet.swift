@@ -503,7 +503,7 @@ enum FlatGreekContactSheet {
     .note { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; }
     .note h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: -0.005em; color: var(--gold); }
     .note p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
-    .anatomy .size-row { grid-template-columns: 128px 190px 1fr; }
+    .anatomy .size-row { grid-template-columns: 128px 300px 1fr; }
     .anat-meta { display: flex; flex-wrap: wrap; gap: 6px; }
     .anat-meta span { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 10px; color: var(--muted); }
     .anat-swatches { display: flex; flex-wrap: wrap; gap: 5px; }
