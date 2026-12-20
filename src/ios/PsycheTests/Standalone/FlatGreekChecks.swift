@@ -181,7 +181,11 @@ enum FlatGreekChecks {
         for god in FlatGreekGod.allCases {
             let spec = FlatGreekCatalog.spec(for: god)
             let colors = FlatGreekCatalog.colors(for: god)
-            let frame = FlatGreekEngine.previewFrame(god: god, state: .idle, time: 0.6)
+            // Clean rest still: resting expression, no blink or idle-cycle
+            // phase, so eye geometry and the auto-fit box can be measured
+            // exactly. Animated idle output is checked separately below.
+            let restPose = FlatGreekPose(state: .idle, expression: spec.restingExpression)
+            let frame = FlatGreekEngine.render(spec: spec, pose: restPose, time: 0)
             report.expect(!frame.fills.isEmpty, "\(god.rawValue) rest frame has no fills")
             report.expect(frame.expression == spec.restingExpression, "\(god.rawValue) rest expression mismatch")
             report.expect(frame.state == .idle, "\(god.rawValue) rest state mismatch")
@@ -226,17 +230,23 @@ enum FlatGreekChecks {
             report.expect(b.isFinite, "\(god.rawValue) bounds not finite")
             let maxSide = max(b.width, b.height)
             let minSide = min(b.width, b.height)
-            report.expect(maxSide <= FlatGreekEngine.fitSize + 1.5, "\(god.rawValue) rest silhouette overflows fit box (\(fixed1(maxSide)))")
-            report.expect(maxSide >= FlatGreekEngine.fitSize - 3.0, "\(god.rawValue) rest silhouette under-fills fit box (\(fixed1(maxSide)))")
+            report.expect(abs(maxSide - FlatGreekEngine.fitSize) <= 1.0, "\(god.rawValue) rest silhouette does not fit the 448pt box (\(fixed1(maxSide)))")
             report.expect(minSide >= 130, "\(god.rawValue) rest silhouette too thin (\(fixed1(minSide)))")
+            report.expect(abs(b.center.x - FlatGreekEngine.fitCenterX) <= 1.0 && abs(b.center.y - FlatGreekEngine.fitCenterY) <= 1.0, "\(god.rawValue) rest silhouette not centered")
             report.expect(b.minX >= 16 && b.minY >= 16 && b.maxX <= 496 && b.maxY <= 496, "\(god.rawValue) rest silhouette too close to canvas edge")
 
-            // Determinism.
-            let again = FlatGreekEngine.previewFrame(god: god, state: .idle, time: 0.6)
+            // Determinism + animated idle sanity (breathing/sway stays on canvas).
+            let again = FlatGreekEngine.render(spec: spec, pose: restPose, time: 0)
             report.expect(frame == again, "\(god.rawValue) rest frame not deterministic")
-            let viaPose = FlatGreekEngine.pose(spec: spec, state: .idle, time: 0.6)
-            let viaRender = FlatGreekEngine.render(spec: spec, pose: viaPose, time: 0.6)
-            report.expect(frame == viaRender, "\(god.rawValue) render(pose) mismatch")
+            let livePose = FlatGreekEngine.pose(spec: spec, state: .idle, time: 0.6)
+            let live = FlatGreekEngine.render(spec: spec, pose: livePose, time: 0.6)
+            let preview = FlatGreekEngine.previewFrame(god: god, state: .idle, time: 0.6)
+            report.expect(live == preview, "\(god.rawValue) previewFrame mismatch")
+            report.expect(preview.state == .idle, "\(god.rawValue) animated idle state mismatch")
+            report.expect(preview.eyes.count == 2, "\(god.rawValue) animated idle lost an eye")
+            report.expect(allFillsFinite(preview), "\(god.rawValue) animated idle non-finite points")
+            let lb = preview.bounds
+            report.expect(lb.minX >= 8 && lb.minY >= 8 && lb.maxX <= 504 && lb.maxY <= 504, "\(god.rawValue) animated idle leaves the canvas")
 
             // Visible-pixel proxy grid: eyes + accent must read at small sizes.
             let grid = classifyGrid(frame: frame, colors: colors, n: 40)

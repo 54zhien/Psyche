@@ -316,8 +316,9 @@ public enum FlatGreekState: String, CaseIterable, Sendable {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "sleeping", "sleepy", "sleep": return .sleeping
         case "waiting", "blocked", "queued": return .waiting
-        case "failed", "error": return .sad
+        case "sad", "failed", "error": return .sad
         case "finished", "done", "happy": return .happy
+        case "wink": return .wink
         case "wave", "celebrate": return .celebrate
         case "streaming", "uploading": return .streaming
         case "working", "coding", "writing", "running", "controlling",

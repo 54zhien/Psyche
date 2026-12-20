@@ -278,7 +278,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .demeter,
             palette: FlatGreekPalette(
-                body: 0x7E9B45, accent: 0xFFD666, ink: 0x2C3C16, ivory: 0xFFF7E8,
+                body: 0x5F7A33, accent: 0xFFD666, ink: 0x2C3C16, ivory: 0xFFF7E8,
                 accentShade: 0xC9932C, accentLight: 0xFFF0B5
             ),
             lobes: lobes,
@@ -325,7 +325,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .athena,
             palette: FlatGreekPalette(
-                body: 0x627C86, accent: 0xF2C14E, ink: 0x20343C, ivory: 0xFFF7E8,
+                body: 0x59727B, accent: 0xF2C14E, ink: 0x20343C, ivory: 0xFFF7E8,
                 accentShade: 0xCA8E27, accentLight: 0xF7DE9E
             ),
             lobes: lobes,
@@ -366,7 +366,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .apollo,
             palette: FlatGreekPalette(
-                body: 0xEC8A3A, accent: 0xFFD65C, ink: 0x5A2A14, ivory: 0xFFF7E8,
+                body: 0xB46218, accent: 0xFFD65C, ink: 0x5A2A14, ivory: 0xFFF7E8,
                 accentShade: 0xD08124, accentLight: 0xFFF0B0
             ),
             lobes: lobes,
@@ -394,7 +394,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .artemis,
             palette: FlatGreekPalette(
-                body: 0x8FA6C4, accent: 0xF6DA8E, ink: 0x2B3A5C, ivory: 0xF8FBFF,
+                body: 0x5F6D99, accent: 0xF6DA8E, ink: 0x2B3A5C, ivory: 0xF8FBFF,
                 accentShade: 0xCFA44B, accentLight: 0xFFF1C9
             ),
             lobes: lobes,
@@ -487,7 +487,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .aphrodite,
             palette: FlatGreekPalette(
-                body: 0xDF7A9F, accent: 0xF4C08F, ink: 0x5C1F3E, ivory: 0xFFF7E8,
+                body: 0xA75C77, accent: 0xF4C08F, ink: 0x5C1F3E, ivory: 0xFFF7E8,
                 accentShade: 0xCB8A56, accentLight: 0xFDE7D2
             ),
             lobes: lobes,
@@ -529,7 +529,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .hephaestus,
             palette: FlatGreekPalette(
-                body: 0xA85E2C, accent: 0xF2AE45, ink: 0x3E1D0E, ivory: 0xFFF7E8,
+                body: 0x9A4A22, accent: 0xF2AE45, ink: 0x3E1D0E, ivory: 0xFFF7E8,
                 accentShade: 0xC47C24, accentLight: 0xF9D79A
             ),
             lobes: lobes,
@@ -584,7 +584,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .hermes,
             palette: FlatGreekPalette(
-                body: 0x2BA07B, accent: 0xF5D88A, ink: 0x0F3B2C, ivory: 0xFFF7E8,
+                body: 0x228062, accent: 0xF5D88A, ink: 0x0F3B2C, ivory: 0xFFF7E8,
                 accentShade: 0xC79A45, accentLight: 0xFBEBC0
             ),
             lobes: lobes,
@@ -728,7 +728,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .persephone,
             palette: FlatGreekPalette(
-                body: 0xB864B0, accent: 0x9BD07A, ink: 0x3A1640, ivory: 0xFFF7E8,
+                body: 0xA4549C, accent: 0x9BD07A, ink: 0x3A1640, ivory: 0xFFF7E8,
                 shade: 0x7A3A7E, bodyLight: 0xE7B0DE,
                 accentShade: 0x5F9E4A, accentLight: 0xD9F2BC
             ),
@@ -769,7 +769,7 @@ public enum FlatGreekCatalog {
         return FlatGreekSpec(
             god: .hestia,
             palette: FlatGreekPalette(
-                body: 0xD06A45, accent: 0xFFC45A, ink: 0x5A2416, ivory: 0xFFF7E8,
+                body: 0xB45E42, accent: 0xFFC45A, ink: 0x5A2416, ivory: 0xFFF7E8,
                 accentShade: 0xD08A2C, accentLight: 0xFFE9B0
             ),
             lobes: lobes,

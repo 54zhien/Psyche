@@ -558,7 +558,7 @@ public enum FlatGreekEngine {
                 translation: FlatGreekPoint(x: 0, y: 0.036 + 0.022 * sin(twoPi * t / 0.8)),
                 eyeOpenLeft: 1.04,
                 eyeOpenRight: 1.04,
-                eyeScale: 1.04 + 0.05 * sin(twoPi * t / 1.2),
+                eyeScale: 1.07 + 0.04 * sin(twoPi * t / 1.2),
                 gaze: FlatGreekPoint(x: 0.05, y: 0.30),
                 eyeTilt: 0,
                 eyeGapScale: 1.03,
