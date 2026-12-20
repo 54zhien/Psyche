@@ -566,7 +566,7 @@ private struct FlatGreekMotionClip: Sendable {
     let height: Int
 }
 
-private static func writeMotionPreviews(into directory: URL) -> [FlatGreekMotionClip] {
+private func writeMotionPreviews(into directory: URL) -> [FlatGreekMotionClip] {
 #if canImport(CoreGraphics) && canImport(ImageIO) && canImport(UniformTypeIdentifiers)
     return FlatGreekMotionGIF.writeAll(into: directory)
 #else
