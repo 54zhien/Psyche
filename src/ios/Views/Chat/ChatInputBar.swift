@@ -1,7 +1,6 @@
 import AVKit
 import Combine
 import ImageIO
-import PhotosUI
 import QuickLook
 import SwiftUI
 import UIKit
@@ -297,7 +296,7 @@ private struct VideoLoadingChip: View {
 
 // MARK: - Attachment Chip
 
-private struct AttachmentChip: View {
+struct AttachmentChip: View {
     let attachment: InputAttachment
     let onRemove: () -> Void
     /// [T-input-attachment-preview-index] Tap on a loaded chip; the grid
@@ -666,66 +665,6 @@ private struct AttachmentPreviewView: UIViewControllerRepresentable {
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { urls.count }
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
             urls[index] as NSURL
-        }
-    }
-}
-
-// MARK: - Video File Transferable (for PhotosPicker video export)
-
-struct VideoFileTransferable: Transferable {
-    let url: URL
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(contentType: .movie) { video in
-            SentTransferredFile(video.url)
-        } importing: { received in
-            // Copy to a temp location so the file outlives the picker callback
-            let tmp = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString.prefix(8) + "_" + received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: tmp)
-            return Self(url: tmp)
-        }
-    }
-}
-
-// MARK: - Camera Picker (UIImagePickerController wrapper)
-
-struct CameraPicker: UIViewControllerRepresentable {
-    let onCapture: (UIImage) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera)
-        let authStatus = AVCaptureDevice.authorizationStatus(for: .video)
-        psycheLogger.info("[QuickAction] CameraPicker.makeUIViewController cameraAvailable=\(cameraAvailable) authStatus=\(authStatus.rawValue)")
-        let picker = UIImagePickerController()
-        if cameraAvailable {
-            picker.sourceType = .camera
-        } else {
-            psycheLogger.warning("[QuickAction] CameraPicker — .camera source unavailable, falling back to .photoLibrary")
-            picker.sourceType = .photoLibrary
-        }
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraPicker
-        init(_ parent: CameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage {
-                parent.onCapture(image)
-            }
-            parent.dismiss()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.dismiss()
         }
     }
 }

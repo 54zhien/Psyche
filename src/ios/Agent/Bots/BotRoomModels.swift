@@ -1002,6 +1002,207 @@ enum BotRoomMessageSenderKind: String, Codable, Equatable, Sendable {
     case system
 }
 
+// MARK: - Room Attachments
+
+enum BotRoomAttachmentKind: String, Codable, Equatable, Sendable {
+    case image
+    case video
+    case file
+}
+
+/// Metadata for a file attached to a room message. The bytes themselves live
+/// in `BotRoomAttachmentStorage` (Application Support), never in SQLite or
+/// JSON; `relativePath` is relative to the storage root.
+struct BotRoomAttachment: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    var kind: BotRoomAttachmentKind
+    var fileName: String
+    var mimeType: String
+    var relativePath: String
+    var fileSize: Int64
+    var width: Int?
+    var height: Int?
+    var duration: Double?
+
+    init(
+        id: String = UUID().uuidString,
+        kind: BotRoomAttachmentKind,
+        fileName: String,
+        mimeType: String,
+        relativePath: String,
+        fileSize: Int64,
+        width: Int? = nil,
+        height: Int? = nil,
+        duration: Double? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.fileName = fileName
+        self.mimeType = mimeType
+        self.relativePath = relativePath
+        self.fileSize = fileSize
+        self.width = width
+        self.height = height
+        self.duration = duration
+    }
+}
+
+/// Persistent on-device store for room message attachments. Foundation-only so
+/// `BotRoomModels.swift` keeps typechecking standalone.
+enum BotRoomAttachmentStorage {
+    static let rootDirectoryName = "PsycheRoomAttachments"
+
+    static var rootURL: URL {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent(rootDirectoryName, isDirectory: true)
+    }
+
+    static func directory(forRoomId roomId: String) -> URL {
+        rootURL.appendingPathComponent(sanitizedComponent(roomId, fallback: "room"), isDirectory: true)
+    }
+
+    static func fileURL(for attachment: BotRoomAttachment) -> URL {
+        fileURL(relativePath: attachment.relativePath)
+    }
+
+    /// Resolves `relativePath` under `rootURL`, discarding `.` / `..` segments
+    /// so a corrupted row can never point outside the attachment store.
+    static func fileURL(relativePath: String) -> URL {
+        let parts = relativePath.split(separator: "/").map(String.init)
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+        return parts.reduce(rootURL) { $0.appendingPathComponent($1, isDirectory: false) }
+    }
+
+    /// Copies `sourceURL` into the room's persistent directory and returns its
+    /// metadata. Throws if the copy fails; the caller keeps ownership of the
+    /// source file and should remove any temporary copy afterwards.
+    static func persist(
+        sourceURL: URL,
+        roomId: String,
+        kind: BotRoomAttachmentKind,
+        fileName: String? = nil,
+        mimeType: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        duration: Double? = nil
+    ) throws -> BotRoomAttachment {
+        let fm = FileManager.default
+        let dirName = sanitizedComponent(roomId, fallback: "room")
+        let dir = rootURL.appendingPathComponent(dirName, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let fallbackName: String
+        switch kind {
+        case .image: fallbackName = "image.jpg"
+        case .video: fallbackName = "video.mov"
+        case .file: fallbackName = "file"
+        }
+        let displayName = normalizedDisplayName(fileName ?? sourceURL.lastPathComponent, fallback: fallbackName)
+        let storedName = storedFileName(for: displayName)
+        let destURL = dir.appendingPathComponent(storedName)
+        if fm.fileExists(atPath: destURL.path) {
+            try? fm.removeItem(at: destURL)
+        }
+        try fm.copyItem(at: sourceURL, to: destURL)
+
+        let attrs = try? fm.attributesOfItem(atPath: destURL.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        return BotRoomAttachment(
+            kind: kind,
+            fileName: displayName,
+            mimeType: mimeType ?? mimeType(forFileName: displayName),
+            relativePath: "\(dirName)/\(storedName)",
+            fileSize: size,
+            width: width,
+            height: height,
+            duration: duration
+        )
+    }
+
+    static func removeFiles(_ attachments: [BotRoomAttachment]) {
+        let fm = FileManager.default
+        for attachment in attachments {
+            try? fm.removeItem(at: fileURL(for: attachment))
+        }
+    }
+
+    static func removeRoomDirectory(forRoomId roomId: String) {
+        try? FileManager.default.removeItem(at: directory(forRoomId: roomId))
+    }
+
+    static func mimeType(forFileName fileName: String) -> String {
+        switch (fileName as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg": return "image/jpeg"
+        case "png": return "image/png"
+        case "gif": return "image/gif"
+        case "webp": return "image/webp"
+        case "heic": return "image/heic"
+        case "heif": return "image/heif"
+        case "bmp": return "image/bmp"
+        case "tif", "tiff": return "image/tiff"
+        case "mov": return "video/quicktime"
+        case "mp4": return "video/mp4"
+        case "m4v": return "video/x-m4v"
+        case "avi": return "video/x-msvideo"
+        case "mkv": return "video/x-matroska"
+        case "pdf": return "application/pdf"
+        case "txt", "log": return "text/plain"
+        case "md", "markdown": return "text/markdown"
+        case "json": return "application/json"
+        case "csv": return "text/csv"
+        case "html", "htm": return "text/html"
+        case "xml": return "application/xml"
+        case "zip": return "application/zip"
+        case "doc": return "application/msword"
+        case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        case "xls": return "application/vnd.ms-excel"
+        case "xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        case "ppt": return "application/vnd.ms-powerpoint"
+        case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        default: return "application/octet-stream"
+        }
+    }
+
+    private static func sanitizedComponent(_ raw: String, fallback: String) -> String {
+        let filtered = raw.unicodeScalars.map { scalar -> String in
+            if CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" {
+                return String(scalar)
+            }
+            return "_"
+        }.joined()
+        let trimmed = String(filtered.prefix(96))
+        return trimmed.isEmpty ? fallback : trimmed
+    }
+
+    private static func normalizedDisplayName(_ raw: String, fallback: String) -> String {
+        let base = (raw as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = base.isEmpty || base == "." || base == ".." ? fallback : base
+        return String(name.prefix(180))
+    }
+
+    private static func storedFileName(for displayName: String) -> String {
+        let ns = displayName as NSString
+        let rawExt = ns.pathExtension.lowercased()
+        let ext = rawExt.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) } ? rawExt : ""
+        let rawStem = ext.isEmpty ? displayName : ns.deletingPathExtension
+        var stem = rawStem.unicodeScalars.map { scalar -> String in
+            if CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" {
+                return String(scalar)
+            }
+            return "_"
+        }.joined()
+        while stem.contains("__") {
+            stem = stem.replacingOccurrences(of: "__", with: "_")
+        }
+        stem = String(stem.prefix(48))
+        if stem.isEmpty { stem = "file" }
+        let prefix = String(UUID().uuidString.prefix(8))
+        return ext.isEmpty ? "\(prefix)_\(stem)" : "\(prefix)_\(stem).\(ext)"
+    }
+}
+
 struct BotRoomMessage: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let roomId: String
@@ -1012,6 +1213,7 @@ struct BotRoomMessage: Codable, Equatable, Identifiable, Sendable {
     let mentionedBotIds: [String]
     let passIndex: Int
     let createdAt: Date
+    let attachments: [BotRoomAttachment]
 
     init(
         id: String = UUID().uuidString,
@@ -1022,7 +1224,8 @@ struct BotRoomMessage: Codable, Equatable, Identifiable, Sendable {
         text: String,
         mentionedBotIds: [String] = [],
         passIndex: Int = 1,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        attachments: [BotRoomAttachment] = []
     ) {
         self.id = id
         self.roomId = roomId
@@ -1033,17 +1236,71 @@ struct BotRoomMessage: Codable, Equatable, Identifiable, Sendable {
         self.mentionedBotIds = mentionedBotIds
         self.passIndex = passIndex
         self.createdAt = createdAt
+        self.attachments = attachments
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, roomId, senderKind, senderId, senderName, text
+        case mentionedBotIds, passIndex, createdAt, attachments
+    }
+
+    /// Hand-rolled decode so rows/JSON written before attachments existed
+    /// (missing key) still decode with an empty attachment list.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        roomId = try container.decode(String.self, forKey: .roomId)
+        senderKind = try container.decode(BotRoomMessageSenderKind.self, forKey: .senderKind)
+        senderId = try container.decode(String.self, forKey: .senderId)
+        senderName = try container.decode(String.self, forKey: .senderName)
+        text = try container.decode(String.self, forKey: .text)
+        mentionedBotIds = try container.decodeIfPresent([String].self, forKey: .mentionedBotIds) ?? []
+        passIndex = try container.decodeIfPresent(Int.self, forKey: .passIndex) ?? 1
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        attachments = try container.decodeIfPresent([BotRoomAttachment].self, forKey: .attachments) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(roomId, forKey: .roomId)
+        try container.encode(senderKind, forKey: .senderKind)
+        try container.encode(senderId, forKey: .senderId)
+        try container.encode(senderName, forKey: .senderName)
+        try container.encode(text, forKey: .text)
+        try container.encode(mentionedBotIds, forKey: .mentionedBotIds)
+        try container.encode(passIndex, forKey: .passIndex)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(attachments, forKey: .attachments)
     }
 }
 
 extension BotRoomMessage {
-    func asTranscriptMessage() -> BotRoomTranscriptMessage {
+    /// Builds the transcript entry handed to `BotRoomEngine`. `attachments`
+    /// become plain metadata entries; `attachmentPathResolver` lets the caller
+    /// substitute a bot-readable path (the room's staged `/var/psyche/attachments/…`
+    /// path) for the store's host path.
+    func asTranscriptMessage(
+        attachmentPathResolver: ((BotRoomAttachment) -> String)? = nil
+    ) -> BotRoomTranscriptMessage {
         BotRoomTranscriptMessage(
             senderId: senderId,
             senderName: senderName,
             isBot: senderKind == .bot,
             text: text,
-            timestamp: createdAt.timeIntervalSince1970
+            timestamp: createdAt.timeIntervalSince1970,
+            attachments: attachments.map { attachment in
+                BotRoomTranscriptAttachment(
+                    kind: attachment.kind.rawValue,
+                    fileName: attachment.fileName,
+                    localPath: attachmentPathResolver?(attachment)
+                        ?? BotRoomAttachmentStorage.fileURL(for: attachment).path,
+                    byteCount: attachment.fileSize,
+                    width: attachment.width,
+                    height: attachment.height,
+                    duration: attachment.duration
+                )
+            }
         )
     }
 

@@ -44,8 +44,30 @@ extension ChatStore {
 
     private static let roomMessageSelectColumns = """
         id, room_id, sender_kind, sender_id, sender_name, text,
-        mentioned_bot_ids_json, pass_index, created_at
+        mentioned_bot_ids_json, pass_index, created_at, attachments_json
         """
+
+    /// Adds the attachments column to pre-existing databases. Old rows keep the
+    /// `'[]'` default and decode with an empty attachment list.
+    private func ensureRoomMessageAttachmentsColumn() {
+        var infoStmt: OpaquePointer?
+        var hasColumn = false
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(bot_room_messages)", -1, &infoStmt, nil) == SQLITE_OK {
+            while sqlite3_step(infoStmt) == SQLITE_ROW {
+                if Self.colText(infoStmt, 1) == "attachments_json" {
+                    hasColumn = true
+                    break
+                }
+            }
+        }
+        sqlite3_finalize(infoStmt)
+        guard !hasColumn else { return }
+        let alter = "ALTER TABLE bot_room_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'"
+        if sqlite3_exec(db, alter, nil, nil, nil) != SQLITE_OK {
+            let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
+            logger.error("[Rooms] attachments_json migration failed: \(err)")
+        }
+    }
 
     // MARK: - Room Reads
 
@@ -206,6 +228,7 @@ extension ChatStore {
             sqlite3_finalize(stmt)
         }
         exec("RELEASE delete_bot_room")
+        BotRoomAttachmentStorage.removeRoomDirectory(forRoomId: id)
     }
 
     /// Evicts `botId` from every room's member roster, holds, and default
@@ -299,7 +322,9 @@ extension ChatStore {
     // MARK: - Room Messages
 
     func appendRoomMessage(_ message: BotRoomMessage) {
+        ensureRoomMessageAttachmentsColumn()
         let mentionedJSON = Self.encodeRoomJSON(message.mentionedBotIds) ?? "[]"
+        let attachmentsJSON = Self.encodeRoomJSON(message.attachments) ?? "[]"
         let ts = message.createdAt.timeIntervalSince1970
 
         exec("SAVEPOINT append_bot_room_message")
@@ -307,7 +332,7 @@ extension ChatStore {
         let insertSQL = """
             INSERT OR REPLACE INTO bot_room_messages (
                 \(Self.roomMessageSelectColumns)
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, insertSQL, -1, &stmt, nil) == SQLITE_OK {
@@ -320,6 +345,7 @@ extension ChatStore {
             bindText(stmt, index: 7, value: mentionedJSON)
             sqlite3_bind_int(stmt, 8, Int32(message.passIndex))
             sqlite3_bind_double(stmt, 9, ts)
+            bindText(stmt, index: 10, value: attachmentsJSON)
             if sqlite3_step(stmt) != SQLITE_DONE {
                 let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
                 logger.error("[Rooms] appendRoomMessage step failed for \(message.id): \(err)")
@@ -344,6 +370,7 @@ extension ChatStore {
 
     /// Returns oldest-first of the newest `limit` messages in `roomId`.
     func listRoomMessages(roomId: String, limit: Int = 100) -> [BotRoomMessage] {
+        ensureRoomMessageAttachmentsColumn()
         let clampedLimit = max(1, limit)
         let sql = """
             SELECT \(Self.roomMessageSelectColumns)
@@ -547,6 +574,10 @@ extension ChatStore {
             [String].self,
             from: Self.colText(stmt, 6)
         ) ?? []
+        let attachments = Self.decodeRoomJSON(
+            [BotRoomAttachment].self,
+            from: Self.colText(stmt, 9)
+        ) ?? []
 
         return BotRoomMessage(
             id: id,
@@ -557,7 +588,8 @@ extension ChatStore {
             text: Self.colText(stmt, 5),
             mentionedBotIds: mentionedBotIds,
             passIndex: Int(sqlite3_column_int64(stmt, 7)),
-            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 8))
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 8)),
+            attachments: attachments
         )
     }
 

@@ -452,7 +452,8 @@ extension ChatStore {
                 text                    TEXT NOT NULL,
                 mentioned_bot_ids_json  TEXT NOT NULL DEFAULT '[]',
                 pass_index              INTEGER NOT NULL DEFAULT 1,
-                created_at              REAL NOT NULL
+                created_at              REAL NOT NULL,
+                attachments_json        TEXT NOT NULL DEFAULT '[]'
             )
         """)
         exec("CREATE INDEX IF NOT EXISTS idx_bot_rooms_updated ON bot_rooms(pinned_at DESC, updated_at DESC)")

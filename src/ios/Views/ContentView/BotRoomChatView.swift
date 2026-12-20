@@ -3,9 +3,22 @@
 //  Psyche - Multi-Bot Group Room Chat & Settings UI
 //
 
+import Combine
+import Photos
 import SwiftUI
+import UniformTypeIdentifiers
+import UIKit
 
 private let roomPsycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
+
+/// Holds the post-recognition send callback for the room's deferred voice
+/// send, mirroring `ComposerActionChannel` in the main chat: the closure kept
+/// by `VoiceInputViewModel.finishCaptureForSend` retains only this relay rather
+/// than a whole `BotRoomChatView` value.
+@MainActor
+private final class RoomSendRelay {
+    var submitAfterVoice: (() -> Void)?
+}
 
 struct BotRoomChatView: View {
     let roomId: String
@@ -13,6 +26,7 @@ struct BotRoomChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     @ObservedObject private var botRoomStore = BotRoomStore.shared
     @ObservedObject private var botStore = BotStore.shared
@@ -22,11 +36,23 @@ struct BotRoomChatView: View {
     /// (hardware-keyboard focus and interactive dismissal keep the resting
     /// concentric inset instead of floating the composer upward).
     @StateObject private var keyboard = PsycheKeyboardObserver()
+    @StateObject private var composerAttachmentPanel = ComposerAttachmentPanel()
+    @StateObject private var draftAttachments = RoomDraftAttachmentStore()
+    @StateObject private var speechManager = SpeechRecognitionManager.shared
+    @StateObject private var voiceVM = VoiceInputViewModel()
 
     @State private var messages: [BotRoomMessage] = []
     @State private var hasLoadedMessages = false
     @State private var draftText = ""
     @State private var showSettingsSheet = false
+    @State private var showRoomCamera = false
+    @State private var showRoomPhotoPicker = false
+    @State private var showRoomDocumentPicker = false
+    @State private var voiceInputActive = false
+    @State private var lastRecognizedLength = 0
+    @State private var isSubmittingDraft = false
+    @State private var draftPreviewTarget: AttachmentPreviewTarget?
+    @State private var sendRelay = RoomSendRelay()
     @FocusState private var isComposerFocused: Bool
 
     private var room: BotRoom? {
@@ -111,6 +137,44 @@ struct BotRoomChatView: View {
         draftText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var composerFocusBinding: Binding<Bool> {
+        Binding(
+            get: { isComposerFocused },
+            set: { isComposerFocused = $0 }
+        )
+    }
+
+    private var hasDraftAttachments: Bool {
+        !draftAttachments.attachments.isEmpty
+    }
+
+    /// True while voice input is still listening/capturing audio that has to
+    /// become draft text, or while recognition is already destined for send.
+    private var voiceOwesText: Bool {
+        voiceInputActive && (voiceVM.hasUntranscribedAudio || voiceVM.isFinishingForSend)
+    }
+
+    private var isWaitingToSendVoice: Bool {
+        voiceInputActive && voiceVM.isFinishingForSend
+    }
+
+    private var canSendDraft: Bool {
+        guard !isSubmittingDraft, !draftAttachments.hasLoadingAttachments else { return false }
+        return !trimmedDraft.isEmpty || draftAttachments.hasReadyAttachments || voiceOwesText
+    }
+
+    private var showsRoomTrailingControl: Bool {
+        if isRoundActive || isSubmittingDraft || isWaitingToSendVoice || voiceOwesText { return true }
+        return !trimmedDraft.isEmpty || hasDraftAttachments
+    }
+
+    /// The stop-round control only wins while there is nothing to send; a
+    /// ready draft attachment (even with empty text) flips the ellipse to Send.
+    private var showsRoomStopControl: Bool {
+        isRoundActive && trimmedDraft.isEmpty && !draftAttachments.hasReadyAttachments
+            && !voiceOwesText && !isSubmittingDraft
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -143,7 +207,12 @@ struct BotRoomChatView: View {
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomOverlayStack
+                    .padding(.bottom, composerAttachmentPanel.keyboardReservation)
             }
+            .ignoresSafeArea(
+                .keyboard,
+                edges: composerAttachmentPanel.keyboardReservation > 0 ? .bottom : []
+            )
             .onChange(of: messages.last?.id) { lastId in
                 scrollToBottom(proxy: proxy, targetId: lastId)
             }
@@ -199,6 +268,74 @@ struct BotRoomChatView: View {
                     dismiss()
                 }
             }
+        }
+        .sheet(item: $draftPreviewTarget) { target in
+            AttachmentPreviewSheet(
+                attachments: draftAttachments.readyAttachments,
+                initialID: target.id,
+                onDone: { draftPreviewTarget = nil }
+            )
+        }
+        .modifier(ComposerMediaSheetsModifier(
+            showPhotoLibrary: $showRoomPhotoPicker,
+            showCamera: $showRoomCamera,
+            onImportPhotos: { [draftAttachments] assets in
+                draftAttachments.importPhotoLibraryAssets(assets)
+            },
+            onCapturePhoto: { [draftAttachments] image in
+                draftAttachments.addCameraPhoto(image)
+            }
+        ))
+        .fileImporter(
+            isPresented: $showRoomDocumentPicker,
+            allowedContentTypes: [.image, .pdf, .plainText, .json, .sourceCode, .presentation, .spreadsheet, .data],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                draftAttachments.importFiles(urls)
+            }
+        }
+        .onChange(of: isComposerFocused) { focused in
+            if focused {
+                composerAttachmentPanel.expectKeyboard()
+            } else {
+                composerAttachmentPanel.cancelKeyboardExpectation()
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            guard phase != .active else { return }
+            if speechManager.state == .recording {
+                speechManager.stopRecording()
+            }
+        }
+        .onReceive(speechManager.$recognizedText) { text in
+            guard speechManager.state == .recording || !text.isEmpty else { return }
+            // Append only the new delta so existing typed text is preserved.
+            let newLength = text.count
+            if newLength > lastRecognizedLength {
+                let delta = String(text.dropFirst(lastRecognizedLength))
+                draftText += delta
+            }
+            lastRecognizedLength = newLength
+        }
+        .onAppear {
+            sendRelay.submitAfterVoice = { submitAfterVoice() }
+            if speechManager.state != .recording {
+                speechManager.recognizedText = ""
+            }
+            lastRecognizedLength = 0
+        }
+        .onDisappear {
+            sendRelay.submitAfterVoice = nil
+            composerAttachmentPanel.cancel()
+            voiceVM.abandonFinishForSend(.chatLeft)
+            voiceVM.stopListening()
+            if speechManager.state == .recording {
+                speechManager.stopRecording()
+            }
+            speechManager.recognizedText = ""
+            lastRecognizedLength = 0
+            draftAttachments.cleanup()
         }
         .task(id: roomId) {
             await reloadMessages()
@@ -448,18 +585,66 @@ struct BotRoomChatView: View {
         return String(format: AppLocalized("Chat with %@"), resolved)
     }
 
-    /// Room composer on the shared single-capsule geometry: `[field | send or
-    /// stop-round]` with the same 76pt resting capsule, concentric inset,
-    /// surface material, horizontal send ellipse and animated send reveal as
-    /// the main chat composer.
+    /// Room composer on the shared single-capsule geometry: `[+ | field | mic |
+    /// send]` in text mode and a stacked inline voice panel above `[+ | mic |
+    /// send]` in voice mode. Reuses the main chat's 76pt resting capsule,
+    /// concentric inset, surface material, floating attachment panel, MicButton
+    /// voice controls and send ellipse.
     private var composerBar: some View {
         let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
         let raised = keyboard.isVisible
+            || composerAttachmentPanel.keyboardReservation > 0
+            || composerAttachmentPanel.keyboardExpected
         let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: raised)
-        let showsTrailing = isRoundActive || !trimmedDraft.isEmpty
+        let showsTrailing = showsRoomTrailingControl
         let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
-        return ComposerInputRowLayout(sendReveal: showsTrailing ? 1 : 0) {
-            Color.clear.frame(width: 0, height: 0)
+        return VStack(spacing: 0) {
+            if hasDraftAttachments {
+                draftAttachmentStrip
+            }
+            if voiceInputActive {
+                voiceComposerContent(showsTrailing: showsTrailing)
+            } else {
+                textComposerRow(showsTrailing: showsTrailing)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(PsycheComposerGeometry.shape)
+        .onTapGesture {
+            guard !voiceInputActive else { return }
+            composerAttachmentPanel.expectKeyboard()
+            isComposerFocused = true
+        }
+        .modifier(ComposerSurface())
+        .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
+        .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
+        .padding(.horizontal, insets.leading)
+        .padding(.bottom, insets.bottom)
+        .animation(quick, value: showsTrailing)
+        .animation(quick, value: voiceInputActive)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: raised)
+    }
+
+    /// Selected draft attachments above the input row, inside the capsule.
+    private var draftAttachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .center, spacing: PsycheSpacing.xsPlus) {
+                ForEach(draftAttachments.attachments) { attachment in
+                    AttachmentChip(
+                        attachment: attachment,
+                        onRemove: { draftAttachments.remove(attachment) },
+                        onPreview: { draftPreviewTarget = AttachmentPreviewTarget(id: attachment.id) }
+                    )
+                }
+            }
+            .padding(.horizontal, PsycheSpacing.lg)
+            .padding(.top, PsycheSpacing.sm)
+        }
+    }
+
+    private func textComposerRow(showsTrailing: Bool) -> some View {
+        ComposerInputRowLayout(sendReveal: showsTrailing ? 1 : 0) {
+            attachmentGlyphButton
             TextField(roomComposerPlaceholder, text: $draftText, axis: .vertical)
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -467,25 +652,118 @@ struct BotRoomChatView: View {
                 .focused($isComposerFocused)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Color.clear.frame(width: 0, height: 0)
-            Color.clear.frame(width: 0, height: 0)
+            micButtonContainer
             roomTrailingControl(shows: showsTrailing)
         }
         .frame(maxWidth: .infinity)
-        .contentShape(PsycheComposerGeometry.shape)
-        .onTapGesture { isComposerFocused = true }
-        .modifier(ComposerSurface())
-        .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
-        .padding(.horizontal, insets.leading)
-        .padding(.bottom, insets.bottom)
-        .animation(quick, value: showsTrailing)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: raised)
     }
 
-    /// Trailing send / queue / stop-round control on the shared theme ellipse.
+    private func voiceComposerContent(showsTrailing: Bool) -> some View {
+        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        return VStack(spacing: 0) {
+            RoomVoiceComposerView(viewModel: voiceVM, inputText: $draftText)
+            HStack(spacing: PsycheComposerGeometry.controlSpacing) {
+                attachmentGlyphButton
+                Spacer(minLength: 0)
+                micButtonContainer
+                roomTrailingControl(shows: showsTrailing)
+                    .frame(
+                        width: showsTrailing ? PsycheComposerGeometry.sendSize.width : 0,
+                        alignment: .trailing
+                    )
+                    .clipped()
+            }
+            .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
+            .padding(.top, PsycheSpacing.xs)
+            .padding(.bottom, PsycheComposerGeometry.horizontalPadding)
+            .animation(quick, value: showsTrailing)
+        }
+    }
+
+    /// Bare `+` opening the floating attachment panel. Rooms offer camera,
+    /// photos and files; the main chat's slash-command list is chat-only, so
+    /// the panel hides its Command row here.
+    private var attachmentGlyphButton: some View {
+        let menuExpanded = composerAttachmentPanel.keyboardGlyphExpanded
+        let focus = composerFocusBinding
+        let camera = $showRoomCamera
+        let photos = $showRoomPhotoPicker
+        let files = $showRoomDocumentPicker
+        return Button {
+            composerAttachmentPanel.toggle(focus: focus, actions: [.camera, .photos, .files]) { action in
+                switch action {
+                case .camera:
+                    focus.wrappedValue = false
+                    camera.wrappedValue = true
+                case .photos:
+                    focus.wrappedValue = false
+                    photos.wrappedValue = true
+                case .files:
+                    focus.wrappedValue = false
+                    files.wrappedValue = true
+                case .commands:
+                    break
+                }
+            }
+        } label: {
+            ComposerAttachmentGlyph(panel: composerAttachmentPanel)
+                .foregroundStyle(PsycheColors.iconPrimary)
+                .frame(width: PsycheMetrics.Composer.buttonVisualSize,
+                       height: PsycheMetrics.Composer.buttonVisualSize)
+                .contentShape(ComposerControlHitShape())
+                .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel) }
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityLabel(menuExpanded ? Text("Close menu") : Text("Add attachment"))
+    }
+
+    private var micButtonContainer: some View {
+        MicButton(
+            speechManager: speechManager,
+            inputFocused: composerFocusBinding,
+            onTap: {
+                let animation = PsycheMotion.resolved(
+                    PsycheMotion.layout,
+                    reduceMotion: UIAccessibility.isReduceMotionEnabled
+                )
+                if voiceInputActive {
+                    // Keep the transcript: the composer mirrors it into
+                    // `draftText`, so clearing here would drop the dictated text.
+                    voiceVM.reset(clearTranscript: false)
+                    withAnimation(animation) { voiceInputActive = false }
+                } else {
+                    voiceVM.setTranscript(draftText)
+                    withAnimation(animation) { voiceInputActive = true }
+                }
+            },
+            onCancelHoldDictation: { cancelled in
+                guard !cancelled.isEmpty, draftText.hasSuffix(cancelled) else { return }
+                draftText.removeLast(cancelled.count)
+                lastRecognizedLength = 0
+            },
+            isVoiceActive: voiceInputActive
+        )
+    }
+
+    /// Trailing send / busy / stop-round control on the shared theme ellipse.
     @ViewBuilder
     private func roomTrailingControl(shows: Bool) -> some View {
         Group {
-            if isRoundActive && trimmedDraft.isEmpty {
+            if isWaitingToSendVoice {
+                ZStack {
+                    Capsule().fill(PsycheColors.interactivePrimaryBg)
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(PsycheColors.interactivePrimaryLabel)
+                }
+                .frame(
+                    width: PsycheComposerGeometry.sendSize.width,
+                    height: PsycheComposerGeometry.sendSize.height
+                )
+                .contentShape(ComposerControlHitShape())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Transcribing, then sending…"))
+            } else if showsRoomStopControl {
                 Button {
                     orchestrator.stopRound(roomId: roomId)
                 } label: {
@@ -496,9 +774,9 @@ struct BotRoomChatView: View {
                 Button {
                     sendDraft()
                 } label: {
-                    ComposerSendIcon(icon: .arrowUp, enabled: !trimmedDraft.isEmpty)
+                    ComposerSendIcon(icon: .arrowUp, enabled: canSendDraft)
                 }
-                .disabled(trimmedDraft.isEmpty)
+                .disabled(!canSendDraft)
                 .accessibilityLabel(Text("Send Message"))
             }
         }
@@ -518,10 +796,75 @@ struct BotRoomChatView: View {
     }
 
     private func sendDraft() {
+        guard canSendDraft, !isSubmittingDraft else { return }
+        if voiceInputActive && (voiceVM.hasUntranscribedAudio || voiceVM.isFinishingForSend) {
+            let relay = sendRelay
+            voiceVM.finishCaptureForSend { ok in
+                if ok { relay.submitAfterVoice?() }
+            }
+            return
+        }
+        submitDraft(afterVoice: false)
+    }
+
+    /// Second half of a deferred voice send: recognition has finished, so copy
+    /// its transcript into the draft explicitly and submit once.
+    private func submitAfterVoice() {
+        guard voiceInputActive else { return }
+        let transcript = voiceVM.transcript
+        if !transcript.isEmpty, draftText != transcript {
+            draftText = transcript
+        }
+        submitDraft(afterVoice: true)
+    }
+
+    private func submitDraft(afterVoice: Bool) {
+        guard !isSubmittingDraft, !draftAttachments.hasLoadingAttachments else { return }
+        if afterVoice {
+            let transcript = voiceVM.transcript
+            if !transcript.isEmpty, draftText != transcript {
+                draftText = transcript
+            }
+        }
         let text = trimmedDraft
-        guard !text.isEmpty else { return }
+        let readyAttachments = draftAttachments.readyAttachments
+        guard !text.isEmpty || !readyAttachments.isEmpty else { return }
+
+        let allDrafts = draftAttachments.takeAllForSend()
         draftText = ""
-        submitText(text)
+        if speechManager.state == .recording {
+            speechManager.stopRecording()
+        }
+        speechManager.recognizedText = ""
+        lastRecognizedLength = 0
+        if voiceInputActive {
+            voiceVM.clearAndRearm()
+        }
+        isSubmittingDraft = true
+
+        let roomId = self.roomId
+        Task { @MainActor in
+            let saved = await RoomDraftAttachmentImporter.persist(readyAttachments, roomId: roomId)
+            RoomDraftAttachmentImporter.removeDraftFiles(allDrafts)
+            isSubmittingDraft = false
+            if text.isEmpty && saved.isEmpty {
+                PsycheToast.show(
+                    AppLocalized("Couldn't send attachments."),
+                    duration: 2.4,
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                return
+            }
+            // `sendHumanMessage` persists the human message and then awaits the
+            // whole multi-bot round, so launch it in its own task instead of
+            // holding `isSubmittingDraft` for the entire round. Capture only
+            // the orchestrator, not this view, so the round never retains the
+            // composer's state objects.
+            let orchestrator = self.orchestrator
+            Task { @MainActor in
+                _ = await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved)
+            }
+        }
     }
 
     private func submitText(_ text: String) {
@@ -568,16 +911,22 @@ private struct BotRoomMessageRow: View {
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: PsycheSpacing.xs) {
-                Text(verbatim: message.text)
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, PsycheSpacing.mdPlus)
-                    .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(
-                        PsycheColors.bgUserBubble,
-                        in: RoundedRectangle(cornerRadius: PsycheRadius.bubble, style: .continuous)
-                    )
+                if !message.attachments.isEmpty {
+                    RoomMessageAttachmentsView(attachments: message.attachments)
+                }
+
+                if !message.text.isEmpty {
+                    Text(verbatim: message.text)
+                        .font(PsycheTypography.bodyLarge)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, PsycheSpacing.mdPlus)
+                        .padding(.vertical, PsycheSpacing.smPlus)
+                        .background(
+                            PsycheColors.bgUserBubble,
+                            in: RoundedRectangle(cornerRadius: PsycheRadius.bubble, style: .continuous)
+                        )
+                }
 
                 Text(verbatim: SessionRow.relativeDateImpl(message.createdAt))
                     .font(PsycheTypography.labelSmall)
@@ -603,11 +952,17 @@ private struct BotRoomMessageRow: View {
                         .foregroundStyle(PsycheColors.textTertiary)
                 }
 
-                markdownBody(message.text)
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !message.text.isEmpty {
+                    markdownBody(message.text)
+                        .font(PsycheTypography.bodyLarge)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if !message.attachments.isEmpty {
+                    RoomMessageAttachmentsView(attachments: message.attachments, alignment: .leading)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

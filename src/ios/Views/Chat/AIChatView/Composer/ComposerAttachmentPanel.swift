@@ -41,6 +41,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
     private var presenter: ComposerAttachmentPresenter?
     private var focus: Binding<Bool>?
     private var onAction: ((ComposerAttachmentAction) -> Void)?
+    private var actions: [ComposerAttachmentAction] = ComposerAttachmentAction.allCases
     private var keyboardFrame = CGRect.null
     private var keyboardTiming: (time: CFTimeInterval, duration: TimeInterval, curve: UIView.AnimationCurve)?
     private var expectationWatchdog: Task<Void, Never>?
@@ -97,7 +98,12 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         if keyboardExpected { keyboardExpected = false }
     }
 
-    func toggle(focus: Binding<Bool>, onAction: @escaping (ComposerAttachmentAction) -> Void) {
+    func toggle(
+        focus: Binding<Bool>,
+        actions: [ComposerAttachmentAction] = ComposerAttachmentAction.allCases,
+        onAction: @escaping (ComposerAttachmentAction) -> Void
+    ) {
+        guard !actions.isEmpty else { return }
         if phase == .preparingMenu {
             handoffTask?.cancel()
             handoffTask = nil
@@ -114,6 +120,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         }
         guard phase == .idle, let sourceView, let window = sourceView.window else { return }
         self.focus = focus
+        self.actions = actions
         self.onAction = onAction
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
 
@@ -215,6 +222,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
     private func reveal(keyboardHeight: CGFloat?) {
         guard let sourceView, let window = sourceView.window else { cancel(); return }
         let overlay = ComposerAttachmentPresenter(source: sourceView, surface: surfaceView, keyboardHeight: keyboardHeight,
+            actions: actions,
             onSelect: { [weak self] in self?.select($0) },
             onOutside: { [weak self] restore in self?.close(restoringKeyboard: restore) },
             onInvalidated: { [weak self] in self?.cancel() })
@@ -274,6 +282,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         phase = .idle
         focus = nil
         onAction = nil
+        actions = ComposerAttachmentAction.allCases
         setKeyboardReservation(0, animated: false)
         keyboardExpected = false
         setKeyboardMenuGlyph(false)
@@ -373,12 +382,16 @@ private final class ComposerAttachmentPresenter: UIViewController {
     private weak var source: UIView?
     private weak var surface: UIView?
     private let keyboardHeight: CGFloat?
+    private let actions: [ComposerAttachmentAction]
     private let onSelect: (ComposerAttachmentAction) -> Void
     private let onOutside: (Bool) -> Void
     private let onInvalidated: () -> Void
     private let outside = UIControl()
+    private let shadow = UIView()
     private let glass = UIVisualEffectView(effect: nil)
+    private let border = UIView()
     private var material: UIVisualEffect?
+    private var usesNativeGlass = false
     private var host: UIHostingController<ComposerAttachmentRows>?
     private var animator: UIViewPropertyAnimator?
     private var panelFrame = CGRect.zero
@@ -388,11 +401,13 @@ private final class ComposerAttachmentPresenter: UIViewController {
     private var windowSize = CGSize.zero
 
     init(source: UIView, surface: UIView?, keyboardHeight: CGFloat?,
+         actions: [ComposerAttachmentAction],
          onSelect: @escaping (ComposerAttachmentAction) -> Void, onOutside: @escaping (Bool) -> Void,
          onInvalidated: @escaping () -> Void) {
         self.source = source
         self.surface = surface
         self.keyboardHeight = keyboardHeight
+        self.actions = actions
         self.onSelect = onSelect
         self.onOutside = onOutside
         self.onInvalidated = onInvalidated
@@ -413,10 +428,24 @@ private final class ComposerAttachmentPresenter: UIViewController {
         view = overlay
         outside.accessibilityElementsHidden = true
         outside.addTarget(self, action: #selector(outsideTapped(_:event:)), for: .touchUpInside)
+        shadow.isUserInteractionEnabled = false
+        shadow.accessibilityElementsHidden = true
+        border.isUserInteractionEnabled = false
+        border.accessibilityElementsHidden = true
         view.addSubview(outside)
+        view.addSubview(shadow)
         view.addSubview(glass)
+        view.addSubview(border)
         glass.clipsToBounds = true
         glass.contentView.clipsToBounds = true
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard isViewLoaded,
+              previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle,
+              !usesNativeGlass else { return }
+        applyFallbackChrome(traits: source?.traitCollection ?? traitCollection)
     }
 
     override func viewDidLayoutSubviews() {
@@ -465,16 +494,11 @@ private final class ComposerAttachmentPresenter: UIViewController {
             ? max(0, screenRadius - inset)
             : min(max(0, screenRadius - inset), PsycheComposerGeometry.cornerRadius)
 
-        if UIAccessibility.isReduceTransparencyEnabled {
-            glass.backgroundColor = .systemBackground
-        } else if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            material = UIGlassEffect(style: .regular)
-        } else {
-            material = UIBlurEffect(style: .systemMaterial)
-        }
+        configureSurface()
 
         let content = UIHostingController(rootView: ComposerAttachmentRows(
-            maximum: maximum, keyboardSheet: keyboardSheet, radius: openedRadius, onSelect: onSelect))
+            maximum: maximum, keyboardSheet: keyboardSheet, radius: openedRadius,
+            actions: actions, onSelect: onSelect))
         host = content
         if #available(iOS 16.4, *) { content.safeAreaRegions = [] }
         content.view.backgroundColor = .clear
@@ -547,8 +571,51 @@ private final class ComposerAttachmentPresenter: UIViewController {
         min(1, min(frame.width / max(1, contentSize.width), frame.height / max(1, contentSize.height)))
     }
 
+    private func configureSurface() {
+        let traits = source?.traitCollection ?? view.traitCollection
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
+            usesNativeGlass = true
+            material = UIGlassEffect(style: .regular)
+            glass.backgroundColor = .clear
+        } else if reduceTransparency {
+            usesNativeGlass = false
+            material = nil
+            glass.backgroundColor = PsycheUIColors.bgElevatedPrimary
+        } else {
+            usesNativeGlass = false
+            material = UIBlurEffect(style: .systemUltraThinMaterial)
+            glass.backgroundColor = .clear
+        }
+        applyFallbackChrome(traits: traits)
+    }
+
+    /// Mirrors `PsycheFloatingGlassSheetModifier`: native iOS 26 glass supplies its
+    /// own shadow and rim; the opaque (Reduce Transparency) and material fallbacks
+    /// draw a soft shadow and a single hairline border inside the rounded shape.
+    private func applyFallbackChrome(traits: UITraitCollection) {
+        shadow.isHidden = usesNativeGlass
+        border.isHidden = usesNativeGlass
+        border.layer.borderWidth = PsycheSpacing.px
+        let borderColor: UIColor
+        if UIAccessibility.isReduceTransparencyEnabled {
+            borderColor = PsycheUIColors.borderDefault.resolvedColor(with: traits)
+        } else {
+            borderColor = traits.userInterfaceStyle == .dark
+                ? UIColor.white.withAlphaComponent(0.16)
+                : UIColor.black.withAlphaComponent(0.10)
+        }
+        border.layer.borderColor = borderColor.cgColor
+        shadow.layer.shadowColor = UIColor.black.cgColor
+        shadow.layer.shadowOpacity = traits.userInterfaceStyle == .dark ? 0.32 : 0.14
+        shadow.layer.shadowRadius = 18
+        shadow.layer.shadowOffset = CGSize(width: 0, height: 8)
+    }
+
     private func place(_ frame: CGRect, radius: CGFloat, alpha: CGFloat = 1, scale: CGFloat = 1) {
         glass.frame = frame
+        shadow.frame = frame
+        border.frame = frame
         if #available(iOS 26.0, *) {
             let lower = alpha == 0 ? radius : bottomRadius
             glass.cornerConfiguration = .uniformEdges(topRadius: .fixed(Double(radius)),
@@ -557,6 +624,12 @@ private final class ComposerAttachmentPresenter: UIViewController {
             glass.layer.cornerRadius = radius
             glass.layer.cornerCurve = .continuous
         }
+        border.layer.cornerRadius = radius
+        border.layer.cornerCurve = .continuous
+        let shadowRadius = max(radius, bottomRadius)
+        shadow.layer.shadowPath = UIBezierPath(roundedRect: shadow.bounds, cornerRadius: shadowRadius).cgPath
+        border.alpha = alpha
+        shadow.alpha = alpha
         host?.view.bounds = CGRect(origin: .zero, size: contentSize)
         host?.view.center = CGPoint(x: frame.width / 2, y: frame.height / 2)
         host?.view.transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -620,6 +693,7 @@ private struct ComposerAttachmentRows: View {
     let maximum: CGSize
     let keyboardSheet: Bool
     let radius: CGFloat
+    let actions: [ComposerAttachmentAction]
     let onSelect: (ComposerAttachmentAction) -> Void
 
     @ScaledMetric(relativeTo: .body) private var iconDiameter: CGFloat = 44
@@ -628,7 +702,7 @@ private struct ComposerAttachmentRows: View {
     private var iconCenter: CGFloat { max(radius, iconDiameter / 2 + 12) }
     private var rowHeight: CGFloat {
         keyboardSheet
-            ? max(iconDiameter + 8, (maximum.height - 2 * iconCenter) / CGFloat(ComposerAttachmentAction.allCases.count - 1))
+            ? max(iconDiameter + 8, (maximum.height - 2 * iconCenter) / CGFloat(max(1, actions.count - 1)))
             : floatingRowHeight
     }
 
@@ -650,7 +724,7 @@ private struct ComposerAttachmentRows: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            ForEach(ComposerAttachmentAction.allCases, id: \.self) { action in
+            ForEach(actions, id: \.self) { action in
                 Button { onSelect(action) } label: {
                     HStack(spacing: 12) {
                         PsycheIconView(action.icon, size: 25)
