@@ -29,6 +29,30 @@ extension AIChatView {
         trailingMenuButton
     }
 
+    /// [T-ios-navbar-inline-toolbar] Toolbar content for the chat page. Kept
+    /// in its own `@ToolbarContentBuilder` property so the huge `body` chain
+    /// stays inside the type checker's budget (inline `.toolbar { ... }` in
+    /// `body` pushed it past the timeout).
+    @ToolbarContentBuilder
+    var chatInlineToolbar: some ToolbarContent {
+        let key = chatToolbarKey
+        ToolbarItem(placement: .principal) {
+            EquatableByValue(key: key.navTitle) {
+                chatNavPrincipalContent
+            }
+            .equatable()
+        }
+        if key.showsNovaNewChat {
+            ToolbarItem(placement: .topBarTrailing) {
+                ChatNovaNewChatButton(activeBotId: key.activeBotId,
+                                      fallback: { requestNewChatFromMenu() })
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            trailingMenu
+        }
+    }
+
     /// [T-ios-navbar-inline-toolbar] The menu with this page's actions, shown
     /// inside this page's inline `.toolbar` (`trailingMenu`) as the UIKit
     /// button+menu ChatTrailingMenuButton.

@@ -510,6 +510,14 @@ struct AIChatView: View {
             - PsycheComposerGeometry.textBottomInset)
     }
 
+    /// Character count of the last assistant message (0 when the transcript
+    /// ends with a user message or is empty). Extracted from the auto-focus
+    /// onChange closure so the type checker resolves it without timing out.
+    var lastAssistantContentLength: Int {
+        guard let last = vm.messages.last, last.role == .assistant else { return 0 }
+        return last.blocks.reduce(0) { $0 + $1.content.count }
+    }
+
     /// The composer's natural cap when it has never been resized. Also the
     /// LOWER bound for a drag, per the requirement that the default height is
     /// the minimum.
@@ -703,24 +711,7 @@ struct AIChatView: View {
         // menu. `.equatable()` is MANDATORY on the gated title wrapper —
         // SwiftUI does not consult a plain Equatable view conformance in this
         // closure-holding position.
-        .toolbar {
-            let key = chatToolbarKey
-            ToolbarItem(placement: .principal) {
-                EquatableByValue(key: key.navTitle) {
-                    chatNavPrincipalContent
-                }
-                .equatable()
-            }
-            if key.showsNovaNewChat {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ChatNovaNewChatButton(activeBotId: key.activeBotId,
-                                          fallback: { requestNewChatFromMenu() })
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                trailingMenu
-            }
-        }
+        .toolbar { chatInlineToolbar }
         .sheet(item: $titlePillEditSession) { session in
             SessionEditSheet(session: session) { newTitle, newCategory in
                 Task {
@@ -1648,9 +1639,7 @@ struct AIChatView: View {
                         guard !vm.turnStartedByRetry else { return }
                         // Likewise a sub agent callback that landed in the gap.
                         guard !vm.isProcessing, !vm.turnWasSilentProgrammatic else { return }
-                        let lastAssistantLength = vm.messages.last.flatMap {
-                            $0.role == .assistant ? $0.blocks.reduce(0) { $0 + $1.content.count } : nil
-                        } ?? 0
+                        let lastAssistantLength = lastAssistantContentLength
                         if lastAssistantLength < 600 {
                             AppLogger(category: "ContextUsageHint").info("[AutoFocus] +1.5s → inputFocused=true (lastAssistantLength=\(lastAssistantLength))")
                             inputFocused = true
