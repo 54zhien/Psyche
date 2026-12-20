@@ -496,7 +496,8 @@ enum FlatGreekChecks {
             ("finished", .happy), ("done", .happy), ("happy", .happy),
             ("wave", .celebrate), ("celebrate", .celebrate),
             ("sleeping", .sleeping), ("sleepy", .sleeping), ("sleep", .sleeping),
-            ("failed", .sad), ("error", .sad),
+            ("failed", .sad), ("error", .sad), ("sad", .sad),
+            ("wink", .wink),
             ("surprised", .surprised), ("confused", .confused), ("curious", .curious),
             ("idle", .idle), ("", .idle), ("mystery", .idle),
         ]
