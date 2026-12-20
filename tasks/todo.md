@@ -163,10 +163,11 @@
 
 ### 第三轮：中文化与质量收口
 - [x] 新增/修改文案及现有未汉化文案补全 zh-Hans 翻译（commit bfd2f04，已合并；新增 127 key、补全 37 既有缺失、修正 5 旧译文）
-- [ ] 独立审查与修复：Swift 类型/API/iOS 16 可用性/MainActor 并发/SwiftUI 布局风险
+- [x] 独立审查与修复：Swift 类型/API/iOS 16 可用性/MainActor 并发/SwiftUI 布局风险（commit ba02f99，已合并；含独立测试断言对齐）
 - [x] 独立审查与修复：键盘、拖拽、分页、相册相机生命周期与权限、边界情况（commit 1569109，已合并）
+  - 待第三轮复核（未改）：非 Bot 页快捷指令/Context Full 路径仍 createSideThread+push；AIChatView 多实例隐藏页开销；侧边面板横滑与页内横向手势可能冲突；房间附件部分持久化失败静默丢弃；相册“滑动选择”仅点选；HomeBotListView memberBots 未过滤 isPrivate
 
-### 追加需求：相册/相机悬浮 sheet 按参考图重做（待第三轮合并后派发）
+### 追加需求：相册/相机悬浮 sheet 按参考图重做（第三轮合并后已派发代理 a8e6505cba8776b01）
 - [ ] 相册：贴底满宽半屏、只圆上方两角、居中 grabber；左上“照片”玻璃标签；满幅 3 列网格；保留选择序号与视频时长角标；左下悬浮圆形 X；右下胶囊未选时“查看全部”（展开到约 90%），选中后“添加 (N)”
 - [ ] 相机：贴底满宽、只圆上方两角、预览铺满、grabber 居中；折叠态左下 ⟨ 返回、中快门、右下 `...`；点 `...` 右侧竖排展开闪光灯（关/自动/开循环）/切换前后镜头/关闭 X（原 `...` 位置变 X，⟨ 仍关闭）；拍后保持打开自动加附件
 - [ ] 所有玻璃按钮使用 Apple 原生 Liquid Glass（iOS 26 `.glassEffect(.regular.interactive(), in: Circle())`，沿用仓库既有回退约定：旧系统/workaround 用 ultraThinMaterial，降透明不透明）
