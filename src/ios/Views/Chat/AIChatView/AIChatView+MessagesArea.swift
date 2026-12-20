@@ -97,15 +97,49 @@ extension AIChatView {
                     // always visible in the active session, follows the
                     // keyboard, and never competes with the pinned top
                     // banner stack. Empty when nothing is pending.
-                    VStack(spacing: 0) {
-                        BotApprovalBannerHost(sessionId: vm.sessionId)
-                        composerStack
+                    //
+                    // The pull-up host layers its glass sheet BEHIND this
+                    // composer stack and floats its drag handle directly above
+                    // the anchored capsule. It is transparent outside its own
+                    // children, so the message list and slash/mention catcher
+                    // keep receiving touches.
+                    ComposerPullUpSheetHost(
+                        isHandleVisible: isComposerPullUpHandleVisible,
+                        onPullBegan: {
+                            dismissChatKeyboard()
+                            if vm.showSlashMenu { vm.dismissSlashMenu() }
+                            if vm.showMentionMenu { vm.dismissMentionMenu() }
+                        }
+                    ) {
+                        VStack(spacing: 0) {
+                            BotApprovalBannerHost(sessionId: vm.sessionId)
+                            composerStack
+                        }
+                    } sheetContent: { dismissSheet in
+                        ComposerModelPickerSheet(
+                            vm: vm,
+                            sessionId: vm.sessionId,
+                            ensureSessionId: { await vm.ensureSessionReturningId() },
+                            onDismiss: { dismissSheet() }
+                        )
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     inputPopupOverlay
                         .padding(.bottom, inputBarHeight)
                 }
             }
             .padding(.bottom, composerAttachmentPanel.keyboardReservation)
+    }
+
+    /// The pull-up handle lives above the composer capsule; hide it whenever
+    /// the composer itself is replaced or hidden (search mode, debug read-only
+    /// fork banner).
+    private var isComposerPullUpHandleVisible: Bool {
+        if isChatSearchActive { return false }
+        #if DEBUG
+        if isReadOnly { return false }
+        #endif
+        return true
     }
 
     var messagesArea: some View {

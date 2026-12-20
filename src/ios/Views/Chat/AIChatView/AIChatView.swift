@@ -400,8 +400,6 @@ struct AIChatView: View {
     @State var compactConfirmMessageId: UUID?
     /// True while unsent share-extension content is in the input bar.
     @State var hasInjectedShareContent = false
-    @State var showModelPicker = false
-    @Namespace var composerSheetNamespace
     @State var showThinkingLevelSheet = false
     @State var showSessionSkills = false
     @State var showSessionMCPs = false
@@ -502,7 +500,7 @@ struct AIChatView: View {
     /// True when any sheet or fullScreenCover is presented (suppress auto-focus to avoid keyboard bugs).
     var hasOverlayPresented: Bool {
         showFileBrowser || showBrowserSheet || showTerminal || showCamera
-            || showPhotoPicker || showDocumentPicker || showModelPicker
+            || showPhotoPicker || showDocumentPicker
     }
 
     /// Tracks whether this ChatView is the currently visible screen.
@@ -975,20 +973,6 @@ struct AIChatView: View {
             BrowserSheetView(pool: vm.browserTabPool, isAgentBusy: vm.browserTabPool.isAgentBrowsing, onTakeover: {
                 vm.browserTakeoverActive = true
             })
-        }
-        .sheet(isPresented: $showModelPicker) {
-            NovaComposerModelSheet(
-                vm: cached.vm,
-                sessionId: vm.sessionId,
-                ensureSessionId: { await vm.ensureSessionReturningId() }
-            )
-            .modifier(ComposerZoomDestinationModifier(id: "composerModelSheet", namespace: composerSheetNamespace))
-            // One fixed partial detent: iOS 26 renders it as an inset,
-            // floating Liquid Glass sheet and never offers a full-height
-            // stop. The Settings chrome inside draws its own cards, so the
-            // panel's material is left to the system — a custom canvas
-            // background made it read as an edge-attached sheet.
-            .modifier(ComposerModelSheetPresentationModifier())
         }
         .sheet(isPresented: $showTokenUsage) {
             TokenUsageSheet(vm: cached.vm)

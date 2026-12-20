@@ -70,7 +70,6 @@ extension AIChatView {
         if shareRequest != nil { shareRequest = nil }
         if showFileBrowser { showFileBrowser = false }
         if showBrowserSheet { showBrowserSheet = false }
-        if showModelPicker { showModelPicker = false }
         if showTokenUsage { showTokenUsage = false }
         if showPhotoPicker { showPhotoPicker = false }
         if showDocumentPicker { showDocumentPicker = false }
