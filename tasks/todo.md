@@ -244,5 +244,11 @@
 - [x] 首页 Dock 键盘归属修复
 
 ### 验证
-- [ ] 静态检查 + 提交 push + CI ios-build.yml 成功
-- [ ] 下载新 IPA 替换 `artifacts/ipa/` 并报告
+- [x] 静态检查 + 提交 push + CI ios-build.yml 成功（dbbcabe 首跑 50634337528 因 AIChatView.body 类型检查超时失败 → 5228499 再失败 → 2a9c09a 再失败 → 9cafb30 拆 body 链后 50638603235 success）
+- [x] 下载新 IPA 替换 `artifacts/ipa/` 并报告（Psyche-0.1.0-9cafb30-unsigned.ipa，93,348,122 B，SHA-256 4a270c87b75df5397c95778f9530f6d80117221dee5e95b9628554b287a0937a）
+
+### Review
+- 第五轮改动已构建成功并交付 IPA（commit 9cafb30，CI 50638603235 success），待真机验收。
+- 期间修复构建：内联 `.toolbar` 使 AIChatView 超长 body 链触发 Swift 类型检查超时；最终把 body 链按原顺序拆为 `bodyBase` + 4 个 AnyView 分块，并把 `onAppear` / `isProcessing` 闭包体抽成方法。
+- 未验证项（无真机日志）：侧边对话窗口级宿主的实际显示/触摸穿透、顶栏模糊与右滑退出效果、首页键盘归属、Zen 多行增长手感，均需真机确认。
+- 注意：`tasks/lessons.md` 已新建并记录本轮教训。
