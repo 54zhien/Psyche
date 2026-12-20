@@ -47,7 +47,6 @@ extension ContentView {
             botIsRunning: { botIsRunning($0) },
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
-            botSideThreadCount: { botSideThreadCount($0) },
             onOpenBot: { openBot($0) },
             onEditBot: { bot in
                 editingBot = bot
@@ -313,7 +312,7 @@ extension ContentView {
     }
     #endif
 
-    // MARK: - Bot Roster & Side Thread Helpers
+    // MARK: - Bot Roster Helpers
 
     func botIsRunning(_ bot: BotProfile) -> Bool {
         if let sessionId = bot.activeSessionId, sessionIsRunning(sessionId) {
@@ -322,21 +321,6 @@ extension ContentView {
         return sessions.contains {
             $0.botId == bot.id && !$0.isArchivedBotSegment && sessionIsRunning($0.id)
         }
-    }
-
-    func botOpenSideThreads(_ bot: BotProfile) -> [ChatSession] {
-        let openSessions = sessions.filter {
-            $0.botId == bot.id
-                && !$0.isArchivedBotSegment
-                && $0.source != "scheduled"
-                && $0.source != "room"
-        }
-        let mainId = botStore.resolvedMainThreadId(for: bot.id, segments: openSessions) ?? bot.activeSessionId
-        return openSessions.filter { $0.id != mainId }
-    }
-
-    func botSideThreadCount(_ bot: BotProfile) -> Int {
-        botOpenSideThreads(bot).count
     }
 
     func botPreviewText(_ bot: BotProfile) -> String? {
@@ -378,7 +362,6 @@ private struct HomeBotListScrollBody: View {
     let botIsRunning: (BotProfile) -> Bool
     let botPreviewText: (BotProfile) -> String?
     let botTimestamp: (BotProfile) -> Date
-    let botSideThreadCount: (BotProfile) -> Int
 
     let onOpenBot: (BotProfile) -> Void
     let onEditBot: (BotProfile) -> Void
@@ -488,7 +471,6 @@ private struct HomeBotListScrollBody: View {
                 starredRooms: stars,
                 memberBots: { memberBots(for: $0) },
                 isBotRunning: botIsRunning,
-                sideThreadCount: botSideThreadCount,
                 onOpenBot: onOpenBot,
                 onEditBot: onEditBot,
                 onOpenRoom: onOpenRoom,
@@ -642,7 +624,6 @@ private struct HomeBotListScrollBody: View {
             isActive: botIsRunning(bot),
             previewText: botPreviewText(bot),
             timestamp: botTimestamp(bot),
-            sideThreadCount: botSideThreadCount(bot),
             highlightQuery: highlightQuery,
             onOpen: { onOpenBot(bot) },
             onEdit: { onEditBot(bot) },

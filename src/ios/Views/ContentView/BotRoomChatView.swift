@@ -215,14 +215,13 @@ struct BotRoomChatView: View {
             // and scroll-to-bottom: hosting the composer inside the inset would
             // clip the expanded sheet to the inset's bounds and drop hit-testing.
             .safeAreaInset(edge: .bottom, spacing: 0) {
+                // While the attachment panel reserves keyboard space the
+                // composer is lifted by that reservation (see the host padding
+                // below), so the list also clears the reserved band.
                 Color.clear
-                    .frame(height: roomBottomOverlayHeight)
+                    .frame(height: roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation)
                     .allowsHitTesting(false)
             }
-            .ignoresSafeArea(
-                .keyboard,
-                edges: composerAttachmentPanel.keyboardReservation > 0 ? .bottom : []
-            )
             .onChange(of: messages.last?.id) { lastId in
                 scrollToBottom(proxy: proxy, targetId: lastId)
             }
@@ -239,7 +238,10 @@ struct BotRoomChatView: View {
         // begins; the sheet needs the full height behind the composer.
         ComposerPullUpSheetHost(
             configuration: .roomMemberModels,
-            isHandleVisible: room != nil,
+            // The attachment keyboard sheet owns the space under the composer
+            // while it is open; hide the handle instead of letting a model
+            // drag unfold behind that panel.
+            isHandleVisible: room != nil && composerAttachmentPanel.keyboardReservation == 0,
             onPullBegan: {
                 isComposerFocused = false
             }
@@ -257,6 +259,16 @@ struct BotRoomChatView: View {
         .padding(.bottom, composerAttachmentPanel.keyboardReservation)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
+        // Same opt-out as AIChatView: while the attachment panel reserves
+        // keyboard space (the keyboard is dismissing under it) or voice mode
+        // owns the bottom, the whole layout — list, host and composer — stays
+        // anchored to the screen bottom. Leaving keyboard avoidance active here
+        // lifted the host by the keyboard height ON TOP of its reservation
+        // padding, so the composer bounced up and back down during the handoff.
+        .ignoresSafeArea(
+            .keyboard,
+            edges: (voiceInputActive || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {

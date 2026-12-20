@@ -121,8 +121,14 @@ final class FloatingSheetHostController {
         controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         controller.view.accessibilityViewIsModal = true
         hosting = controller
+        // A hosting controller added straight to a window never receives
+        // UIKit appearance callbacks on its own; without these SwiftUI's
+        // `onAppear`/`onDisappear` (enter animation, camera and photo
+        // library start/stop) would not fire.
+        controller.beginAppearanceTransition(true, animated: false)
         window.addSubview(controller.view)
         window.bringSubviewToFront(controller.view)
+        controller.endAppearanceTransition()
     }
 
     func dismiss(animated: Bool, completion: @escaping () -> Void) {
@@ -131,9 +137,7 @@ final class FloatingSheetHostController {
             return
         }
         let finish: () -> Void = { [weak self] in
-            self?.hosting?.view.removeFromSuperview()
-            self?.hosting = nil
-            self?.window = nil
+            self?.detachHosting()
             completion()
         }
         if animated && !UIAccessibility.isReduceMotionEnabled {
@@ -151,7 +155,15 @@ final class FloatingSheetHostController {
 
     /// Immediate removal when the presenting SwiftUI view is torn down.
     func teardown() {
-        hosting?.view.removeFromSuperview()
+        detachHosting()
+    }
+
+    private func detachHosting() {
+        if let controller = hosting, controller.view.superview != nil {
+            controller.beginAppearanceTransition(false, animated: false)
+            controller.view.removeFromSuperview()
+            controller.endAppearanceTransition()
+        }
         hosting = nil
         window = nil
     }

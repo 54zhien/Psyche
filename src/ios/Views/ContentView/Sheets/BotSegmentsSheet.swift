@@ -24,6 +24,15 @@ struct BotSegmentsSheet: View {
     @State private var threads: [ChatSession] = []
     @State private var hasLoaded = false
     @State private var showArchived = false
+    /// Side thread awaiting the "still running" archive confirmation.
+    @State private var pendingArchiveThread: ChatSession?
+
+    private var archiveAlertBinding: Binding<Bool> {
+        Binding(
+            get: { pendingArchiveThread != nil },
+            set: { if !$0 { pendingArchiveThread = nil } }
+        )
+    }
 
     private var mainThreadId: String? {
         BotStore.shared.resolvedMainThreadId(for: bot.id, segments: threads)
@@ -125,6 +134,19 @@ struct BotSegmentsSheet: View {
             .task {
                 await reloadThreads()
             }
+            // Same running-thread guard as the floating panel: archiving a
+            // busy side thread must confirm, stop the in-flight work first, and
+            // only then archive.
+            .alert(AppLocalized("Archive Side Thread?"), isPresented: archiveAlertBinding) {
+                Button(AppLocalized("Stop & Archive"), role: .destructive) {
+                    confirmPendingArchive()
+                }
+                Button(AppLocalized("Cancel"), role: .cancel) {
+                    pendingArchiveThread = nil
+                }
+            } message: {
+                Text(AppLocalized("This side thread is still running. Archiving it will stop the current task."))
+            }
         }
     }
 
@@ -134,8 +156,24 @@ struct BotSegmentsSheet: View {
     }
 
     private func archive(_ thread: ChatSession) {
+        if SideThreadActivity.isBusy(sessionId: thread.id) {
+            pendingArchiveThread = thread
+        } else {
+            performArchive(thread)
+        }
+    }
+
+    private func confirmPendingArchive() {
+        guard let thread = pendingArchiveThread else { return }
+        pendingArchiveThread = nil
+        SideThreadActivity.stopRuntime(sessionId: thread.id)
+        performArchive(thread)
+    }
+
+    private func performArchive(_ thread: ChatSession) {
         Task { @MainActor in
             if await BotStore.shared.archiveThread(sessionId: thread.id, botId: bot.id) {
+                ViewModelCache.shared.remove(sessionId: thread.id)
                 await reloadThreads()
             }
         }

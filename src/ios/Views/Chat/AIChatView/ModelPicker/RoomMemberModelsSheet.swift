@@ -51,7 +51,12 @@ struct RoomMemberModelsSheet: View {
 
     private var members: [BotProfile] {
         guard let room else { return [] }
-        return room.memberBotIds.compactMap { botStore.bot(id: $0) }
+        // Private Bots are hidden from rooms (same roster filter as
+        // `BotRoomChatView.memberBots`), so they never run in a room turn.
+        return room.memberBotIds.compactMap { id in
+            guard let bot = botStore.bot(id: id), !bot.isPrivate else { return nil }
+            return bot
+        }
     }
 
     var body: some View {
@@ -235,6 +240,14 @@ struct RoomMemberModelsSheet: View {
                 return instance.isEnabled && instance.hasAnyCredential
             }
             if let match = bestEntry(matching: modelId, in: usable) { return match }
+        }
+        // BotStore's final fallback is the first Agent Loop pool entry; prefer
+        // that exact entry so the provider label matches what actually serves
+        // the Bot instead of an arbitrary duplicate model id from another
+        // provider.
+        if let agentLoopDefault = store.resolvedAgentLoopEntries.first,
+           agentLoopDefault.model.id == modelId || agentLoopDefault.baseModel.id == modelId {
+            return agentLoopDefault
         }
         if let match = bestEntry(matching: modelId, in: store.modelEntries) { return match }
         return store.entry(for: modelId)

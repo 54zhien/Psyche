@@ -133,12 +133,14 @@ extension AIChatView {
 
     /// The pull-up handle lives above the composer capsule; hide it whenever
     /// the composer itself is replaced or hidden (search mode, debug read-only
-    /// fork banner).
+    /// fork banner, or the attachment keyboard sheet occupying the space below
+    /// the capsule while its reservation is active).
     private var isComposerPullUpHandleVisible: Bool {
         if isChatSearchActive { return false }
         #if DEBUG
         if isReadOnly { return false }
         #endif
+        if composerAttachmentPanel.keyboardReservation > 0 { return false }
         return true
     }
 
