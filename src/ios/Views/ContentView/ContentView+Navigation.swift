@@ -191,12 +191,10 @@ extension ContentView {
         }
         let targetBotId = resolvedTargetBotId()
         Task { @MainActor in
-            let session: ChatSession?
-            if let side = await botStore.createSideThread(for: targetBotId) {
-                session = side
-            } else {
-                session = await botStore.openOrCreateActiveSession(for: targetBotId)
-            }
+            // Side threads are only created from inside a Bot chat (they open
+            // as a floating panel there). External triggers open the Bot's
+            // main session instead.
+            let session = await botStore.openOrCreateActiveSession(for: targetBotId)
             guard let session else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
@@ -245,12 +243,10 @@ extension ContentView {
         guard case .pendingDispatch = QuickActionWorkflow.shared.state else { return }
         let targetBotId = resolvedTargetBotId()
         Task { @MainActor in
-            let session: ChatSession?
-            if let side = await botStore.createSideThread(for: targetBotId) {
-                session = side
-            } else {
-                session = await botStore.openOrCreateActiveSession(for: targetBotId)
-            }
+            // Side threads are only created from inside a Bot chat (they open
+            // as a floating panel there). External triggers open the Bot's
+            // main session instead.
+            let session = await botStore.openOrCreateActiveSession(for: targetBotId)
             guard let session else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
@@ -378,12 +374,8 @@ extension ContentView {
     func startNewNovaChat() {
         let botId = resolvedTargetBotId()
         Task { @MainActor in
-            let session: ChatSession?
-            if let side = await botStore.createSideThread(for: botId) {
-                session = side
-            } else {
-                session = await botStore.openOrCreateActiveSession(for: botId)
-            }
+            // Side threads are only created from inside a Bot chat.
+            let session = await botStore.openOrCreateActiveSession(for: botId)
             guard let session else { return }
             refreshSessionList()
             switchToSession(session.id, animated: false)
