@@ -101018,6 +101018,23 @@
         }
       }
     },
+    "Failed Status" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出错"
+          }
+        }
+      }
+    },
     "Failed to edit" : {
       "extractionState" : "stale",
       "localizations" : {

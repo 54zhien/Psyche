@@ -20,7 +20,7 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
         case .needsReply: "Needs Reply"
         case .paused: "Paused"
         case .idle: "Idle"
-        case .failed: "Failed"
+        case .failed: "Failed Status"
         case .scheduled: "Scheduled"
         }
     }
