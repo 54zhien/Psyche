@@ -118,7 +118,7 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v2 是�
 
 ## 验证与预览
 
-独立检查（`ios-build.yml` 中为 "Verify flat Greek avatars" 步骤；当前 6617 条断言全部通过）：
+独立检查（`ios-build.yml` 中为 "Verify flat Greek avatars" 步骤；当前 7524 条断言全部通过）：
 
 ```bash
 xcrun swiftc -O \
