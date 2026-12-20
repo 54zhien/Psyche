@@ -405,9 +405,12 @@ enum GrokEngine {
             gazeX: clamp(runtime.eyeGaze.x),
             gazeY: clamp(runtime.eyeGaze.y),
             shape: eyeShape.rawValue,
-            pitch: pose.rotation.x,
-            yaw: pose.rotation.y,
-            roll: pose.rotation.z,
+            // The official rest orientation lives in eyes.baseEulerDeg. Shape
+            // silhouettes already bake it; eyes must be projected with the same
+            // base pitch/yaw/roll or the face collapses to a flat frontal look.
+            pitch: GrokFaceKit.basePitchDegrees + pose.rotation.x,
+            yaw: GrokFaceKit.baseYawDegrees + pose.rotation.y,
+            roll: GrokFaceKit.baseRollDegrees + pose.rotation.z,
             squashX: squashX,
             squashY: squashY,
             squashAnchor: pose.squashAnchor,

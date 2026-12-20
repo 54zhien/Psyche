@@ -62,6 +62,14 @@ struct OlympusEyeElement: Equatable, Sendable {
 }
 
 enum OlympusFace {
+    /// Official Grok Bot rest orientation (`eyes.baseEulerDeg` in
+    /// grok-recipes.json): the face is tilted up and to the side, which is what
+    /// gives the original its upward gaze. The Greek rigs are built in that
+    /// same three-quarter pose, so eyes are projected with this orientation.
+    static let restPitchDegrees: Double = -15.896271043294888
+    static let restYawDegrees: Double = 33.29315635042974
+    static let restRollDegrees: Double = 25.38480127460161
+
     /// Model units per normalised expression unit. Neutral eyes are
     /// 0.26 × 0.57 normalised units, which becomes the classic ~22 × 47 pill
     /// on the 512 design canvas at the default scale.

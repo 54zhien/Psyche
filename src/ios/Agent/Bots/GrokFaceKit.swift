@@ -182,6 +182,18 @@ public struct GrokFaceState: Sendable, Equatable {
 
 public enum GrokFaceKit {
 
+    // MARK: Official rest orientation
+
+    /// Official rest Euler angles (degrees) from `eyes.baseEulerDeg` in
+    /// grok-recipes.json. Grok Bot's eyes are not projected straight-on: the
+    /// resting face is tilted up and to the side (`pitch -15.90°, yaw 33.29°,
+    /// roll 25.38°`), which is what gives the original its upward gaze.
+    /// The body silhouette tables already bake this orientation into the rest
+    /// pose, so callers add these to the pose rotation when projecting eyes.
+    public static let basePitchDegrees: Double = -15.896271043294888
+    public static let baseYawDegrees: Double = 33.29315635042974
+    public static let baseRollDegrees: Double = 25.38480127460161
+
     // MARK: Public descriptor / configuration types
 
     /// One eye descriptor: a polyline spine with a round pen (`wid`), or an

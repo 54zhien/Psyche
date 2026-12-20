@@ -262,14 +262,20 @@ enum OlympusEngine {
         }
 
         // 3. Solid ivory eyes, painted after the accessory so they always read
-        //    against the body (hidden while the badge morphs).
+        //    against the body (hidden while the badge morphs). The eye plane is
+        //    tilted by the same official rest orientation as Grok Bot
+        //    (`eyes.baseEulerDeg`): without it the face falls back to a flat,
+        //    frontal stare instead of the upward, three-quarter gaze.
         if amount < 0.5 {
+            let restOrientation = OlympusMat4.rotationZ(OlympusFace.restRollDegrees * deg)
+                * OlympusMat4.rotationY(OlympusFace.restYawDegrees * deg)
+                * OlympusMat4.rotationX(OlympusFace.restPitchDegrees * deg)
             eyePolygons = OlympusFace.eyes(
                 expression: runtime.currentExpression,
                 lids: pose.lids,
                 gaze: runtime.eyeGaze,
                 placement: rig.eyes,
-                matrix: model,
+                matrix: model * restOrientation,
                 view: view
             )
             if !eyePolygons.isEmpty {
