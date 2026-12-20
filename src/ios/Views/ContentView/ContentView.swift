@@ -253,6 +253,8 @@ struct ContentView: View {
     var searchQuery: String { searchText.trimmingCharacters(in: .whitespaces) }
 
     @StateObject var novaKeyboard = PsycheKeyboardObserver()
+    /// Floating side-thread panel state, hosted above the Bot conversation page.
+    @StateObject var sideThreadPanel = SideThreadPanelCoordinator()
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
     /// The visible compact conversation, either the Nova root or a pushed chat.

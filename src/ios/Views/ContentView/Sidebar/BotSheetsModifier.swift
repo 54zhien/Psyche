@@ -27,12 +27,25 @@ struct BotSheetsModifier: ViewModifier {
     @Binding var newBotInitiallyPrivate: Bool
     @Binding var segmentsSheetBot: BotProfile?
     @Binding var deletingBot: BotProfile?
+    @ObservedObject var sideThreadPanel: SideThreadPanelCoordinator
+    let sideThreadPage: SideThreadPanelPage?
+    let keyboard: PsycheKeyboardObserver
     let onOpenSession: (String) -> Void
     var onSessionsChanged: () -> Void = {}
     var onBotDeleted: (BotProfile, Bool) -> Void = { _, _ in }
 
     func body(content: Content) -> some View {
         content
+            // While the floating panel is open the main conversation is behind
+            // an inert scrim; keep VoiceOver out of it as well.
+            .accessibilityHidden(sideThreadPanel.isPanelVisible)
+            .overlay {
+                SideThreadPanelHost(
+                    coordinator: sideThreadPanel,
+                    pageContext: sideThreadPage,
+                    keyboard: keyboard
+                )
+            }
             .sheet(isPresented: $isPresentingBotEditor, onDismiss: {
                 editingBot = nil
                 newBotInitiallyPrivate = false
@@ -46,17 +59,20 @@ struct BotSheetsModifier: ViewModifier {
                 BotSegmentsSheet(
                     bot: bot,
                     onOpenSegment: { segment in
+                        // Main Thread / segment navigation keeps pushing as before.
                         segmentsSheetBot = nil
                         onOpenSession(segment.id)
+                    },
+                    onOpenSideThread: { thread in
+                        segmentsSheetBot = nil
+                        sideThreadPanel.openSideThread(threadId: thread.id, botId: bot.id)
                     },
                     onCreateSideThread: {
                         segmentsSheetBot = nil
                         Task { @MainActor in
-                            guard let session = await BotStore.shared.createSideThread(for: bot.id) else {
-                                return
+                            if await sideThreadPanel.createAndOpenSideThread(botId: bot.id) {
+                                onSessionsChanged()
                             }
-                            onSessionsChanged()
-                            onOpenSession(session.id)
                         }
                     }
                 )
@@ -95,11 +111,9 @@ struct BotSheetsModifier: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .createBotSideThread)) { note in
                 guard let botId = note.userInfo?["botId"] as? String else { return }
                 Task { @MainActor in
-                    guard let session = await BotStore.shared.createSideThread(for: botId) else {
-                        return
+                    if await sideThreadPanel.createAndOpenSideThread(botId: botId) {
+                        onSessionsChanged()
                     }
-                    onSessionsChanged()
-                    onOpenSession(session.id)
                 }
             }
     }
@@ -123,6 +137,9 @@ extension ContentView {
             newBotInitiallyPrivate: $newBotInitiallyPrivate,
             segmentsSheetBot: $segmentsSheetBot,
             deletingBot: $deletingBot,
+            sideThreadPanel: sideThreadPanel,
+            sideThreadPage: sideThreadPanelPage,
+            keyboard: novaKeyboard,
             onOpenSession: { sessionId in
                 switchToSession(sessionId, animated: false)
                 refreshSessionList()
@@ -141,5 +158,21 @@ extension ContentView {
                 }
             }
         )
+    }
+
+    /// The Bot conversation page currently on top of the stack, or nil for
+    /// Home, rooms, remote sessions, draft routes, or nested destinations.
+    var sideThreadPanelPage: SideThreadPanelPage? {
+        guard !navigationPath.isEmpty,
+              navigationPath.count == 1,
+              let route = currentStackSessionId,
+              Self.remoteSessionRoute(route) == nil,
+              !Self.isNewSessionId(route),
+              let sid = persistedSessionId(for: route),
+              let session = sessionsByIdCache[sid] ?? sessions.first(where: { $0.id == sid }),
+              !session.isChild,
+              let botId = session.botId,
+              botStore.bot(id: botId) != nil else { return nil }
+        return SideThreadPanelPage(botId: botId, hostSessionId: sid)
     }
 }
