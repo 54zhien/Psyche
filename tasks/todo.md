@@ -174,6 +174,6 @@
 
 ### 最终整合
 - [x] 非 Bot 页外部新建入口（快捷指令 / startNewNovaChat 等）改走主会话，不再 createSideThread+push
-- [ ] 主代理整合审查、静态检查、提交 push main
+- [x] 主代理整合审查、静态检查、提交 push main
 - [ ] 等待 CI `ios-build.yml` 成功，失败则修复重跑
 - [ ] 下载新 IPA 替换 `artifacts/ipa/` 旧包，报告 commit、run、路径、大小、SHA-256
