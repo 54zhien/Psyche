@@ -8,9 +8,15 @@ import Foundation
 // happy arcs, ∪ sleepy arcs, slanted angry brows, side-eye wary dashes and
 // the unimpressed flat line.
 //
-// The eye pair keeps the official rest gaze: tilted up-right (right eye
-// raised, both pills leaning right). Eyes are always solid ivory fills
-// drawn last, never holes or cut-outs.
+// Reference notes (official Grok face kit): the neutral pair is level and
+// symmetric, the two eyes keep a clear gap at every expression (Grok's ∩
+// happy arcs leave ~8% of the pair width between them), asymmetry comes from
+// per-expression shapes rather than a permanently staggered pair, and the
+// only tilt is intentional expression slant. Accordingly every preset uses
+// `pairTilt = 0` with matching slot heights; the engine levels the resting
+// pair against the god's body lean (`tiltDelta = eyeTilt - leanDegrees`), and
+// pose `eyeTilt` adds temporary tilt only while a state is animating.
+// Eyes are always solid ivory fills drawn last, never holes or cut-outs.
 
 public enum FlatGreekFace {
 
@@ -106,82 +112,86 @@ public enum FlatGreekFace {
         case .neutral:
             return EyePreset(
                 left: pill(0.345, T), right: pill(0.345, T),
-                rollLeft: -11, rollRight: -11, pairTilt: 9, gap: 0.395, centerX: 0.0, centerY: 0.0
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.395, centerX: 0.0, centerY: 0.0
             )
         case .attentive:
             return EyePreset(
                 left: pill(0.38, T * 0.98), right: pill(0.38, T * 0.98),
-                rollLeft: -12, rollRight: -12, pairTilt: 10, gap: 0.39, centerX: 0.0, centerY: 0.008
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.39, centerX: 0.0, centerY: 0.008
             )
         case .surprised:
             return EyePreset(
                 left: pill(0.35, T * 1.28), right: pill(0.35, T * 1.28),
-                rollLeft: -7, rollRight: -7, pairTilt: 7, gap: 0.42, centerX: 0.0, centerY: 0.015
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.43, centerX: 0.0, centerY: 0.015
             )
         case .excited:
             return EyePreset(
                 left: pill(0.395, T * 1.10), right: pill(0.395, T * 1.10),
-                rollLeft: -10, rollRight: -10, pairTilt: 10, gap: 0.405, centerX: 0.0, centerY: 0.015
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.405, centerX: 0.0, centerY: 0.015
             )
         case .happy:
+            // ∩ arches kept narrow enough that the two eyes never touch:
+            // 0.44 gap vs 0.185 half-width each → 0.07 rig units of clearance.
             return EyePreset(
-                left: archUp(0.27, 0.13, T * 0.86), right: archUp(0.27, 0.13, T * 0.86),
-                rollLeft: 0, rollRight: 0, pairTilt: 7, gap: 0.375, centerX: 0.0, centerY: -0.005
+                left: archUp(0.21, 0.125, T * 0.78), right: archUp(0.21, 0.125, T * 0.78),
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.44, centerX: 0.0, centerY: -0.005
             )
         case .laughing:
             return EyePreset(
-                left: archUp(0.30, 0.165, T * 0.92), right: archUp(0.30, 0.165, T * 0.92),
-                rollLeft: 0, rollRight: 0, pairTilt: 8, gap: 0.385, centerX: 0.0, centerY: 0.0
+                left: archUp(0.225, 0.15, T * 0.82), right: archUp(0.225, 0.15, T * 0.82),
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.465, centerX: 0.0, centerY: 0.0
             )
         case .angry:
+            // Outer corners raised, inner corners low: "\ /" glare.
             return EyePreset(
                 left: pill(0.30, T * 1.04), right: pill(0.30, T * 1.04),
-                rollLeft: 14, rollRight: -14, pairTilt: 5, gap: 0.39, centerX: 0.0, centerY: -0.015
+                rollLeft: 14, rollRight: -14, pairTilt: 0, gap: 0.39, centerX: 0.0, centerY: -0.015
             )
         case .sad:
+            // Inner corners raised, outer corners drooped: "/ \" sigh.
             return EyePreset(
                 left: pill(0.31, T * 0.94), right: pill(0.31, T * 0.94),
-                rollLeft: -22, rollRight: -4, pairTilt: 4, gap: 0.395, centerX: 0.0, centerY: -0.04
+                rollLeft: -18, rollRight: 18, pairTilt: 0, gap: 0.405, centerX: 0.0, centerY: -0.04
             )
         case .scared:
             return EyePreset(
                 left: pill(0.25, T * 1.12), right: pill(0.25, T * 1.12),
-                rollLeft: -7, rollRight: -7, pairTilt: 7, gap: 0.435, centerX: 0.0, centerY: 0.022
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.44, centerX: 0.0, centerY: 0.022
             )
         case .wary:
             return EyePreset(
                 left: pill(0.32, T * 0.98), right: pill(0.18, T * 0.86),
-                rollLeft: -11, rollRight: -11, pairTilt: 8, gap: 0.40, centerX: 0.01, centerY: 0.0
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.405, centerX: 0.01, centerY: 0.0
             )
         case .confused:
             return EyePreset(
                 left: pill(0.31, T * 0.98), right: pill(0.20, T * 0.92),
-                rollLeft: -12, rollRight: -6, pairTilt: 9, gap: 0.40, centerX: 0.0, centerY: 0.0
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.40, centerX: 0.0, centerY: 0.0
             )
         case .curious:
             return EyePreset(
                 left: pill(0.365, T * 1.06), right: pill(0.40, T * 1.10),
-                rollLeft: -12, rollRight: -12, pairTilt: 12, gap: 0.40, centerX: 0.008, centerY: 0.018
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.405, centerX: 0.008, centerY: 0.018
             )
         case .proud:
             return EyePreset(
                 left: pill(0.24, T * 1.10), right: pill(0.24, T * 1.10),
-                rollLeft: -12, rollRight: -12, pairTilt: 12, gap: 0.405, centerX: 0.0, centerY: 0.012
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.41, centerX: 0.0, centerY: 0.012
             )
         case .shy:
             return EyePreset(
                 left: pill(0.23, T * 0.82), right: pill(0.23, T * 0.82),
-                rollLeft: -9, rollRight: -9, pairTilt: 7, gap: 0.375, centerX: -0.005, centerY: -0.032
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.38, centerX: -0.005, centerY: -0.032
             )
         case .unimpressed:
             return EyePreset(
                 left: dash(0.245, T * 0.52), right: dash(0.245, T * 0.52),
-                rollLeft: 0, rollRight: 0, pairTilt: 4, gap: 0.395, centerX: 0.0, centerY: 0.0
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.415, centerX: 0.0, centerY: 0.0
             )
         case .sleepy:
             return EyePreset(
-                left: archDown(0.23, 0.085, T * 0.56), right: archDown(0.23, 0.085, T * 0.56),
-                rollLeft: 0, rollRight: 0, pairTilt: 4, gap: 0.39, centerX: 0.0, centerY: -0.012
+                left: archDown(0.22, 0.085, T * 0.58), right: archDown(0.22, 0.085, T * 0.58),
+                rollLeft: 0, rollRight: 0, pairTilt: 0, gap: 0.42, centerX: 0.0, centerY: -0.012
             )
         }
     }
@@ -283,6 +293,10 @@ public enum FlatGreekFace {
     /// +y up). `face` is the god's eye-pair anchor; `dx`/`dy` are extra pair
     /// offsets (pose face offset) in rig units. The preset's own `centerX` /
     /// `centerY` and `gaze * gazeTravel` shift the pair relative to `face`.
+    /// Presets keep both eye slots at the same height (`pairTilt` is 0); the
+    /// engine adds `-leanDegrees` to `tiltDelta` so the resting pair stays
+    /// screen-level while the body leans, and `eyeTilt` tilts it only while
+    /// animating.
     public static func eyePolygons(
         face: FlatGreekPoint,
         expression: FlatGreekExpression,

@@ -153,7 +153,7 @@ enum FlatGreekContactSheet {
 
         // Spotlight: Zeus on three grounds
         out.append("<section class=\"section\"><h2>Zeus — master rig on light, warm &amp; dark grounds</h2>")
-        out.append("<p class=\"sub\">Storm-cloud clay with a three-point gold crown hugging the brow, beveled crown band with a pale enamel shine, and big tilted ivory pills gazing up-right. Hard-edged crescent shadows on every lobe give flat dimensionality without a single gradient.</p>")
+        out.append("<p class=\"sub\">Storm-cloud clay with a three-point gold crown hugging the brow, beveled crown band with a pale enamel shine, and big solid ivory eyes that sit level on the face and slide across it with their gaze. Hard-edged crescent shadows plus a lit-side rim highlight on every lobe give flat dimensionality without a single gradient.</p>")
         out.append("<div class=\"spot-grid\">")
         let zeusID = idleIDs[.zeus] ?? ""
         out.append(spotCard(id: zeusID, label: "Light · cream card", cls: "light", size: 300))
@@ -164,7 +164,7 @@ enum FlatGreekContactSheet {
         // Motion previews (animated GIFs rendered by the Swift engine on CI)
         if !motion.isEmpty {
             out.append("<section class=\"section\"><h2>Motion previews — animated GIFs</h2>")
-            out.append("<p class=\"sub\">Frame-by-frame renders of the same Swift engine the app runs (poses sampled every 0.06s). They show live breathing, eyes sliding across the face with the body leaning and the light swinging after them, blinking, the full idle cycle, and how the app's 0.32s pose cross-fade moves between all 13 activity states.</p>")
+            out.append("<p class=\"sub\">Frame-by-frame renders of the same Swift engine the app runs (poses sampled every 0.06s). They show live breathing, level eyes sliding across the face with the body leaning and the key light orbiting (crescent shadows and rim highlights sweeping, bevels turning, shadow thickness breathing), asymmetric blinking with a small reopen overshoot, the full idle cycle, and how the app's 0.32s pose cross-fade moves between all 13 activity states.</p>")
             out.append("<div class=\"motion-grid\">")
             for clip in motion {
                 let cls = clip.width > 420 ? "motion-card wide" : "motion-card"
@@ -258,6 +258,33 @@ enum FlatGreekContactSheet {
         }
         out.append("</section>")
 
+        // Key light sweep — explicit lightSwing / lightGain poses
+        out.append("<section class=\"section\"><h2>Key light sweep — Zeus</h2>")
+        out.append("<p class=\"sub\">The key light is an explicit animated channel: it orbits the form and breathes its strength, so every crescent shadow and rim highlight re-aims, the shadow grows or thins, and the accent bevel turns with it. Body pose is held still — only the light moves.</p>")
+        if let zeusSpec = specs[.zeus] {
+            let orbitRow: [(String, FlatGreekPose)] = [-30, -15, 0, 15, 30].map { swing in
+                ("swing \(swing > 0 ? "+" : "")\(swing)°", FlatGreekPose(state: .idle, expression: .neutral, lightSwing: Double(swing), lightGain: 1.0))
+            }
+            let gainRow: [(String, FlatGreekPose)] = [0.72, 0.9, 1.0, 1.15, 1.32].map { gain in
+                ("gain \(gain)", FlatGreekPose(state: .idle, expression: .neutral, lightSwing: 0, lightGain: gain))
+            }
+            out.append("<h3 class=\"sub-h\">Orbit — lightSwing −30° … +30°</h3><div class=\"cell-grid\">")
+            for (i, item) in orbitRow.enumerated() {
+                let frame = FlatGreekEngine.render(spec: zeusSpec, pose: item.1, time: 0)
+                let id = sheet.define("g-zeus-orbit-\(i)", frame)
+                out.append(cell(id: id, label: item.0, size: 120))
+            }
+            out.append("</div>")
+            out.append("<h3 class=\"sub-h\">Strength — lightGain 0.72 … 1.32</h3><div class=\"cell-grid\">")
+            for (i, item) in gainRow.enumerated() {
+                let frame = FlatGreekEngine.render(spec: zeusSpec, pose: item.1, time: 0)
+                let id = sheet.define("g-zeus-gain-\(i)", frame)
+                out.append(cell(id: id, label: item.0, size: 120))
+            }
+            out.append("</div>")
+        }
+        out.append("</section>")
+
         // Sizes at a glance
         out.append("<section class=\"section\"><h2>Sizes at a glance — light &amp; dark</h2>")
         out.append("<p class=\"sub\">Same rest still at 20 / 24 / 28 / 40 / 56 / 84pt on cream and night grounds. App icons run 18–36pt; settings preview 72pt.</p>")
@@ -281,7 +308,7 @@ enum FlatGreekContactSheet {
 
         // Expressions
         out.append("<section class=\"section\"><h2>Expressions — 16 eye presets</h2>")
-        out.append("<p class=\"sub\">Bent-capsule eyes: tall pills, wide surprises, ∩ happy arches, ∪ sleepy arcs, slanted angry brows, side-eye wary dashes and the flat unimpressed line. Every eye stays a solid ivory fill.</p>")
+        out.append("<p class=\"sub\">Bent-capsule eyes: level tall pills at rest, wide surprises, ∩ happy arches with clear gaps between the two eyes, ∪ sleepy arcs, slanted angry (outer-high) and sad (inner-high) brows, side-eye wary dashes and the flat unimpressed line. Every eye stays a solid ivory fill.</p>")
         let expressionGods: [FlatGreekGod] = [.zeus, .athena, .hades, .aphrodite]
         for god in expressionGods {
             guard let spec = specs[god] else { continue }
@@ -382,12 +409,16 @@ enum FlatGreekContactSheet {
             body: "Zeus storm cloud + curved three-point crown · Hera peacock feather fan · Poseidon breaking wave crest · Demeter wheat ears · Athena owl ear tufts + olive wreath · Apollo sunburst · Artemis crescent moon · Ares swept horsehair crest · Aphrodite scallop shell · Hephaestus anvil crown · Hermes twin feather wings · Dionysus vine + grape bunch · Hades hood + violet crystals · Persephone pomegranate in spring leaves · Hestia three-flame hearth crown."
         ))
         out.append(noteCard(
-            title: "Facing & gaze",
-            body: "Every god leans gently right (lean −4° / −5°) with the eye pair anchored on the centre of its main head lobe and a light up-right tilt (right eye slightly raised, pills leaning right). Gaze translates the pair across the face — idle wander, waiting scans, confused side-to-side, working glances — and the clay body leans after the eyes while the key light swings with them, keeping the face alive and front-facing. No hands, no weapons — ornaments merge into body, brow or crown."
+            title: "Eyes & gaze",
+            body: "Every god leans gently right (lean −4° / −5°), but the eye pair is anchored on the centre of its main head lobe and levelled on screen — the engine cancels the lean in the pair tilt, so resting eyes sit side by side at the same height (no staggered pair). Expressions keep a clear gap between the two eyes (∩ arches never merge) and slant only on purpose: angry outer-high, sad inner-high. Gaze translates the pair across the face — idle wander, waiting scans, confused side-to-side, working glances — while the clay body warps after the look and the key light follows. No hands, no weapons — ornaments merge into body, brow or crown."
+        ))
+        out.append(noteCard(
+            title: "Moving key light",
+            body: "The key light is an explicit pose channel. lightSwing orbits the source (±25° in idle, choreographed in every state) and lightGain breathes its strength (0.70–1.35); every lobe's crescent shadow and lit-side rim highlight re-aims analytically, the shadow thickens or thins as the highlight does the opposite, and accent bevels rotate and lengthen with the light. Counter-rotation against pose tilt keeps the light screen-fixed while the body turns under it."
         ))
         out.append(noteCard(
             title: "Eyes stay solid",
-            body: "The two ivory eyes are always the final fills — drawn as solid bent capsules (Bezier centerline + round caps), never holes, never destinationOut. They survive every expression, state, cross-fade and small size."
+            body: "The two ivory eyes are always the final fills — drawn as solid bent capsules (Bezier centerline + round caps), never holes, never destinationOut. Blinks follow the reference timing: snap shut to 0.10 openness, brief hold, reopen with a +6% overshoot that settles back to 1 — closing faster than reopening. They survive every expression, state, cross-fade and small size."
         ))
         out.append(noteCard(
             title: "Pure Swift vectors",
@@ -665,7 +696,7 @@ private enum FlatGreekMotionGIF {
         return FlatGreekMotionClip(
             file: "motion/lineup-idle.gif",
             title: "All 15 gods · idle lineup",
-            detail: "4.8s — breathing, swaying crowns, eyes sliding around the face with body and light following; every god auto-blinks once and several catch the wink or curious block of their idle cycle. Row-major catalog order: Zeus … Hestia.",
+            detail: "4.8s — breathing, swaying crowns, level eyes sliding around the face with the body leaning after them, key light orbiting (shadows and rim highlights sweeping, bevels turning) and shadow strength breathing; every god auto-blinks once and several catch the wink or curious block of their idle cycle. Row-major catalog order: Zeus … Hestia.",
             width: width,
             height: height
         )
@@ -688,7 +719,7 @@ private enum FlatGreekMotionGIF {
         return FlatGreekMotionClip(
             file: "motion/zeus-idle-cycle.gif",
             title: "Zeus · full idle cycle",
-            detail: "10.22s loop — calm breathing, eyes wandering with the body and light following, auto-blink, then the 0.42s wink block and the 1.6s curious block before looping.",
+            detail: "10.22s loop — calm breathing, level eyes wandering with the body and light following, key light orbiting with sweeping crescent shadows and rim highlights, auto-blink with reopen overshoot, then the 0.42s wink block and the 1.6s curious block before looping.",
             width: size,
             height: size
         )
@@ -739,7 +770,7 @@ private enum FlatGreekMotionGIF {
         return FlatGreekMotionClip(
             file: "motion/zeus-states.gif",
             title: "Zeus · 13 activity states",
-            detail: "23.7s reel — idle, thinking, working, streaming, waiting, happy, celebrate, sleeping, wink, curious, surprised, confused, sad; each state walks its eyes around the face with the body leaning and the light swinging, held 1.5s with the app's 0.32s pose cross-fade.",
+            detail: "23.7s reel — idle, thinking, working, streaming, waiting, happy, celebrate, sleeping, wink, curious, surprised, confused, sad; each state walks its level eyes around the face with the body leaning, orbits the key light so shadows, rim highlights and bevels move, and breathes shadow strength, held 1.5s with the app's 0.32s pose cross-fade.",
             width: size,
             height: size
         )

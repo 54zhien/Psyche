@@ -39,6 +39,7 @@ enum FlatGreekChecks {
         checkSpecs(&report)
         checkRestFramesAndReadability(&report)
         checkGazeFollow(&report)
+        checkLightMotion(&report)
         checkExpressions(&report)
         checkStates(&report)
         checkIdleCycleAndBlink(&report)
@@ -213,6 +214,13 @@ enum FlatGreekChecks {
                     report.expect(fill.color != colors.ivory, "\(god.rawValue) non-eye fill uses ivory (eyes must not be holes)")
                 }
             }
+            // Every shaded lobe emits a lit-side rim highlight in the light tone.
+            let shadedLobeCount = spec.lobes.filter { $0.shade > 0 }.count
+            let lightFillCount = frame.fills.filter { $0.color == colors.light }.count
+            report.expect(
+                lightFillCount >= shadedLobeCount,
+                "\(god.rawValue) should paint a rim highlight on every shaded lobe (\(lightFillCount)/\(shadedLobeCount))"
+            )
             for (i, eye) in frame.eyes.enumerated() {
                 report.expect(eye.count >= 16, "\(god.rawValue) eye \(i) too coarse")
                 report.expect(allFinite(eye), "\(god.rawValue) eye \(i) not finite")
@@ -225,12 +233,14 @@ enum FlatGreekChecks {
                 }
             }
 
-            // Rest gaze: the right eye sits higher than the left (tilted up-right).
+            // Rest gaze: the eye pair is side by side and level on screen.
+            // The engine cancels the god's lean in the pair tilt, so the
+            // resting eyes are never permanently staggered one high one low.
             if frame.eyes.count == 2 {
                 let left = centroid(frame.eyes[0])
                 let right = centroid(frame.eyes[1])
                 report.expect(right.x > left.x + 10, "\(god.rawValue) eyes not side by side")
-                report.expect(right.y < left.y - 1.5, "\(god.rawValue) right eye should sit higher (up-right gaze)")
+                report.expect(abs(right.y - left.y) <= 0.8, "\(god.rawValue) resting eyes should sit level (\(fixed1(right.y - left.y))px off)")
             }
 
             // Fit box: rest silhouette fills the 448pt square, centered with margin.
@@ -331,7 +341,7 @@ enum FlatGreekChecks {
         let poseRight = FlatGreekPose(state: .idle, expression: .neutral, gaze: FlatGreekPoint(x: 0.6, y: 0))
         let unitLeft = FlatGreekEngine.render(spec: unit, pose: poseLeft, time: 0)
         let unitRight = FlatGreekEngine.render(spec: unit, pose: poseRight, time: 0)
-        report.expect(unitLeft.fills.count == 4, "synthetic rig should have base, shadow and two eyes")
+        report.expect(unitLeft.fills.count == 5, "synthetic rig should have base, highlight, shadow and two eyes")
 
         let unitEyeShift = eyePairMid(unitRight).x - eyePairMid(unitLeft).x
         let expectedEyeShift = 1.2 * FlatGreekFace.gazeTravel.x * unitScale
@@ -340,11 +350,11 @@ enum FlatGreekChecks {
             "gaze should translate the eye pair by gazeTravel (\(fixed1(unitEyeShift))px vs \(fixed1(expectedEyeShift))px)"
         )
 
-        if unitLeft.fills.count == 4 && unitRight.fills.count == 4 {
+        if unitLeft.fills.count == 5 && unitRight.fills.count == 5 {
             let bodyL = centroid(unitLeft.fills[0].polygons[0])
             let bodyR = centroid(unitRight.fills[0].polygons[0])
-            let shadowL = centroid(unitLeft.fills[1].polygons[0])
-            let shadowR = centroid(unitRight.fills[1].polygons[0])
+            let shadowL = centroid(unitLeft.fills[2].polygons[0])
+            let shadowR = centroid(unitRight.fills[2].polygons[0])
             let bodyShift = bodyR.x - bodyL.x
             report.expect(bodyShift > 0, "body should lean after the gaze")
             let ratio = bodyShift / max(1e-6, unitEyeShift)
@@ -371,11 +381,11 @@ enum FlatGreekChecks {
                 pose: FlatGreekPose(state: .idle, expression: .neutral),
                 time: 0
             )
-            if tilted.fills.count == 4 && flat.fills.count == 4 {
+            if tilted.fills.count == 5 && flat.fills.count == 5 {
                 let bT = centroid(tilted.fills[0].polygons[0])
-                let sT = centroid(tilted.fills[1].polygons[0])
+                let sT = centroid(tilted.fills[2].polygons[0])
                 let bF = centroid(flat.fills[0].polygons[0])
-                let sF = centroid(flat.fills[1].polygons[0])
+                let sF = centroid(flat.fills[2].polygons[0])
                 let aT = atan2(sT.y - bT.y, sT.x - bT.x) * 180 / Double.pi
                 let aF = atan2(sF.y - bF.y, sF.x - bF.x) * 180 / Double.pi
                 report.expect(abs(angleDeltaDegrees(aT, aF)) <= 2.0, "key light should stay screen-fixed under pose tilt (\(fixed1(angleDeltaDegrees(aT, aF)))°)")
@@ -464,6 +474,125 @@ enum FlatGreekChecks {
         }
     }
 
+    // MARK: - Moving key light
+
+    private static func checkLightMotion(_ report: inout Report) {
+        // Synthetic one-lobe rig plus a square extruded accent: every path of
+        // the moving key light (orbit, gain, rim highlight, bevel) produces an
+        // exact, verifiable change.
+        let unit = FlatGreekSpec(
+            god: .zeus,
+            palette: FlatGreekPalette(
+                body: 0x4B5BEF, accent: 0xF5B93B, ink: 0x1E1B4B, ivory: 0xFFF7E8,
+                accentShade: 0xD98F22, accentLight: 0xF7DF9E
+            ),
+            lobes: [FlatGreekLobe(x: 0, y: 0, rx: 1, ry: 1, rotationDegrees: 0, shade: 0.30)],
+            parts: [
+                FlatGreekRigPart(
+                    name: "block",
+                    layer: .front,
+                    ink: .accent,
+                    polygon: [
+                        FlatGreekPoint(x: 0.42, y: 0.58), FlatGreekPoint(x: 0.78, y: 0.58),
+                        FlatGreekPoint(x: 0.78, y: 0.94), FlatGreekPoint(x: 0.42, y: 0.94),
+                    ],
+                    extrude: true,
+                    swing: 0
+                )
+            ],
+            face: FlatGreekPoint(x: 0, y: 0),
+            leanDegrees: 0
+        )
+        let cols = FlatGreekRig.deriveColors(unit.palette)
+        func render(swing: Double = 0, gain: Double = 1) -> FlatGreekFrame {
+            FlatGreekEngine.render(
+                spec: unit,
+                pose: FlatGreekPose(
+                    state: .idle, expression: .neutral,
+                    lightSwing: swing, lightGain: gain
+                ),
+                time: 0
+            )
+        }
+        func canvasAngle(_ p: FlatGreekPoint, _ origin: FlatGreekPoint) -> Double {
+            atan2(p.y - origin.y, p.x - origin.x) * 180 / Double.pi
+        }
+        func bevelVector(_ frame: FlatGreekFrame) -> FlatGreekPoint {
+            let beveled = centroid(frame.fills[3].polygons[0])
+            let base = centroid(frame.fills[4].polygons[0])
+            return FlatGreekPoint(x: beveled.x - base.x, y: beveled.y - base.y)
+        }
+
+        // Fill order with one lobe + one extruded part: body, highlight,
+        // shadow, part bevel, part base, left eye, right eye.
+        let rest = render()
+        report.expect(rest.fills.count == 7, "light rig should have base/highlight/shadow + bevel/base + two eyes")
+        guard rest.fills.count == 7 else { return }
+        report.expect(rest.fills[0].color == cols.body, "light rig base fill should be body tone")
+        report.expect(rest.fills[1].color == cols.light, "rim highlight should use the light tone")
+        report.expect(rest.fills[2].color == cols.shade, "crescent shadow should use the shade tone")
+        report.expect(rest.fills[3].color == cols.accentShade, "part bevel should use accentShade")
+        report.expect(rest.fills[4].color == cols.accent, "part base should use accent")
+
+        let body0 = centroid(rest.fills[0].polygons[0])
+        let hi0 = centroid(rest.fills[1].polygons[0])
+        let sh0 = centroid(rest.fills[2].polygons[0])
+        let hiArea0 = polygonArea(rest.fills[1].polygons[0])
+        let shArea0 = polygonArea(rest.fills[2].polygons[0])
+        report.expect(hiArea0 > 0 && shArea0 > 0, "highlight and shadow should have area")
+        report.expect(hiArea0 < shArea0, "rim highlight should be slimmer than the shadow crescent")
+        let restShadowAngle = canvasAngle(sh0, body0)
+        report.expect(restShadowAngle > 20 && restShadowAngle < 85, "rest shadow should sit lower-right of the form (\(fixed1(restShadowAngle))°)")
+        let dShX = (sh0.x - body0.x) / max(1e-9, ((sh0.x - body0.x) * (sh0.x - body0.x) + (sh0.y - body0.y) * (sh0.y - body0.y)).squareRoot())
+        let dShY = (sh0.y - body0.y) / max(1e-9, ((sh0.x - body0.x) * (sh0.x - body0.x) + (sh0.y - body0.y) * (sh0.y - body0.y)).squareRoot())
+        let dHiX = (hi0.x - body0.x) / max(1e-9, ((hi0.x - body0.x) * (hi0.x - body0.x) + (hi0.y - body0.y) * (hi0.y - body0.y)).squareRoot())
+        let dHiY = (hi0.y - body0.y) / max(1e-9, ((hi0.x - body0.x) * (hi0.x - body0.x) + (hi0.y - body0.y) * (hi0.y - body0.y)).squareRoot())
+        let opposing = dShX * dHiX + dShY * dHiY
+        report.expect(opposing <= -0.85, "lit highlight should sit opposite the shadow (cos \(fixed2(opposing)))")
+
+        // Orbit: the shadow and the highlight both sweep around the form, and
+        // the accent bevel rotates with them.
+        let swingL = render(swing: -30)
+        let swingR = render(swing: 30)
+        let shLAngle = canvasAngle(centroid(swingL.fills[2].polygons[0]), centroid(swingL.fills[0].polygons[0]))
+        let shRAngle = canvasAngle(centroid(swingR.fills[2].polygons[0]), centroid(swingR.fills[0].polygons[0]))
+        let shadowSwing = abs(angleDeltaDegrees(shRAngle, shLAngle))
+        report.expect(shadowSwing >= 45, "shadow should swing with the key light (\(fixed1(shadowSwing))°)")
+        let hiLAngle = canvasAngle(centroid(swingL.fills[1].polygons[0]), centroid(swingL.fills[0].polygons[0]))
+        let hiRAngle = canvasAngle(centroid(swingR.fills[1].polygons[0]), centroid(swingR.fills[0].polygons[0]))
+        let highlightSwing = abs(angleDeltaDegrees(hiRAngle, hiLAngle))
+        report.expect(highlightSwing >= 45, "rim highlight should travel with the key light (\(fixed1(highlightSwing))°)")
+        let bvL = bevelVector(swingL)
+        let bvR = bevelVector(swingR)
+        let bevelSwing = abs(angleDeltaDegrees(
+            atan2(bvR.y, bvR.x) * 180 / Double.pi,
+            atan2(bvL.y, bvL.x) * 180 / Double.pi
+        ))
+        report.expect(bevelSwing >= 45, "accent bevel should rotate with the key light (\(fixed1(bevelSwing))°)")
+
+        // Gain: stronger light grows the shadow, thins the highlight and
+        // lengthens the bevel.
+        let soft = render(gain: 0.72)
+        let hard = render(gain: 1.32)
+        let softSh = polygonArea(soft.fills[2].polygons[0])
+        let hardSh = polygonArea(hard.fills[2].polygons[0])
+        report.expect(hardSh >= softSh * 1.2, "stronger light should thicken the shadow crescent (\(fixed2(hardSh / max(1e-9, softSh)))×)")
+        let softHi = polygonArea(soft.fills[1].polygons[0])
+        let hardHi = polygonArea(hard.fills[1].polygons[0])
+        report.expect(softHi >= hardHi * 1.05, "stronger light should thin the rim highlight (\(fixed2(softHi / max(1e-9, hardHi)))×)")
+        let bvSoft = bevelVector(soft)
+        let bvHard = bevelVector(hard)
+        let lenSoft = (bvSoft.x * bvSoft.x + bvSoft.y * bvSoft.y).squareRoot()
+        let lenHard = (bvHard.x * bvHard.x + bvHard.y * bvHard.y).squareRoot()
+        report.expect(lenHard >= lenSoft * 1.5, "accent bevel should lengthen with light gain (\(fixed2(lenHard / max(1e-9, lenSoft)))×)")
+
+        // Clamps keep wild inputs deterministic and bounded.
+        report.expect(render(swing: 200) == render(swing: 48), "lightSwing should clamp to ±48°")
+        report.expect(render(swing: -200) == render(swing: -48), "lightSwing should clamp at -48°")
+        report.expect(render(gain: 3.0) == render(gain: 1.35), "lightGain should clamp at 1.35")
+        report.expect(render(gain: 0.1) == render(gain: 0.70), "lightGain should clamp at 0.70")
+    }
+
     // MARK: - Expressions
 
     private static func checkExpressions(_ report: inout Report) {
@@ -487,6 +616,17 @@ enum FlatGreekChecks {
                 }
                 report.expect(areaTotal >= 350, "\(god.rawValue) \(expression.rawValue) eyes too small (area \(Int(areaTotal)))")
                 report.expect(allFinite(frame.eyes.flatMap { $0 }), "\(god.rawValue) \(expression.rawValue) eye points not finite")
+                // The two eyes must never merge: measured shortest boundary
+                // distance between the rendered left and right polygons.
+                if frame.eyes.count == 2 {
+                    let gap = polygonGap(frame.eyes[0], frame.eyes[1])
+                    report.expect(gap >= 4.0, "\(god.rawValue) \(expression.rawValue) eyes overlap or touch (gap \(fixed1(gap))px)")
+                    if expression == .neutral || expression == .happy || expression == .laughing {
+                        let lc = centroid(frame.eyes[0]).y
+                        let rc = centroid(frame.eyes[1]).y
+                        report.expect(abs(rc - lc) <= 1.0, "\(god.rawValue) \(expression.rawValue) eyes should sit level (\(fixed1(rc - lc))px off)")
+                    }
+                }
                 if frame.fills.count >= 2 {
                     report.expect(frame.fills[frame.fills.count - 1].color == colors.ivory, "\(god.rawValue) \(expression.rawValue) eye not solid ivory")
                 }
@@ -515,6 +655,20 @@ enum FlatGreekChecks {
             let spec = FlatGreekCatalog.spec(for: god)
             var signatures = Set<String>()
             for state in FlatGreekState.allCases {
+                // Every state keeps the key light moving: orbit + strength.
+                var minSwing = Double.infinity
+                var maxSwing = -Double.infinity
+                var minGain = Double.infinity
+                var maxGain = -Double.infinity
+                for i in 0..<24 {
+                    let lp = FlatGreekEngine.pose(spec: spec, state: state, time: Double(i) * 0.33 + 0.05)
+                    minSwing = min(minSwing, lp.lightSwing)
+                    maxSwing = max(maxSwing, lp.lightSwing)
+                    minGain = min(minGain, lp.lightGain)
+                    maxGain = max(maxGain, lp.lightGain)
+                }
+                report.expect(maxSwing - minSwing >= 5.0, "\(god.rawValue) \(state.rawValue) light should orbit (span \(fixed1(maxSwing - minSwing))°)")
+                report.expect(maxGain - minGain >= 0.02, "\(god.rawValue) \(state.rawValue) light gain should vary (\(fixed3(maxGain - minGain)))")
                 let poseAt = FlatGreekEngine.pose(spec: spec, state: state, time: 0.9)
                 report.expect(poseAt.state == state, "\(god.rawValue) \(state.rawValue) pose.state mismatch")
                 var span = 0.0
@@ -647,6 +801,39 @@ enum FlatGreekChecks {
         }
         report.expect(stillFrames < 12, "idle animation should not freeze (\(stillFrames) repeated frames)")
 
+        // Moving key light: idle orbits the light and breathes its strength.
+        var minSwing = Double.infinity
+        var maxSwing = -Double.infinity
+        var minGain = Double.infinity
+        var maxGain = -Double.infinity
+        var tt = 0.0
+        while tt < total {
+            let p = FlatGreekEngine.pose(spec: spec, state: .idle, time: tt)
+            minSwing = min(minSwing, p.lightSwing)
+            maxSwing = max(maxSwing, p.lightSwing)
+            minGain = min(minGain, p.lightGain)
+            maxGain = max(maxGain, p.lightGain)
+            tt += 0.05
+        }
+        report.expect(maxSwing - minSwing >= 40.0, "idle key light should sweep across the form (span \(fixed1(maxSwing - minSwing))°)")
+        report.expect(maxGain - minGain >= 0.24, "idle light gain should breathe shadows (\(fixed2(maxGain - minGain)))")
+
+        // Asymmetric Grok-style blink curve: snap shut to 0.10, brief hold,
+        // reopen with a ~+6% overshoot; closing is faster than reopening.
+        let window = 0.26
+        let samples = (0..<100).map { FlatGreekEngine.blinkFactor(time: Double($0) * window / 100, phase: 0) }
+        report.expect(abs(samples[0] - 1.0) < 1e-9, "blink should start fully open")
+        report.expect((samples.min() ?? 1) <= 0.101, "blink should close to ~0.10 openness")
+        report.expect((samples.max() ?? 1) >= 1.04, "blink reopen should overshoot above open")
+        if let closedIndex = samples.firstIndex(where: { $0 <= 0.11 }),
+           let closeHalf = samples.firstIndex(where: { $0 <= 0.5 }),
+           let reopenHalf = samples[closedIndex...].firstIndex(where: { $0 >= 0.5 }) {
+            let reopenOffset = reopenHalf - closedIndex
+            report.expect(closeHalf < reopenOffset, "blink should snap shut faster than it reopens")
+        } else {
+            report.expect(false, "blink curve should close and reopen")
+        }
+
         // Deterministic preview matches frame(); no botId fallback is idle.
         let preview = FlatGreekEngine.previewFrame(god: .zeus, state: .idle, time: 0.6)
         let direct = FlatGreekEngine.frame(spec: spec, state: .idle, time: 0.6)
@@ -705,7 +892,8 @@ enum FlatGreekChecks {
         let b = FlatGreekPose(
             state: .celebrate, expression: .laughing, rotationDegrees: 6,
             scaleX: 1.2, scaleY: 0.8, translation: FlatGreekPoint(x: 0.1, y: 0.2),
-            gaze: FlatGreekPoint(x: 0.4, y: -0.4), partSway: 5
+            gaze: FlatGreekPoint(x: 0.4, y: -0.4), partSway: 5,
+            lightSwing: 4, lightGain: 0.8
         )
         let q = FlatGreekPose.lerp(a, b, t: 0.25)
         report.expect(q.state == .idle, "lerp t=0.25 should keep state A")
@@ -715,6 +903,8 @@ enum FlatGreekChecks {
         report.expect(abs(q.translation.x - 0.025) < 1e-9, "lerp translation at 0.25")
         report.expect(abs(q.gaze.y - (-0.1)) < 1e-9, "lerp gaze at 0.25")
         report.expect(abs(q.partSway - 1.25) < 1e-9, "lerp partSway at 0.25")
+        report.expect(abs(q.lightSwing - 1) < 1e-9, "lerp lightSwing at 0.25")
+        report.expect(abs(q.lightGain - 0.95) < 1e-9, "lerp lightGain at 0.25")
         let h = FlatGreekPose.lerp(a, b, t: 0.5)
         report.expect(h.state == .celebrate, "lerp t=0.5 should switch state to B")
         report.expect(h.expression == .laughing, "lerp t=0.5 should switch expression to B")
@@ -850,6 +1040,40 @@ enum FlatGreekChecks {
             sy += p.y
         }
         return FlatGreekPoint(x: sx / Double(poly.count), y: sy / Double(poly.count))
+    }
+
+    /// Shortest distance between the boundaries of two closed polygons,
+    /// sampled every ~2pt along each edge. Used to prove the two eyes never
+    /// touch or merge in any expression.
+    private static func polygonGap(_ a: [FlatGreekPoint], _ b: [FlatGreekPoint]) -> Double {
+        func samples(_ poly: [FlatGreekPoint]) -> [FlatGreekPoint] {
+            var pts: [FlatGreekPoint] = []
+            guard poly.count >= 2 else { return poly }
+            for i in 0..<poly.count {
+                let p0 = poly[i]
+                let p1 = poly[(i + 1) % poly.count]
+                let dx = p1.x - p0.x
+                let dy = p1.y - p0.y
+                let steps = max(1, Int((dx * dx + dy * dy).squareRoot() / 2.0).rounded(.up))
+                for s in 0..<steps {
+                    let k = Double(s) / Double(steps)
+                    pts.append(FlatGreekPoint(x: p0.x + dx * k, y: p0.y + dy * k))
+                }
+            }
+            return pts
+        }
+        let sa = samples(a)
+        let sb = samples(b)
+        var best = Double.infinity
+        for pa in sa {
+            for pb in sb {
+                let dx = pa.x - pb.x
+                let dy = pa.y - pb.y
+                let d = dx * dx + dy * dy
+                if d < best { best = d }
+            }
+        }
+        return best.isFinite ? best.squareRoot() : 0
     }
 
     private static func rgbDistance(_ a: FlatGreekRGB, _ b: FlatGreekRGB) -> Double {

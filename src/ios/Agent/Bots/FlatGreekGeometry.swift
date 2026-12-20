@@ -524,13 +524,18 @@ public enum FlatGreekRig {
 
     // MARK: - Crescent lobe shadow
 
-    /// Hard-edged crescent shadow for a clay lobe: the lobe ellipse minus a
-    /// light-shifted inner ellipse (`k = 0.93`), with thickness `lobe.shade`
-    /// (fraction of radius) at the far side. Light comes from the upper left.
+    /// Hard-edged crescent for a clay lobe: the lobe ellipse minus a
+    /// light-shifted inner ellipse (`innerScale`, 0.93 by default), with
+    /// thickness `lobe.shade` (fraction of radius) on the side opposite
+    /// `light`. With the default light (upper left) this is the shadow
+    /// crescent on the lower right. Passing a negated light and a tighter
+    /// `innerScale` yields the thin lit-side rim highlight.
     public static func shadePolygon(
-        for lobe: FlatGreekLobe, light: FlatGreekPoint = FlatGreekRig.lightDirection
+        for lobe: FlatGreekLobe,
+        light: FlatGreekPoint = FlatGreekRig.lightDirection,
+        innerScale: Double = 0.93
     ) -> [FlatGreekPoint] {
-        let k = 0.93
+        let k = clamp(innerScale, 0.5, 0.995)
         let shift = (1 - k) + max(0, lobe.shade)
         let r = lobe.rotationDegrees * deg2rad
         let c = cos(r)

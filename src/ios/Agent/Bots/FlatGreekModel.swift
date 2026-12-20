@@ -508,6 +508,14 @@ public struct FlatGreekPose: Equatable, Sendable {
     public var faceOffset: FlatGreekPoint
     /// Secondary sway of accent parts around the crown pivot (degrees).
     public var partSway: Double
+    /// Key-light orbit in degrees (counter-clockwise from the upper-left rest
+    /// direction). Every crescent shadow, lit-side highlight and accent bevel
+    /// re-aims with it; the light stays screen-fixed while the body rotates.
+    public var lightSwing: Double
+    /// Key-light strength multiplier: 1 = rest. Scales crescent-shadow
+    /// thickness and bevel length (thins the lit-side highlight) so shadows
+    /// grow and shrink as the light moves.
+    public var lightGain: Double
     /// Index into `spec.cycle` when the idle cycle is active.
     public var blockIndex: Int?
 
@@ -527,6 +535,8 @@ public struct FlatGreekPose: Equatable, Sendable {
         eyeRoll: Double = 0,
         faceOffset: FlatGreekPoint = .zero,
         partSway: Double = 0,
+        lightSwing: Double = 0,
+        lightGain: Double = 1,
         blockIndex: Int? = nil
     ) {
         self.state = state
@@ -544,6 +554,8 @@ public struct FlatGreekPose: Equatable, Sendable {
         self.eyeRoll = eyeRoll
         self.faceOffset = faceOffset
         self.partSway = partSway
+        self.lightSwing = lightSwing
+        self.lightGain = lightGain
         self.blockIndex = blockIndex
     }
 
@@ -577,6 +589,8 @@ public struct FlatGreekPose: Equatable, Sendable {
                 y: mix(a.faceOffset.y, b.faceOffset.y)
             ),
             partSway: mix(a.partSway, b.partSway),
+            lightSwing: mix(a.lightSwing, b.lightSwing),
+            lightGain: mix(a.lightGain, b.lightGain),
             blockIndex: discrete ? b.blockIndex : a.blockIndex
         )
     }
