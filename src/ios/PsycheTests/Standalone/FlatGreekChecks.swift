@@ -543,11 +543,15 @@ enum FlatGreekChecks {
         report.expect(hiArea0 < shArea0, "rim highlight should be slimmer than the shadow crescent")
         let restShadowAngle = canvasAngle(sh0, body0)
         report.expect(restShadowAngle > 20 && restShadowAngle < 85, "rest shadow should sit lower-right of the form (\(fixed1(restShadowAngle))°)")
-        let dShX = (sh0.x - body0.x) / max(1e-9, ((sh0.x - body0.x) * (sh0.x - body0.x) + (sh0.y - body0.y) * (sh0.y - body0.y)).squareRoot())
-        let dShY = (sh0.y - body0.y) / max(1e-9, ((sh0.x - body0.x) * (sh0.x - body0.x) + (sh0.y - body0.y) * (sh0.y - body0.y)).squareRoot())
-        let dHiX = (hi0.x - body0.x) / max(1e-9, ((hi0.x - body0.x) * (hi0.x - body0.x) + (hi0.y - body0.y) * (hi0.y - body0.y)).squareRoot())
-        let dHiY = (hi0.y - body0.y) / max(1e-9, ((hi0.x - body0.x) * (hi0.x - body0.x) + (hi0.y - body0.y) * (hi0.y - body0.y)).squareRoot())
-        let opposing = dShX * dHiX + dShY * dHiY
+        func unitOffset(_ p: FlatGreekPoint, _ origin: FlatGreekPoint) -> FlatGreekPoint {
+            let dx = p.x - origin.x
+            let dy = p.y - origin.y
+            let len: Double = max(1e-9, (dx * dx + dy * dy).squareRoot())
+            return FlatGreekPoint(x: dx / len, y: dy / len)
+        }
+        let dSh = unitOffset(sh0, body0)
+        let dHi = unitOffset(hi0, body0)
+        let opposing: Double = dSh.x * dHi.x + dSh.y * dHi.y
         report.expect(opposing <= -0.85, "lit highlight should sit opposite the shadow (cos \(fixed2(opposing)))")
 
         // Orbit: the shadow and the highlight both sweep around the form, and
@@ -1054,7 +1058,9 @@ enum FlatGreekChecks {
                 let p1 = poly[(i + 1) % poly.count]
                 let dx = p1.x - p0.x
                 let dy = p1.y - p0.y
-                let steps = max(1, Int((dx * dx + dy * dy).squareRoot() / 2.0).rounded(.up))
+                let length: Double = (dx * dx + dy * dy).squareRoot()
+                let edgeSteps: Double = (length / 2.0).rounded(.up)
+                let steps: Int = max(1, Int(edgeSteps))
                 for s in 0..<steps {
                     let k = Double(s) / Double(steps)
                     pts.append(FlatGreekPoint(x: p0.x + dx * k, y: p0.y + dy * k))
