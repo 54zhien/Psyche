@@ -22,6 +22,27 @@ import WebKit
 
 private let psycheLogger = AppLogger(category: "PsycheURL")
 
+/// Theme-colored horizontal ellipse for the send control, shared by the main
+/// chat composer and group chat rooms so send / queue / stop / round-stop all
+/// keep the same capsule shape instead of morphing circle ↔ ellipse.
+///
+/// Uses the interactive primary theme tokens: light mode = black ellipse with
+/// a white glyph, dark mode = white ellipse with a dark glyph.
+struct ComposerSendIcon: View {
+    let icon: PsycheIcon
+    var enabled: Bool = true
+
+    var body: some View {
+        PsycheIconView(icon, size: 22)
+            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+            .frame(width: PsycheComposerGeometry.sendSize.width,
+                   height: PsycheComposerGeometry.sendSize.height)
+            .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+            .opacity(enabled ? 1 : PsycheMotion.disabledOpacity)
+            .contentShape(ComposerControlHitShape())
+    }
+}
+
 // MARK: - Composer send / stop button  [T-sub-agents-busy]
 
 /// The composer's trailing button, in its own struct so it can observe
@@ -46,6 +67,10 @@ struct ChatSendButton: View {
     var isWaitingToSendVoice: Bool = false
     let onSend: () -> Void
     let onEnqueue: () -> Void
+    /// Reports the full busy state (own loop, sub agents, scheduled follow-up)
+    /// upward so the composer can decide when the send ellipse must stay
+    /// visible even though the input is empty (Stop takes its place there).
+    var onBusyChange: ((Bool) -> Void)? = nil
 
     @ObservedObject private var jobs = AgentJobRegistry.shared
     /// [T-scheduled-active-session] The tracker's ACTIVE conversations — the
@@ -118,8 +143,11 @@ struct ChatSendButton: View {
             if isWaitingToSendVoice {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(PsycheColors.iconPrimary)
-                    .frame(width: Self.visualSize, height: Self.visualSize)
+                    .tint(PsycheColors.interactivePrimaryLabel)
+                    .frame(width: PsycheComposerGeometry.sendSize.width,
+                           height: PsycheComposerGeometry.sendSize.height)
+                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .contentShape(ComposerControlHitShape())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
             } else if vm.isProcessing && canEnqueue {
@@ -225,7 +253,9 @@ struct ChatSendButton: View {
                 showStopConfirm = false
                 showScheduledStopConfirm = false
             }
+            onBusyChange?(busy)
         }
+        .onAppear { _ = onBusyChange?(isBusy) }
     }
 
     /// [T-send-longpress-return-mode] The send control: tap = `primaryAction`,
@@ -239,10 +269,7 @@ struct ChatSendButton: View {
     /// there (see below). ⌘Return keeps sending: through a hidden button on
     /// iOS 26, since a keyboard shortcut on a Menu would open the menu.
     private func actionGlyph(_ icon: PsycheIcon, enabled: Bool = true) -> some View {
-        PsycheIconView(icon, size: 25)
-            .foregroundStyle(enabled ? PsycheColors.iconPrimary : PsycheColors.iconTertiary.opacity(0.65))
-            .frame(width: Self.visualSize, height: Self.visualSize)
-            .contentShape(ComposerControlHitShape())
+        ComposerSendIcon(icon: icon, enabled: enabled)
     }
 
     private struct ComposerSendPressStyle: ButtonStyle {

@@ -23,6 +23,12 @@ struct PastableTextView: UIViewRepresentable {
     /// composer is empty. Empty (the default) keeps the static placeholder,
     /// so the other `PastableTextView` call sites are unaffected.
     var placeholderRotation: [String] = []
+    /// Set false to pin the placeholder: focus gains never swap it for
+    /// `placeholderRotation` or the usage-page entries of the rotation pool.
+    /// The unified single-capsule composers use this so "Chat with <bot>"
+    /// stays fixed; the transient post-turn context-usage line still appears
+    /// and still retires on typing as before.
+    var placeholderRotationEnabled: Bool = true
     /// When true, the FIRST focus rotates as well. Set for sessions that
     /// already have messages, where the default placeholder has served its
     /// purpose and the hints are more useful than repeating it.
@@ -173,34 +179,39 @@ struct PastableTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView tv: PastableUITextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? UIScreen.main.bounds.width
-        let minHeight = PastableUITextView.minHeight(for: tv.font)
-        let maxHeight = tv.maxHeight
-        if tv.text.isEmpty {
-            // Both moving composer endpoints fit a single placeholder line.
-            // Avoid forcing TextKit to lay out the empty editor at each width.
-            tv.isScrollEnabled = false
-            return CGSize(width: width, height: maxHeightOverride ?? min(minHeight, maxHeight))
+        // [T-composer-multiline-growth] Resolve one width for measurement.
+        // Prefer the proposal; when SwiftUI has none yet (a zero/unspecified
+        // proposal during keyboard or rotation transitions) fall back to the
+        // current frame width, then the last text-container width, and only
+        // finally to the screen width. Previously a non-finite `proposal.width`
+        // (`.infinity` from a flexible parent, or nil) was used verbatim or
+        // replaced by the screen width even while the view lived in a narrower
+        // pane, so the reported height belonged to a different wrap width.
+        let width: CGFloat
+        if let proposed = proposal.width, proposed.isFinite, proposed > 0 {
+            width = proposed
+        } else if tv.bounds.width > 0 {
+            width = tv.bounds.width
+        } else if tv.textContainer.size.width > 0, tv.textContainer.size.width.isFinite {
+            width = tv.textContainer.size.width
+        } else {
+            width = UIScreen.main.bounds.width
         }
-        // [T-share-url-input-height] UITextView.sizeThatFits returns the
-        // height typeset against the CURRENT textContainer width, not the
-        // requested one. When a large block of text lands via the shared-
-        // sheet path (`vm.inputText += sharedURL`), SwiftUI re-runs
-        // updateUIView with the new text but UITextView's typesetter is
-        // still keyed to the previous (single-line) frame width, so
-        // sizeThatFits reports the unwrapped one-line height and the
-        // composer doesn't grow. Forcing the textContainer width to the
-        // proposed value triggers an immediate re-layout against the real
-        // wrap point, so the returned height matches what the user will
-        // actually see once the cell renders.
-        if abs(tv.textContainer.size.width - width) > 0.5 {
-            tv.textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude)
-            tv.layoutManager.ensureLayout(for: tv.textContainer)
+        // [T-share-url-input-height] Measure with TextKit directly at `width`
+        // (and pin the text container to it). `UITextView.sizeThatFits` returns
+        // the height typeset against the CURRENT textContainer width and adds
+        // `textContainerInset.bottom` (which `layoutSubviews` rewrites to
+        // top-align short text in a taller frame). See
+        // `PastableUITextView.naturalHeight(forWidth:)` for how that old
+        // feedback froze the composer at a stale tall height and flipped
+        // scrolling/clipping early.
+        let contentHeight = tv.naturalHeight(forWidth: width)
+        // [T-composer-placeholder-room] Never below one line + minHeightExtra;
+        // naturalHeight already applies that floor, including for empty text.
+        let shouldScroll = contentHeight > tv.maxHeight
+        if tv.isScrollEnabled != shouldScroll {
+            tv.isScrollEnabled = shouldScroll
         }
-        let fitSize = tv.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        // [T-composer-placeholder-room] Never below one line + minHeightExtra.
-        let effective = max(fitSize.height, minHeight)
-        tv.isScrollEnabled = fitSize.height > maxHeight
         // [T-ipad-composer-resize] When the user has dragged the composer to an
         // explicit height, that height IS the answer — report it verbatim.
         //
@@ -213,7 +224,7 @@ struct PastableTextView: UIViewRepresentable {
         if let maxHeightOverride {
             return CGSize(width: width, height: maxHeightOverride)
         }
-        return CGSize(width: width, height: min(effective, maxHeight))
+        return CGSize(width: width, height: min(contentHeight, tv.maxHeight))
     }
 
     func updateUIView(_ tv: PastableUITextView, context: Context) {
@@ -589,15 +600,22 @@ struct PastableTextView: UIViewRepresentable {
 
         /// The full rotation pool: the default placeholder is element 0 and is
         /// a rotation candidate like any other, so it can come back around.
+        /// [T-composer-fixed-placeholder] When rotation is disabled the pool
+        /// collapses to the fixed default entry, so focus gains never swap the
+        /// label and the pool count is 1; `refreshPlaceholderText` still
+        /// re-asserts the current placeholder (bot rename / locale change).
         var placeholderPool: [String] {
-            [parent.placeholder] + parent.placeholderRotation
+            rotationEnabled ? [parent.placeholder] + parent.placeholderRotation : [parent.placeholder]
         }
+
+        private var rotationEnabled: Bool { parent.placeholderRotationEnabled }
 
         /// [T-composer-hint-in-rotation] The context-usage and quota lines are
         /// focus-rotation entries too, after the text entries: one per page of
         /// the latest usage figures (the parent keeps `contextUsageHint` after
         /// the transient line is consumed). None before the first finished turn.
         var usagePoolPages: [ContextUsageHint.Page] {
+            guard rotationEnabled else { return [] }
             guard let hint = parent.contextUsageHint else { return [] }
             return hint.pages.isEmpty ? [Self.page(of: hint, at: 0)] : hint.pages
         }

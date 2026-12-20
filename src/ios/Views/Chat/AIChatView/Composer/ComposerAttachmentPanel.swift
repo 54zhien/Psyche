@@ -463,7 +463,7 @@ private final class ComposerAttachmentPresenter: UIViewController {
         bottomRadius = screenRadius
         openedRadius = keyboardSheet
             ? max(0, screenRadius - inset)
-            : min(max(0, screenRadius - inset), PsycheRaisedComposerGeometry.cornerRadius)
+            : min(max(0, screenRadius - inset), PsycheComposerGeometry.cornerRadius)
 
         if UIAccessibility.isReduceTransparencyEnabled {
             glass.backgroundColor = .systemBackground

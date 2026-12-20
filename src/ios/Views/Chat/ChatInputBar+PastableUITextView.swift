@@ -360,21 +360,79 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         }
     }
 
+    /// Pure content height for `width`, measured straight from TextKit.
+    ///
+    /// [T-composer-multiline-growth] Root-cause fix for the clipping / jumping
+    /// multiline growth. The old path measured through `UITextView.sizeThatFits`
+    /// while `layoutSubviews` wrote absorbed slack into `textContainerInset.bottom`
+    /// to top-align short text in taller frames. `UITextView.sizeThatFits`
+    /// INCLUDES `textContainerInset`, so that slack became part of the next
+    /// measurement: once the view had ever been taller than its content (after
+    /// shrinking back below `maxHeight`, or in a pinned/transient tall frame),
+    /// the measured height stayed stuck near the old frame height. The composer
+    /// then refused to shrink, and content growing past the stale slack looked
+    /// like it already overflowed `maxHeight`, so `isScrollEnabled` flipped early
+    /// and clipped the text. Measurement here deliberately reads
+    /// `layoutManager.usedRect` (+ the extra line fragment for a trailing
+    /// newline) at the REQUESTED width, ignoring every inset, so the slack
+    /// written for display can never feed back into height.
+    ///
+    /// It also sets the text container to `width` before laying out. The old
+    /// measurement mutated the container width while `bounds.width` still held
+    /// the previous width, so `intrinsicContentSize` / `overflowsMaxHeight`
+    /// (which measured at `bounds.width`) could disagree with the proposed
+    /// width during a width change and report a height for the wrong wrap point.
+    ///
+    /// The container HEIGHT must be unconstrained too: UIKit clamps
+    /// `textContainer.size.height` to the view's bounds during `layoutSubviews`
+    /// (see SelectableMarkdownTextView+Layout.swift), and a clamped container
+    /// makes NSLayoutManager exclude everything past the visible frame. Measuring
+    /// a scrolled composer that way reported only the viewport height and made
+    /// `shouldScroll` flip back to false, clipping the text. Assign only when
+    /// actually constrained — an identical `setSize:` still triggers a full
+    /// layout invalidation in UIKit.
+    func naturalHeight(forWidth width: CGFloat) -> CGFloat {
+        let minimum = Self.minHeight(for: font)
+        guard width > 0, !text.isEmpty else { return minimum }
+        if abs(textContainer.size.width - width) > 0.5
+            || textContainer.size.height < CGFloat.greatestFiniteMagnitude {
+            textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        }
+        layoutManager.ensureLayout(for: textContainer)
+        var used = layoutManager.usedRect(for: textContainer)
+        // A trailing newline creates an empty last line that lives in
+        // `extraLineFragmentRect`, outside `usedRect`.
+        let extra = layoutManager.extraLineFragmentRect
+        if extra.height > 0 {
+            used = used.union(extra)
+        }
+        return max(ceil(used.height), minimum)
+    }
+
+    /// Sync the scroll flag with a freshly measured content height. Only
+    /// assigns on change; `isScrollEnabled.didSet` updates `clipsToBounds`.
+    private func updateScrollState(contentHeight: CGFloat) {
+        let shouldScroll = contentHeight > maxHeight
+        if isScrollEnabled != shouldScroll {
+            isScrollEnabled = shouldScroll
+        }
+    }
+
     override var intrinsicContentSize: CGSize {
         // Guard against zero-width layout pass (happens on iOS 16 during keyboard animation)
         // to prevent sizeThatFits returning an inflated height that causes the input bar to jump.
         guard bounds.width > 0 else {
             return CGSize(width: UIView.noIntrinsicMetric, height: Self.minHeight(for: font))
         }
-        let size = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
-        isScrollEnabled = size.height > maxHeight
+        let contentHeight = naturalHeight(forWidth: bounds.width)
+        updateScrollState(contentHeight: contentHeight)
         // [T-ipad-composer-resize] A dragged composer keeps its height even when
         // the text is short; otherwise the box would shrink back around one line.
         if let pinnedHeight {
             return CGSize(width: UIView.noIntrinsicMetric, height: pinnedHeight)
         }
         return CGSize(width: UIView.noIntrinsicMetric,
-                      height: min(max(size.height, Self.minHeight(for: font)), maxHeight))
+                      height: min(contentHeight, maxHeight))
     }
 
     /// [T-ios-composer-paste-scroll-stale] Whether the CURRENT text overflows
@@ -394,8 +452,7 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     var overflowsMaxHeight: Bool {
         let width = bounds.width > 0 ? bounds.width : textContainer.size.width
         guard width > 0 else { return false }
-        let fit = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return fit.height > maxHeight
+        return naturalHeight(forWidth: width) > maxHeight
     }
 
     /// [T-ios-composer-swipe-send-at-bottom] Whether the text is scrolled to
@@ -440,7 +497,13 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        let shouldScroll = overflowsMaxHeight
+        // [T-composer-multiline-growth] `naturalHeight` pins both the container
+        // width and its unconstrained height to the authoritative frame width
+        // BEFORE measuring (the old code measured against whatever width a
+        // previous representable `sizeThatFits` call had left behind, and a
+        // height UIKit had clamped to the visible frame).
+        let contentHeight = naturalHeight(forWidth: bounds.width)
+        let shouldScroll = contentHeight > maxHeight
         if isScrollEnabled != shouldScroll {
             isScrollEnabled = shouldScroll
             // Toggling this changes how the view derives its own height; ask for
@@ -459,8 +522,13 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         // the centering is applied on every layout pass — so the fix is to
         // absorb the surplus as BOTTOM inset, which leaves the first line at the
         // top edge where the caret belongs.
-        let surplus = bounds.height - ceil(layoutManager.usedRect(for: textContainer).height)
-        let desiredBottomInset = shouldScroll ? 0 : max(0, surplus)
+        //
+        // [T-composer-multiline-growth] Measure the surplus from the PURE
+        // `contentHeight` (never from a sizeThatFits that includes this inset),
+        // otherwise the absorbed slack feeds back into the next height report
+        // and freezes the composer at its tallest frame / flips scrolling early.
+        let surplus = max(0, bounds.height - contentHeight)
+        let desiredBottomInset = shouldScroll ? 0 : surplus
         if abs(textContainerInset.bottom - desiredBottomInset) > 0.5 {
             textContainerInset = UIEdgeInsets(
                 top: 0, left: 0, bottom: desiredBottomInset, right: 0)
@@ -471,8 +539,11 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         // view reports contentSize == bounds and refuses to scroll at all.
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
-        let needed = ceil(used.height) + textContainerInset.top + textContainerInset.bottom
-        if abs(contentSize.height - needed) > 0.5 {
+        var usedHeight = used.height
+        let extra = layoutManager.extraLineFragmentRect
+        if extra.height > 0 { usedHeight = max(usedHeight, extra.maxY) }
+        let needed = ceil(usedHeight) + textContainerInset.top + textContainerInset.bottom
+        if abs(contentSize.height - needed) > 0.5 || abs(contentSize.width - bounds.width) > 0.5 {
             contentSize = CGSize(width: bounds.width, height: needed)
         }
     }

@@ -341,6 +341,10 @@ struct AIChatView: View {
     @State var showTerminal = false
     @State private var terminalInitCommand: String?
     @StateObject var composerAttachmentPanel = ComposerAttachmentPanel()
+    /// Mirrors ChatSendButton's full busy state (own loop, running sub agents,
+    /// scheduled follow-up) so the composer keeps the send/stop ellipse visible
+    /// while the conversation is busy even with an empty input.
+    @State var composerExternalSendBusy = false
     @State private var isDropTargeted = false
     @State var showCamera = false
     @State var showPhotoPicker = false

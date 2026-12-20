@@ -12,10 +12,16 @@ struct BotRoomChatView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @ObservedObject private var botRoomStore = BotRoomStore.shared
     @ObservedObject private var botStore = BotStore.shared
     @ObservedObject private var orchestrator = BotRoomOrchestrator.shared
+    /// Tracks the software keyboard so the capsule only switches to its
+    /// keyboard-raised bottom inset when a keyboard is actually on screen
+    /// (hardware-keyboard focus and interactive dismissal keep the resting
+    /// concentric inset instead of floating the composer upward).
+    @StateObject private var keyboard = PsycheKeyboardObserver()
 
     @State private var messages: [BotRoomMessage] = []
     @State private var hasLoadedMessages = false
@@ -336,8 +342,6 @@ struct BotRoomChatView: View {
             }
 
             composerBar
-                .padding(.horizontal, PsycheSpacing.mdPlus)
-                .padding(.bottom, PsycheSpacing.sm)
         }
         .padding(.top, PsycheSpacing.xs)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isRoundActive)
@@ -437,50 +441,72 @@ struct BotRoomChatView: View {
         }
     }
 
+    /// Room title used by the fixed "Chat with <room>" placeholder.
+    private var roomComposerPlaceholder: String {
+        let name = (room?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = name.isEmpty ? AppLocalized("Room") : name
+        return String(format: AppLocalized("Chat with %@"), resolved)
+    }
+
+    /// Room composer on the shared single-capsule geometry: `[field | send or
+    /// stop-round]` with the same 76pt resting capsule, concentric inset,
+    /// surface material, horizontal send ellipse and animated send reveal as
+    /// the main chat composer.
     private var composerBar: some View {
-        HStack(alignment: .bottom, spacing: PsycheSpacing.sm) {
-            TextField("Message room…", text: $draftText, axis: .vertical)
+        let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
+        let raised = keyboard.isVisible
+        let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: raised)
+        let showsTrailing = isRoundActive || !trimmedDraft.isEmpty
+        let quick = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
+        return ComposerInputRowLayout(sendReveal: showsTrailing ? 1 : 0) {
+            Color.clear.frame(width: 0, height: 0)
+            TextField(roomComposerPlaceholder, text: $draftText, axis: .vertical)
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .lineLimit(1...5)
                 .focused($isComposerFocused)
-                .padding(.vertical, PsycheSpacing.sm)
-                .padding(.leading, PsycheSpacing.smPlus)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 0, height: 0)
+            Color.clear.frame(width: 0, height: 0)
+            roomTrailingControl(shows: showsTrailing)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(PsycheComposerGeometry.shape)
+        .onTapGesture { isComposerFocused = true }
+        .modifier(ComposerSurface())
+        .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
+        .padding(.horizontal, insets.leading)
+        .padding(.bottom, insets.bottom)
+        .animation(quick, value: showsTrailing)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: raised)
+    }
 
+    /// Trailing send / queue / stop-round control on the shared theme ellipse.
+    @ViewBuilder
+    private func roomTrailingControl(shows: Bool) -> some View {
+        Group {
             if isRoundActive && trimmedDraft.isEmpty {
                 Button {
                     orchestrator.stopRound(roomId: roomId)
                 } label: {
-                    PsycheIconView(systemName: "stop.fill", size: 14, fallbackWeight: .bold)
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(PsycheColors.statusErrorText, in: Circle())
+                    ComposerSendIcon(icon: .stop)
                 }
-                .buttonStyle(PsychePressableButtonStyle())
                 .accessibilityLabel(Text("Stop Round"))
             } else {
                 Button {
                     sendDraft()
                 } label: {
-                    PsycheIconView(systemName: "arrow.up", size: 15, fallbackWeight: .bold)
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            trimmedDraft.isEmpty ? PsycheColors.interactiveControlDefault : roomPsycheViolet,
-                            in: Circle()
-                        )
+                    ComposerSendIcon(icon: .arrowUp, enabled: !trimmedDraft.isEmpty)
                 }
-                .buttonStyle(PsychePressableButtonStyle())
                 .disabled(trimmedDraft.isEmpty)
                 .accessibilityLabel(Text("Send Message"))
             }
         }
-        .padding(.horizontal, PsycheSpacing.sm)
-        .padding(.vertical, PsycheSpacing.xsPlus)
-        .modifier(PsycheFloatingGlassSurface(
-            shape: RoundedRectangle(cornerRadius: PsycheMetrics.Composer.cornerRadius, style: .continuous),
-            interactive: true
-        ))
+        .buttonStyle(PsychePressableButtonStyle())
+        .opacity(shows ? 1 : 0)
+        .scaleEffect(shows ? 1 : 0.72, anchor: .trailing)
+        .allowsHitTesting(shows)
+        .accessibilityHidden(!shows)
     }
 
     // MARK: - Actions & Helpers
