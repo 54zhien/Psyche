@@ -774,7 +774,7 @@ struct AIChatView: View {
         }
     }
 
-    var body: some View {
+    private var bodyBase: AnyView {
         // [T-ios-chat-body-stack-erase] Type-erase the page's content before
         // the ~80-modifier chain below. Most of those modifiers (.sheet,
         // .onChange, .onReceive, .alert, ...) return an opaque `some View`
@@ -860,6 +860,15 @@ struct AIChatView: View {
             // Full-screen kernel boot overlay
             kernelBootOverlay
         })
+    }
+
+    // [T-aichat-body-chain-split] The body's modifier chain is split into
+    // four AnyView chunks so no single Swift expression exceeds the type
+    // checker's time budget (the inline `.toolbar` pushed it over). The
+    // modifier order is unchanged; each chunk wraps the previous one.
+    private var bodyChunkA: AnyView {
+        AnyView(
+            bodyBase
         .background(chatPanelEmbedded ? Color.clear : ChatColors.background)
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
@@ -954,6 +963,12 @@ struct AIChatView: View {
         // download button (mounted next to the scroll buttons, see
         // downloadFloatingButton). Completed rows jump to the file browser
         // located at the downloaded file in the session workspace.
+        )
+    }
+
+    private var bodyChunkB: AnyView {
+        AnyView(
+            bodyChunkA
         .sheet(isPresented: $showDownloadsPanel) {
             BrowserDownloadPanelSheet(sessionId: vm.sessionId ?? "") { filename in
                 showDownloadsPanel = false
@@ -1236,6 +1251,12 @@ struct AIChatView: View {
         .sheet(isPresented: $showSessionMemory) {
             SessionMemoryView(vm: cached.vm)
         }
+        )
+    }
+
+    private var bodyChunkC: AnyView {
+        AnyView(
+            bodyChunkB
         .sheet(isPresented: $showMoveToSheet) {
             // [T-ios-moveto-seed] Seed the picker with the last list the
             // sidebar loaded. Read synchronously here because ViewModelCache is
@@ -1408,6 +1429,12 @@ struct AIChatView: View {
         }, onWillAppear: { [pageLeaveLatch] in
             pageLeaveLatch.markAppeared()
         }))
+        )
+    }
+
+    private var bodyChunkD: AnyView {
+        AnyView(
+            bodyChunkC
         .onDisappear {
             composerAttachmentPanel.cancel()
             isChatViewVisible = false
@@ -1665,5 +1692,10 @@ struct AIChatView: View {
         // descendants (e.g. ToolCapsuleView's long-press menu) can react to
         // `vm.isProcessing` without threading the vm through every level.
         .environmentObject(vm)
+        )
+    }
+
+    var body: some View {
+        bodyChunkD
     }
 }
