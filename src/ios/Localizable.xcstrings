@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ returned HTTP %d." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ returned HTTP %d."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 返回了 HTTP %d。"
+          }
+        }
+      }
+    },
+    "%@ returned data that could not be read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ returned data that could not be read."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 返回了无法读取的数据。"
+          }
+        }
+      }
+    },
     "%lld / %lld characters" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31,6 +65,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 想要使用 %@"
+          }
+        }
+      }
+    },
+    "%lld MB" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld MB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld MB"
+          }
+        }
+      }
+    },
+    "%lld lines (full)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lines (full)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 行（完整）"
+          }
+        }
+      }
+    },
+    "%lld selected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择 %lld 项"
+          }
+        }
+      }
+    },
+    "%lld/%lld lines injected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld lines injected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld 行已注入"
           }
         }
       }
@@ -3017,7 +3119,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ pt"
+            "value" : "%@ 点"
           }
         },
         "zh-Hant" : {
@@ -3447,7 +3549,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ tokens"
+            "value" : "%@ 个 Token"
           }
         },
         "zh-Hant" : {
@@ -22143,6 +22245,23 @@
         }
       }
     },
+    "Access Key ID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access Key ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访问密钥 ID"
+          }
+        }
+      }
+    },
     "Access may be withdrawn without notice. The provider may change or discontinue these interfaces at any time, which can cause requests to fail or this feature to stop working entirely." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22586,6 +22705,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "操作"
+          }
+        }
+      }
+    },
+    "Actions for %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions for %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的操作"
           }
         }
       }
@@ -30035,6 +30171,40 @@
         }
       }
     },
+    "Allow access to your photos and videos in Settings to attach them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow access to your photos and videos in Settings to attach them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“设置”中允许访问你的照片和视频，以便添加附件。"
+          }
+        }
+      }
+    },
+    "Allow camera access in Settings to take photos." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow camera access in Settings to take photos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“设置”中允许访问相机，以便拍摄照片。"
+          }
+        }
+      }
+    },
     "Allow in Session" : {
       "localizations" : {
         "de" : {
@@ -32859,6 +33029,23 @@
         }
       }
     },
+    "Animated on iOS. Saved in SOUL.md as greek:<name>." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animated on iOS. Saved in SOUL.md as greek:<name>."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iOS 上显示为动画。已以 greek:<name> 保存在 SOUL.md 中。"
+          }
+        }
+      }
+    },
     "Another sub agent already uses this name." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33523,6 +33710,23 @@
         }
       }
     },
+    "App & Sessions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App & Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用与会话"
+          }
+        }
+      }
+    },
     "App Base" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -33744,6 +33948,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "應用圖標"
+          }
+        }
+      }
+    },
+    "App Language" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Language"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用语言"
           }
         }
       }
@@ -34669,6 +34890,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "归档"
+          }
+        }
+      }
+    },
+    "Archive Side Thread?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive Side Thread?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档侧边对话？"
           }
         }
       }
@@ -42296,6 +42534,23 @@
         }
       }
     },
+    "Backup history actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup history actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份记录操作"
+          }
+        }
+      }
+    },
     "Backup: Save /root directory" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -44238,6 +44493,23 @@
         }
       }
     },
+    "Branch Chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Branch Chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支对话"
+          }
+        }
+      }
+    },
     "Break an idea into clear, practical next steps." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45559,6 +45831,23 @@
         }
       }
     },
+    "Built" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "构建时间"
+          }
+        }
+      }
+    },
     "Built %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46849,6 +47138,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日曆"
+          }
+        }
+      }
+    },
+    "Camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机"
+          }
+        }
+      }
+    },
+    "Camera access is off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机权限已关闭"
+          }
+        }
+      }
+    },
+    "Camera access is restricted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is restricted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机权限受限"
+          }
+        }
+      }
+    },
+    "Camera access is restricted on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is restricted on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备上的相机权限受限。"
+          }
+        }
+      }
+    },
+    "Camera is not ready. Please try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera is not ready. Please try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机尚未就绪，请重试。"
           }
         }
       }
@@ -50614,6 +50988,23 @@
         }
       }
     },
+    "Chat with %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat with %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟 %@ 聊些什么吧"
+          }
+        }
+      }
+    },
     "Chats" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -52581,6 +52972,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇資料夾"
+          }
+        }
+      }
+    },
+    "Choose Greek Avatar…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Greek Avatar…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择希腊神祇头像…"
           }
         }
       }
@@ -56371,6 +56779,23 @@
         }
       }
     },
+    "Clear Filter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除筛选"
+          }
+        }
+      }
+    },
     "Clear Logs & Caches" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58271,6 +58696,23 @@
         }
       }
     },
+    "Close side thread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close side thread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭侧边对话"
+          }
+        }
+      }
+    },
     "Closed finding" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58770,6 +59212,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收合語音面板"
+          }
+        }
+      }
+    },
+    "Collapsed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapsed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收起"
           }
         }
       }
@@ -65075,6 +65534,23 @@
         }
       }
     },
+    "Copied!" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied!"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制！"
+          }
+        }
+      }
+    },
     "Copied: %@" : {
       "localizations" : {
         "de" : {
@@ -68445,6 +68921,23 @@
         }
       }
     },
+    "Copy reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy reply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制回复"
+          }
+        }
+      }
+    },
     "Copy result" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -70191,6 +70684,74 @@
         }
       }
     },
+    "Couldn't add attachment." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't add attachment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加附件。"
+          }
+        }
+      }
+    },
+    "Couldn't add the photo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't add the photo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加照片。"
+          }
+        }
+      }
+    },
+    "Couldn't build audio converter." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't build audio converter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法构建音频转换器。"
+          }
+        }
+      }
+    },
+    "Couldn't build target audio format." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't build target audio format."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法构建目标音频格式。"
+          }
+        }
+      }
+    },
     "Couldn't build the launcher URL." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -70859,6 +71420,23 @@
         }
       }
     },
+    "Couldn't send attachments." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't send attachments."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法发送附件。"
+          }
+        }
+      }
+    },
     "Couldn't start microphone: %@" : {
       "comment" : "Inline voice start error",
       "localizations" : {
@@ -70968,6 +71546,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法啟動麥克風：%@"
+          }
+        }
+      }
+    },
+    "Couldn't start the camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start the camera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动相机"
+          }
+        }
+      }
+    },
+    "Couldn't start the camera." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start the camera."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动相机。"
+          }
+        }
+      }
+    },
+    "Couldn't switch cameras." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't switch cameras."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法切换镜头。"
+          }
+        }
+      }
+    },
+    "Couldn't take the photo. Please try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't take the photo. Please try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法拍摄照片，请重试。"
           }
         }
       }
@@ -74897,6 +75543,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不做決定，取消"
+          }
+        }
+      }
+    },
+    "Decrease Font Size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decrease Font Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "减小字号"
           }
         }
       }
@@ -85053,6 +85716,23 @@
         }
       }
     },
+    "Domain" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domain"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "域"
+          }
+        }
+      }
+    },
     "Domains" : {
       "localizations" : {
         "de" : {
@@ -86538,6 +87218,23 @@
         }
       }
     },
+    "Drag down to collapse." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag down to collapse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下拖动收起。"
+          }
+        }
+      }
+    },
     "Drag to reorder. The first model is tried first." : {
       "localizations" : {
         "de" : {
@@ -86759,6 +87456,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖動調整大小，雙擊切換"
+          }
+        }
+      }
+    },
+    "Drag up to expand, drag down to collapse." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag up to expand, drag down to collapse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向上拖动展开，向下拖动收起。"
+          }
+        }
+      }
+    },
+    "Drag up to view each member's model, drag down to collapse." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag up to view each member's model, drag down to collapse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向上拖动查看各成员的模型，向下拖动收起。"
           }
         }
       }
@@ -87379,6 +88110,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每個函式庫只有一個映像，錄製自列出的版本：該版本全速執行。同一個函式庫的其他版本中未改變的程式碼仍從映像執行，其餘部分模擬執行，因此也能獲得部分提速。"
+          }
+        }
+      }
+    },
+    "Each member uses their own model. Group rooms don't have a shared model." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each member uses their own model. Group rooms don't have a shared model."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每位成员使用各自的模型。群聊没有共享模型。"
           }
         }
       }
@@ -89788,6 +90536,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emoji 或图片"
+          }
+        }
+      }
+    },
+    "Emoji, image, or greek:zeus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji, image, or greek:zeus"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情符号、图片或 greek:zeus"
+          }
+        }
+      }
+    },
+    "Empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空"
           }
         }
       }
@@ -93402,6 +94184,23 @@
         }
       }
     },
+    "Enter a new title for this side thread." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a new title for this side thread."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为此侧边对话输入新标题。"
+          }
+        }
+      }
+    },
     "Enter a port between 1024 and 65535" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -94157,6 +94956,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在最近的每日日誌中找不到該項目。"
+          }
+        }
+      }
+    },
+    "Environment" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Environment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行环境"
           }
         }
       }
@@ -95552,6 +96368,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Psyche 在你的 iCloud 私人資料庫中建立的所有區域。**V2** 儲存目前同步引擎的資料；**V1** 儲存舊版本按裝置的舊備份。刪除區域是永久操作，會移除其中的所有內容（記錄 + 資源）。可在遷移完成後用它來釋放空間。"
+          }
+        }
+      }
+    },
+    "Everyday" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyday"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天"
           }
         }
       }
@@ -98037,6 +98870,23 @@
         }
       }
     },
+    "Exporting bots…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporting bots…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在导出 Bot…"
+          }
+        }
+      }
+    },
     "Exporting chats…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -99504,6 +100354,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "長時間存活（位置）"
+          }
+        }
+      }
+    },
+    "Extra Large" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extra Large"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特大"
           }
         }
       }
@@ -105336,6 +106203,23 @@
         }
       }
     },
+    "Font Scale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Font Scale"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字体缩放"
+          }
+        }
+      }
+    },
     "Font Size" : {
       "localizations" : {
         "de" : {
@@ -109798,6 +110682,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "贈送"
+          }
+        }
+      }
+    },
+    "Greek Avatars" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Greek Avatars"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "希腊神祇头像"
+          }
+        }
+      }
+    },
+    "Greek avatars" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Greek avatars"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "希腊神祇头像"
           }
         }
       }
@@ -118588,6 +119506,23 @@
         }
       }
     },
+    "Increase Font Size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Increase Font Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "增大字号"
+          }
+        }
+      }
+    },
     "Indefinitely" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -127047,6 +127982,23 @@
         }
       }
     },
+    "Licenses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "许可证"
+          }
+        }
+      }
+    },
     "Light" : {
       "localizations" : {
         "de" : {
@@ -127497,6 +128449,23 @@
         }
       }
     },
+    "Limited photo access. You can only see the photos you've allowed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limited photo access. You can only see the photos you've allowed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片访问权限有限，你只能看到已允许访问的照片。"
+          }
+        }
+      }
+    },
     "Links" : {
       "localizations" : {
         "de" : {
@@ -127605,6 +128574,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連結"
+          }
+        }
+      }
+    },
+    "Linux Terminal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux Terminal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 终端"
           }
         }
       }
@@ -135034,6 +136020,23 @@
         }
       }
     },
+    "Member Models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Member Models"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成员模型"
+          }
+        }
+      }
+    },
     "Members" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -135507,6 +136510,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "記憶與 Soul"
+          }
+        }
+      }
+    },
+    "Memory Files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory Files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆文件"
           }
         }
       }
@@ -138447,6 +139467,23 @@
         }
       }
     },
+    "Model Picker" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model Picker"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型选择"
+          }
+        }
+      }
+    },
     "Model group" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -139718,6 +140755,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "適中（每 60 秒）"
+          }
+        }
+      }
+    },
+    "Modified" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modified"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改时间"
           }
         }
       }
@@ -142826,6 +143880,23 @@
         }
       }
     },
+    "Needs Reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs Reply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要回复"
+          }
+        }
+      }
+    },
     "Needs your answer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -145495,6 +146566,23 @@
         }
       }
     },
+    "Next Week" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Week"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下周"
+          }
+        }
+      }
+    },
     "Next run" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -147776,6 +148864,23 @@
         }
       }
     },
+    "No Matching Items" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Matching Items"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配项"
+          }
+        }
+      }
+    },
     "No Private Bots Yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -148050,6 +149155,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未回傳音訊。"
+          }
+        }
+      }
+    },
+    "No audio was synthesized for the test clip." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No audio was synthesized for the test clip."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未合成测试片段的音频。"
           }
         }
       }
@@ -148638,6 +149760,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此中轉站未偵測到餘額介面（%1$@，%2$@）"
+          }
+        }
+      }
+    },
+    "No bots or group chats match this filter." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No bots or group chats match this filter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有符合此筛选的 Bot 或群聊。"
+          }
+        }
+      }
+    },
+    "No camera is available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No camera is available"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的相机"
+          }
+        }
+      }
+    },
+    "No camera is available on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No camera is available on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备上没有可用的相机。"
           }
         }
       }
@@ -150147,6 +151320,23 @@
         }
       }
     },
+    "No matching bots or rooms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching bots or rooms"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的 Bot 或群聊"
+          }
+        }
+      }
+    },
     "No matching bots, rooms, or threads" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -150420,6 +151610,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無媒體檔案"
+          }
+        }
+      }
+    },
+    "No members in this room yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No members in this room yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此群聊还没有成员。"
           }
         }
       }
@@ -151921,6 +153128,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不使用密碼（匿名）"
+          }
+        }
+      }
+    },
+    "No photos or videos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No photos or videos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有照片或视频"
           }
         }
       }
@@ -160346,6 +161570,23 @@
         }
       }
     },
+    "Open Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去设置"
+          }
+        }
+      }
+    },
     "Open Soul settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -162113,6 +163354,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟模型選擇器"
+          }
+        }
+      }
+    },
+    "Opens the most recent side thread." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the most recent side thread."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开最近的侧边对话。"
           }
         }
       }
@@ -167266,7 +168524,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已停用"
+            "value" : "已暂停"
           }
         },
         "zh-Hant" : {
@@ -169140,6 +170398,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手機"
+          }
+        }
+      }
+    },
+    "Photo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片"
+          }
+        }
+      }
+    },
+    "Photo Library" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo Library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相册"
+          }
+        }
+      }
+    },
+    "Photo access is off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo access is off"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片权限已关闭"
+          }
+        }
+      }
+    },
+    "Photo access is restricted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo access is restricted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片权限受限"
+          }
+        }
+      }
+    },
+    "Photo access is restricted on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo access is restricted on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备上的照片权限受限。"
           }
         }
       }
@@ -173623,6 +174966,23 @@
         }
       }
     },
+    "Processing..." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Processing..."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "处理中..."
+          }
+        }
+      }
+    },
     "Product: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -175315,6 +176675,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Psyche 檔案"
+          }
+        }
+      }
+    },
+    "Psyche License" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche License"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 许可证"
           }
         }
       }
@@ -177117,6 +178494,23 @@
         }
       }
     },
+    "Psyche is asking you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is asking you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在询问你"
+          }
+        }
+      }
+    },
     "Psyche is browsing" : {
       "localizations" : {
         "de" : {
@@ -177342,6 +178736,57 @@
         }
       }
     },
+    "Psyche is editing File" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is editing File"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在编辑文件"
+          }
+        }
+      }
+    },
+    "Psyche is reading File" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is reading File"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在读取文件"
+          }
+        }
+      }
+    },
+    "Psyche is reading Image" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is reading Image"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在读取图片"
+          }
+        }
+      }
+    },
     "Psyche is still working on it. I'll notify you when it's done." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -177486,6 +178931,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Psyche 正在思考"
+          }
+        }
+      }
+    },
+    "Psyche is using Browser" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is using Browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在使用浏览器"
+          }
+        }
+      }
+    },
+    "Psyche is using Editor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is using Editor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在使用编辑器"
+          }
+        }
+      }
+    },
+    "Psyche is using Memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is using Memory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在使用记忆"
+          }
+        }
+      }
+    },
+    "Psyche is using Shell" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is using Shell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在使用终端"
+          }
+        }
+      }
+    },
+    "Psyche is using an Agent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche is using an Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Psyche 正在使用代理"
           }
         }
       }
@@ -182882,6 +184412,23 @@
         }
       }
     },
+    "Read aloud" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read aloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朗读"
+          }
+        }
+      }
+    },
     "Read at the sub agent's next turn; a tool call already running is not interrupted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -186767,6 +188314,23 @@
         }
       }
     },
+    "Regenerate reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regenerate reply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新生成回复"
+          }
+        }
+      }
+    },
     "Regenerates a message in this chat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -186786,6 +188350,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新產生本對話中的指定訊息"
+          }
+        }
+      }
+    },
+    "Region" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Region"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "区域"
           }
         }
       }
@@ -187115,6 +188696,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中轉類型：%1$@（%2$@偵測）"
+          }
+        }
+      }
+    },
+    "Release to cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release to cancel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松开取消"
+          }
+        }
+      }
+    },
+    "Release to lock voice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release to lock voice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松开锁定语音"
           }
         }
       }
@@ -187724,6 +189339,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提醒事項"
+          }
+        }
+      }
+    },
+    "Remote Execution" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote Execution"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程执行"
           }
         }
       }
@@ -189777,6 +191409,23 @@
         }
       }
     },
+    "Rename Side Thread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename Side Thread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名侧边对话"
+          }
+        }
+      }
+    },
     "Rename to something else, or tap to use it" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -189886,6 +191535,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請換一個名稱，或點此使用已存在的分組"
+          }
+        }
+      }
+    },
+    "Repeating & Timers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeating & Timers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重复与计时器"
           }
         }
       }
@@ -192105,6 +193771,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "發起時間"
+          }
+        }
+      }
+    },
+    "Requesting camera access…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requesting camera access…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在请求相机权限…"
+          }
+        }
+      }
+    },
+    "Requesting photo access…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requesting photo access…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在请求照片权限…"
           }
         }
       }
@@ -206385,6 +208085,23 @@
         }
       }
     },
+    "Scheduled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待定时"
+          }
+        }
+      }
+    },
     "Scheduled Tasks Planned" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -207742,6 +209459,23 @@
         }
       }
     },
+    "Secret Access Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret Access Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私有访问密钥"
+          }
+        }
+      }
+    },
     "Select" : {
       "localizations" : {
         "de" : {
@@ -208592,6 +210326,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先選擇技能資料夾"
+          }
+        }
+      }
+    },
+    "Select photos and videos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select photos and videos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择照片和视频"
           }
         }
       }
@@ -217147,6 +218898,23 @@
         }
       }
     },
+    "Show side thread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show side thread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示侧边对话"
+          }
+        }
+      }
+    },
     "Showing .psychebak files in this folder on the server." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -218160,6 +219928,23 @@
         }
       }
     },
+    "Side Thread Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Side Thread Title"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "侧边对话标题"
+          }
+        }
+      }
+    },
     "Side Thread · Part %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -218207,6 +219992,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "侧边对话（%lld）"
+          }
+        }
+      }
+    },
+    "Side thread options" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Side thread options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "侧边对话选项"
           }
         }
       }
@@ -221568,6 +223370,23 @@
         }
       }
     },
+    "Slide ← cancel · ↑ lock" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slide ← cancel · ↑ lock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左滑 ← 取消 · 上滑 ↑ 锁定"
+          }
+        }
+      }
+    },
     "Small" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -224745,6 +226564,23 @@
         }
       }
     },
+    "Star Group Chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Star Group Chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "星标群聊"
+          }
+        }
+      }
+    },
     "Start" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -225777,6 +227613,23 @@
         }
       }
     },
+    "Starting camera…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting camera…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动相机…"
+          }
+        }
+      }
+    },
     "Starting in %lld min" : {
       "localizations" : {
         "de" : {
@@ -226740,6 +228593,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止"
+          }
+        }
+      }
+    },
+    "Stop & Archive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop & Archive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止并归档"
           }
         }
       }
@@ -230064,6 +231934,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "向左滑動備份即可刪除。已刪除的備份檔案無法復原。"
+          }
+        }
+      }
+    },
+    "Switch Camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Camera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换镜头"
           }
         }
       }
@@ -238977,6 +240864,23 @@
         }
       }
     },
+    "The authorization server refused the registration (HTTP %d)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The authorization server refused the registration (HTTP %d)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授权服务器拒绝了注册（HTTP %d）。"
+          }
+        }
+      }
+    },
     "The authorization server's metadata is incomplete." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -243709,6 +245613,23 @@
         }
       }
     },
+    "Third-Party Licenses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Third-Party Licenses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第三方许可证"
+          }
+        }
+      }
+    },
     "This Bot is paused: new messages, routines, and handoffs are held or skipped until you resume it. Existing conversations, memory, settings, and routines are kept." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -248394,6 +250315,23 @@
         }
       }
     },
+    "This side thread is still running. Archiving it will stop the current task." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This side thread is still running. Archiving it will stop the current task."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此侧边对话仍在运行。归档将停止当前任务。"
+          }
+        }
+      }
+    },
     "This sign-in method is not officially authorized. Psyche is not affiliated with, endorsed by, or supported by GitHub, and this integration has not been reviewed or approved by GitHub." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -252280,6 +254218,23 @@
         }
       }
     },
+    "Timer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "计时器"
+          }
+        }
+      }
+    },
     "Title" : {
       "localizations" : {
         "de" : {
@@ -254825,6 +256780,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工具預覽窗口"
+          }
+        }
+      }
+    },
+    "Tool Result" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool Result"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具结果"
           }
         }
       }
@@ -258434,13 +260406,30 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ultrafast"
+            "value" : "极速"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ultrafast"
+          }
+        }
+      }
+    },
+    "Unable to decode file content." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to decode file content."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法解码文件内容。"
           }
         }
       }
@@ -258458,6 +260447,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法从本地数据库读取 Bot 列表，重启后更改可能无法保留。"
+          }
+        }
+      }
+    },
+    "Unable to read file." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to read file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取文件。"
           }
         }
       }
@@ -260267,6 +262273,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取"
+          }
+        }
+      }
+    },
+    "Unstar Group Chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unstar Group Chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消星标"
           }
         }
       }
@@ -265953,6 +267976,23 @@
         }
       }
     },
+    "Username" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Username"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户名"
+          }
+        }
+      }
+    },
     "Uses /v1/responses endpoint format." : {
       "localizations" : {
         "de" : {
@@ -268072,6 +270112,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本 %@"
+          }
+        }
+      }
+    },
+    "Video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频"
           }
         }
       }
@@ -271688,6 +273745,40 @@
         }
       }
     },
+    "Weekdays" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekdays"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作日"
+          }
+        }
+      }
+    },
+    "Weekends" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekends"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周末"
+          }
+        }
+      }
+    },
     "Weekly" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -274980,6 +277071,23 @@
         }
       }
     },
+    "Working" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作中"
+          }
+        }
+      }
+    },
     "Working files (scripts, data, configs)" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -276449,6 +278557,23 @@
         }
       }
     },
+    "Written Content" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Written Content"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写入内容"
+          }
+        }
+      }
+    },
     "Wrong username or password." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -276671,6 +278796,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "極高"
+          }
+        }
+      }
+    },
+    "XS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "XS"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超小"
           }
         }
       }
@@ -277270,6 +279412,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "您可以加入同一 AI 服務商的多個實例（例如工作和個人賬戶）。"
+          }
+        }
+      }
+    },
+    "You can attach up to 50 items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can attach up to 50 items."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多可添加 50 项。"
           }
         }
       }
@@ -279975,7 +282134,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "credits"
+            "value" : "积分"
           }
         },
         "zh-Hant" : {
