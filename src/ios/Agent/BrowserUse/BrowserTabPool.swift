@@ -939,7 +939,7 @@ final class BrowserTabPool: ObservableObject {
                 action: input.action.rawValue,
                 url: input.url ?? manager.currentURL
             ) {
-                try await manager.execute(action: input, callerSessionId: owner ?? sessionId)
+                try await manager.execute(action: input, callerSessionId: self.owner ?? self.sessionId)
             }
             let managerMs = Int((CFAbsoluteTimeGetCurrent() - managerStart) * 1000)
             logger.info("[PoolTiming] manager_execute_done elapsed=\(managerMs)ms tab=\(targetId) action=\(input.action.rawValue)")
