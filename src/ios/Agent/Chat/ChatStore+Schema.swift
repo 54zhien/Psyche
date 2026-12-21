@@ -341,7 +341,6 @@ extension ChatStore {
             CREATE TABLE IF NOT EXISTS bots (
                 id                      TEXT PRIMARY KEY,
                 name                    TEXT NOT NULL,
-                icon                    TEXT NOT NULL DEFAULT '',
                 accent_hex              TEXT,
                 role_summary            TEXT NOT NULL DEFAULT '',
                 is_main                 INTEGER NOT NULL DEFAULT 0,

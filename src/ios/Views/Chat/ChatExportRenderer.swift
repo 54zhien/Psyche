@@ -276,32 +276,13 @@ private struct ChatExportHeaderView: View {
 
     private static let avatarSize: CGFloat = 28
 
-    /// The assistant's avatar as the chat header resolves it — the user's SOUL icon
-    /// (Flat Greek / Grok avatar), else the default gradient sparkle — drawn as a ringed
-    /// circle: an avatar fills it, a glyph sits centred on a light disc.
-    @ViewBuilder
+    /// The assistant's default letter avatar (solid circle + first character of
+    /// the SOUL name) drawn as a ringed circle.
     private var avatar: some View {
-        let icon = SoulStore.cachedMetadata.icon
         let size = Self.avatarSize
-        let isGreek = FlatGreekGod.parse(icon: icon) != nil
-        let isGrok = GrokAvatarIdentity.parse(icon: icon) != nil
-        let fillsHeader = isGreek || isGrok
-        ZStack {
-            Circle().fill(Color(uiColor: .secondarySystemBackground))
-            SoulIconView(
-                icon: icon,
-                size: fillsHeader ? size : size * 0.55,
-                sparkleGradient: LinearGradient(
-                    colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
-                             Color(red: 0.6, green: 0.6, blue: 0.55)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
+        let name = SoulStore.cachedMetadata.name
+        return BotAvatarView(name: name.isEmpty ? "Psyche" : name, size: size)
+            .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
     }
 
     /// "model · date" on one line when it fits; otherwise one part per line, so a

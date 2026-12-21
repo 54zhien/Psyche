@@ -280,3 +280,28 @@
 - 第六轮已交付：侧边胶囊触摸穿透修复（`82ef11a`）、合并 `feat/flat-greek-avatars`（`e341b64`）、删除旧 Olympus 与 minis 头像接口（`16a27b6`）。
 - 头像现只剩 Flat Greek 与 Grok：`SoulIconView` 仅识别 `greek:<name>` / `grok:<shape>:<color>`，其余回退默认 sparkle；`soul.icon` 只接受 token 或空串。房间 `room.icon` 的 emoji 回退改为纯 `Text`。
 - 待真机确认：对话页所有按钮/退出恢复可点、右缘胶囊单指可点且不吞下层触摸、Soul 设置与 Bot 编辑页仅显示 Greek/Grok 选择入口。
+
+## 2026-12-21 — 第七轮：全面移除头像体系改为字母头像 / 首页搜索键盘 / 返回闪烁 / 筛选条交互
+
+**将调用**：write-swift（SwiftUI 焦点绑定、手势、轻量 View 拆分与 Swift 接口清理）；无其他匹配 skill
+
+### 口径
+- 删除全部 Flat Greek / Grok / Olympus 头像引擎、视图、选择器、检查、workflow、文档；删除全部 `icon` 数据接口（`SoulMetadata.icon`、`BotProfile.icon`/`displayIcon`、SOUL.md `icon:`、`soul.icon` 配置项、Backup `BackupBotRecord.icon`、SQLite `bots.icon` 读写、Bot 管理工具 icon 参数）。保留 `BotRoom.icon`、`BotTemplate.icon` 等非 Bot 头像字段。
+- 单 Bot 头像统一改为默认纯色圆底 + Bot 名字首字/首字母（按名字稳定哈希取固定调色板，白字高对比）。群聊头像为多个 Bot 头像横向叠放（后者压在前者之上），每个头像外圈描一圈随深浅色变化的 app 背景色描边。
+- 首页搜索框：修复父级 `@FocusState searchFocused` 未绑定任何视图导致 `homeOwnsKeyboard` 恒为 false、首页不跟随键盘安全区抬起。
+- 首页返回闪烁：稳定首页玻璃控件子树（去掉 pop 时条件插入的 ⌘F 子视图、避免非首页拥有键盘时键盘 hide 事件扰动首页 dock 参数、避免返回时 scroll-edge settle 抖动）。
+- 首页右上筛选：展开后最右固定为叉叉按钮，左侧胶囊区域裁剪在其左侧且右滑时无法越过叉叉，直接渐隐/收起。
+
+### 清单
+- [x] 删除头像体系文件、检查、workflow、文档及全部 `icon` 字段/配置/持久化/备份/工具接口
+- [x] 新增字母头像组件与群聊叠放描边，替换全部 20+ 处头像渲染与导出/设置/编辑页入口
+- [x] 更新 Standalone 测试（保留 CI 源扫描断言）与 xcstrings 相关文案清理
+- [x] 修复首页搜索框键盘抬起（FocusState 直连）与首页液态控件返回闪烁
+- [x] 重做首页筛选条展开布局与右滑收起交互
+- [ ] 静态检查 + 提交 push + CI ios-build.yml + 下载 IPA 替换旧包并报告
+
+### 验证
+- （待填）
+
+### Review
+- （待填）

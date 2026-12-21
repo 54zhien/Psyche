@@ -53,10 +53,6 @@ extension AIChatViewModel {
                         type: .string,
                         description: "Optional concise one-line role summary shown in the roster and sidebar."
                     ),
-                    "icon": AgentToolParam(
-                        type: .string,
-                        description: "Optional emoji icon for the Bot."
-                    ),
                     "is_private": AgentToolParam(
                         type: .boolean,
                         description: "Whether the Bot is Private (strictly isolated workspace/memory, excluded from peer communication and rooms; default: false)."
@@ -88,7 +84,7 @@ extension AIChatViewModel {
                 ],
                 required: ["tool_title", "name"],
                 propertyOrdering: [
-                    "tool_title", "name", "role_summary", "icon", "is_private",
+                    "tool_title", "name", "role_summary", "is_private",
                     "soul_body", "soul_style", "shell_enabled", "browser_enabled",
                     "memory_enabled", "sub_agents_enabled",
                 ]
@@ -96,10 +92,10 @@ extension AIChatViewModel {
         }
 
         let updateDescription = bot.isPrivate
-            ? "Update this Private Bot's own profile (name, icon, role_summary, soul_body, soul_style)."
+            ? "Update this Private Bot's own profile (name, role_summary, soul_body, soul_style)."
             : (bot.isMain
-                ? "Update your own profile or a reachable non-private teammate's profile (name, icon, role_summary, soul_body, soul_style). Omit bot_id to update yourself."
-                : "Update this Bot's own profile (name, icon, role_summary, soul_body, soul_style).")
+                ? "Update your own profile or a reachable non-private teammate's profile (name, role_summary, soul_body, soul_style). Omit bot_id to update yourself."
+                : "Update this Bot's own profile (name, role_summary, soul_body, soul_style).")
 
         var updateParams: [String: AgentToolParam] = [
             "tool_title": AgentToolParam(
@@ -109,10 +105,6 @@ extension AIChatViewModel {
             "name": AgentToolParam(
                 type: .string,
                 description: "Optional new display name."
-            ),
-            "icon": AgentToolParam(
-                type: .string,
-                description: "Optional new emoji icon."
             ),
             "role_summary": AgentToolParam(
                 type: .string,
@@ -135,7 +127,7 @@ extension AIChatViewModel {
             )
             updateOrdering.append("bot_id")
         }
-        updateOrdering.append(contentsOf: ["name", "icon", "role_summary", "soul_body", "soul_style"])
+        updateOrdering.append(contentsOf: ["name", "role_summary", "soul_body", "soul_style"])
 
         tools.append(AgentToolDefinition(
             name: updateBotProfileToolName,
@@ -251,8 +243,6 @@ extension AIChatViewModel {
 
         let roleSummary = (args["role_summary"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let icon = (args["icon"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let isPrivate = (args["is_private"] as? Bool) ?? false
         let soulBody = args["soul_body"] as? String ?? ""
         let soulStyle = (args["soul_style"] as? String)?
@@ -274,7 +264,6 @@ extension AIChatViewModel {
 
         let created = await BotStore.shared.createBot(
             name: name,
-            icon: icon,
             roleSummary: roleSummary,
             isPrivate: isPrivate,
             toolPolicy: toolPolicy,
@@ -327,14 +316,13 @@ extension AIChatViewModel {
         }
 
         let hasUpdateField = args["name"] != nil
-            || args["icon"] != nil
             || args["role_summary"] != nil
             || args["soul_body"] != nil
             || args["soul_style"] != nil
         guard hasUpdateField else {
             return (Self.jsonString([
                 "ok": false,
-                "error": "Provide at least one field to update: name, icon, role_summary, soul_body, or soul_style.",
+                "error": "Provide at least one field to update: name, role_summary, soul_body, or soul_style.",
             ]), false)
         }
 
@@ -343,8 +331,7 @@ extension AIChatViewModel {
             metadata: SoulMetadata(
                 name: targetBot.name,
                 style: "",
-                lang: "auto",
-                icon: targetBot.icon
+                lang: "auto"
             ),
             body: ""
         )
@@ -366,12 +353,6 @@ extension AIChatViewModel {
             }
             updated.name = trimmed
             soulFile.metadata.name = trimmed
-        }
-
-        if let rawIcon = args["icon"] as? String {
-            let trimmed = rawIcon.trimmingCharacters(in: .whitespacesAndNewlines)
-            updated.icon = trimmed
-            soulFile.metadata.icon = trimmed
         }
 
         if let rawRole = args["role_summary"] as? String {
@@ -399,7 +380,6 @@ extension AIChatViewModel {
             "bot_id": updated.id,
             "name": updated.name,
             "role_summary": updated.roleSummary,
-            "icon": updated.icon,
         ]), true)
     }
 }

@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 
 // MARK: - V3 Bridged Cell Views (no GeometryReader)
 
-/// Header: "✦ Psyche" label at the top of each assistant turn.
+/// Header: avatar + "Psyche" label at the top of each assistant turn.
 /// Name comes from SOUL.md (user-editable in Soul Settings).
 ///
 /// [T-ios-assistant-header-open-soul] Tapping the row opens Soul Settings.
@@ -39,23 +39,11 @@ struct BridgedAssistantHeaderV3: View {
     var onOpenSoulSettings: (() -> Void)?
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            // [T-soul-custom-icon] Honours a user-chosen Flat Greek or Grok
-            // avatar; falls back to the gradient sparkle when unset, so
-            // headers for users who never customized are pixel-identical to
-            // before. At 22pt the avatar now exceeds the .body cap-height
-            // beside it, so it — not the text — sets the row height; the
-            // estimated height seed below was re-measured to match.
-            SoulIconView(
-                icon: soulMeta.icon,
-                size: 22,
-                sparkleGradient: LinearGradient(
-                    colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
-                             Color(red: 0.6, green: 0.6, blue: 0.55)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .accessibilityHidden(true)
+            // Default letter avatar (solid circle + first character of the
+            // Soul name). At 22pt the avatar exceeds the .body cap-height
+            // beside it, so it — not the text — sets the row height.
+            BotAvatarView(name: soulMeta.name.isEmpty ? "Psyche" : soulMeta.name, size: 22)
+                .accessibilityHidden(true)
             Text(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
                 .font(PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -86,7 +74,7 @@ struct BridgedAssistantHeaderV3: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(AppLocalized("Open Soul settings"))
         .accessibilityValue(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
-        .accessibilityHint(AppLocalized("Change the assistant's name, icon and personality"))
+        .accessibilityHint(AppLocalized("Change the assistant's name and personality"))
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             soulMeta = SoulStore.cachedMetadata
         }

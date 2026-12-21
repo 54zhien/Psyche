@@ -222,6 +222,12 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     private var frameUpdateScheduled = false
     private var hasEngagedEffect = false
     private var lastSettledContentHeight: CGFloat = 0
+    /// [T-home-pop-glass-stability] Remembers the scroll view whose edge
+    /// effect was already engaged before it left the window (Home popping back
+    /// from a pushed chat) so a same-instance reattach skips the settle nudge
+    /// that would otherwise re-engage the effect mid-transition.
+    private weak var lastEngagedScrollView: UIScrollView?
+    private var lastEngagedContentHeight: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -271,6 +277,10 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil {
+            if hasEngagedEffect, lastSettledContentHeight > 0, let scrollView = boundScrollView {
+                lastEngagedScrollView = scrollView
+                lastEngagedContentHeight = lastSettledContentHeight
+            }
             resetBinding()
             retryAttempt = 0
             retryScheduled = false
@@ -322,6 +332,10 @@ private class PsycheScrollEdgeHostContainerView: UIView {
               let superview = scrollView.superview else { return }
         boundScrollView = scrollView
         retryAttempt = 0
+        if scrollView === lastEngagedScrollView, lastEngagedContentHeight > 0 {
+            hasEngagedEffect = true
+            lastSettledContentHeight = lastEngagedContentHeight
+        }
         interaction.scrollView = scrollView
         claimEdgeEffect(on: scrollView)
         installHost(above: scrollView, in: superview)

@@ -13,7 +13,7 @@ enum SettingsDeepLinkTarget: Equatable {
     case usage
     case skills
     /// [T-ios-assistant-header-open-soul] Soul settings (SOUL.md identity:
-    /// name, icon, style, personality body). Reachable as
+    /// name, style, personality body). Reachable as
     /// `psyche://settings/soul`, and used by the assistant identity row in the
     /// chat transcript.
     case soul

@@ -254,7 +254,7 @@ private struct BotHandoffRowCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             HStack(spacing: PsycheSpacing.smPlus) {
-                SoulIconView(icon: bot?.displayIcon ?? "🤖", size: 28, botId: bot?.id)
+                BotAvatarView(name: bot?.name ?? "", size: 28)
                     .frame(width: 34, height: 34)
                     .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous))
 

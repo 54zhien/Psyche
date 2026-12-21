@@ -131,7 +131,6 @@ enum BotApprovalChecks {
         let full = BotProfile(
             id: "roundtrip-bot",
             name: "Round Trip",
-            icon: "🤖",
             roleSummary: "Round-trip",
             isPrivate: true,
             createdAt: Date(timeIntervalSince1970: 1_600_000_000),

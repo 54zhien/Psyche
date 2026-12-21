@@ -24,7 +24,7 @@ extension ChatStore {
     /// recently updated. Mirrors the ordering of the `bots` index.
     func listBots() -> [BotProfile] {
         let sql = """
-            SELECT id, name, icon, accent_hex, role_summary, is_main, is_private,
+            SELECT id, name, accent_hex, role_summary, is_main, is_private,
                    pinned_at, execution_target_json, model_group_id,
                    model_id_override, thinking_level_override, tool_policy_json,
                    active_session_id, created_at, updated_at,
@@ -51,7 +51,7 @@ extension ChatStore {
     /// One Bot by id, or nil when the row is missing / has no usable id.
     func getBot(_ id: String) -> BotProfile? {
         let sql = """
-            SELECT id, name, icon, accent_hex, role_summary, is_main, is_private,
+            SELECT id, name, accent_hex, role_summary, is_main, is_private,
                    pinned_at, execution_target_json, model_group_id,
                    model_id_override, thinking_level_override, tool_policy_json,
                    active_session_id, created_at, updated_at,
@@ -83,25 +83,25 @@ extension ChatStore {
         guard !id.isEmpty else { return nil }
 
         let executionTarget: BotExecutionTarget
-        if let decoded = Self.decodeBotJSON(BotExecutionTarget.self, from: Self.colText(stmt, 8)) {
+        if let decoded = Self.decodeBotJSON(BotExecutionTarget.self, from: Self.colText(stmt, 7)) {
             executionTarget = decoded
         } else {
             logger.error("[Bots] execution_target_json decode failed for bot \(id) — falling back to .localIOS")
             executionTarget = .localIOS
         }
         let toolPolicy: BotToolPolicy
-        if let decoded = Self.decodeBotJSON(BotToolPolicy.self, from: Self.colText(stmt, 12)) {
+        if let decoded = Self.decodeBotJSON(BotToolPolicy.self, from: Self.colText(stmt, 11)) {
             toolPolicy = decoded
         } else {
             logger.error("[Bots] tool_policy_json decode failed for bot \(id) — falling back to .default")
             toolPolicy = .default
         }
 
-        let pinnedAt: Date? = sqlite3_column_type(stmt, 7) != SQLITE_NULL
-            ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7)) : nil
-        let pausedAt: Date? = sqlite3_column_type(stmt, 22) != SQLITE_NULL
-            ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 22)) : nil
-        let rawApprovalMode = Self.colText(stmt, 18)
+        let pinnedAt: Date? = sqlite3_column_type(stmt, 6) != SQLITE_NULL
+            ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)) : nil
+        let pausedAt: Date? = sqlite3_column_type(stmt, 21) != SQLITE_NULL
+            ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 21)) : nil
+        let rawApprovalMode = Self.colText(stmt, 17)
         let approvalMode: BotApprovalMode
         if let decoded = BotApprovalMode(rawValue: rawApprovalMode) {
             approvalMode = decoded
@@ -109,36 +109,35 @@ extension ChatStore {
             logger.error("[Bots] approval_mode decode failed for bot \(id) — falling back to .ask")
             approvalMode = .ask
         }
-        let autoApproveRules = Self.decodeBotJSON(BotAutoApproveRules.self, from: Self.colText(stmt, 19)) ?? .default
-        let alwaysAllow = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 20)) ?? []
-        let toolsOff = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 21)) ?? []
-        let playbooks = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 23)) ?? []
-        let maxThreads = sqlite3_column_type(stmt, 24) != SQLITE_NULL ? Int(sqlite3_column_int64(stmt, 24)) : nil
+        let autoApproveRules = Self.decodeBotJSON(BotAutoApproveRules.self, from: Self.colText(stmt, 18)) ?? .default
+        let alwaysAllow = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 19)) ?? []
+        let toolsOff = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 20)) ?? []
+        let playbooks = Self.decodeBotJSON([String].self, from: Self.colText(stmt, 22)) ?? []
+        let maxThreads = sqlite3_column_type(stmt, 23) != SQLITE_NULL ? Int(sqlite3_column_int64(stmt, 23)) : nil
 
         return BotProfile(
             id: id,
             name: Self.colText(stmt, 1),
-            icon: Self.colText(stmt, 2),
-            accentHex: Self.colTextOpt(stmt, 3),
-            roleSummary: Self.colText(stmt, 4),
-            isMain: sqlite3_column_int(stmt, 5) != 0,
-            isPrivate: sqlite3_column_int(stmt, 6) != 0,
+            accentHex: Self.colTextOpt(stmt, 2),
+            roleSummary: Self.colText(stmt, 3),
+            isMain: sqlite3_column_int(stmt, 4) != 0,
+            isPrivate: sqlite3_column_int(stmt, 5) != 0,
             pinnedAt: pinnedAt,
             executionTarget: executionTarget,
-            modelGroupId: Self.colTextOpt(stmt, 9),
-            modelIdOverride: Self.colTextOpt(stmt, 10),
-            thinkingLevelOverrideRaw: Self.colTextOpt(stmt, 11),
+            modelGroupId: Self.colTextOpt(stmt, 8),
+            modelIdOverride: Self.colTextOpt(stmt, 9),
+            thinkingLevelOverrideRaw: Self.colTextOpt(stmt, 10),
             toolPolicy: toolPolicy,
-            activeSessionId: Self.colTextOpt(stmt, 13),
-            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14)),
-            updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 15)),
+            activeSessionId: Self.colTextOpt(stmt, 12),
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13)),
+            updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14)),
             approvalMode: approvalMode,
             autoApproveRules: autoApproveRules,
             alwaysAllow: alwaysAllow,
             toolsOff: toolsOff,
             pausedAt: pausedAt,
-            title: Self.colText(stmt, 16),
-            description: Self.colText(stmt, 17),
+            title: Self.colText(stmt, 15),
+            description: Self.colText(stmt, 16),
             playbooks: playbooks,
             maxThreads: maxThreads
         )
@@ -156,17 +155,16 @@ extension ChatStore {
             ?? "{\"shellEnabled\":true,\"browserEnabled\":true,\"memoryEnabled\":true,\"subAgentsEnabled\":true}"
         let sql = """
             INSERT INTO bots (
-                id, name, icon, accent_hex, role_summary, is_main, is_private,
+                id, name, accent_hex, role_summary, is_main, is_private,
                 pinned_at, execution_target_json, model_group_id,
                 model_id_override, thinking_level_override, tool_policy_json,
                 active_session_id, created_at, updated_at,
                 title, description, approval_mode, auto_approve_rules_json,
                 always_allow_json, tools_off_json, paused_at,
                 playbooks_json, max_threads
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
-                icon = excluded.icon,
                 accent_hex = excluded.accent_hex,
                 role_summary = excluded.role_summary,
                 is_main = excluded.is_main,
@@ -194,40 +192,39 @@ extension ChatStore {
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             bindText(stmt, index: 1, value: bot.id)
             bindText(stmt, index: 2, value: bot.name)
-            bindText(stmt, index: 3, value: bot.icon)
-            bindOptionalText(stmt, index: 4, value: bot.accentHex)
-            bindText(stmt, index: 5, value: bot.roleSummary)
-            sqlite3_bind_int(stmt, 6, bot.isMain ? 1 : 0)
-            sqlite3_bind_int(stmt, 7, bot.isPrivate ? 1 : 0)
+            bindOptionalText(stmt, index: 3, value: bot.accentHex)
+            bindText(stmt, index: 4, value: bot.roleSummary)
+            sqlite3_bind_int(stmt, 5, bot.isMain ? 1 : 0)
+            sqlite3_bind_int(stmt, 6, bot.isPrivate ? 1 : 0)
             if let pinnedAt = bot.pinnedAt {
-                sqlite3_bind_double(stmt, 8, pinnedAt.timeIntervalSince1970)
+                sqlite3_bind_double(stmt, 7, pinnedAt.timeIntervalSince1970)
             } else {
-                sqlite3_bind_null(stmt, 8)
+                sqlite3_bind_null(stmt, 7)
             }
-            bindText(stmt, index: 9, value: executionTargetJSON)
-            bindOptionalText(stmt, index: 10, value: bot.modelGroupId)
-            bindOptionalText(stmt, index: 11, value: bot.modelIdOverride)
-            bindOptionalText(stmt, index: 12, value: bot.thinkingLevelOverrideRaw)
-            bindText(stmt, index: 13, value: toolPolicyJSON)
-            bindOptionalText(stmt, index: 14, value: bot.activeSessionId)
-            sqlite3_bind_double(stmt, 15, bot.createdAt.timeIntervalSince1970)
-            sqlite3_bind_double(stmt, 16, bot.updatedAt.timeIntervalSince1970)
-            bindText(stmt, index: 17, value: bot.title)
-            bindText(stmt, index: 18, value: bot.description)
-            bindText(stmt, index: 19, value: bot.approvalMode.rawValue)
-            bindText(stmt, index: 20, value: Self.encodeBotJSON(bot.autoApproveRules) ?? "{}")
-            bindText(stmt, index: 21, value: Self.encodeBotJSON(bot.alwaysAllow) ?? "[]")
-            bindText(stmt, index: 22, value: Self.encodeBotJSON(bot.toolsOff) ?? "[]")
+            bindText(stmt, index: 8, value: executionTargetJSON)
+            bindOptionalText(stmt, index: 9, value: bot.modelGroupId)
+            bindOptionalText(stmt, index: 10, value: bot.modelIdOverride)
+            bindOptionalText(stmt, index: 11, value: bot.thinkingLevelOverrideRaw)
+            bindText(stmt, index: 12, value: toolPolicyJSON)
+            bindOptionalText(stmt, index: 13, value: bot.activeSessionId)
+            sqlite3_bind_double(stmt, 14, bot.createdAt.timeIntervalSince1970)
+            sqlite3_bind_double(stmt, 15, bot.updatedAt.timeIntervalSince1970)
+            bindText(stmt, index: 16, value: bot.title)
+            bindText(stmt, index: 17, value: bot.description)
+            bindText(stmt, index: 18, value: bot.approvalMode.rawValue)
+            bindText(stmt, index: 19, value: Self.encodeBotJSON(bot.autoApproveRules) ?? "{}")
+            bindText(stmt, index: 20, value: Self.encodeBotJSON(bot.alwaysAllow) ?? "[]")
+            bindText(stmt, index: 21, value: Self.encodeBotJSON(bot.toolsOff) ?? "[]")
             if let pausedAt = bot.pausedAt {
-                sqlite3_bind_double(stmt, 23, pausedAt.timeIntervalSince1970)
+                sqlite3_bind_double(stmt, 22, pausedAt.timeIntervalSince1970)
             } else {
-                sqlite3_bind_null(stmt, 23)
+                sqlite3_bind_null(stmt, 22)
             }
-            bindText(stmt, index: 24, value: Self.encodeBotJSON(bot.playbooks) ?? "[]")
+            bindText(stmt, index: 23, value: Self.encodeBotJSON(bot.playbooks) ?? "[]")
             if let maxThreads = bot.maxThreads {
-                sqlite3_bind_int64(stmt, 25, Int64(maxThreads))
+                sqlite3_bind_int64(stmt, 24, Int64(maxThreads))
             } else {
-                sqlite3_bind_null(stmt, 25)
+                sqlite3_bind_null(stmt, 24)
             }
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_DONE {

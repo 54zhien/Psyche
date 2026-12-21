@@ -4,7 +4,7 @@
 //
 //  [T-always-on] The black screen of Always On mode. AlwaysOnController
 //  decides when; this draws it: a pure-black window above the whole app
-//  (sheets and full-screen covers included) with the Soul icon, the current
+//  (sheets and full-screen covers included) with the Soul avatar, the current
 //  step's tool_title and the run time, drifting every 15 s so nothing stays on
 //  the same pixels of an OLED panel. Any touch closes it.
 //
@@ -174,15 +174,8 @@ struct AlwaysOnOverlayView: View {
                     .stroke(dim.opacity(calm ? 0.2 : (controller.tick.isMultiple(of: 2) ? 0.12 : 0.35)), lineWidth: 2)
                     .frame(width: 84, height: 84)
                     .animation(calm ? nil : .easeInOut(duration: 1), value: controller.tick)
-                SoulIconView(
-                    icon: soul.icon,
-                    size: 56,
-                    sparkleGradient: LinearGradient(
-                        colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
-                                 Color(red: 0.6, green: 0.6, blue: 0.55)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing)
-                )
-                .opacity(0.8)
+                BotAvatarView(name: soul.name.isEmpty ? "Psyche" : soul.name, size: 56)
+                    .opacity(0.8)
             }
             // [T-always-on-step-icon] What kind of step this is, in front of its
             // title — like the Live Activity / Dynamic Island status row, and

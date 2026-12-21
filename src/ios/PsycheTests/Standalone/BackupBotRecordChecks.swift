@@ -37,7 +37,6 @@ enum BackupBotRecordChecks {
         let bot = BotProfile(
             id: "bot-backup-1",
             name: "Researcher",
-            icon: "🔍",
             accentHex: "#7C5CFF",
             roleSummary: "Reads papers",
             isMain: false,

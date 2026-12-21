@@ -16,7 +16,6 @@ import Foundation
 struct BackupBotRecord: Codable, Equatable {
     var id: String
     var name: String
-    var icon: String
     var accentHex: String?
     var roleSummary: String
     var isMain: Bool
@@ -35,7 +34,6 @@ struct BackupBotRecord: Codable, Equatable {
     init(_ bot: BotProfile) {
         id = bot.id
         name = bot.name
-        icon = bot.icon
         accentHex = bot.accentHex
         roleSummary = bot.roleSummary
         isMain = bot.isMain
@@ -56,7 +54,6 @@ struct BackupBotRecord: Codable, Equatable {
         // Only the identity is required: a record with no id cannot be placed.
         id = try c.decode(String.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
-        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
         accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex)
         roleSummary = try c.decodeIfPresent(String.self, forKey: .roleSummary) ?? ""
         isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
@@ -83,7 +80,6 @@ struct BackupBotRecord: Codable, Equatable {
         BotProfile(
             id: id,
             name: name,
-            icon: icon,
             accentHex: accentHex,
             roleSummary: roleSummary,
             isMain: id == BotProfile.defaultMainId,

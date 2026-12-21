@@ -83,7 +83,7 @@ enum PureBotModeChecks {
         expect(homeBotList.contains("ScrollView {"), "HomeBotListView uses ScrollView")
         expect(!homeBotList.contains("List {"), "HomeBotListView does not use List")
         expect(homeBotList.contains("Image(systemName: \"gearshape\")"), "HomeBotListView uses SF Symbol gearshape for top-left settings button")
-        expect(!homeBotList.contains("SoulIconView(icon: mainIcon"), "HomeBotListView does not use SoulIconView in top-left settings button")
+        expect(!homeBotList.contains("SoulIconView"), "HomeBotListView does not use SoulIconView in top-left settings button")
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
         expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
         expect(homeBotList.contains("PsycheHomeBottomScrollEdgeHostModifier"), "HomeBotListView uses PsycheHomeBottomScrollEdgeHostModifier")

@@ -1,79 +1,15 @@
 import Foundation
 import SwiftUI
-import UIKit
-
-/// [T-soul-custom-icon] The Soul identity icon, rendered the same way
-/// everywhere it appears: Flat Greek (`greek:<god>`) and original Grok
-/// (`grok:<shape>:<color>`) parametric avatars, or the default sparkle when
-/// no recognized icon token is stored.
-///
-/// Shared so every surface (Soul Settings preview, the picker sheets, chat
-/// turn header) cannot drift apart: they differ only in `size`.
-struct SoulIconView: View {
-    let icon: String
-    let size: CGFloat
-    /// Gradient used for the default sparkle in the chat header. Nil renders
-    /// the plain sparkle glyph, which is what the settings card wants.
-    var sparkleGradient: LinearGradient? = nil
-    /// Owning Bot's id, when known. Lets an animated avatar mirror live
-    /// activity (tool calls, approvals, room turns) for that Bot.
-    var botId: String? = nil
-
-    var body: some View {
-        if let god = FlatGreekGod.parse(icon: icon) {
-            // Flat Greek avatar: pure-vector flat fills, projected every frame
-            // from the shared engine, no bitmap.
-            FlatGreekAvatarView(
-                god: god,
-                size: size,
-                animated: size >= 28,
-                botId: botId
-            )
-            .id(god.iconToken)
-        } else if let grok = GrokAvatarIdentity.parse(icon: icon) {
-            // Original Grok Bot avatar: flat single-ink silhouette with cutout
-            // eyes, projected in code on every frame.
-            GrokAvatarView(identity: grok, size: size, botId: botId)
-                .id(grok.token)
-        } else if let gradient = sparkleGradient {
-            // Default: keep the SF Symbol so the chat header's existing
-            // gradient treatment is untouched for users who never set one.
-            PsycheIconView(systemName: "sparkles")
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(gradient)
-        } else {
-            // The default sparkle where no gradient was requested.
-            Text("✨")
-                .font(.system(size: size))
-        }
-    }
-}
 
 /// Persistent personality/identity file living alongside GLOBAL.md and the
 /// daily memory logs. Two-part format: YAML frontmatter (delimited by `---`)
 /// followed by a Markdown body. The body is injected as Layer 1 of the
-/// system prompt; the `name` / `icon` fields drive the chat bubble header.
+/// system prompt; the `name` field drives the chat bubble header.
 struct SoulMetadata: Equatable {
     var name: String
     var style: String
     /// `"auto"`, `"zh"`, `"en"`, or any free-form tag.
     var lang: String
-
-    /// [T-soul-custom-icon] User-chosen identity icon: a Flat Greek avatar
-    /// token (`greek:<god>`), an original Grok Bot token
-    /// (`grok:<shape>:<color>`), or empty for the default sparkle. Both
-    /// token kinds are rendered by `SoulIconView` on iOS.
-    ///
-    /// This lives in SOUL.md frontmatter, NOT in the body, and that is
-    /// load-bearing: `identitySection()` builds the system prompt from a
-    /// fixed whitelist (`name` / `style` / body) and never serializes
-    /// frontmatter wholesale, so the token costs zero prompt tokens.
-    var icon: String
-
-    /// The icon shown in every UI surface (chat bubble header, Soul
-    /// Settings preview card): the user's `icon` when set, else the
-    /// canonical sparkle.
-    var displayIcon: String { icon.isEmpty ? "✨" : icon }
 
     static let `default` = SoulMetadata(
         name: "Psyche",
@@ -82,10 +18,7 @@ struct SoulMetadata: Equatable {
         // baseline that users have to first delete before authoring their
         // own.
         style: "",
-        lang: "auto",
-        // No icon by default — `displayIcon` falls back to the sparkle, so
-        // an untouched SOUL.md serializes without an `icon:` line at all.
-        icon: ""
+        lang: "auto"
     )
 }
 
@@ -131,10 +64,6 @@ enum SoulMDParser {
             }
             switch key {
             case "name":  if !value.isEmpty { meta.name = value }
-            // [T-soul-custom-icon] Values are single avatar tokens
-            // (`greek:<god>` / `grok:<shape>:<color>`); the split above uses
-            // `firstIndex(of: ":")`, so the token's own colon stays intact.
-            case "icon":  meta.icon = value
             case "style": meta.style = value
             case "lang":  if !value.isEmpty { meta.lang = value }
             default: break
@@ -143,25 +72,14 @@ enum SoulMDParser {
         return SoulFile(metadata: meta, body: String(body))
     }
 
-    /// Serialize back to SOUL.md text. Emits name / style / lang, plus
-    /// `icon` when the user has set one, followed by an empty line and the
-    /// body.
+    /// Serialize back to SOUL.md text. Emits name / style / lang, followed by
+    /// an empty line and the body.
     ///
-    /// [T-soul-custom-icon] `icon` is written only when non-empty so an
-    /// untouched file keeps its existing 3-key shape. Unknown legacy keys
-    /// (such as an old `emoji:` line) are ignored on parse and dropped on
-    /// the next save.
-    ///
-    /// Known and accepted: a build predating this field parses `icon:` fine
-    /// (unknown keys hit `default: break`) but its serializer omits it, so
-    /// saving Soul on an older device drops the icon and that deletion syncs
-    /// back.
+    /// Unknown legacy keys (such as an old `emoji:` or `icon:` line) are
+    /// ignored on parse and dropped on the next save.
     static func serialize(_ file: SoulFile) -> String {
         var out = "---\n"
         out += "name: \"\(escape(file.metadata.name))\"\n"
-        if !file.metadata.icon.isEmpty {
-            out += "icon: \"\(escape(file.metadata.icon))\"\n"
-        }
         out += "style: \"\(escape(file.metadata.style))\"\n"
         out += "lang: \"\(escape(file.metadata.lang))\"\n"
         out += "---\n\n"
@@ -340,7 +258,6 @@ enum SoulStore {
     /// an existing personality.
     static func ensureExists(for botId: String,
                              defaultName: String,
-                             icon: String = "",
                              style: String = "",
                              lang: String = "auto",
                              body: String = "") {
@@ -351,7 +268,6 @@ enum SoulStore {
 
         var metadata = SoulMetadata.default
         metadata.name = defaultName
-        metadata.icon = icon
         metadata.style = style
         metadata.lang = lang
         let file = SoulFile(metadata: metadata, body: body)
@@ -554,14 +470,14 @@ enum SystemPromptBuilder {
             // reach.
             soulEditHint =
                 "---\n" +
-                "This Bot's SOUL.md fields (name / icon / style / lang / body) can be edited two ways:\n" +
+                "This Bot's SOUL.md fields (name / style / lang / body) can be edited two ways:\n" +
                 "1. Tool: call `psyche-config` to propose changes (user must approve).\n" +
                 "2. UI: ask the user to long-press this Bot in the sidebar → Edit Bot.\n" +
                 "Pick whichever the user finds easier in context. Do not say you cannot change your personality."
         } else {
             soulEditHint =
                 "---\n" +
-                "SOUL.md fields (name / icon / style / lang / body) can be edited two ways:\n" +
+                "SOUL.md fields (name / style / lang / body) can be edited two ways:\n" +
                 "1. Tool: call `psyche-config` to propose changes (user must approve).\n" +
                 "2. UI: ask the user to go to Settings → Soul to edit directly.\n" +
                 "Pick whichever the user finds easier in context. Do not say you cannot change your personality."

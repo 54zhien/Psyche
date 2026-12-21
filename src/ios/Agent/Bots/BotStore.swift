@@ -80,7 +80,6 @@ final class BotStore: ObservableObject {
             let mainBot = BotProfile(
                 id: BotProfile.defaultMainId,
                 name: defaultName,
-                icon: legacySoul?.metadata.icon ?? "",
                 roleSummary: "Main assistant & coordinator",
                 isMain: true,
                 isPrivate: false,
@@ -93,7 +92,6 @@ final class BotStore: ObservableObject {
             SoulStore.ensureExists(
                 for: mainBot.id,
                 defaultName: mainBot.name,
-                icon: mainBot.icon,
                 style: legacySoul?.metadata.style ?? "",
                 lang: legacySoul?.metadata.lang ?? "auto",
                 body: legacySoul?.body ?? ""
@@ -136,7 +134,6 @@ final class BotStore: ObservableObject {
             let fallbackMain = seededMainBot ?? existing.first ?? BotProfile(
                 id: BotProfile.defaultMainId,
                 name: "Psyche",
-                icon: "",
                 roleSummary: "Main assistant & coordinator",
                 isMain: true,
                 isPrivate: false,
@@ -198,7 +195,6 @@ final class BotStore: ObservableObject {
     @discardableResult
     func createBot(
         name: String,
-        icon: String = "",
         accentHex: String? = nil,
         roleSummary: String = "",
         isPrivate: Bool = false,
@@ -214,7 +210,6 @@ final class BotStore: ObservableObject {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let bot = BotProfile(
             name: trimmedName.isEmpty ? "Bot" : trimmedName,
-            icon: icon,
             accentHex: accentHex,
             roleSummary: roleSummary,
             isPrivate: isPrivate,
@@ -229,7 +224,6 @@ final class BotStore: ObservableObject {
         SoulStore.ensureExists(
             for: bot.id,
             defaultName: bot.name,
-            icon: bot.icon,
             style: soulStyle,
             lang: soulLang,
             body: soulBody

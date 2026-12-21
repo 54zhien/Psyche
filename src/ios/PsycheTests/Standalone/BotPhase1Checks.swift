@@ -101,7 +101,6 @@ enum BotPhase1Checks {
         let profile = BotProfile(
             id: "bot-phase1-check",
             name: "Researcher",
-            icon: "🔍",
             accentHex: "#7C5CFF",
             roleSummary: "Finds and summarizes sources",
             isMain: false,
@@ -138,12 +137,6 @@ enum BotPhase1Checks {
         var unpinned = profile
         unpinned.pinnedAt = nil
         assert(!unpinned.isPinned, "nil pinnedAt is not pinned")
-
-        assert(profile.displayIcon == "🔍", "explicit icon wins")
-        var emptyIcon = profile
-        emptyIcon.icon = ""
-        assert(emptyIcon.displayIcon == "✨", "empty icon falls back to the sparkle")
-        assert(emptyIcon.displayIcon != "", "displayIcon is never empty")
 
         // Cheap Equatable/Hashable contract: same identity + updatedAt is
         // equal; a newer updatedAt alone is not.

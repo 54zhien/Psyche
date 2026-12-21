@@ -118,10 +118,7 @@ private struct HomeStarMainAvatar: View {
     let size: CGFloat
 
     var body: some View {
-        SoulIconView(icon: bot.displayIcon, size: size, botId: bot.id)
-            .frame(width: size, height: size)
-            .background(Circle().fill(PsycheColors.bgElevatedPrimary))
-            .clipShape(Circle())
+        BotAvatarView(name: bot.name, size: size)
             .overlay(alignment: .bottomTrailing) {
                 HomeStarBadge()
             }
@@ -155,9 +152,11 @@ private struct HomeStarBadge: View {
 
 // MARK: - Composite Room Avatar
 
-/// Composite avatar for a multi-Bot room: up to three member avatars fanned
-/// horizontally with a `+N` overflow badge, falling back to the room icon when
-/// no member profile can be resolved. Scales from 72pt list rows to 84pt stars.
+/// Composite avatar for a multi-Bot room: up to three member avatars stacked
+/// left-to-right with an app-background ring so each overlaps the previous
+/// one (later members on top), plus a `+N` overflow badge, falling back to the
+/// room icon when no member profile can be resolved. Scales from 72pt list
+/// rows to 84pt stars.
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]
@@ -200,6 +199,7 @@ struct HomeRoomAvatarView: View {
             ForEach(Array(shownMembers.enumerated()), id: \.element.id) { index, bot in
                 memberAvatar(bot, avatarSize: avatarSize)
                     .offset(x: CGFloat(index) * step, y: verticalOffset(index: index, count: count))
+                    .zIndex(Double(index))
             }
         }
         .frame(width: clusterWidth, height: avatarSize, alignment: .topLeading)
@@ -217,15 +217,12 @@ struct HomeRoomAvatarView: View {
     }
 
     private func memberAvatar(_ bot: BotProfile, avatarSize: CGFloat) -> some View {
-        SoulIconView(icon: bot.displayIcon, size: avatarSize * 0.78, botId: bot.id)
-            .frame(width: avatarSize, height: avatarSize)
-            .background(Circle().fill(PsycheColors.bgElevatedPrimary))
-            .clipShape(Circle())
-            .overlay {
-                Circle()
-                    .strokeBorder(PsycheColors.bgCanvas, lineWidth: max(1.5, size * 0.022))
-                    .allowsHitTesting(false)
-            }
+        BotAvatarView(
+            name: bot.name,
+            size: avatarSize,
+            ringColor: PsycheColors.bgCanvas,
+            ringWidth: max(1.5, size * 0.022)
+        )
     }
 
     private var overflowBadge: some View {

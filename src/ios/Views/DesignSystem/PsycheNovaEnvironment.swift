@@ -454,6 +454,22 @@ extension EnvironmentValues {
     }
 }
 
+/// Value snapshot of the software keyboard, reported only to the home dock
+/// while home itself owns the keyboard.
+struct HomeKeyboardReading: Equatable {
+    var isVisible: Bool
+    var overlapHeight: CGFloat
+    var windowHeight: CGFloat
+    var animationDuration: Double
+
+    static let inactive = HomeKeyboardReading(
+        isVisible: false,
+        overlapHeight: 0,
+        windowHeight: 0,
+        animationDuration: 0.25
+    )
+}
+
 /// Tracks the software keyboard height, live window top Y, and animation duration for bottom dock clearance.
 @MainActor
 final class PsycheKeyboardObserver: ObservableObject {
@@ -525,6 +541,15 @@ final class PsycheKeyboardObserver: ObservableObject {
         if overlapHeight != 0 { overlapHeight = 0 }
         if keyboardTopY != nil { keyboardTopY = nil }
         if isVisible { isVisible = false }
+    }
+
+    var reading: HomeKeyboardReading {
+        HomeKeyboardReading(
+            isVisible: isVisible,
+            overlapHeight: overlapHeight,
+            windowHeight: windowHeight,
+            animationDuration: animationDuration
+        )
     }
 
     private var activeKeyWindow: UIWindow? {

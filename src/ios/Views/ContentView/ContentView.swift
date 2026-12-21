@@ -251,7 +251,9 @@ struct ContentView: View {
     /// trailing space in the field does not stop the highlight.
     var searchQuery: String { searchText.trimmingCharacters(in: .whitespaces) }
 
-    @StateObject var novaKeyboard = PsycheKeyboardObserver()
+    /// [T-home-pop-glass-stability] Keyboard reading for home's dock, updated
+    /// only while home itself owns the keyboard by `HomeKeyboardBridge`.
+    @State var homeKeyboardReading = HomeKeyboardReading.inactive
     /// [T-home-dock-keyboard-ownership] True only while the home screen itself
     /// owns the keyboard: the inline search field is focused (or just lost
     /// focus, kept for one keyboard-hide beat so the system avoidance animates

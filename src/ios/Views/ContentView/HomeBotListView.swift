@@ -39,10 +39,17 @@ extension ContentView {
         // the chat's keyboard and follows the finger during an interactive
         // swipe-back.
         let homeOwnsKeyboard = navigationPath.isEmpty && (searchFocused || homeKeyboardLatch)
-        let homeKeyboardVisible = homeOwnsKeyboard && novaKeyboard.isVisible
-        let homeKeyboardOverlap = homeOwnsKeyboard ? novaKeyboard.overlapHeight : 0
+        // [T-home-pop-glass-stability] The keyboard observer lives in
+        // `HomeKeyboardBridge` (a tiny background child), not on ContentView:
+        // while a chat owns the keyboard its hide burst must not re-render
+        // home's Liquid Glass controls mid-pop. Only readings taken while home
+        // itself owns the keyboard are stored, so a pushed chat's keyboard
+        // never perturbs the dock's parameters.
+        let reading = homeOwnsKeyboard ? homeKeyboardReading : .inactive
+        let homeKeyboardVisible = reading.isVisible
+        let homeKeyboardOverlap = reading.overlapHeight
         let scrollBottomInset = homeKeyboardVisible
-            ? (novaKeyboard.overlapHeight + HomeDockMetrics.pillHeight + 24)
+            ? (homeKeyboardOverlap + HomeDockMetrics.pillHeight + 24)
             : (HomeDockMetrics.pillHeight + concentricEdgeInset + 20)
 
         return HomeBotListScrollBody(
@@ -118,9 +125,8 @@ extension ContentView {
                 concentricEdgeInset: concentricEdgeInset,
                 isKeyboardVisible: homeKeyboardVisible,
                 keyboardOverlapHeight: homeKeyboardOverlap,
-                keyboardTopY: novaKeyboard.keyboardTopY,
-                keyboardWindowHeight: novaKeyboard.windowHeight,
-                keyboardAnimationDuration: novaKeyboard.animationDuration,
+                keyboardWindowHeight: reading.windowHeight,
+                keyboardAnimationDuration: reading.animationDuration,
                 onNewBot: {
                     searchFocused = false
                     dismissNovaKeyboard()
@@ -141,6 +147,11 @@ extension ContentView {
             homeTopBar
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(HomeKeyboardBridge(isActive: homeOwnsKeyboard) { reading in
+            if homeKeyboardReading != reading {
+                homeKeyboardReading = reading
+            }
+        })
         .ignoresSafeArea(.container, edges: .bottom)
         // [T-home-dock-keyboard-ownership] Use the system keyboard safe area
         // (SwiftUI's avoidance tracks the keyboard curve from the first frame)
@@ -197,7 +208,10 @@ extension ContentView {
 
                     Spacer(minLength: 0)
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    // The capsule strip owns its own clipped viewport left of
+                    // the X button: dragging it right fades/collapses it and
+                    // never lets capsules slide over or past the X.
+                    HomeFilterStrip(isExpanded: $isFilterBarExpanded, reduceMotion: reduceMotion) {
                         HStack(spacing: 8) {
                             ForEach(HomeFilterKind.allCases) { kind in
                                 homeFilterCapsule(kind)
@@ -206,17 +220,14 @@ extension ContentView {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: HomeDockMetrics.topBarControlSize)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .move(edge: .trailing).combined(with: .opacity)
-                            )
-                    )
+                    .transition(.opacity)
                 }
 
+                // X stays structurally last and keeps its 44pt slot fixed on
+                // the far right in both collapsed and expanded states.
                 homeFilterToggleButton
+                    .fixedSize()
+                    .layoutPriority(1)
             }
             .padding(.horizontal, PsycheSpacing.lg)
             .padding(.top, 4)
@@ -753,7 +764,6 @@ private struct HomeBottomSearchDock: View {
     let concentricEdgeInset: CGFloat
     let isKeyboardVisible: Bool
     let keyboardOverlapHeight: CGFloat
-    let keyboardTopY: CGFloat?
     let keyboardWindowHeight: CGFloat
     let keyboardAnimationDuration: Double
     let onNewBot: () -> Void
@@ -762,14 +772,13 @@ private struct HomeBottomSearchDock: View {
     let onDismissSearch: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var localFocused: Bool
     @State private var isEditingSearch = false
     /// Actual rendered width of the New capsule; the old estimate under-measured
     /// the live capsule and left a sliver on screen when search expanded.
     @State private var newButtonWidth: CGFloat = 0
 
     private var isSearchExpanded: Bool {
-        localFocused || isEditingSearch
+        externalFocused.wrappedValue || isEditingSearch
     }
 
     var body: some View {
@@ -784,25 +793,19 @@ private struct HomeBottomSearchDock: View {
                     value: inset
                 )
         }
-        .onChange(of: localFocused) { focused in
-            if externalFocused.wrappedValue != focused {
-                externalFocused.wrappedValue = focused
-            }
-            if focused {
-                isEditingSearch = true
-            }
-        }
+        // The TextField binds the parent's FocusState directly (no mirror
+        // @FocusState here): mirroring a child FocusState into a FocusState
+        // binding never updates the parent value or fires its onChange, so the
+        // home root never learned the search field was focused and never let
+        // the keyboard safe area lift the dock.
         .onChange(of: externalFocused.wrappedValue) { focused in
-            if localFocused != focused {
-                localFocused = focused
-            }
             if focused {
                 isEditingSearch = true
             }
         }
         .onChange(of: isKeyboardVisible) { visible in
             if !visible && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                localFocused = false
+                externalFocused.wrappedValue = false
                 isEditingSearch = false
             }
         }
@@ -916,27 +919,27 @@ private struct HomeBottomSearchDock: View {
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
                 .onTapGesture {
-                    localFocused = true
+                    externalFocused.wrappedValue = true
                     isEditingSearch = true
                 }
 
             TextField("Search", text: $searchText, onEditingChanged: { editing in
                 if editing {
                     isEditingSearch = true
-                } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !localFocused {
+                } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !externalFocused.wrappedValue {
                     isEditingSearch = false
                 }
             })
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(PsycheColors.textPrimary)
             .tint(PsycheColors.textAccent)
-            .focused($localFocused)
+            .focused(externalFocused)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .submitLabel(.search)
             .autocorrectionDisabled()
             .onChange(of: searchText) { _ in onScheduleSearch() }
             .onSubmit {
-                localFocused = false
+                externalFocused.wrappedValue = false
                 if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     isEditingSearch = false
                 }
@@ -963,11 +966,121 @@ private struct HomeBottomSearchDock: View {
 
     private func clearSearch() {
         onDismissSearch()
-        localFocused = false
+        externalFocused.wrappedValue = false
         isEditingSearch = false
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
+    }
+}
+
+// MARK: - Home Keyboard Bridge
+
+/// Observes the software keyboard off to the side so home's Liquid Glass
+/// controls never re-render on keyboard frame bursts (a pushed chat's keyboard
+/// includes). Reports a new reading only while home itself owns the keyboard;
+/// otherwise it keeps reporting `.inactive` and never mutates home state.
+private struct HomeKeyboardBridge: View {
+    let isActive: Bool
+    let onUpdate: (HomeKeyboardReading) -> Void
+    @StateObject private var keyboard = PsycheKeyboardObserver()
+
+    var body: some View {
+        let reading = isActive ? keyboard.reading : HomeKeyboardReading.inactive
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: reading) { newValue in
+                onUpdate(newValue)
+            }
+    }
+}
+
+// MARK: - Expandable Filter Strip
+
+/// Status-filter capsule strip shown while the top bar is expanded.
+///
+/// Clipped to its own viewport, which ends one gap to the left of the X
+/// button, so capsules can never draw over or past the X. A rightward drag
+/// started at the strip's leading edge fades the capsules out with the drag
+/// distance and collapses the bar on release (or springs back if the drag is
+/// short). While the strip is horizontally scrolled the drag belongs to the
+/// ScrollView instead.
+private struct HomeFilterStrip<Content: View>: View {
+    @Binding var isExpanded: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let content: () -> Content
+
+    @State private var collapseOffset: CGFloat = 0
+    @State private var didClaimDrag = false
+    @State private var dragStartX: CGFloat = 0
+    @State private var scrollOffset: CGFloat = 0
+
+    private static var collapseDistance: CGFloat { 72 }
+    private static var spaceName: String { "homeFilterStrip" }
+
+    private var collapseProgress: CGFloat {
+        min(max(collapseOffset / Self.collapseDistance, 0), 1)
+    }
+
+    private var spring: Animation {
+        PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            content()
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear {
+                                scrollOffset = proxy.frame(in: .named(Self.spaceName)).minX
+                            }
+                            .onChange(of: proxy.frame(in: .named(Self.spaceName)).minX) { minX in
+                                scrollOffset = minX
+                            }
+                    }
+                )
+        }
+        .coordinateSpace(name: Self.spaceName)
+        .contentShape(Rectangle())
+        .offset(x: collapseOffset)
+        .opacity(1 - collapseProgress)
+        .clipped()
+        .simultaneousGesture(collapseDrag)
+    }
+
+    private var collapseDrag: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                let dx = value.translation.width
+                if !didClaimDrag {
+                    // Claim only a rightward, mostly-horizontal pull that
+                    // starts with the strip at its leading edge.
+                    guard dx > 0,
+                          abs(dx) > abs(value.translation.height) * 1.2,
+                          scrollOffset >= -0.5 else { return }
+                    didClaimDrag = true
+                    dragStartX = dx
+                }
+                collapseOffset = min(max(dx - dragStartX, 0), Self.collapseDistance)
+            }
+            .onEnded { value in
+                guard didClaimDrag else { return }
+                didClaimDrag = false
+                let predicted = value.predictedEndTranslation.width - dragStartX
+                let shouldCollapse = collapseProgress >= 0.45 || predicted >= Self.collapseDistance
+                if shouldCollapse {
+                    withAnimation(spring) {
+                        isExpanded = false
+                    }
+                } else {
+                    withAnimation(spring) {
+                        collapseOffset = 0
+                    }
+                }
+            }
     }
 }

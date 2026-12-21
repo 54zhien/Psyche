@@ -510,17 +510,11 @@ struct ChatMessageRow: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             // Assistant label
             HStack(spacing: PsycheSpacing.xsPlus) {
-                PsycheIconView(systemName: "sparkles")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
-                                     Color(red: 0.6, green: 0.6, blue: 0.55)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .accessibilityHidden(true)
+                BotAvatarView(
+                    name: SoulStore.cachedMetadata.name.isEmpty ? "Psyche" : SoulStore.cachedMetadata.name,
+                    size: 18
+                )
+                .accessibilityHidden(true)
                 AssistantSoulName()
                     .font(PsycheTypography.titleMedium)
                     .foregroundStyle(PsycheColors.textPrimary)

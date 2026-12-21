@@ -129,7 +129,7 @@ struct HomeBotListRow: View {
     }
 
     private var avatar: some View {
-        SoulIconView(icon: bot.displayIcon, size: HomeDockMetrics.botRowHeight, botId: bot.id)
+        BotAvatarView(name: bot.name, size: HomeDockMetrics.botRowHeight)
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
             .overlay(alignment: .bottomTrailing) {
                 if isActive {

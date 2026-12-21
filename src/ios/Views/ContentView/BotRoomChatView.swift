@@ -492,16 +492,14 @@ struct BotRoomChatView: View {
                     .frame(width: 54, height: 54)
                     .background(PsycheColors.bgListIcon, in: Circle())
             } else {
-                ForEach(displayed) { bot in
-                    SoulIconView(icon: bot.displayIcon, size: 30, botId: bot.id)
-                        .frame(width: 44, height: 44)
-                        .background(PsycheColors.bgElevatedPrimary, in: Circle())
-                        .clipShape(Circle())
-                        .overlay {
-                            Circle()
-                                .strokeBorder(PsycheColors.bgCanvas, lineWidth: 2)
-                                .allowsHitTesting(false)
-                        }
+                ForEach(Array(displayed.enumerated()), id: \.element.id) { index, bot in
+                    BotAvatarView(
+                        name: bot.name,
+                        size: 44,
+                        ringColor: PsycheColors.bgCanvas,
+                        ringWidth: 2
+                    )
+                    .zIndex(Double(index))
                 }
             }
         }
@@ -546,7 +544,7 @@ struct BotRoomChatView: View {
     private var liveSpeakerBanner: some View {
         HStack(spacing: PsycheSpacing.sm) {
             if let speakerBot = activeSpeakerBot {
-                SoulIconView(icon: speakerBot.displayIcon, size: 22, botId: speakerBot.id)
+                BotAvatarView(name: speakerBot.name, size: 22)
                     .frame(width: 24, height: 24)
             }
             ProgressView()
@@ -603,7 +601,7 @@ struct BotRoomChatView: View {
                         applyMentionCompletion(bot.name)
                     } label: {
                         HStack(spacing: PsycheSpacing.xsPlus) {
-                            SoulIconView(icon: bot.displayIcon, size: 18, botId: bot.id)
+                            BotAvatarView(name: bot.name, size: 18)
                             Text(verbatim: "@\(bot.name)")
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
@@ -1002,7 +1000,7 @@ private struct BotRoomMessageRow: View {
 
     private var botBubble: some View {
         HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
-            SoulIconView(icon: bot?.displayIcon ?? "🤖", size: 30, botId: bot?.id)
+            BotAvatarView(name: bot?.name ?? "", size: 30)
                 .frame(width: 30, height: 30)
                 .padding(.top, 2)
 
@@ -1173,7 +1171,7 @@ struct BotRoomSettingsSheet: View {
                                 toggleMembership(botId: bot.id)
                             } label: {
                                 HStack(spacing: PsycheSpacing.smPlus) {
-                                    SoulIconView(icon: bot.displayIcon, size: 24, botId: bot.id)
+                                    BotAvatarView(name: bot.name, size: 24)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(verbatim: bot.name)
                                             .foregroundStyle(PsycheColors.textPrimary)

@@ -172,8 +172,6 @@ extension AIChatView {
             sessionTitle: sessionTitle,
             canEditTitle: titlePillSession != nil,
             soulName: soulName,
-            botIcon: vm.activeBotProfile?.displayIcon,
-            botId: vm.activeBotProfile?.id,
             botName: vm.activeBotProfile?.name,
             botSegmentIndex: vm.activeBotSegmentIndex,
             botSideThreadTitle: botSideThreadTitle,
@@ -242,14 +240,14 @@ extension AIChatView {
                    value: titleIsVisuallyLocked)
     }
 
-    /// WP-5: a Bot session shows its own identity (icon + Bot name) in the
+    /// WP-5: a Bot session shows its own identity (avatar + Bot name) in the
     /// navbar principal slot, with a compact Part badge once it has rolled
     /// past the first continuous segment. Legacy sessions keep the title text.
     @ViewBuilder
     private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
         if let botName = key.botName, !botName.isEmpty {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                SoulIconView(icon: key.botIcon ?? "", size: 20, botId: key.botId)
+                BotAvatarView(name: key.botName ?? "", size: 20)
                     .accessibilityHidden(true)
 
                 Text(verbatim: botName)

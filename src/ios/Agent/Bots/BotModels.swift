@@ -225,8 +225,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     let id: String
     var name: String
-    /// Emoji literal or `data:image/png;base64,...` URI (mirrors SoulMetadata.icon).
-    var icon: String
     /// Optional hex accent color string (e.g. "#7C5CFF") for UI tinting.
     var accentHex: String?
     /// One-line role description used in sidebar subtitle and Phase 2 group routing.
@@ -284,12 +282,9 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         set { isPrivate = (newValue == .private) }
     }
 
-    var displayIcon: String { icon.isEmpty ? "✨" : icon }
-
     init(
         id: String = UUID().uuidString,
         name: String,
-        icon: String = "",
         accentHex: String? = nil,
         roleSummary: String = "",
         isMain: Bool = false,
@@ -315,7 +310,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     ) {
         self.id = id
         self.name = name
-        self.icon = icon
         self.accentHex = accentHex
         self.roleSummary = roleSummary
         self.isMain = isMain
@@ -343,7 +337,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id
         case name
-        case icon
         case accentHex
         case roleSummary
         case isMain
@@ -374,7 +367,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
         accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex)
         roleSummary = try c.decodeIfPresent(String.self, forKey: .roleSummary) ?? ""
         isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
@@ -403,7 +395,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
-        try c.encode(icon, forKey: .icon)
         try c.encodeIfPresent(accentHex, forKey: .accentHex)
         try c.encode(roleSummary, forKey: .roleSummary)
         try c.encode(isMain, forKey: .isMain)
@@ -429,7 +420,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 
     // Cheap Equatable/Hashable following [T-ios-session-list-equatable-jank]:
-    // compare identity + short metadata fields and use updatedAt as proxy for heavy icon data URIs.
+    // compare identity + short metadata fields and use updatedAt as the change proxy.
     static func == (lhs: BotProfile, rhs: BotProfile) -> Bool {
         lhs.id == rhs.id
             && lhs.updatedAt == rhs.updatedAt

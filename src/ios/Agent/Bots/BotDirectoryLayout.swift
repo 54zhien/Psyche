@@ -6,7 +6,6 @@
 //
 //      <psycheAppGroupRoot>/bots/<botId>/
 //          SOUL.md
-//          SOUL.icon.png
 //          workspace/
 //          memory/BOT_MEMORY.md
 //          browser/

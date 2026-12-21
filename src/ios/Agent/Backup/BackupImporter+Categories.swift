@@ -329,7 +329,7 @@ extension BackupImporter {
             BotDirectoryLayout.ensureDirectories(for: id)
             if let bot = await store.getBot(id) {
                 await MainActor.run {
-                    SoulStore.ensureExists(for: bot.id, defaultName: bot.name, icon: bot.icon,
+                    SoulStore.ensureExists(for: bot.id, defaultName: bot.name,
                                            style: "", lang: "auto", body: "")
                 }
             }

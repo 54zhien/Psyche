@@ -155,69 +155,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // [T-soul-custom-icon] Parametric avatar token OR empty for the
-        // default sparkle. Accepted stored values:
-        //   • `greek:<name>` — Flat Greek avatar (e.g. `greek:zeus`).
-        //   • `grok:<shape>:<color>` — original Grok Bot avatar (the color
-        //     is optional and defaults to black, e.g. `grok:sphere:black`).
-        //   • `""` — default sparkle.
-        // Anything else is rejected with a validation error. Clearing
-        // (empty string) restores the default sparkle.
-        r.register(ClosureField(
-            path: "soul.icon",
-            displayName: "Soul icon",
-            // The description IS the API doc — `psyche-config topic-help soul`
-            // renders it verbatim, so every accepted form is spelled out with
-            // a runnable example.
-            description: "The Soul's identity icon — also called its avatar, its persona image, or its "
-                + "character image (中文：角色形象 / 图标 / 头像). All of those refer to THIS one setting; "
-                + "there is no separate avatar field. Shown beside the assistant name in the chat header, "
-                + "in the session list, and on the Soul settings card.\n"
-                + "\n"
-                + "Accepts a parametric avatar token or an empty string:\n"
-                + "  • Flat Greek avatar: greek:<name>, where <name> is one of zeus, hera, poseidon, "
-                + "demeter, athena, apollo, artemis, ares, aphrodite, hephaestus, hermes, dionysus, "
-                + "hades, persephone, hestia. Example: \"greek:zeus\".\n"
-                + "  • Original Grok Bot avatar: grok:<shape>:<color> (color optional, defaults to black). "
-                + "Example: \"grok:sphere:black\".\n"
-                + "  • Empty string \"\" restores the default sparkle.\n"
-                + "\n"
-                + "Choosing an avatar in Settings → Soul or the Bot editor writes the same token.\n"
-                + "\n"
-                + "EXAMPLES (note the value is JSON, so the string needs its own quotes)\n"
-                + "  psyche-config set soul.icon '\"greek:zeus\"'\n"
-                + "  psyche-config set soul.icon '\"grok:sphere:orange\"'\n"
-                + "  psyche-config set soul.icon '\"\"'    # back to the default sparkle",
-            valueSchema: .string(maxLength: 128),
-            // .sensitive: this is the assistant's visible identity, so an
-            // explicit confirmation is worthwhile.
-            risk: .sensitive,
-            // Token values are stored verbatim in the audit log, so `audit
-            // revert` can restore the previous icon.
-            revertable: true,
-            readable: ConfigReadable(.image),
-            reader: { .string(currentFile().metadata.icon) },
-            writer: { v in
-                guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
-                let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-                // Empty clears back to the default sparkle.
-                guard !trimmed.isEmpty else {
-                    try updateMetadata { $0.icon = "" }
-                    return
-                }
-                if let god = FlatGreekGod.parse(icon: trimmed) {
-                    try updateMetadata { $0.icon = god.iconToken }
-                    return
-                }
-                if let grok = GrokAvatarIdentity.parse(icon: trimmed) {
-                    try updateMetadata { $0.icon = grok.token }
-                    return
-                }
-                throw ConfigError.invalidValue(
-                    "icon must be a greek:<name> or grok:<shape>:<color> token, or empty for the default sparkle")
-            }
-        ))
-
         r.register(ClosureField(
             path: "soul.lang",
             displayName: "Soul language preference",

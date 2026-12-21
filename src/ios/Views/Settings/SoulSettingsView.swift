@@ -10,13 +10,6 @@ struct SoulSettingsView: View {
     }
 
     @State private var name: String = SoulMetadata.default.name
-    /// [T-soul-custom-icon] The user's identity icon: a Flat Greek avatar
-    /// token (`greek:<name>`), an original Grok Bot token
-    /// (`grok:<shape>:<color>`), or empty for the default sparkle.
-    @State private var icon: String = SoulMetadata.default.icon
-    @State private var showIconOptions = false
-    @State private var showGreekPicker = false
-    @State private var showGrokPicker = false
     @State private var style: String = SoulMetadata.default.style
     @State private var lang: String = SoulMetadata.default.lang
     @State private var bodyText: String = ""
@@ -124,11 +117,6 @@ struct SoulSettingsView: View {
         } message: {
             Text(AppLocalized("Restore default SOUL.md? Your current personality will be replaced."))
         }
-        .modifier(SoulIconEditing(
-            icon: $icon,
-            showGreekPicker: $showGreekPicker,
-            showGrokPicker: $showGrokPicker
-        ))
         .overlay(alignment: .bottom) {
             if didJustSave {
                 Text(AppLocalized("Saved"))
@@ -145,54 +133,14 @@ struct SoulSettingsView: View {
 
     // MARK: - Subviews
 
-    /// Flat Greek and Grok avatars fill the 72pt header (their artwork
-    /// already carries its own margins); the default sparkle renders at 40pt.
-    private var profileIconSize: CGFloat {
-        if FlatGreekGod.parse(icon: icon) != nil || GrokAvatarIdentity.parse(icon: icon) != nil {
-            return 72
-        }
-        return 40
-    }
-
     private var languageLabel: String {
         Self.langOptions.first { $0.value == lang }?.label ?? lang
     }
 
     private var profileHeader: some View {
         VStack(spacing: PsycheSpacing.sm) {
-            Button {
-                showIconOptions = true
-            } label: {
-                SoulIconView(icon: icon, size: profileIconSize, botId: botId)
-                    .frame(width: 72, height: 72)
-                    .background(PsycheSettingsHairline.cardFill, in: Circle())
-                    .clipShape(Circle())
-                    .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
-                    .contentShape(Circle())
-                    .overlay(alignment: .bottomTrailing) {
-                        PsycheIconView(.pencil, size: 13)
-                            .foregroundStyle(PsycheColors.iconPrimary)
-                            .frame(width: 24, height: 24)
-                            .background(PsycheSettingsHairline.cardFill, in: Circle())
-                            .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-            .accessibilityLabel(AppLocalized("Change icon"))
-            // [T-soul-custom-icon] Attached to the BUTTON, not to the whole
-            // page. A confirmationDialog anchors its popover to the view it
-            // is attached to, so hanging it off the Form (as this first did)
-            // pointed the arrow at the middle of the page — visibly at the
-            // Style row — instead of at the icon the user tapped.
-            .confirmationDialog(AppLocalized("Change icon"), isPresented: $showIconOptions) {
-                Button(AppLocalized("Choose Greek Avatar…")) { showGreekPicker = true }
-                Button(AppLocalized("Choose Grok Avatar…")) { showGrokPicker = true }
-                Button(AppLocalized("Cancel"), role: .cancel) {}
-            } message: {
-                Text(AppLocalized("Pick an animated Flat Greek avatar or an original Grok Bot avatar. The Greek picker's Default tile restores the default sparkle."))
-            }
+            BotAvatarView(name: name.isEmpty ? "Psyche" : name, size: 72)
+                .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
             Text(verbatim: name.isEmpty ? "Psyche" : name)
                 .font(PsycheTypography.titleLarge.weight(.bold))
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -271,8 +219,7 @@ struct SoulSettingsView: View {
             metadata: SoulMetadata(
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 style: style,
-                lang: lang,
-                icon: icon
+                lang: lang
             ),
             body: bodyText
         )
@@ -285,7 +232,6 @@ struct SoulSettingsView: View {
     private func reload() {
         let file = SoulStore.load(botId: botId) ?? SoulStore.load() ?? SoulFile(metadata: .default, body: "")
         name = file.metadata.name
-        icon = file.metadata.icon
         style = file.metadata.style
         lang = file.metadata.lang
         bodyText = file.body
@@ -300,7 +246,6 @@ struct SoulSettingsView: View {
             if let botId, var bot = BotStore.shared.bot(id: botId) {
                 let trimmed = f.metadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { bot.name = trimmed }
-                bot.icon = f.metadata.icon
                 Task { @MainActor in
                     await BotStore.shared.updateBot(bot, soulFile: f)
                 }
@@ -349,32 +294,5 @@ struct SoulSettingsView: View {
 
     private final class LoadedFileRef: ObservableObject {
         var value: SoulFile = SoulFile(metadata: .default, body: "")
-    }
-}
-
-/// [T-soul-custom-icon] The icon picker's presentation chain, lifted out of
-/// `SoulSettingsView.body`.
-///
-/// Not a style choice: inlining these presentation modifiers pushed the
-/// `body` expression past what the type-checker will solve ("unable to
-/// type-check this expression in reasonable time"). A ViewModifier gives the
-/// solver a fresh, small expression to work on.
-private struct SoulIconEditing: ViewModifier {
-    @Binding var icon: String
-    @Binding var showGreekPicker: Bool
-    @Binding var showGrokPicker: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: $showGreekPicker) {
-                FlatGreekGodPickerSheet(selectedIcon: icon) { chosen in
-                    icon = chosen
-                }
-            }
-            .sheet(isPresented: $showGrokPicker) {
-                GrokAvatarPickerSheet(selectedIcon: icon) { chosen in
-                    icon = chosen
-                }
-            }
     }
 }
