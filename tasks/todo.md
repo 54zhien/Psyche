@@ -269,10 +269,14 @@
 - [x] 删除旧 Olympus 接口与 CI/文档/检查引用（保留 Grok 共享运行时）
 - [x] 删除 minis 遗留入口、emoji/图片头像渲染与兼容字段（处理房间 emoji 图标回退）
 - [x] 静态检查（git diff --check / 符号穷举 / 括号平衡）并核对 CI 静态测试源码扫描断言
-- [ ] 提交 push + CI ios-build.yml 成功 + 下载 IPA 替换旧包并报告
+- [x] 提交 push + CI ios-build.yml 成功 + 下载 IPA 替换旧包并报告
 
 ### 验证
-- [ ] （待填）
+- [x] 静态检查：`git diff --check` 通过；修改的 21 个 Swift 文件括号/字符串平衡；`rg` 穷举确认无 `SoulIconImage` / `SoulIconSource` / `OlympusGod` / `OlympusAvatar*` / `OlympusEngine` / `OlympusRig` / `OlympusDecor` / `rawEmoji` / `photoItem` 等残留引用，`SoulIconView` 无 `cornerRadius:` 调用，`SoulMetadata(` 仅剩三参调用
+- [x] CI `ios-build.yml` 50731188095 success（`16a27b6`）：Grok / Flat Greek / Pure Bot 等静态检查与 Xcode 构建全过；`Grok Avatar Preview` 50731188137、`Flat Greek Avatar Preview` 50731188071 均 success
+- [x] 新 IPA：`artifacts/ipa/Psyche-0.1.0-16a27b6-unsigned.ipa`（93,749,145 B，SHA-256 `2a6503903017c90e5f21030806305289ac40bebd4f6e5ab62e066b212c15baf1`），旧 `9cafb30` 包已删除
 
 ### Review
-- （待填）
+- 第六轮已交付：侧边胶囊触摸穿透修复（`82ef11a`）、合并 `feat/flat-greek-avatars`（`e341b64`）、删除旧 Olympus 与 minis 头像接口（`16a27b6`）。
+- 头像现只剩 Flat Greek 与 Grok：`SoulIconView` 仅识别 `greek:<name>` / `grok:<shape>:<color>`，其余回退默认 sparkle；`soul.icon` 只接受 token 或空串。房间 `room.icon` 的 emoji 回退改为纯 `Text`。
+- 待真机确认：对话页所有按钮/退出恢复可点、右缘胶囊单指可点且不吞下层触摸、Soul 设置与 Bot 编辑页仅显示 Greek/Grok 选择入口。
