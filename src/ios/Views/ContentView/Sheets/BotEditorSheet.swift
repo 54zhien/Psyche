@@ -59,6 +59,7 @@ struct BotEditorSheet: View {
     @State private var didLoadSoul = false
     @State private var isSaving = false
     @State private var presentedFeature: BotFeatureDestination?
+    @State private var showGrokPicker = false
 
     private static let quickIcons = ["✨", "🤖", "💻", "📚", "🎨", "🔍", "🔒", "⚡️"]
 
@@ -145,6 +146,11 @@ struct BotEditorSheet: View {
             }
             .sheet(item: $presentedFeature) { feature in
                 featureSheet(feature)
+            }
+            .sheet(isPresented: $showGrokPicker) {
+                GrokAvatarPickerSheet(selectedIcon: icon) { chosen in
+                    icon = chosen
+                }
             }
             .onChange(of: inheritAllMCPServers) { inherit in
                 guard !inherit, selectedMCPIds.isEmpty else { return }
@@ -258,6 +264,8 @@ struct BotEditorSheet: View {
                     .autocorrectionDisabled()
             }
 
+            grokAvatarRow
+
             greekAvatarRow
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -295,36 +303,57 @@ struct BotEditorSheet: View {
         }
     }
 
-    /// Animated Greek avatar strip. Tapping a god stores its `greek:<name>`
-    /// token in `icon`; `SoulIconView` renders the token everywhere the icon
-    /// appears (chat header, Soul Settings, this preview).
+    /// Original Grok Bot avatars. The preview mirrors the current `icon` (or
+    /// the default sphere/black while another icon kind is selected); the
+    /// picker sheet writes `grok:<shape>:<color>` tokens into `icon` as soon
+    /// as a shape or color is tapped.
+    private var grokAvatarRow: some View {
+        let selected = GrokAvatarIdentity.parse(icon: icon)
+        let preview = selected ?? GrokAvatarIdentity(shape: .sphere, colorID: "black")
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Grok avatars")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: PsycheSpacing.sm) {
+                GrokAvatarView(
+                    identity: preview,
+                    size: 34,
+                    animated: selected != nil,
+                    botId: selected != nil ? existingBot?.id : nil
+                )
+                .frame(width: 40, height: 40)
+                .background(
+                    RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
+                        .fill(selected != nil
+                              ? PsycheColors.textAccent.opacity(0.16)
+                              : PsycheColors.bgTertiary)
+                )
+
+                Button("Choose Grok avatar…") { showGrokPicker = true }
+                    .buttonStyle(.borderless)
+
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    /// Animated Flat Greek avatar strip. Tapping a god stores its
+    /// `greek:<name>` token in `icon`; `SoulIconView` renders the token
+    /// everywhere the icon appears (chat header, Soul Settings, this preview).
+    /// "Default" clears the token back to the default sparkle.
     private var greekAvatarRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Greek avatars")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PsycheSpacing.sm) {
-                    ForEach(OlympusGod.allCases) { god in
-                        Button {
-                            icon = god.iconToken
-                        } label: {
-                            OlympusAvatarView(god: god, size: 34)
-                                .frame(width: 40, height: 40)
-                                .background(
-                                    RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-                                        .fill(icon == god.iconToken
-                                              ? PsycheColors.textAccent.opacity(0.16)
-                                              : PsycheColors.bgTertiary)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: god.displayName))
-                        .accessibilityAddTraits(icon == god.iconToken ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 2)
+            FlatGreekGodPicker(
+                selected: FlatGreekGod.parse(icon: icon),
+                style: .strip,
+                showsNone: true
+            ) { god in
+                icon = god?.iconToken ?? ""
             }
         }
     }

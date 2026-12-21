@@ -2,10 +2,11 @@
 //  OlympusActivityCenter.swift
 //  Psyche - activity → Olympus avatar state mapping.
 //
-//  One place decides which animation state each Olympus Bot should be in:
-//  agent loop, live tool call, approval prompt, scheduled/delegated work,
-//  room turn/activity, and paused profile. Every animated Olympus avatar
-//  observes `states` and plays the closest supported Olympus state.
+//  One place decides which animation state each Olympus or Grok Bot should
+//  be in: agent loop, live tool call, approval prompt, scheduled/delegated
+//  work, room turn/activity, and paused profile. Every animated parametric
+//  avatar observes `states` and plays the closest supported runtime state
+//  from the shared 53-state Grok recipe table.
 //
 
 import Combine
@@ -15,7 +16,9 @@ import Foundation
 final class OlympusActivityCenter: ObservableObject {
     static let shared = OlympusActivityCenter()
 
-    /// Keyed by `BotProfile.id`. Only Bots whose icon is an Olympus `greek:<god>` token appear.
+    /// Keyed by `BotProfile.id`. Only Bots whose icon is a `greek:<god>` token
+    /// (Flat Greek or legacy Olympus) or a Grok `grok:<shape>:<color>` token
+    /// appear.
     @Published private(set) var states: [String: String] = [:]
 
     private let bots = BotStore.shared
@@ -104,7 +107,9 @@ final class OlympusActivityCenter: ObservableObject {
 
     private func recompute() {
         var next: [String: String] = [:]
-        for bot in bots.bots where OlympusGod.parse(icon: bot.displayIcon) != nil {
+        for bot in bots.bots where FlatGreekGod.parse(icon: bot.displayIcon) != nil
+            || OlympusGod.parse(icon: bot.displayIcon) != nil
+            || GrokAvatarIdentity.parse(icon: bot.displayIcon) != nil {
             next[bot.id] = computeState(for: bot)
         }
         if next != states {

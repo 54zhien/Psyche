@@ -66,10 +66,49 @@ jobs:
           set -euo pipefail
           xcrun swiftc src/ios/Agent/Bots/OlympusGeometry.swift \
             src/ios/Agent/Bots/OlympusRig.swift \
+            src/ios/Agent/Bots/OlympusClips.generated.swift \
+            src/ios/Agent/Bots/OlympusStates.generated.swift \
+            src/ios/Agent/Bots/OlympusFace.swift \
+            src/ios/Agent/Bots/OlympusMotion.swift \
+            src/ios/Agent/Bots/OlympusDecor.swift \
             src/ios/Agent/Bots/OlympusEngine.swift \
             src/ios/PsycheTests/Standalone/OlympusAvatarChecks.swift \
             -o "$RUNNER_TEMP/psyche-olympus-avatar-checks"
           "$RUNNER_TEMP/psyche-olympus-avatar-checks"
+
+      - name: Verify original Grok Bot avatars
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/GrokShapeGeometry.generated.swift \
+            src/ios/Agent/Bots/GrokShapeKit.swift \
+            src/ios/Agent/Bots/GrokFaceData.generated.swift \
+            src/ios/Agent/Bots/GrokFaceKit.swift \
+            src/ios/Agent/Bots/GrokDecorKit.swift \
+            src/ios/Agent/Bots/GrokAvatarCatalog.swift \
+            src/ios/Agent/Bots/OlympusGeometry.swift \
+            src/ios/Agent/Bots/OlympusRig.swift \
+            src/ios/Agent/Bots/OlympusClips.generated.swift \
+            src/ios/Agent/Bots/OlympusStates.generated.swift \
+            src/ios/Agent/Bots/OlympusFace.swift \
+            src/ios/Agent/Bots/OlympusMotion.swift \
+            src/ios/Agent/Bots/OlympusDecor.swift \
+            src/ios/Agent/Bots/OlympusEngine.swift \
+            src/ios/Agent/Bots/GrokEngine.swift \
+            src/ios/PsycheTests/Standalone/GrokAvatarChecks.swift \
+            -o "$RUNNER_TEMP/psyche-grok-avatar-checks"
+          "$RUNNER_TEMP/psyche-grok-avatar-checks"
+
+      - name: Verify flat Greek avatars
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O src/ios/Agent/Bots/FlatGreekModel.swift \
+            src/ios/Agent/Bots/FlatGreekGeometry.swift \
+            src/ios/Agent/Bots/FlatGreekFace.swift \
+            src/ios/Agent/Bots/FlatGreekEngine.swift \
+            src/ios/Agent/Bots/FlatGreekCatalog.swift \
+            src/ios/PsycheTests/Standalone/FlatGreekChecks.swift \
+            -o "$RUNNER_TEMP/psyche-flat-greek-checks"
+          "$RUNNER_TEMP/psyche-flat-greek-checks"
 
       - name: Verify Phase 1 Bot models
         run: |

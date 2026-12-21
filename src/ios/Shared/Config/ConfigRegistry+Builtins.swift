@@ -265,6 +265,18 @@ extension ConfigRegistry {
                     try updateMetadata { $0.icon = trimmed }
                     return
                 }
+                // Parametric avatar tokens are valid stored icons. Greek:
+                // `greek:<name>`. Original Grok Bot: `grok:<shape>:<color>`
+                // (or `grok:<shape>`, which resolves to the default black).
+                if FlatGreekGod.parse(icon: trimmed) != nil
+                    || OlympusGod.parse(icon: trimmed) != nil {
+                    try updateMetadata { $0.icon = trimmed }
+                    return
+                }
+                if let grok = GrokAvatarIdentity.parse(icon: trimmed) {
+                    try updateMetadata { $0.icon = grok.token }
+                    return
+                }
                 // An image source that reached the writer unresolved means the
                 // async resolve step was skipped. Fail loudly rather than
                 // storing a path that would dangle.
