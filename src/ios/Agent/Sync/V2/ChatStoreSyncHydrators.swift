@@ -963,39 +963,14 @@ enum ChatStoreSyncHydrators {
             logger.info("[SyncCore] buildSoul: SOUL.md missing on disk, skipping push")
             return nil
         }
-        // [T-soul-icon-sidecar] The icon's bytes now live in SOUL.icon.png and
-        // the frontmatter holds only the filename — but the wire format is
-        // deliberately UNCHANGED, still one self-contained `contentMarkdown`
-        // blob with the icon inlined as base64. Two reasons: no CloudKit
-        // schema change, and a peer running a build that predates the sidecar
-        // still receives a working icon instead of a dangling filename that
-        // means nothing in its own container.
-        //
-        // So read through SoulStore (which folds the sidecar back in) rather
-        // than shipping the raw file, whose `icon: "SOUL.icon.png"` would
-        // arrive as an unresolvable reference.
         guard let file = await MainActor.run(body: { SoulStore.load() }) else {
             logger.info("[SyncCore] buildSoul: SOUL.md unreadable, skipping push")
             return nil
         }
-        let text = await MainActor.run { SoulStore.serializedForWire(file) }
+        let text = await MainActor.run { SoulMDParser.serialize(file) }
         // Use the file's mtime as updatedAt so a peer's older snapshot
         // can't clobber a locally newer edit just because clocks drift.
-        //
-        // [T-soul-icon-sidecar] Take the LATER of SOUL.md and the icon
-        // sidecar. `SoulStore.save` rewrites SOUL.md on every change so its
-        // mtime normally already moves, but the record's payload now depends
-        // on two files: if the sidecar is ever the only one to change, an
-        // mtime read from SOUL.md alone would date the push to before the edit
-        // it carries and let a peer's older copy win LWW.
-        let iconURL = await MainActor.run { SoulStore.iconFileURL }
-        let mtime: Date = {
-            func modified(_ u: URL) -> Date? {
-                (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
-            }
-            let dates = [modified(url), modified(iconURL)].compactMap { $0 }
-            return dates.max() ?? Date()
-        }()
+        let mtime = ((try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date) ?? Date()
         let synced = SyncedSoul(contentMarkdown: text, updatedAt: mtime)
         return SyncableTypeRegistry.shared.metadata(for: "SoulV2")?.buildPortable(synced)
     }

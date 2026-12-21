@@ -52,10 +52,6 @@ enum BotDirectoryLayout {
         botRoot(for: botId).appendingPathComponent("SOUL.md")
     }
 
-    nonisolated static func soulIconURL(for botId: String) -> URL {
-        botRoot(for: botId).appendingPathComponent(SoulIconImage.sidecarName)
-    }
-
     nonisolated static func workspaceDir(for botId: String) -> URL {
         botRoot(for: botId).appendingPathComponent("workspace", isDirectory: true)
     }

@@ -6,7 +6,7 @@
 //  3D primitives (ellipsoids, extruded outlines), projecting them with an
 //  orthographic camera, and filling the projected silhouettes flat. There is
 //  no mesh renderer and no stored artwork: every frame is computed from the
-//  rig plus a pose, which is what makes `OlympusEngine.frame(...)` a pure,
+//  rig plus a pose, which is what makes `GrokEngine.frame(...)` a pure,
 //  deterministic function of time.
 //
 //  Foundation only — the standalone CI checks compile this file without

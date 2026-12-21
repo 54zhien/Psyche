@@ -11,7 +11,7 @@
 //
 // Standalone (`swift BackupPackageNameTests.swift`) because the PsycheTests
 // target has a pre-existing compile break — same rationale and directory as
-// BackupZipContainmentTests / SoulIconSourceTests.
+// BackupZipContainmentTests.
 //
 // The two functions under test are pure and depend on nothing but Foundation,
 // so rather than reproducing them (and letting the copy drift), the test

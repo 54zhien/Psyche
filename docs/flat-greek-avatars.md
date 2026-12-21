@@ -1,6 +1,6 @@
 # Flat Greek 希腊神头像（iOS）· v3
 
-Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v3 在 v2「Cel-shaded clay / enamel relics（平涂陶土与珐琅浮雕）」基础上把每位神的身体升级成其神域象征的形态（Domain-form clay gods），并加上头饰之外的身体服饰与勋章。每一帧由 `Foundation` 纯数学实时算出，只包含不透明纯色多边形填充——没有渐变、模糊、滤镜、描边叠加、蒙版或位图资源；所谓「体积」全部来自硬边月牙阴影和斜面挤出。它替代了 App 内旧的 Olympus 渲染器（旧 `Olympus*.swift` 保留作为 legacy / 参考）。
+Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v3 在 v2「Cel-shaded clay / enamel relics（平涂陶土与珐琅浮雕）」基础上把每位神的身体升级成其神域象征的形态（Domain-form clay gods），并加上头饰之外的身体服饰与勋章。每一帧由 `Foundation` 纯数学实时算出，只包含不透明纯色多边形填充——没有渐变、模糊、滤镜、描边叠加、蒙版或位图资源；所谓「体积」全部来自硬边月牙阴影和斜面挤出。它替代了 App 内旧的 Olympus 渲染器（旧渲染器与旧 `OlympusAvatarView` / `OlympusEngine` / `OlympusRig` / `OlympusDecor` 已删除）。
 
 ## v3 造型升级：神域形态与全身配饰
 
@@ -70,7 +70,7 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v3 在 v
 | `src/ios/PsycheTests/Standalone/FlatGreekChecks.swift` | 独立 Swift 检查（不依赖 XCTest / SwiftUI，当前 8850 条断言） |
 | `src/ios/PsycheTests/Standalone/FlatGreekContactSheet.swift` | 纯 HTML/SVG 联系表预览（symbol/use 复用，约 2 MB） |
 
-旧的 `Olympus*.swift` / `Grok*.swift` 仍参与编译（fallback / reference），不要删除。
+旧的 Olympus 渲染器已删除；`Grok*.swift` 以及 Grok 仍依赖的共享运行时 `OlympusGeometry.swift`、`OlympusClips.generated.swift`、`OlympusStates.generated.swift`、`OlympusFace.swift`、`OlympusMotion.swift` 继续参与编译，不要删除。
 
 ## 调色板
 
@@ -85,7 +85,7 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v3 在 v
 
 ## Token 与 15 位神
 
-图标值写入 SOUL.md frontmatter：`icon: "greek:<god>"`，解析用 `FlatGreekGod.parse(icon:)`（大小写不敏感、忽略首尾空白）。`SoulIconView` 优先按 `FlatGreekGod.parse` 渲染 `FlatGreekAvatarView`，失败才回退；不生成图片侧车文件。`ConfigRegistry` 的 `soul.icon` 写入已接受 `greek:<name>` token。
+图标值写入 SOUL.md frontmatter：`icon: "greek:<god>"`，解析用 `FlatGreekGod.parse(icon:)`（大小写不敏感、忽略首尾空白）。`SoulIconView` 按 `FlatGreekGod.parse` 渲染 `FlatGreekAvatarView`，按 `GrokAvatarIdentity.parse` 渲染 `GrokAvatarView`，其余回退到默认 sparkle；不再支持 emoji / 图片头像，也不生成侧车文件。`ConfigRegistry` 的 `soul.icon` 只接受 `greek:<name>` / `grok:<shape>:<color>` token 或空串。
 
 神名单（rawValue）：`zeus`、`hera`、`poseidon`、`demeter`、`athena`、`apollo`、`artemis`、`ares`、`aphrodite`、`hephaestus`、`hermes`、`dionysus`、`hades`、`persephone`、`hestia`。
 
@@ -108,10 +108,10 @@ Soul / Bot 的希腊神话动态头像，覆盖 15 位奥林匹斯神。v3 在 v
 ## 集成位置
 
 - `src/ios/Agent/Session/SoulStore.swift`：`SoulIconView` 识别 `greek:<god>` → `FlatGreekAvatarView`。
-- `src/ios/Views/Settings/SoulSettingsView.swift`：Soul 设置里用 `FlatGreekGodPickerSheet` 选择，保存 `god.iconToken`。
-- `src/ios/Views/ContentView/Sheets/BotEditorSheet.swift`：Bot 编辑页 "Greek avatars" 横向条（`FlatGreekGodPicker(style: .strip)`），"Default" 清空 token。
-- `src/ios/Views/Chat/ChatExportRenderer.swift`：导出时希腊头像按图形头像填满圆框。
-- `src/ios/Agent/Bots/OlympusActivityCenter.swift`：共享活动状态源，无需改动（`rawState(for:)` 已覆盖 15 位 `greek:` 图标）。
+- `src/ios/Views/Settings/SoulSettingsView.swift`：Soul 设置里用 `FlatGreekGodPickerSheet`（含 "Default" 清空项）与 `GrokAvatarPickerSheet` 选择，保存 token。
+- `src/ios/Views/ContentView/Sheets/BotEditorSheet.swift`：Bot 编辑页 "Greek avatars" 横向条（`FlatGreekGodPicker(style: .strip, showsNone: true)`）与 Grok 头像选择；已移除旧 emoji 输入框和快捷 emoji 行。
+- `src/ios/Views/Chat/ChatExportRenderer.swift`：导出时 Flat Greek / Grok 头像按图形头像填满圆框。
+- `src/ios/Agent/Bots/OlympusActivityCenter.swift`：共享活动状态源，只为 Flat Greek / Grok 两类头像计算状态（`rawState(for:)` 已覆盖 15 位 `greek:` 图标）。
 
 ## 如何添加一位神
 

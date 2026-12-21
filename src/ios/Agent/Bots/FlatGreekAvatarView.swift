@@ -425,7 +425,8 @@ struct FlatGreekGodPickerSheet: View {
     var body: some View {
         NavigationStack {
             FlatGreekGodPicker(
-                selected: FlatGreekGod.parse(icon: selectedIcon)
+                selected: FlatGreekGod.parse(icon: selectedIcon),
+                showsNone: true
             ) { god in
                 onPick(god?.iconToken ?? "")
                 dismiss()

@@ -179,7 +179,8 @@ struct HomeRoomAvatarView: View {
     }
 
     private var fallbackAvatar: some View {
-        SoulIconView(icon: room.icon.isEmpty ? "💬" : room.icon, size: size * 0.48)
+        Text(room.icon.isEmpty ? "💬" : room.icon)
+            .font(.system(size: size * 0.48))
             .frame(width: size, height: size)
             .background(Circle().fill(PsycheColors.bgListIcon))
             .clipShape(Circle())

@@ -2,7 +2,7 @@
 //  OlympusActivityCenter.swift
 //  Psyche - activity → Olympus avatar state mapping.
 //
-//  One place decides which animation state each Olympus or Grok Bot should
+//  One place decides which animation state each Flat Greek or Grok Bot should
 //  be in: agent loop, live tool call, approval prompt, scheduled/delegated
 //  work, room turn/activity, and paused profile. Every animated parametric
 //  avatar observes `states` and plays the closest supported runtime state
@@ -16,9 +16,8 @@ import Foundation
 final class OlympusActivityCenter: ObservableObject {
     static let shared = OlympusActivityCenter()
 
-    /// Keyed by `BotProfile.id`. Only Bots whose icon is a `greek:<god>` token
-    /// (Flat Greek or legacy Olympus) or a Grok `grok:<shape>:<color>` token
-    /// appear.
+    /// Keyed by `BotProfile.id`. Only Bots whose icon is a Flat Greek
+    /// `greek:<god>` token or a Grok `grok:<shape>:<color>` token appear.
     @Published private(set) var states: [String: String] = [:]
 
     private let bots = BotStore.shared
@@ -65,27 +64,6 @@ final class OlympusActivityCenter: ObservableObject {
         return states[botId] ?? "idle"
     }
 
-    /// Resolved Olympus avatar state for a Bot.
-    func state(for botId: String?) -> OlympusAvatarState {
-        Self.avatarState(for: rawState(for: botId))
-    }
-
-    /// Maps Psyche activity categories onto the six poses the Olympus engine
-    /// can render. Active work stays visibly busy (`thinking`), waiting or
-    /// failed turns look alert (`surprised`), and paused Bots rest (`sleepy`).
-    static func avatarState(for raw: String) -> OlympusAvatarState {
-        switch raw {
-        case "sleeping", "sleepy": return .sleepy
-        case "waiting", "failed", "surprised": return .surprised
-        case "happy", "finished": return .happy
-        case "wave": return .wave
-        case "thinking", "streaming", "working", "searching", "controlling",
-             "running", "reading", "coding", "writing", "computing":
-            return .thinking
-        default: return .idle
-        }
-    }
-
     // MARK: - Change coalescing
 
     private func handleChange(refreshMap: Bool) {
@@ -108,7 +86,6 @@ final class OlympusActivityCenter: ObservableObject {
     private func recompute() {
         var next: [String: String] = [:]
         for bot in bots.bots where FlatGreekGod.parse(icon: bot.displayIcon) != nil
-            || OlympusGod.parse(icon: bot.displayIcon) != nil
             || GrokAvatarIdentity.parse(icon: bot.displayIcon) != nil {
             next[bot.id] = computeState(for: bot)
         }

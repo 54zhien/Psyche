@@ -61,8 +61,6 @@ struct BotEditorSheet: View {
     @State private var presentedFeature: BotFeatureDestination?
     @State private var showGrokPicker = false
 
-    private static let quickIcons = ["✨", "🤖", "💻", "📚", "🎨", "🔍", "🔒", "⚡️"]
-
     init(existingBot: BotProfile?, initialIsPrivate: Bool = false, onSaved: @escaping (BotProfile) -> Void) {
         self.existingBot = existingBot
         self.onSaved = onSaved
@@ -202,7 +200,7 @@ struct BotEditorSheet: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
             } else {
-                Text("Choose a template to fill in the name, role, personality and icon. You can edit every field afterwards.")
+                Text("Choose a template to fill in the name, role and personality. You can edit every field afterwards.")
             }
         }
     }
@@ -210,19 +208,7 @@ struct BotEditorSheet: View {
     private func applyTemplate(_ template: BotTemplate) {
         name = template.localizedName
         roleSummary = template.localizedSummary
-        icon = Self.iconEmoji(for: template)
         soulBody = Self.bodyFittingTokenLimit(template.instructions)
-    }
-
-    private static func iconEmoji(for template: BotTemplate) -> String {
-        switch template.icon {
-        case "IconChartBar": return "📊"
-        case "IconZoomQuestion": return "🔍"
-        case "IconUsersGroup": return "👥"
-        case "IconCalendarTime": return "🗓️"
-        case "IconListCheck": return "✅"
-        default: return template.icon.isEmpty ? "✨" : template.icon
-        }
     }
 
     /// Truncates a template's prompt on a word boundary so the SOUL.md body stays within the token cap.
@@ -249,8 +235,6 @@ struct BotEditorSheet: View {
 
     private var identitySection: some View {
         Section {
-            TextField("Name", text: $name)
-
             HStack(spacing: PsycheSpacing.md) {
                 SoulIconView(icon: icon, size: 36, botId: existingBot?.id)
                     .frame(width: 40, height: 40)
@@ -259,35 +243,12 @@ struct BotEditorSheet: View {
                             .fill(PsycheColors.bgListIcon)
                     )
 
-                TextField("Emoji, image, or greek:zeus", text: $icon)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                TextField("Name", text: $name)
             }
 
             grokAvatarRow
 
             greekAvatarRow
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PsycheSpacing.sm) {
-                    ForEach(Self.quickIcons, id: \.self) { emoji in
-                        Button {
-                            icon = emoji
-                        } label: {
-                            Text(emoji)
-                                .font(.system(size: 21))
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-                                        .fill(icon == emoji ? PsycheColors.textAccent.opacity(0.16) : PsycheColors.bgTertiary)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: emoji))
-                    }
-                }
-                .padding(.vertical, 2)
-            }
 
             TextField("e.g. Coding assistant, Daily planner", text: $roleSummary)
 

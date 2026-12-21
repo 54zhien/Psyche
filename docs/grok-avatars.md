@@ -75,13 +75,10 @@ xcrun swiftc \
   src/ios/Agent/Bots/GrokDecorKit.swift \
   src/ios/Agent/Bots/GrokAvatarCatalog.swift \
   src/ios/Agent/Bots/OlympusGeometry.swift \
-  src/ios/Agent/Bots/OlympusRig.swift \
   src/ios/Agent/Bots/OlympusClips.generated.swift \
   src/ios/Agent/Bots/OlympusStates.generated.swift \
   src/ios/Agent/Bots/OlympusFace.swift \
   src/ios/Agent/Bots/OlympusMotion.swift \
-  src/ios/Agent/Bots/OlympusDecor.swift \
-  src/ios/Agent/Bots/OlympusEngine.swift \
   src/ios/Agent/Bots/GrokEngine.swift \
   src/ios/PsycheTests/Standalone/GrokContactSheet.swift \
   -o build/grok-contact-sheet
@@ -96,8 +93,10 @@ Grok checks as part of `ios-build.yml` on the normal CI triggers.
 
 ## Relationship to the Greek avatars
 
-The Greek avatars (`docs/olympus-avatars.md`) remain untouched for users who
-choose them. The two systems share the 28 motion clips / 53-state catalog
-because the Greek figure drives the same official motion data; only the
-silhouette, color and prop vocabulary differ. The default when no icon is
-configured is unchanged (the existing Soul behavior).
+The old Olympus renderer was removed; the Greek avatars are now the Flat Greek
+avatars (`docs/flat-greek-avatars.md`), picked via `greek:<name>` tokens. The
+Grok view still imports only the shared runtime subset (`OlympusGeometry`,
+`OlympusClips.generated`, `OlympusStates.generated`, `OlympusFace`,
+`OlympusMotion`) for the 28 motion clips / 53-state catalog and activity
+mapping. The default when no icon is configured is unchanged (the existing
+Soul sparkle).

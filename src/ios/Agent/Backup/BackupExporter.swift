@@ -723,13 +723,7 @@ actor BackupExporter {
         var count = 0
         var bytes: Int64 = 0
         let names = (try? fm.contentsOfDirectory(atPath: src.path)) ?? []
-        // [T-soul-icon-sidecar] `.md` alone would silently drop SOUL.icon.png,
-        // so a restore would bring the persona back with its avatar missing —
-        // the frontmatter would still name a sidecar that no longer exists.
-        // The icon is the one non-Markdown file this directory holds; matching
-        // it by name rather than widening to every extension keeps stray files
-        // (editor swap files, .DS_Store) out of the package.
-        for name in names where name.hasSuffix(".md") || name == SoulIconImage.sidecarName {
+        for name in names where name.hasSuffix(".md") {
             let from = src.appendingPathComponent(name)
             guard (try? from.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
             else { continue }

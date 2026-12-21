@@ -1,6 +1,6 @@
 //
 //  OlympusMotion.swift
-//  Psyche - runtime, clips and state machine for the Olympus avatars.
+//  Psyche - shared motion runtime, clips and state machine for the avatars.
 //
 //  This is a Swift port of the reverse-engineered Grok Bot motion runtime:
 //  28 clips sampled from cubic-bezier keyframes, 53 states with shuffled

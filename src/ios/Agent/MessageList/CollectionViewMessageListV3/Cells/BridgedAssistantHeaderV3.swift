@@ -39,14 +39,12 @@ struct BridgedAssistantHeaderV3: View {
     var onOpenSoulSettings: (() -> Void)?
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            // [T-soul-custom-icon] Honours a user-chosen emoji or image;
-            // falls back to the gradient sparkle when unset, so headers for
-            // users who never customized are pixel-identical to before.
-            // The icon is square by construction (SoulIconImage.encode
-            // crops), so an image cannot make this row taller than a glyph
-            // does. At 22pt it now exceeds the .body cap-height beside it,
-            // so it — not the text — sets the row height; the estimated
-            // height seed below was re-measured to match.
+            // [T-soul-custom-icon] Honours a user-chosen Flat Greek or Grok
+            // avatar; falls back to the gradient sparkle when unset, so
+            // headers for users who never customized are pixel-identical to
+            // before. At 22pt the avatar now exceeds the .body cap-height
+            // beside it, so it — not the text — sets the row height; the
+            // estimated height seed below was re-measured to match.
             SoulIconView(
                 icon: soulMeta.icon,
                 size: 22,
@@ -55,8 +53,7 @@ struct BridgedAssistantHeaderV3: View {
                              Color(red: 0.6, green: 0.6, blue: 0.55)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
-                ),
-                cornerRadius: 5
+                )
             )
             .accessibilityHidden(true)
             Text(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)

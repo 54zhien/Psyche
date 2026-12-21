@@ -487,7 +487,8 @@ struct BotRoomChatView: View {
         let displayed = Array(memberBots.prefix(4))
         return HStack(spacing: -10) {
             if displayed.isEmpty {
-                SoulIconView(icon: room.icon.isEmpty ? "💬" : room.icon, size: 36)
+                Text(room.icon.isEmpty ? "💬" : room.icon)
+                    .font(.system(size: 36))
                     .frame(width: 54, height: 54)
                     .background(PsycheColors.bgListIcon, in: Circle())
             } else {

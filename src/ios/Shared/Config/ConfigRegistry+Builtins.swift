@@ -155,98 +155,48 @@ extension ConfigRegistry {
             }
         ))
 
-        // [T-soul-custom-icon] [T-soul-icon-config-images] Emoji OR an image.
-        //
-        // An image may be given as a data URI, bare base64, a `psyche://`
-        // resource, a path inside the psyche directories, or an http(s) URL.
-        // Whatever the source, it is decoded and pushed through the SAME
-        // `SoulIconImage.encode` the Settings picker uses — alpha check,
-        // square crop, 96px cap, PNG — and the RESULT is stored inline.
-        //
-        // An address is an import source only, never the stored value: keeping
-        // a path would leave the icon dangling the moment the attachment is
-        // cleaned up, the session is deleted, or the value syncs to a device
-        // where that path means nothing.
-        //
-        // The resolution (including the download) happens in
-        // `ConfigOffloadBridge.performWriteBatch`, which is `async`, so by the
-        // time this synchronous writer runs the value is already a finished
-        // data URI. See `SoulIconSource` for why.
-        //
-        // Reading stays summarized: a data URI is reported as `<image>` so
-        // `psyche-config get` never floods the context with base64, and the
-        // same substitution keeps the confirmation sheet and the audit log
-        // clean. Clearing (empty string) restores the default sparkle.
+        // [T-soul-custom-icon] Parametric avatar token OR empty for the
+        // default sparkle. Accepted stored values:
+        //   • `greek:<name>` — Flat Greek avatar (e.g. `greek:zeus`).
+        //   • `grok:<shape>:<color>` — original Grok Bot avatar (the color
+        //     is optional and defaults to black, e.g. `grok:sphere:black`).
+        //   • `""` — default sparkle.
+        // Anything else is rejected with a validation error. Clearing
+        // (empty string) restores the default sparkle.
         r.register(ClosureField(
             path: "soul.icon",
             displayName: "Soul icon",
-            // [T-soul-icon-config-images] The description IS the API doc —
-            // `psyche-config topic-help soul` renders it verbatim, so every
-            // accepted form is spelled out with a runnable example. Claims
-            // here are limited to what is actually implemented: the decodable
-            // formats were checked against ImageIO on-device rather than
-            // assumed, and SVG is absent because it genuinely does not decode.
+            // The description IS the API doc — `psyche-config topic-help soul`
+            // renders it verbatim, so every accepted form is spelled out with
+            // a runnable example.
             description: "The Soul's identity icon — also called its avatar, its persona image, or its "
                 + "character image (中文：角色形象 / 图标 / 头像). All of those refer to THIS one setting; "
-                + "there is no separate avatar field. Shown beside the assistant name in the chat header "
-                + "and on the Soul settings card. Accepts an emoji or an image.\n"
+                + "there is no separate avatar field. Shown beside the assistant name in the chat header, "
+                + "in the session list, and on the Soul settings card.\n"
                 + "\n"
-                + "EMOJI\n"
-                + "  A single emoji, e.g. \"⚡\". An empty string \"\" restores the default sparkle.\n"
+                + "Accepts a parametric avatar token or an empty string:\n"
+                + "  • Flat Greek avatar: greek:<name>, where <name> is one of zeus, hera, poseidon, "
+                + "demeter, athena, apollo, artemis, ares, aphrodite, hephaestus, hermes, dionysus, "
+                + "hades, persephone, hestia. Example: \"greek:zeus\".\n"
+                + "  • Original Grok Bot avatar: grok:<shape>:<color> (color optional, defaults to black). "
+                + "Example: \"grok:sphere:black\".\n"
+                + "  • Empty string \"\" restores the default sparkle.\n"
                 + "\n"
-                + "IMAGE — any of these forms:\n"
-                + "  • data URI (preferred for inline bytes):\n"
-                + "      data:image/png;base64,iVBORw0KGgo...\n"
-                + "      MIME may be image/png, image/jpeg, image/webp, image/gif, image/heic or image/tiff.\n"
-                + "  • bare base64 (no data: prefix) — auto-detected, e.g. iVBORw0KGgo...\n"
-                + "  • psyche:// resource, e.g. psyche://attachments/icon.png or psyche://workspace/icon.png\n"
-                + "  • local path inside the psyche directories, e.g. /var/psyche/attachments/icon.png\n"
-                + "  • https:// URL, e.g. https://example.com/icon.png (http:// also works; "
-                + "private/loopback/link-local hosts are refused)\n"
-                + "\n"
-                + "TRANSPARENCY — not required. Both transparent and opaque images are accepted "
-                + "(a JPEG or a flattened PNG is fine); the icon is displayed with rounded corners, "
-                + "so an opaque image still reads as a normal small avatar. Transparency is preserved "
-                + "when the source has it.\n"
-                + "\n"
-                + "PROCESSING — identical to picking an image in Settings → Soul: "
-                + "the image is centre-cropped to a square, downscaled to 96×96 and re-encoded as PNG, "
-                + "then stored inline. An address is only an import source — "
-                + "it is never persisted, so the file can be deleted afterwards and the icon survives "
-                + "attachment cleanup and syncing to other devices.\n"
-                + "\n"
-                + "READING — `get soul.icon` returns \"<image>\" for an image, never the base64.\n"
+                + "Choosing an avatar in Settings → Soul or the Bot editor writes the same token.\n"
                 + "\n"
                 + "EXAMPLES (note the value is JSON, so the string needs its own quotes)\n"
-                + "  psyche-config set soul.icon '\"⚡\"'\n"
-                + "  psyche-config set soul.icon '\"psyche://attachments/icon.png\"'\n"
-                + "  psyche-config set soul.icon '\"https://example.com/icon.png\"'\n"
-                + "  psyche-config set soul.icon '\"data:image/png;base64,iVBORw0KGgo...\"'\n"
-                + "  psyche-config set soul.icon '\"\"'    # back to the default sparkle\n"
-                + "A long data URI is easier to pass via a file. --file reads the JSON VALUE "
-                + "(a quoted string), not the raw image — write the quoted data URI to the file first:\n"
-                + "  printf '\"%s\"' \"data:image/png;base64,$(base64 -w0 icon.png)\" > /tmp/icon-value.json\n"
-                + "  psyche-config set soul.icon --file /tmp/icon-value.json\n"
-                + "Simpler still: point at the file directly with psyche:// or a path and skip base64 entirely.",
-            // Wide enough for an inline base64 argument; `SoulIconSource`
-            // applies the real byte/pixel limits once it knows the source
-            // kind. Emoji validation below is unchanged.
-            valueSchema: .string(maxLength: SoulIconSource.maxInlineBase64Chars),
-            // .sensitive: this is the assistant's visible identity, and an
-            // image write cannot be rolled back from the audit log (see
-            // `revertable` below), so it deserves an explicit confirmation.
+                + "  psyche-config set soul.icon '\"greek:zeus\"'\n"
+                + "  psyche-config set soul.icon '\"grok:sphere:orange\"'\n"
+                + "  psyche-config set soul.icon '\"\"'    # back to the default sparkle",
+            valueSchema: .string(maxLength: 128),
+            // .sensitive: this is the assistant's visible identity, so an
+            // explicit confirmation is worthwhile.
             risk: .sensitive,
-            // An emoji write is trivially revertable, but an image write is
-            // not: the audit log stores `<image>` rather than the base64, so
-            // there is nothing to restore from. Claiming otherwise would give
-            // `audit revert` a button that silently does the wrong thing.
-            revertable: false,
+            // Token values are stored verbatim in the audit log, so `audit
+            // revert` can restore the previous icon.
+            revertable: true,
             readable: ConfigReadable(.image),
-            reader: {
-                let raw = currentFile().metadata.icon
-                // Never surface the base64 payload.
-                return .string(SoulIconImage.isDataURI(raw) ? "<image>" : raw)
-            },
+            reader: { .string(currentFile().metadata.icon) },
             writer: { v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
                 let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -255,42 +205,16 @@ extension ConfigRegistry {
                     try updateMetadata { $0.icon = "" }
                     return
                 }
-                // Already a stored icon: either the bridge resolved an image
-                // source into one, or a caller handed us the final form.
-                if SoulIconImage.isDataURI(trimmed) {
-                    guard trimmed.count <= SoulIconSource.maxStoredChars else {
-                        throw ConfigError.invalidValue(
-                            "encoded icon is \(trimmed.count) chars, over the \(SoulIconSource.maxStoredChars) limit")
-                    }
-                    try updateMetadata { $0.icon = trimmed }
-                    return
-                }
-                // Parametric avatar tokens are valid stored icons. Greek:
-                // `greek:<name>`. Original Grok Bot: `grok:<shape>:<color>`
-                // (or `grok:<shape>`, which resolves to the default black).
-                if FlatGreekGod.parse(icon: trimmed) != nil
-                    || OlympusGod.parse(icon: trimmed) != nil {
-                    try updateMetadata { $0.icon = trimmed }
+                if let god = FlatGreekGod.parse(icon: trimmed) {
+                    try updateMetadata { $0.icon = god.iconToken }
                     return
                 }
                 if let grok = GrokAvatarIdentity.parse(icon: trimmed) {
                     try updateMetadata { $0.icon = grok.token }
                     return
                 }
-                // An image source that reached the writer unresolved means the
-                // async resolve step was skipped. Fail loudly rather than
-                // storing a path that would dangle.
-                if SoulIconSource.looksLikeImageSource(trimmed) {
-                    throw ConfigError.invalidValue(
-                        "image source was not resolved before the write — this is a bug; "
-                        + "please report it")
-                }
-                // One grapheme cluster, so a flag or skin-toned/ZWJ emoji
-                // (several scalars, one glyph) counts as one.
-                guard trimmed.count == 1 else {
-                    throw ConfigError.invalidValue("icon must be a single emoji")
-                }
-                try updateMetadata { $0.icon = trimmed }
+                throw ConfigError.invalidValue(
+                    "icon must be a greek:<name> or grok:<shape>:<color> token, or empty for the default sparkle")
             }
         ))
 

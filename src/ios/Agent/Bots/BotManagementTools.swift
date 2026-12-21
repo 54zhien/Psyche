@@ -342,7 +342,6 @@ extension AIChatViewModel {
         var soulFile = SoulStore.load(botId: targetBot.id) ?? SoulFile(
             metadata: SoulMetadata(
                 name: targetBot.name,
-                emoji: "",
                 style: "",
                 lang: "auto",
                 icon: targetBot.icon

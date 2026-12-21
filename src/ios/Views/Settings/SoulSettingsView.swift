@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 
 /// Settings page for SOUL.md — Psyche's persistent personality file.
 /// Opened by the identity card in Settings.
@@ -11,21 +10,13 @@ struct SoulSettingsView: View {
     }
 
     @State private var name: String = SoulMetadata.default.name
-    /// Raw emoji value loaded from SOUL.md. Not user-editable; preserved
-    /// verbatim on save so we don't rewrite a value the user (or another
-    /// device) may have set in the file. UI always shows `displayEmoji`.
-    @State private var rawEmoji: String = SoulMetadata.default.emoji
-    /// [T-soul-custom-icon] The user's identity icon: an emoji, a
-    /// `data:image/png;base64,…` URI, or empty for the default sparkle.
+    /// [T-soul-custom-icon] The user's identity icon: a Flat Greek avatar
+    /// token (`greek:<name>`), an original Grok Bot token
+    /// (`grok:<shape>:<color>`), or empty for the default sparkle.
     @State private var icon: String = SoulMetadata.default.icon
     @State private var showIconOptions = false
-    @State private var showEmojiPrompt = false
     @State private var showGreekPicker = false
     @State private var showGrokPicker = false
-    @State private var emojiDraft = ""
-    @State private var showPhotoPicker = false
-    @State private var photoItem: PhotosPickerItem? = nil
-    @State private var iconError: String? = nil
     @State private var style: String = SoulMetadata.default.style
     @State private var lang: String = SoulMetadata.default.lang
     @State private var bodyText: String = ""
@@ -135,13 +126,8 @@ struct SoulSettingsView: View {
         }
         .modifier(SoulIconEditing(
             icon: $icon,
-            showEmojiPrompt: $showEmojiPrompt,
             showGreekPicker: $showGreekPicker,
-            showGrokPicker: $showGrokPicker,
-            emojiDraft: $emojiDraft,
-            showPhotoPicker: $showPhotoPicker,
-            photoItem: $photoItem,
-            iconError: $iconError
+            showGrokPicker: $showGrokPicker
         ))
         .overlay(alignment: .bottom) {
             if didJustSave {
@@ -159,12 +145,12 @@ struct SoulSettingsView: View {
 
     // MARK: - Subviews
 
-    /// Emoji render at 40pt in the 72pt header; images and Greek avatars
-    /// fill the header (their artwork already carries its own margins).
+    /// Flat Greek and Grok avatars fill the 72pt header (their artwork
+    /// already carries its own margins); the default sparkle renders at 40pt.
     private var profileIconSize: CGFloat {
-        if SoulIconImage.isDataURI(icon) || FlatGreekGod.parse(icon: icon) != nil
-            || OlympusGod.parse(icon: icon) != nil
-            || GrokAvatarIdentity.parse(icon: icon) != nil { return 72 }
+        if FlatGreekGod.parse(icon: icon) != nil || GrokAvatarIdentity.parse(icon: icon) != nil {
+            return 72
+        }
         return 40
     }
 
@@ -199,34 +185,13 @@ struct SoulSettingsView: View {
             // page. A confirmationDialog anchors its popover to the view it
             // is attached to, so hanging it off the Form (as this first did)
             // pointed the arrow at the middle of the page — visibly at the
-            // Style row — instead of at the icon the user tapped. Only the
-            // dialog needs the anchor; the alerts and the photo picker are
-            // centered/full-screen and stay at page level.
+            // Style row — instead of at the icon the user tapped.
             .confirmationDialog(AppLocalized("Change icon"), isPresented: $showIconOptions) {
-                Button(AppLocalized("Choose Emoji…")) {
-                    // Greek tokens are not an emoji draft; the picker would
-                    // either show the token as text or normalize it away.
-                    let isAvatar = FlatGreekGod.parse(icon: icon) != nil
-                        || OlympusGod.parse(icon: icon) != nil
-                        || GrokAvatarIdentity.parse(icon: icon) != nil
-                    emojiDraft = (icon.isEmpty || SoulIconImage.isDataURI(icon) || isAvatar) ? "" : icon
-                    showEmojiPrompt = true
-                }
                 Button(AppLocalized("Choose Greek Avatar…")) { showGreekPicker = true }
                 Button(AppLocalized("Choose Grok Avatar…")) { showGrokPicker = true }
-                Button(AppLocalized("Choose Image…")) { showPhotoPicker = true }
-                if !icon.isEmpty {
-                    Button(AppLocalized("Use Default"), role: .destructive) { icon = "" }
-                }
                 Button(AppLocalized("Cancel"), role: .cancel) {}
             } message: {
-                // [T-soul-icon-opaque-rounded] Any image works. This used to
-                // demand a transparent PNG, which stopped being true when the
-                // alpha-channel rejection was dropped (fe2f3ae8b) — the icon is
-                // drawn with rounded corners, so an opaque photo reads as a
-                // normal avatar. `SoulIconImage.RejectionReason` now has one
-                // case, `unreadable`, and nothing checks for transparency.
-                Text(AppLocalized("Any image works. It's cropped to a square and shown with rounded corners."))
+                Text(AppLocalized("Pick an animated Flat Greek avatar or an original Grok Bot avatar. The Greek picker's Default tile restores the default sparkle."))
             }
             Text(verbatim: name.isEmpty ? "Psyche" : name)
                 .font(PsycheTypography.titleLarge.weight(.bold))
@@ -305,11 +270,6 @@ struct SoulSettingsView: View {
         SoulFile(
             metadata: SoulMetadata(
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                // Round-trip the on-disk emoji untouched — UI no longer
-                // edits this field, but a SOUL.md authored elsewhere
-                // (other device / hand-edit) should not have its emoji
-                // rewritten on save.
-                emoji: rawEmoji,
                 style: style,
                 lang: lang,
                 icon: icon
@@ -325,7 +285,6 @@ struct SoulSettingsView: View {
     private func reload() {
         let file = SoulStore.load(botId: botId) ?? SoulStore.load() ?? SoulFile(metadata: .default, body: "")
         name = file.metadata.name
-        rawEmoji = file.metadata.emoji
         icon = file.metadata.icon
         style = file.metadata.style
         lang = file.metadata.lang
@@ -382,7 +341,6 @@ struct SoulSettingsView: View {
     private func restoreDefault() {
         let parsed = SoulMDParser.parse(SoulStore.defaultContent)
         name = parsed.metadata.name
-        rawEmoji = parsed.metadata.emoji
         style = parsed.metadata.style
         lang = parsed.metadata.lang
         bodyText = parsed.body
@@ -394,163 +352,20 @@ struct SoulSettingsView: View {
     }
 }
 
-private extension Character {
-    /// True for characters that are genuinely emoji.
-    ///
-    /// `isEmoji` alone is not enough: Unicode gives ASCII digits and `#`/`*`
-    /// the Emoji property (they are the bases of keycap sequences like 1️⃣), so
-    /// a bare "1" would pass. The rule below accepts a scalar only when it
-    /// either defaults to emoji presentation, or is part of a multi-scalar
-    /// cluster (a keycap, flag or ZWJ sequence), which is what excludes plain
-    /// digits and letters while keeping 1️⃣ and 🇯🇵.
-    var isEmojiGlyph: Bool {
-        guard let first = unicodeScalars.first else { return false }
-        if unicodeScalars.count > 1 {
-            return unicodeScalars.contains { $0.properties.isEmoji }
-        }
-        return first.properties.isEmojiPresentation
-    }
-}
-
-/// [T-soul-custom-icon] Emoji picker for the Soul identity icon: two rows of
-/// suggestions plus a free-form field.
-///
-/// The suggestions are all **Unicode 6.0 (2010)** characters — the original
-/// emoji block that every platform has shipped for over a decade. That matters
-/// because this value syncs: an icon set on iOS is read by the Android build
-/// and rendered with the system font there. Newer additions (🫡 U+1FAE1, 2021;
-/// 🩻 2022) render as a blank box on anything that has not updated its font,
-/// which would look like data loss rather than a style choice. Skin-toned and
-/// ZWJ-sequence emoji are avoided for the same reason.
-///
-/// Chosen for "an agent's face": expressive enough to read as a persona at
-/// 18pt in the chat header, and visually distinct from each other at that size.
-private struct SoulEmojiPickerSheet: View {
-    @Binding var draft: String
-    let onPick: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    private static let suggestions: [[String]] = [
-        ["✨", "🤖", "🐱", "🦊", "🐧", "🦉", "🌟", "⚡"],
-        ["🧠", "💡", "🔮", "🚀", "🌊", "🍀", "🎯", "🐳"],
-    ]
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                // Live preview at the size the chat header actually uses, so
-                // the user judges the glyph at its real scale rather than at
-                // whatever the field happens to render.
-                // Same circular treatment as the settings card, so the preview
-                // shows what the icon will actually look like in place.
-                SoulIconView(icon: draft, size: SoulIconImage.renderPoints)
-                    .frame(width: 52, height: 52)
-                    .background(Circle().fill(PsycheColors.bgListIcon))
-                    .padding(.top, 8)
-
-                ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 10) {
-                        ForEach(row, id: \.self) { emoji in
-                            Button {
-                                // Tap fills the field AND becomes the value —
-                                // "点击和自动填入".
-                                draft = emoji
-                            } label: {
-                                Text(emoji)
-                                    .font(.system(size: 28))
-                                    .frame(width: 38, height: 38)
-                                    .background(
-                                        Circle().fill(draft == emoji
-                                                      ? PsycheColors.textAccent.opacity(0.18)
-                                                      : PsycheColors.interactiveSecondaryBg)
-                                    )
-                            }
-                            .buttonStyle(PsychePressableButtonStyle())
-                            .accessibilityAddTraits(draft == emoji ? .isSelected : [])
-                        }
-                    }
-                }
-
-                TextField("✨", text: $draft)
-                    .font(.system(size: 28))
-                    .multilineTextAlignment(.center)
-                    .frame(height: 52)
-                    .background(PsycheColors.interactiveSecondaryBg, in: RoundedRectangle(cornerRadius: PsycheRadius.control))
-                    // Every keystroke is normalized to a single emoji: typing
-                    // a second one REPLACES the first, and non-emoji input is
-                    // dropped outright rather than rejected later with an
-                    // error the user has to read.
-                    .onChange(of: draft) { newValue in
-                        let cleaned = Self.normalize(newValue, previous: draft)
-                        if cleaned != newValue { draft = cleaned }
-                    }
-
-                Text(AppLocalized("Tap a suggestion or type one emoji. These render the same on iOS and Android."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .navigationTitle(AppLocalized("Choose Emoji"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppLocalized("Set")) {
-                        onPick(draft)
-                        dismiss()
-                    }
-                    .disabled(draft.isEmpty)
-                }
-            }
-        }
-        .presentationDetents([.height(380)])
-    }
-
-    /// Keep at most one emoji, preferring whatever the user just added.
-    ///
-    /// Works on `Character` (grapheme clusters) so a flag or ZWJ sequence —
-    /// several scalars rendering as one glyph — survives as a single unit
-    /// instead of being sliced apart.
-    static func normalize(_ input: String, previous: String) -> String {
-        let emoji = input.filter(\.isEmojiGlyph)
-        guard let last = emoji.last else { return "" }
-        // Taking the LAST emoji is what makes a second keystroke replace the
-        // first rather than being ignored.
-        return String(last)
-    }
-}
-
 /// [T-soul-custom-icon] The icon picker's presentation chain, lifted out of
 /// `SoulSettingsView.body`.
 ///
-/// Not a style choice: inlining these four presentation modifiers pushed the
+/// Not a style choice: inlining these presentation modifiers pushed the
 /// `body` expression past what the type-checker will solve ("unable to
 /// type-check this expression in reasonable time"). A ViewModifier gives the
 /// solver a fresh, small expression to work on.
 private struct SoulIconEditing: ViewModifier {
     @Binding var icon: String
-    @Binding var showEmojiPrompt: Bool
     @Binding var showGreekPicker: Bool
     @Binding var showGrokPicker: Bool
-    @Binding var emojiDraft: String
-    @Binding var showPhotoPicker: Bool
-    @Binding var photoItem: PhotosPickerItem?
-    @Binding var iconError: String?
 
     func body(content: Content) -> some View {
         content
-            // A sheet, not an alert: an alert body only takes text fields and
-            // buttons, so the suggestion grid could not live in one.
-            .sheet(isPresented: $showEmojiPrompt) {
-                SoulEmojiPickerSheet(draft: $emojiDraft) { chosen in
-                    icon = chosen
-                }
-            }
             .sheet(isPresented: $showGreekPicker) {
                 FlatGreekGodPickerSheet(selectedIcon: icon) { chosen in
                     icon = chosen
@@ -561,59 +376,5 @@ private struct SoulIconEditing: ViewModifier {
                     icon = chosen
                 }
             }
-            .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
-                          matching: .images, photoLibrary: .shared())
-            // Single-parameter form: the two-parameter `onChange` is iOS 17+,
-            // and this target still deploys lower.
-            .onChange(of: photoItem) { newItem in
-                guard let newItem else { return }
-                Task { await applyPickedImage(newItem) }
-            }
-            .alert(AppLocalized("Can't use that image"),
-                   isPresented: Binding(get: { iconError != nil },
-                                        set: { if !$0 { iconError = nil } })) {
-                Button(AppLocalized("OK"), role: .cancel) { iconError = nil }
-            } message: {
-                Text(iconError ?? "")
-            }
-    }
-
-    /// Accept exactly one emoji.
-    ///
-    /// Counting `Character`s (grapheme clusters), not scalars, so a flag or a
-    /// skin-toned/ZWJ emoji — several scalars rendering as one glyph — counts
-    /// as one. Empty input clears back to the default rather than storing a
-    /// blank.
-    private func applyEmojiDraft() {
-        let trimmed = emojiDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { icon = ""; return }
-        guard trimmed.count == 1 else {
-            iconError = AppLocalized("Please enter exactly one emoji.")
-            return
-        }
-        icon = trimmed
-    }
-
-    /// Load, validate and normalize a picked photo into the stored form.
-    private func applyPickedImage(_ item: PhotosPickerItem) async {
-        defer { photoItem = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data) else {
-            await MainActor.run { iconError = AppLocalized("That image couldn't be read.") }
-            return
-        }
-        // [T-soul-icon-opaque-rounded] Opaque images are accepted now — the
-        // transparency requirement was a presentation concern and moved to
-        // `SoulIconView`, which clips every image to a rounded rectangle. Only
-        // an undecodable image is refused here, so this path and the
-        // `psyche-config` path apply exactly the same rule.
-        switch SoulIconImage.encode(image) {
-        case .success(let uri):
-            await MainActor.run { icon = uri }
-        case .failure:
-            await MainActor.run {
-                iconError = AppLocalized("That image couldn't be read.")
-            }
-        }
     }
 }

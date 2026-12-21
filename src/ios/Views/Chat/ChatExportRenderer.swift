@@ -277,17 +277,15 @@ private struct ChatExportHeaderView: View {
     private static let avatarSize: CGFloat = 28
 
     /// The assistant's avatar as the chat header resolves it — the user's SOUL icon
-    /// (image or emoji), else the default gradient sparkle — drawn as a ringed circle:
-    /// an image fills it, a glyph sits centred on a light disc.
+    /// (Flat Greek / Grok avatar), else the default gradient sparkle — drawn as a ringed
+    /// circle: an avatar fills it, a glyph sits centred on a light disc.
     @ViewBuilder
     private var avatar: some View {
         let icon = SoulStore.cachedMetadata.icon
         let size = Self.avatarSize
-        let isImage = SoulIconImage.decode(icon) != nil
         let isGreek = FlatGreekGod.parse(icon: icon) != nil
-            || OlympusGod.parse(icon: icon) != nil
         let isGrok = GrokAvatarIdentity.parse(icon: icon) != nil
-        let fillsHeader = isImage || isGreek || isGrok
+        let fillsHeader = isGreek || isGrok
         ZStack {
             Circle().fill(Color(uiColor: .secondarySystemBackground))
             SoulIconView(
@@ -298,8 +296,7 @@ private struct ChatExportHeaderView: View {
                              Color(red: 0.6, green: 0.6, blue: 0.55)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
-                ),
-                cornerRadius: fillsHeader ? size / 2 : nil
+                )
             )
         }
         .frame(width: size, height: size)

@@ -9,8 +9,7 @@
 //  from `grok-recipes.json` (`constants.morph`, `constants.runtime.zoomDefault`)
 //  through the generated block at the bottom of this file's `Constants` enum.
 //
-//  NOTHING here is shared with `OlympusDecor.swift`; this is the real
-//  procedural decor port. It is pure, value-typed, and designed for Swift 6
+//  This is the real procedural decor port. It is pure, value-typed, and designed for Swift 6
 //  strict concurrency (all public value types are Sendable; the only static
 //  storage is immutable lookup/table data).
 //

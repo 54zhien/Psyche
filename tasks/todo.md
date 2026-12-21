@@ -252,3 +252,27 @@
 - 期间修复构建：内联 `.toolbar` 使 AIChatView 超长 body 链触发 Swift 类型检查超时；最终把 body 链按原顺序拆为 `bodyBase` + 4 个 AnyView 分块，并把 `onAppear` / `isProcessing` 闭包体抽成方法。
 - 未验证项（无真机日志）：侧边对话窗口级宿主的实际显示/触摸穿透、顶栏模糊与右滑退出效果、首页键盘归属、Zen 多行增长手感，均需真机确认。
 - 注意：`tasks/lessons.md` 已新建并记录本轮教训。
+
+## 2026-12-21 — 第六轮：侧边胶囊触摸穿透修复 / 接入 Flat Greek 与 Grok 头像分支 / 删除旧 Olympus 与 minis 头像接口
+
+**将调用**：write-swift（SwiftUI/UIKit 触摸命中与 Swift 接口清理）；无其他匹配 skill
+
+### 口径
+- 真机反馈：打开对话页后所有按钮不可点、无法退出，右侧竖胶囊可见。根因为 `SideThreadPanelWindowManager.syncInteraction()` 在胶囊可见时把整窗 `UIHostingController` 置为可交互，吞掉下层导航/工具栏/手势触摸。
+- 头像：合并 `feat/flat-greek-avatars`（c32f9c2，Flat Greek v3 + 原版 Grok），Bot 头像只保留 Flat Greek 与 Grok 选择器。
+- 删除旧 Olympus 头像接口（`OlympusAvatarView` / `OlympusGodPickerSheet` / `OlympusEngine` / `OlympusRig` 渲染侧 / `OlympusDecor` / 旧检查与 CI 步骤），保留 Grok 复用的 `OlympusClips` / `OlympusStates` / `OlympusMotion` / `OlympusGeometry` / `OlympusFace`(表达式) / `OlympusActivityCenter`(状态中心)。
+- 删除 minis 遗留：Bot 编辑页 emoji 输入框与快捷 emoji 行、Soul 设置 Choose Emoji… / Choose Image… / Use Default、emoji/图片头像渲染与兼容字段（`SoulIconImage` / `SoulIconSource` / `SoulMetadata.emoji` 等）。
+
+### 清单
+- [x] 侧边胶囊：面板宿主仅面板可见时可交互；胶囊改为独立紧凑窗口级宿主（44×88 命中区 + 透传容器 hitTest；commit 82ef11a）
+- [x] 合并 `feat/flat-greek-avatars` 到 main（commit e341b64）
+- [x] 删除旧 Olympus 接口与 CI/文档/检查引用（保留 Grok 共享运行时）
+- [x] 删除 minis 遗留入口、emoji/图片头像渲染与兼容字段（处理房间 emoji 图标回退）
+- [x] 静态检查（git diff --check / 符号穷举 / 括号平衡）并核对 CI 静态测试源码扫描断言
+- [ ] 提交 push + CI ios-build.yml 成功 + 下载 IPA 替换旧包并报告
+
+### 验证
+- [ ] （待填）
+
+### Review
+- （待填）
