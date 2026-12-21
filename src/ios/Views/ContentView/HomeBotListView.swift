@@ -1025,7 +1025,7 @@ private struct HomeFilterStrip<Content: View>: View {
         min(max(collapseOffset / Self.collapseDistance, 0), 1)
     }
 
-    private var spring: Animation {
+    private var spring: Animation? {
         PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion)
     }
 
