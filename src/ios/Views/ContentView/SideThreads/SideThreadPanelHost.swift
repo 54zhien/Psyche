@@ -3,14 +3,21 @@
 //  Psyche - side-thread floating panel
 //
 //  Full-window overlay that renders the side-thread glass carousel above the
-//  active Bot conversation page, the dimming hit-blocking scrim, the
-//  right-edge capsule hint, and the horizontal pager gesture.
+//  active Bot conversation page, the dimming hit-blocking scrim, and the
+//  horizontal pager gesture.
 //
 //  Hosted in its own window-level `UIHostingController` child of the app's
 //  root view controller (`SideThreadPanelWindowAnchor`), the same proven
 //  layering the floating photo/camera sheets use. The owning page context is
 //  pushed in by ContentView (`syncPageContext`), so the host never depends on
 //  SwiftUI overlay appearance/onChange timing to learn which Bot is on screen.
+//
+//  The right-edge capsule is deliberately NOT in this full-window host: it
+//  lives in a separate compact window-level host sized to the capsule's
+//  hit rect (`SideThreadCapsuleContainerView`). An always-attached full-window
+//  hosting view that becomes interactive while only the capsule is showing
+//  swallows every touch meant for the chat page underneath (round-5 bug:
+//  buttons dead, back gesture dead).
 //
 
 import Combine
@@ -63,7 +70,6 @@ struct SideThreadPanelHost: View {
             )
             ZStack(alignment: .topLeading) {
                 scrimLayer(layout: layout)
-                edgeCapsuleLayer(layout: layout)
                 panelLayer(layout: layout, windowOriginY: originY)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -142,22 +148,6 @@ struct SideThreadPanelHost: View {
             } message: {
                 Text(AppLocalized("This side thread is still running. Archiving it will stop the current task."))
             }
-    }
-
-    private func edgeCapsuleLayer(layout: SideThreadPanelLayout) -> some View {
-        let showCapsule = coordinator.context != nil
-            && !coordinator.isPanelVisible
-            && !coordinator.threads.isEmpty
-        return HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            SideThreadEdgeCapsule(isVisible: showCapsule, reduceMotion: reduceMotion) {
-                coordinator.showPanel()
-            }
-            .padding(.trailing, layout.safeTrailing + 4)
-        }
-        .frame(width: layout.windowSize.width, height: layout.windowSize.height, alignment: .trailing)
-        .offset(y: (layout.safeTop - layout.safeBottom) / 2)
-        .allowsHitTesting(showCapsule)
     }
 
     private func panelLayer(layout: SideThreadPanelLayout, windowOriginY: CGFloat) -> some View {
@@ -489,6 +479,67 @@ struct SideThreadPanelWindowRoot: View {
     }
 }
 
+/// Root of the compact window-level capsule host. Rendered in a tiny
+/// `UIHostingController` whose view is sized to the capsule's hit rect by
+/// `SideThreadCapsuleContainerView`, so the capsule's touch area is the only
+/// part of the screen it can intercept.
+struct SideThreadCapsuleWindowRoot: View {
+    @ObservedObject var coordinator: SideThreadPanelCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showCapsule = coordinator.context != nil
+            && !coordinator.isPanelVisible
+            && !coordinator.threads.isEmpty
+        SideThreadEdgeCapsule(isVisible: showCapsule, reduceMotion: reduceMotion) {
+            coordinator.showPanel()
+        }
+        .frame(
+            width: SideThreadPanelLayout.capsuleHitWidth,
+            height: SideThreadPanelLayout.capsuleHitHeight,
+            alignment: .center
+        )
+    }
+}
+
+/// Full-window, transparent, pass-through container for the compact capsule
+/// host. Touches outside the capsule's hit rect fall through to the app's own
+/// views underneath; when the capsule is hidden (or the panel is open) every
+/// touch falls through.
+final class SideThreadCapsuleContainerView: UIView {
+    weak var capsuleHostView: UIView?
+    var acceptsTouches = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let host = capsuleHostView else { return }
+        let insets = window?.safeAreaInsets ?? .zero
+        let hitWidth = SideThreadPanelLayout.capsuleHitWidth
+        let hitHeight = SideThreadPanelLayout.capsuleHitHeight
+        let trailing = insets.right + SideThreadPanelLayout.capsuleTrailingGap
+        let centerY = bounds.height / 2 + (insets.top - insets.bottom) / 2
+        host.frame = CGRect(
+            x: bounds.width - trailing - hitWidth,
+            y: centerY - hitHeight / 2,
+            width: hitWidth,
+            height: hitHeight
+        )
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard acceptsTouches, let host = capsuleHostView, host.frame.contains(point) else {
+            return nil
+        }
+        let hostPoint = convert(point, to: host)
+        return host.hitTest(hostPoint, with: event) ?? host
+    }
+}
+
 /// SwiftUI anchor kept in the root view's background. When it lands in a
 /// window, the manager attaches the `SideThreadPanelWindowRoot` hosting
 /// controller as a child of that window's root view controller — above the
@@ -533,16 +584,20 @@ final class SideThreadPanelAnchorView: UIView {
     }
 }
 
-/// Keeps the side-thread host attached to the app's root view controller for
-/// as long as the anchor is in a window. Touch pass-through is explicit: the
-/// host view only accepts touches while the capsule or the panel is actually
-/// on screen, so a hidden host can never swallow touches meant for the chat.
+/// Keeps the side-thread panel host and the compact capsule host attached to
+/// the app's root view controller for as long as the anchor is in a window.
+/// Touch pass-through is explicit: the panel host accepts touches only while
+/// the panel is on screen; the capsule host accepts touches only inside its
+/// own compact hit rect while the capsule is showing. Neither can ever
+/// swallow touches meant for the chat page underneath.
 @MainActor
 final class SideThreadPanelWindowManager {
     private let coordinator: SideThreadPanelCoordinator
     private weak var anchorView: UIView?
     private weak var hostWindow: UIWindow?
     private var hosting: UIHostingController<SideThreadPanelWindowRoot>?
+    private var capsuleContainer: SideThreadCapsuleContainerView?
+    private var capsuleHosting: UIHostingController<SideThreadCapsuleWindowRoot>?
     private var cancellables: Set<AnyCancellable> = []
 
     init(coordinator: SideThreadPanelCoordinator) {
@@ -568,6 +623,9 @@ final class SideThreadPanelWindowManager {
         if hosting != nil, hostWindow === window { return }
         detach()
         guard let root = window.rootViewController else { return }
+
+        // Full-window panel + scrim host. Interactive only while the panel
+        // itself is on screen.
         let controller = UIHostingController(rootView: SideThreadPanelWindowRoot(coordinator: coordinator))
         controller.view.backgroundColor = .clear
         controller.view.isOpaque = false
@@ -578,22 +636,58 @@ final class SideThreadPanelWindowManager {
         root.view.addSubview(controller.view)
         controller.didMove(toParent: root)
         hosting = controller
+
+        // Compact capsule host inside a pass-through full-window container.
+        let container = SideThreadCapsuleContainerView()
+        container.backgroundColor = .clear
+        container.isOpaque = false
+        container.frame = root.view.bounds
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        root.view.addSubview(container)
+
+        let capsuleController = UIHostingController(rootView: SideThreadCapsuleWindowRoot(coordinator: coordinator))
+        capsuleController.view.backgroundColor = .clear
+        capsuleController.view.isOpaque = false
+        capsuleController.view.autoresizingMask = []
+        capsuleController.view.isUserInteractionEnabled = false
+        root.addChild(capsuleController)
+        container.addSubview(capsuleController.view)
+        capsuleController.didMove(toParent: root)
+        container.capsuleHostView = capsuleController.view
+        container.setNeedsLayout()
+        container.layoutIfNeeded()
+
+        capsuleContainer = container
+        capsuleHosting = capsuleController
         hostWindow = window
         syncInteraction()
     }
 
     func detach() {
-        guard let controller = hosting else { return }
-        controller.willMove(toParent: nil)
-        controller.view.removeFromSuperview()
-        controller.removeFromParent()
+        if let capsuleController = capsuleHosting {
+            capsuleController.willMove(toParent: nil)
+            capsuleController.view.removeFromSuperview()
+            capsuleController.removeFromParent()
+        }
+        capsuleHosting = nil
+        capsuleContainer?.removeFromSuperview()
+        capsuleContainer = nil
+        if let controller = hosting {
+            controller.willMove(toParent: nil)
+            controller.view.removeFromSuperview()
+            controller.removeFromParent()
+        }
         hosting = nil
         hostWindow = nil
     }
 
     private func syncInteraction() {
-        let interactive = coordinator.isPanelVisible
-            || (coordinator.context != nil && !coordinator.threads.isEmpty)
-        hosting?.view.isUserInteractionEnabled = interactive
+        let showPanel = coordinator.isPanelVisible
+        let showCapsule = coordinator.context != nil
+            && !coordinator.threads.isEmpty
+            && !showPanel
+        hosting?.view.isUserInteractionEnabled = showPanel
+        capsuleHosting?.view.isUserInteractionEnabled = showCapsule
+        capsuleContainer?.acceptsTouches = showCapsule
     }
 }

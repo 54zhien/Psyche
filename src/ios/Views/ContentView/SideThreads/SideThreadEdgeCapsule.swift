@@ -32,8 +32,8 @@ struct SideThreadEdgeCapsule: View {
                 showsShadow: true
             )
             // Generous invisible hit area extending into the screen.
-            .padding(.leading, 30)
-            .padding(.vertical, 14)
+            .padding(.leading, SideThreadPanelLayout.capsuleLeadingHitInset)
+            .padding(.vertical, SideThreadPanelLayout.capsuleVerticalHitInset)
             .contentShape(Rectangle())
         }
         .buttonStyle(PsychePressableButtonStyle())

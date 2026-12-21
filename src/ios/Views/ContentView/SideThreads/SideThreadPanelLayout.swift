@@ -19,6 +19,13 @@ struct SideThreadPanelLayout: Equatable {
     static let safeMargin: CGFloat = 8
     static let capsuleVisualWidth: CGFloat = 14
     static let capsuleVisualHeight: CGFloat = 60
+    /// Invisible hit-area padding around the edge capsule: 44 × 88 total,
+    /// with the visual pill pinned to the trailing edge.
+    static let capsuleLeadingHitInset: CGFloat = 30
+    static let capsuleVerticalHitInset: CGFloat = 14
+    static let capsuleTrailingGap: CGFloat = 4
+    static let capsuleHitWidth: CGFloat = capsuleVisualWidth + capsuleLeadingHitInset
+    static let capsuleHitHeight: CGFloat = capsuleVisualHeight + capsuleVerticalHitInset * 2
 
     let windowSize: CGSize
     let safeTop: CGFloat
