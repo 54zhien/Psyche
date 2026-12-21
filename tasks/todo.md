@@ -325,7 +325,7 @@
 - [x] 本机可运行检查：static_check.py、已删除符号与字段残留、SQLite schema、备份兼容、xcstrings JSON
 - [x] 汇总并逐条复核发现，按严重度排序出中文审查报告
 - [x] 修复确认的问题（最小改动，遵守 CRLF/xcstrings 约束）
-- [ ] 静态验证 + 提交推送 + CI + IPA 交付
+- [x] 静态验证 + 提交推送 + CI + IPA 交付
 
 ### 已修问题（45 个文件）
 - Chat 内核
@@ -373,4 +373,9 @@
 - [x] `python -I scripts/ios-unit-tests/static_check.py` → `56 hits, 56 allowlisted, 0 unexplained, 0 stale allowlist entries`
 - [x] 改动 Swift/ObjC 文件括号平衡检查全部 ok（`BrowserUserAgentPerTabTests.swift` raw string 为 lexer 已知误报，实际 diff 仅 2 行）
 - [x] 测试源码扫描断言复核：`ShellStopAbandonTests`、`BrowserUserAgentPerTabTests` 已同步新调用；xcprivacy plist / xcstrings JSON 校验通过
-- [ ] CI `ios-build.yml` 成功 + IPA 下载替换旧包并报告
+- [x] CI `ios-build.yml` 50804244441 success（`ef39989`）：全部 standalone 静态检查与 Xcode 26 Release 构建通过
+- [x] 新 IPA：`artifacts/ipa/Psyche-0.1.0-ef39989-unsigned.ipa`（93,171,868 B，SHA-256 `f9dd7841d8c96b1279cbd56e1fd9e95faf03510d31057d6219a64a419ce41112`），旧 `ec4a16d` 包已删除
+
+### 交付
+- 提交：`74fa570` fix(ios): resolve round-8 functional and kernel review findings（45 文件）；`f8d44c0` / `ef39989` 修复 `BrowserTabPool.swift` 闭包显式 `self.sessionId` 编译错误。
+- CI：首轮 `50796538431` 失败（`BrowserTabPool.swift:942` 闭包缺显式 self）；`50799915564` 首次因 macOS runner 容量不足未分配而取消，重跑 attempt 2 暴露 `self.owner` 错误（owner 为参数）；`ef39989` 的 run `50804244441` success。
