@@ -298,10 +298,15 @@
 - [x] 更新 Standalone 测试（保留 CI 源扫描断言）与 xcstrings 相关文案清理
 - [x] 修复首页搜索框键盘抬起（FocusState 直连）与首页液态控件返回闪烁
 - [x] 重做首页筛选条展开布局与右滑收起交互
-- [ ] 静态检查 + 提交 push + CI ios-build.yml + 下载 IPA 替换旧包并报告
+- [x] 静态检查 + 提交 push + CI ios-build.yml + 下载 IPA 替换旧包并报告
 
 ### 验证
-- （待填）
+- 静态：`SoulIconView`/SoulIcon/displayIcon/botIcon/FlatGreek/GrokAvatar/Olympus/soul.icon/localFocused/novaKeyboard 全部清零；改动 Swift 文件括号/引号平衡检查通过；xcstrings 删除 15 个死 key 后 JSON 校验通过（939 行删除）。
+- CI：首次 run 50745098279 失败（`a629d88`，`HomeFilterStrip.spring` 未标注可选类型导致 `Animation?` 未解包）；修复为 `Animation?` 后提交 `ec4a16d`，run 50746129183 success（含全部 standalone 静态检查与 Xcode 26 Release 构建）。
+- IPA：`artifacts/ipa/Psyche-0.1.0-ec4a16d-unsigned.ipa`，93,123,816 字节，SHA-256 `9d172d88979af3498c51b054fbb7d6707632685df88fb0b350d5661ae2022297`；旧 `16a27b6` 包已删除。
 
 ### Review
-- （待填）
+- 第七轮已交付（`a629d88` + `ec4a16d`）：删除 Flat Greek / Grok / Olympus 头像体系与所有 bot/soul `icon` 数据接口（SoulMetadata、BotProfile、SOUL.md、`soul.icon` 配置、Backup、SQLite `bots.icon`、create_bot/update_bot_profile 参数），新增 `BotAvatarView`（名字 FNV-1a 哈希取 12 色固定调色板 + 首字/首字母白字，房间头像以 `PsycheColors.bgCanvas` 动态描边并由后一个压在前一个之上）。
+- 首页搜索框根因：子视图用 `@FocusState localFocused` 镜像写回父 `FocusState.Binding` 不会更新父值也不触发 onChange，导致 `homeOwnsKeyboard` 恒为 false；改为 TextField 直接 `.focused(externalFocused)`。
+- 返回闪烁缓解：⌘F 按钮常驻不再在 pop 时插入子树；键盘观察移入 `HomeKeyboardBridge` 仅首页拥有键盘时上报读数（ContentView 不再随聊天键盘 hide 重渲染）；`PsycheEdgeFade` 同实例 ScrollView 重新挂载时跳过 settle 抖动；筛选条展开结构重排（固定最右 X、左侧裁剪视口、右滑渐隐/收起、减少 movable 过渡）。
+- 待真机确认：首页点搜索框键盘抬起；对话页返回时液态控件不闪；筛选条展开最右固定叉叉、胶囊右滑不能越过叉叉且渐隐/收起；各处头像显示字母圆底、房间头像叠放+深浅色描边。
