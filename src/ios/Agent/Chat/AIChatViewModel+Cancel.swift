@@ -117,6 +117,17 @@ extension AIChatViewModel {
             titleGenEpoch &+= 1
             isTitleGenerating = false
         }
+
+        if hadLoop {
+            // Mirror cancel()'s teardown: release the background-task assertion
+            // for the loop we just cancelled, and hand any prompts queued behind
+            // it to a fresh drain task instead of leaving them stranded.
+            endBackgroundProcessing()
+            if !promptQueue.isEmpty && !isCompacting {
+                logger.info("🔀 model switch (\(reason)) — \(promptQueue.count) queued prompt(s) remain, restarting drain")
+                resumeQueueAfterCancel()
+            }
+        }
     }
 
     /// [T-ios-switch-model-next-request] The model-specific part of the system

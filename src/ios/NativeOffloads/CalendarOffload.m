@@ -502,7 +502,22 @@ static int cmd_list(int argc, char **argv, int stdout_fd, BOOL compact, BOOL qui
     }
 
     NSString *limitStr = noff_find_arg(argc, argv, "--limit");
-    NSInteger limit = limitStr ? [limitStr integerValue] : DEFAULT_LIMIT;
+    NSInteger limit = DEFAULT_LIMIT;
+    if (limitStr) {
+        // Validate instead of trusting -integerValue: a negative value passed
+        // the old `totalFiltered > limit` check and fed NSMakeRange(0, -1) to
+        // subarrayWithRange:, raising an uncaught NSRangeException (app crash).
+        NSScanner *limitScanner = [NSScanner scannerWithString:limitStr];
+        NSInteger parsedLimit = 0;
+        if (![limitScanner scanInteger:&parsedLimit] || !limitScanner.isAtEnd || parsedLimit < 0) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"list",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 @"Invalid --limit value. Expected a non-negative integer.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
+        }
+        limit = parsedLimit;
+    }
 
     NSString *calFilter = noff_find_arg(argc, argv, "--calendar");
 
@@ -569,7 +584,19 @@ int calendar_cmd_reminders(int argc, char **argv, int stdout_fd, BOOL compact, B
     BOOL showCompleted = noff_has_flag(argc, argv, "--completed");
     BOOL showIncomplete = noff_has_flag(argc, argv, "--incomplete");
     NSString *limitStr = noff_find_arg(argc, argv, "--limit");
-    NSInteger limit = limitStr ? [limitStr integerValue] : DEFAULT_LIMIT;
+    NSInteger limit = DEFAULT_LIMIT;
+    if (limitStr) {
+        NSScanner *limitScanner = [NSScanner scannerWithString:limitStr];
+        NSInteger parsedLimit = 0;
+        if (![limitScanner scanInteger:&parsedLimit] || !limitScanner.isAtEnd || parsedLimit < 0) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"reminders",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 @"Invalid --limit value. Expected a non-negative integer.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
+        }
+        limit = parsedLimit;
+    }
     NSString *listName = noff_find_arg(argc, argv, "--list");
 
     // [T-issue282-list-id] --list-id selects exactly one list (read-only lists
@@ -1173,6 +1200,20 @@ static int cmd_update(int argc, char **argv, int stdout_fd, int stderr_fd, BOOL 
     NSString *startStr = noff_find_arg(argc, argv, "--start");
     NSString *endStr = noff_find_arg(argc, argv, "--end");
 
+    // Parse the supplied dates BEFORE touching the event: an unparseable
+    // --start/--end used to be silently ignored, yet `clearsAllDay` /
+    // `sawDateArg` below still flipped the event to timed, so the command
+    // saved a half-applied update and reported success.
+    NSDate *newStart = startStr ? noff_parse_date(startStr) : nil;
+    NSDate *newEnd = endStr ? noff_parse_date(endStr) : nil;
+    if ((startStr && !newStart) || (endStr && !newEnd)) {
+        NSDictionary *err = noff_json_error(TOOL_NAME, @"update",
+                                             NOFF_ERR_INVALID_ARGS,
+                                             @"Invalid date format for --start or --end");
+        noff_emit_json(stdout_fd, err, compact, quiet);
+        return NOFF_EXIT_INVALID_ARGS;
+    }
+
     // [T-calendar-all-day-to-timed] Clear `allDay` BEFORE writing the dates.
     //
     // Device-measured (iPhone 11, iOS 27): while `allDay` is still YES,
@@ -1204,8 +1245,6 @@ static int cmd_update(int argc, char **argv, int stdout_fd, int stderr_fd, BOOL 
     // BACKWARDS (start 09:00 while end is still 23:59) then writing end 10:30
     // passes through a valid state either way. The risky order is the one that
     // would leave end < start in between, so pick the other one.
-    NSDate *newStart = startStr ? noff_parse_date(startStr) : nil;
-    NSDate *newEnd = endStr ? noff_parse_date(endStr) : nil;
     if (newStart && newEnd) {
         // Both supplied: no transient state can be wrong if we write the one
         // that widens the range first.
@@ -1744,18 +1783,23 @@ int calendar_cmd_remind(int argc, char **argv, int stdout_fd, int stderr_fd, BOO
     NSString *dueStr = noff_find_arg(argc, argv, "--due");
     if (dueStr) {
         NSDate *due = noff_parse_date(dueStr);
-        if (due) {
-            dueDate = due;
-            // [T-reminders-date-only] "2026-02-25" → an all-day reminder, not
-            // one due at 12:00 AM.
-            reminder.dueDateComponents = reminder_due_components(due, noff_is_date_only_string(dueStr));
-            // [T-issue282-sync-start-anchor] Keep the hidden start anchor in
-            // lockstep with due. EventKit uses startDateComponents as the
-            // recurrence anchor internally; leaving it stale after a due
-            // change is a latent divergence (CalDAV DTSTART, other system
-            // consumers) even though completion-rescheduling reads due.
-            reminder.startDateComponents = reminder.dueDateComponents;
+        if (!due) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"remind",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 @"Invalid date format for --due");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
         }
+        dueDate = due;
+        // [T-reminders-date-only] "2026-02-25" → an all-day reminder, not
+        // one due at 12:00 AM.
+        reminder.dueDateComponents = reminder_due_components(due, noff_is_date_only_string(dueStr));
+        // [T-issue282-sync-start-anchor] Keep the hidden start anchor in
+        // lockstep with due. EventKit uses startDateComponents as the
+        // recurrence anchor internally; leaving it stale after a due
+        // change is a latent divergence (CalDAV DTSTART, other system
+        // consumers) even though completion-rescheduling reads due.
+        reminder.startDateComponents = reminder.dueDateComponents;
     }
 
     // [T-reminders-recurrence] EKReminder inherits recurrenceRules from
@@ -2011,16 +2055,21 @@ int calendar_cmd_update_reminder(int argc, char **argv, int stdout_fd, BOOL comp
     NSDate *newDueDate = nil;
     if (dueStr) {
         NSDate *due = noff_parse_date(dueStr);
-        if (due) {
-            newDueDate = due;
-            // [T-reminders-date-only] Converts either way: a date-only --due
-            // makes the reminder all-day, a timed one gives it a time again.
-            reminder.dueDateComponents = reminder_due_components(due, noff_is_date_only_string(dueStr));
-            // [T-issue282-sync-start-anchor] Same lockstep as create — an
-            // update that moves due must move the recurrence anchor with it,
-            // or the stored start keeps pointing at the ORIGINAL create date.
-            reminder.startDateComponents = reminder.dueDateComponents;
+        if (!due) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"update",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 @"Invalid date format for --due");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
         }
+        newDueDate = due;
+        // [T-reminders-date-only] Converts either way: a date-only --due
+        // makes the reminder all-day, a timed one gives it a time again.
+        reminder.dueDateComponents = reminder_due_components(due, noff_is_date_only_string(dueStr));
+        // [T-issue282-sync-start-anchor] Same lockstep as create — an
+        // update that moves due must move the recurrence anchor with it,
+        // or the stored start keeps pointing at the ORIGINAL create date.
+        reminder.startDateComponents = reminder.dueDateComponents;
     }
 
     NSString *notes = noff_find_arg(argc, argv, "--notes");

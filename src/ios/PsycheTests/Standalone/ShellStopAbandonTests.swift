@@ -45,7 +45,7 @@ check("abandon resumes exactly once (claimResume), with the partial output and w
       && coord.contains("[Stopped by user. The command did not exit within")
       && coord.contains("let output = outputEndingWith(notice, emptyNotice: notice)"))
 check("abandon releases the reader context instead of leaking it",
-      coord.contains("Self.killQueue.async { ISHShellExecutor.finalizeTimedOutPid(pid) }"))
+      coord.contains("ISHShellExecutor.killProcessGroup(pid)\n                    ISHShellExecutor.finalizeTimedOutPid(pid)"))
 check("Stop arms the abandon after the grace period, off killQueue, scoped like the kill",
       coord.contains("static let stopAbandonGrace: TimeInterval = 3")
       && coord.contains("let pending = abandonEntries(sessionId: sessionId, ownerId: ownerId)")

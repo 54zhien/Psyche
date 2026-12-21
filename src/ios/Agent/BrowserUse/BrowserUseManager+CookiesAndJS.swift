@@ -7,7 +7,7 @@ import os.log
 extension BrowserUseManager {
     // MARK: - Get Cookies
 
-    func getCookies(keywords: [String]?, fuzzy: Bool) async -> BrowserActionResult {
+    func getCookies(keywords: [String]?, fuzzy: Bool, callerSessionId: String? = nil) async -> BrowserActionResult {
         guard let pageURL = webView.url else {
             return .error("No page is currently loaded")
         }
@@ -77,11 +77,22 @@ extension BrowserUseManager {
         let timestamp = Int(Date().timeIntervalSince1970)
         let safeDomain = rootDomain.replacingOccurrences(of: ".", with: "_")
         let envFilename = "env_cookies_\(safeDomain)_\(timestamp).sh"
-        let offloadsDir = RootfsManager.shared.dataPath
-            .appendingPathComponent("var/psyche/offloads", isDirectory: true)
-        try? FileManager.default.createDirectory(at: offloadsDir, withIntermediateDirectories: true)
-        let envFileURL = offloadsDir.appendingPathComponent(envFilename)
         let envGuestPath = "/var/psyche/offloads/\(envFilename)"
+        // A session shell resolves /var/psyche/offloads/<file> through
+        // PsycheFsRouter to <psyche>/<sid>/offloads/<file>, so the host file
+        // must be written there — the rootfs copy of /var/psyche/offloads is
+        // invisible to it (the `source` line we hand the model would fail).
+        // Fall back to the rootfs path only when no session id is known.
+        let envFileURL: URL
+        if let sid = (callerSessionId ?? sessionIdProvider?()), !sid.isEmpty,
+           let mapped = PsycheFsRouter.shared.hostURL(forGuest: envGuestPath, sid: sid) {
+            envFileURL = mapped
+        } else {
+            envFileURL = RootfsManager.shared.dataPath
+                .appendingPathComponent("var/psyche/offloads", isDirectory: true)
+                .appendingPathComponent(envFilename)
+        }
+        try? FileManager.default.createDirectory(at: envFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         var envLines: [String] = ["#!/bin/sh"]
         var cookieHeaderParts: [String] = []

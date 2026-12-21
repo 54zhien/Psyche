@@ -1311,7 +1311,21 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// Currently highlighted index in the slash menu (-1 = none selected).
     @Published var slashMenuSelectedIndex = -1
     /// Whether a compaction is in progress.
-    @Published var isCompacting = false
+    @Published var isCompacting = false {
+        didSet {
+            // Stop pressed while a compaction was running: cancel() skips its
+            // own queue handover while isCompacting is still true, and the
+            // compaction's CancellationError path clears isCompacting only when
+            // it unwinds. Hand any prompts queued behind the stopped compaction
+            // to a fresh drain now instead of leaving them stranded until the
+            // user's next send. (A normal successful compaction schedules its
+            // own drain via schedulePostCompactDrain.)
+            guard oldValue, !isCompacting, userDidCancel, !isLoadingSession,
+                  !promptQueue.isEmpty else { return }
+            logger.info("📨[DRAIN] compaction cancelled by Stop — \(self.promptQueue.count) queued prompt(s) remain, resuming drain")
+            resumeQueueAfterCancel()
+        }
+    }
     /// When true, shows a prompt asking user to compact before sending.
     @Published var showCompactBeforeSendPrompt = false
     /// [T-chat-auto-compact-opt-in] Global (cross-session) opt-in: when the

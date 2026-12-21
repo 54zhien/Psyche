@@ -1142,6 +1142,10 @@ enum ChatStoreSyncHydrators {
 
     private static func mergeMemoryDaily(record: PortableRecord) async {
         guard let dateKey = stringField(record, "dateKey"),
+              // dateKey becomes a filename — accept only "YYYY-MM-DD" so a
+              // malformed or hostile remote record cannot traverse out of the
+              // memory directory.
+              dateKey.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
               let entriesJson = stringField(record, "entriesJson"),
               let remoteEntries = try? JSONDecoder().decode(
                   [MemoryEntry].self, from: Data(entriesJson.utf8))
@@ -1149,6 +1153,7 @@ enum ChatStoreSyncHydrators {
             logger.warning("[SyncCore] mergeMemoryDaily: missing or unparseable fields")
             return
         }
+        let remoteUpdatedAt = dateField(record, "updatedAt") ?? record.updatedAt
 
         let url = AIChatViewModel.psycheMemoryPersistentDir
                     .appendingPathComponent("\(dateKey).md")
@@ -1164,23 +1169,35 @@ enum ChatStoreSyncHydrators {
         // Set Union by timestamp key.
         // - Same timestamp + same content → idempotent (skip).
         // - Same timestamp + different content → keep BOTH as independent
-        //   entries, with the remote one stored under a content-hashed
-        //   suffix key so it doesn't collide with the local one. The
-        //   serialised file will show both as separate `<!-- ts -->` blocks
-        //   sharing the same timestamp (effectively "append the conflicting
-        //   block to the end" once sorted). Hashing the content makes the
-        //   suffix deterministic — re-merging the same pair never produces
-        //   a third copy, so the file can't grow on each sync round.
+        //   entries, with the conflicting variant stored under a
+        //   content-hashed suffix key so it doesn't collide with the local
+        //   one. The suffix is written into the block's `<!-- ts#hash -->`
+        //   header so a re-parse keeps the key (without it, both blocks
+        //   shared one timestamp and the dictionary silently dropped one).
+        //   The hash is deterministic (FNV-1a) — stdlib `hashValue` is seeded
+        //   randomly per process, so every launch/device produced a NEW key
+        //   and the file grew on each sync round.
         var merged: [String: MemoryEntry] = [:]
-        for e in localEntries { merged[e.timestamp] = e }
+        for e in localEntries {
+            if let existing = merged[e.timestamp] {
+                if existing.content != e.content {
+                    // Legacy file with two blocks sharing a bare timestamp.
+                    let conflictKey = "\(e.timestamp)#\(stableContentHash(e.content))"
+                    merged[conflictKey] = MemoryEntry(timestamp: conflictKey, content: e.content)
+                }
+            } else {
+                merged[e.timestamp] = e
+            }
+        }
+        var remoteAdded = 0
         for e in remoteEntries {
             if let existing = merged[e.timestamp] {
                 if existing.content != e.content {
                     // Conflict: deterministic suffix from content hash.
-                    let hashSuffix = String(abs(e.content.hashValue) % 100_000_000)
-                    let conflictKey = "\(e.timestamp)#\(hashSuffix)"
+                    let conflictKey = "\(e.timestamp)#\(stableContentHash(e.content))"
                     if merged[conflictKey] == nil {
-                        merged[conflictKey] = e
+                        merged[conflictKey] = MemoryEntry(timestamp: conflictKey, content: e.content)
+                        remoteAdded += 1
                         logger.warning("[SyncCore] mergeMemoryDaily: same-timestamp conflict at \(e.timestamp), kept both as separate entries")
                     }
                     // else: this exact remote variant already merged in
@@ -1189,16 +1206,15 @@ enum ChatStoreSyncHydrators {
                 // else: identical content, idempotent — no-op
             } else {
                 merged[e.timestamp] = e   // new entry from remote
+                remoteAdded += 1
             }
         }
 
-        let newCount = merged.count - localEntries.count
         // [T-icloud-local-edit-clobber] Union added nothing → don't rewrite.
         // The rewrite would bump the file mtime, the dirty scanner would
         // re-push the (unchanged) day, and every peer's apply would do the
-        // same — a perpetual cross-device echo of identical content. The
-        // union can only grow, so equal counts means no new entries.
-        if newCount == 0, fm.fileExists(atPath: url.path) {
+        // same — a perpetual cross-device echo of identical content.
+        if remoteAdded == 0, fm.fileExists(atPath: url.path) {
             return
         }
         let allEntries = Array(merged.values)
@@ -1208,11 +1224,26 @@ enum ChatStoreSyncHydrators {
                                  withIntermediateDirectories: true)
         do {
             try newText.write(to: url, atomically: true, encoding: .utf8)
-            logger.info("[SyncCore] applied MemoryDailyV2 dateKey=\(dateKey) totalEntries=\(allEntries.count) newFromRemote=\(newCount)")
+            // Backdate the applied file's mtime to the record's updatedAt so
+            // the apply doesn't masquerade as a fresh local edit (same fix as
+            // mergeMemoryGlobal); otherwise the dirty scanner marks the day
+            // dirty again on its next pass.
+            try? fm.setAttributes([.modificationDate: remoteUpdatedAt], ofItemAtPath: url.path)
+            logger.info("[SyncCore] applied MemoryDailyV2 dateKey=\(dateKey) totalEntries=\(allEntries.count) newFromRemote=\(remoteAdded)")
             NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil)
         } catch {
             logger.error("[SyncCore] mergeMemoryDaily write failed: \(error)")
         }
+    }
+
+    /// Deterministic content hash for conflict keys (FNV-1a 64-bit).
+    private static func stableContentHash(_ s: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for byte in s.utf8 {
+            h ^= UInt64(byte)
+            h = h &* 0x100000001b3
+        }
+        return String(h, radix: 16)
     }
 
     // MARK: - Field accessors

@@ -376,7 +376,16 @@ static int cmd_list_alarmkit(int argc, char **argv, int stdout_fd,
             dispatch_semaphore_signal(sem);
         }];
 
-        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+        long waitResult = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+        if (waitResult != 0) {
+            // Without this check a timeout left alarmList nil and fell through
+            // to a success envelope reporting an empty list.
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"list",
+                                                 NOFF_ERR_INTERNAL_ERROR,
+                                                 @"Timed out waiting for AlarmKit.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_ERROR;
+        }
 
         if (listError) {
             NSString *msg = [NSString stringWithFormat:@"Failed to list alarms: %@",
@@ -434,7 +443,15 @@ static int cmd_cancel_alarmkit(int argc, char **argv, int stdout_fd,
                 dispatch_semaphore_signal(sem);
             }];
 
-            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            long waitResult = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            if (waitResult != 0) {
+                // A timeout used to look like "cancelled_all:YES, count:0".
+                NSDictionary *err = noff_json_error(TOOL_NAME, @"cancel",
+                                                     NOFF_ERR_INTERNAL_ERROR,
+                                                     @"Timed out waiting for AlarmKit.");
+                noff_emit_json(stdout_fd, err, compact, quiet);
+                return NOFF_EXIT_ERROR;
+            }
 
             if (cancelError) {
                 NSString *msg = [NSString stringWithFormat:@"Failed to cancel alarms: %@",
@@ -464,7 +481,15 @@ static int cmd_cancel_alarmkit(int argc, char **argv, int stdout_fd,
                 dispatch_semaphore_signal(sem);
             }];
 
-            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            long waitResult = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            if (waitResult != 0) {
+                // Otherwise a timeout was misreported as "invalid ID or not found".
+                NSDictionary *err = noff_json_error(TOOL_NAME, @"cancel",
+                                                     NOFF_ERR_INTERNAL_ERROR,
+                                                     @"Timed out waiting for AlarmKit.");
+                noff_emit_json(stdout_fd, err, compact, quiet);
+                return NOFF_EXIT_ERROR;
+            }
 
             if (cancelError || !success) {
                 NSString *msg = cancelError

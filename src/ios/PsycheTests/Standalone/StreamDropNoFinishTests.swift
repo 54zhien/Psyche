@@ -225,11 +225,11 @@ check("…partial reply is worded as a dropped connection, not as empty",
 check("…and the no-content variant is distinct",
       vm.contains("Response ended unexpectedly (no content received)"))
 check("post-tool exit also surfaces nil stopReason with Resume",
-      vm.contains("if stopReason == nil && toolEntries.isEmpty {"))
+      vm.contains("logger.warning(\"Agent loop stopped: stream ended without stop reason\")"))
 check("both sites arm canResume", {
     // Each nil-stop block must be followed by `canResume = true` before the next 'hitTurnLimit'.
     var ok = true
-    for needle in ["if stopReason == nil {", "if stopReason == nil && toolEntries.isEmpty {"] {
+    for needle in ["if stopReason == nil {", "logger.warning(\"Agent loop stopped: stream ended without stop reason\")"] {
         guard let r = vm.range(of: needle) else { ok = false; continue }
         let tail = vm[r.upperBound...].prefix(2000)
         if !tail.contains("canResume = true") { ok = false }

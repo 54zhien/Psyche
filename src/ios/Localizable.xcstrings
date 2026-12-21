@@ -53412,19 +53412,36 @@
         }
       }
     },
-    "Choose a template to fill in the name, role, personality and icon. You can edit every field afterwards." : {
+    "Change the assistant's name and personality" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a template to fill in the name, role, personality and icon. You can edit every field afterwards."
+            "value" : "Change the assistant's name and personality"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择一个模板来填充名称、角色、个性和图标。之后你可以编辑每个字段。"
+            "value" : "修改助手的名称和个性"
+          }
+        }
+      }
+    },
+    "Choose a template to fill in the name, role and personality. You can edit every field afterwards." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a template to fill in the name, role and personality. You can edit every field afterwards."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一个模板来填充名称、角色和个性。之后你可以编辑每个字段。"
           }
         }
       }

@@ -1014,6 +1014,8 @@ extension AIChatViewModel {
                 // Record metadata for Gemini thought signature echoing
                 if let geminiProvider = provider as? GeminiAgentProvider {
                     geminiProvider.recordToolCallMetadata(id: id, metadata: metadata)
+                } else if let antigravityProvider = provider as? AntigravityAgentProvider {
+                    antigravityProvider.recordToolCallMetadata(id: id, metadata: metadata)
                 }
 
                 // Reset text block tracking for potential next text block after tool use

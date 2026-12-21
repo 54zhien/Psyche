@@ -279,6 +279,8 @@ enum LLMProviderFactory {
                 oauthTokenProvider: { try await CodexOAuthManager.shared.validAccessToken(instanceId: iid) },
                 model: model
             )
+            provider.customBaseURL = customBase
+            provider.appendV1Suffix = appendV1
             provider.codexAccountId = CodexOAuthManager.shared.accountId(instanceId: iid)
             provider.quotaInstanceId = iid
             return provider

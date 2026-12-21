@@ -25,6 +25,24 @@ final class BotRoomOrchestrator: ObservableObject {
     let planStore = BotRoomPlanStore.shared
 
     private var runningRounds: [String: Task<Void, Never>] = [:]
+    /// Generation token of the round task that currently owns each room's
+    /// orchestration state. A superseded round's cleanup checks this so it can
+    /// never clear `runningRounds` / `activeSpeakerByRoom` / the member lock
+    /// that a newer round has already claimed.
+    private var roundGenerations: [String: UUID] = [:]
+    /// Token of the turn that currently owns `activeSpeakerByRoom` / the member
+    /// lock for a room; the turn's `defer` releases them only if it still owns
+    /// the token.
+    private var activeTurnTokens: [String: UUID] = [:]
+    /// Mention-triggered responder batches queued while a round is already
+    /// running in the room. They drain inside that round's task, so Stop and a
+    /// new human message always reach them.
+    private var pendingMentionBatches: [String: [MentionResponderBatch]] = [:]
+
+    private struct MentionResponderBatch {
+        let targetBotIds: [String]
+        let triggerMessage: BotRoomMessage
+    }
 
     private init() {}
 
@@ -191,6 +209,8 @@ final class BotRoomOrchestrator: ObservableObject {
         stopRound(roomId: roomId)
 
         let accumulator = RoundAccumulator()
+        let generation = UUID()
+        roundGenerations[roomId] = generation
         activeRoundRoomIds.insert(roomId)
 
         let roundTask = Task { @MainActor [weak self] in
@@ -199,10 +219,7 @@ final class BotRoomOrchestrator: ObservableObject {
                 return
             }
             defer {
-                self.activeRoundRoomIds.remove(roomId)
-                self.activeSpeakerByRoom.removeValue(forKey: roomId)
-                self.runningRounds.removeValue(forKey: roomId)
-                self.memberLock.releaseThread(roomId)
+                self.finishRound(roomId: roomId, generation: generation)
             }
 
             for step in steps {
@@ -243,6 +260,10 @@ final class BotRoomOrchestrator: ObservableObject {
                 } else if outcome.posted {
                     accumulator.respondedBotIds.append(bot.id)
                 }
+            }
+
+            if !accumulator.stopped {
+                await self.drainPendingMentionBatches(roomId: roomId, generation: generation)
             }
         }
 
@@ -345,15 +366,11 @@ final class BotRoomOrchestrator: ObservableObject {
                 $0.id != fromBot.id && !heldIds.contains($0.id) && !$0.isPrivate && !$0.isHidden
             }
             if !targets.isEmpty {
-                let targetIds = targets.map(\.id)
-                let triggerSnapshot = message
-                Task { @MainActor [weak self] in
-                    await self?.dispatchMentionedRoomResponders(
-                        roomId: roomId,
-                        targetBotIds: targetIds,
-                        triggerMessage: triggerSnapshot
-                    )
-                }
+                enqueueMentionBatch(
+                    roomId: roomId,
+                    targetBotIds: targets.map(\.id),
+                    triggerMessage: message
+                )
             }
         }
 
@@ -363,8 +380,12 @@ final class BotRoomOrchestrator: ObservableObject {
     // MARK: - Stop & Cancellation
 
     func stopRound(roomId: String) {
+        // Drop the generation first so the cancelled round's cleanup becomes a
+        // no-op against whatever this stop (or the next round) leaves behind.
+        roundGenerations.removeValue(forKey: roomId)
         runningRounds[roomId]?.cancel()
         runningRounds.removeValue(forKey: roomId)
+        pendingMentionBatches.removeValue(forKey: roomId)
 
         if let speakerBotId = activeSpeakerByRoom[roomId] {
             let bot = BotStore.shared.bot(id: speakerBotId)
@@ -373,6 +394,7 @@ final class BotRoomOrchestrator: ObservableObject {
             runtime.cancel(sessionId: "room-\(roomId)-\(speakerBotId)")
         }
 
+        activeTurnTokens.removeValue(forKey: roomId)
         activeSpeakerByRoom.removeValue(forKey: roomId)
         activeRoundRoomIds.remove(roomId)
         memberLock.releaseThread(roomId)
@@ -462,6 +484,8 @@ final class BotRoomOrchestrator: ObservableObject {
             return StepExecutionOutcome(posted: false, passed: true, cancelled: false)
         }
 
+        let turnToken = UUID()
+        activeTurnTokens[room.id] = turnToken
         activeSpeakerByRoom[room.id] = bot.id
         memberLock.claim(botId: bot.id, threadId: room.id)
         let releaseTurnLevel = turnLevels.dispatched(
@@ -472,9 +496,15 @@ final class BotRoomOrchestrator: ObservableObject {
         await recordActivity(roomId: room.id, botId: bot.id, activity: .working)
         defer {
             releaseTurnLevel()
-            memberLock.release(botId: bot.id, threadId: room.id)
-            if activeSpeakerByRoom[room.id] == bot.id {
-                activeSpeakerByRoom.removeValue(forKey: room.id)
+            // A stopped turn can unwind after a newer turn has already claimed
+            // the room's speaker slot and member lock — only the current owner
+            // releases them.
+            if activeTurnTokens[room.id] == turnToken {
+                activeTurnTokens.removeValue(forKey: room.id)
+                memberLock.release(botId: bot.id, threadId: room.id)
+                if activeSpeakerByRoom[room.id] == bot.id {
+                    activeSpeakerByRoom.removeValue(forKey: room.id)
+                }
             }
             Task { @MainActor [weak self] in
                 await self?.recordActivity(roomId: room.id, botId: bot.id, activity: .idle)
@@ -707,12 +737,52 @@ final class BotRoomOrchestrator: ObservableObject {
         return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
     }
 
-    private func dispatchMentionedRoomResponders(
+    // MARK: - Mention-Triggered Responders
+
+    /// Queues a responder batch for bots mentioned by a `post_to_room` post.
+    /// When a round is already running in the room (including the bot turn
+    /// that made the post), the batch is drained by that round's task after
+    /// its steps finish, so it stays serialized with the room's speakers and
+    /// is cancelled by `stopRound`. With no active round, a dedicated round
+    /// task owns the batch.
+    private func enqueueMentionBatch(
         roomId: String,
         targetBotIds: [String],
         triggerMessage: BotRoomMessage
-    ) async {
-        for targetId in targetBotIds {
+    ) {
+        let batch = MentionResponderBatch(targetBotIds: targetBotIds, triggerMessage: triggerMessage)
+        pendingMentionBatches[roomId, default: []].append(batch)
+        if runningRounds[roomId] != nil || roundGenerations[roomId] != nil {
+            return
+        }
+        let generation = UUID()
+        roundGenerations[roomId] = generation
+        activeRoundRoomIds.insert(roomId)
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.finishRound(roomId: roomId, generation: generation)
+            }
+            await self.drainPendingMentionBatches(roomId: roomId, generation: generation)
+        }
+        runningRounds[roomId] = task
+    }
+
+    private func drainPendingMentionBatches(roomId: String, generation: UUID) async {
+        while !Task.isCancelled, roundGenerations[roomId] == generation {
+            guard var batches = pendingMentionBatches[roomId], !batches.isEmpty else { break }
+            let batch = batches.removeFirst()
+            if batches.isEmpty {
+                pendingMentionBatches.removeValue(forKey: roomId)
+            } else {
+                pendingMentionBatches[roomId] = batches
+            }
+            await runMentionBatch(roomId: roomId, batch: batch)
+        }
+    }
+
+    private func runMentionBatch(roomId: String, batch: MentionResponderBatch) async {
+        for targetId in batch.targetBotIds {
             guard !Task.isCancelled else { break }
             guard let room = await resolveRoom(roomId) else {
                 break
@@ -732,16 +802,32 @@ final class BotRoomOrchestrator: ObservableObject {
                 continue
             }
 
-            _ = await executeRoomTurn(
+            let outcome = await executeRoomTurn(
                 room: room,
                 bot: targetBot,
                 allBots: allBots,
                 passIndex: 1,
                 isFinalPass: false,
-                fallbackTrigger: triggerMessage,
+                fallbackTrigger: batch.triggerMessage,
                 enforcePostBudget: true
             )
+            if outcome.cancelled {
+                break
+            }
         }
+    }
+
+    /// Releases the room's round state only if `generation` still owns it —
+    /// a superseded round must not clobber the round that replaced it.
+    private func finishRound(roomId: String, generation: UUID) {
+        guard roundGenerations[roomId] == generation else { return }
+        roundGenerations.removeValue(forKey: roomId)
+        runningRounds.removeValue(forKey: roomId)
+        pendingMentionBatches.removeValue(forKey: roomId)
+        activeTurnTokens.removeValue(forKey: roomId)
+        activeSpeakerByRoom.removeValue(forKey: roomId)
+        activeRoundRoomIds.remove(roomId)
+        memberLock.releaseThread(roomId)
     }
 
     private func resolvedBotList() async -> [BotProfile] {

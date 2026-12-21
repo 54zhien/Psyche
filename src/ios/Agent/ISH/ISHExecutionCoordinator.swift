@@ -552,7 +552,16 @@ actor ISHExecutionCoordinator {
                 let output = outputEndingWith(notice, emptyNotice: notice)
                 logger.warning("[ShellStop] abandoned pid=\(pid) sid=\(sessionId.prefix(8)) — no exit \(Self.stopAbandonGrace)s after stop")
                 continuation.resume(returning: ISHCommandResult(output: output, exitCode: -1))
-                Self.killQueue.async { ISHShellExecutor.finalizeTimedOutPid(pid) }
+                Self.killQueue.async {
+                    // [T-shell-stop-pid-record-race] Stop's nonisolated sweep
+                    // can run before the spawn's `recordInflightPid` Task
+                    // lands, so it sees no pid and sends no signal; this is
+                    // then the only chance to stop the process. killProcessGroup
+                    // is idempotent and a no-op for an already-dead pid, so
+                    // sending it again after a Stop kill is safe.
+                    ISHShellExecutor.killProcessGroup(pid)
+                    ISHShellExecutor.finalizeTimedOutPid(pid)
+                }
             }
             Self.registerAbandon(myId, sessionId: sessionId, ownerId: ownerId, abandon)
 

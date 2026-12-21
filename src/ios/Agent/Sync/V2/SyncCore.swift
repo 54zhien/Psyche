@@ -632,6 +632,11 @@ final class SyncCore {
                                                         ifOperation: sentOps[id.description])
             case .conflict(_, let serverRecord):
                 conflict += 1
+                // The send-time echo stamp covers this id (we just pushed it),
+                // so processInbound's own-echo filter would DROP the server
+                // record and the re-merge below would silently never happen.
+                // A conflict is by definition a real server state to apply.
+                recentlyPushedIds.removeValue(forKey: serverRecord.id.description)
                 processInbound(SyncInboundBatch(records: [serverRecord], deletes: [], sourceDeviceId: nil), from: transport, countAsReceived: false)
                 // Note: we deliberately do NOT clear dirty here. The
                 // transport (CloudKit) re-queues the record so the next
@@ -957,6 +962,11 @@ final class SyncCore {
             let end = min(i + chunk, portables.count)
             let slice = Array(portables[i..<end])
             await MainActor.run {
+                // forcePullSession already deleted the local rows these
+                // records are about to rebuild. If any id is still in the
+                // send-time echo map (we pushed it moments ago), the own-echo
+                // filter would skip it and the session would stay empty.
+                for r in slice { self.recentlyPushedIds.removeValue(forKey: r.id.description) }
                 self.processInbound(SyncInboundBatch(records: slice, deletes: [], sourceDeviceId: nil), from: transportName)
             }
             i = end

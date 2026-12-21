@@ -145,20 +145,34 @@ final class ConfigConfirmationGate: ObservableObject {
         timeoutTasks[id]?.cancel()
         timeoutTasks.removeValue(forKey: id)
         notifiedIds.remove(id)
+        // A queued request can time out before its turn. Drop it from the
+        // backlog too, otherwise `advanceQueue` would later promote a dead
+        // entry (its continuation already resumed) to `pending`, and since the
+        // sheet is non-dismissable and every later tap no-ops in `resolve`,
+        // the gate would wedge forever.
+        queue.removeAll { $0.0.id == id }
         cont.resume(returning: outcome)
         // Advance queue.
         if pending?.id == id {
-            if let next = queue.first {
-                queue.removeFirst()
-                pending = next.0
-                // [T-config-confirm-timeout-bg] The newly-surfaced change also
-                // needs a background nudge if the user is away.
-                notifyIfBackgrounded(next.0)
-                // its continuation is already in `awaiters`
-            } else {
-                pending = nil
-            }
+            advanceQueue()
         }
+    }
+
+    /// Promote the next still-live queued request to `pending`, skipping any
+    /// entries whose continuation has already been resolved (e.g. timed out
+    /// while queued).
+    private func advanceQueue() {
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard awaiters[next.0.id] != nil else { continue }
+            pending = next.0
+            // [T-config-confirm-timeout-bg] The newly-surfaced change also
+            // needs a background nudge if the user is away.
+            notifyIfBackgrounded(next.0)
+            // its continuation is already in `awaiters`
+            return
+        }
+        pending = nil
     }
 
     // MARK: Background notification

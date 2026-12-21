@@ -670,6 +670,11 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         guard player == nil else { return }            // already playing
         guard let front = queue.first else {           // queue drained
             if isPlaying { isPlaying = false }
+            // Also reached when the last unit failed to synthesize/play (the
+            // AVAudioPlayer throw path, failed-unit skip): no delegate callback
+            // will ever fire then, so release the reply-TTS intent here instead
+            // of leaking it. end() is idempotent.
+            releaseSessionIfSafe()
             return
         }
         // Skip a failed front unit.

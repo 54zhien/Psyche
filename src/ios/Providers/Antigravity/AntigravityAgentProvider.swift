@@ -135,14 +135,21 @@ final class AntigravityAgentProvider: AgentProvider {
         let requiresSig = model.id.lowercased().contains("gemini-3")
         var unsignedToolCallIds: Set<String> = []
         if requiresSig {
+            // [T-gemini3-parallel-thoughtsig] Same rule as GeminiAgentProvider:
+            // Gemini emits one thoughtSignature per parallel batch, attached to
+            // the first functionCall, so the unit is the MESSAGE. A mixed batch
+            // must downgrade as a whole or Gemini rejects it with
+            // "Corrupted thought signature."
             for msg in messages {
+                var idsInMessage: [String] = []
+                var anyUnsigned = false
                 for part in msg.parts {
                     if case .toolUse(let id, _, _, _) = part {
-                        if toolCallMetadataMap[id]?.thoughtSignature == nil {
-                            unsignedToolCallIds.insert(id)
-                        }
+                        idsInMessage.append(id)
+                        if toolCallMetadataMap[id]?.thoughtSignature == nil { anyUnsigned = true }
                     }
                 }
+                if anyUnsigned { unsignedToolCallIds.formUnion(idsInMessage) }
             }
             if !unsignedToolCallIds.isEmpty {
                 logger.info("[AntigravityAgent] Converting \(unsignedToolCallIds.count) unsigned tool call(s) to text")

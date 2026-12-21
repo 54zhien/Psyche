@@ -753,6 +753,21 @@ final class OpenAIProvider: LLMProvider {
                               let event = try? JSONSerialization.jsonObject(with: eventData) as? [String: Any] else { continue }
 
                         if self.usesChatCompletionsAPI {
+                            // An error can arrive as a top-level `error` object
+                            // on an HTTP 200 SSE stream (rate limit, overload,
+                            // invalid request). Without this it was silently
+                            // ignored and the stream ended as an empty reply.
+                            if let err = event["error"] as? [String: Any] {
+                                let code = (err["code"] as? String)
+                                    ?? (err["type"] as? String)
+                                    ?? "unknown"
+                                let message = (err["message"] as? String)
+                                    ?? "stream error with no detail"
+                                if code == "server_error" || code == "rate_limit_exceeded" {
+                                    throw LLMError.transientError(message: "[\(code)] \(message)")
+                                }
+                                throw LLMError.providerError(message: "[\(code)] \(message)")
+                            }
                             if let choices = event["choices"] as? [[String: Any]],
                                let delta = choices.first?["delta"] as? [String: Any],
                                let text = delta["content"] as? String {
@@ -762,6 +777,26 @@ final class OpenAIProvider: LLMProvider {
                                 continuation.yield(.usage(self.parseChatCompletionsUsage(usage)))
                             }
                         } else {
+                            // Same terminal error events the agent Responses
+                            // path handles: `response.failed` and top-level
+                            // `error` events on the 200 stream.
+                            let responseType = event["type"] as? String
+                            if responseType == "response.failed" || responseType == "error" {
+                                let responseErr = (event["response"] as? [String: Any])?["error"] as? [String: Any]
+                                let topErr = event["error"] as? [String: Any]
+                                let code = (responseErr?["code"] as? String)
+                                    ?? (event["code"] as? String)
+                                    ?? (topErr?["code"] as? String)
+                                    ?? "unknown"
+                                let message = (responseErr?["message"] as? String)
+                                    ?? (event["message"] as? String)
+                                    ?? (topErr?["message"] as? String)
+                                    ?? "response.failed with no error detail"
+                                if code == "server_error" || code == "rate_limit_exceeded" {
+                                    throw LLMError.transientError(message: "[\(code)] \(message)")
+                                }
+                                throw LLMError.providerError(message: "[\(code)] \(message)")
+                            }
                             if let text = self.parseResponsesAPITextDelta(event) {
                                 continuation.yield(.text(text))
                             }

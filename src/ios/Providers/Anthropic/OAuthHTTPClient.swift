@@ -1269,6 +1269,7 @@ extension RequestBodyPatcher {
         RequestBodyPatcher.injectCacheTTL(into: mutable)
         // Inject thinking config (budget_tokens + beta header) when enabled
         RequestBodyPatcher.injectThinkingConfig(into: mutable)
+        RequestBodyPatcher.stripRequestToken(from: mutable)
         RequestBodyPatcher.injectThinkingBlocksForCompatProxy(into: mutable)
     }
 
@@ -1287,6 +1288,7 @@ extension RequestBodyPatcher {
         RequestBodyPatcher.patchToolResultsWithImages(into: mutable)
         RequestBodyPatcher.injectCacheTTL(into: mutable)
         RequestBodyPatcher.injectThinkingConfig(into: mutable)
+        RequestBodyPatcher.stripRequestToken(from: mutable)
         RequestBodyPatcher.injectThinkingBlocksForCompatProxy(into: mutable)
     }
 }

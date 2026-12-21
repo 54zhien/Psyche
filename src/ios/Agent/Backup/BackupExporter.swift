@@ -516,7 +516,31 @@ actor BackupExporter {
             BackupExportJournal.finish(backupId: marker.backupId)
             return nil
         }
+        // A run interrupted inside the encryption stage cannot be resumed:
+        // the next attempt derives fresh keys from a new salt (the old
+        // ciphertext is undecryptable), and re-running the encryptor over the
+        // remaining `.enc` members would encrypt them again into `.enc.enc`.
+        // Discard that staging and start a clean export instead.
+        if stagingHasEncryptedMembers(staging) {
+            logger.info("[Backup] previous export was interrupted during encryption — discarding staging and starting fresh")
+            BackupExportJournal.finish(backupId: marker.backupId)
+            return nil
+        }
         return marker
+    }
+
+    /// True when any `.enc` member already exists under `staging` (the
+    /// encryption stage renames each member in place, so a partial run leaves
+    /// a mix of plaintext and `.enc` files).
+    private static func stagingHasEncryptedMembers(_ staging: URL) -> Bool {
+        guard let e = FileManager.default.enumerator(
+            at: staging, includingPropertiesForKeys: [.isRegularFileKey]) else { return false }
+        for case let url as URL in e where url.pathExtension == "enc" {
+            if (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: - Chats

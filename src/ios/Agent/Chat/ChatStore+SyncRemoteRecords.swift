@@ -380,7 +380,8 @@ extension ChatStore {
 
     func loadSingleMessage(id: String) -> RawMessage? {
         let sql = """
-            SELECT id, session_id, role, parts_json, created_at, token_usage, reasoning_content, stream_interrupt_count, sort_order
+            SELECT id, session_id, role, parts_json, created_at, token_usage, reasoning_content, stream_interrupt_count, sort_order,
+                   model_id, model_display_name, provider_type, provider_instance_id
             FROM messages WHERE id = ?
         """
         var stmt: OpaquePointer?
@@ -398,6 +399,13 @@ extension ChatStore {
                 let reasoningContent = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
                 let streamInterruptCount = Int(sqlite3_column_int(stmt, 7))
                 let sortOrder = Int(sqlite3_column_int64(stmt, 8))
+                // [T-token-attribution-snapshot] SyncedMessage.from reads these
+                // off RawMessage; omitting them silently sent nil attribution
+                // on every outbound MessageV2 record.
+                let modelId = sqlite3_column_text(stmt, 9).map { String(cString: $0) }
+                let modelDisplayName = sqlite3_column_text(stmt, 10).map { String(cString: $0) }
+                let providerType = sqlite3_column_text(stmt, 11).map { String(cString: $0) }
+                let providerInstanceId = sqlite3_column_text(stmt, 12).map { String(cString: $0) }
 
                 let role = MessageRole(rawValue: roleStr) ?? .user
                 let parts = (try? JSONDecoder().decode([ContentPart].self, from: Data(partsJson.utf8))) ?? []
@@ -412,6 +420,10 @@ extension ChatStore {
                     streamInterruptCount: streamInterruptCount
                 )
                 raw.sortOrder = sortOrder
+                raw.modelId = modelId
+                raw.modelDisplayName = modelDisplayName
+                raw.providerType = providerType
+                raw.providerInstanceId = providerInstanceId
                 message = raw
             }
         }

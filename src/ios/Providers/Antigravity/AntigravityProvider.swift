@@ -3,6 +3,17 @@ import os.log
 
 private let logger = AppLogger(category: "AntigravityProvider")
 
+/// URLSession with a long read timeout for streaming and long generations.
+/// URLSession.shared uses a 60-second timeoutIntervalForRequest which can kill
+/// long-running thinking streams (same reason GeminiProvider has its own).
+private let antigravitySession: URLSession = {
+    let config = URLSessionConfiguration.default
+    config.timeoutIntervalForRequest = 600  // 10 minutes
+    let session = URLSession(configuration: config)
+    LLMSessionRegistry.shared.register(session)
+    return session
+}()
+
 /// LLMProvider implementation for Antigravity (Cloud Code) models.
 /// Routes requests through the daily-cloudcode-pa.googleapis.com endpoints
 /// using the Antigravity request envelope format.
@@ -40,7 +51,7 @@ final class AntigravityProvider: LLMProvider {
         logFullRequest(request)
         #endif
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await antigravitySession.data(for: request)
         try checkHTTPResponse(response, data: data)
 
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
@@ -69,7 +80,7 @@ final class AntigravityProvider: LLMProvider {
         logFullRequest(request)
         #endif
 
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await antigravitySession.bytes(for: request)
         try await checkStreamHTTPResponse(response, bytes: bytes)
 
         return AsyncThrowingStream { continuation in
@@ -144,7 +155,7 @@ final class AntigravityProvider: LLMProvider {
         logFullRequest(request)
         #endif
 
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await antigravitySession.bytes(for: request)
         try await checkStreamHTTPResponse(response, bytes: bytes)
 
         return AsyncThrowingStream { continuation in
@@ -207,7 +218,7 @@ final class AntigravityProvider: LLMProvider {
         logFullRequest(request)
         #endif
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await antigravitySession.data(for: request)
         try checkHTTPResponse(response, data: data)
 
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
@@ -386,7 +397,8 @@ final class AntigravityProvider: LLMProvider {
         var functionCalls: [ParsedFunctionCall] = []
 
         for part in parts {
-            if let t = part["text"] as? String {
+            // Thinking parts (`thought: true`) are not assistant-visible text.
+            if let t = part["text"] as? String, part["thought"] as? Bool != true {
                 text += t
             }
             if let fc = part["functionCall"] as? [String: Any] {
@@ -428,7 +440,8 @@ final class AntigravityProvider: LLMProvider {
 
         for part in parts {
             if let text = part["text"] as? String, !text.isEmpty {
-                events.append(.textDelta(text))
+                let isThought = part["thought"] as? Bool ?? false
+                events.append(isThought ? .thinkingDelta(text) : .textDelta(text))
             }
             if let fc = part["functionCall"] as? [String: Any],
                let name = fc["name"] as? String {

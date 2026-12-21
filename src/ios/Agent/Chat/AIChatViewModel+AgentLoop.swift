@@ -1744,6 +1744,14 @@ extension AIChatViewModel {
             for (id, sig) in sigMap {
                 pendingThoughtSignatures[id] = ToolCallMetadata(thoughtSignature: sig)
             }
+            // The provider bound for the NEXT request in this run may have been
+            // rebuilt before this map was updated (e.g. applyFallbackSwitch ran
+            // right after the fallback stream returned, or the fallback wrapper
+            // rebuilt it). Hand the signatures to the live instance too, so a
+            // same-run follow-up request doesn't treat the tool calls this turn
+            // just made as unsigned (Gemini 3 "Corrupted thought signature" /
+            // narrated-tool downgrade).
+            applyPendingThoughtSignatures(to: provider)
 
             // If no tool uses, this turn is done — persist and break.
             guard !toolEntries.isEmpty else {
@@ -2332,7 +2340,9 @@ extension AIChatViewModel {
                 // stream ended without a proper terminal event — same abnormal
                 // interruption as the no-tool exit above. Surface with content-aware
                 // wording + Resume instead of the old bare "ended unexpectedly".
-                if stopReason == nil && toolEntries.isEmpty {
+                // (`toolEntries` is guaranteed non-empty here: the empty case
+                // already broke out through the no-tool guard above.)
+                if stopReason == nil {
                     logger.warning("Agent loop stopped: stream ended without stop reason")
                     if assistantText.isEmpty {
                         messages[msgIdx].error = AppLocalized("Response ended unexpectedly (no content received)")

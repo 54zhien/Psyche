@@ -280,6 +280,28 @@ actor BotRoutineStore {
         return true
     }
 
+    /// Drops the oldest ended waits once more than `keepEnded` have finished.
+    /// Open waits are never touched; recent ended waits stay for inspection.
+    func pruneEndedWaits(keepEnded: Int = 100) throws {
+        ensureLoaded()
+        guard keepEnded >= 0 else { return }
+        let ended = database.waits.filter { $0.endedAt != nil }
+        guard ended.count > keepEnded else { return }
+        let sorted = ended.sorted { lhs, rhs in
+            let l = lhs.endedAt ?? lhs.createdAt
+            let r = rhs.endedAt ?? rhs.createdAt
+            if l != r { return l > r }
+            return lhs.id > rhs.id
+        }
+        let keepIds = Set(sorted.prefix(keepEnded).map(\.id))
+        let remaining = database.waits.filter { $0.endedAt == nil || keepIds.contains($0.id) }
+        guard remaining.count != database.waits.count else { return }
+        var next = database
+        next.waits = remaining
+        try persist(next)
+        database = next
+    }
+
     // MARK: Undo records
 
     func addUndo(_ record: BotRoutineUndoRecord) throws {

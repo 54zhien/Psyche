@@ -864,29 +864,38 @@ extension ChatStore {
         // 4. Clear sync_dirty_records and sync_pushed_records so the
         // replay treats incoming portables as fresh, and so we don't
         // immediately re-push stale rows.
+        // Clear both the v2 names (what the active engine reads/writes) and
+        // the legacy v1 names, so neither engine re-pushes the rows we just
+        // replaced with cloud truth.
         for id in messageIds {
+            clearDirtyRecord(recordName: "MessageV2:\(id)")
             clearDirtyRecord(recordName: "Message:\(id)")
         }
         for id in markerIds {
+            clearDirtyRecord(recordName: "CompactMarkerV2:\(id)")
             clearDirtyRecord(recordName: "CompactMarker:\(id)")
         }
+        clearDirtyRecord(recordName: "SessionV2:\(sessionId)")
         clearDirtyRecord(recordName: "Session:\(sessionId)")
 
         var pushedClearStmt: OpaquePointer?
         let clearPushedSQL = "DELETE FROM sync_pushed_records WHERE record_name = ?"
         if sqlite3_prepare_v2(db, clearPushedSQL, -1, &pushedClearStmt, nil) == SQLITE_OK {
-            for id in messageIds {
-                sqlite3_bind_text(pushedClearStmt, 1, ("Message:\(id)" as NSString).utf8String, -1, nil)
+            func clearPushed(_ name: String) {
+                sqlite3_bind_text(pushedClearStmt, 1, (name as NSString).utf8String, -1, nil)
                 sqlite3_step(pushedClearStmt)
                 sqlite3_reset(pushedClearStmt)
+            }
+            for id in messageIds {
+                clearPushed("MessageV2:\(id)")
+                clearPushed("Message:\(id)")
             }
             for id in markerIds {
-                sqlite3_bind_text(pushedClearStmt, 1, ("CompactMarker:\(id)" as NSString).utf8String, -1, nil)
-                sqlite3_step(pushedClearStmt)
-                sqlite3_reset(pushedClearStmt)
+                clearPushed("CompactMarkerV2:\(id)")
+                clearPushed("CompactMarker:\(id)")
             }
-            sqlite3_bind_text(pushedClearStmt, 1, ("Session:\(sessionId)" as NSString).utf8String, -1, nil)
-            sqlite3_step(pushedClearStmt)
+            clearPushed("SessionV2:\(sessionId)")
+            clearPushed("Session:\(sessionId)")
         }
         sqlite3_finalize(pushedClearStmt)
 

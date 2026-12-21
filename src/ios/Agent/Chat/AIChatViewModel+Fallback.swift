@@ -562,9 +562,27 @@ extension AIChatViewModel {
         // Track entries we've gotten empty responses from to avoid infinite loops.
         var emptyResponseEntries: Set<String> = []
 
+        // `provider` was built for the entry that was active at entry. After an
+        // empty-response advance (or a fallback inside streamWithGroupFallback)
+        // activeEntryId points at a DIFFERENT member, so the provider must be
+        // rebuilt for it: reusing the old object on the next lap sends the new
+        // entry's model name to the old vendor, and processStreamEvents would
+        // read the wrong provider's idle timeout and record Gemini thought
+        // signatures on the wrong instance.
+        var currentProvider = provider
+        var currentProviderEntry = activeEntryId
+        func rebuildProviderIfEntryChanged() async {
+            guard activeEntryId != currentProviderEntry,
+                  let eid = activeEntryId,
+                  let entry = ProviderConfigStore.shared.entry(for: eid) else { return }
+            currentProvider = await makeAgentProvider(for: entry)
+            currentProviderEntry = eid
+        }
+
         while true {
+            await rebuildProviderIfEntryChanged()
             let fbStream = try await streamWithGroupFallback(
-                provider: provider,
+                provider: currentProvider,
                 messages: messages,
                 baseSystemPrompt: baseSystemPrompt,
                 systemPrompt: systemPrompt,
@@ -575,10 +593,11 @@ extension AIChatViewModel {
                 activeGroupId: &activeGroupId,
                 activeEntryId: &activeEntryId
             )
+            await rebuildProviderIfEntryChanged()
             let result = try await processStreamEvents(
                 stream: fbStream,
                 msgIdx: msgIdx,
-                provider: provider
+                provider: currentProvider
             )
 
             // Empty-response detection: HTTP 200 + stream finished, but no text,

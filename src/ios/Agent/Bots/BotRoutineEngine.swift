@@ -466,7 +466,11 @@ actor BotRoutineEngine {
         }
         updated.createdAt = previous.createdAt
         updated.updatedAt = now
+        // A time-zone change moves the wall-clock moment a daily/weekly/cron
+        // schedule fires, so it must recompute nextRunAt just like a schedule
+        // expression change.
         let scheduleChanged = previous.schedule != updated.schedule
+            || previous.timeZone != updated.timeZone
         if !updated.enabled || updated.pause != nil {
             updated.nextRunAt = nil
         } else if scheduleChanged || !previous.enabled || previous.pause != nil || previous.nextRunAt == nil {
@@ -743,6 +747,12 @@ actor BotRoutineEngine {
             }
         }
         result.firedRuns = try await drainPendingRuns(now: now)
+        // Keep the routine database bounded: run history, ended waits and
+        // expired undo records otherwise grow without limit and every mutation
+        // re-encodes the whole file.
+        try? await store.pruneRuns(keepPerRoutine: 100)
+        try? await store.pruneEndedWaits(keepEnded: 100)
+        try? await store.pruneUndos(now: now)
         return result
     }
 

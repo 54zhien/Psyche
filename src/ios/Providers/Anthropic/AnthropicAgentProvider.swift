@@ -99,11 +99,15 @@ final class AnthropicAgentProvider: AgentProvider {
             maxTokens: maxTokens
         )
         thinkingLogger.info("[resolve] provider=anthropic model=\(model.id) level=\(thinkingLevel.rawValue) shape=[\(thinkShape.keys.sorted().joined(separator: ","))]")
+        // [T-ios-thinking-flag-cross-request] Stage the intent under THIS
+        // request's token (and model) so a concurrent request — title
+        // generation, warmup, another session — can neither consume it nor
+        // receive it by mistake.
         if let effort = thinkShape["effort"] as? String {
-            RequestBodyPatcher.setThinkingEffort(effort)
+            RequestBodyPatcher.setThinkingEffort(effort, requestToken: requestToken, modelId: model.id)
             logger.info("Thinking enabled (adaptive): effort=\(effort)")
         } else if let budget = thinkShape["budget_tokens"] as? Int {
-            RequestBodyPatcher.setThinkingBudget(budget)
+            RequestBodyPatcher.setThinkingBudget(budget, requestToken: requestToken, modelId: model.id)
             logger.info("Thinking enabled (budget): budget_tokens=\(budget)")
         } else if thinkShape["disabled"] != nil {
             // Adaptive-generation models (4.6+/5) think by DEFAULT when the
@@ -117,7 +121,7 @@ final class AnthropicAgentProvider: AgentProvider {
             // belongs to — the flag is process-global and another Anthropic
             // request (e.g. title generation, also `.off`, possibly a different
             // model) may reach the wire between this set and its take.
-            RequestBodyPatcher.setThinkingDisabled(modelId: model.id)
+            RequestBodyPatcher.setThinkingDisabled(modelId: model.id, requestToken: requestToken)
             logger.info("Thinking OFF intent (adaptive model, level=off) model=\(self.model.id) wire=\(AnthropicProvider.offThinking(for: self.model.id))")
         }
 
@@ -514,14 +518,22 @@ final class AnthropicAgentProvider: AgentProvider {
                     }
                     return .toolResult(safeId, content, isError: isError)
                 case .imageData(let data, let mimeType, _):
-                    let finalData = Self.downscaleForAnthropic(data) ?? data
+                    // downscaleForAnthropic re-encodes oversized images as JPEG,
+                    // so the declared media type must follow the bytes we send
+                    // (same rule as the toolResult branch above).
+                    let downscaled = Self.downscaleForAnthropic(data)
+                    let finalData = downscaled ?? data
                     let base64 = finalData.base64EncodedString()
                     let mediaType: MessageParameter.Message.Content.ImageSource.MediaType
-                    switch mimeType {
-                    case "image/png": mediaType = .png
-                    case "image/gif": mediaType = .gif
-                    case "image/webp": mediaType = .webp
-                    default: mediaType = .jpeg
+                    if downscaled != nil {
+                        mediaType = .jpeg
+                    } else {
+                        switch mimeType {
+                        case "image/png": mediaType = .png
+                        case "image/gif": mediaType = .gif
+                        case "image/webp": mediaType = .webp
+                        default: mediaType = .jpeg
+                        }
                     }
                     return .image(.init(type: .base64, mediaType: mediaType, data: base64))
                 }
@@ -570,16 +582,22 @@ final class AnthropicAgentProvider: AgentProvider {
             }
             guard !toolUses.isEmpty else { i += 1; continue }
 
-            // Collect tool_result ids from the immediately-following user
-            // message (if any). Anthropic only accepts the result in the very
-            // next message, so we look exactly one ahead.
+            // Collect tool_result ids from every consecutive user message
+            // after the assistant turn. Results for one assistant turn can be
+            // delivered across several consecutive user messages (see
+            // stripOrphanToolResults below); judging only the first one
+            // injected synthetic "interrupted" placeholders for results that
+            // are actually present later, and those placeholders then consumed
+            // the id so the real results were stripped as orphans.
             var satisfied: Set<String> = []
-            if i + 1 < messages.count, messages[i + 1].role == .user {
-                for part in messages[i + 1].parts {
+            var lookahead = i + 1
+            while lookahead < messages.count, messages[lookahead].role == .user {
+                for part in messages[lookahead].parts {
                     if case .toolResult(let id, _, _, _, _, _, _, _, _) = part {
                         satisfied.insert(id)
                     }
                 }
+                lookahead += 1
             }
 
             let missing = toolUses.filter { !satisfied.contains($0.id) }

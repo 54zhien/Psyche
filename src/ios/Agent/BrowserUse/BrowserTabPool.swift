@@ -156,9 +156,22 @@ final class BrowserTabPool: ObservableObject {
         return id
     }
 
-    /// Tabs currently attributed to `owner`.
+    /// Tabs currently attributed to `owner`. Only live tabs count: a stale
+    /// entry left behind by an eviction would otherwise keep the agent at its
+    /// quota forever.
     func tabIds(ownedBy owner: String) -> [Int] {
-        tabOwner.filter { $0.value == owner }.map(\.key).sorted()
+        tabOwner.compactMap { (id, tabOwnerId) in
+            (tabOwnerId == owner && tabs.contains(where: { $0.id == id })) ? id : nil
+        }.sorted()
+    }
+
+    /// Forget ownership bookkeeping for a tab leaving the pool (closed,
+    /// evicted, preempted or rebuilt). Without this, `tabIds(ownedBy:)` kept
+    /// returning dead ids — wedging the agent quota — and a later tab reusing
+    /// the same id could inherit a stale owner.
+    private func forgetOwnership(of id: Int) {
+        tabOwner.removeValue(forKey: id)
+        for (o, t) in lastTabByOwner where t == id { lastTabByOwner.removeValue(forKey: o) }
     }
 
     @Published var selectedTabId: Int = 0 {
@@ -342,6 +355,10 @@ final class BrowserTabPool: ObservableObject {
             return .error("Browser memory cap reached across all sessions (\(BrowserTabPoolRegistry.globalTabCap) tabs). Close a tab here or in another session first.")
         }
         let nextId = (tabs.map(\.id).max() ?? -1) + 1
+        // A reused id must not inherit a stale owner left behind by a tab
+        // that was evicted or preempted earlier.
+        tabOwner.removeValue(forKey: nextId)
+        for (o, t) in lastTabByOwner where t == nextId { lastTabByOwner.removeValue(forKey: o) }
         let manager = makeManager()
         let tab = Tab(id: nextId, manager: manager, inUse: true)
         tabs.append(tab)
@@ -431,8 +448,7 @@ final class BrowserTabPool: ObservableObject {
         // Don't save URL on explicit close — user intentionally closed it
         savedURLs.removeValue(forKey: id)
         tabs.remove(at: idx)
-        tabOwner.removeValue(forKey: id)
-        for (o, t) in lastTabByOwner where t == id { lastTabByOwner.removeValue(forKey: o) }
+        forgetOwnership(of: id)
         logger.info("Closed tab \(id), remaining: \(self.tabs.count)")
 
         // If the closed tab was selected, switch to another
@@ -574,10 +590,22 @@ final class BrowserTabPool: ObservableObject {
         if waited {
             return release
         } else {
-            // Timed out waiting for the slot. Detach our gate from the chain so
-            // we don't block successors, and signal the caller to bail.
-            logger.warning("[SerialDiag] tab \(tabId): serial-wait timed out after \(Int(Self.serialWaitTimeout))s — releasing own gate, returning open-new-tab guidance")
-            release()
+            // Timed out waiting for the slot. Do NOT signal our own gate now:
+            // a successor that queued behind us awaits OUR gate, and firing it
+            // while the predecessor is still running would let successor and
+            // predecessor execute on the same tab at once. Hand our gate off
+            // to the predecessor instead — once it finishes, our gate fires and
+            // the successor proceeds. Return nil so this caller bails.
+            logger.warning("[SerialDiag] tab \(tabId): serial-wait timed out after \(Int(Self.serialWaitTimeout))s — chaining own gate behind predecessor, returning open-new-tab guidance")
+            released = true
+            Task { @MainActor [weak self] in
+                await predecessor.value
+                gateBox.signal()
+                guard let self else { return }
+                if self.tabSerialChains[tabId]?.token == token {
+                    self.tabSerialChains.removeValue(forKey: tabId)
+                }
+            }
             return nil
         }
     }
@@ -705,6 +733,16 @@ final class BrowserTabPool: ObservableObject {
                 return notYourTabError(requestedId, owner: owner)
             }
             targetId = requestedId
+        } else if let requestedId = input.tabId, !tabs.isEmpty || requestedId != 0 {
+            // An explicit tab_id that matches no open tab must not silently
+            // fall back to the default/selected tab: that skipped `mayUse` and
+            // let an agent drive (and re-own) the main chat's tab. (With no
+            // tabs open at all, `tab_id: 0` still goes through
+            // ensureDefaultTab() below, as before.)
+            if preemptedTabIds.remove(requestedId) != nil {
+                return .error("Browser tab \(requestedId) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
+            }
+            return .error("No tab with id \(requestedId). Use list_tabs to see open tabs.")
         } else if let owner, !isPrivileged(owner), !explicitTabId {
             // An agent's implicit target: its own last tab, else a free tab it
             // owns, else a fresh tab within its quota — NEVER the chat's
@@ -791,6 +829,12 @@ final class BrowserTabPool: ObservableObject {
             } else {
                 targetId = ensureDefaultTab()
             }
+        }
+        // Final ownership gate: a non-privileged agent may only act on a tab it
+        // owns or on an unowned tab (which it then claims below) — never on
+        // another agent's or the main chat's tab, whatever path picked it.
+        if let owner, !isPrivileged(owner), let tabOwnerId = tabOwner[targetId], tabOwnerId != owner {
+            return notYourTabError(targetId, owner: owner)
         }
         if preemptedTabIds.remove(targetId) != nil {
             return .error("Browser tab \(targetId) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
@@ -895,7 +939,7 @@ final class BrowserTabPool: ObservableObject {
                 action: input.action.rawValue,
                 url: input.url ?? manager.currentURL
             ) {
-                try await manager.execute(action: input)
+                try await manager.execute(action: input, callerSessionId: owner ?? sessionId)
             }
             let managerMs = Int((CFAbsoluteTimeGetCurrent() - managerStart) * 1000)
             logger.info("[PoolTiming] manager_execute_done elapsed=\(managerMs)ms tab=\(targetId) action=\(input.action.rawValue)")
@@ -1139,12 +1183,22 @@ final class BrowserTabPool: ObservableObject {
         // slot in the registry, which counts live tabs directly (no separate
         // release call). Stash the last-known URL for the model.
         let deadURL = tabs.first(where: { $0.id == oldId })?.manager.currentURL ?? ""
+        let owner = tabOwner[oldId]
         tabs.removeAll { $0.id == oldId }
+        tabOwner.removeValue(forKey: oldId)
+        for (o, t) in lastTabByOwner where t == oldId { lastTabByOwner.removeValue(forKey: o) }
         if selectedTabId == oldId { selectedTabId = tabs.first?.id ?? 0 }
 
         // Open a fresh tab (its own WebContent process). newTab selects it.
-        let r = newTab(url: nil)
+        // Carry the dead tab's owner over so an agent gets its replacement back
+        // (otherwise its next action on the new id is refused as "another
+        // agent's tab"), and drop it out of `inUse` so it is not pinned until
+        // the next idle sweep.
+        let r = newTab(url: nil, owner: owner)
         let newId = r.tabId ?? selectedTabId
+        if r.tabId != nil, let i = tabs.firstIndex(where: { $0.id == newId }) {
+            tabs[i].inUse = false
+        }
         logger.warning("[PoolTiming] tab_rebuilt oldTab=\(oldId) newTab=\(newId) deadURL=\(deadURL.prefix(60)) — dead tab dropped, fresh WebContent opened")
         return (newId, deadURL)
     }
@@ -1225,7 +1279,7 @@ final class BrowserTabPool: ObservableObject {
     /// Saves their URLs so they can be restored on next use.
     private func evictIdleTabs() {
         let now = Date()
-        var evicted = 0
+        var evictedIds: [Int] = []
         tabs.removeAll { tab in
             guard !tab.inUse else { return false }
             let idle = now.timeIntervalSince(tab.lastActivityDate)
@@ -1236,11 +1290,13 @@ final class BrowserTabPool: ObservableObject {
                     savedURLs[tab.id] = url
                 }
                 logger.info("Evicting idle tab \(tab.id) (idle \(String(format: "%.0f", idle))s, url=\(url.prefix(60)))")
-                evicted += 1
+                evictedIds.append(tab.id)
                 return true
             }
             return false
         }
+        let evicted = evictedIds.count
+        for id in evictedIds { forgetOwnership(of: id) }
         if evicted > 0 {
             // Fix selected tab if it was evicted
             if !tabs.contains(where: { $0.id == selectedTabId }) {
@@ -1265,6 +1321,7 @@ final class BrowserTabPool: ObservableObject {
             savedURLs[id] = url
         }
         tabs.remove(at: idx)
+        forgetOwnership(of: id)
         if selectedTabId == id {
             selectedTabId = tabs.first?.id ?? 0
         }
@@ -1288,6 +1345,7 @@ final class BrowserTabPool: ObservableObject {
         }
         tab.manager.stopLoading()
         tabs.remove(at: idx)
+        forgetOwnership(of: id)
         preemptedTabIds.insert(id)
         if selectedTabId == id {
             selectedTabId = tabs.first?.id ?? 0
@@ -1299,16 +1357,18 @@ final class BrowserTabPool: ObservableObject {
     /// Evict all non-inUse tabs in response to a memory warning. Returns
     /// the number evicted so the registry can log a single summary line.
     func evictAllIdleForMemoryWarning() -> Int {
-        var evicted = 0
+        var evictedIds: [Int] = []
         tabs.removeAll { tab in
             guard !tab.inUse else { return false }
             let url = tab.manager.currentURL
             if !url.isEmpty {
                 savedURLs[tab.id] = url
             }
-            evicted += 1
+            evictedIds.append(tab.id)
             return true
         }
+        let evicted = evictedIds.count
+        for id in evictedIds { forgetOwnership(of: id) }
         if evicted > 0 {
             if !tabs.contains(where: { $0.id == selectedTabId }) {
                 selectedTabId = tabs.first?.id ?? 0

@@ -1256,7 +1256,16 @@ extension AIChatViewModel {
 
         defer {
             isCompacting = false
-            isProcessing = wasProcessingOnEntry
+            // A Stop already set isProcessing = false; restoring the entry
+            // value here would flip the UI back to "processing" with no task
+            // behind it (and would hide the cancelled compaction of queued
+            // prompts from the isCompacting didSet handover). Non-Stop
+            // cancellations (loadSession) still restore the entry value.
+            if Task.isCancelled && userDidCancel {
+                isProcessing = false
+            } else {
+                isProcessing = wasProcessingOnEntry
+            }
             compactTask = nil
         }
 

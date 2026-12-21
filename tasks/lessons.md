@@ -21,3 +21,10 @@
 - 可拖动收起的条带：用独立裁剪的外层视口把内容 offset/opacity 限制在自身区域（保证不会盖住旁边的固定按钮）；只有内容处于 leading edge 时才认领右滑手势，手势起点偏移要减去 claim 时的 translation 以免跳变。
 - 删除数据字段时同步检查 CRLF 文件的混合换行（node 字符串拼接用 `\n` 会混入 LF）；`git diff --check` 对 CRLF 原文件的 added 行会报 trailing whitespace 属仓库现状。手动改 xcstrings 必须文本级删块或保留 Xcode 的 `"key" :` 格式，`JSON.stringify` 重排会产生十万行 diff。
 - Swift 里 `PsycheMotion.resolved` 返回 `Animation?`；保存它做中间变量时显式标 `Animation?`，否则 `withAnimation(spring)` 编译失败。
+
+## 全面功能与内核审查（2026-12-21，第八轮）
+- 源码扫描型 standalone 测试会直接断言源码子串（含换行与缩进）：修改被断言的方法后，要在 `src/ios/PsycheTests` 里 grep `contains(`/`index(`/`range(of:` 并同步断言；只改行为、不改文案也会打破断言。
+- Windows 上 `static_check.py` 的相对路径必须转成 `/` 再与 allowlist 比对；长命令与多行脚本写到 `D:\PiDev\.tmp\` 再运行，避免 Git Bash 引号/编码问题。
+- 本机括号平衡脚本对 Swift raw string `#"""..."""#` 会误报；用 `git diff` 确认实际改动范围后再判定。
+- 同步出站记录要沿真实 hydrate 路径核对字段：SQL SELECT 少列不会报错，只会静默传 nil（如 `loadSingleMessage` 缺模型归属四列）。旁路写入（如 `restoreMessage` 直写 DB）不会自动 `markDirty`，需要在调用方显式补。
+- 取消路径上的 `defer` 不要无条件还原状态：被用户 Stop 取消的压缩应保持 `isProcessing = false`（用 `Task.isCancelled && userDidCancel` 区分），并在取消后恢复 promptQueue drain。

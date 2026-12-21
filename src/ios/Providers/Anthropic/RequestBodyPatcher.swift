@@ -207,6 +207,12 @@ enum RequestBodyPatcher {
         }
     }
 
+    /// Strip the correlation header before the request leaves the device.
+    /// Runs after every patcher that needs to read the token.
+    static func stripRequestToken(from request: NSMutableURLRequest) {
+        request.setValue(nil, forHTTPHeaderField: requestTokenHeader)
+    }
+
     /// Cap on un-consumed image payloads; see `setToolResultImages`.
     private static let maxPendingImageEntries = 16
     private static var _toolResultImagesByToken: [String: [String: (data: Data, mimeType: String)]] = [:]
@@ -234,7 +240,6 @@ enum RequestBodyPatcher {
     /// using structured image data passed via `setToolResultImages()`.
     static func patchToolResultsWithImages(into request: NSMutableURLRequest) {
         let token = request.value(forHTTPHeaderField: requestTokenHeader)
-        request.setValue(nil, forHTTPHeaderField: requestTokenHeader)   // never send it
         let images = takeToolResultImages(requestToken: token)
         guard !images.isEmpty else { return }
 
@@ -312,10 +317,52 @@ enum RequestBodyPatcher {
     /// intent was computed for; "" means unstamped (legacy callers).
     private static var _thinkingDisabledModelId: String = ""
 
+    /// One request's thinking intent. A provider that has a request token
+    /// stages its intent under that token, so concurrent Anthropic requests
+    /// (main chat vs title generation / warmup, or several sessions) cannot
+    /// consume each other's flag. Legacy callers without a token keep using
+    /// the single pending slot above.
+    private struct ThinkingIntent {
+        var budget: Int = 0
+        var effort: String? = nil
+        var disabled: Bool = false
+        var modelId: String = ""
+    }
+    private static var _thinkingIntentsByToken: [String: ThinkingIntent] = [:]
+    private static var _thinkingIntentOrder: [String] = []
+    private static let maxPendingThinkingEntries = 16
+
+    private static func updateThinkingIntent(token: String, _ body: (inout ThinkingIntent) -> Void) {
+        thinkingLock.lock()
+        defer { thinkingLock.unlock() }
+        var intent = _thinkingIntentsByToken[token] ?? ThinkingIntent()
+        body(&intent)
+        _thinkingIntentsByToken[token] = intent
+        _thinkingIntentOrder.removeAll { $0 == token }
+        _thinkingIntentOrder.append(token)
+        while _thinkingIntentOrder.count > maxPendingThinkingEntries {
+            _thinkingIntentsByToken.removeValue(forKey: _thinkingIntentOrder.removeFirst())
+        }
+    }
+
+    private static func takeThinkingIntent(requestToken: String) -> ThinkingIntent? {
+        thinkingLock.lock()
+        defer { thinkingLock.unlock() }
+        _thinkingIntentOrder.removeAll { $0 == requestToken }
+        return _thinkingIntentsByToken.removeValue(forKey: requestToken)
+    }
+
     /// Set thinking budget tokens for the next request (0 = disabled).
     /// Used for legacy Claude models (<= 4.5) that take `thinking.type="enabled"`
     /// + `budget_tokens`.
-    static func setThinkingBudget(_ budget: Int) {
+    static func setThinkingBudget(_ budget: Int, requestToken: String? = nil, modelId: String = "") {
+        if let requestToken {
+            updateThinkingIntent(token: requestToken) { intent in
+                intent.budget = budget
+                if !modelId.isEmpty { intent.modelId = modelId }
+            }
+            return
+        }
         thinkingLock.lock()
         _thinkingBudget = budget
         thinkingLock.unlock()
@@ -325,7 +372,14 @@ enum RequestBodyPatcher {
     /// Used for Claude 4.6+ which take `thinking.type="adaptive"` +
     /// `output_config.effort = low|medium|high|xhigh|max` and ignore the
     /// older budget-based form.
-    static func setThinkingEffort(_ effort: String?) {
+    static func setThinkingEffort(_ effort: String?, requestToken: String? = nil, modelId: String = "") {
+        if let requestToken {
+            updateThinkingIntent(token: requestToken) { intent in
+                intent.effort = effort
+                if !modelId.isEmpty { intent.modelId = modelId }
+            }
+            return
+        }
         thinkingLock.lock()
         _thinkingEffort = effort
         thinkingLock.unlock()
@@ -345,7 +399,14 @@ enum RequestBodyPatcher {
     /// possibly DIFFERENT model — can consume an intent that was never meant
     /// for it, or leave one behind for the next turn. Stamping the model lets
     /// the consumer drop a mismatched intent instead of applying it blindly.
-    static func setThinkingDisabled(modelId: String = "") {
+    static func setThinkingDisabled(modelId: String = "", requestToken: String? = nil) {
+        if let requestToken {
+            updateThinkingIntent(token: requestToken) { intent in
+                intent.disabled = true
+                intent.modelId = modelId
+            }
+            return
+        }
         thinkingLock.lock()
         _thinkingDisabled = true
         _thinkingDisabledModelId = modelId
@@ -491,9 +552,27 @@ enum RequestBodyPatcher {
     /// In both cases temperature handling follows AnthropicProvider.modelRejectsTemperature
     /// — Claude 4.6+ rejects temperature entirely, so we drop it.
     static func injectThinkingConfig(into request: NSMutableURLRequest) {
-        let budget = takeThinkingBudget()
-        var effort = takeThinkingEffort()
-        let (disabledRaw, disabledForModel) = takeThinkingDisabled()
+        let requestToken = request.value(forHTTPHeaderField: requestTokenHeader)
+        let budget: Int
+        var effort: String?
+        let disabledRaw: Bool
+        let disabledForModel: String
+        if let requestToken, !requestToken.isEmpty {
+            // Token-stamped request: only the intent staged for THIS token
+            // applies. An unstaged request gets nothing rather than consuming
+            // another request's pending flag.
+            let intent = takeThinkingIntent(requestToken: requestToken)
+            budget = intent?.budget ?? 0
+            effort = intent?.effort
+            disabledRaw = intent?.disabled ?? false
+            disabledForModel = intent?.modelId ?? ""
+        } else {
+            budget = takeThinkingBudget()
+            effort = takeThinkingEffort()
+            let taken = takeThinkingDisabled()
+            disabledRaw = taken.0
+            disabledForModel = taken.1
+        }
         // Nothing to do if the caller didn't set any thinking intent for this request.
         guard budget > 0 || effort != nil || disabledRaw else { return }
 

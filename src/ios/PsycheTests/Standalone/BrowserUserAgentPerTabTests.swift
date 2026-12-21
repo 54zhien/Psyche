@@ -407,7 +407,7 @@ check("the popup re-reads them before building its manager",
       index(popup, "syncGlobalDefaultsFromStore()") > 0 && index(popup, "syncGlobalDefaultsFromStore()") < index(popup, "BrowserUseManager(profile:"))
 check("acquireTab, the UI prefetch, new_tab and the implicit fan-out all go through makeManager",
       poolCode.components(separatedBy: "let manager = makeManager()").count - 1 == 4)
-check("a dead tab is replaced through newTab", block(pool, "    private func rebuildDeadTab(oldId: Int) -> (newId: Int, deadURL: String) {").contains("let r = newTab(url: nil)"))
+check("a dead tab is replaced through newTab", block(pool, "    private func rebuildDeadTab(oldId: Int) -> (newId: Int, deadURL: String) {").contains("let r = newTab(url: nil, owner: owner)"))
 check("init reads the defaults through the same function", block(pool, "    init() {").contains("syncGlobalDefaultsFromStore()"))
 check("the sync never walks the tabs", !block(pool, "    func syncGlobalDefaultsFromStore() {").contains("tabs"))
 
@@ -427,7 +427,7 @@ check("an invalid user_agent is refused before a tab is picked or created",
 let dispatch = "if input.action == .setUserAgent, let profile = input.userAgent {\n            return setUserAgent(profile, onTab: targetId, manager: manager)"
 check("the switch runs on the target tab's manager, inside that tab's serial slot",
       index(execInner, dispatch) > index(execInner, "defer { releaseSerialSlot() }") && index(execInner, "defer { releaseSerialSlot() }") > 0
-      && index(execInner, dispatch) < index(execInner, "try await manager.execute(action: input)"))
+      && index(execInner, dispatch) < index(execInner, "try await manager.execute(action: input, callerSessionId: owner ?? sessionId)"))
 check("executeInner no longer changes the pool's profile", !code(execInner).contains("setUserAgentProfile("))
 
 check("the real manager's setViewport sets profile and size together and reloads the page",

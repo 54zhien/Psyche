@@ -40,7 +40,9 @@ def hits():
             if not f.endswith('.swift'):
                 continue
             path = os.path.join(d, f)
-            rel = os.path.relpath(path, ROOT)
+            # Allowlist keys use forward slashes; os.path.relpath returns
+            # backslashes on Windows, which made every entry look unexplained.
+            rel = os.path.relpath(path, ROOT).replace(os.sep, '/')
             in_block = False
             for n, line in enumerate(open(path, encoding='utf-8', errors='replace'), 1):
                 t = line.strip()

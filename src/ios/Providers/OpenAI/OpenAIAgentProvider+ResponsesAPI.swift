@@ -145,6 +145,10 @@ extension OpenAIAgentProvider {
         if provider.sendsPriorityServiceTier {
             body["service_tier"] = "priority"
         }
+        // [T-model-custom-params] Same rule and placement as the legacy
+        // Responses builder: per-model overrides apply unless this is Codex
+        // OAuth, whose fixed request shape rejects extra sampling fields.
+        if !isCodexOAuth { provider.applyModelOverrides(to: &body) }
         // [T-codex-speed-tier] What was asked for, logged next to the tier the
         // response echoes in response.completed.
         let requestedServiceTier = body["service_tier"] as? String
@@ -305,6 +309,26 @@ extension OpenAIAgentProvider {
                                                     outputIndex: event["output_index"] as? Int)
                                 continuation.yield(.contentBlockStart(.toolUse(id: combinedId, name: name)))
                             }
+
+                        case "error":
+                            // [T-responses-terminal-events] The Responses API can
+                            // report a failure as a top-level `error` SSE event on
+                            // an HTTP 200 stream (e.g. rate_limit_exceeded /
+                            // server_error / invalid_request_error). Treat it like
+                            // response.failed instead of falling through `default`
+                            // and ending the stream as a dropped connection.
+                            let err = event["error"] as? [String: Any]
+                            let code = (event["code"] as? String)
+                                ?? (err?["code"] as? String)
+                                ?? "unknown"
+                            let message = (event["message"] as? String)
+                                ?? (err?["message"] as? String)
+                                ?? "stream error with no detail"
+                            logger.error("responses stream error event — code: \(code), message: \(message)")
+                            if code == "server_error" || code == "rate_limit_exceeded" {
+                                throw LLMError.transientError(message: "[\(code)] \(message)")
+                            }
+                            throw LLMError.providerError(message: "[\(code)] \(message)")
 
                         case "response.failed":
                             // [T-responses-terminal-events] Explicit terminal

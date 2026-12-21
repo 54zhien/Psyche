@@ -124,6 +124,10 @@ extension OpenAIAgentProvider {
         if provider.sendsPriorityServiceTier {
             body["service_tier"] = "priority"
         }
+        // [T-model-custom-params] Same placement as the legacy chat builder:
+        // per-model temperature / top_p / extra body overrides apply to the
+        // main agent path too (they were only wired into the non-agent path).
+        provider.applyModelOverrides(to: &body)
 
         let (lineStream, _) = try await provider.streamRaw(body: body, isResponsesAPI: false)
 

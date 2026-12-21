@@ -14,8 +14,7 @@ import UIKit
 /// across the entire subtree. New subdirs get a watch attached on the fly; deleted
 /// ones get their watch dropped. Bursts coalesce within a short window so a `cp -r`
 /// of 1000 files signals once per touched parent, not 1000 times.
-@MainActor
-final class AppGroupChangeWatcher {
+final class AppGroupChangeWatcher: @unchecked Sendable {
     static let shared = AppGroupChangeWatcher()
 
     private let logger = AppLogger(category: "FPWatcher")
@@ -43,10 +42,24 @@ final class AppGroupChangeWatcher {
     private init() {}
 
     /// Start watching the three exposed roots. Idempotent — calling twice is a no-op.
+    ///
+    /// All mutable state (`watches`, `pendingSignals`, `started`, …) belongs to
+    /// `queue`: the kqueue event handlers and the foreground observer's
+    /// `queue.async` blocks run there. This used to be a `@MainActor` class
+    /// whose `watches` dictionary was mutated concurrently from the main thread
+    /// (`start()` → `attachRecursive`) and from `queue` (event handlers) — a
+    /// data race on Swift Dictionary that could corrupt or crash it. Entering
+    /// the queue synchronously keeps `start()`'s idempotent, non-blocking-for-
+    /// callers contract while serialising every access.
     func start() {
-        guard !started else { return }
-        started = true
+        queue.sync {
+            guard !started else { return }
+            started = true
+            startLocked()
+        }
+    }
 
+    private func startLocked() {
         let fm = FileManager.default
         guard fm.containerURL(forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID) != nil else {
             logger.info("[FPWatcher] App Group container unavailable — skipping FileProvider directory watches")

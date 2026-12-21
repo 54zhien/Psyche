@@ -193,6 +193,7 @@ extension BackupImporter {
             }
         }
 
+        var restoredMessageIds: [String] = []
         for msg in readJSONL(dataDir, base: "messages", as: RawMessage.self) {
             guard let partsJson = encodeParts(msg.parts) else {
                 report.unreadable += 1
@@ -211,8 +212,8 @@ extension BackupImporter {
                 providerType: msg.providerType,
                 providerInstanceId: msg.providerInstanceId)
             switch outcome {
-            case .inserted: report.imported += 1
-            case .updated: report.updated += 1
+            case .inserted: report.imported += 1; restoredMessageIds.append(msg.id)
+            case .updated: report.updated += 1; restoredMessageIds.append(msg.id)
             case .skippedLocalNewer, .skippedNoParent: report.skipped += 1
             }
         }
@@ -245,6 +246,13 @@ extension BackupImporter {
         // inbound sync state, and nothing here writes sync_pushed_records.
         for sid in restoredSessionIds {
             await store.markDirty(recordType: "Session", recordId: sid)
+        }
+        // restoreMessage writes the row directly (no append path), so it has
+        // no internal dirty marking; without this loop restored messages were
+        // never re-uploaded and peers never saw them. Markers already mark
+        // themselves inside insertCompactMarker.
+        for mid in restoredMessageIds {
+            await store.markDirty(recordType: "Message", recordId: mid)
         }
         return report
     }

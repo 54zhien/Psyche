@@ -545,8 +545,10 @@ final class BotHandoffCoordinator: ObservableObject {
         if let activeId = activeHandoffIdBySession[req.requesterThreadId],
            let existingParent = await ChatStore.shared.getHandoff(activeId),
            !existingParent.status.isTerminal {
+            let requesterRuntime = BotRuntimeRegistry.shared.runtime(for: req.requesterBot.executionTarget)
+                ?? LocalSwiftBotRuntime.shared
             if existingParent.status == .waiting,
-               LocalSwiftBotRuntime.shared.isRunning(sessionId: req.requesterThreadId) {
+               requesterRuntime.isRunning(sessionId: req.requesterThreadId) {
                 var reopened = existingParent
                 reopened.status = .running
                 reopened.lastActivityAt = now

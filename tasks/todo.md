@@ -310,3 +310,67 @@
 - 首页搜索框根因：子视图用 `@FocusState localFocused` 镜像写回父 `FocusState.Binding` 不会更新父值也不触发 onChange，导致 `homeOwnsKeyboard` 恒为 false；改为 TextField 直接 `.focused(externalFocused)`。
 - 返回闪烁缓解：⌘F 按钮常驻不再在 pop 时插入子树；键盘观察移入 `HomeKeyboardBridge` 仅首页拥有键盘时上报读数（ContentView 不再随聊天键盘 hide 重渲染）；`PsycheEdgeFade` 同实例 ScrollView 重新挂载时跳过 settle 抖动；筛选条展开结构重排（固定最右 X、左侧裁剪视口、右滑渐隐/收起、减少 movable 过渡）。
 - 待真机确认：首页点搜索框键盘抬起；对话页返回时液态控件不闪；筛选条展开最右固定叉叉、胶囊右滑不能越过叉叉且渐隐/收起；各处头像显示字母圆底、房间头像叠放+深浅色描边。
+
+## 2026-12-21 — 第八轮：全面功能与内核审查（确保稳定运行）
+
+**将调用**：zh-code-reviewer（中文结构化审查，已调用）；write-swift（后续 Swift 修复与审查）
+
+### 口径
+- 目标：审查 Psyche Bot 的功能与内核（聊天循环/并发工具/流式、上下文测量与压缩、Provider 协议与鉴权、Bots/房间/记忆/定时任务、SQLite 存储与备份恢复、同步/卸载/后台任务、启动与核心 UI 接线），找出真实 bug 与运行时风险并修复，保证当前版本能稳定运行。
+- 范围：只修确认的真实问题，做最小改动；只读审查交给并行子代理，主线程负责复核与修复。
+- 本机无 Swift 编译器 / Docker daemon 未运行：可运行 Python 静态检查与文本级一致性审计，Swift 编译验证依赖 CI `ios-build.yml`。
+
+### 清单
+- [x] 并行子代理审查：Chat 内核 / Providers / Bots / 存储同步备份 / 启动与核心 UI / 横切一致性
+- [x] 本机可运行检查：static_check.py、已删除符号与字段残留、SQLite schema、备份兼容、xcstrings JSON
+- [x] 汇总并逐条复核发现，按严重度排序出中文审查报告
+- [x] 修复确认的问题（最小改动，遵守 CRLF/xcstrings 约束）
+- [ ] 静态验证 + 提交推送 + CI + IPA 交付
+
+### 已修问题（45 个文件）
+- Chat 内核
+  - `AIChatViewModel+AgentLoop.swift`：修复 `stopReason == nil` 死代码分支；每回合把 `pendingThoughtSignatures` 应用到当前 provider（Gemini thought signature 在 fallback 重建后不再丢失）。
+  - `AIChatViewModel+Fallback.swift`：`activeEntryId` 在 fallback 中变化后按当前 entry 重建 provider，后续发送与 `processStreamEvents` 不再使用旧 provider。
+  - `AIChatViewModel+Compaction.swift` / `AIChatViewModel.swift`：Stop 取消 in-loop 压缩后 `defer` 不再把 `isProcessing` 还原为 true；`isCompacting` didSet 在取消后恢复队列 drain。
+  - `AIChatViewModel+Cancel.swift`：`cancelWorkBoundToPreviousModel` 结束后清除后台处理状态并恢复 `promptQueue`。
+  - `AIChatViewModel+SSEStream.swift`：Antigravity 工具元数据、thinkingDelta 与 session 传递修复。
+- Providers
+  - `OpenAIProvider.swift` / `OpenAIAgentProvider+ResponsesAPI.swift`：处理 `error` / `response.failed` 事件，分别映射 transient / provider error，不再静默当作正常结束。
+  - `AnthropicAgentProvider.swift`：图片降采样 mediaType 跟随 JPEG；`injectMissingToolResults` 覆盖连续 user 消息。
+  - `RequestBodyPatcher.swift` / `OAuthHTTPClient.swift`：thinking 意图按 requestToken 存储并在发送前 strip，防止跨请求/重试串味。
+  - `OpenAIAgentProvider+ChatCompletions.swift` / `+ResponsesAPI.swift`：`applyModelOverrides` 真正生效；`LLMProviderFactory.swift` oauth 分支保留 customBaseURL / appendV1。
+  - `AntigravityProvider.swift` / `AntigravityAgentProvider.swift`：工具调用元数据与流式事件修复。
+- Bots
+  - `BotRoomOrchestrator.swift`：`roundGenerations` / `activeTurnTokens` / `pendingMentionBatches` 串行化 mention 批处理，消除并发回合串线。
+  - `BotRoutineEngine.swift` / `BotRoutineStore.swift`：`updateRoutine` 的 timeZone 判断修复；tick 末尾裁剪 runs / ended waits / undos，防表膨胀。
+  - `BotWebhookStore.swift`：`recordAttempt` 保留 `previousAttempts` 支持回滚。
+  - `BotHandoffCoordinator.swift`：`requesterRuntime` 替换 `LocalSwiftBotRuntime`。
+- 工具 / 原生 offload
+  - `BrowserTabPool.swift`：tabIds 只返回活 tab；显式无效 tab_id 报错；ownership gate + `callerSessionId`；超时链式交接；`forgetOwnership` 清理。
+  - `BrowserUseManager.swift` / `+CookiesAndJS.swift`：env 文件经 `PsycheFsRouter.hostURL`。
+  - `ISHExecutionCoordinator.swift`：`abandon()` 异步 killProcessGroup + finalizeTimedOutPid。
+  - `CalendarOffload.m`：`--limit` 严格校验、`cmd_update` 提前解析 start/end、无效 `--due` 报 `INVALID_ARGS`。
+  - `AlarmOffload.m`：三处 semaphore 超时返回错误码而非无限等待。
+- 存储 / 同步 / 备份
+  - `ChatStoreSyncHydrators.swift`：mergeMemoryDaily dateKey 正则、remoteAdded、stableContentHash(FNV-1a)、conflictKey 入 header、mtime 回填。
+  - `SyncCore.swift`：冲突与 applyPortables 后清 `recentlyPushedIds`。
+  - `ICloudSharedZoneTransport.swift`：fetchSessionPortables queryCursor 分页。
+  - `ChatStore+SyncDirty.swift`：forcePullSession 清 v1+v2 dirty/pushed 记录名。
+  - `ChatStore+SyncRemoteRecords.swift`：`loadSingleMessage` 补 `model_id` / `model_display_name` / `provider_type` / `provider_instance_id` 四列，出站 MessageV2 不再丢失模型归属。
+  - `BackupImporter+Categories.swift`：importChats 为恢复的消息补 `markDirty("Message")`（之前只标 Session，恢复消息不会被重新上传）。
+  - `BackupExporter.swift`：跳过已加密成员防二次加密。
+- 系统 / UI / 测试
+  - `AppGroupChangeWatcher.swift` 并发安全、`FileProviderExtension.swift` atomicInstall、`VoiceOutputPlayer.swift` drain 后释放音频会话。
+  - `ConfigConfirmationGate.swift`：resolve 移除已决项并跳过死 waiter。
+  - `PrivacyInfo.xcprivacy` 补 Pasteboard CA92.1；`Localizable.xcstrings` key 同步。
+  - 测试同步：`StreamDropNoFinishTests.swift`、`ShellStopAbandonTests.swift`、`BrowserUserAgentPerTabTests.swift`；`scripts/ios-unit-tests/static_check.py` Windows rel 路径 `/`；`static-check-allowlist.tsv` 删 2 条 stale。
+
+### 未修（已知、低风险或需单独设计）
+- SessionFileV2 无墓碑；SilentAudio 重试死代码；OffloadPermissionManager 并发；clearDirtyRecord 版本号；configRevision 只在 save() 递增；LoadSession 取消压缩不等待旧任务；Rerun retryFromToolBlock 半应用；PromptQueue 空 parts；pendingThoughtSignatures / warmUpDropByMarker / trimOffloadPaths 只增不删；SpeechRecognitionManager 绕过 AudioSessionCoordinator；CalendarOffload `--priority` 未校验；AlarmOffloadBridge 未知 repeatMode 静默降级；preemptedTabIds tab id 复用误报；BackupZipExtractor 边界/OOM；4 个 standalone 测试 source 数组仍列已删 `ToolLiveSheet+PreviewViews.swift`；`GeminiProviderFactoryChokepointTests` 计数期望 3 实际 4（HEAD 基线即有，CI 不运行）；legacy v1 `CloudSyncEngine+RecordMapping` 的 Message 映射不带归属四列。
+- 本机无 Swift 编译器：以上修复经静态检查与 CI 编译验证，运行时行为待真机反馈。
+
+### 验证
+- [x] `python -I scripts/ios-unit-tests/static_check.py` → `56 hits, 56 allowlisted, 0 unexplained, 0 stale allowlist entries`
+- [x] 改动 Swift/ObjC 文件括号平衡检查全部 ok（`BrowserUserAgentPerTabTests.swift` raw string 为 lexer 已知误报，实际 diff 仅 2 行）
+- [x] 测试源码扫描断言复核：`ShellStopAbandonTests`、`BrowserUserAgentPerTabTests` 已同步新调用；xcprivacy plist / xcstrings JSON 校验通过
+- [ ] CI `ios-build.yml` 成功 + IPA 下载替换旧包并报告

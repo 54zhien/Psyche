@@ -263,6 +263,28 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
 
     // MARK: - Create Item
 
+    /// Install `sourceURL` at `destURL` atomically: copy to a sibling temp
+    /// file first, then swap it in. The old remove-then-copy sequence deleted
+    /// the user's existing file before the copy even started, so a failed copy
+    /// (disk full, provider-supplied temp URL gone, extension suspended) lost
+    /// the original contents for good.
+    private static func atomicInstall(from sourceURL: URL, to destURL: URL) throws {
+        let fm = FileManager.default
+        let tmpURL = destURL.deletingLastPathComponent()
+            .appendingPathComponent(".\(destURL.lastPathComponent).fp-tmp-\(UUID().uuidString)")
+        try fm.copyItem(at: sourceURL, to: tmpURL)
+        do {
+            if fm.fileExists(atPath: destURL.path) {
+                _ = try fm.replaceItemAt(destURL, withItemAt: tmpURL)
+            } else {
+                try fm.moveItem(at: tmpURL, to: destURL)
+            }
+        } catch {
+            try? fm.removeItem(at: tmpURL)
+            throw error
+        }
+    }
+
     func createItem(basedOn itemTemplate: NSFileProviderItem,
                     fields: NSFileProviderItemFields,
                     contents url: URL?,
@@ -292,10 +314,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             if itemTemplate.contentType == .folder {
                 try FileManager.default.createDirectory(at: destURL, withIntermediateDirectories: true)
             } else if let sourceURL = url {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
-                }
-                try FileManager.default.copyItem(at: sourceURL, to: destURL)
+                try Self.atomicInstall(from: sourceURL, to: destURL)
             }
             let item = FileProviderItem(url: destURL, parentIdentifier: itemTemplate.parentItemIdentifier)
             completionHandler(item, [], false, nil)
@@ -364,10 +383,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             }
 
             if changedFields.contains(.contents), let newContents {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
-                }
-                try FileManager.default.copyItem(at: newContents, to: destURL)
+                try Self.atomicInstall(from: newContents, to: destURL)
             }
 
             let resultItem = FileProviderItem(url: destURL, parentIdentifier: item.parentItemIdentifier)

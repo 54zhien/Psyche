@@ -440,6 +440,7 @@ final class BotWebhookStore: @unchecked Sendable {
             status: status,
             note: note
         )
+        let previousAttempts = attempts
         attempts.append(attempt)
         if attempts.count > BotWebhookStore.attemptsLimit {
             attempts.removeFirst(attempts.count - BotWebhookStore.attemptsLimit)
@@ -447,7 +448,9 @@ final class BotWebhookStore: @unchecked Sendable {
         do {
             try saveLocked()
         } catch {
-            attempts.removeLast()
+            // Restore the pre-append list: the evicted oldest entry must come
+            // back too, not just the newest one being dropped.
+            attempts = previousAttempts
             throw error
         }
         return attempt

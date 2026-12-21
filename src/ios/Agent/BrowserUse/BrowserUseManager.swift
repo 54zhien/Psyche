@@ -314,7 +314,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         .navigate, .click, .scroll, .scrollAndCollect, .hover, .type
     ]
 
-    func execute(action input: BrowserActionInput) async throws -> BrowserActionResult {
+    func execute(action input: BrowserActionInput, callerSessionId: String? = nil) async throws -> BrowserActionResult {
         let mgrStart = CFAbsoluteTimeGetCurrent()
         browserUseLogger.info("[MgrTiming] enter action=\(input.action.rawValue)")
         // Backup + re-inject cookies (throttled to once per 60s) so login
@@ -365,7 +365,8 @@ final class BrowserUseManager: NSObject, ObservableObject {
         case .newTab, .closeTab, .listTabs:
             return .error("Tab management actions must be routed through BrowserTabPool")
         case .getCookies:
-            return await getCookies(keywords: input.keywords, fuzzy: input.fuzzy ?? true)
+            return await getCookies(keywords: input.keywords, fuzzy: input.fuzzy ?? true,
+                                    callerSessionId: callerSessionId)
         case .setCookies:
             return await setCookies(input.cookies)
         case .waitForDomStable:
