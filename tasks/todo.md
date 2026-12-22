@@ -481,3 +481,8 @@
 
 ### 交付
 - （待 CI 完成后补记）
+
+- 提交：`0efe2524` feat(ios): replace SF Symbol UI icons with Kubai line icon set（分支 `keyline-icons`，基于 `main` + `c25dd766`）
+- CI：run `50976762241` success（`0efe2524`，workflow_dispatch 于 `keyline-icons`；全部 standalone 检查与 Xcode 26 Release 构建通过）
+- artifact `Psyche-0.1.0-Release-unsigned-ipa`：解压后 `Payload/Psyche.app/Assets.car` 含全部 232 个 `kubai_*` 资产
+- 新 IPA：`D:\Psyche-Project\artifacts\ipa\Psyche-0.1.0-0efe252-unsigned.ipa`（93,618,836 B，SHA-256 `54cd7d84b7c1e2557c58de58bfb7cb897b0508a94c1a8bbb6b727156d1b7b35a`），旧 `57ab13b` 包已删除
