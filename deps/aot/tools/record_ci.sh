@@ -129,12 +129,45 @@ mkdir -p "$ROOT_BASE"
 unzip -q "$REPO/deps/resources/alpine-rootfs.zip" -d "$ROOT_BASE"
 
 guest_sh() {
-    "$I" -f "$ROOT" /bin/sh -c "$1" 2>&1 | { grep -v '^NETDIAG' || true; }
+    "$I" -f "$ROOT" /bin/sh -c "$1" < /dev/null 2>&1 | { grep -v '^NETDIAG' || true; }
 }
 
-ABI_REC=$(ISH_JIT_PIC=1 "$I" -f "$ROOT" /bin/sh -c 'grep -o "abi [0-9a-f]*" /proc/ish/jit' 2>/dev/null | awk '{print $2}' || true)
-log "Recorder ABI: ${ABI_REC:-unknown}"
+# Probe recorder ABI (and auto-fallback to ISH_JIT_DUALMAP=1 if MAP_JIT is
+# blocked in virtualized macOS CI runners).
+JIT_ENV_EXTRA=""
+probe_abi() {
+    local extra="$1"
+    local outf="$WORK/abi_probe.out"
+    local errf="$WORK/abi_probe.err"
+    rm -f "$outf" "$errf"
+    local rc=0
+    if [ -n "$extra" ]; then
+        ISH_JIT_PIC=1 ISH_JIT_DUALMAP=1 "$I" -f "$ROOT" /bin/sh -c 'cat /proc/ish/jit' < /dev/null > "$outf" 2> "$errf" || rc=$?
+    else
+        ISH_JIT_PIC=1 "$I" -f "$ROOT" /bin/sh -c 'cat /proc/ish/jit' < /dev/null > "$outf" 2> "$errf" || rc=$?
+    fi
+    local abi
+    abi=$(grep -o 'abi [0-9a-f]*' "$outf" 2>/dev/null | awk '{print $2}' | head -n 1 || true)
+    if [ -n "$abi" ]; then
+        echo "$abi"
+        return 0
+    fi
+    warn "ABI probe failed (extra='${extra:-none}', rc=$rc)"
+    [ -s "$outf" ] && { warn "probe stdout:"; head -n 20 "$outf" | sed 's/^/   /' >&2; }
+    [ -s "$errf" ] && { warn "probe stderr:"; head -n 20 "$errf" | sed 's/^/   /' >&2; }
+    return 1
+}
+
+ABI_REC="$(probe_abi "" || true)"
 if [ -z "$ABI_REC" ]; then
+    warn "Retrying ABI probe with ISH_JIT_DUALMAP=1..."
+    ABI_REC="$(probe_abi "dualmap" || true)"
+    [ -n "$ABI_REC" ] && JIT_ENV_EXTRA="ISH_JIT_DUALMAP=1"
+fi
+log "Recorder ABI: ${ABI_REC:-unknown} (extra=${JIT_ENV_EXTRA:-MAP_JIT})"
+if [ -z "$ABI_REC" ]; then
+    warn "Binary/rootfs check:"
+    ls -la "$I" "$ROOT" 2>&1 | sed 's/^/   /' >&2 || true
     warn "Could not read recorder ABI from /proc/ish/jit; aborting AOJIT recording"
     exit 1
 fi
@@ -205,7 +238,7 @@ record_one() {
     rm -f "$rec" "$logf"
 
     log "Recording $label ($mod_sub) via $workload..."
-    if ! ISH_JIT_PIC=1 ISH_JIT_RECORD="$rec" ISH_JIT_RECORD_MOD="$mod_sub" \
+    if ! env ISH_JIT_PIC=1 ${JIT_ENV_EXTRA:+$JIT_ENV_EXTRA} ISH_JIT_RECORD="$rec" ISH_JIT_RECORD_MOD="$mod_sub" \
         "$I" -f "$ROOT" /bin/sh "$workload" < /dev/null > "$logf" 2>&1; then
         warn "$label workload exited non-zero (inspecting recording count anyway)"
     fi

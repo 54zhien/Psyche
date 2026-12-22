@@ -416,9 +416,18 @@ jobs:
             git -C deps/ish checkout --detach FETCH_HEAD
             git -C deps/ish submodule update --init --recursive
           fi
-          bash ./deps/aot/tools/record_ci.sh
-          mkdir -p deps/aot-cache
-          cp deps/libs/libish_aot.a deps/aot-cache/libish_aot.a
+          if bash ./deps/aot/tools/record_ci.sh; then
+            AOT_BYTES=$(wc -c < deps/libs/libish_aot.a | tr -d ' ')
+            if [ "$AOT_BYTES" -gt 102400 ]; then
+              mkdir -p deps/aot-cache
+              cp deps/libs/libish_aot.a deps/aot-cache/libish_aot.a
+              echo "✅ Cached real AOJIT archive (${AOT_BYTES} bytes)"
+            else
+              echo "::warning::libish_aot.a is stub-sized (${AOT_BYTES} bytes); not caching as real AOJIT"
+            fi
+          else
+            echo "::warning::AOJIT recording failed on this runner; falling back to stub libish_aot.a so iOS build still completes"
+          fi
 
       - name: Save AOJIT native images cache
         if: (inputs.aojit_mode || 'core') != 'off' && steps.aojit-cache.outputs.cache-hit != 'true' && hashFiles('deps/aot-cache/libish_aot.a') != ''
