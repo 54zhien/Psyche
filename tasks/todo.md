@@ -397,5 +397,10 @@
 ### 验证
 - [x] `python -I` / node 括号与字符串平衡检查
 - [x] `static_check.py` 与 standalone 源码扫描断言复核
-- [ ] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA 并清理旧包
+- [x] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA 并清理旧包
 - [ ] 真机待确认：首页 pop 回退后顶/底渐隐仍在且不闪；对话页右滑退出顶栏按钮不左移、首页顶栏按钮可点
+
+### 交付
+- 提交：`ffb0405` fix(ios): restore home edge fades and stop chat toolbar shift on pop（4 文件）
+- CI：run `50960338323` success（`ffb0405`，全部 standalone 静态检查与 Xcode 26 Release 构建通过）
+- 新 IPA：`artifacts/ipa/Psyche-0.1.0-ffb0405-unsigned.ipa`（93,186,041 B，SHA-256 `b568b2166e6ec3a4598e7bc95dd994732aba093642b397db886a79915241eaa0`），旧 `ef39989` 包已删除

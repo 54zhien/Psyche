@@ -28,3 +28,7 @@
 - 本机括号平衡脚本对 Swift raw string `#"""..."""#` 会误报；用 `git diff` 确认实际改动范围后再判定。
 - 同步出站记录要沿真实 hydrate 路径核对字段：SQL SELECT 少列不会报错，只会静默传 nil（如 `loadSingleMessage` 缺模型归属四列）。旁路写入（如 `restoreMessage` 直写 DB）不会自动 `markDirty`，需要在调用方显式补。
 - 取消路径上的 `defer` 不要无条件还原状态：被用户 Stop 取消的压缩应保持 `isProcessing = false`（用 `Task.isCancelled && userDidCancel` 区分），并在取消后恢复 promptQueue drain。
+
+## 首页渐隐恢复与导航栏状态切换（2026-12-22，第九轮）
+- scroll-edge 宿主离开窗口后系统会丢弃 `.soft` 效果，页面重新挂载必须再次 settle；不要为了消除 pop 闪烁而跳过 settle（第七轮跳过导致首页顶/底渐隐一起消失）。正确做法是用 `transitionCoordinator` 把 1pt nudge 推迟到 push/pop 过渡结束再执行，用 token 让 completion 与兜底定时器互斥。
+- iOS 26/27 `NavigationStack` 中「根页面 `.toolbar(.hidden)` + 聊天页显示导航栏」会在 interactive pop 时切换导航栏显隐，造成聊天页顶栏控件左移。根治是根页面保留空的透明导航栏（`.toolbar(.visible)` + `.toolbarBackground(.hidden)`），自绘顶栏用 `.ignoresSafeArea(.container, edges: [.top, .bottom])` + 状态栏高度手动补 inset，并关闭空导航栏 hit testing 避免截走顶栏触摸（push/离窗时恢复）。
