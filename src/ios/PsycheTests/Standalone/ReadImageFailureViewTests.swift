@@ -50,7 +50,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 
 let ct = source("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
 let loop = source("Agent/Chat/AIChatViewModel+AgentLoop.swift")
-let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
+let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
 guard let order = between(ct, "// BEGIN BatchToolOrder", "// END BatchToolOrder"),
       let failText = between(ct, "// BEGIN ReadImageFailureText", "// END ReadImageFailureText") else {
     print("❌ blocks not found"); exit(1)

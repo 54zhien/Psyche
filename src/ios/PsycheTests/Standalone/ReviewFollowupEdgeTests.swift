@@ -8,8 +8,7 @@
 //       A context rejection is scored against the model the request went to.
 //   [3] T-codeblock-offset-reset          (3217cfea7 follow-up)
 //       A code block that no longer scrolls on an axis sits at offset 0 there.
-//   [4] T-toolbar-collapsed-bounds        (271633fb9 follow-up)
-//       The collapsed tool bar never indexes toolBlocks out of range.
+//   ([4] collapsed tool bar bounds retired when FloatingToolBar / ToolLiveSheet+PreviewViews.swift were removed.)
 //
 // Standalone: `cd src/ios/PsycheTests/Standalone && swift ReviewFollowupEdgeTests.swift`
 
@@ -65,8 +64,7 @@ let compaction = src("Agent/Chat/AIChatViewModel+Compaction.swift")
 let persist = src("Agent/Chat/AIChatViewModel+Persistence.swift")
 let vm = chatViewModelSource()
 let markdown = markdownModuleSource()
-let toolSheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { src($0) }.joined(separator: "\n")
-check("sources found", !compaction.isEmpty && !persist.isEmpty && !vm.isEmpty && !markdown.isEmpty && !toolSheet.isEmpty)
+check("sources found", !compaction.isEmpty && !persist.isEmpty && !vm.isEmpty && !markdown.isEmpty)
 
 // MARK: - [1] warm-up trim cache
 
@@ -171,28 +169,6 @@ check("source: syncScrollability zeroes a non-scrolling axis",
       markdown.contains("if !canScrollH { offset.x = 0 }\n        if !canScrollV { offset.y = 0 }"))
 check("source: …only writing when it changed (no redundant scroll callbacks)",
       markdown.contains("if offset != scrollView.contentOffset { scrollView.contentOffset = offset }"))
-
-// MARK: - [4] collapsed tool bar bounds
-
-print("\n▶️  4. the collapsed tool bar never indexes out of range (T-toolbar-collapsed-bounds)")
-func collapsedBlock(_ blocks: [String], idx: Int) -> String? {
-    blocks.indices.contains(idx) ? blocks[idx] : nil
-}
-check("normal index renders its block", collapsedBlock(["a", "b"], idx: 1) == "b")
-check("blocks cleared between parent check and body → renders nothing", collapsedBlock([], idx: 0) == nil)
-check("stale index past a truncation → renders nothing", collapsedBlock(["a"], idx: 3) == nil)
-check("-1 (no selection) → renders nothing", collapsedBlock(["a"], idx: -1) == nil)
-let barFn: String = {
-    guard let a = toolSheet.range(of: "fileprivate func collapsedBar(now: Date) -> some View {"),
-          let b = toolSheet.range(of: "private func collapsedBarContent(", range: a.upperBound..<toolSheet.endIndex)
-    else { return "" }
-    return String(toolSheet[a.lowerBound..<b.lowerBound])
-}()
-check("source: collapsedBar located", !barFn.isEmpty)
-check("source: collapsedBar bounds-checks before indexing",
-      barFn.contains("if copy.toolBlocks.indices.contains(idx) {\n                collapsedBarContent(block: copy.toolBlocks[idx], idx: idx)"))
-check("source: no unchecked subscript left in collapsedBar",
-      barFn.contains("let block = copy.toolBlocks[idx]"), false)
 
 print("")
 if failures == 0 { print("✅ ALL PASSED") } else { print("❌ \(failures) FAILURE(S)"); exit(1) }

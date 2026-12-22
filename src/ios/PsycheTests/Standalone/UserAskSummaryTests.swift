@@ -37,7 +37,7 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
 
 let card = source("Views/Chat/UserAskCardView.swift")
 let core = source("Agent/Chat/UserAskCore.swift")
-let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+PreviewViews.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
+let sheet = ["Views/Chat/ToolLiveSheet.swift","Views/Chat/ToolLiveSheet+TopNavAndLive.swift","Views/Chat/ToolLiveSheet+DiffAndBrowser.swift","Views/Chat/ToolLiveSheet+BottomBar.swift","Views/Chat/ToolLiveSheet+StatusBar.swift"].map { source($0) }.joined(separator: "\n")
 let fontSettings = source("Shared/FontSettings.swift")
 guard let summaryBlock = between(card, "// BEGIN UserAskSummary", "// END UserAskSummary"),
       let typeBlock = between(card, "// BEGIN UserAskTypography", "// END UserAskTypography"),
