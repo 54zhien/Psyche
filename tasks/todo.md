@@ -430,8 +430,10 @@
 - [x] 括号/字符串平衡检查、`git diff --check`、xcstrings JSON 校验
 - [x] `static_check.py`（56 hits / 56 allowlisted / 0 unexplained）
 - [x] standalone 源码扫描断言复核：`PureBotModeChecks`（保留 `"New Bot"`、`gearshape`、ScrollView、edge host 等断言）、`IdleTimerLeaseTests`（debugMenu lease 计数=2）、`AlwaysOnModeTests` 等目录聚合断言不受新文件影响
-- [ ] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA 并清理旧包
+- [x] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA 并清理旧包
 - [ ] 真机待确认：右上角玻璃球新建 Bot / 长按群聊菜单；搜索框左右收件箱与筛选按钮布局及搜索展开动画；收件箱三类事项显示、Allow/Deny 与跳转
 
 ### 交付
-- 待 CI 完成后补充
+- 提交：`57ab13b` feat(ios): move new bot to top bar, add home inbox and filter menu（9 文件）
+- CI：run `50966194534` success（`57ab13b`，全部 standalone 静态检查与 Xcode 26 Release 构建通过；`a157e8d` 的并发 run `50963939180` 被自动取消）
+- 新 IPA：`artifacts/ipa/Psyche-0.1.0-57ab13b-unsigned.ipa`（93,237,336 B，SHA-256 `c211a44d77c474b49f55bc55955929d7249bb0d7d242a6d6e7a8a1380d552dc1`），旧 `ffb0405` 包已删除

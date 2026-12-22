@@ -32,3 +32,10 @@
 ## 首页渐隐恢复与导航栏状态切换（2026-12-22，第九轮）
 - scroll-edge 宿主离开窗口后系统会丢弃 `.soft` 效果，页面重新挂载必须再次 settle；不要为了消除 pop 闪烁而跳过 settle（第七轮跳过导致首页顶/底渐隐一起消失）。正确做法是用 `transitionCoordinator` 把 1pt nudge 推迟到 push/pop 过渡结束再执行，用 token 让 completion 与兜底定时器互斥。
 - iOS 26/27 `NavigationStack` 中「根页面 `.toolbar(.hidden)` + 聊天页显示导航栏」会在 interactive pop 时切换导航栏显隐，造成聊天页顶栏控件左移。根治是根页面保留空的透明导航栏（`.toolbar(.visible)` + `.toolbarBackground(.hidden)`），自绘顶栏用 `.ignoresSafeArea(.container, edges: [.top, .bottom])` + 状态栏高度手动补 inset，并关闭空导航栏 hit testing 避免截走顶栏触摸（push/离窗时恢复）。
+
+## 首页收件箱与筛选按钮（2026-12-22，第十轮）
+- SwiftUI `Menu` 既要有主操作又要长按菜单时，用 `Menu { ... } label: { ... } primaryAction: { ... }` 多尾随闭包（主操作直接触发，长按弹菜单）。
+- Swift 6 模式下把非 Sendable 模型（`ChatSession` / `PendingAsk`）传给纯静态解析函数会触发并发检查；解析器整体标 `@MainActor` 即可在首页/收件箱主线程上下文安全调用。
+- SwiftUI `.task` 里需要改写 `@State` 时，把 `await` 与赋值包进一个 `@MainActor` 方法再调用，避免在 `@Sendable` 闭包里直接触碰隔离状态。
+- `scripts/add_localization.py` 在 Git Bash 的 GBK 控制台下写入成功后在打印 ✅ 时抛 `UnicodeEncodeError`；以 `git diff` 和 JSON 校验为准确认已写入，必要时设 `PYTHONIOENCODING=utf-8`。
+- 房间 Bot 的合成会话 id 形如 `room-\(roomId)-\(botId)`（见 `ChatStore+Rooms.swift`）；收件箱据此把房间审批/提问/出错归并到房间路由，并排除房间会话的持久化错误（由房间 no-signal 活动覆盖）。
