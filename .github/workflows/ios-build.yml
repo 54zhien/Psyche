@@ -408,7 +408,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -d deps/ish ]; then
-            brew install meson ninja libarchive || true
+            brew install meson ninja llvm lld libarchive || true
             rm -rf deps/ish
             git init deps/ish
             git -C deps/ish remote add origin https://github.com/54zhien/ish-arm64.git
@@ -416,6 +416,7 @@ jobs:
             git -C deps/ish checkout --detach FETCH_HEAD
             git -C deps/ish submodule update --init --recursive
           fi
+          export PATH="/opt/homebrew/opt/lld/bin:$PATH"
           if bash ./deps/aot/tools/record_ci.sh; then
             AOT_BYTES=$(wc -c < deps/libs/libish_aot.a | tr -d ' ')
             if [ "$AOT_BYTES" -gt 102400 ]; then
