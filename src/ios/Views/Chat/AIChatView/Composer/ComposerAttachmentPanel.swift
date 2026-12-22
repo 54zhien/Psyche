@@ -24,7 +24,7 @@ enum ComposerAttachmentAction: CaseIterable, Hashable {
     }
 }
 
-/// Adapts Zen's ComposerKeyboardMenuSession to Psyche's existing focus binding
+/// Adapts the reference implementation's ComposerKeyboardMenuSession to Psyche's existing focus binding
 /// and retains the occupied input region until UIKit finishes the handoff.
 @MainActor
 final class ComposerAttachmentPanel: NSObject, ObservableObject {
@@ -67,7 +67,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         guard let timing = keyboardTiming, CACurrentMediaTime() - timing.time < 0.12 else {
             return .easeInOut(duration: 0.25)
         }
-        // Same UIKit-to-SwiftUI curve mapping as Zen's ComposerInputAnimation.
+        // Same UIKit-to-SwiftUI curve mapping as the reference implementation's ComposerInputAnimation.
         switch timing.curve {
         case .easeIn: return .easeIn(duration: timing.duration)
         case .easeOut: return .easeOut(duration: timing.duration)
@@ -314,7 +314,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         }
     }
 
-    // Zen's ComposerHostView.setKeyboardMenuGlyph. This follows the tap, even
+    // the reference implementation's ComposerHostView.setKeyboardMenuGlyph. This follows the tap, even
     // while the session is still holding space for the outgoing keyboard.
     //
     // The turn itself is rendered and interpolated by SwiftUI (see
@@ -392,7 +392,7 @@ struct ComposerAttachmentAnchor: UIViewRepresentable {
 /// (`UIGlassEffect`) on iOS 26, an ultra-thin material fallback below that, and
 /// an opaque fill when Reduce Transparency is on. `showMaterial` flips the
 /// effect itself (not the hierarchy alpha) so UIKit materializes /
-/// dematerializes the glass the way Zen's `ComposerMenuPanel` does.
+/// dematerializes the glass the way the reference implementation's `ComposerMenuPanel` does.
 @MainActor
 private final class ComposerAttachmentGlassSurface {
     let glass: UIVisualEffectView
@@ -450,7 +450,7 @@ private final class ComposerAttachmentGlassSurface {
 
 /// The floating panel: each level owns its material, and the content scales on
 /// a fixed layout canvas so opening does not reflow labels or change their
-/// final alignment. Port of Zen's `ComposerMenuPanel`.
+/// final alignment. Port of the reference implementation's `ComposerMenuPanel`.
 @MainActor
 private final class ComposerAttachmentMenuPanel {
     let surface = ComposerAttachmentGlassSurface()
@@ -509,9 +509,9 @@ private protocol ComposerAttachmentMenuPresenting: AnyObject {
     func removeFromWindow()
 }
 
-// MARK: - Floating plus menu (port of Zen ComposerActionMenuPresenter)
+// MARK: - Floating plus menu (port of the reference implementation ComposerActionMenuPresenter)
 
-/// Floating plus menu, ported 1:1 from Zen's `ComposerActionMenuPresenter`:
+/// Floating plus menu, ported 1:1 from the reference implementation's `ComposerActionMenuPresenter`:
 /// anchored to the display's lower-left arc (8pt inset, radius
 /// `screenRadius - 8` so its bottom corner is concentric with the display
 /// corner, width `min(window - 16, 300)`, height capped at 65% of the window),
@@ -894,12 +894,12 @@ private final class ComposerAttachmentMenuOverlay: UIView {
     }
 }
 
-// MARK: - Keyboard-attached plus sheet (port of Zen ComposerKeyboardMenuPresenter)
+// MARK: - Keyboard-attached plus sheet (port of the reference implementation ComposerKeyboardMenuPresenter)
 
 /// While the software keyboard is up the plus menu owns the vacated keyboard
 /// region: a full-width sheet inset 6pt from the display sides and bottom with
 /// `screenRadius - 6` corners, a 44×5 grey handle at its top, sliding up from
-/// the bottom in 0.28s easeOut and back down in 0.23s easeIn — Zen's
+/// the bottom in 0.28s easeOut and back down in 0.23s easeIn — the reference implementation's
 /// `ComposerKeyboardMenuPresenter` layout and motion.
 @MainActor
 private final class ComposerAttachmentKeyboardPresenter: UIViewController, ComposerAttachmentMenuPresenting {

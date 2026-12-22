@@ -526,3 +526,16 @@
 - [x] 全仓无已删文件符号引用；pbxproj 括号平衡、无悬空 UUID；xcstrings JSON 合法、stale=0
 - [x] `git diff --check` 通过
 - [ ] 构建 / CI / IPA（仍按上一轮要求暂缓）
+
+## 2026-12-22 — 第十五轮：完全 Psyche 化（清除 Zen 残留）
+
+> 将调用：无匹配 skill（仅删除未参与编译的暂存源码与注释更名）
+
+### 改动清单
+- [x] 删除 `vendor/zen-composer/`（57 个未加入 app target、未参与编译的 Zen 输入框暂存文件）
+- [x] 编译源码注释与特性标记去 Zen：`T-composer-zen-growth` → `T-composer-growth`，注释中的 Zen 改为中性表述（5 个文件，24 行）
+- [x] 保留第三方服务名 OpenCode Zen 及其 URL（属外部品牌，不改）
+
+### 验证（静态，未构建）
+- [x] 编译源码与文件名无 Zen/ZenComposer 残留（OpenCode Zen 除外）
+- [x] Swift 括号平衡、`git diff --check` 通过

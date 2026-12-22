@@ -53,15 +53,15 @@ enum PsycheComposerGeometry {
     static let sendSize = CGSize(width: 68, height: 40)
     /// Distance kept above the keyboard when raised (unchanged from before).
     static let raisedBottomSpacing: CGFloat = 12
-    /// [T-composer-zen-growth] Top/bottom insets of the multiline text block.
-    /// The text is pinned to the capsule TOP (Zen's editing layout: fixed
+    /// [T-composer-growth] Top/bottom insets of the multiline text block.
+    /// The text is pinned to the capsule TOP (the reference implementation's editing layout: fixed
     /// `editorTopInset`, controls in a bottom rail) so an extra line grows the
     /// capsule upward without the existing lines re-centering/jumping.
     /// 21 + one line (~20.7pt) + 22 = 63.7 <= baseHeight, so the resting
     /// capsule stays 64pt and each further line adds exactly its line height.
     static let textTopInset: CGFloat = 21
     static let textBottomInset: CGFloat = 22
-    /// [T-composer-zen-growth] Zen caps the editing capsule at 46% of the
+    /// [T-composer-growth] the reference implementation caps the editing capsule at 46% of the
     /// available height above the keyboard; beyond that the text scrolls inside.
     static let editingMaxHeightFraction: CGFloat = 0.46
     /// [T-composer-send-spring] Distance the mic (and edit-exit slot) sit left
@@ -121,7 +121,7 @@ enum PsycheComposerGeometry {
 ///   transitions. An animatable layout re-ran `sizeThatFits` (TextKit
 ///   `ensureLayout`) and re-placed every subview on every spring frame, which
 ///   is what made the send-button animation visibly janky.
-/// - Zen-style growth: the text block is pinned to the capsule top at
+/// - the reference implementation-style growth: the text block is pinned to the capsule top at
 ///   `textTopInset`, the controls ride the bottom rail at the capsule's lower
 ///   corner-arc centers (`height - cornerRadius`), and the capsule height is
 ///   `max(minHeight, textTopInset + field.height + textBottomInset)` — one

@@ -448,9 +448,9 @@ struct AIChatView: View {
     /// persisted fraction so an in-progress drag never writes to defaults and a
     /// cancelled gesture leaves no trace.
     @State var composerDragOffset: CGFloat = 0
-    /// [T-composer-zen-growth] Top edge (screen Y) of the software keyboard
+    /// [T-composer-growth] Top edge (screen Y) of the software keyboard
     /// while it is up; nil when hidden / floating offscreen. Feeds
-    /// `composerMaxTextHeight` so the multiline growth cap follows Zen's
+    /// `composerMaxTextHeight` so the multiline growth cap follows the reference implementation's
     /// "46% of the space above the keyboard" rule.
     @State var composerKeyboardTopY: CGFloat? = nil
 
@@ -481,8 +481,8 @@ struct AIChatView: View {
         return min(max(start + composerDragOffset, Self.composerDefaultHeight), composerMaxHeight)
     }
 
-    /// [T-composer-zen-growth] Maximum height of the text view before it
-    /// scrolls internally, following Zen's editing composer: the capsule may
+    /// [T-composer-growth] Maximum height of the text view before it
+    /// scrolls internally, following the reference implementation's editing composer: the capsule may
     /// grow to 46% of the available height (the space above the keyboard while
     /// it is up, else the screen) minus the fixed text insets. The composer
     /// row adds `textTopInset + textBottomInset` around the field, so the
@@ -1525,8 +1525,8 @@ struct AIChatView: View {
                 ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
             guard let bounds = screen?.bounds else { return }
             let undocked = KeyboardDockRules.isUndocked(keyboardFrame: frame, screenBounds: bounds)
-            // [T-composer-zen-growth] Track the keyboard top edge so the
-            // capsule's multiline growth cap follows Zen's "46% of the space
+            // [T-composer-growth] Track the keyboard top edge so the
+            // capsule's multiline growth cap follows the reference implementation's "46% of the space
             // above the keyboard" rule. An offscreen hide frame (or a floating
             // iPad keyboard the composer ignores) clears the cap.
             let keyboardTop: CGFloat? = (frame.minY >= bounds.height - 1 || undocked) ? nil : frame.minY

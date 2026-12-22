@@ -74,9 +74,9 @@ struct PastableTextView: UIViewRepresentable {
     /// scroll internally while the extra space rendered as dead padding. The
     /// growth cap has to move with the frame.
     var maxHeightOverride: CGFloat?
-    /// [T-composer-zen-growth] Growth cap used when `maxHeightOverride` is nil:
+    /// [T-composer-growth] Growth cap used when `maxHeightOverride` is nil:
     /// the point where the composer stops growing and scrolls internally. The
-    /// chat composer passes Zen's 46%-of-available-height cap here; nil keeps
+    /// chat composer passes the reference implementation's 46%-of-available-height cap here; nil keeps
     /// `PastableUITextView.defaultMaxHeight` (120pt) for every other call site.
     var maxHeightCap: CGFloat? = nil
 
@@ -214,9 +214,9 @@ struct PastableTextView: UIViewRepresentable {
         let contentHeight = tv.naturalHeight(forWidth: width)
         // [T-composer-placeholder-room] Never below one line + minHeightExtra;
         // naturalHeight already applies that floor, including for empty text.
-        // [T-composer-zen-growth] Use the cap from THIS view value (override,
+        // [T-composer-growth] Use the cap from THIS view value (override,
         // else cap, else the text view's own current cap) so the first layout
-        // pass already measures against the Zen cap before updateUIView runs.
+        // pass already measures against the the reference implementation cap before updateUIView runs.
         let effectiveMaxHeight = maxHeightOverride ?? maxHeightCap ?? tv.maxHeight
         let shouldScroll = contentHeight > effectiveMaxHeight
         if tv.isScrollEnabled != shouldScroll {

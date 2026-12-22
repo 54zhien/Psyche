@@ -441,7 +441,7 @@ extension AIChatView {
             // lockstep with the dragged frame, otherwise text would scroll at
             // 120pt inside a taller box and the extra space would be dead.
             maxHeightOverride: composerTextHeight,
-            // [T-composer-zen-growth] Zen's editing cap: the capsule grows to
+            // [T-composer-growth] the reference implementation's editing cap: the capsule grows to
             // 46% of the space above the keyboard, then the text scrolls.
             maxHeightCap: composerMaxTextHeight
         )
