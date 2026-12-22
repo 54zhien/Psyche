@@ -585,11 +585,11 @@ enum ModelUseError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .modelNotFound(let id):
-            return "Model '\(id)' not found. Use 'cody-model-use list' to see available models."
+            return "Model '\(id)' not found. Use 'psyche-model-use list' to see available models."
         case .invalidInput(let msg):
             return msg
         case .modalityNotSupported(let model, let required, let supported):
-            return "Model '\(model)' does not support \(required). Supported modalities: \(supported.joined(separator: ", ")). Use 'cody-model-use list' to find a model with the required capability."
+            return "Model '\(model)' does not support \(required). Supported modalities: \(supported.joined(separator: ", ")). Use 'psyche-model-use list' to find a model with the required capability."
         }
     }
 }
