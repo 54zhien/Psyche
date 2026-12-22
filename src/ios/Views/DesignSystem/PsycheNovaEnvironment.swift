@@ -441,6 +441,16 @@ enum PsycheDisplayGeometry {
         let window = activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first
         return window?.safeAreaInsets.bottom ?? 0
     }
+
+    /// Current active window's top safe area inset (status bar height only; excludes any visible
+    /// navigation bar). Used by pages that ignore the container top safe area to draw their own
+    /// top chrome while the system navigation bar stays present but transparent.
+    static var topSafeAreaInset: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let window = activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first
+        return window?.safeAreaInsets.top ?? 0
+    }
 }
 
 private struct NovaNewChatActionKey: EnvironmentKey {

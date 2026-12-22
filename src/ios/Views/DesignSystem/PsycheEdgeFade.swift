@@ -222,12 +222,9 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     private var frameUpdateScheduled = false
     private var hasEngagedEffect = false
     private var lastSettledContentHeight: CGFloat = 0
-    /// [T-home-pop-glass-stability] Remembers the scroll view whose edge
-    /// effect was already engaged before it left the window (Home popping back
-    /// from a pushed chat) so a same-instance reattach skips the settle nudge
-    /// that would otherwise re-engage the effect mid-transition.
-    private weak var lastEngagedScrollView: UIScrollView?
-    private var lastEngagedContentHeight: CGFloat = 0
+    /// Identifies the latest scheduled settle so deferred completions and their
+    /// fallback timers cannot settle a newer schedule or run twice.
+    private var settleToken = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -277,10 +274,6 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil {
-            if hasEngagedEffect, lastSettledContentHeight > 0, let scrollView = boundScrollView {
-                lastEngagedScrollView = scrollView
-                lastEngagedContentHeight = lastSettledContentHeight
-            }
             resetBinding()
             retryAttempt = 0
             retryScheduled = false
@@ -316,6 +309,7 @@ private class PsycheScrollEdgeHostContainerView: UIView {
         edgeHost.removeFromSuperview()
         boundScrollView = nil
         settleScheduled = false
+        settleToken &+= 1
         frameUpdateScheduled = false
         hasEngagedEffect = false
         lastSettledContentHeight = 0
@@ -332,10 +326,6 @@ private class PsycheScrollEdgeHostContainerView: UIView {
               let superview = scrollView.superview else { return }
         boundScrollView = scrollView
         retryAttempt = 0
-        if scrollView === lastEngagedScrollView, lastEngagedContentHeight > 0 {
-            hasEngagedEffect = true
-            lastSettledContentHeight = lastEngagedContentHeight
-        }
         interaction.scrollView = scrollView
         claimEdgeEffect(on: scrollView)
         installHost(above: scrollView, in: superview)
@@ -422,23 +412,74 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     private func scheduleSettle() {
         guard !settleScheduled else { return }
         settleScheduled = true
+        settleToken &+= 1
+        let token = settleToken
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.settleScheduled, self.settleToken == token else { return }
                 guard let scrollView = self.boundScrollView, scrollView.window != nil else {
                     self.settleScheduled = false
                     return
                 }
-                // `settleScheduled` stays true while this runs so the nested `updateHostFrame`
-                // cannot queue a duplicate settle.
-                self.updateHostFrame()
-                self.settleScheduled = false
-                guard !self.edgeHost.isHidden else { return }
-                scrollView.settlePsycheScrollEdgeEffect()
-                self.hasEngagedEffect = true
-                self.lastSettledContentHeight = scrollView.contentSize.height
+                if let coordinator = self.activeTransitionCoordinator() {
+                    // The system drops a `.soft` edge effect when the page leaves
+                    // the window (Home returning from a pushed chat); the settle
+                    // nudge re-engages it. Wait for the navigation transition to
+                    // finish so the nudge does not visibly re-render the Liquid
+                    // Glass controls mid-pop, and keep a token-guarded fallback in
+                    // case UIKit never calls the completion.
+                    _ = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                        MainActor.assumeIsolated {
+                            self?.finishScheduledSettle(token: token)
+                        }
+                    }
+                    self.scheduleSettleFallback(token: token, attempt: 0)
+                    return
+                }
+                self.finishScheduledSettle(token: token)
             }
         }
+    }
+
+    /// Re-arms itself while an interactive transition is still on screen (a held
+    /// swipe-back can outlive the coordinator's nominal duration).
+    private func scheduleSettleFallback(token: Int, attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.settleScheduled, self.settleToken == token else { return }
+                if self.activeTransitionCoordinator() != nil, attempt < 40 {
+                    self.scheduleSettleFallback(token: token, attempt: attempt + 1)
+                } else {
+                    self.finishScheduledSettle(token: token)
+                }
+            }
+        }
+    }
+
+    private func finishScheduledSettle(token: Int) {
+        guard settleScheduled, settleToken == token else { return }
+        guard let scrollView = boundScrollView, scrollView.window != nil else {
+            settleScheduled = false
+            return
+        }
+        // `settleScheduled` stays true while this runs so the nested `updateHostFrame`
+        // cannot queue a duplicate settle.
+        updateHostFrame()
+        settleScheduled = false
+        guard !edgeHost.isHidden else { return }
+        scrollView.settlePsycheScrollEdgeEffect()
+        hasEngagedEffect = true
+        lastSettledContentHeight = scrollView.contentSize.height
+    }
+
+    private func activeTransitionCoordinator() -> UIViewControllerTransitionCoordinator? {
+        guard let controller = findHostingViewController() ?? superview?.findHostingViewController() else {
+            return nil
+        }
+        guard let coordinator = controller.transitionCoordinator
+            ?? controller.navigationController?.transitionCoordinator,
+              coordinator.isAnimated, coordinator.transitionDuration > 0 else { return nil }
+        return coordinator
     }
 }
 

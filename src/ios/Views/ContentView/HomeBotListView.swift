@@ -51,6 +51,13 @@ extension ContentView {
         let scrollBottomInset = homeKeyboardVisible
             ? (homeKeyboardOverlap + HomeDockMetrics.pillHeight + 24)
             : (HomeDockMetrics.pillHeight + concentricEdgeInset + 20)
+        // Home keeps the system navigation bar present but empty/transparent so
+        // popping back from a chat never toggles the bar between visible and
+        // hidden (that toggle shifted the chat toolbar buttons during the
+        // interactive swipe-back). The root therefore ignores the container top
+        // safe area — which now includes the bar — and insets its own floating
+        // top bar by the status bar height.
+        let topSafeArea = PsycheDisplayGeometry.topSafeAreaInset
 
         return HomeBotListScrollBody(
             didInitialLoad: didInitialLoad,
@@ -59,7 +66,7 @@ extension ContentView {
             activeHomeFilter: activeHomeFilter,
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
-            topInset: HomeDockMetrics.topBarInsetHeight + 4,
+            topInset: topSafeArea + HomeDockMetrics.topBarInsetHeight + 4,
             bottomInset: scrollBottomInset,
             botIsRunning: { botIsRunning($0) },
             botPreviewText: { botPreviewText($0) },
@@ -145,6 +152,7 @@ extension ContentView {
         }
         .overlay(alignment: .top) {
             homeTopBar
+                .padding(.top, topSafeArea)
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .background(HomeKeyboardBridge(isActive: homeOwnsKeyboard) { reading in
@@ -152,14 +160,16 @@ extension ContentView {
                 homeKeyboardReading = reading
             }
         })
-        .ignoresSafeArea(.container, edges: .bottom)
+        .background(HomeNavigationBarPassthrough(isActive: navigationPath.isEmpty))
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
         // [T-home-dock-keyboard-ownership] Use the system keyboard safe area
         // (SwiftUI's avoidance tracks the keyboard curve from the first frame)
         // ONLY while home owns the keyboard; when a pushed chat has the
         // keyboard up, ignore the keyboard edge so the home dock stays at rest
         // and never rides the interactive pop gesture.
         .ignoresSafeArea(.keyboard, edges: homeOwnsKeyboard ? Edge.Set() : .bottom)
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: searchFocused) { focused in
             homeKeyboardLatchRevision &+= 1
             if focused {
@@ -995,6 +1005,104 @@ private struct HomeKeyboardBridge: View {
             .onChange(of: reading) { newValue in
                 onUpdate(newValue)
             }
+    }
+}
+
+// MARK: - Home Navigation Bar Passthrough
+
+/// Keeps Home's transparent, item-less navigation bar from swallowing touches
+/// meant for the floating top bar that sits in the same vertical band.
+///
+/// The bar itself must stay present (not `.toolbar(.hidden)`): hiding it on the
+/// stack root while a pushed chat shows it makes iOS 26/27 animate the bar's
+/// contents leftward when the chat is swiped back. While Home is the top page
+/// this disables the bar's hit testing and restores the previous value as soon
+/// as a chat is pushed, the view leaves the window, or the bar belongs to
+/// another controller.
+private struct HomeNavigationBarPassthrough: UIViewRepresentable {
+    let isActive: Bool
+
+    func makeUIView(context: Context) -> HomeNavigationBarPassthroughView {
+        let view = HomeNavigationBarPassthroughView()
+        view.setHomeActive(isActive)
+        return view
+    }
+
+    func updateUIView(_ uiView: HomeNavigationBarPassthroughView, context: Context) {
+        uiView.setHomeActive(isActive)
+    }
+}
+
+final class HomeNavigationBarPassthroughView: UIView {
+    private weak var bar: UINavigationBar?
+    private var savedBarInteraction: Bool?
+    private var isHomeActive = false
+
+    func setHomeActive(_ active: Bool) {
+        guard isHomeActive != active else {
+            applyToBar()
+            return
+        }
+        isHomeActive = active
+        applyToBar()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        applyToBar()
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            restoreBar()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        applyToBar()
+    }
+
+    private func applyToBar() {
+        guard window != nil, let navigation = findNavigationController() else {
+            restoreBar()
+            return
+        }
+        let navigationBar = navigation.navigationBar
+        if bar !== navigationBar {
+            restoreBar()
+            bar = navigationBar
+        }
+        guard isHomeActive, !navigation.isNavigationBarHidden else {
+            restoreBar()
+            return
+        }
+        if savedBarInteraction == nil {
+            savedBarInteraction = navigationBar.isUserInteractionEnabled
+        }
+        if navigationBar.isUserInteractionEnabled {
+            navigationBar.isUserInteractionEnabled = false
+        }
+    }
+
+    private func restoreBar() {
+        if let savedBarInteraction, let bar,
+           bar.isUserInteractionEnabled != savedBarInteraction {
+            bar.isUserInteractionEnabled = savedBarInteraction
+        }
+        savedBarInteraction = nil
+    }
+
+    private func findNavigationController() -> UINavigationController? {
+        var responder: UIResponder? = self
+        while let next = responder?.next {
+            if let controller = next as? UIViewController, let navigation = controller.navigationController {
+                return navigation
+            }
+            responder = next
+        }
+        return nil
     }
 }
 

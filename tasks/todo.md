@@ -379,3 +379,23 @@
 ### 交付
 - 提交：`74fa570` fix(ios): resolve round-8 functional and kernel review findings（45 文件）；`f8d44c0` / `ef39989` 修复 `BrowserTabPool.swift` 闭包显式 `self.sessionId` 编译错误。
 - CI：首轮 `50796538431` 失败（`BrowserTabPool.swift:942` 闭包缺显式 self）；`50799915564` 首次因 macOS runner 容量不足未分配而取消，重跑 attempt 2 暴露 `self.owner` 错误（owner 为参数）；`ef39989` 的 run `50804244441` success。
+
+## 2026-12-22 — 第九轮：首页顶/底渐隐缺失与对话页退出工具栏左移
+
+> 将调用：/write-swift（改 Swift/UIKit 宿主与 SwiftUI 视图）
+
+### 问题定位
+- [x] 首页顶/底渐隐消失：`PsycheEdgeFade.swift` 第七轮 `a629d88` 新增的 `lastEngagedScrollView` / `lastEngagedContentHeight` 让首页从聊天页 pop 回来、同一 ScrollView 重挂载时把 `hasEngagedEffect` 直接设为 true，跳过 `settlePsycheScrollEdgeEffect()` 的 1pt nudge。系统 `.soft` edge effect 在宿主离窗/交互对象重置后需要这次 nudge 才会重新渲染 → 顶、底两个 host 同时失效。
+- [x] 对话页右滑退出时顶部按钮左移：首页根页面 `.toolbar(.hidden, for: .navigationBar)`，聊天页显示导航栏；iOS 26/27 interactive pop 期间导航栏在「聊天页可见 → 首页隐藏」之间切换，栏内控件随隐藏动画左移。第五轮改成页面内联 `.toolbar` 并未消除该状态切换。
+
+### 修复
+- [x] `PsycheEdgeFade.swift`：删除 `lastEngagedScrollView` / `lastEngagedContentHeight` 跳过逻辑；`scheduleSettle` 遇到进行中的导航过渡（`transitionCoordinator`）时用 `animate(alongsideTransition:completion:)` 推迟到 pop/push 过渡结束后再 nudge，带 token 的兜底定时器防止 completion 丢失或重复执行，过渡取消时也重新 settle。
+- [x] 首页导航栏保持「存在但透明、无 item」：去掉 `.toolbar(.hidden, for: .navigationBar)`，改用 `.toolbarBackground(.hidden, for: .navigationBar)`，消除 pop 时 hide/show 切换。
+- [x] 首页继续用自绘悬浮顶栏：根视图 `.ignoresSafeArea(.container, edges: [.top, .bottom])`，用新增的 `PsycheDisplayGeometry.topSafeAreaInset`（key window 状态栏高度）手动补 `homeTopBar` 顶部与 `topInset`。
+- [x] 新增 `HomeNavigationBarPassthrough`（UIViewRepresentable）：首页在栈顶时把所属 `UINavigationBar.isUserInteractionEnabled` 置 false，避免透明空栏截走悬浮顶栏触摸；push 后 / 离窗 / 非栈顶立即恢复。
+
+### 验证
+- [x] `python -I` / node 括号与字符串平衡检查
+- [x] `static_check.py` 与 standalone 源码扫描断言复核
+- [ ] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA 并清理旧包
+- [ ] 真机待确认：首页 pop 回退后顶/底渐隐仍在且不闪；对话页右滑退出顶栏按钮不左移、首页顶栏按钮可点
