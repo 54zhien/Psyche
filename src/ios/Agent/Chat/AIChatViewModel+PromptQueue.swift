@@ -262,6 +262,12 @@ extension AIChatViewModel {
                 }
             }
 
+            // Guard: if every queued prompt produced no content (no text, no
+            // attachments), skip appending an empty user turn (HTTP 400).
+            guard !combinedParts.isEmpty else {
+                logger.warning("drainQueuedPrompts: \(queued.count) queued prompt(s) produced no content, skipping")
+                continue
+            }
             if let drainReminder { combinedParts.append(.text(drainReminder)) }
             let queueAgentMsg = AgentMessage(role: .user, parts: combinedParts)
             let qIdx = self.agentHistory.count

@@ -97,6 +97,10 @@ extension CloudSyncEngine {
             let streamInterruptCount = record["streamInterruptCount"] as? Int ?? 0
             // updatedAt may be nil when sent from older app versions — fallback handled by mergeRemoteMessage
             let updatedAt = record["updatedAt"] as? Date
+            let modelId = record["modelId"] as? String
+            let modelDisplayName = record["modelDisplayName"] as? String
+            let providerType = record["providerType"] as? String
+            let providerInstanceId = record["providerInstanceId"] as? String
 
             // Keep in remote_messages for reference
             await ChatStore.shared.upsertRemoteMessage(
@@ -110,15 +114,31 @@ extension CloudSyncEngine {
                 id: messageId, sessionId: sessionId, role: role, partsJson: partsJson,
                 createdAt: createdAt, tokenUsageJson: tokenUsageJson, sortOrder: sortOrder,
                 reasoningContent: reasoningContent, streamInterruptCount: streamInterruptCount,
-                updatedAt: updatedAt
+                updatedAt: updatedAt,
+                modelId: modelId, modelDisplayName: modelDisplayName,
+                providerType: providerType, providerInstanceId: providerInstanceId
             )
 
         case "SessionFile":
             let sessionId = record["sessionId"] as? String ?? ""
             let relativePath = record["relativePath"] as? String ?? ""
+            let relComponents = relativePath.split(separator: "/").map(String.init)
+            guard !sessionId.isEmpty, !sessionId.contains("/"), sessionId != ".", sessionId != "..",
+                  !relativePath.isEmpty, !relativePath.hasPrefix("/"), !relComponents.contains("..") else {
+                logger.warning("[iCloud] Refusing unsafe SessionFile path: session='\(sessionId)' path='\(relativePath)'")
+                return
+            }
             if let asset = record["asset"] as? CKAsset, let srcURL = asset.fileURL {
                 let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-                let destURL = library.appendingPathComponent("PsycheChat/psyche/\(sessionId)/\(relativePath)")
+                let baseURL = library.appendingPathComponent("PsycheChat/psyche", isDirectory: true)
+                    .appendingPathComponent(sessionId, isDirectory: true)
+                let destURL = relComponents.reduce(baseURL) { $0.appendingPathComponent($1) }
+                let canonicalBase = baseURL.standardizedFileURL.path
+                let canonicalDest = destURL.standardizedFileURL.path
+                guard canonicalDest.hasPrefix(canonicalBase + "/") else {
+                    logger.warning("[iCloud] Refusing escaping SessionFile path: \(canonicalDest)")
+                    return
+                }
                 let fm = FileManager.default
                 try? fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 // Overwrite if exists (last-write-wins)

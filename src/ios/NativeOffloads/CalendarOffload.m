@@ -1848,7 +1848,19 @@ int calendar_cmd_remind(int argc, char **argv, int stdout_fd, int stderr_fd, BOO
     }
 
     NSString *priorityStr = noff_find_arg(argc, argv, "--priority");
-    if (priorityStr) reminder.priority = (NSUInteger)[priorityStr integerValue];
+    if (priorityStr) {
+        NSScanner *prioScanner = [NSScanner scannerWithString:priorityStr];
+        NSInteger parsedPriority = 0;
+        if (![prioScanner scanInteger:&parsedPriority] || !prioScanner.isAtEnd
+            || parsedPriority < 0 || parsedPriority > 9) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"remind",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 @"Invalid --priority value. Expected an integer from 0 to 9.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
+        }
+        reminder.priority = (NSUInteger)parsedPriority;
+    }
 
     // --parent-id: iOS Reminders has a subtask feature, but as of iOS 26.5
     // EventKit / EventKitUI expose NO public API to create or set a
@@ -2100,7 +2112,19 @@ int calendar_cmd_update_reminder(int argc, char **argv, int stdout_fd, BOOL comp
     }
 
     NSString *priorityStr = noff_find_arg(argc, argv, "--priority");
-    if (priorityStr) reminder.priority = (NSUInteger)[priorityStr integerValue];
+    if (priorityStr) {
+        NSScanner *prioScanner = [NSScanner scannerWithString:priorityStr];
+        NSInteger parsedPriority = 0;
+        if (![prioScanner scanInteger:&parsedPriority] || !prioScanner.isAtEnd
+            || parsedPriority < 0 || parsedPriority > 9) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"update",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 @"Invalid --priority value. Expected an integer from 0 to 9.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
+        }
+        reminder.priority = (NSUInteger)parsedPriority;
+    }
 
     // [T-issue282-exact-list-match] / [T-issue282-list-id] Move by exact title
     // or exact id; a miss is an error, never "silently kept its old list".

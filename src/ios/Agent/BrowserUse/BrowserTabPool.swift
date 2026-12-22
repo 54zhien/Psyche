@@ -306,6 +306,7 @@ final class BrowserTabPool: ObservableObject {
         // create the tab: the agent needs *some* surface to act on, and
         // failing here would surface as an unrecoverable tool error.
         BrowserTabPoolRegistry.shared.requestSlot(for: self)
+        preemptedTabIds.remove(0)
         let manager = makeManager()
         let tab = Tab(id: 0, manager: manager, inUse: true)
         tabs.append(tab)
@@ -355,8 +356,9 @@ final class BrowserTabPool: ObservableObject {
             return .error("Browser memory cap reached across all sessions (\(BrowserTabPoolRegistry.globalTabCap) tabs). Close a tab here or in another session first.")
         }
         let nextId = (tabs.map(\.id).max() ?? -1) + 1
-        // A reused id must not inherit a stale owner left behind by a tab
-        // that was evicted or preempted earlier.
+        // A reused id must not inherit a stale owner or preemption tombstone
+        // left behind by a tab that was evicted or preempted earlier.
+        preemptedTabIds.remove(nextId)
         tabOwner.removeValue(forKey: nextId)
         for (o, t) in lastTabByOwner where t == nextId { lastTabByOwner.removeValue(forKey: o) }
         let manager = makeManager()
@@ -417,6 +419,7 @@ final class BrowserTabPool: ObservableObject {
             return nil
         }
         let nextId = (tabs.map(\.id).max() ?? -1) + 1
+        preemptedTabIds.remove(nextId)
         // A popup is a new tab like any other: it starts from the global
         // default as it stands now, not from what this pool read at init.
         syncGlobalDefaultsFromStore()
@@ -447,6 +450,7 @@ final class BrowserTabPool: ObservableObject {
         }
         // Don't save URL on explicit close — user intentionally closed it
         savedURLs.removeValue(forKey: id)
+        preemptedTabIds.remove(id)
         tabs.remove(at: idx)
         forgetOwnership(of: id)
         logger.info("Closed tab \(id), remaining: \(self.tabs.count)")
@@ -818,6 +822,7 @@ final class BrowserTabPool: ObservableObject {
                 } else if tabs.count < effectiveMaxTabs(requestingOwner: owner),
                           BrowserTabPoolRegistry.shared.requestSlot(for: self) {
                     let nextId = (tabs.map(\.id).max() ?? -1) + 1
+                    preemptedTabIds.remove(nextId)
                     let manager = makeManager()
                     tabs.append(Tab(id: nextId, manager: manager, inUse: true))
                     restoreSavedURL(for: nextId, manager: manager)

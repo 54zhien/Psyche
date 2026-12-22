@@ -246,6 +246,16 @@ static int cmd_set_alarmkit(int argc, char **argv, int stdout_fd,
 
         NSString *label = noff_find_arg(argc, argv, "--label") ?: @"Alarm";
         NSString *repeatMode = noff_find_arg(argc, argv, "--repeat") ?: @"none";
+        if (![repeatMode isEqualToString:@"none"]
+            && ![repeatMode isEqualToString:@"daily"]
+            && ![repeatMode isEqualToString:@"weekdays"]) {
+            noff_emit_help(stderr_fd, HELP_TEXT);
+            NSDictionary *err = noff_json_error(TOOL_NAME, @"set",
+                                                 NOFF_ERR_INVALID_ARGS,
+                                                 [NSString stringWithFormat:@"Invalid --repeat value '%@'. Expected: none, daily, or weekdays.", repeatMode]);
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
+        }
         NSString *alarmId = [[NSUUID UUID] UUIDString];
 
         __block NSDictionary *resultData = nil;

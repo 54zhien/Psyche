@@ -57,7 +57,8 @@ extension ChatStore {
         if operation == "delete",
            ["Skill", "EnvVarItem", "CompactMarker", "MCPServerItem", "Folder",
             "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3",
-            "ProviderThinkingRuleV3", "SubAgentV3", "Message"].contains(recordType) {
+            "ProviderThinkingRuleV3", "SubAgentV3", "Message",
+            "SessionFile", "SessionFileV2"].contains(recordType) {
             recordDeletedRecordTombstone(type: recordType, id: recordId)
         }
         // Trace priority=0 (user-driven) writes so we can follow a
@@ -574,6 +575,7 @@ extension ChatStore {
         let recordId: String
         let zoneName: String
         let operation: String
+        let createdAt: Double
     }
 
     /// Record types belonging to the V2 sync surface. Used to filter
@@ -666,7 +668,7 @@ extension ChatStore {
         // migration backlog at priority=1; within one priority, FIFO is the
         // only order that guarantees every row eventually ships.
         let sql = """
-            SELECT record_type, record_id, zone_name, operation FROM sync_dirty_records
+            SELECT record_type, record_id, zone_name, operation, created_at FROM sync_dirty_records
             \(whereClause)
             ORDER BY priority ASC,
                 CASE record_type
@@ -687,7 +689,8 @@ extension ChatStore {
                     recordType: String(cString: sqlite3_column_text(stmt, 0)),
                     recordId: String(cString: sqlite3_column_text(stmt, 1)),
                     zoneName: String(cString: sqlite3_column_text(stmt, 2)),
-                    operation: String(cString: sqlite3_column_text(stmt, 3))
+                    operation: String(cString: sqlite3_column_text(stmt, 3)),
+                    createdAt: sqlite3_column_double(stmt, 4)
                 ))
             }
         }
@@ -949,25 +952,30 @@ extension ChatStore {
     /// the tombstone was never pushed and the remote copy lived on. With
     /// the guard, a row whose operation no longer matches what was sent is
     /// left for the next batch.
-    func clearDirtyRecord(recordName: String, ifOperation: String? = nil) {
+    func clearDirtyRecord(recordName: String, ifOperation: String? = nil, ifCreatedAtAtMost: Double? = nil) {
         // recordName format is "Type:id"
         let parts = recordName.split(separator: ":", maxSplits: 1)
         guard parts.count == 2 else { return }
         let recordType = String(parts[0])
         let recordId = String(parts[1])
-        let sql = ifOperation == nil
-            ? "DELETE FROM sync_dirty_records WHERE record_type = ? AND record_id = ?"
-            : "DELETE FROM sync_dirty_records WHERE record_type = ? AND record_id = ? AND operation = ?"
+        var sql = "DELETE FROM sync_dirty_records WHERE record_type = ? AND record_id = ?"
+        if ifOperation != nil { sql += " AND operation = ?" }
+        if ifCreatedAtAtMost != nil { sql += " AND created_at <= ?" }
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_text(stmt, 1, (recordType as NSString).utf8String, -1, nil)
             sqlite3_bind_text(stmt, 2, (recordId as NSString).utf8String, -1, nil)
+            var bindIdx: Int32 = 3
             if let op = ifOperation {
-                sqlite3_bind_text(stmt, 3, (op as NSString).utf8String, -1, nil)
+                sqlite3_bind_text(stmt, bindIdx, (op as NSString).utf8String, -1, nil)
+                bindIdx += 1
+            }
+            if let maxCreatedAt = ifCreatedAtAtMost {
+                sqlite3_bind_double(stmt, bindIdx, maxCreatedAt)
             }
             sqlite3_step(stmt)
-            if let op = ifOperation, sqlite3_changes(db) == 0 {
-                iCloudLogger.info("[iCloudTrace] clearDirty KEPT \(recordType):\(recordId.prefix(8)) — operation changed while in flight (sent=\(op))")
+            if (ifOperation != nil || ifCreatedAtAtMost != nil), sqlite3_changes(db) == 0 {
+                iCloudLogger.info("[iCloudTrace] clearDirty KEPT \(recordType):\(recordId.prefix(8)) — mutated while in flight (sent=\(ifOperation ?? "*"))")
             }
         }
         sqlite3_finalize(stmt)

@@ -31,6 +31,8 @@ final class BotAPIHost: @unchecked Sendable {
     static let defaultPort: UInt16 = 8787
     /// Total listener start attempts (first try + retries) before giving up.
     static let maxStartAttempts = 3
+    /// Cap concurrent open client connections to prevent FD / memory exhaustion on LAN.
+    static let maxConcurrentConnections = 64
 
     private let queue = DispatchQueue(label: "com.psyche.botapi.host", qos: .userInitiated)
     /// Requests are handled off the socket queue so one long-running send
@@ -290,7 +292,8 @@ final class BotAPIHost: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection, generation: UInt64, listener: NWListener) {
         stateLock.lock()
-        let accepted = (generation == self.generation && running && self.listener === listener)
+        let accepted = (generation == self.generation && running && self.listener === listener
+                        && connections.count < Self.maxConcurrentConnections)
         var wrapper: BotTCPConnection?
         if accepted {
             wrapper = BotTCPConnection(
@@ -302,9 +305,13 @@ final class BotAPIHost: @unchecked Sendable {
             )
             connections[ObjectIdentifier(connection)] = wrapper
         }
+        let droppedForCap = !accepted && generation == self.generation && running && self.listener === listener
         stateLock.unlock()
 
         guard let wrapper else {
+            if droppedForCap {
+                AppLogger(category: "BotAPI").warning("Bot API rejected connection: concurrent limit (\(Self.maxConcurrentConnections)) reached")
+            }
             connection.cancel()
             return
         }

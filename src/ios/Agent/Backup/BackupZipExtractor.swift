@@ -17,6 +17,7 @@ enum BackupZipExtractor {
         case truncated
         case unsupportedCompression(UInt16)
         case unsafePath(String)
+        case entryTooLarge(String, Int)
 
         var errorDescription: String? {
             switch self {
@@ -24,9 +25,16 @@ enum BackupZipExtractor {
             case .truncated: return "Archive is truncated"
             case .unsupportedCompression(let m): return "Unsupported compression method \(m)"
             case .unsafePath(let p): return "Refusing unsafe entry path: \(p)"
+            case .entryTooLarge(let p, let size): return "Archive entry exceeds safe size limit (\(size) bytes): \(p)"
             }
         }
     }
+
+    /// Upper bound for the central directory table in memory (128 MB).
+    private static let maxCentralDirectoryBytes = 128 * 1024 * 1024
+    /// Upper bound for a single deflate-compressed member decoded in memory (256 MB).
+    /// Stored members stream in 4 MB chunks and are not subject to this cap.
+    private static let maxCompressedEntryBytes = 256 * 1024 * 1024
 
     /// Extract every entry of `zipURL` under `destination`.
     static func extract(_ zipURL: URL, to destination: URL) throws {
@@ -198,6 +206,11 @@ enum BackupZipExtractor {
     }
 
     private static func writeEntry(_ entry: Entry, from handle: FileHandle, to out: URL) throws {
+        guard entry.localHeaderOffset >= 0,
+              entry.compressedSize >= 0,
+              entry.uncompressedSize >= 0 else {
+            throw ExtractError.truncated
+        }
         // The local header repeats name/extra lengths and they may differ from
         // the central directory's, so the payload offset must come from there.
         try handle.seek(toOffset: UInt64(entry.localHeaderOffset))
@@ -206,17 +219,29 @@ enum BackupZipExtractor {
         }
         let nameLen = Int(readU16(header, 26))
         let extraLen = Int(readU16(header, 28))
-        try handle.seek(toOffset: UInt64(entry.localHeaderOffset + 30 + nameLen + extraLen))
+        let headerSize = 30 + nameLen + extraLen
+        guard entry.localHeaderOffset <= Int.max - headerSize else {
+            throw ExtractError.truncated
+        }
+        try handle.seek(toOffset: UInt64(entry.localHeaderOffset + headerSize))
 
         FileManager.default.createFile(atPath: out.path, contents: nil)
         let sink = try FileHandle(forWritingTo: out)
         defer { try? sink.close() }
 
         if entry.isCompressed {
-            // Deflate has to be decoded as a unit, so a compressed entry is
-            // bounded by memory. NSFileCoordinator writes stored entries, so in
-            // practice the streaming path below is the one that runs for blobs.
-            guard let raw = try handle.read(upToCount: entry.compressedSize) else {
+            // Deflate has to be decoded as a unit, so cap both compressed and
+            // declared uncompressed sizes to prevent ZIP-bomb OOM kills.
+            let declaredMax = max(entry.compressedSize, entry.uncompressedSize)
+            guard declaredMax <= maxCompressedEntryBytes else {
+                throw ExtractError.entryTooLarge(entry.name, declaredMax)
+            }
+            if entry.compressedSize == 0 {
+                if entry.uncompressedSize == 0 { return }
+                throw ExtractError.truncated
+            }
+            guard let raw = try handle.read(upToCount: entry.compressedSize),
+                  raw.count == entry.compressedSize else {
                 throw ExtractError.truncated
             }
             try sink.write(contentsOf: inflate(raw, expectedSize: entry.uncompressedSize))
@@ -251,8 +276,10 @@ enum BackupZipExtractor {
     }
 
     static func centralDirectory(handle: FileHandle) throws -> [Entry] {
-        let fileSize = Int((try? handle.seekToEnd()) ?? 0)
-        guard fileSize >= 22 else { throw ExtractError.notAZip }
+        let rawFileSize = (try? handle.seekToEnd()) ?? 0
+        guard let fileSize = Int(exactly: rawFileSize), fileSize >= 22 else {
+            throw ExtractError.notAZip
+        }
 
         let tailLen = min(fileSize, 65_557)
         try handle.seek(toOffset: UInt64(fileSize - tailLen))
@@ -292,8 +319,8 @@ enum BackupZipExtractor {
             guard locatorPos >= 0, readU32(tail, locatorPos) == 0x0706_4B50 else {
                 throw ExtractError.notAZip
             }
-            let z64Offset = Int(readU64(tail, locatorPos + 8))
-            guard z64Offset >= 0, z64Offset + 56 <= fileSize else {
+            guard let z64Offset = Int(exactly: readU64(tail, locatorPos + 8)),
+                  z64Offset >= 0, z64Offset <= fileSize - 56 else {
                 throw ExtractError.truncated
             }
             try handle.seek(toOffset: UInt64(z64Offset))
@@ -301,16 +328,24 @@ enum BackupZipExtractor {
                   readU32(z64, 0) == 0x0606_4B50 else {
                 throw ExtractError.notAZip
             }
-            count = Int(readU64(z64, 32))
-            cdSize = Int(readU64(z64, 40))
-            cdOffset = Int(readU64(z64, 48))
+            guard let zCount = Int(exactly: readU64(z64, 32)),
+                  let zCDSize = Int(exactly: readU64(z64, 40)),
+                  let zCDOffset = Int(exactly: readU64(z64, 48)) else {
+                throw ExtractError.truncated
+            }
+            count = zCount
+            cdSize = zCDSize
+            cdOffset = zCDOffset
         }
 
-        guard cdOffset >= 0, cdSize >= 0, cdOffset + cdSize <= fileSize else {
+        guard cdOffset >= 0, cdSize >= 0, cdSize <= maxCentralDirectoryBytes,
+              cdOffset <= fileSize - cdSize else {
             throw ExtractError.truncated
         }
         try handle.seek(toOffset: UInt64(cdOffset))
-        let cd = try handle.read(upToCount: cdSize) ?? Data()
+        guard let cd = try handle.read(upToCount: cdSize), cd.count == cdSize else {
+            throw ExtractError.truncated
+        }
 
         var entries: [Entry] = []
         var pos = 0
@@ -323,6 +358,10 @@ enum BackupZipExtractor {
             let extraLen = Int(readU16(cd, pos + 30))
             let commentLen = Int(readU16(cd, pos + 32))
             var localOffset = Int(readU32(cd, pos + 42))
+            let recordLen = 46 + nameLen + extraLen + commentLen
+            guard pos <= cd.count - recordLen else {
+                throw ExtractError.truncated
+            }
             let nameStart = cd.startIndex + pos + 46
             let name = String(decoding: cd[nameStart..<(nameStart + nameLen)], as: UTF8.self)
 
@@ -334,34 +373,51 @@ enum BackupZipExtractor {
                 || localOffset == 0xFFFF_FFFF {
                 var p = pos + 46 + nameLen
                 let extraEnd = p + extraLen
-                while p + 4 <= extraEnd && p + 4 <= cd.count {
+                while p + 4 <= extraEnd {
                     let tag = readU16(cd, p)
                     let size = Int(readU16(cd, p + 2))
-                    guard tag == 0x0001 else { p += 4 + size; continue }
+                    let fieldEnd = min(p + 4 + size, extraEnd)
+                    guard tag == 0x0001 else { p = fieldEnd; continue }
                     var q = p + 4
-                    if uncompSize == 0xFFFF_FFFF, q + 8 <= extraEnd {
-                        uncompSize = Int(readU64(cd, q)); q += 8
+                    if uncompSize == 0xFFFF_FFFF {
+                        guard q + 8 <= fieldEnd,
+                              let val = Int(exactly: readU64(cd, q)) else {
+                            throw ExtractError.truncated
+                        }
+                        uncompSize = val; q += 8
                     }
-                    if compSize == 0xFFFF_FFFF, q + 8 <= extraEnd {
-                        compSize = Int(readU64(cd, q)); q += 8
+                    if compSize == 0xFFFF_FFFF {
+                        guard q + 8 <= fieldEnd,
+                              let val = Int(exactly: readU64(cd, q)) else {
+                            throw ExtractError.truncated
+                        }
+                        compSize = val; q += 8
                     }
-                    if localOffset == 0xFFFF_FFFF, q + 8 <= extraEnd {
-                        localOffset = Int(readU64(cd, q))
+                    if localOffset == 0xFFFF_FFFF {
+                        guard q + 8 <= fieldEnd,
+                              let val = Int(exactly: readU64(cd, q)) else {
+                            throw ExtractError.truncated
+                        }
+                        localOffset = val
                     }
                     break
                 }
             }
 
+            guard compSize >= 0, uncompSize >= 0, localOffset >= 0 else {
+                throw ExtractError.truncated
+            }
             entries.append(Entry(name: name, compressedSize: compSize,
                                  uncompressedSize: uncompSize,
                                  isCompressed: method != 0,
                                  localHeaderOffset: localOffset))
-            pos += 46 + nameLen + extraLen + commentLen
+            pos += recordLen
         }
         return entries
     }
 
     private static func inflate(_ data: Data, expectedSize: Int) throws -> Data {
+        if expectedSize == 0 { return Data() }
         let cap = max(expectedSize, 1)
         var out = Data(count: cap)
         let written: Int = out.withUnsafeMutableBytes { dst in

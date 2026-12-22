@@ -247,7 +247,6 @@ extension BackgroundKeepAliveManager {
             AudioSessionCoordinator.shared.begin(.backgroundKeepAlive)
         }
         logger.info("[BKA][Start] begin(.backgroundKeepAlive) — acquiring engine")
-        silentAudioActivationRetries = 0
 
         let engine = AVAudioEngine()
         let player = AVAudioPlayerNode()
@@ -259,6 +258,9 @@ extension BackgroundKeepAliveManager {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
             logger.error("[BackgroundKeepAlive] Failed to create silent audio buffer")
+            MainActor.assumeIsolated {
+                AudioSessionCoordinator.shared.end(.backgroundKeepAlive)
+            }
             return
         }
         buffer.frameLength = frameCount
@@ -274,10 +276,15 @@ extension BackgroundKeepAliveManager {
             audioEngine = engine
             silentPlayerNode = player
             silentAudioActive = true
+            silentAudioActivationRetries = 0
             startAudioUpdateTimer()
             logger.info("[BKA][Start] engine running — silent audio keep-alive ACTIVE")
         } catch {
             logger.error("[BKA][Start] engine.start() FAILED: \(error.localizedDescription)")
+            MainActor.assumeIsolated {
+                AudioSessionCoordinator.shared.end(.backgroundKeepAlive)
+            }
+            scheduleSilentAudioActivationRetry()
         }
     }
 

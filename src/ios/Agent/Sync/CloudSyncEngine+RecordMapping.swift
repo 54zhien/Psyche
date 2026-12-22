@@ -106,6 +106,10 @@ extension CloudSyncEngine {
             record["streamInterruptCount"] = msg.streamInterruptCount
             record["sortOrder"] = await ChatStore.shared.messageSortOrder(id: id)
             record["updatedAt"] = await ChatStore.shared.messageUpdatedAt(id: id)
+            if let modelId = msg.modelId { record["modelId"] = modelId }
+            if let modelDisplayName = msg.modelDisplayName { record["modelDisplayName"] = modelDisplayName }
+            if let providerType = msg.providerType { record["providerType"] = providerType }
+            if let providerInstanceId = msg.providerInstanceId { record["providerInstanceId"] = providerInstanceId }
 
         case "SessionFile":
             // id format: "sessionId:relativePath" (e.g. "ABC123:workspace/notes.md")

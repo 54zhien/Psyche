@@ -6,9 +6,13 @@ extension AIChatViewModel {
     /// For UI, we merge consecutive assistant + tool-result turns into a single ChatMessage,
     /// matching how they appeared during the live session.
     func loadSession() async {
-        // [T-offload-scan-cache] Verdicts belong to the session they were taken
-        // from; drop them rather than leave a different chat's entries to age out.
+        // [T-offload-scan-cache] Per-session caches belong to the session they
+        // were computed for; drop them up front (including before the empty-
+        // session early return) so switching sessions never retains stale state.
         offloadScanCache.removeAll()
+        warmUpDropByMarker.removeAll()
+        trimOffloadPaths.removeAll()
+        pendingThoughtSignatures.removeAll()
         guard let sessionId else { return }
 
         let sinceAppear = (CFAbsoluteTimeGetCurrent() - Self.onAppearTimestamp) * 1000
@@ -82,11 +86,15 @@ extension AIChatViewModel {
         // seeded model/thinking config ready before the user's first send.
         await hydrateBotContext(for: sessionId)
 
-        // Clear stale compact/pending state from previous lifecycle
+        // Clear stale compact/pending state from previous lifecycle.
+        // Await the cancelled compaction task so any in-flight DB write /
+        // defer cleanup finishes before loadMessages reads the database.
         skipCompactCheck = false
-        if isCompacting {
-            compactTask?.cancel()
+        if isCompacting || compactTask != nil {
+            let oldCompact = compactTask
             compactTask = nil
+            oldCompact?.cancel()
+            await oldCompact?.value
             isCompacting = false
         }
         if showCompactBeforeSendPrompt {

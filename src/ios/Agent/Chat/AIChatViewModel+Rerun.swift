@@ -427,11 +427,31 @@ extension AIChatViewModel {
             return
         }
 
+        // --- Sub-message cut ---
+        // Validate the agentHistory anchor BEFORE mutating UI `messages`, so a
+        // missing anchor aborts cleanly with zero half-applied UI truncation.
+        var cutEntryIdx: Int? = nil
+        var cutPartIdx: Int? = nil
+        outer: for (ei, entry) in agentHistory.enumerated() where entry.role == .assistant {
+            for (pi, part) in entry.parts.enumerated() {
+                if case .toolUse(let id, _, _, _) = part, id == targetToolUseId {
+                    cutEntryIdx = ei
+                    cutPartIdx = pi
+                    break outer
+                }
+            }
+        }
+        guard let entryIdx = cutEntryIdx, let partIdx = cutPartIdx else {
+            // Anchor not found in agentHistory — abort without mutating UI or
+            // history to avoid a half-applied truncation.
+            logger.warning("[RerunToolBlock] toolUseId \(targetToolUseId.prefix(12)) not found in agentHistory — aborting sub-message cut")
+            return
+        }
+
         canResume = false
         userDidCancel = false
         delegationResultsMuted = false
 
-        // --- Sub-message cut ---
         // 1. UI: trim this assistant message's blocks to before the target,
         //    and drop all later messages.
         // [T-ios-retry-ui-clear] Mutating `messages[asstMsgIdx].blocks` only
@@ -453,27 +473,8 @@ extension AIChatViewModel {
         retrySnapshotReloadSignal.send()
         AppLogger(category: "RetryDiag").info("[RetryDiag] blocks truncated asstMsgIdx=\(asstMsgIdx) blockIdx=\(blockIdx) remainingBlocks=\(self.messages[asstMsgIdx].blocks.count) messagesCount=\(self.messages.count)")
 
-        // 2. agentHistory: find the assistant entry carrying the target
-        //    .toolUse(id==targetToolUseId), trim its parts to before that
-        //    part, and drop every entry after it.
-        var cutEntryIdx: Int? = nil
-        var cutPartIdx: Int? = nil
-        outer: for (ei, entry) in agentHistory.enumerated() where entry.role == .assistant {
-            for (pi, part) in entry.parts.enumerated() {
-                if case .toolUse(let id, _, _, _) = part, id == targetToolUseId {
-                    cutEntryIdx = ei
-                    cutPartIdx = pi
-                    break outer
-                }
-            }
-        }
-        guard let entryIdx = cutEntryIdx, let partIdx = cutPartIdx else {
-            // Anchor not found in agentHistory — abort without mutating further
-            // to avoid a half-applied truncation. (Shouldn't happen: UI block
-            // implies a persisted tool_use entry.)
-            logger.warning("[RerunToolBlock] toolUseId \(targetToolUseId.prefix(12)) not found in agentHistory — aborting sub-message cut")
-            return
-        }
+        // 2. agentHistory: trim the anchored assistant entry's parts to before
+        //    the target .toolUse, and drop every entry after it.
 
         // [RetryDiag] Index/parts alignment for the sub-message cut. asstMsgIdx
         // is the UI message; entryIdx/partIdx are the agentHistory cut point.

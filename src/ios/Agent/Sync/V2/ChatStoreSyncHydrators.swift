@@ -47,7 +47,8 @@ enum ChatStoreSyncHydrators {
         h.register(
             recordType: "SessionFileV2",
             builder: { id in await buildSessionFile(id: id) },
-            merger: { record in await mergeSessionFile(record: record) }
+            merger: { record in await mergeSessionFile(record: record) },
+            deletionApplier: { id in await applySessionFileDeletion(id: id) }
         )
         h.register(
             recordType: "SkillV2",
@@ -433,6 +434,38 @@ enum ChatStoreSyncHydrators {
         return portable
     }
 
+    private static func safeSessionFileURL(sessionId: String, relativePath: String) -> URL? {
+        let relComponents = relativePath.split(separator: "/").map(String.init)
+        guard !sessionId.isEmpty, !sessionId.contains("/"), sessionId != ".", sessionId != "..",
+              !relativePath.isEmpty, !relativePath.hasPrefix("/"), !relComponents.contains("..") else {
+            return nil
+        }
+        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
+        let baseURL = library.appendingPathComponent("PsycheChat/psyche", isDirectory: true)
+            .appendingPathComponent(sessionId, isDirectory: true)
+        let destURL = relComponents.reduce(baseURL) { $0.appendingPathComponent($1) }
+        let canonicalBase = baseURL.standardizedFileURL.path
+        let canonicalDest = destURL.standardizedFileURL.path
+        guard canonicalDest.hasPrefix(canonicalBase + "/") else { return nil }
+        return destURL
+    }
+
+    private static func applySessionFileDeletion(id: String) async {
+        let parts = id.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2 else { return }
+        let sessionId = String(parts[0])
+        let relativePath = String(parts[1])
+        guard let destURL = safeSessionFileURL(sessionId: sessionId, relativePath: relativePath) else {
+            logger.warning("[SyncCore] applySessionFileDeletion: refusing unsafe path id=\(id.prefix(32))")
+            return
+        }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: destURL.path) {
+            try? fm.removeItem(at: destURL)
+            logger.info("[SyncCore] deleted SessionFileV2: \(sessionId.prefix(8))/\(relativePath)")
+        }
+    }
+
     private static func mergeSessionFile(record: PortableRecord) async {
         guard let sessionId = stringField(record, "sessionId"),
               let relativePath = stringField(record, "relativePath"),
@@ -440,8 +473,10 @@ enum ChatStoreSyncHydrators {
             logger.warning("[SyncCore] mergeSessionFile: missing asset for id=\(record.id.id.prefix(16))")
             return
         }
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        let destURL = library.appendingPathComponent("PsycheChat/psyche/\(sessionId)/\(relativePath)")
+        guard let destURL = safeSessionFileURL(sessionId: sessionId, relativePath: relativePath) else {
+            logger.warning("[SyncCore] mergeSessionFile: refusing unsafe path session='\(sessionId)' path='\(relativePath)'")
+            return
+        }
         let fm = FileManager.default
         let remoteFileUpdatedAt = dateField(record, "updatedAt") ?? record.updatedAt
         // [T-icloud-deleted-session-resurrection] Refuse to recreate a file
@@ -453,6 +488,13 @@ enum ChatStoreSyncHydrators {
         // files so a deleted session's content doesn't reappear on disk.)
         if await ChatStore.shared.isResurrectionOfDeleted(sessionId, remoteUpdatedAt: remoteFileUpdatedAt) {
             logger.info("[SyncCore] mergeSessionFile SKIP (session recently deleted — resurrection blocked): \(sessionId.prefix(8))/\(relativePath)")
+            return
+        }
+        // Per-file delete tombstone guard so a recently deleted file isn't
+        // resurrected by an older cloud snapshot before the delete propagates.
+        if await ChatStore.shared.isRecentlyDeletedRecord(type: "SessionFileV2", id: record.id.id, remoteUpdatedAt: remoteFileUpdatedAt)
+            || (await ChatStore.shared.isRecentlyDeletedRecord(type: "SessionFile", id: record.id.id, remoteUpdatedAt: remoteFileUpdatedAt)) {
+            logger.info("[SyncCore] mergeSessionFile SKIP (file recently deleted — tombstone guard): \(sessionId.prefix(8))/\(relativePath)")
             return
         }
         // [T-icloud-cloud-overwrites-local-edits] Local-newer guard. The

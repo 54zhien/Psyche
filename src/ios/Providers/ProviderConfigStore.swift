@@ -16,7 +16,10 @@ final class ProviderConfigStore: ObservableObject {
     static let shared = ProviderConfigStore()
 
     @Published var config: ProviderConfig {
-        // [T-composer-typing-lag] Any change to the config drops the entry index.
+        // [T-composer-typing-lag] Any change to the config drops the entry index
+        // and bumps configRevision so L1 caches stay valid even when config is
+        // replaced by reloadFromDB / sync / recovery without calling save().
+        willSet { configRevision &+= 1 }
         didSet { entryIndex = nil }
     }
 

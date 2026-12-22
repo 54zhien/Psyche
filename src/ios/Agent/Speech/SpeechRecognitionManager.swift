@@ -249,11 +249,14 @@ final class SpeechRecognitionManager: ObservableObject {
         recognitionTask?.cancel()
         recognitionTask = nil
 
-        let audioSession = AVAudioSession.sharedInstance()
-        // No `.duckOthers`: capturing the mic shouldn't quiet other apps' audio
-        // (it sometimes stayed ducked after recording stopped).
-        try audioSession.setCategory(.record, mode: .measurement)
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        // Route session activation through AudioSessionCoordinator so speech
+        // capture cooperates with TTS / media playback / background keep-alive
+        // instead of clobbering AVAudioSession category directly.
+        AudioSessionCoordinator.shared.beginAndWait(.capture)
+        if let audioErr = AudioSessionCoordinator.lastApplyError {
+            AudioSessionCoordinator.shared.end(.capture)
+            throw audioErr
+        }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -268,6 +271,7 @@ final class SpeechRecognitionManager: ObservableObject {
         let recordingFormat = inputNode.outputFormat(forBus: 0)
 
         guard recordingFormat.channelCount > 0 else {
+            AudioSessionCoordinator.shared.end(.capture)
             logger.error("Recording format has 0 channels — cannot install tap")
             throw NSError(domain: "SpeechRecognition", code: -1, userInfo: [NSLocalizedDescriptionKey: "Recording format has 0 channels"])
         }
@@ -307,6 +311,7 @@ final class SpeechRecognitionManager: ObservableObject {
             inputNode.removeTap(onBus: 0)
             recognitionRequest = nil
             state = .idle
+            AudioSessionCoordinator.shared.end(.capture)
             let reason = installOk
                 ? (startError?.localizedDescription ?? "audio engine failed to start")
                 : "installTap raised an exception (audio session unavailable?)"
@@ -347,7 +352,7 @@ final class SpeechRecognitionManager: ObservableObject {
         recognitionTask = nil
         state = .idle
 
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        AudioSessionCoordinator.shared.end(.capture)
     }
 
     private func computeRMS(buffer: AVAudioPCMBuffer) -> Float {

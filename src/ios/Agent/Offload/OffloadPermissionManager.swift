@@ -148,6 +148,17 @@ final class OffloadPermissionManager: ObservableObject {
 
     @Published var pendingRequest: PermissionRequest?
 
+    private struct QueuedPrompt {
+        let request: PermissionRequest
+        let sessionId: String
+    }
+
+    /// FIFO queue for concurrent `.askOnce` prompts so overlapping tool calls
+    /// never overwrite `pendingRequest` and leak a CheckedContinuation.
+    private var pendingQueue: [QueuedPrompt] = []
+    private var activePrompt: QueuedPrompt?
+    private var timedOutRequestIds: Set<String> = []
+
     /// Per-session "Ask Once" grants: [sessionId: Set<commandName>]
     private var sessionGrants: [String: Set<String>] = [:]
 
@@ -304,38 +315,61 @@ final class OffloadPermissionManager: ObservableObject {
             let displayLabel = cmdInfo?.displayLabel ?? command
             let description = cmdInfo?.description ?? ""
 
+            let requestId = UUID().uuidString
             let allowed = await withCheckedContinuation { continuation in
                 let request = PermissionRequest(
-                    id: UUID().uuidString,
+                    id: requestId,
                     commandName: command,
                     displayLabel: displayLabel,
                     description: description,
                     fullCommand: fullCommand,
                     continuation: continuation
                 )
-                self.pendingRequest = request
-
-                // 30s timeout
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 30_000_000_000)
-                    if self.pendingRequest?.id == request.id {
-                        self.pendingRequest = nil
-                        continuation.resume(returning: false)
-                    }
-                }
+                self.pendingQueue.append(QueuedPrompt(request: request, sessionId: sessionId))
+                self.advanceQueueIfNeeded()
             }
 
+            let didTimeout = timedOutRequestIds.remove(requestId) != nil
             if allowed {
                 sessionGrants[sessionId, default: []].insert(command)
                 logger.info("Permission granted (Ask Once): \(command)")
                 return .allowed
             } else {
                 logger.info("Permission denied (Ask Once): \(command)")
-                if sessionGrants[sessionId]?.contains(command) == true {
-                    // Was granted via timeout race — treat as denied
+                if didTimeout {
                     return .denied("Permission denied: authorization for '\(command)' timed out. To change permissions: [Open Permissions](psyche://settings/permissions)")
                 }
                 return .denied("Permission denied: the user declined '\(command)' for this session. To change permissions: [Open Permissions](psyche://settings/permissions)")
+            }
+        }
+    }
+
+    private func advanceQueueIfNeeded() {
+        while pendingRequest == nil, !pendingQueue.isEmpty {
+            let next = pendingQueue.removeFirst()
+            let command = next.request.commandName
+            let level = permissionLevel(for: command)
+            if level == .bypass || sessionGrants[next.sessionId]?.contains(command) == true {
+                next.request.continuation.resume(returning: true)
+                continue
+            }
+            if level == .notAllowed {
+                next.request.continuation.resume(returning: false)
+                continue
+            }
+            let request = next.request
+            activePrompt = next
+            pendingRequest = request
+
+            // 30s timeout starts once this prompt is actually visible.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard let self, self.pendingRequest?.id == request.id else { return }
+                self.pendingRequest = nil
+                self.activePrompt = nil
+                self.timedOutRequestIds.insert(request.id)
+                request.continuation.resume(returning: false)
+                self.advanceQueueIfNeeded()
             }
         }
     }
@@ -344,8 +378,16 @@ final class OffloadPermissionManager: ObservableObject {
 
     func respond(to requestId: String, allowed: Bool) {
         guard let request = pendingRequest, request.id == requestId else { return }
+        let grantedSessionId = activePrompt?.sessionId
         pendingRequest = nil
+        activePrompt = nil
+        if allowed, let grantedSessionId {
+            // Record the grant before advancing the queue so any queued
+            // duplicate prompts for the same (session, command) auto-approve.
+            sessionGrants[grantedSessionId, default: []].insert(request.commandName)
+        }
         request.continuation.resume(returning: allowed)
+        advanceQueueIfNeeded()
     }
 
     // MARK: - Session Reset

@@ -488,11 +488,17 @@ final class SyncCore {
             }
         }
 
-        // [T-sync-message-resurrection] Remember which operation each
-        // record was sent with, so an ack only clears the dirty row if it
-        // still carries that operation (a delete marked mid-flight survives).
+        // [T-sync-message-resurrection] Remember both the operation and the
+        // dirty-row timestamp each record was sent with, so an ack only clears
+        // the dirty row if neither the operation nor a newer same-op edit
+        // replaced it while the push was in flight.
         var sentOps: [String: String] = [:]
-        for row in dirty { sentOps["\(row.recordType):\(row.recordId)"] = row.operation }
+        var sentCreatedAt: [String: Double] = [:]
+        for row in dirty {
+            let key = "\(row.recordType):\(row.recordId)"
+            sentOps[key] = row.operation
+            sentCreatedAt[key] = row.createdAt
+        }
 
         let batch = SyncOutboundBatch(records: batchRecords, deletes: batchDeletes)
         guard !batch.records.isEmpty || !batch.deletes.isEmpty else {
@@ -550,7 +556,7 @@ final class SyncCore {
         for t in transports {
             do {
                 let outcomes = try await t.send(batch, trigger: trigger)
-                await applyOutcomes(outcomes, transport: t.name, sentOps: sentOps)
+                await applyOutcomes(outcomes, transport: t.name, sentOps: sentOps, sentCreatedAt: sentCreatedAt)
                 // Pull any throttle gate the transport learned about
                 // server-side (e.g. CloudKit returned 429 with a partial
                 // batch — we got outcomes back rather than a throw, but
@@ -617,7 +623,8 @@ final class SyncCore {
     /// handled by re-merging the server record locally; the transport
     /// is expected to also re-queue the record if it wants a retry.
     private func applyOutcomes(_ outcomes: [SyncOutcome], transport: String,
-                               sentOps: [String: String] = [:]) async {
+                               sentOps: [String: String] = [:],
+                               sentCreatedAt: [String: Double] = [:]) async {
         var ok = 0, transient = 0, permanent = 0, conflict = 0
         for outcome in outcomes {
             switch outcome {
@@ -629,7 +636,8 @@ final class SyncCore {
                 // freshly-typed message.
                 recentlyPushedIds[id.description] = Date()
                 await ChatStore.shared.clearDirtyRecord(recordName: id.description,
-                                                        ifOperation: sentOps[id.description])
+                                                        ifOperation: sentOps[id.description],
+                                                        ifCreatedAtAtMost: sentCreatedAt[id.description])
             case .conflict(_, let serverRecord):
                 conflict += 1
                 // The send-time echo stamp covers this id (we just pushed it),
@@ -648,7 +656,8 @@ final class SyncCore {
                 permanent += 1
                 logger.error("[SyncCore] permanent failure \(id) via \(transport): \(reason)")
                 await ChatStore.shared.clearDirtyRecord(recordName: id.description,
-                                                        ifOperation: sentOps[id.description])
+                                                        ifOperation: sentOps[id.description],
+                                                        ifCreatedAtAtMost: sentCreatedAt[id.description])
             }
         }
         logger.info("[SyncCore] \(transport) outcomes: ok=\(ok) conflict=\(conflict) transient=\(transient) permanent=\(permanent)")

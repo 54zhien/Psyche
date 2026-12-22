@@ -120,6 +120,9 @@ extension AIChatViewModel {
     @MainActor
     func releaseForEviction() {
         releaseRenderState()
+        warmUpDropByMarker.removeAll()
+        trimOffloadPaths.removeAll()
+        pendingThoughtSignatures.removeAll()
         // Deliberately NOT touched: `currentTask`, AgentJobRegistry jobs,
         // SessionActivityTracker, browserTabPool ownership. A VM reaching here
         // has already been vetted by `isEvictable`, which refuses anything with

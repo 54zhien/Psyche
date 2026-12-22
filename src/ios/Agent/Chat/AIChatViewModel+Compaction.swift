@@ -361,6 +361,9 @@ extension AIChatViewModel {
             if let known = trimOffloadPaths[key] { return known }
             let path = offloadContextContent(content, toolId: toolId, toolName: toolName)
             guard !path.isEmpty else { return nil }
+            if trimOffloadPaths.count >= 512 {
+                trimOffloadPaths.removeAll(keepingCapacity: true)
+            }
             trimOffloadPaths[key] = path
             return path
         }

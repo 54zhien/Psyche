@@ -106,7 +106,8 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                 )
 
                 let schedule: Alarm.Schedule
-                if repeatMode == "daily" {
+                let normalizedRepeat = repeatMode.isEmpty ? "none" : repeatMode
+                if normalizedRepeat == "daily" {
                     let cal = Calendar.current
                     let comps = cal.dateComponents([.hour, .minute], from: fireDate)
                     schedule = .relative(
@@ -118,7 +119,7 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                             repeats: .weekly([.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday])
                         )
                     )
-                } else if repeatMode == "weekdays" {
+                } else if normalizedRepeat == "weekdays" {
                     let cal = Calendar.current
                     let comps = cal.dateComponents([.hour, .minute], from: fireDate)
                     schedule = .relative(
@@ -130,8 +131,16 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                             repeats: .weekly([.monday, .tuesday, .wednesday, .thursday, .friday])
                         )
                     )
-                } else {
+                } else if normalizedRepeat == "none" {
                     schedule = .fixed(fireDate)
+                } else {
+                    let err = NSError(
+                        domain: "AlarmOffloadBridge",
+                        code: -1,
+                        userInfo: [NSLocalizedDescriptionKey: "Unsupported repeat mode '\(repeatMode)'. Expected: none, daily, or weekdays."]
+                    )
+                    completion(nil, err)
+                    return
                 }
 
                 let config = AlarmManager.AlarmConfiguration(
@@ -150,7 +159,7 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                 let result: NSDictionary = [
                     "id": alarm.id.uuidString,
                     "label": label,
-                    "repeat": repeatMode,
+                    "repeat": normalizedRepeat,
                     "type": "schedule",
                 ]
                 completion(result, nil)
