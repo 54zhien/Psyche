@@ -1056,7 +1056,7 @@ enum PsycheIcon: String, CaseIterable {
         weight: PsycheIconWeight = PsycheIcon.systemIconWeight
     ) -> UIImage? {
         let canonical = fromSystemName(systemName)?.systemName ?? systemName
-        return PsycheKubaiIcons.uiImage(forSystemName: canonical, pointSize: pointSize)
+        return PsycheKeylineIcons.uiImage(forSystemName: canonical, pointSize: pointSize)
             ?? UIImage(systemName: canonical, withConfiguration: UIImage.SymbolConfiguration(
                 pointSize: pointSize,
                 weight: weight == .bold ? .bold : .regular
@@ -1134,8 +1134,8 @@ struct PsycheIconView: View {
     }
 
     var body: some View {
-        if let assetName = PsycheKubaiIcons.assetName(forSystemName: resolvedSystemName) {
-            PsycheKubaiIconView(assetName: assetName, size: size)
+        if let assetName = PsycheKeylineIcons.assetName(forSystemName: resolvedSystemName) {
+            PsycheKeylineIconView(assetName: assetName, size: size)
         } else {
             Image(systemName: resolvedSystemName)
                 .font(.system(size: size * 0.92, weight: legibilityWeight == .bold ? .bold : fallbackWeight))
@@ -1206,8 +1206,8 @@ struct PsycheLabel<Title: View>: View {
         SwiftUI.Label {
             title()
         } icon: {
-            if let assetName = PsycheKubaiIcons.assetName(forSystemName: resolvedSystemName) {
-                PsycheKubaiIconView(assetName: assetName, size: iconSize ?? defaultIconSize)
+            if let assetName = PsycheKeylineIcons.assetName(forSystemName: resolvedSystemName) {
+                PsycheKeylineIconView(assetName: assetName, size: iconSize ?? defaultIconSize)
             } else if let iconSize {
                 Image(systemName: resolvedSystemName)
                     .font(.system(size: iconSize * 0.92, weight: legibilityWeight == .bold ? .bold : .regular))

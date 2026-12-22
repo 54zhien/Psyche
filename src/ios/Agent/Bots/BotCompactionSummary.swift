@@ -276,7 +276,7 @@ extension BotCompactionSummary {
             sections.append("Earlier parts:\n" + lines.joined(separator: "\n"))
         }
 
-        sections.append("Earlier parts are saved in full. This Bot can call `read_own_chat` with a query to search its own earlier parts, side threads, and condensed messages whenever it needs details no longer shown above.")
+        sections.append("Earlier parts are saved in full. This Bot can call `read_own_chat` with a query to search its own earlier parts and condensed messages whenever it needs details no longer shown above.")
         return sections.joined(separator: "\n\n")
     }
 }

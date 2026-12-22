@@ -43,8 +43,7 @@ Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintain
 
 | Library | Location | Version | License | Notes |
 |---|---|---|---|---|
-| [Keyline Icons](https://github.com/keyline-icons/keyline-icons) — Copyright (c) 2026 Keyline Icons | `vendor/keyline-icons/` | commit `27ee701` (imported 2026-12-22) | **MIT** | 2,702 icons × 4 styles (stroke, two-tone, duotone, fill) × rounded/sharp = 21,616 SVGs on a 24×24 grid. Stored as a source icon library; not currently bundled in the app build |
-| [Kubai Icons](https://github.com/kubai087/kubai-icons) — Copyright (c) 2026 Kubai087 and the Kubai Icons contributors | iOS `src/ios/Assets.xcassets/KubaiIcons/` (license + notes in `vendor/kubai-icons/`) | `kubai-icons-static` 0.31.1, `svg-line/` (imported 2026-12-22) | **MIT** | 232 line-style SVG icons (24×24 grid, rounded strokes) bundled as template vector imagesets; mapped from SF Symbols by `PsycheKubaiIcons` and rendered through `PsycheIconView` / `PsycheLabel` / `PsycheIcon.uiImage(for:)` |
+| [Keyline Icons](https://github.com/keyline-icons/keyline-icons) — Copyright (c) 2026 Keyline Icons | `vendor/keyline-icons/` | commit `27ee701` (imported 2026-12-22; stroke style bundled) | **MIT** | 2,702 icons × 4 styles (stroke, two-tone, duotone, fill) × rounded/sharp = 21,616 SVGs on a 24×24 grid. Stroke (rounded) style is bundled into iOS `src/ios/Assets.xcassets/KeylineIcons/` as template vector imagesets; the full set stays in `vendor/keyline-icons/` as the source icon library |
 
 ## Upstream behavior ports
 

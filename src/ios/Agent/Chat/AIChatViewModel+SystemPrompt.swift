@@ -108,7 +108,7 @@ extension AIChatViewModel {
                    + "- memory_get: Recall memories with keyword search. Check memory at the start of new topics to leverage past knowledge.\n"
                : "")
             + (activeBotId != nil && !isHelper
-               ? "- start_thread / list_threads / close_thread / read_own_chat: " + BotPromptBuilder.threadsPrompt + "\n"
+               ? "- read_own_chat: " + BotPromptBuilder.threadsPrompt + "\n"
                : "")
             + botManagementPromptBullets
             // [T-user-ask-prompt-consolidated] The only user_ask text in the

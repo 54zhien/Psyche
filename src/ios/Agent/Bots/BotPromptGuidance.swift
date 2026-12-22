@@ -13,8 +13,7 @@
 //    BotPromptBuilder.swift (no UIKit, SwiftUI, LLMTypes or runtime types).
 //  - Tool names and app context adapted to Psyche's real tools: shell_execute,
 //    file_read / file_write / file_edit, browser_use, read_image, memory_get /
-//    memory_write, subagent_task, start_thread / list_threads / close_thread,
-//    read_guide, user_ask, psyche-open, psyche-scheduled, and the shared
+//    memory_write, subagent_task, read_own_chat, read_guide, user_ask, psyche-open, psyche-scheduled, and the shared
 //    /var/psyche/ directory.
 //  - OpenBot features Psyche does not have are omitted or rephrased around
 //    what Psyche has: drawn UI components and render tools, artifacts,

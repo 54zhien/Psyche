@@ -421,7 +421,6 @@ extension AIChatViewModel {
             return (Self.jsonString(["ok": false, "error": "Only the Main Bot (Chief of Staff) can create group rooms."]), false)
         }
         if isHelper
-            || sessionSource == "bot-self-thread"
             || sessionSource == "scheduled"
             || sessionSource == "shortcut" {
             return (Self.jsonString([

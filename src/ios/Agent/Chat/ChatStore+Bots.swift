@@ -330,6 +330,7 @@ extension ChatStore {
                    s.is_archived_segment
             FROM sessions s
             WHERE s.bot_id = ?
+              AND COALESCE(s.source, '') NOT IN ('bot-side', 'bot-self-thread')
             ORDER BY s.segment_index DESC, s.updated_at DESC
             """
         var stmt: OpaquePointer?
@@ -392,72 +393,10 @@ extension ChatStore {
         return newSession
     }
 
-    /// Create a parallel open side thread under `botId` without archiving any
-    /// existing thread or overwriting `bots.active_session_id` (Main stays put).
-    @discardableResult
-    func createBotSideThread(
-        botId: String,
-        modelId: String,
-        title: String? = nil,
-        openedByBot: Bool = false
-    ) -> ChatSession {
-        let nextIndex = nextBotSegmentIndex(botId: botId)
-        let newSession = createSession(
-            modelId: modelId,
-            title: title,
-            source: openedByBot ? "bot-self-thread" : "bot-side",
-            botId: botId,
-            segmentIndex: nextIndex,
-            isArchivedSegment: false
-        )
-        touchBot(botId, at: newSession.updatedAt)
-        return newSession
-    }
-
-    /// All threads (Main + Side Threads) belonging to `botId`.
+    /// All main-thread parts belonging to `botId`.
     func listBotThreads(botId: String, includeArchived: Bool = true) -> [ChatSession] {
         let all = listBotSegments(botId: botId)
         return includeArchived ? all : all.filter { !$0.isArchivedBotSegment }
-    }
-
-    /// Archive a side thread under `botId`. Refuses to archive the Bot's
-    /// resolved Main thread (`BotThreadGuard.closeThreadDenial`).
-    @discardableResult
-    func archiveBotThread(sessionId: String, botId: String) -> Bool {
-        let segments = listBotSegments(botId: botId)
-        guard segments.contains(where: { $0.id == sessionId }) else { return false }
-
-        let candidates = segments.map { s in
-            BotThreadCandidate(
-                threadId: s.id,
-                createdAt: s.createdAt.timeIntervalSince1970,
-                archivedAt: s.isArchivedBotSegment ? s.updatedAt.timeIntervalSince1970 : nil,
-                routineRunId: (s.source == "scheduled" || s.source == "room") ? s.id : nil,
-                askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil,
-                openedByBot: s.source == "bot-self-thread"
-            )
-        }
-        let mainId = BotMainThread.mainThread(candidates, chosenId: getBot(botId)?.activeSessionId)
-        if BotThreadGuard.closeThreadDenial(targetThreadId: sessionId, mainThreadId: mainId) != nil {
-            return false
-        }
-
-        let sql = "UPDATE sessions SET is_archived_segment = 1 WHERE id = ? AND bot_id = ?"
-        var stmt: OpaquePointer?
-        var changed = false
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            bindText(stmt, index: 1, value: sessionId)
-            bindText(stmt, index: 2, value: botId)
-            if sqlite3_step(stmt) == SQLITE_DONE {
-                changed = sqlite3_changes(db) > 0
-            }
-        }
-        sqlite3_finalize(stmt)
-        if changed {
-            invalidateSessionListCache()
-            touchBot(botId)
-        }
-        return changed
     }
 
     /// The session a Bot's next message should land in, creating Part 1 when
@@ -486,7 +425,7 @@ extension ChatStore {
             UPDATE sessions
             SET bot_id = ?,
                 is_archived_segment = 1,
-                source = COALESCE(NULLIF(source, ''), 'bot-side')
+                source = COALESCE(NULLIF(source, ''), 'bot')
             WHERE parent_session_id IS NULL
               AND (bot_id IS NULL OR bot_id = '')
             """

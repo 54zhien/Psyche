@@ -183,39 +183,3 @@ enum BotMainThread {
         return "Hi! I'm \(resolvedName), your personal Bot in Psyche. Everything we do here stays in my own workspace and memory."
     }
 }
-
-/// Pure Foundation guard rules for `start_thread` / `close_thread`.
-/// 1:1 port of OpenMausBot/server/self-threads.e2e.test.ts + main-thread protection.
-enum BotThreadGuard {
-    static let selfThreadOnlyPersonError =
-        "Only a person's own request can open separate threads on yourself."
-    static let mainThreadProtectedError =
-        "The Main thread cannot be closed."
-
-    static func startThreadDenial(
-        isBotSession: Bool,
-        isHelper: Bool,
-        sessionSource: String?
-    ) -> String? {
-        if !isBotSession {
-            return "start_thread is only available in a Bot conversation."
-        }
-        if isHelper
-            || sessionSource == "bot-self-thread"
-            || sessionSource == "scheduled"
-            || sessionSource == "shortcut" {
-            return selfThreadOnlyPersonError
-        }
-        return nil
-    }
-
-    static func closeThreadDenial(
-        targetThreadId: String,
-        mainThreadId: String?
-    ) -> String? {
-        if let mainThreadId, targetThreadId == mainThreadId {
-            return mainThreadProtectedError
-        }
-        return nil
-    }
-}

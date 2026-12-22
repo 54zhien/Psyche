@@ -1020,7 +1020,7 @@ final class BotMemoryUpkeepService {
         if session.isChild || session.isArchivedBotSegment { return false }
         if let source = session.source {
             switch source {
-            case "scheduled", "room", "bot-self-thread":
+            case "scheduled", "room":
                 return false
             default:
                 break

@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Floating Liquid Glass sheet surface used by transient panels layered above content:
-/// model pickers beneath the composer, floating photo-library / camera sheets, and side-thread
-/// panels in a horizontal carousel.
+/// model pickers beneath the composer and floating photo-library / camera sheets.
 ///
 /// Surface behavior:
 /// - iOS 26, outside `MacOS27GlassWorkaround.isActive`, Reduce Transparency off: native
@@ -98,8 +97,8 @@ struct PsycheFloatingGlassSheetModifier<S: InsettableShape>: ViewModifier {
 /// }
 /// ```
 ///
-/// When the caller drives the sheet's frame/height itself (a drag-expanding sheet or a
-/// horizontally scrolling side-thread carousel), size the content directly and apply
+/// When the caller drives the sheet's frame/height itself (a drag-expanding sheet),
+/// size the content directly and apply
 /// `.psycheFloatingGlassSheet(cornerRadius:)` instead; both paths share the same surface and
 /// invariants.
 struct PsycheFloatingGlassSheet<Content: View>: View {
@@ -155,8 +154,8 @@ extension View {
     /// Applies the floating Liquid Glass sheet surface in `shape` to this view.
     ///
     /// Use when the caller drives the sheet's geometry itself (drag-expanding sheet beneath the
-    /// composer, fixed-height-fraction photo sheet, camera preview sheet, or horizontal
-    /// side-thread panels): the view keeps its own frame and animation, while the glass/fill,
+    /// composer, fixed-height-fraction photo sheet, or camera preview sheet): the view keeps its
+    /// own frame and animation, while the glass/fill,
     /// hairline border, shadow, content clipping and hit shape are all restricted to `shape`.
     ///
     /// - Parameters:

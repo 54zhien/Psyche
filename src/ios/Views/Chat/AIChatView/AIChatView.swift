@@ -223,15 +223,10 @@ struct AIChatView: View {
     @Environment(\.accessibilityReduceTransparency) var reduceTransparencyForComposerBlur
     @Environment(\.novaNewChatAction) var novaNewChatAction
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @Environment(\.chatPanelEmbedded) private var chatPanelEmbedded
-    /// In the side-thread floating panel the chat is embedded in a card, so the
-    /// model pull-up sheet anchors to the host's own bottom instead of the
-    /// physical display bottom (its display-concentric corners would otherwise
-    /// fall outside the containing card and get clipped).
+    /// Full-screen chat: the model pull-up sheet anchors to the physical
+    /// display bottom so its display-concentric corners follow the screen.
     var composerPullUpSheetConfiguration: ComposerPullUpSheetConfiguration {
-        var config = ComposerPullUpSheetConfiguration()
-        config.anchorsToScreenBottom = !chatPanelEmbedded
-        return config
+        ComposerPullUpSheetConfiguration()
     }
     @Environment(\.dynamicTypeSize) var chatDynamicTypeSize
     @State var inputFocused: Bool = false
@@ -869,7 +864,7 @@ struct AIChatView: View {
     private var bodyChunkA: AnyView {
         AnyView(
             bodyBase
-        .background(chatPanelEmbedded ? Color.clear : ChatColors.background)
+        .background(ChatColors.background)
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true

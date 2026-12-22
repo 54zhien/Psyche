@@ -44,8 +44,7 @@ extension AIChatView {
         }
         if key.showsNovaNewChat {
             ToolbarItem(placement: .topBarTrailing) {
-                ChatNovaNewChatButton(activeBotId: key.activeBotId,
-                                      fallback: { requestNewChatFromMenu() })
+                ChatNovaNewChatButton(fallback: { requestNewChatFromMenu() })
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -194,18 +193,7 @@ extension AIChatView {
     /// message, so leaving an empty/draft session this way leaves no residue,
     /// and a double-tap just re-mints the draft instead of creating two rows.
     func requestNewChatFromMenu() {
-        // Bot sessions show "New Side Thread": create a parallel thread under
-        // the owning Bot. Plain chats keep the regular New Chat route.
-        let sessionBotId = vm.sessionId.flatMap { ChatStore.shared.getSession($0)?.botId }
-        if let botId = vm.activeBotId ?? sessionBotId, BotStore.shared.bot(id: botId) != nil {
-            NotificationCenter.default.post(
-                name: .createBotSideThread,
-                object: nil,
-                userInfo: ["botId": botId]
-            )
-        } else {
-            openNewChat()
-        }
+        openNewChat()
     }
 
     func openNewChat() {

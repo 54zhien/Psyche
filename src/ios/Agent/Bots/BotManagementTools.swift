@@ -24,7 +24,7 @@ extension AIChatViewModel {
         if !bot.isPrivate {
             tools.append(AgentToolDefinition(
                 name: listBotsToolName,
-                description: "List every reachable non-private Bot with its exact id, name, role_summary, Main/Chief status, live availability status, and open side-thread count. Private Bots are isolated and excluded.",
+                description: "List every reachable non-private Bot with its exact id, name, role_summary, Main/Chief status, and live availability status. Private Bots are isolated and excluded.",
                 parameters: [
                     "tool_title": AgentToolParam(
                         type: .string,
@@ -186,9 +186,6 @@ extension AIChatViewModel {
         for peer in reachable {
             let status = BotPeerRoster.peerStatus(activity: peer.activity, busy: peer.busy)
             let statusLabel = BotPeerRoster.peerStatusWords(status)
-            let openThreads = await BotStore.shared.listThreads(for: peer.id, includeArchived: false)
-            let mainThreadId = BotStore.shared.resolvedMainThreadId(for: peer.id, segments: openThreads)
-            let openSideThreads = openThreads.filter { $0.id != mainThreadId }.count
             botEntries.append([
                 "id": peer.id,
                 "name": peer.name,
@@ -196,7 +193,6 @@ extension AIChatViewModel {
                 "is_main": peer.isMain,
                 "status": status.rawValue,
                 "status_label": statusLabel,
-                "open_side_threads": openSideThreads,
             ])
         }
 
@@ -216,7 +212,6 @@ extension AIChatViewModel {
             return (Self.jsonString(["ok": false, "error": "Only the Main Bot (Chief of Staff) can create new bots."]), false)
         }
         if isHelper
-            || sessionSource == "bot-self-thread"
             || sessionSource == "scheduled"
             || sessionSource == "shortcut" {
             return (Self.jsonString([

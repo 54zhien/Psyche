@@ -97,7 +97,6 @@ struct NavTitleKey: Equatable {
     /// belongs to a Bot. Nil for legacy standalone sessions.
     let botName: String?
     let botSegmentIndex: Int?
-    let botSideThreadTitle: String?
     let modelName: String
     let isGroupBound: Bool
     /// [T-codex-fast-mode] Bolt badge before the model name while a faster tier
@@ -187,7 +186,6 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 if l.soulName != r.soulName { diffs.append("soulName") }
                 if l.botName != r.botName { diffs.append("botName") }
                 if l.botSegmentIndex != r.botSegmentIndex { diffs.append("botSegmentIndex") }
-                if l.botSideThreadTitle != r.botSideThreadTitle { diffs.append("botSideThreadTitle") }
                 if l.modelName != r.modelName { diffs.append("modelName") }
                 if l.isGroupBound != r.isGroupBound { diffs.append("isGroupBound") }
                 if l.resolvedText != r.resolvedText { diffs.append("resolvedText") }
@@ -235,7 +233,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 ToolbarItem(placement: .principal) { title() }
                 if key.showsNovaNewChat {
                     ToolbarItem(placement: .topBarTrailing) {
-                        ChatNovaNewChatButton(activeBotId: key.activeBotId, fallback: onNewChat)
+                        ChatNovaNewChatButton(fallback: onNewChat)
                     }
                 }
                 if showsTrailing {
@@ -247,33 +245,21 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
 
 struct ChatNovaNewChatButton: View {
     @Environment(\.novaNewChatAction) private var novaNewChatAction
-    let activeBotId: String?
     let fallback: () -> Void
 
     var body: some View {
         Button {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            if let botId = activeBotId {
-                NotificationCenter.default.post(
-                    name: .openBotThreadsSheet,
-                    object: nil,
-                    userInfo: ["botId": botId]
-                )
-            } else if let novaNewChatAction {
+            if let novaNewChatAction {
                 novaNewChatAction()
             } else {
                 fallback()
             }
         } label: {
-            if activeBotId != nil {
-                PsycheIconView(systemName: "bubble.left.and.bubble.right", size: 20)
-                    .foregroundStyle(PsycheColors.iconPrimary)
-            } else {
-                PsycheIconView(.chatAdd, size: 23)
-                    .foregroundStyle(PsycheColors.iconPrimary)
-            }
+            PsycheIconView(.chatAdd, size: 23)
+                .foregroundStyle(PsycheColors.iconPrimary)
         }
-        .accessibilityLabel(activeBotId != nil ? Text("Side Threads") : Text("New Chat"))
+        .accessibilityLabel(Text("New Chat"))
     }
 }
 
@@ -371,7 +357,7 @@ private struct ChatTrailingMenu: View, Equatable {
         #endif
         return Menu {
             Button { onNewChat() } label: {
-                PsycheLabel(isBotSession ? AppLocalized("New Side Thread") : AppLocalized("New Chat"), icon: .chatAdd)
+                PsycheLabel(AppLocalized("New Chat"), icon: .chatAdd)
             }
 
             Divider()
@@ -703,7 +689,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         var groups: [UIMenuElement] = []
 
         groups.append(UIMenu(options: .displayInline, children: [
-            UIAction(title: key.isBotSession ? AppLocalized("New Side Thread") : AppLocalized("New Chat"),
+            UIAction(title: AppLocalized("New Chat"),
                      image: PsycheIcon.chatAdd.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onNewChat() },
             UIAction(title: AppLocalized("Share Chat…"),
                      image: PsycheIcon.uiImage(for: "square.and.arrow.up", pointSize: menuIconPointSize),

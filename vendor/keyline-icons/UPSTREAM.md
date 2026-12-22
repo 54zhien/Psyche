@@ -1,6 +1,6 @@
 # Keyline Icons (vendored)
 
-Full upstream icon set stored as a local source icon library. It is not currently wired into the app build, `Assets.xcassets`, or any Swift source.
+Full upstream icon set stored as a local source icon library. The rounded **stroke** style is bundled into the iOS app (see below); the other families remain source-only.
 
 - Source: https://github.com/keyline-icons/keyline-icons
 - Site: https://keylineicons.com/icons
@@ -24,3 +24,9 @@ Full upstream icon set stored as a local source icon library. It is not currentl
 Total: **21,616 SVG files** on a 24×24 grid; every color is `currentColor`, so the icons are tintable. All eight directories carry the same 2,702 icon names.
 
 `README.md` in this directory is the unmodified upstream README.
+
+## In the app
+
+- `src/ios/Assets.xcassets/KeylineIcons/` — 225 `keyline_<slug>.imageset` (slug uses `_` for `-`), template-rendering vector SVGs copied from `icons/stroke/` with `currentColor` → `#000000`.
+- `src/ios/Views/DesignSystem/PsycheKeylineIcons.swift` — `symbolToSlug` (368 SF Symbols → 225 Keyline slugs) and `PsycheKeylineIconView`.
+- `PsycheIconView`, `PsycheLabel` and `PsycheIcon.uiImage(for:)` in `PsycheIcons.swift` resolve the Keyline asset first and fall back to the SF Symbol when unmapped.

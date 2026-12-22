@@ -347,8 +347,7 @@ final class BotStore: ObservableObject {
                 createdAt: s.createdAt.timeIntervalSince1970,
                 archivedAt: s.isArchivedBotSegment ? s.updatedAt.timeIntervalSince1970 : nil,
                 routineRunId: (s.source == "scheduled" || s.source == "room") ? s.id : nil,
-                askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil,
-                openedByBot: s.source == "bot-self-thread"
+                askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil
             )
         }
         return BotMainThread.mainThread(candidates, chosenId: bot(id: botId)?.activeSessionId)
@@ -419,51 +418,11 @@ final class BotStore: ObservableObject {
         await ChatStore.shared.listBotSegments(botId: botId)
     }
 
-    // MARK: - Side Threads (WP-6D)
+    // MARK: - Thread listing
 
-    /// Create a parallel open side thread under `botId` without archiving Main
-    /// or overwriting `activeSessionId`.
-    func createSideThread(
-        for botId: String,
-        title: String? = nil,
-        openedByBot: Bool = false
-    ) async -> ChatSession? {
-        if bot(id: botId) == nil {
-            await reload()
-        }
-        guard let profile = bot(id: botId) else { return nil }
-
-        BotDirectoryLayout.ensureDirectories(for: profile.id)
-        let session = await ChatStore.shared.createBotSideThread(
-            botId: profile.id,
-            modelId: resolvedDefaultModelId(for: profile),
-            title: title,
-            openedByBot: openedByBot
-        )
-        PsycheFsRouter.shared.registerBotBinding(
-            sessionId: session.id,
-            botId: profile.id,
-            isPrivate: profile.isPrivate
-        )
-        await reload()
-        return session
-    }
-
+    /// Main-thread parts belonging to `botId` (legacy side threads are hidden
+    /// by `ChatStore.listBotSegments`).
     func listThreads(for botId: String, includeArchived: Bool = true) async -> [ChatSession] {
         await ChatStore.shared.listBotThreads(botId: botId, includeArchived: includeArchived)
-    }
-
-    @discardableResult
-    func archiveThread(sessionId: String, botId: String) async -> Bool {
-        let archived = await ChatStore.shared.archiveBotThread(sessionId: sessionId, botId: botId)
-        if archived {
-            await reload()
-        }
-        return archived
-    }
-
-    func renameThread(sessionId: String, title: String) async {
-        await ChatStore.shared.updateSessionTitle(sessionId, title: title, category: nil)
-        await reload()
     }
 }

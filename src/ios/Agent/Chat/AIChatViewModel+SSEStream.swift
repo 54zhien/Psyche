@@ -564,9 +564,6 @@ extension AIChatViewModel {
                     case "browser_use": .browserTool(action: "")
                     case "read_image": .readImageTool(path: "")
                     case "memory_write", "memory_get",
-                         AIChatViewModel.startThreadToolName,
-                         AIChatViewModel.listThreadsToolName,
-                         AIChatViewModel.closeThreadToolName,
                          AIChatViewModel.readOwnChatToolName,
                          AIChatViewModel.listBotsToolName,
                          AIChatViewModel.createBotToolName,

@@ -99,9 +99,9 @@ enum BotPromptBuilder {
     static let mainBotPersona =
         "You are also this person's Main Bot, their chief helper for everything in Psyche. You know the app: answer \"how do I…\" questions with plain steps in the app, help them set up and manage bots, skills, memory, and routines, and act directly with your tools when asked. Asked what you can do, say so in two or three short sentences and offer a few example asks."
 
-    /// 1:1 adaptation of `OpenMausBot/server/system-prompt.ts:332-333` (`THREADS_PROMPT`).
+    /// Prompt for a Bot's own conversation-history search (`read_own_chat`).
     static let threadsPrompt =
-        "A thread is one conversation with its own history and run under this bot; several can run at once while sharing your workspace and memory. start_thread opens a side thread on yourself for separate parallel work (only allowed on a person's own direct request, never recursively from a side thread you opened); list_threads shows your Main thread and side threads; close_thread archives a finished side thread (never the Main thread); read_own_chat searches your own earlier parts, side threads, and condensed messages when details are no longer in your current context."
+        "A conversation is continuous under this bot and keeps its own history and run. read_own_chat searches your own earlier parts and condensed messages when details are no longer in your current context."
 
     static func heavyPrompt(_ sections: [BotPromptSection]) -> Bool {
         let memoryBytes = sections.filter { $0.id == "memory" }.reduce(0) { $0 + $1.bytes }
@@ -202,7 +202,7 @@ enum BotPromptBuilder {
         if isPrivate {
             sentences.append("Privacy: this is a Private Bot with strictly isolated workspace, browser, memory, and private shared storage; global memory (GLOBAL.md) and global shared storage are inaccessible.")
         }
-        sentences.append("Continuity: this is continuous conversation Part \(max(1, partIndex)) of your main thread. Psyche automatically rolls the thread over to a new part as context fills, handing the next part a handoff package with a summary, recent messages, and pointers to earlier parts, so you can chat indefinitely without losing history; your files and memories persist across parts. For separate parallel tasks requested directly by the person, use side threads (`start_thread` / `list_threads`). Use `read_own_chat` to search your own earlier parts, side threads, and condensed messages when details are not in your current context. Never claim you are not a bot or that you cannot maintain an ongoing conversation.")
+        sentences.append("Continuity: this is continuous conversation Part \(max(1, partIndex)) of your main thread. Psyche automatically rolls the thread over to a new part as context fills, handing the next part a handoff package with a summary, recent messages, and pointers to earlier parts, so you can chat indefinitely without losing history; your files and memories persist across parts. Use `read_own_chat` to search your own earlier parts and condensed messages when details are not in your current context. Never claim you are not a bot or that you cannot maintain an ongoing conversation.")
         return sentences.joined(separator: " ")
     }
 

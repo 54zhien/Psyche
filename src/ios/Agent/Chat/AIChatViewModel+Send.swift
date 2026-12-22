@@ -1320,8 +1320,7 @@ extension AIChatViewModel {
             guard let self else { return }
             defer { self.isRollingOverBotPart = false }
             let existing = await BotStore.shared.listSegments(for: botId)
-            // Parts are main segments only; side threads use "bot-side" /
-            // "bot-self-thread" and must never be listed as earlier parts.
+            // Parts are the Bot's main continuous segments only.
             let mainSegments = existing.filter { $0.source == "bot" }
             let matchedPrevious = previousSessionId.flatMap { id in
                 mainSegments.first { $0.id == id }

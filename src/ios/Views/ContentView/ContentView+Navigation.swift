@@ -169,7 +169,7 @@ extension ContentView {
             ?? BotProfile.defaultMainId
     }
 
-    /// Open a fresh Side Thread on the active/Main Bot, or let the shortcut
+    /// Open the active/Main Bot's current session, or let the shortcut
     /// workflow first unwind any pushed destination before dispatching.
     func handleNewChatRequest() {
         // Clear any stale flags left over from a prior quick-action
@@ -180,7 +180,7 @@ extension ContentView {
         // If a workflow is mid-flight in ensuringHome, ContentView's
         // observer (`onChange(navigationPath)`) drives the home-then-open
         // sequence. Otherwise this call came from a non-quick-action source
-        // and we create a Bot Side Thread directly.
+        // and we open the Bot's current session directly.
         let workflowEnsuringHome: Bool = {
             if case .ensuringHome = QuickActionWorkflow.shared.state { return true }
             return false
@@ -191,9 +191,7 @@ extension ContentView {
         }
         let targetBotId = resolvedTargetBotId()
         Task { @MainActor in
-            // Side threads are only created from inside a Bot chat (they open
-            // as a floating panel there). External triggers open the Bot's
-            // main session instead.
+            // External triggers open the Bot's current main session.
             let session = await botStore.openOrCreateActiveSession(for: targetBotId)
             guard let session else { return }
             refreshSessionList()
@@ -237,15 +235,13 @@ extension ContentView {
     }
 
     /// React to workflow state advancing past ensuringHome. When the
-    /// workflow says it's ready for a session, create a Side Thread on the
-    /// active/Main Bot and attach it to the workflow.
+    /// workflow says it's ready for a session, open the active/Main Bot's
+    /// current session and attach it to the workflow.
     func openSessionForPendingQuickAction() {
         guard case .pendingDispatch = QuickActionWorkflow.shared.state else { return }
         let targetBotId = resolvedTargetBotId()
         Task { @MainActor in
-            // Side threads are only created from inside a Bot chat (they open
-            // as a floating panel there). External triggers open the Bot's
-            // main session instead.
+            // External triggers open the Bot's current main session.
             let session = await botStore.openOrCreateActiveSession(for: targetBotId)
             guard let session else { return }
             refreshSessionList()
@@ -374,7 +370,7 @@ extension ContentView {
     func startNewNovaChat() {
         let botId = resolvedTargetBotId()
         Task { @MainActor in
-            // Side threads are only created from inside a Bot chat.
+            // Start a fresh main session for the bot.
             let session = await botStore.openOrCreateActiveSession(for: botId)
             guard let session else { return }
             refreshSessionList()

@@ -486,3 +486,28 @@
 - CI：run `50976762241` success（`0efe2524`，workflow_dispatch 于 `keyline-icons`；全部 standalone 检查与 Xcode 26 Release 构建通过）
 - artifact `Psyche-0.1.0-Release-unsigned-ipa`：解压后 `Payload/Psyche.app/Assets.car` 含全部 232 个 `kubai_*` 资产
 - 新 IPA：`D:\Psyche-Project\artifacts\ipa\Psyche-0.1.0-0efe252-unsigned.ipa`（93,618,836 B，SHA-256 `54cd7d84b7c1e2557c58de58bfb7cb897b0508a94c1a8bbb6b727156d1b7b35a`），旧 `57ab13b` 包已删除
+
+## 2026-12-22 — 第十三轮：首页渐隐/搜索上抬/设置按钮修复、换 Keyline 图标、移除侧边对话
+
+> 将调用：`/write-swift`（Swift 改动复核）；`/kubai-icons` 为上一轮已调用（仅作上下文）
+
+### 口径
+- 用户先要求只讲原因，确认后要求「先修首页渐隐、搜索上抬和设置按钮，改完先不构建，继续改剩下的」：同时换成 Keyline 图标、彻底去掉侧边对话。本轮不构建、不推送（避免触发 CI），仅本地提交。
+
+### 改动清单
+- [x] 首页渐隐：HomeBotListView 顶部/底部叠加确定性 `PsycheEdgeFadeBar`（阶梯渐变画布色，不再只依赖 iOS 26 系统 scroll-edge host）；顶部高度 `topSafeArea + topBarInsetHeight + topFadeExtraHeight`，底部 `concentricEdgeInset + pillHeight + homeBottomFadeExtraHeight` 并随键盘抬升。
+- [x] 搜索框上抬：首页根视图无条件 `.ignoresSafeArea(.keyboard, edges: .bottom)`；`HomeBottomSearchDock.bottomInset` 在 keyboard overlap > 0 时返回 `keyboardOverlapHeight + keyboardClearance`，原先误以为容器底部会自动收缩。
+- [x] 设置按钮：`HomeNavigationBarPassthroughView` 改为记录并禁用导航栏、其包裹容器及页面宿主之外的同级导航 chrome（`savedInteractions` 可恢复），`findNavigationController()` 增加窗口根控制器遍历兜底。
+- [x] 图标换 Keyline：新增 `PsycheKeylineIcons.swift`（368 个 SF Symbol → 225 个 Keyline stroke slug）；`Assets.xcassets/KeylineIcons/` 225 个 template 矢量 imageset（来源 `vendor/keyline-icons/icons/stroke`）；删除 `PsycheKubaiIcons.swift`、`Assets.xcassets/KubaiIcons/`、`vendor/kubai-icons/`；`PsycheIcons.swift` 改走 Keyline；更新 `THIRD_PARTY_LICENSES.md`、`vendor/keyline-icons/UPSTREAM.md`。
+- [x] 删除侧边对话：删除 `Views/ContentView/SideThreads/`（6 文件）、`BotSegmentsSheet.swift`、`BotThreadToolsTests.swift`；清理 `BotSheetsModifier`、`ContentView`、`AIChatView`（含 `chatPanelEmbedded` 环境键及 `composerPullUpSheetConfiguration`）、`ChatToolbarHost`、`AIChatView+NavigationTitle`、`AIChatView+TrailingMenu`；Agent 侧移除 `start_thread` / `list_threads` / `close_thread`、`BotThreadGuard`、侧边线程创建/归档/重命名 API、handoff 的 side thread 目标、提示词与工具参数；保留 `read_own_chat`、主线程段与 `isChild`/`parentSessionId` 共用字段；`listBotSegments` SQL 过滤历史 `bot-side` / `bot-self-thread` 行；清理 `Localizable.xcstrings` 27 个键及测试文案。
+
+### 验证（静态，未构建）
+- [x] Swift 括号/字符串平衡检查（修改的 Swift 文件）、`git diff --check` 归零
+- [x] Keyline 映射一致性：368 个 symbol 映射 225 个 slug，imageset 225 个，无缺失/多余，无残留 `currentColor`
+- [x] 全仓无 `Kubai`/`kubai_` 引用；侧边对话标识仅剩 SQL 历史过滤与测试负向断言
+- [x] 修复发现的问题：删除 `chatPanelEmbedded` 环境键后 `AIChatView.swift` 仍有引用（`anchorsToScreenBottom`、background）及 `ComposerPullUpSheet` / `PsycheFloatingGlassSheet` 注释残留
+- [ ] 构建 / CI / IPA（按用户要求暂缓；下次构建时一并验证）
+- [ ] 真机待确认：首页顶/底渐隐观感、搜索框随键盘上移、左上角设置按钮可点
+
+### 交付
+- 待构建后补记

@@ -84,8 +84,7 @@ struct ComposerPullUpSheetConfiguration {
     var minimumContentHeight: CGFloat = 220
     /// True in full-screen chat: the panel's bottom edge is measured from the
     /// physical display bottom (so its corners are concentric with the display
-    /// corners). False when the chat is embedded in a floating panel (side
-    /// thread), where the panel stops at the host's own bottom edge instead.
+    /// corners).
     var anchorsToScreenBottom: Bool = true
     /// Critically damped snap response, in seconds.
     var springResponse: CGFloat = 0.34

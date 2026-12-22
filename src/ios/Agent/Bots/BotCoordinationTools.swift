@@ -52,17 +52,9 @@ extension AIChatViewModel {
                         description: "Whether the teammate's result returns to resume you ('resume', default) or is a one-way fire-and-forget notice ('none').",
                         enumValues: ["resume", "none"]
                     ),
-                    "thread": AgentToolParam(
-                        type: .string,
-                        description: "Where to deliver on each recipient: 'standing' (recipient's Main thread if idle, else a work side thread; default), 'new' (a dedicated side thread), or an explicit open thread ID."
-                    ),
                     "done_when": AgentToolParam(
                         type: .string,
                         description: "Optional concise completion criterion (max 1,000 characters)."
-                    ),
-                    "title": AgentToolParam(
-                        type: .string,
-                        description: "Optional concise title when opening a new work thread (max 200 characters)."
                     ),
                     "reason": AgentToolParam(
                         type: .string,
@@ -76,7 +68,7 @@ extension AIChatViewModel {
                 required: ["tool_title", "bot_ids", "message"],
                 propertyOrdering: [
                     "tool_title", "bot_ids", "message", "consult", "rework",
-                    "reply", "thread", "done_when", "title", "reason", "answers",
+                    "reply", "done_when", "reason", "answers",
                 ]
             ),
             AgentToolDefinition(
@@ -147,9 +139,7 @@ extension AIChatViewModel {
             return (Self.jsonString(["ok": false, "error": "Invalid 'reply' value '\(replyRaw)'. Expected 'resume' or 'none'."]), false)
         }
 
-        let threadMode = (args["thread"] as? String) ?? "standing"
         let doneWhen = (args["done_when"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = (args["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let reason = (args["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let answers = (args["answers"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -165,9 +155,7 @@ extension AIChatViewModel {
             consult: consult,
             rework: rework,
             reply: reply,
-            threadMode: threadMode,
             doneWhen: (doneWhen?.isEmpty == false) ? doneWhen : nil,
-            title: (title?.isEmpty == false) ? title : nil,
             reason: (reason?.isEmpty == false) ? reason : nil,
             answersHandoffId: (answers?.isEmpty == false) ? answers : nil,
             originKind: originKind

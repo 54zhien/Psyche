@@ -160,21 +160,12 @@ extension AIChatView {
         let currentEntry = vm.resolveCurrentEntry()
         let sessionTitle: String? = (titlePillSession?.title?.trimmingCharacters(in: .whitespacesAndNewlines))
             .flatMap { $0.isEmpty ? nil : $0 }
-        let botSideThreadTitle: String? = {
-            guard let bot = vm.activeBotProfile,
-                  let sid = vm.sessionId,
-                  sid != bot.activeSessionId else {
-                return nil
-            }
-            return sessionTitle ?? "Side Thread"
-        }()
         return NavTitleKey(
             sessionTitle: sessionTitle,
             canEditTitle: titlePillSession != nil,
             soulName: soulName,
             botName: vm.activeBotProfile?.name,
             botSegmentIndex: vm.activeBotSegmentIndex,
-            botSideThreadTitle: botSideThreadTitle,
             modelName: modelName == AppLocalized("No model selected") ? AppLocalized("Select Model") : modelName,
             isGroupBound: display.isGroupBound(for: vm.sessionId),
             speedBadge: displayedSpeedTier,
@@ -198,13 +189,7 @@ extension AIChatView {
         let displayTitle = key.sessionTitle ?? key.soulName
         return Button {
             dismissChatKeyboard()
-            if let bot = vm.activeBotProfile {
-                NotificationCenter.default.post(
-                    name: .openBotThreadsSheet,
-                    object: nil,
-                    userInfo: ["botId": bot.id]
-                )
-            } else if key.canEditTitle {
+            if key.canEditTitle {
                 titlePillEditSession = titlePillSession
             }
         } label: {
@@ -215,7 +200,7 @@ extension AIChatView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: key.botName ?? displayTitle))
-        .accessibilityHint(key.botName != nil ? Text("Open threads") : (key.canEditTitle ? Text("Edit session title") : Text("")))
+        .accessibilityHint(key.canEditTitle ? Text("Edit session title") : Text(""))
         .onChange(of: vm.fallbackTrigger) { _ in
             fallbackPulseOpacity = 0
             for step in 0..<6 {
@@ -254,16 +239,7 @@ extension AIChatView {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                if let sideTitle = key.botSideThreadTitle, !sideTitle.isEmpty {
-                    Text(verbatim: sideTitle)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(PsycheColors.bgTertiary))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                } else if let index = key.botSegmentIndex, index > 1 {
+                if let index = key.botSegmentIndex, index > 1 {
                     Text(verbatim: "Part \(index)")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(PsycheColors.textSecondary)

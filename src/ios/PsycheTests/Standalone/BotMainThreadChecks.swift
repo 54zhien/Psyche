@@ -32,7 +32,6 @@ enum BotMainThreadChecks {
         checkMemoryHomeThread()
         checkWithMainThreadTitle()
         checkDefaultBotHelpers()
-        checkBotThreadGuard()
 
         if failures > 0 {
             print("\(failures) BotMainThread check(s) failed.")
@@ -317,57 +316,4 @@ enum BotMainThreadChecks {
         expect(refusal == "Psyche is the permanent Main Bot and cannot be deleted.", "defaultBotRefusal matches expected wording")
     }
 
-    // MARK: - BotThreadGuard (self-threads.e2e.test.ts)
-
-    private static func checkBotThreadGuard() {
-        // User-initiated direct Bot conversation (Main or user side thread) is allowed.
-        expect(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "bot") == nil,
-            "user direct Bot Main thread allows start_thread"
-        )
-        expect(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "bot-side") == nil,
-            "user-opened side thread allows start_thread"
-        )
-        expect(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: nil) == nil,
-            "nil source Bot session allows start_thread"
-        )
-
-        // Non-Bot session is rejected.
-        expect(
-            BotThreadGuard.startThreadDenial(isBotSession: false, isHelper: false, sessionSource: nil)
-                == "start_thread is only available in a Bot conversation.",
-            "non-Bot session rejects start_thread"
-        )
-
-        // Helper / bot-self-thread / scheduled / shortcut cannot recursively open threads.
-        for (label, isHelper, source) in [
-            ("helper", true, "bot" as String?),
-            ("bot-self-thread", false, "bot-self-thread" as String?),
-            ("scheduled", false, "scheduled" as String?),
-            ("shortcut", false, "shortcut" as String?),
-        ] {
-            expect(
-                BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: isHelper, sessionSource: source)
-                    == BotThreadGuard.selfThreadOnlyPersonError,
-                "\(label) denies recursive start_thread with exact OpenMausBot wording"
-            )
-        }
-
-        // closeThreadDenial protects Main Thread and allows side threads.
-        expect(
-            BotThreadGuard.closeThreadDenial(targetThreadId: "main-1", mainThreadId: "main-1")
-                == BotThreadGuard.mainThreadProtectedError,
-            "closeThreadDenial refuses closing Main thread"
-        )
-        expect(
-            BotThreadGuard.closeThreadDenial(targetThreadId: "side-1", mainThreadId: "main-1") == nil,
-            "closeThreadDenial allows closing side thread"
-        )
-        expect(
-            BotThreadGuard.closeThreadDenial(targetThreadId: "side-1", mainThreadId: nil) == nil,
-            "closeThreadDenial allows when mainThreadId is nil"
-        )
-    }
 }
