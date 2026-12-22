@@ -492,8 +492,9 @@ enum ChatStoreSyncHydrators {
         }
         // Per-file delete tombstone guard so a recently deleted file isn't
         // resurrected by an older cloud snapshot before the delete propagates.
-        if await ChatStore.shared.isRecentlyDeletedRecord(type: "SessionFileV2", id: record.id.id, remoteUpdatedAt: remoteFileUpdatedAt)
-            || (await ChatStore.shared.isRecentlyDeletedRecord(type: "SessionFile", id: record.id.id, remoteUpdatedAt: remoteFileUpdatedAt)) {
+        let deletedV2 = await ChatStore.shared.isRecentlyDeletedRecord(type: "SessionFileV2", id: record.id.id, remoteUpdatedAt: remoteFileUpdatedAt)
+        let deletedV1 = deletedV2 ? true : await ChatStore.shared.isRecentlyDeletedRecord(type: "SessionFile", id: record.id.id, remoteUpdatedAt: remoteFileUpdatedAt)
+        if deletedV1 {
             logger.info("[SyncCore] mergeSessionFile SKIP (file recently deleted — tombstone guard): \(sessionId.prefix(8))/\(relativePath)")
             return
         }

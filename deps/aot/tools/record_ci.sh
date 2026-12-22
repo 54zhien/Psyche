@@ -113,15 +113,25 @@ I="$REC/ish"
 
 log "Building native CLI iSH recorder from deps/ish ($(git -C "$ISH" rev-parse --short HEAD 2>/dev/null || echo unknown))..."
 if [ ! -d "$REC" ]; then
-    meson setup "$REC" "$ISH" \
+    if ! meson setup "$REC" "$ISH" \
         -Dguest_arch=arm64 \
         -Dengine=asbestos \
         -Dkernel=ish \
         -Djit=true \
         -Db_ndebug=true \
-        --buildtype=release > "$WORK/meson.log" 2>&1
+        --buildtype=release > "$WORK/meson.log" 2>&1; then
+        warn "meson setup failed:"
+        tail -n 30 "$WORK/meson.log" | sed 's/^/   /' >&2 || true
+        exit 1
+    fi
 fi
-ninja -C "$REC" > "$WORK/ninja.log" 2>&1 || ninja -C "$REC" >> "$WORK/ninja.log" 2>&1
+# Build only the `ish` CLI recorder binary (avoids building cross-VDSO targets
+# that require Homebrew llvm/lld even when deps-cache hit).
+if ! (ninja -C "$REC" ish > "$WORK/ninja.log" 2>&1 || ninja -C "$REC" ish >> "$WORK/ninja.log" 2>&1); then
+    warn "ninja ish build failed:"
+    tail -n 40 "$WORK/ninja.log" | sed 's/^/   /' >&2 || true
+    exit 1
+fi
 
 log "Unpacking bundled alpine-rootfs.zip..."
 rm -rf "$ROOT_BASE"
