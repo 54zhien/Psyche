@@ -1055,8 +1055,9 @@ enum PsycheIcon: String, CaseIterable {
         pointSize: CGFloat,
         weight: PsycheIconWeight = PsycheIcon.systemIconWeight
     ) -> UIImage? {
-        fromSystemName(systemName)?.uiImage(pointSize: pointSize, weight: weight)
-            ?? UIImage(systemName: systemName, withConfiguration: UIImage.SymbolConfiguration(
+        let canonical = fromSystemName(systemName)?.systemName ?? systemName
+        return PsycheKubaiIcons.uiImage(forSystemName: canonical, pointSize: pointSize)
+            ?? UIImage(systemName: canonical, withConfiguration: UIImage.SymbolConfiguration(
                 pointSize: pointSize,
                 weight: weight == .bold ? .bold : .regular
             ))
@@ -1066,13 +1067,7 @@ enum PsycheIcon: String, CaseIterable {
         pointSize: CGFloat = 20,
         weight: PsycheIconWeight = PsycheIcon.systemIconWeight
     ) -> UIImage? {
-        UIImage(
-            systemName: systemName,
-            withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: pointSize,
-                weight: weight == .bold ? .bold : .regular
-            )
-        )
+        PsycheIcon.uiImage(for: systemName, pointSize: pointSize, weight: weight)
     }
 }
 
@@ -1139,9 +1134,13 @@ struct PsycheIconView: View {
     }
 
     var body: some View {
-        Image(systemName: resolvedSystemName)
-            .font(.system(size: size * 0.92, weight: legibilityWeight == .bold ? .bold : fallbackWeight))
-            .frame(width: size, height: size)
+        if let assetName = PsycheKubaiIcons.assetName(forSystemName: resolvedSystemName) {
+            PsycheKubaiIconView(assetName: assetName, size: size)
+        } else {
+            Image(systemName: resolvedSystemName)
+                .font(.system(size: size * 0.92, weight: legibilityWeight == .bold ? .bold : fallbackWeight))
+                .frame(width: size, height: size)
+        }
     }
 }
 
@@ -1153,6 +1152,7 @@ struct PsycheLabel<Title: View>: View {
     private let iconSize: CGFloat?
     @ViewBuilder private let title: () -> Title
     @Environment(\.legibilityWeight) private var legibilityWeight
+    @ScaledMetric(relativeTo: .body) private var defaultIconSize: CGFloat = 18
 
     @_disfavoredOverload
     init<S: StringProtocol>(_ title: S, icon: PsycheIcon, iconSize: CGFloat? = nil) where Title == Text {
@@ -1206,7 +1206,9 @@ struct PsycheLabel<Title: View>: View {
         SwiftUI.Label {
             title()
         } icon: {
-            if let iconSize {
+            if let assetName = PsycheKubaiIcons.assetName(forSystemName: resolvedSystemName) {
+                PsycheKubaiIconView(assetName: assetName, size: iconSize ?? defaultIconSize)
+            } else if let iconSize {
                 Image(systemName: resolvedSystemName)
                     .font(.system(size: iconSize * 0.92, weight: legibilityWeight == .bold ? .bold : .regular))
             } else {

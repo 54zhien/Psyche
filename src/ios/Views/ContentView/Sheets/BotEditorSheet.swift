@@ -445,7 +445,7 @@ struct BotEditorSheet: View {
                         Button(role: .destructive) {
                             removeAlwaysAllowEntry(entry)
                         } label: {
-                            Image(systemName: "minus.circle")
+                            PsycheIconView(systemName: "minus.circle", size: 17)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(verbatim: AppLocalized("Remove \(entry)")))
@@ -541,8 +541,7 @@ struct BotEditorSheet: View {
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                PsycheIconView(systemName: "chevron.right", size: 12, fallbackWeight: .semibold)
                     .foregroundStyle(PsycheColors.textTertiary)
             }
             .contentShape(Rectangle())

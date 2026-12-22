@@ -80,8 +80,7 @@ struct HomeInboxView: View {
 
     private var emptyState: some View {
         VStack(spacing: PsycheSpacing.smPlus) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 30, weight: .medium))
+            PsycheIconView(systemName: "checkmark.circle", size: 30, fallbackWeight: .medium)
                 .foregroundStyle(PsycheColors.textSecondary)
                 .accessibilityHidden(true)
             Text("You're All Caught Up")
@@ -100,8 +99,7 @@ struct HomeInboxView: View {
 
     private func sectionHeader(_ kind: HomeInboxItemKind) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: kind.iconName)
-                .font(.system(size: 12, weight: .semibold))
+            PsycheIconView(systemName: kind.iconName, size: 12, fallbackWeight: .semibold)
                 .foregroundStyle(kind.tint)
                 .accessibilityHidden(true)
             Text(kind.sectionTitle)
@@ -124,8 +122,7 @@ struct HomeInboxView: View {
                 HStack(alignment: .top, spacing: 12) {
                     ZStack {
                         Circle().fill(item.kind.tint.opacity(0.14))
-                        Image(systemName: item.kind.iconName)
-                            .font(.system(size: 14, weight: .semibold))
+                        PsycheIconView(systemName: item.kind.iconName, size: 14, fallbackWeight: .semibold)
                             .foregroundStyle(item.kind.tint)
                     }
                     .frame(width: 34, height: 34)
@@ -163,8 +160,7 @@ struct HomeInboxView: View {
                         }
                     }
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                    PsycheIconView(systemName: "chevron.right", size: 12, fallbackWeight: .semibold)
                         .foregroundStyle(PsycheColors.textTertiary)
                         .padding(.top, 3)
                         .accessibilityHidden(true)

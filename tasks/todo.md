@@ -455,3 +455,29 @@
 - [x] 八个目录各 2,702 个 SVG，共 21,616 个；文件名集合逐目录一致
 - [x] 与网站 `/icon-art/regular.json`、`/icon-art/sharp.json` 的 2,702 个 slug 集合完全一致
 - [x] 全部 SVG 含 `currentColor`；`src/` 无改动（不参与 app 构建）
+
+## 2026-12-22 — 第十二轮：接入 Kubai Icons 线性图标替换 SF Symbols
+
+> 将调用：`/kubai-icons`（本轮已调用，选用线性 line 风格：24 网格圆角线条、留白多、`currentColor`）
+
+### 口径
+- 用户要求接入 Kubai Icons，选圆润、留白多的图标替换现有 app 图标（SF Symbols）。
+- 方案：把 Kubai 线性 SVG 做成 `Assets.xcassets/KubaiIcons` 模板矢量图（`template` 渲染，继承 `foregroundStyle` / tint），SF Symbol 名 → Kubai 图标名做静态映射；`PsycheIconView`、`PsycheLabel`、`PsycheIcon.uiImage(for:)` 优先取 Kubai 资产，未映射的保留 SF Symbol 回退。未采用 `KubaiIcons` Swift 包（其 `color: .primary` 不继承调用方前景色、要求 iOS 17+、本地副本缺资源）。
+- 368 个 SF Symbol 映射到 232 个 Kubai 线性图标；`control`、`escape`、`apple.logo`（Kubai `apple` 是水果）保留 SF 回退；Widget 小组件、App Intents/快捷指令图标属系统表面，不改。
+
+### 改动清单
+- [x] `src/ios/Assets.xcassets/KubaiIcons/`（新）：`Contents.json`（`provides-namespace: false`）+ 232 个 `kubai_<slug>.imageset`，SVG 取自 `kubai-icons-static@0.31.1` 的 `svg-line/`，仅将 `currentColor` 换成 `#000000`，`preserves-vector-representation` + `template-rendering-intent: template`
+- [x] `src/ios/Views/DesignSystem/PsycheKubaiIcons.swift`（新）：`symbolToSlug` 映射表、`assetName(forSystemName:)`（含 `.fill` 归一化）、`uiImage(forSystemName:pointSize:)`、`PsycheKubaiIconView`
+- [x] `PsycheIcons.swift`：`PsycheIconView` / `PsycheLabel`（默认图标尺寸 18pt `@ScaledMetric`）/ `PsycheIcon.uiImage(for:)` / 实例 `uiImage` 优先使用 Kubai 资产，否则回退 SF Symbol（保留 `Image(systemName:` 回退分支）
+- [x] 直接 `Image(systemName:)` / `Label(_, systemImage:)` 调用点改为 `PsycheIconView` / `PsycheLabel`：`HomeBotListView.swift`（10 处）、`HomeInboxView.swift`（4 处）、`BotEditorSheet.swift`（2 处）、`BotAPISettingsView.swift`（2 处）、`SettingsSheet.swift`（2 处）
+- [x] `PureBotModeChecks.swift`：HomeBotListView 顶栏设置断言改为 `PsycheIconView(systemName: "gearshape"`
+- [x] `vendor/kubai-icons/LICENSE-ICONS`、`UPSTREAM.md`；`THIRD_PARTY_LICENSES.md` 新增 Kubai Icons（MIT）条目
+
+### 验证
+- [x] 232 个 imageset 与映射表一一对应（无多余、无缺失），无残留 `currentColor`，均为 template + vector
+- [x] 新引用的全部 SF 名（gearshape / plus / xmark / tray / filter / magnifyingglass / minus.circle / doc.on.doc / checkmark 等）均在映射表中
+- [x] 主 app 源码除 `PsycheIcons.swift` 回退分支外已无 `Image(systemName:)`；无 `Label(_, systemImage:)` 遗留
+- [x] `git diff --check`；提交推送、CI 构建与 IPA 交付结果见下
+
+### 交付
+- （待 CI 完成后补记）
