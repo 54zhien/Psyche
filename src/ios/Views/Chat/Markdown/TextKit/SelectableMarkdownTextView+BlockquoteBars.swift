@@ -95,9 +95,8 @@ extension SelectableMarkdownTextView {
         // the transparent regions (a code card's 13pt left inset) now keep the
         // continuous bar they should always have had.
         //
-        // The same fix was applied to MarkdownRenderView in e235132f, but that
-        // view has no call sites; this is the copy the chat actually renders
-        // through, which is why Psyche#123 stayed reproducible after it.
+        // This is the copy the chat actually renders through, which is why
+        // Psyche#123 stayed reproducible after it.
         for span in spans {
             let height = span.rect.maxY - span.rect.minY
             guard height > 1 else { continue }

@@ -5,8 +5,8 @@
 //  Shared types for the V3 collection-view-based chat message list.
 //  These types were originally defined in the now-removed V1 and V2
 //  message list implementations; V3 still depends on them while
-//  SelectableMarkdownView / MarkdownRenderView walk the view hierarchy
-//  looking for `NoAnimationCollectionView` and `SelfSizingCell`.
+//  SelectableMarkdownView walks the view hierarchy looking for
+//  `NoAnimationCollectionView` and `SelfSizingCell`.
 //
 
 import Combine

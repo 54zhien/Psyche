@@ -511,3 +511,18 @@
 
 ### 交付
 - 待构建后补记
+
+## 2026-12-22 — 第十四轮：清理死文件与 stale 本地化键
+
+> 将调用：无匹配 skill（仅删除零引用文件、清理工程文件条目与 xcstrings 过期键）
+
+### 改动清单
+- [x] 删除 8 个零引用文件（2,743 行 / 约 125 KB）：`MarkdownRenderView.swift`、`PsycheSidebarAsciiField.swift`、`SidebarSurfaces.swift`、`PsycheSidebarAsciiBackdrop.swift`、`ChatTurnScreenshot.swift`、`ISHCommandExecutionExample.swift`、`SpeechLanguagePickerSheet.swift`、`PsycheSidebarAsciiFieldTests.swift`
+- [x] `project.pbxproj`：移除 `ChatTurnScreenshot.swift` 与 `MarkdownRenderView.swift` 的 8 行 PBXBuildFile / PBXFileReference / group / Sources 条目
+- [x] `Localizable.xcstrings`：删除全部 705 条 `extractionState: stale` 条目，3716 → 3011 条；保留条目内容与顺序与 HEAD 完全一致
+- [x] 清理 3 处残留注释（`ContentView.swift`、`MessageListInfrastructure.swift`、`SelectableMarkdownTextView+BlockquoteBars.swift`）
+
+### 验证（静态，未构建）
+- [x] 全仓无已删文件符号引用；pbxproj 括号平衡、无悬空 UUID；xcstrings JSON 合法、stale=0
+- [x] `git diff --check` 通过
+- [ ] 构建 / CI / IPA（仍按上一轮要求暂缓）

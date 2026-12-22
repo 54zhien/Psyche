@@ -23,7 +23,7 @@
 //        SessionRefresh     session list refresh / debounce + ID cache rebuild
 //        SessionActions     delete-elsewhere & teardown helpers
 //    ContentView/Sidebar/   shared home surfaces & modifiers: BotSheetsModifier,
-//        SessionRow, SidebarSurfaces, SyncStatusIndicators
+//        SessionRow, SyncStatusIndicators
 //    ContentView/Sheets/    BotEditorSheet, SessionEditSheet
 //    ContentView/Support/   MacOS27GlassWorkaround (also used by AIChatView)
 //    Settings/SettingsSheet.swift, Settings/AppearanceSettingsView.swift
