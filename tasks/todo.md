@@ -437,3 +437,21 @@
 - 提交：`57ab13b` feat(ios): move new bot to top bar, add home inbox and filter menu（9 文件）
 - CI：run `50966194534` success（`57ab13b`，全部 standalone 静态检查与 Xcode 26 Release 构建通过；`a157e8d` 的并发 run `50963939180` 被自动取消）
 - 新 IPA：`artifacts/ipa/Psyche-0.1.0-57ab13b-unsigned.ipa`（93,237,336 B，SHA-256 `c211a44d77c474b49f55bc55955929d7249bb0d7d242a6d6e7a8a1380d552dc1`），旧 `ffb0405` 包已删除
+
+## 2026-12-22 — 第十一轮：导入 Keyline Icons 全套图标库
+
+> 将调用：无匹配 skill（仅引入第三方 SVG 图标资源，不改 Swift / 构建逻辑）
+
+### 口径
+- 用户提供 https://keylineicons.com/icons，要求把网站 icon 全部拿过来，并确认「先存为一个图标库」（不接入 app 构建 / `Assets.xcassets`）。
+
+### 改动清单
+- [x] `vendor/keyline-icons/icons/`：从上游仓库 `keyline-icons/keyline-icons`（commit `27ee701`）取全套 21,616 个规范化 SVG——2,702 个图标 × 4 风格（stroke / two-tone / duotone / fill）× 圆角 / sharp（`icons/sharp/{stroke,two-tone,duotone,fill}`），24×24 网格、全部使用 `currentColor`
+- [x] `vendor/keyline-icons/LICENSE`（MIT，Copyright (c) 2026 Keyline Icons）与上游 `README.md` 原样保留
+- [x] `vendor/keyline-icons/UPSTREAM.md`：记录来源仓库、上游 commit、导入日期、目录结构与数量
+- [x] `THIRD_PARTY_LICENSES.md`：新增「Vendored icon libraries」条目
+
+### 验证
+- [x] 八个目录各 2,702 个 SVG，共 21,616 个；文件名集合逐目录一致
+- [x] 与网站 `/icon-art/regular.json`、`/icon-art/sharp.json` 的 2,702 个 slug 集合完全一致
+- [x] 全部 SVG 含 `currentColor`；`src/` 无改动（不参与 app 构建）

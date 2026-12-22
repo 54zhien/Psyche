@@ -39,6 +39,12 @@ Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintain
 | [models.dev](https://github.com/sst/models.dev) catalogue snapshot | iOS bundle (`assets/models-dev-api.json`, an offline copy of `https://models.dev/api.json`, refreshed at run time) | **MIT** |
 | [tiktoken](https://github.com/openai/tiktoken) `cl100k_base` BPE ranks | iOS `src/ios/Shared/cl100k_base.tiktoken`; the tokenizer in `BPETokenizer.swift` is ported from tiktoken | **MIT** |
 
+## Vendored icon libraries
+
+| Library | Location | Version | License | Notes |
+|---|---|---|---|---|
+| [Keyline Icons](https://github.com/keyline-icons/keyline-icons) — Copyright (c) 2026 Keyline Icons | `vendor/keyline-icons/` | commit `27ee701` (imported 2026-12-22) | **MIT** | 2,702 icons × 4 styles (stroke, two-tone, duotone, fill) × rounded/sharp = 21,616 SVGs on a 24×24 grid. Stored as a source icon library; not currently bundled in the app build |
+
 ## Upstream behavior ports
 
 Parts of Psyche's multi-bot runtime are adapted from open-source projects (source-code ports with modifications for Psyche's iOS architecture):
