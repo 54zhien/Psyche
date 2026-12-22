@@ -26,9 +26,18 @@ extension ChatStore {
         if result != SQLITE_OK {
             logger.error("Failed to open database at \(self.dbURL.path): \(result)")
         }
-        // Enable WAL mode for better concurrent read performance
+        // Enable WAL mode + SQLite performance PRAGMAs for iOS APFS:
+        // synchronous=NORMAL avoids full F_FULLFSYNC hardware barriers per commit
+        // (WAL-safe against app crashes, matching ProviderConfigDB/AlarmOffloadBridge),
+        // temp_store=MEMORY keeps sort/group-by temp tables off flash, cache_size=-16000
+        // gives 16 MB page cache, and mmap_size=64 MB accelerates read-heavy queries.
         exec("PRAGMA journal_mode=WAL")
+        exec("PRAGMA synchronous=NORMAL")
         exec("PRAGMA foreign_keys=ON")
+        exec("PRAGMA temp_store=MEMORY")
+        exec("PRAGMA cache_size=-16000")
+        exec("PRAGMA mmap_size=67108864")
+        exec("PRAGMA busy_timeout=5000")
     }
 
     nonisolated func createTables() {

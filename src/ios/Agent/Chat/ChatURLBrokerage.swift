@@ -81,11 +81,12 @@ enum PsycheURLMarker {
     /// ESC ] 1337 ; PsycheOpenURL = ... BEL
     /// Also accepts ST (ESC \) as terminator for robustness.
     static let pattern = "\u{1B}\\]1337;PsycheOpenURL=([^\u{07}\u{1B}]*)(?:\u{07}|\u{1B}\\\\)"
+    private static let compiledRegex = try? NSRegularExpression(pattern: pattern)
 
     /// Returns (cleaned text with markers removed, captured URL strings).
     static func extract(from text: String) -> (cleaned: String, urls: [String]) {
         guard text.contains("PsycheOpenURL="),
-              let regex = try? NSRegularExpression(pattern: pattern) else {
+              let regex = compiledRegex else {
             return (text, [])
         }
         let ns = text as NSString

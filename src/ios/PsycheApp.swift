@@ -178,8 +178,9 @@ struct PsycheApp: App {
         // .onAppear refresh) locks the sidebar title to the default even when the
         // user set a custom name. refreshCache() only reads the tiny SOUL.md file.
         SoulStore.refreshCache()
-        // Pre-warm KaTeX WKWebView as fallback for formulas SwiftMath can't render
-        KaTeXRenderer.shared.warmUp()
+        // KaTeX WKWebView initializes lazily on the first formula that SwiftMath
+        // cannot render (see KaTeXRenderer.processNextRequest), avoiding eager
+        // WebContent XPC process boot and ~20-40 MB RAM cost on every cold launch.
         // Pre-warm the biometric capability probe off the main thread. The
         // first LAContext.canEvaluatePolicy call cold-starts the
         // LocalAuthentication XPC daemon (~500 ms); without this it would run

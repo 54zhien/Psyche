@@ -194,6 +194,10 @@ final class MCPStore: ObservableObject {
         try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         if sqlite3_open(dbPath, &db) != SQLITE_OK {
             AppLogger(category: "MCPStore").error("Failed to open skills.db for MCP overrides")
+        } else {
+            sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil)
+            sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nil, nil, nil)
+            sqlite3_exec(db, "PRAGMA busy_timeout=5000", nil, nil, nil)
         }
     }
 

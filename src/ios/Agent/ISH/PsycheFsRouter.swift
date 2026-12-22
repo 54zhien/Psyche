@@ -36,14 +36,18 @@ final class PsycheFsRouter: @unchecked Sendable {
     ]
 
     /// Guest path prefixes that a Bot session routes into its own subtree.
-    /// `private_shared` is only added for Private Bots.
+    /// `privateBotBuckets` pre-includes `private_shared` to avoid per-syscall array copies.
     private static let botBuckets: [(linuxPrefix: String, hostSubdir: String)] = [
         (AIChatViewModel.psycheWorkspaceLinuxDir, "workspace"),
         (AIChatViewModel.psycheMemoryLinuxDir,    "memory"),
         (AIChatViewModel.psycheBrowserLinuxDir,   "browser"),
     ]
-    private static let privateSharedBucket =
-        (linuxPrefix: AIChatViewModel.psycheSharedLinuxDir, hostSubdir: "private_shared")
+    private static let privateBotBuckets: [(linuxPrefix: String, hostSubdir: String)] = [
+        (AIChatViewModel.psycheWorkspaceLinuxDir, "workspace"),
+        (AIChatViewModel.psycheMemoryLinuxDir,    "memory"),
+        (AIChatViewModel.psycheBrowserLinuxDir,   "browser"),
+        (AIChatViewModel.psycheSharedLinuxDir,    "private_shared"),
+    ]
 
     private let lock = NSLock()
     private var nextContext: UInt64 = 1
@@ -57,15 +61,13 @@ final class PsycheFsRouter: @unchecked Sendable {
     /// borrow a guest path.
     private var knownBotIds: Set<String> = []
 
-    /// Host base URL (~/Library/PsycheChat/psyche). Captured once at install time.
-    private let psycheBaseURL: URL
-    /// Host base URL for per-Bot directories. Captured once so a later App
-    /// Group path change cannot split forward and reverse routing.
-    private let botsRootURL: URL
+    /// Host base paths captured once at init to avoid per-syscall URL allocations.
+    private let psycheBasePath: String
+    private let botsBasePath: String
 
     private init() {
-        self.psycheBaseURL = AIChatViewModel.psychePersistentBase
-        self.botsRootURL = BotDirectoryLayout.botsRootURL
+        self.psycheBasePath = AIChatViewModel.psychePersistentBase.path
+        self.botsBasePath = BotDirectoryLayout.botsRootURL.path
     }
 
     /// Allocate a stable fs_context token for `sid`. Repeated calls with the
@@ -147,10 +149,17 @@ final class PsycheFsRouter: @unchecked Sendable {
     // MARK: - Translation
 
     /// The hook itself. Called on iSH worker threads, on the fakefs hot path.
-    /// MUST stay non-blocking — only a hash lookup + a few string ops.
+    /// MUST stay non-blocking — single lock lookup + direct string concat.
     private func translate(guestPath: String, fsContext: UInt64) -> String? {
-        guard fsContext != 0, let sid = sid(for: fsContext) else { return nil }
-        return hostPath(forGuest: guestPath, sid: sid)
+        guard fsContext != 0 else { return nil }
+        lock.lock()
+        guard let sid = contextToSid[fsContext] else {
+            lock.unlock()
+            return nil
+        }
+        let binding = sidToBotBinding[sid]
+        lock.unlock()
+        return resolveHostPath(forGuest: guestPath, sid: sid, binding: binding)
     }
 
     /// Resolve a guest path under one of the per-session buckets to its host
@@ -159,32 +168,27 @@ final class PsycheFsRouter: @unchecked Sendable {
     /// Used by Swift call sites that need the host path without going through
     /// iSH (e.g. NSFileCoordinator on attachments).
     func hostURL(forGuest guestPath: String, sid: String) -> URL? {
-        guard let path = hostPath(forGuest: guestPath, sid: sid) else { return nil }
+        let binding = botBinding(for: sid)
+        guard let path = resolveHostPath(forGuest: guestPath, sid: sid, binding: binding) else { return nil }
         return URL(fileURLWithPath: path)
     }
 
-    private func hostPath(forGuest guestPath: String, sid: String) -> String? {
+    private func resolveHostPath(forGuest guestPath: String, sid: String, binding: BotFsBinding?) -> String? {
         // A Bot-bound session gets its own workspace/memory/browser (and, for
         // Private Bots, private_shared) before the legacy per-session buckets
         // are consulted. `offloads` / `attachments` still fall through to the
         // session buckets below.
-        if let binding = botBinding(for: sid) {
-            var botBuckets = Self.botBuckets
-            if binding.isPrivate {
-                botBuckets.append(Self.privateSharedBucket)
-            }
-            for bucket in botBuckets {
+        if let binding {
+            let buckets = binding.isPrivate ? Self.privateBotBuckets : Self.botBuckets
+            for bucket in buckets {
                 let prefix = bucket.linuxPrefix
                 guard guestPath.hasPrefix(prefix) else { continue }
                 let prefixEnd = guestPath.index(guestPath.startIndex, offsetBy: prefix.count)
                 if prefixEnd != guestPath.endIndex && guestPath[prefixEnd] != "/" {
                     continue
                 }
-                let tail = String(guestPath[prefixEnd...])
-                return botsRootURL
-                    .appendingPathComponent(binding.botId, isDirectory: true)
-                    .appendingPathComponent(bucket.hostSubdir, isDirectory: true)
-                    .path + tail
+                let tail = guestPath[prefixEnd...]
+                return "\(botsBasePath)/\(binding.botId)/\(bucket.hostSubdir)\(tail)"
             }
         }
 
@@ -195,23 +199,19 @@ final class PsycheFsRouter: @unchecked Sendable {
             if prefixEnd != guestPath.endIndex && guestPath[prefixEnd] != "/" {
                 continue
             }
-            let tail = String(guestPath[prefixEnd...])
-            return psycheBaseURL
-                .appendingPathComponent(sid, isDirectory: true)
-                .appendingPathComponent(bucket.hostSubdir, isDirectory: true)
-                .path + tail
+            let tail = guestPath[prefixEnd...]
+            return "\(psycheBasePath)/\(sid)/\(bucket.hostSubdir)\(tail)"
         }
         return nil
     }
 
-    /// Reverse hook: given a host APFS path under <psycheBaseURL>/<sid>/<bucket>,
+    /// Reverse hook: given a host APFS path under <psycheBasePath>/<sid>/<bucket>,
     /// return the canonical guest path /var/psyche/<bucket>/<tail>.
     /// Returns nil if the path doesn't live under any per-session bucket
     /// (caller falls back to the static bind_mount_resolve table).
     private func reverse(hostPath: String) -> String? {
         // Per-Bot directories are checked first. F_GETPATH on iOS may resolve
         // /var → /private/var; normalize that the same way as the legacy base.
-        let botsBasePath = botsRootURL.path
         var botsStripped = hostPath
         if hostPath.hasPrefix("/private/var/") && botsBasePath.hasPrefix("/var/") {
             botsStripped = String(hostPath.dropFirst("/private".count))
@@ -242,15 +242,14 @@ final class PsycheFsRouter: @unchecked Sendable {
             }
         }
 
-        let basePath = psycheBaseURL.path
         // F_GETPATH on iOS may resolve /var → /private/var; normalize that
         // so a single prefix compare suffices.
         var stripped = hostPath
-        if hostPath.hasPrefix("/private/var/") && basePath.hasPrefix("/var/") {
+        if hostPath.hasPrefix("/private/var/") && psycheBasePath.hasPrefix("/var/") {
             stripped = String(hostPath.dropFirst("/private".count))
         }
-        guard stripped.hasPrefix(basePath + "/") else { return nil }
-        let rest = stripped.dropFirst(basePath.count + 1)  // "<sid>/<bucket>[/tail]"
+        guard stripped.hasPrefix(psycheBasePath + "/") else { return nil }
+        let rest = stripped.dropFirst(psycheBasePath.count + 1)  // "<sid>/<bucket>[/tail]"
         // Split into sid / bucket / tail
         let parts = rest.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count >= 2 else { return nil }

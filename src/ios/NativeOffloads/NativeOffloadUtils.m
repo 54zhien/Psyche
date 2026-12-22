@@ -128,8 +128,16 @@ NSDate *_Nullable noff_parse_date(NSString *str) {
 
 NSString *noff_format_date(NSDate *date) {
     if (!date) return @"";
-    NSISO8601DateFormatter *fmt = [[NSISO8601DateFormatter alloc] init];
-    fmt.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+    // Per-thread cached formatter avoids repeated ICU locale/calendar setup on
+    // every native offload response while staying completely lock-free.
+    static NSString *const kFmtKey = @"psyche.noff.iso8601FormatDate";
+    NSMutableDictionary *td = NSThread.currentThread.threadDictionary;
+    NSISO8601DateFormatter *fmt = td[kFmtKey];
+    if (!fmt) {
+        fmt = [[NSISO8601DateFormatter alloc] init];
+        fmt.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+        td[kFmtKey] = fmt;
+    }
     fmt.timeZone = [NSTimeZone localTimeZone];
     return [fmt stringFromDate:date];
 }

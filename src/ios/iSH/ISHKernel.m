@@ -80,6 +80,7 @@ static NSString *const AOJITEnabledDefaultsKey = @"aojitEnabled";
 #import "ScheduledOffload.h"
 #import "BrowserUseOffload.h"
 #import "DebugOffload.h"
+#import "FastToolsOffload.h"
 
 NSNotificationName const ISHProcessExitedNotification = @"ISHProcessExited";
 NSNotificationName const ISHTerminalOutputNotification = @"ISHTerminalOutput";
@@ -1439,6 +1440,7 @@ static void handle_process_exit(struct task *task, int code) {
     // RPC-backed subcommands inside the handler stay DEBUG-gated and
     // self-report as unavailable in Release.
     debug_offload_register();
+    fast_tools_offload_register();
 
     _isBooted = YES;
     NSLog(@"ISHKernel: Kernel initialized successfully");
@@ -2185,8 +2187,16 @@ static bool ish_path_translate_trampoline(const char *guest_path,
                                           uint64_t fs_context,
                                           char *out_host_path,
                                           size_t out_size) {
+    // Hot-path fast reject in pure C: 95%+ of Linux syscalls (/usr, /lib,
+    // /bin, /etc, /proc, /tmp) are outside /var/psyche/. Skipping
+    // @autoreleasepool + NSString + Swift bridging + NSLock here eliminates
+    // massive per-syscall overhead across Python/Node/git/BusyBox workloads.
+    if (fs_context == 0 || guest_path == NULL || out_host_path == NULL || out_size == 0)
+        return false;
+    if (strncmp(guest_path, "/var/psyche/", 12) != 0)
+        return false;
     void *raw = atomic_load_explicit(&g_path_translate_block, memory_order_acquire);
-    if (raw == NULL || guest_path == NULL || out_host_path == NULL || out_size == 0)
+    if (raw == NULL)
         return false;
     /* No retain/release dance: installPathTranslateHandler: never releases
      * a previously-installed block (see comment there), so this pointer
@@ -2219,8 +2229,14 @@ static _Atomic(void *) g_path_reverse_block = NULL;
 static bool ish_path_reverse_trampoline(const char *host_path,
                                         char *out_guest_path,
                                         size_t out_size) {
+    if (host_path == NULL || out_guest_path == NULL || out_size == 0)
+        return false;
+    // Fast reject paths outside PsycheChat/psyche and Psyche/bots before
+    // crossing into ObjC/Swift bridging.
+    if (strstr(host_path, "Psyche") == NULL)
+        return false;
     void *raw = atomic_load_explicit(&g_path_reverse_block, memory_order_acquire);
-    if (raw == NULL || host_path == NULL || out_guest_path == NULL || out_size == 0)
+    if (raw == NULL)
         return false;
     ISHPathReverseHandler handler = (__bridge ISHPathReverseHandler)raw;
     bool ok = false;

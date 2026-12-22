@@ -65,12 +65,27 @@ protocol SpeechControlling: AnyObject {
 /// `VoiceOutputPreferences`. It also MIRRORS the live read-aloud state
 /// (reading / paused / speed) from the active session so the home-screen capsule
 /// can render + control playback without owning a session vm.
+/// Lock-guarded boolean mirror so background SSE streaming tasks can read
+/// `VoiceOutputState.isEnabled` in ~2ns without hopping to MainActor on every token.
+private final class VoiceEnabledMirror: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Bool
+    init(_ initial: Bool) { self.value = initial }
+    func get() -> Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set(_ newValue: Bool) { lock.lock(); value = newValue; lock.unlock() }
+}
+
 @MainActor
 final class VoiceOutputState: ObservableObject {
     static let shared = VoiceOutputState()
 
+    nonisolated private static let enabledMirror = VoiceEnabledMirror(VoiceOutputPreferences.isEnabled)
+    /// Non-isolated fast read of `isEnabled` for high-frequency background loops.
+    nonisolated static var isEnabledFast: Bool { enabledMirror.get() }
+
     @Published var isEnabled: Bool {
         didSet {
+            Self.enabledMirror.set(isEnabled)
             guard oldValue != isEnabled else { return }
             VoiceLog.log("[VoiceOutputState] isEnabled \(oldValue) → \(isEnabled)")
             VoiceOutputPreferences.isEnabled = isEnabled
@@ -176,7 +191,9 @@ final class VoiceOutputState: ObservableObject {
     }
 
     private init() {
-        self.isEnabled = VoiceOutputPreferences.isEnabled
+        let initialEnabled = VoiceOutputPreferences.isEnabled
+        self.isEnabled = initialEnabled
+        Self.enabledMirror.set(initialEnabled)
         self.isMuted = VoiceOutputPreferences.isMuted
         registerLiveActivityToggleObserver()
     }

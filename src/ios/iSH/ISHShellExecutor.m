@@ -83,6 +83,10 @@ static const NSTimeInterval ISHShellExecutorStaleContextAge = 7200.0; // 2h
 /// Set once the run has been finalised (by exit OR by timeout), so the two
 /// paths cannot both finalise the same context. See +finalizeContext:.
 @property (atomic) BOOL didFinalize;
+/// Set by +processDidExit: so the last pipe reader reaching EOF can trigger
+/// immediate finalization (0ms wait) instead of idling for the 200ms fallback.
+@property (atomic) BOOL processExited;
+@property (atomic) int pendingExitCode;
 
 - (int *)stdoutPipe;
 - (int *)stderrPipe;
@@ -987,8 +991,25 @@ static int ISHDecodeWaitStatus(int status) {
           (unsigned long)outLen,
           (unsigned long)errLen);
 
-    // DO NOT set isCompleted yet — let reader threads drain remaining pipe data.
-    // Give readers 200ms to flush, then finalize.
+    // Record exit state so the last pipe reader exiting on EOF can finalize
+    // immediately (0ms delay). If both readers already finished draining,
+    // finalize immediately on main queue (preserving FIFO after any queued
+    // lineCallback blocks); otherwise keep the 200ms timer purely as a
+    // fallback cap (e.g. if a background grandchild inherited the pipe).
+    @synchronized(ctx) {
+        ctx.pendingExitCode = exitCode;
+        ctx.processExited = YES;
+    }
+
+    if (ctx.liveReaders <= 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self finalizeContext:ctx
+                         exitCode:exitCode
+                            error:ISHShellExecutorErrorNone];
+        });
+        return;
+    }
+
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC),
                    dispatch_get_main_queue(), ^{
         [self finalizeContext:ctx
@@ -1020,8 +1041,28 @@ static int ISHDecodeWaitStatus(int status) {
             // them. If the run was already finalised this is the close that
             // actually releases the descriptors. Using this reader's own
             // decrement result, so exactly one reader sees zero.
-            if (ctxRemaining <= 0 && ctx.isCompleted) {
-                [ctx closePipesIfNoReaders];
+            if (ctxRemaining <= 0) {
+                if (ctx.isCompleted) {
+                    [ctx closePipesIfNoReaders];
+                } else {
+                    BOOL shouldFastFinalize = NO;
+                    int code = 0;
+                    @synchronized(ctx) {
+                        if (ctx.processExited && !ctx.didFinalize) {
+                            shouldFastFinalize = YES;
+                            code = ctx.pendingExitCode;
+                        }
+                    }
+                    if (shouldFastFinalize) {
+                        // Both pipes reached EOF after process exit — finalize
+                        // immediately rather than sleeping out the 200ms backstop.
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            [self finalizeContext:ctx
+                                         exitCode:code
+                                            error:ISHShellExecutorErrorNone];
+                        });
+                    }
+                }
             }
             if (remaining < 0) {
                 NSLog(@"ISHShellExecutor[reader]: BUG — global reader count went negative (%d)", remaining);
@@ -1187,7 +1228,13 @@ static NSString *ISHDecodeUTF8Chunk(const uint8_t *b, NSUInteger len) {
 }
 
 + (void)readPipe:(int)fd context:(ISHShellExecutionContext *)ctx isStdErr:(BOOL)isStdErr {
-    char buffer[4096];
+    // 64 KB heap read buffer (0 stack pressure on 512 KB GCD worker stacks,
+    // 16x fewer read() syscalls and UTF-8 decode passes on large output).
+    static const size_t kReadBufSize = 65536;
+    char *heapBuf = (char *)malloc(kReadBufSize);
+    char fallbackBuf[4096];
+    char *buffer = heapBuf ? heapBuf : fallbackBuf;
+    size_t bufferCap = heapBuf ? kReadBufSize : sizeof(fallbackBuf);
     NSMutableString *lineBuffer = [NSMutableString string];
     NSMutableString *outputBuffer = isStdErr ? ctx.stderrBuffer : ctx.stdoutBuffer;
     NSMutableData *pendingBytes = [NSMutableData data];
@@ -1214,69 +1261,75 @@ static NSString *ISHDecodeUTF8Chunk(const uint8_t *b, NSUInteger len) {
     NSDate *readerDeadline = [NSDate dateWithTimeIntervalSinceNow:
                               ISHShellExecutorReaderMaxLifetime];
 
-    while (!ctx.isCompleted) {
-        if ([readerDeadline timeIntervalSinceNow] <= 0) {
-            NSLog(@"ISHShellExecutor[reader]: %s hit the %.0fs lifetime cap for pid=%d "
-                  @"(isCompleted=%d) — abandoning to protect the thread pool",
-                  streamName, (double)ISHShellExecutorReaderMaxLifetime,
-                  ctx.guestPid, ctx.isCompleted);
-            break;
-        }
-
-        // poll with 500ms timeout so we periodically check isCompleted
-        int pr = poll(&pfd, 1, 500);
-
-        if (pr < 0) {
-            if (errno == EINTR) continue;
-            NSLog(@"ISHShellExecutor[reader]: %s poll error (errno=%d) for pid=%d", streamName, errno, ctx.guestPid);
-            break; // poll error
-        }
-
-        if (pr == 0) {
-            // Timeout — just loop back to check isCompleted
-            idlePollCount++;
-            // Log every 10s (20 x 500ms) of idle
-            if (idlePollCount % 20 == 0) {
-                NSLog(@"ISHShellExecutor[reader]: %s idle for %ds, pid=%d still running (no output, no exit)",
-                      streamName, idlePollCount / 2, ctx.guestPid);
+    @try {
+        while (!ctx.isCompleted) {
+            if ([readerDeadline timeIntervalSinceNow] <= 0) {
+                NSLog(@"ISHShellExecutor[reader]: %s hit the %.0fs lifetime cap for pid=%d "
+                      @"(isCompleted=%d) — abandoning to protect the thread pool",
+                      streamName, (double)ISHShellExecutorReaderMaxLifetime,
+                      ctx.guestPid, ctx.isCompleted);
+                break;
             }
-            continue;
-        }
 
-        idlePollCount = 0; // reset on any activity
+            // poll with 500ms timeout so we periodically check isCompleted
+            int pr = poll(&pfd, 1, 500);
 
-        // POLLHUP/POLLERR without POLLIN means pipe closed
-        if ((pfd.revents & (POLLHUP | POLLERR)) && !(pfd.revents & POLLIN)) {
-            NSLog(@"ISHShellExecutor[reader]: %s pipe closed (revents=0x%x) for pid=%d", streamName, pfd.revents, ctx.guestPid);
-            break;
-        }
-
-        ssize_t bytesRead = read(fd, buffer, sizeof(buffer) - 1);
-
-        if (bytesRead > 0) {
-            [pendingBytes appendBytes:buffer length:bytesRead];
-
-            // [T-shell-utf8-partial-lead] Decode what is complete; an
-            // incomplete trailing sequence stays in pendingBytes.
-            [lineBuffer appendString:[self decodeShellOutputFromPending:pendingBytes isFinal:NO]];
-
-            // Process complete lines
-            [self processLines:lineBuffer
-                       context:ctx
-                  outputBuffer:outputBuffer
-                      isStdErr:isStdErr];
-
-        } else if (bytesRead == 0) {
-            // EOF - pipe closed
-            NSLog(@"ISHShellExecutor[reader]: %s EOF for pid=%d", streamName, ctx.guestPid);
-            break;
-        } else {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                continue; // spurious wakeup, poll again
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                NSLog(@"ISHShellExecutor[reader]: %s poll error (errno=%d) for pid=%d", streamName, errno, ctx.guestPid);
+                break; // poll error
             }
-            NSLog(@"ISHShellExecutor[reader]: %s read error (errno=%d) for pid=%d", streamName, errno, ctx.guestPid);
-            break;
+
+            if (pr == 0) {
+                // Timeout — just loop back to check isCompleted
+                idlePollCount++;
+                // Log every 10s (20 x 500ms) of idle
+                if (idlePollCount % 20 == 0) {
+                    NSLog(@"ISHShellExecutor[reader]: %s idle for %ds, pid=%d still running (no output, no exit)",
+                          streamName, idlePollCount / 2, ctx.guestPid);
+                }
+                continue;
+            }
+
+            idlePollCount = 0; // reset on any activity
+
+            // POLLHUP/POLLERR without POLLIN means pipe closed
+            if ((pfd.revents & (POLLHUP | POLLERR)) && !(pfd.revents & POLLIN)) {
+                NSLog(@"ISHShellExecutor[reader]: %s pipe closed (revents=0x%x) for pid=%d", streamName, pfd.revents, ctx.guestPid);
+                break;
+            }
+
+            ssize_t bytesRead = read(fd, buffer, bufferCap - 1);
+
+            if (bytesRead > 0) {
+                @autoreleasepool {
+                    [pendingBytes appendBytes:buffer length:bytesRead];
+
+                    // [T-shell-utf8-partial-lead] Decode what is complete; an
+                    // incomplete trailing sequence stays in pendingBytes.
+                    [lineBuffer appendString:[self decodeShellOutputFromPending:pendingBytes isFinal:NO]];
+
+                    // Process complete lines
+                    [self processLines:lineBuffer
+                               context:ctx
+                          outputBuffer:outputBuffer
+                              isStdErr:isStdErr];
+                }
+
+            } else if (bytesRead == 0) {
+                // EOF - pipe closed
+                NSLog(@"ISHShellExecutor[reader]: %s EOF for pid=%d", streamName, ctx.guestPid);
+                break;
+            } else {
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    continue; // spurious wakeup, poll again
+                }
+                NSLog(@"ISHShellExecutor[reader]: %s read error (errno=%d) for pid=%d", streamName, errno, ctx.guestPid);
+                break;
+            }
         }
+    } @finally {
+        free(heapBuf);
     }
 
     // Flush any remaining pending bytes (incomplete UTF-8 at EOF)
@@ -1291,8 +1344,9 @@ static NSString *ISHDecodeUTF8Chunk(const uint8_t *b, NSUInteger len) {
         }
 
         if (ctx.lineCallback) {
+            NSString *tailCopy = [lineBuffer copy];
             dispatch_async(dispatch_get_main_queue(), ^{
-                ctx.lineCallback([lineBuffer copy], isStdErr);
+                ctx.lineCallback(tailCopy, isStdErr);
             });
         }
     }
@@ -1303,30 +1357,44 @@ static NSString *ISHDecodeUTF8Chunk(const uint8_t *b, NSUInteger len) {
         outputBuffer:(NSMutableString *)outputBuffer
             isStdErr:(BOOL)isStdErr {
 
-    while (YES) {
-        NSRange newlineRange = [lineBuffer rangeOfString:@"\n"];
+    // Single-pass O(N) newline scan: avoids O(N^2) deleteCharactersInRange(0, ...)
+    // per line, coalesces @synchronized(outputBuffer) to one append per chunk,
+    // and batches lineCallback delivery into one main-queue hop per read chunk.
+    NSUInteger totalLen = lineBuffer.length;
+    if (totalLen == 0) return;
+
+    NSUInteger cursor = 0;
+    ISHShellLineCallback cb = ctx.lineCallback;
+    NSMutableArray<NSString *> *batchLines = cb ? [NSMutableArray array] : nil;
+
+    while (cursor < totalLen) {
+        NSRange searchRange = NSMakeRange(cursor, totalLen - cursor);
+        NSRange newlineRange = [lineBuffer rangeOfString:@"\n" options:0 range:searchRange];
         if (newlineRange.location == NSNotFound) {
             break;
         }
-
-        // Extract line without newline
-        NSString *line = [lineBuffer substringToIndex:newlineRange.location];
-
-        // Remove processed line from buffer
-        [lineBuffer deleteCharactersInRange:NSMakeRange(0, newlineRange.location + 1)];
-
-        // Add to output buffer
-        @synchronized(outputBuffer) {
-            [outputBuffer appendString:line];
-            [outputBuffer appendString:@"\n"];
+        if (batchLines) {
+            NSRange lineRange = NSMakeRange(cursor, newlineRange.location - cursor);
+            [batchLines addObject:[lineBuffer substringWithRange:lineRange]];
         }
+        cursor = newlineRange.location + 1;
+    }
 
-        // Call line callback
-        if (ctx.lineCallback) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                ctx.lineCallback(line, isStdErr);
-            });
-        }
+    if (cursor == 0) return;
+
+    NSString *completedChunk = [lineBuffer substringToIndex:cursor];
+    [lineBuffer deleteCharactersInRange:NSMakeRange(0, cursor)];
+
+    @synchronized(outputBuffer) {
+        [outputBuffer appendString:completedChunk];
+    }
+
+    if (cb && batchLines.count > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            for (NSString *line in batchLines) {
+                cb(line, isStdErr);
+            }
+        });
     }
 }
 

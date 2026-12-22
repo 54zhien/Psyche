@@ -20,6 +20,15 @@ on:
         options:
           - Release
           - Debug
+      aojit_mode:
+        description: "AOJIT native ARM64 image set (core=8 key modules, full=23 modules, off=stub)"
+        required: false
+        default: "core"
+        type: choice
+        options:
+          - core
+          - full
+          - off
 
 permissions:
   contents: write
@@ -27,6 +36,11 @@ permissions:
 concurrency:
   group: ios-build-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # Pin ish-arm64 to an explicit commit SHA so CI builds stay reproducible and
+  # never silently drift out of sync with AOJIT ABI expectations.
+  ISH_ARM64_SHA: 8a61cd5d3a6e226d6a56cfd556123b8658225f69
 
 jobs:
   build-ios:
@@ -37,6 +51,18 @@ jobs:
     steps:
       - name: Checkout Psyche
         uses: actions/checkout@v4
+
+      - name: Run test storage isolation static check
+        run: python3 -I scripts/ios-unit-tests/static_check.py
+
+      - name: Run psyche-mcp-cli Python unit tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mcp-test-venv"
+          "$RUNNER_TEMP/mcp-test-venv/bin/pip" install --quiet httpx
+          "$RUNNER_TEMP/mcp-test-venv/bin/python" -B -m unittest discover -s scripts/tests/psyche-mcp-cli -v
 
       - name: Select Xcode 26
         id: xcode
@@ -298,13 +324,11 @@ jobs:
           cache: true
           cache-dependency-path: deps/rclone-mobile/go.sum
 
-      - name: Resolve ish-arm64 HEAD SHA
-        id: ish_sha
+      - name: Run rclone-mobile Go unit tests
+        working-directory: deps/rclone-mobile
         run: |
           set -euo pipefail
-          SHA=$(git ls-remote https://github.com/54zhien/ish-arm64.git HEAD | awk '{print $1}')
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "ish-arm64 HEAD: $SHA"
+          go test -tags ts_omit_logtail,ts_omit_portmapper ./netfs ./nethub ./rcloneroute ./tsnet
 
       - name: Restore native dependencies cache
         id: deps-cache
@@ -316,7 +340,7 @@ jobs:
             deps/resources
             deps/frameworks
             deps/lame-build
-          key: ios-native-deps-v1-xcode${{ steps.xcode.outputs.version }}-${{ steps.ish_sha.outputs.sha }}-${{ hashFiles('deps/build_*.sh', 'deps/prepare_alpine_rootfs.sh', 'deps/rclone-mobile/go.sum', 'deps/ffmpeg-patch/**') }}
+          key: ios-native-deps-v1-xcode${{ steps.xcode.outputs.version }}-${{ env.ISH_ARM64_SHA }}-${{ hashFiles('deps/build_*.sh', 'deps/prepare_alpine_rootfs.sh', 'deps/rclone-mobile/go.sum', 'deps/ffmpeg-patch/**') }}
 
       - name: Install native build tools (on cache miss)
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -325,12 +349,16 @@ jobs:
           brew install meson ninja llvm lld libarchive pkg-config
           echo "/opt/homebrew/opt/lld/bin" >> "$GITHUB_PATH"
 
-      - name: Clone ish-arm64 into deps/ish (on cache miss)
+      - name: Clone pinned ish-arm64 into deps/ish (on cache miss)
         if: steps.deps-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           rm -rf deps/ish
-          git clone --depth 1 --recursive --branch master https://github.com/54zhien/ish-arm64.git deps/ish
+          git init deps/ish
+          git -C deps/ish remote add origin https://github.com/54zhien/ish-arm64.git
+          git -C deps/ish fetch --depth 1 origin "${{ env.ISH_ARM64_SHA }}"
+          git -C deps/ish checkout --detach FETCH_HEAD
+          git -C deps/ish submodule update --init --recursive
 
       - name: Build LAME & FFmpeg (on cache miss)
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -363,6 +391,48 @@ jobs:
             deps/frameworks
             deps/lame-build
           key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+
+      - name: Restore AOJIT native images cache
+        id: aojit-cache
+        if: (inputs.aojit_mode || 'core') != 'off'
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/aot-cache/libish_aot.a
+          key: ios-aojit-v1-xcode${{ steps.xcode.outputs.version }}-${{ env.ISH_ARM64_SHA }}-${{ inputs.aojit_mode || 'core' }}-${{ hashFiles('deps/prepare_alpine_rootfs.sh', 'deps/build_aot.sh', 'deps/aot/tools/**') }}
+
+      - name: Build or fetch AOJIT native ARM64 images (on AOJIT cache miss)
+        if: (inputs.aojit_mode || 'core') != 'off' && steps.aojit-cache.outputs.cache-hit != 'true'
+        env:
+          AOJIT_MODE: ${{ inputs.aojit_mode || 'core' }}
+          AOJIT_ARCHIVE_URL: ${{ vars.AOJIT_ARCHIVE_URL || '' }}
+        run: |
+          set -euo pipefail
+          if [ ! -d deps/ish ]; then
+            brew install meson ninja libarchive || true
+            rm -rf deps/ish
+            git init deps/ish
+            git -C deps/ish remote add origin https://github.com/54zhien/ish-arm64.git
+            git -C deps/ish fetch --depth 1 origin "${{ env.ISH_ARM64_SHA }}"
+            git -C deps/ish checkout --detach FETCH_HEAD
+            git -C deps/ish submodule update --init --recursive
+          fi
+          bash ./deps/aot/tools/record_ci.sh
+          mkdir -p deps/aot-cache
+          cp deps/libs/libish_aot.a deps/aot-cache/libish_aot.a
+
+      - name: Save AOJIT native images cache
+        if: (inputs.aojit_mode || 'core') != 'off' && steps.aojit-cache.outputs.cache-hit != 'true' && hashFiles('deps/aot-cache/libish_aot.a') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: deps/aot-cache/libish_aot.a
+          key: ${{ steps.aojit-cache.outputs.cache-primary-key }}
+
+      - name: Apply cached AOJIT archive
+        if: (inputs.aojit_mode || 'core') != 'off' && steps.aojit-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          cp deps/aot-cache/libish_aot.a deps/libs/libish_aot.a
+          ls -lh deps/libs/libish_aot.a
 
       - name: Ensure ProviderCustomization.xcconfig exists
         run: |

@@ -27,8 +27,27 @@ OUTPUT_DIR="$SCRIPT_DIR/resources"
 CACHE_DIR="$SCRIPT_DIR/.cache"
 
 # Alpine configuration - aarch64 for ARM64 emulation
-ALPINE_VERSION="${1:-3.21}"
-ALPINE_MINOR="0"
+# Default stays 3.21.0 to match AOJIT bundled core build-ids; pass e.g.
+# `./prepare_alpine_rootfs.sh 3.22` (or `3.22.1`) to build a newer rootfs.
+ALPINE_ARG="${1:-3.21}"
+if [[ "$ALPINE_ARG" == *.*.* ]]; then
+    ALPINE_VERSION="${ALPINE_ARG%.*}"
+    ALPINE_MINOR="${ALPINE_ARG##*.}"
+else
+    ALPINE_VERSION="$ALPINE_ARG"
+    if [ "$ALPINE_VERSION" = "3.21" ] || ! [[ "$ALPINE_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        ALPINE_MINOR="0"
+    else
+        # Auto-resolve the latest patch release from Alpine's official YAML manifest
+        LATEST_VER="$(curl -fsSL "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/aarch64/latest-releases.yaml" 2>/dev/null \
+            | awk '/flavor: alpine-minirootfs/{f=1} f && /version:/{print $2; exit}' || true)"
+        if [[ "$LATEST_VER" == "${ALPINE_VERSION}."* ]]; then
+            ALPINE_MINOR="${LATEST_VER##*.}"
+        else
+            ALPINE_MINOR="0"
+        fi
+    fi
+fi
 ALPINE_ARCH="aarch64"  # ARM64 for iSH-ARM64 emulation
 ALPINE_MIRROR="https://dl-cdn.alpinelinux.org/alpine"
 
@@ -231,6 +250,12 @@ alias ll='ls -la'
 alias la='ls -A'
 alias l='ls -CF'
 alias grep='grep --color=auto'
+
+# Native iOS fast tools (registered at /usr/local/bin by Psyche on boot):
+#   psyche-search   Native multi-threaded file & text search (rg-compatible)
+#   psyche-fetch    Native Apple NSURLSession HTTP/2+3 client
+#   psyche-json     Native JSON query, filter & surgical edit tool
+#   psyche-archive  Native libcompression zip/unzip/gzip/gunzip/tar tool
 
 cd ~
 EOF

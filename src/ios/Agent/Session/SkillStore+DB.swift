@@ -18,6 +18,10 @@ extension SkillStore {
         try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         if sqlite3_open(dbPath, &db) != SQLITE_OK {
             print("[SkillStore] Failed to open skills.db")
+        } else {
+            sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil)
+            sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nil, nil, nil)
+            sqlite3_exec(db, "PRAGMA busy_timeout=5000", nil, nil, nil)
         }
     }
 

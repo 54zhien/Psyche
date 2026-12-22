@@ -106,6 +106,22 @@ private final class StreamStallWatchdog: @unchecked Sendable {
     }
 }
 
+private final class DiagTimestampFormatterBox: @unchecked Sendable {
+    static let shared = DiagTimestampFormatterBox()
+    private let lock = NSLock()
+    private let fmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
+    func string(from date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return fmt.string(from: date)
+    }
+}
+
 // MARK: - Background SSE Stream Processing
 
 extension AIChatViewModel {
@@ -117,9 +133,7 @@ extension AIChatViewModel {
     /// when the line is flushed; these are captured at the measurement point,
     /// which is what makes "was Task.sleep stretched?" answerable.
     nonisolated static func diagTimestamp(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss.SSS"
-        return fmt.string(from: date)
+        DiagTimestampFormatterBox.shared.string(from: date)
     }
 
     /// Foreground/background at the instant the watchdog fired. If the app was
@@ -655,9 +669,9 @@ extension AIChatViewModel {
                     // Streaming TTS: speak completed sentences as they arrive. Don't
                     // gate on the start-time `speakEnabled` snapshot — read it live
                     // so toggling read-replies ON mid-reply takes effect this turn.
-                    // `speakQueued` itself re-checks `canSpeakNow`, so when off this
-                    // just advances the spoken offset cheaply.
-                    let liveSpeak = await MainActor.run { self.speakEnabled }
+                    // Uses a lock-guarded nonisolated mirror (~2ns) instead of awaiting
+                    // MainActor.run on every single SSE token (50-200x/sec).
+                    let liveSpeak = VoiceOutputState.isEnabledFast
                     if liveSpeak {
                         // On the FIRST textDelta of this TURN, clear THIS session's
                         // previous reply from the TTS queue so the new content takes

@@ -263,11 +263,14 @@ extension AIChatViewModel {
         //   Literal ESC     \033  (bare, not followed by anything matched above)
         guard crFolded.contains("\u{1B}") else { return crFolded }
 
-        // Single NSRegularExpression is cheap to apply; pattern is anchored to ESC.
-        let pattern = "\u{1B}(?:\\[[0-9;]*[A-Za-z@`]|\\][^\u{07}\u{1B}]*(?:\u{07}|\u{1B}\\\\)|[@-Z\\\\-_]|\u{1B})"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return crFolded }
+        guard let regex = Self.ansiEscapeRegex else { return crFolded }
         let range = NSRange(crFolded.startIndex..., in: crFolded)
         return regex.stringByReplacingMatches(in: crFolded, range: range, withTemplate: "")
     }
+
+    private static let ansiEscapeRegex: NSRegularExpression? = {
+        let pattern = "\u{1B}(?:\\[[0-9;]*[A-Za-z@`]|\\][^\u{07}\u{1B}]*(?:\u{07}|\u{1B}\\\\)|[@-Z\\\\-_]|\u{1B})"
+        return try? NSRegularExpression(pattern: pattern)
+    }()
 
 }

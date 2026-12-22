@@ -420,6 +420,8 @@
 		E5L200CG2 /* ConfigOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200CG1 /* ConfigOffload.m */; };
 		E5L200CG4 /* ConfigOffloadBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5L200CG3 /* ConfigOffloadBridge.swift */; };
 		E5L200DB2 /* DebugOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200DB1 /* DebugOffload.m */; };
+		E5L200FT2 /* FastToolsOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200FT1 /* FastToolsOffload.m */; };
+		E5L200FT4 /* FastToolsOffloadBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5L200FT3 /* FastToolsOffloadBridge.swift */; };
 		E5L200NF2 /* NFCOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200NF1 /* NFCOffload.m */; };
 		E5L200SS2 /* SessionsOffload.m in Sources */ = {isa = PBXBuildFile; fileRef = E5L200SS1 /* SessionsOffload.m */; };
 		E5L200SS4 /* SessionsOffloadBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5L200SS3 /* SessionsOffloadBridge.swift */; };
@@ -1338,6 +1340,9 @@
 		E5L200CG3 /* ConfigOffloadBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigOffloadBridge.swift; sourceTree = "<group>"; };
 		E5L200DB0 /* DebugOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DebugOffload.h; sourceTree = "<group>"; };
 		E5L200DB1 /* DebugOffload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DebugOffload.m; sourceTree = "<group>"; };
+		E5L200FT0 /* FastToolsOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FastToolsOffload.h; sourceTree = "<group>"; };
+		E5L200FT1 /* FastToolsOffload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FastToolsOffload.m; sourceTree = "<group>"; };
+		E5L200FT3 /* FastToolsOffloadBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastToolsOffloadBridge.swift; sourceTree = "<group>"; };
 		E5L200NF0 /* NFCOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NFCOffload.h; sourceTree = "<group>"; };
 		E5L200NF1 /* NFCOffload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NFCOffload.m; sourceTree = "<group>"; };
 		E5L200SS0 /* SessionsOffload.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SessionsOffload.h; sourceTree = "<group>"; };
@@ -2436,6 +2441,9 @@
 				E5L200BU3 /* BrowserUseOffloadBridge.swift */,
 				E5L200DB0 /* DebugOffload.h */,
 				E5L200DB1 /* DebugOffload.m */,
+				E5L200FT0 /* FastToolsOffload.h */,
+				E5L200FT1 /* FastToolsOffload.m */,
+				E5L200FT3 /* FastToolsOffloadBridge.swift */,
 				E5L2000E0 /* PlayerOffload.h */,
 				E5L2000E1 /* PlayerOffload.m */,
 				E5L2000E3 /* PlayerOffloadBridge.swift */,
@@ -3706,6 +3714,8 @@
 				E5L200BU2 /* BrowserUseOffload.m in Sources */,
 				E5L200BU4 /* BrowserUseOffloadBridge.swift in Sources */,
 				E5L200DB2 /* DebugOffload.m in Sources */,
+				E5L200FT2 /* FastToolsOffload.m in Sources */,
+				E5L200FT4 /* FastToolsOffloadBridge.swift in Sources */,
 				E5L2000E2 /* PlayerOffload.m in Sources */,
 				E5L2000E4 /* PlayerOffloadBridge.swift in Sources */,
 				E5L2000F2 /* ModelUseOffload.m in Sources */,
