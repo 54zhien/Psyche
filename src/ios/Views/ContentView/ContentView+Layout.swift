@@ -2,6 +2,7 @@ import SwiftUI
 
 enum HomeNavRoute: Hashable {
     case room(String)
+    case inbox
 }
 
 enum HomeFilterKind: String, CaseIterable, Identifiable {
@@ -64,6 +65,20 @@ extension ContentView {
         switch route {
         case .room(let roomId):
             BotRoomChatView(roomId: roomId)
+        case .inbox:
+            HomeInboxView(
+                sessions: sessions,
+                onOpenBot: { botId in
+                    guard let bot = botStore.bot(id: botId) else { return }
+                    openBot(bot)
+                },
+                onOpenRoom: { roomId in
+                    openRoom(roomId)
+                },
+                onOpenSession: { sessionId in
+                    switchToSession(sessionId, animated: true)
+                }
+            )
         }
     }
 

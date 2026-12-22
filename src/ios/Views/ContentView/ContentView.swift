@@ -175,7 +175,6 @@ struct ContentView: View {
     @State var segmentsSheetBot: BotProfile? = nil
     @State var deletingBot: BotProfile? = nil
     @State var activeHomeFilter: HomeFilterKind? = nil
-    @State var isFilterBarExpanded: Bool = false
     @State var showNewRoomSheet: Bool = false
     @State var roomSettingsRoom: BotRoom? = nil
     @State var roomLastMessagePreviews: [String: String] = [:]

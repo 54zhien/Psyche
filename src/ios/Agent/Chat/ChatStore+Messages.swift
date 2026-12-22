@@ -16,6 +16,16 @@ import os.log
 
 private let logger = AppLogger(category: "ChatStore")
 
+/// Latest unresolved model/turn error persisted on a session's tail message.
+/// `error_info` is device-local and lives only on the row where a turn ended
+/// with an error; retrying or starting a new turn clears it, so a hit means
+/// the session's most recent turn is still in a failed state.
+struct PersistedSessionError: Sendable, Equatable {
+    let sessionId: String
+    let error: String
+    let createdAt: Date
+}
+
 extension ChatStore {
     // MARK: - Message CRUD
 
@@ -214,6 +224,46 @@ extension ChatStore {
             excerpts.append(SessionMenuExcerpt(isUser: String(cString: role) == "user", text: String(text.prefix(1400))))
         }
         return Array(excerpts.reversed())
+    }
+
+    /// Returns the persisted error for every session whose newest message row
+    /// still carries `error_info` (the transcript's tail ordering).
+    func loadLatestSessionErrors() -> [PersistedSessionError] {
+        let sql = """
+            SELECT m.session_id, m.error_info, m.created_at
+            FROM messages m
+            WHERE m.error_info IS NOT NULL
+              AND TRIM(m.error_info) != ''
+              AND m.id = (
+                  SELECT m2.id FROM messages m2
+                  WHERE m2.session_id = m.session_id
+                  ORDER BY m2.sort_order DESC, m2.created_at DESC, m2.id DESC
+                  LIMIT 1
+              )
+            ORDER BY m.created_at DESC
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            let errMsg = sqlite3_errmsg(db).map { String(cString: $0) } ?? "unknown"
+            logger.error("[ChatStore.loadLatestSessionErrors] sqlite3_prepare_v2 FAILED: \(errMsg)")
+            sqlite3_finalize(stmt)
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+        var results: [PersistedSessionError] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let sidC = sqlite3_column_text(stmt, 0),
+                  let errC = sqlite3_column_text(stmt, 1) else { continue }
+            let error = String(cString: errC).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !error.isEmpty else { continue }
+            let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
+            results.append(PersistedSessionError(
+                sessionId: String(cString: sidC),
+                error: error,
+                createdAt: createdAt
+            ))
+        }
+        return results
     }
 
     func loadMessages(sessionId: String) -> [RawMessage] {

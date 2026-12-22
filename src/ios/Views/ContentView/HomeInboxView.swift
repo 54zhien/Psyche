@@ -1,0 +1,268 @@
+//
+//  HomeInboxView.swift
+//  Psyche - Home inbox: Bot approvals, pending replies, and model errors
+//
+//  Pushed from the Home bottom dock. Reads live stores directly and refreshes
+//  persisted turn errors from ChatStore while visible.
+//
+
+import SwiftUI
+
+struct HomeInboxView: View {
+    let sessions: [ChatSession]
+    let onOpenBot: (String) -> Void
+    let onOpenRoom: (String) -> Void
+    let onOpenSession: (String) -> Void
+
+    @ObservedObject private var botStore = BotStore.shared
+    @ObservedObject private var botRoomStore = BotRoomStore.shared
+    @ObservedObject private var approvalCenter = BotApprovalCenter.shared
+    @ObservedObject private var userAskCenter = UserAskCenter.shared
+    @State private var persistedErrors: [PersistedSessionError] = []
+    @State private var refreshTick = 0
+
+    private var items: [HomeInboxItem] {
+        HomeInboxResolver.items(
+            bots: botStore.bots,
+            sessions: sessions,
+            rooms: botRoomStore.rooms,
+            pendingApprovals: approvalCenter.pending,
+            pendingAsks: Array(userAskCenter.asks.values),
+            persistedErrors: persistedErrors
+        )
+    }
+
+    private var errorRefreshKey: String {
+        let newest = sessions.map(\.updatedAt.timeIntervalSince1970).max() ?? 0
+        return "\(refreshTick)|\(sessions.count)|\(newest)"
+    }
+
+    var body: some View {
+        let allItems = items
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if allItems.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(HomeInboxItemKind.allCases) { kind in
+                        let section = allItems.filter { $0.kind == kind }
+                        if !section.isEmpty {
+                            sectionHeader(kind)
+                            ForEach(section) { item in
+                                inboxRow(item)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+        .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
+        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .navigationTitle(Text("Inbox"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { refreshTick &+= 1 }
+        .task(id: errorRefreshKey) {
+            await refreshPersistedErrors()
+        }
+    }
+
+    @MainActor
+    private func refreshPersistedErrors() async {
+        let loaded = await ChatStore.shared.loadLatestSessionErrors()
+        guard !Task.isCancelled else { return }
+        persistedErrors = loaded
+    }
+
+    // MARK: - Sections
+
+    private var emptyState: some View {
+        VStack(spacing: PsycheSpacing.smPlus) {
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 30, weight: .medium))
+                .foregroundStyle(PsycheColors.textSecondary)
+                .accessibilityHidden(true)
+            Text("You're All Caught Up")
+                .font(PsycheTypography.titleMedium)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .multilineTextAlignment(.center)
+            Text("Bots that need a reply, approval, or hit an error will show up here.")
+                .font(PsycheTypography.bodySmall)
+                .foregroundStyle(PsycheColors.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 56)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func sectionHeader(_ kind: HomeInboxItemKind) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: kind.iconName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(kind.tint)
+                .accessibilityHidden(true)
+            Text(kind.sectionTitle)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(PsycheColors.textSecondary)
+        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: - Rows
+
+    private func inboxRow(_ item: HomeInboxItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                open(item)
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    ZStack {
+                        Circle().fill(item.kind.tint.opacity(0.14))
+                        Image(systemName: item.kind.iconName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(item.kind.tint)
+                    }
+                    .frame(width: 34, height: 34)
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(verbatim: item.title)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(PsycheColors.textPrimary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let timestamp = item.timestamp {
+                                Text(timestamp, style: .relative)
+                                    .font(PsycheTypography.labelSmall)
+                                    .foregroundStyle(PsycheColors.textTertiary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        if let code = item.codeDetail, !code.isEmpty {
+                            Text(verbatim: code)
+                                .font(PsycheTypography.code)
+                                .foregroundStyle(PsycheColors.textSecondary)
+                                .lineLimit(3)
+                                .truncationMode(.middle)
+                                .multilineTextAlignment(.leading)
+                        }
+                        if !item.detail.isEmpty {
+                            Text(verbatim: item.detail)
+                                .font(PsycheTypography.bodySmall)
+                                .foregroundStyle(PsycheColors.textSecondary)
+                                .lineLimit(4)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PsycheColors.textTertiary)
+                        .padding(.top, 3)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("Opens the Bot or group chat"))
+
+            if let approvalId = item.approvalId {
+                approvalButtons(approvalId: approvalId)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            cardShape.fill(PsycheSettingsHairline.cardFill)
+        }
+        .overlay {
+            cardShape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+    }
+
+    private func approvalButtons(approvalId: String) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                approvalCenter.deny(id: approvalId)
+            } label: {
+                Text("Deny")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PsycheColors.statusErrorText)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(Capsule().fill(PsycheColors.statusErrorBg))
+            }
+            .buttonStyle(PsychePressableButtonStyle())
+
+            Button {
+                approvalCenter.approve(id: approvalId)
+            } label: {
+                Text("Allow")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .padding(.horizontal, 18)
+                    .frame(height: 36)
+                    .background(Capsule().fill(PsycheColors.interactivePrimaryBg))
+            }
+            .buttonStyle(PsychePressableButtonStyle())
+
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 46)
+    }
+
+    // MARK: - Navigation
+
+    private func open(_ item: HomeInboxItem) {
+        switch item.target {
+        case .bot(let botId):
+            guard !botId.isEmpty else { return }
+            onOpenBot(botId)
+        case .room(let roomId):
+            guard !roomId.isEmpty else { return }
+            onOpenRoom(roomId)
+        case .session(let sessionId):
+            guard !sessionId.isEmpty else { return }
+            onOpenSession(sessionId)
+        }
+    }
+}
+
+private extension HomeInboxItemKind {
+    var sectionTitle: LocalizedStringKey {
+        switch self {
+        case .approval: return "Needs Permission"
+        case .needsReply: return "Needs Reply"
+        case .error: return "Errors"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .approval: return "hand.raised.fill"
+        case .needsReply: return "questionmark.bubble.fill"
+        case .error: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .approval: return PsycheColors.statusWarningText
+        case .needsReply: return PsycheColors.textAccent
+        case .error: return PsycheColors.statusErrorText
+        }
+    }
+}

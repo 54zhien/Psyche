@@ -18717,6 +18717,23 @@
         }
       }
     },
+    "A Bot is waiting for your reply." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Bot is waiting for your reply."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一个 Bot 正在等你回复。"
+          }
+        }
+      }
+    },
     "A Linux server or NAS you access over SSH" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19052,6 +19069,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已有備份正在進行，請等待完成後再試一次。"
+          }
+        }
+      }
+    },
+    "A bot is waiting for your reply." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A bot is waiting for your reply."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一个 Bot 正在等你回复。"
           }
         }
       }
@@ -29378,6 +29412,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有 Psyche 資料已從 iCloud 中移除。本設備正在將其本地內容重新上傳到新的 iCloud 區域。"
+          }
+        }
+      }
+    },
+    "All Statuses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Statuses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部状态"
           }
         }
       }
@@ -44459,6 +44510,23 @@
         }
       }
     },
+    "Bot stopped responding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot stopped responding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 停止响应"
+          }
+        }
+      }
+    },
     "Bots" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44472,6 +44540,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bot"
+          }
+        }
+      }
+    },
+    "Bots that need a reply, approval, or hit an error will show up here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bots that need a reply, approval, or hit an error will show up here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要回复、需要授权或出错的 Bot 会显示在这里。"
           }
         }
       }
@@ -94809,6 +94894,23 @@
         }
       }
     },
+    "Errors" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Errors"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "错误"
+          }
+        }
+      }
+    },
     "Escalation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -118649,6 +118751,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "非活躍"
+          }
+        }
+      }
+    },
+    "Inbox" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inbox"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收件箱"
           }
         }
       }
@@ -143292,6 +143411,23 @@
         }
       }
     },
+    "Needs Permission" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs Permission"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要授权"
+          }
+        }
+      }
+    },
     "Needs Reply" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -143531,6 +143667,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要你授權"
+          }
+        }
+      }
+    },
+    "Needs your approval to continue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs your approval to continue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要你的授权才能继续。"
           }
         }
       }
@@ -162653,6 +162806,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开群聊设置"
+          }
+        }
+      }
+    },
+    "Opens the Bot or group chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the Bot or group chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Bot 或群聊"
           }
         }
       }
@@ -279272,6 +279442,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "您可能需要手動新增模型 ID。"
+          }
+        }
+      }
+    },
+    "You're All Caught Up" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're All Caught Up"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部处理完了"
           }
         }
       }

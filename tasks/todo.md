@@ -404,3 +404,34 @@
 - 提交：`ffb0405` fix(ios): restore home edge fades and stop chat toolbar shift on pop（4 文件）
 - CI：run `50960338323` success（`ffb0405`，全部 standalone 静态检查与 Xcode 26 Release 构建通过）
 - 新 IPA：`artifacts/ipa/Psyche-0.1.0-ffb0405-unsigned.ipa`（93,186,041 B，SHA-256 `b568b2166e6ec3a4598e7bc95dd994732aba093642b397db886a79915241eaa0`），旧 `ef39989` 包已删除
+
+## 2026-12-22 — 第十轮：首页新建按钮迁移、收件箱页与状态筛选菜单
+
+> 将调用：/write-swift（改 Swift/SwiftUI 首页与收件箱视图）；zh-code-reviewer（改动复核，按需）
+
+### 口径
+- 首页右上角：新建 Bot 按钮从底部 dock 的 New 胶囊移到顶栏右侧，改成默认（无 tint）圆形玻璃球按钮；点按直接新建 Bot，长按菜单保留 New Bot / New Group Chat。
+- 首页底部 dock：搜索框左侧新增收件箱圆形玻璃按钮（`tray` 图标），点按 push 到新页面 `HomeInboxView`，按分区列出需要用户操作的问题：Needs Permission（待允许工具调用）、Needs Reply（待回复：`user_ask` 待答 / 房间 Bot waiting-on-you）、Errors（Bot 当前会话持久化的模型/回合错误、房间 no-signal）。
+- 收件箱行内可 Allow / Deny 待审批；点按行跳转到对应 Bot / 群聊 / 会话。
+- 首页底部 dock：搜索框右侧新增筛选圆形玻璃按钮，点按弹出菜单选择 Bot 状态（All Statuses + 现有 `HomeFilterKind` 工作/需要回复/已暂停/空闲/出错/等待定时）；有筛选时按钮以主色 tint 标识；移除原顶栏可展开筛选胶囊条。
+- 搜索展开时两侧按钮滑出并淡出（沿用原搜索展开动画，无按钮截断搜索框）。
+
+### 改动清单
+- [x] `HomeBotListView.swift`：顶栏改为 gear + 右侧 `homeNewBotButton`（Menu primaryAction 新建 Bot，长按菜单新建 Bot / 群聊）；删除 `homeFilterCapsule` / `homeFilterToggleButton` / `HomeFilterStrip`；底部 dock 改为 inbox 圆按钮 + 搜索胶囊 + filter Menu 圆按钮（56pt 同心尺寸，展开时两侧滑出）；新增 `openInbox()` / `presentNewBot()` / `presentNewRoom()`
+- [x] `ContentView.swift`：删除 `isFilterBarExpanded`
+- [x] `ContentView+Layout.swift`：`HomeNavRoute` 增加 `.inbox`，`homeNavDestination` 分发到 `HomeInboxView`
+- [x] `HomeInboxResolver.swift`（新）：纯解析器，汇总 `BotApprovalCenter.pending`、`UserAskCenter.asks`、房间活动（waitingOnYou / noSignal，按 180s freshness）、`PersistedSessionError`（仅 Bot 当前主会话）；按 approval → needsReply → error 排序
+- [x] `HomeInboxView.swift`（新）：收件箱页面（分区卡片、审批 Allow/Deny、行点按跳转、空状态、`.soft` 顶渐隐、`ChatStore.shared.loadLatestSessionErrors()` 异步刷新）
+- [x] `ChatStore+Messages.swift`：新增 `PersistedSessionError` 与 `loadLatestSessionErrors()`（按 session 取 sort_order 最大行，仅保留 `error_info` 非空）
+- [x] `HomeDockSurfaces.swift`：删除不再使用的 `HomeNewBotGlassCapsule`
+- [x] `Localizable.xcstrings`：新增 11 个英文 key 及 zh-Hans 翻译（使用 `scripts/add_localization.py`）
+
+### 验证
+- [x] 括号/字符串平衡检查、`git diff --check`、xcstrings JSON 校验
+- [x] `static_check.py`（56 hits / 56 allowlisted / 0 unexplained）
+- [x] standalone 源码扫描断言复核：`PureBotModeChecks`（保留 `"New Bot"`、`gearshape`、ScrollView、edge host 等断言）、`IdleTimerLeaseTests`（debugMenu lease 计数=2）、`AlwaysOnModeTests` 等目录聚合断言不受新文件影响
+- [ ] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA 并清理旧包
+- [ ] 真机待确认：右上角玻璃球新建 Bot / 长按群聊菜单；搜索框左右收件箱与筛选按钮布局及搜索展开动画；收件箱三类事项显示、Allow/Deny 与跳转
+
+### 交付
+- 待 CI 完成后补充
