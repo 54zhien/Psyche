@@ -25,15 +25,8 @@ struct AgentCallback: Equatable {
     enum Kind: String {
         case progress
         case finished
-        /// [T-scheduled-task-card] A scheduled job (`psyche-scheduled` loop /
-        /// cron / once / on-completion) landing its prompt in a conversation.
-        ///
-        /// Same envelope, different origin: this is not an agent reporting
-        /// back, it is the scheduler injecting a turn. It rides here rather
-        /// than in a parallel type because everything downstream — the prefix
-        /// test, the attribute parser, the synthetic tool block, the card
-        /// layout — is identical, and a second copy of that pipeline would be
-        /// two things to keep in step for one differing colour and glyph.
+        /// A scheduled job (`psyche-scheduled` loop / cron / once / on-completion) landing its prompt in a
+        /// conversation.
         case scheduled
     }
 
@@ -43,12 +36,10 @@ struct AgentCallback: Equatable {
     let jobId: String
     let childSessionId: String?
     let title: String
-    /// running · done · cancelled · timeout · failed · rejected
+    /// running · done · cancelled · timeout · failed · rejected.
     let status: String
     let tier: String?
-    /// [T-sub-agents-v1] Display name of the sub agent that ran this job.
-    /// Absent for a job started before the feature, and omitted from the XML
-    /// for the built-in agent so an ordinary envelope is unchanged.
+    /// Display name of the sub agent that ran this job.
     let agent: String?
     let elapsed: String?
     let tool: String?
@@ -56,37 +47,17 @@ struct AgentCallback: Equatable {
     let turn: Int?
     let summary: String?
     let body: String
-    /// [T-sub-agents-sibling-status] One line about the OTHER sub agents of
-    /// this conversation, when there are any: how many are still running,
-    /// queued, or sitting interrupted.
-    ///
-    /// Carried on every callback rather than only on a resume, because the
-    /// problem it solves is general: the parent model sees one result at a
-    /// time and has no other way to tell whether the rest of a batch it
-    /// delegated is still coming, already lost, or never started. Without it a
-    /// model that fanned out three delegations and got one back can reasonably
-    /// summarise as if it had them all.
+    /// One line about the OTHER sub agents of this conversation, when there are any: how many are still
+    /// running, queued, or sitting interrupted.
     var siblings: String?
-    /// [T-scheduled-task-card] Which firing this is, and how many are left.
-    ///
-    /// UI-facing ONLY. The same facts stay written into `body` in their
-    /// original `[Scheduled task "x" · fire 2 · remaining 28 · loop(60s×30)]`
-    /// form, because the model reads the body — the prompt tells it to decide
-    /// from the remaining count whether to start wrapping up, and moving that
-    /// into an attribute the model may or may not attend to would be a silent
-    /// behaviour change dressed up as a display change. Duplicating it costs a
-    /// few tokens and keeps the model's input byte-identical to before.
+    /// Which firing this is, and how many are left.
     var fireIndex: Int?
     var remaining: Int?
     /// `loop(60s×30)` / `cron(0 9 * * *)` / `once` / `on-completion`.
     var triggerLabel: String?
-    /// [T-scheduled-next-fire] ISO-8601 instant of the NEXT firing, or nil when
-    /// this was the last one. UI-facing: it lets the card say the task is still
-    /// planned, which the firing text alone cannot convey.
+    /// ISO-8601 instant of the NEXT firing, or nil when this was the last one.
     var nextFireAt: String?
-    /// [T-agent-model-identity] tier requested / resolved / effective model.
-    /// Serialised as attributes so the parent model can read them and the
-    /// callback cell / sheet can show the same identity the block shows.
+    /// tier requested / resolved / effective model.
     var modelIdentity: HelperModelIdentity? = nil
 
     init(kind: Kind, jobId: String, childSessionId: String?, title: String, status: String,
@@ -114,14 +85,12 @@ struct AgentCallback: Equatable {
 
     // MARK: Detection
 
-    /// Cheap prefix test used on every render / preview pass before the
-    /// full parse is attempted.
+    /// Cheap prefix test used on every render / preview pass before the full parse is attempted.
     static func isCallbackText(_ text: String) -> Bool {
         text.hasPrefix("<\(tag) ") || text.hasPrefix("<\(tag)>")
     }
 
-    /// The child element carrying the payload, per kind. One place so `xml`
-    /// and `parse` cannot disagree about it.
+    /// The child element carrying the payload, per kind.
     static func bodyTag(for kind: Kind) -> String {
         switch kind {
         case .finished: return "result"
@@ -143,8 +112,6 @@ struct AgentCallback: Equatable {
         if let tool, !tool.isEmpty { attrs.append(("tool", tool)) }
         if let activity, !activity.isEmpty { attrs.append(("activity", activity)) }
         if let turn, turn > 0 { attrs.append(("turn", String(turn))) }
-        // [T-scheduled-task-card] Only ever present on a scheduled envelope,
-        // so an agent callback serialises exactly as before.
         if let fireIndex, fireIndex > 0 { attrs.append(("fire", String(fireIndex))) }
         if let remaining, remaining >= 0 { attrs.append(("remaining", String(remaining))) }
         if let triggerLabel, !triggerLabel.isEmpty { attrs.append(("trigger", triggerLabel)) }
@@ -159,8 +126,6 @@ struct AgentCallback: Equatable {
         var lines: [String] = [open]
         if let summary, !summary.isEmpty { lines.append("<summary>\(Self.escapeText(summary))</summary>") }
         if let siblings, !siblings.isEmpty { lines.append("<other_sub_agents>\(Self.escapeText(siblings))</other_sub_agents>") }
-        // [T-scheduled-task-card] `prompt` for a scheduled firing: the body is
-        // the instruction being injected, not a result or a progress note.
         let bodyTag = Self.bodyTag(for: kind)
         lines.append("<\(bodyTag)>")
         lines.append(body)
@@ -186,12 +151,7 @@ struct AgentCallback: Equatable {
             return after
         }()
         let summary = element("summary", in: inner).map(unescapeText)
-        // Round-trips so a re-parsed callback is equal to the one that was
-        // written; `element` matches by tag, so this never eats into summary
-        // or the body.
         let siblings = element("other_sub_agents", in: inner).map(unescapeText)
-        // [T-scheduled-task-card] `prompt` for a scheduled firing: the body is
-        // the instruction being injected, not a result or a progress note.
         let bodyTag = Self.bodyTag(for: kind)
         let body = element(bodyTag, in: inner) ?? String(inner).trimmingCharacters(in: .whitespacesAndNewlines)
         var identityPayload: [String: Any] = [:]
@@ -218,15 +178,11 @@ struct AgentCallback: Equatable {
                              nextFireAt: attrs["next_fire_at"])
     }
 
-    /// One-line stand-in for session previews / notifications, where the
-    /// raw XML would be noise.
+    /// One-line stand-in for session previews / notifications, where the raw XML would be noise.
     var previewLine: String {
         let head: String = switch kind {
         case .finished: AppLocalized("Agent result")
         case .progress: AppLocalized("Agent progress")
-        // [T-scheduled-task-card] Named for what it is — the scheduler firing,
-        // not an agent reporting — so a session preview or notification does
-        // not claim an agent produced something.
         case .scheduled: AppLocalized("Scheduled task")
         }
         return "\(head) · \(title) · \(Self.localizedStatus(status))"
@@ -236,8 +192,6 @@ struct AgentCallback: Equatable {
         switch status {
         case "running": return AppLocalized("running")
         case "done": return AppLocalized("Done")
-        // [T-subagent-no-deliverable-status] Matches HelperBlockInfo's label so
-        // both renderers name this outcome the same way.
         case "no_deliverable": return AppLocalized("No result")
         case "cancelled": return AppLocalized("Cancelled")
         case "timeout": return AppLocalized("Timed out")

@@ -1,15 +1,4 @@
 #!/usr/bin/env swift
-// [T-bka-continued-card-status] The iOS 26 continued-processing card (the
-// system banner shown while a run holds the app in the background) says what
-// the run is doing, like the Live Activity: "Thinking deeply…", "Replying…",
-// or the tool and its title, with the session count when several run. Task
-// Status Privacy keeps the old content-free text.
-//
-//   [1] subtitle rules (ContinuedCardStatus compiled standalone)
-//   [2] source guards: privacy branch, newest active session, thinking is
-//       reported to the tracker, Always On names it, strings localized
-//
-// Run: swift ContinuedCardStatusTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

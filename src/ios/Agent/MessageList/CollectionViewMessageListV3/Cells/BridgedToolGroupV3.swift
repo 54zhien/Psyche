@@ -1,11 +1,6 @@
 //
 //  BridgedToolGroupV3.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  Cell content for a folded run of tool calls ("Ran N tools", ToolGroupRowView);
-//  expanding / collapsing is handled by +ToolFolding. Hosted by ToolGroupCellV3.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import SwiftUI
@@ -13,9 +8,8 @@ import UIKit
 import Combine
 import UniformTypeIdentifiers
 
-/// [T-fold-consecutive-tools] Cell content for a `.toolGroup` row: the
-/// folded-run summary line, laid out with the same width cap and gutter as
-/// the block cells so it lines up with the capsules it stands in for.
+/// Cell content for a `.toolGroup` row: the folded-run summary line, laid out with the same width cap
+/// and gutter as the block cells so it lines up with the capsules it stands in for.
 struct BridgedToolGroupV3: View {
     @ObservedObject var message: ChatMessage
     let firstBlockId: UUID

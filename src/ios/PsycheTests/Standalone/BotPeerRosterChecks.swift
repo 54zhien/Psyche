@@ -203,44 +203,37 @@ enum BotPeerRosterChecks {
             BotRosterMember(id: "aaaa1111-2222-3333-4444-555566667777", name: "Vault", isPrivate: true),
         ]
 
-        // Exact ID
         expect(
             BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "5f1c9a2e-7b3d-4e8f-9a0b-1c2d3e4f5a6b")
                 == .resolved(id: "5f1c9a2e-7b3d-4e8f-9a0b-1c2d3e4f5a6b", byName: false),
             "exact ID resolves"
         )
-        // Case-insensitive full ID
         expect(
             BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "5F1C9A2E-7B3D-4E8F-9A0B-1C2D3E4F5A6B")
                 == .resolved(id: "5f1c9a2e-7b3d-4e8f-9a0b-1c2d3e4f5a6b", byName: false),
             "case-insensitive ID resolves"
         )
-        // Unique 8+ char prefix
         expect(
             BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "9D8E7F6A")
                 == .resolved(id: "9d8e7f6a-1111-4e8f-9a0b-1c2d3e4f5a6b", byName: false),
             "unique 8-char ID prefix resolves"
         )
-        // Ambiguous 8-char prefix
         if case .error(let msg) = BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "5f1c9a2e") {
             expect(msg.contains("More than one bot's id starts with \"5f1c9a2e\""), "ambiguous prefix refused")
         } else {
             expect(false, "ambiguous prefix must error")
         }
-        // Short (< 8 chars) prefix does not resolve as ID
         if case .error(let msg) = BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "9d8e7f6") {
             expect(msg.contains("No bot with id or name \"9d8e7f6\""), "7-char prefix does not match ID")
         } else {
             expect(false, "7-char prefix must not match ID")
         }
 
-        // Folded @Name match
         expect(
             BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "  @QUILL ")
                 == .resolved(id: "5f1c9a2e-7b3d-4e8f-9a0b-1c2d3e4f5a6b", byName: true),
             "folded @Name resolves"
         )
-        // Loose dash/underscore match
         expect(
             BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "reviewer-2")
                 == .resolved(id: "9d8e7f6a-1111-4e8f-9a0b-1c2d3e4f5a6b", byName: true),
@@ -252,7 +245,6 @@ enum BotPeerRosterChecks {
             "loose Reviewer_2 resolves Reviewer 2"
         )
 
-        // Duplicate name ambiguity
         let twins: [BotRosterMember] = [
             writer,
             BotRosterMember(id: "writer-2", name: "quill", roleSummary: "Analyst"),
@@ -270,7 +262,6 @@ enum BotPeerRosterChecks {
             expect(false, "duplicate reachable name must error")
         }
 
-        // Private Bot refusal by name
         if case .error(let msg) = BotPeerRoster.resolveTeammate(longFleet, from: mainBot, raw: "Vault") {
             expect(msg.contains("Vault is a Private Bot"), "resolving Private Bot by name returns isolation refusal")
         } else {

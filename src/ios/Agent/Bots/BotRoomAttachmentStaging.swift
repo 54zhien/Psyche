@@ -1,26 +1,13 @@
 //
 //  BotRoomAttachmentStaging.swift
-//  Psyche - Room attachment staging for member Bots (Agent/Bots)
-//
-//  Room attachments live in `BotRoomAttachmentStorage` (Application Support),
-//  which member Bots cannot reach through their file/terminal tools. Before a
-//  turn is dispatched, this copies each referenced attachment into the Bot's
-//  room session directory under `Library/PsycheChat/psyche/<session>/attachments`
-//  and hands back the guest path (`/var/psyche/attachments/<name>`) that
-//  `PsycheFsRouter` maps onto that directory.
-//
-//  Staged copies are keyed by attachment id and reused across turns and across
-//  every Bot in a round, so multi-Bot rounds all see the same readable path.
+//  Psyche
 //
 
 import Foundation
 
 enum BotRoomAttachmentStaging {
-    /// Copies `attachments` into the session's guest-visible attachments
-    /// directory and returns `attachment.id → guest path`.
-    ///
-    /// Attachments whose backing file is missing are left out of the map; the
-    /// caller decides how to describe them. File I/O runs off the main actor.
+    /// Copies `attachments` into the session's guest-visible attachments directory and returns
+    /// `attachment.id → guest path`.
     static func stage(
         _ attachments: [BotRoomAttachment],
         sessionId: String
@@ -53,9 +40,8 @@ enum BotRoomAttachmentStaging {
         }.value
     }
 
-    /// Deterministic, filesystem-safe staged name: the attachment id (which is
-    /// unique and immutable) plus the original extension so media tools can
-    /// sniff the format.
+    /// Deterministic, filesystem-safe staged name: the attachment id (which is unique and immutable) plus
+    /// the original extension so media tools can sniff the format.
     private static func stagedFileName(for attachment: BotRoomAttachment) -> String {
         let rawID = attachment.id.unicodeScalars.map { scalar -> String in
             if CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" {

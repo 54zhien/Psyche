@@ -1,6 +1,3 @@
-// [T-image-seams iOS-B] Support code for the ImageRealIosB harness: stand-ins
-// for app symbols that have nothing to do with images, generated fixtures, and
-// byte probes. Compiled only into that harness.
 import Foundation
 import UIKit
 import ImageIO
@@ -69,10 +66,7 @@ func iosbEncode(_ img: CGImage, type: UTType, quality: Double = 0.85) -> Data {
     return out as Data
 }
 
-/// The screenshot action's output for a page of `pointW` x `pointH` points at
-/// screen scale 3: the snapshot UIImage encoded by the REAL
-/// `BrowserUseManager.screenshotJPEGData`, plus the `UIImage.size` the
-/// metadata line is fed.
+/// The screenshot action's output for a page of `pointW` x `pointH` points at screen scale 3.
 func iosbScreenshot(pointW: Int, pointH: Int) -> (data: Data, size: CGSize) {
     let image = UIImage(cgImage: iosbCGImage(w: pointW * 3, h: pointH * 3, pattern: .page), scale: 3, orientation: .up)
     return (BrowserUseManager.screenshotJPEGData(image)!, image.size)
@@ -87,8 +81,8 @@ func iosbProbe(_ data: Data) -> IosBProbe {
     return IosBProbe(w: p[kCGImagePropertyPixelWidth] as? Int ?? 0, h: p[kCGImagePropertyPixelHeight] as? Int ?? 0, fmt: fmt)
 }
 
-/// First image a serialized request carries (Responses `input_image`, Chat
-/// `image_url`, Gemini / Antigravity `inlineData`), with its declared MIME.
+/// First image a serialized request carries (Responses `input_image`, Chat `image_url`, Gemini /
+/// Antigravity `inlineData`), with its declared MIME.
 func iosbFirstImage(_ v: Any) -> (data: Data, mime: String)? {
     func fromURL(_ s: String) -> (Data, String)? {
         guard s.hasPrefix("data:"), let semi = s.range(of: ";base64,") else { return nil }

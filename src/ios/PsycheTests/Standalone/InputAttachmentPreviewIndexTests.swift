@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-input-attachment-preview-index] With several images in the composer's
-// attachment strip, tapping any thumbnail was reported to open the LAST one.
-// Each chip owned its own `.sheet(isPresented:)`, one sheet per sibling;
-// which sibling's content a shared presentation shows is not something the
-// code controlled. The strip now owns one `.sheet(item:)` keyed by the
-// tapped attachment's id, and the preview holds every loaded attachment,
-// opening on the tapped one.
-//
-//   [1] the shipping previewStartIndex (BEGIN/END block), compiled standalone
-//   [2] source guards on the wiring
-//
-// Run: swift InputAttachmentPreviewIndexTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -66,7 +54,6 @@ check("a tapped attachment that is gone falls back to the first; empty list is s
 check("after a removal the remaining ones open at their new positions", out.contains("afterRemove=0,1"))
 
 print("[2] Wiring")
-// Code only: comments here mention the old `.sheet(isPresented:)` on purpose.
 func code(_ s: String) -> String {
     s.split(separator: "\n", omittingEmptySubsequences: false)
         .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")

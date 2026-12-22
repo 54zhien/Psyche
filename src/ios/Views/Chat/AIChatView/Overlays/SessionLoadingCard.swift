@@ -1,21 +1,13 @@
 //
 //  SessionLoadingCard.swift
-//  Psyche - chat page (AIChatView)
-//
-//  LoadingDotsView (the three-dot loading indicator used across the session
-//  entry path) and SessionLoadingCard (shown while a session's messages load).
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
 
 // MARK: - Session Loading Card
 
-/// Three-dot carousel indicator: dots pulse in a staggered wave. The single
-/// loading language for the session-entry path (loading card, in-place reload,
-/// kernel boot) — replaces every system ProgressView spinner there, so the
-/// old system spinner never appears after / alongside the new loading UI.
+/// Three-dot carousel indicator: dots pulse in a staggered wave.
 struct LoadingDotsView: View {
     var dotSize: CGFloat = 10
     var color: Color = PsycheColors.iconSecondary
@@ -49,9 +41,8 @@ struct LoadingDotsView: View {
     }
 }
 
-/// Calm skeleton + shimmering status card shown while ENTERING a session whose
-/// messages haven't loaded yet. Respects Reduce Motion via PsycheSkeletonView
-/// and PsycheShimmeringText.
+/// Calm skeleton + shimmering status card shown while ENTERING a session whose messages haven't loaded
+/// yet.
 struct SessionLoadingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.md) {

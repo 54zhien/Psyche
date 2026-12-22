@@ -55,8 +55,8 @@ struct SessionStatusQuery: EntityQuery {
     }
 }
 
-/// Queries the current status of a session — whether the agent is still running,
-/// the latest message text, last tool summary, etc. Use after SendPrompt to poll.
+/// Queries the current status of a session - whether the agent is still running, the latest message
+/// text, last tool summary, etc.
 struct GetSessionStatusIntent: AppIntent {
     static var title: LocalizedStringResource = "Get Session Status"
     static var description = IntentDescription("Gets the current status of a Psyche session, including whether the agent is still running, the latest message, and last tool call.")
@@ -73,7 +73,6 @@ struct GetSessionStatusIntent: AppIntent {
         let title = session?.title ?? "Untitled"
         let updatedAt = session?.updatedAt ?? Date()
 
-        // Resolve model name from binding
         var modelName = session?.modelId ?? "unknown"
         let store = ProviderConfigStore.shared
         if let binding = store.binding(for: sessionID) {
@@ -89,27 +88,21 @@ struct GetSessionStatusIntent: AppIntent {
             }
         }
 
-        // Extract latest assistant text and tool summary from cached VM
         var lastMessage = ""
         var lastTool = ""
         if let vm = ViewModelCache.shared.get(for: sessionID) {
-            // [T-bgnotif-internal-text-leak] Internal bridge turns are
-            // model-facing instructions, never a reportable status.
             if let lastAssistant = vm.messages.last(where: { $0.role == .assistant && !$0.isInternalBridge }) {
-                // Last text content
                 let textBlocks = lastAssistant.blocks
                     .filter { $0.kind == .text }
                     .map { $0.content }
                 let text = textBlocks.joined(separator: "\n")
                 lastMessage = text.isEmpty ? lastAssistant.content : text
 
-                // Last tool call summary (e.g. "shell: ls -la" or "browser: navigate")
                 if let lastToolBlock = lastAssistant.blocks.last(where: { $0.toolStatus != nil }) {
                     lastTool = lastToolBlock.toolSummary ?? lastToolBlock.toolDescription
                 }
             }
         } else {
-            // VM not cached — fall back to DB
             let sessions = await ChatStore.shared.listSessions()
             lastMessage = sessions.first(where: { $0.id == sessionID })?.lastMessage ?? ""
         }

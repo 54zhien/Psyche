@@ -1,18 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// [T-sftp-absolute-path] SFTP paths are filesystem-absolute; every other
-/// backend's are relative to the folder baked into its fs spec.
-///
-/// Both halves matter and pull in opposite directions:
-///   * Stripping a leading `/` on SFTP rewrote the user's `/srv/backup` into a
-///     home-relative `srv/backup`, which usually does not exist — the "can't
-///     pick the root directory" report.
-///   * NOT stripping it on WebDAV lets the path escape the configured folder
-///     and resolve against the server root — a package written to
-///     `http://host/backup-….psychebak` instead of `…/backups/…`, which is the
-///     shipped bug commit 1dec9e650 fixed.
-/// So these tests pin the split, not just the new behaviour.
+/// SFTP paths are filesystem-absolute; every other backend's are relative to the folder baked into its
+/// fs spec.
 @MainActor
 final class SFTPAbsolutePathTests: XCTestCase {
 
@@ -40,15 +30,13 @@ final class SFTPAbsolutePathTests: XCTestCase {
 
     func testSFTPJoinHandlesRootAndHomeRelative() {
         XCTAssertEqual(remote(backend: "sftp", path: "/").join("p"), "/p")
-        // Empty path = the login user's home; a bare name is correct there.
         XCTAssertEqual(remote(backend: "sftp", path: "").join("p"), "p")
         XCTAssertEqual(remote(backend: "sftp", path: "backups").join("p"), "backups/p")
-        // A trailing slash must not double up.
         XCTAssertEqual(remote(backend: "sftp", path: "/srv/").join("p"), "/srv/p")
     }
 
-    /// The 1dec9e650 regression guard: WebDAV must still be trimmed on BOTH
-    /// sides, so a server-root destination cannot escape the fs spec's folder.
+    /// The 1dec9e650 regression guard: WebDAV must still be trimmed on BOTH sides, so a server-root
+    /// destination cannot escape the fs spec's folder.
     func testWebDAVJoinStillStripsLeadingSlash() {
         XCTAssertEqual(remote(backend: "webdav", path: "/backups").join("p"), "backups/p")
         XCTAssertEqual(remote(backend: "webdav", path: "").join("p"), "p")
@@ -61,13 +49,12 @@ final class SFTPAbsolutePathTests: XCTestCase {
     func testSFTPInputKeepsAbsoluteFormAndTranslatesHome() {
         let f = { RcloneAddServerView.normalizedInputPath($0, isSFTP: true) }
         XCTAssertEqual(f("/etc"), "/etc")
-        XCTAssertEqual(f("/srv/backup/"), "/srv/backup")   // trailing slash dropped
-        XCTAssertEqual(f("/"), "/")                         // real filesystem root
+        XCTAssertEqual(f("/srv/backup/"), "/srv/backup")
+        XCTAssertEqual(f("/"), "/")
         XCTAssertEqual(f("  /srv/backup  "), "/srv/backup") // whitespace tolerated
-        // `~` is how the header spells home; rclone expresses that as empty.
         XCTAssertEqual(f("~"), "")
         XCTAssertEqual(f("~/backups"), "backups")
-        XCTAssertEqual(f("backups"), "backups")             // stays home-relative
+        XCTAssertEqual(f("backups"), "backups")
     }
 
     func testNonSFTPInputIsStrippedAsBefore() {

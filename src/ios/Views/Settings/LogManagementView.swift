@@ -10,15 +10,15 @@ class LogManagementViewModel: ObservableObject {
         let url: URL
         let date: Date
         let size: Int64
-        let type: String  // "running" | "crash" | "other"
+        let type: String
     }
 
     @Published var logFiles: [LogFile] = []
     @Published var totalSize: Int64 = 0
 
-    /// Running + other logs (non-crash). Shown in the "Log Files" section.
+    /// Running + other logs (non-crash).
     var runningFiles: [LogFile] { logFiles.filter { $0.type != "crash" } }
-    /// Crash reports (crash-*.log). Shown in a separate section only if non-empty.
+    /// Crash reports (crash-*.log).
     var crashFiles: [LogFile] { logFiles.filter { $0.type == "crash" } }
 
     private let formatter: ByteCountFormatter = {
@@ -49,9 +49,7 @@ struct LogManagementView: View {
     @State private var showDeleteAllConfirm = false
     @State private var showShareSheet = false
 
-    /// Selected top-level tab. Bound to a deep-link query string so
-    /// `psyche://settings/logs?tab=config-audit` lands users straight on
-    /// the audit list. Stored as a String so the Picker can drive it.
+    /// Selected top-level tab.
     @State var initialTab: String = "logs"
     @State private var tab: String = "logs"
 
@@ -78,8 +76,6 @@ struct LogManagementView: View {
         .navigationTitle("Diagnostic Logs")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            // "crashes" is no longer a tab — crash reports now live in a
-            // section of the Logs body. Fall back to "logs" for stale deep links.
             tab = (initialTab == "crashes") ? "logs" : initialTab
             vm.load()
         }
@@ -281,7 +277,6 @@ private struct LogTextView: UIViewRepresentable {
 private struct LogShareSheet: UIViewControllerRepresentable {
     let urls: [URL]
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        // [T-share-sheet-uti] See PsycheShareSheet.sanitizedShareURL.
         let safe = urls.map { PsycheShareSheet.sanitizedShareURL($0) ?? $0 }
         return UIActivityViewController(activityItems: safe, applicationActivities: nil)
     }

@@ -1,11 +1,6 @@
 //
 //  HomeInboxResolver.swift
-//  Psyche - Home inbox items that need the user's action
-//
-//  Collects actionable states from the existing live sources without owning
-//  any state: pending tool approvals, pending user_ask questions, fresh room
-//  "waiting on you" activity, room no-signal failures, and persisted model
-//  errors on each Bot's current session.
+//  Psyche
 //
 
 import Foundation
@@ -65,7 +60,6 @@ enum HomeInboxResolver {
             .sorted { $0.createdAt > $1.createdAt }
         let askSessionIds = Set(openAsks.map(\.sessionId))
 
-        // 1. Pending tool approvals — need permission to run.
         for request in pendingApprovals {
             let room = matchingRoom(for: request.sessionId, in: rooms)
             let botName = displayName(
@@ -94,7 +88,6 @@ enum HomeInboxResolver {
             ))
         }
 
-        // 2. Pending user_ask questions — the Bot is waiting for an answer.
         for ask in openAsks {
             let room = matchingRoom(for: ask.sessionId, in: rooms)
             let session = sessionById[ask.sessionId]
@@ -132,7 +125,6 @@ enum HomeInboxResolver {
             ))
         }
 
-        // 3. Room per-Bot activity — waiting-on-you replies and no-signal failures.
         for room in rooms {
             var latestByBot: [String: BotRoomActivityEntry] = [:]
             for entry in room.activities where !entry.botId.isEmpty {
@@ -146,7 +138,6 @@ enum HomeInboxResolver {
                 let note = nonEmpty(entry.note)
                 switch entry.activity {
                 case .waitingOnYou:
-                    // An open user_ask already covers this exact room/Bot turn.
                     if askSessionIds.contains("room-\(room.id)-\(botId)") { continue }
                     items.append(HomeInboxItem(
                         id: "room-wait-\(room.id)-\(botId)",
@@ -175,7 +166,6 @@ enum HomeInboxResolver {
             }
         }
 
-        // 4. Persisted model/turn errors on each Bot's current session.
         for error in persistedErrors {
             if matchingRoom(for: error.sessionId, in: rooms) != nil { continue }
             let session = sessionById[error.sessionId]

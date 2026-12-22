@@ -1,12 +1,7 @@
-// [T-copilot-per-request-headers] Derivation of Copilot's per-request headers.
 //
-// Run: swift CopilotPerRequestHeadersTests.swift
+//  CopilotPerRequestHeadersTests.swift
+//  Psyche
 //
-// These headers were previously computed by a function with NO callers, so
-// neither `X-Initiator` nor `Copilot-Vision-Request` ever reached the wire.
-// The logic below is a mirror of `CopilotConstants.perRequestHeaders(forBody:)`;
-// the last section asserts the shipping source still matches it, which is what
-// catches the wiring being removed again.
 
 import Foundation
 
@@ -69,8 +64,6 @@ let humanTurn: [String: Any] = ["messages": [
 check("a user-authored turn is `user`",
       perRequestHeaders(forBody: humanTurn)["X-Initiator"] == "user")
 
-// The agent loop feeds tool results back as the LAST message — that is the
-// signal, and mislabelling it as human is the account-flagging risk.
 let agentTurn: [String: Any] = ["messages": [
     textMsg("user", "list the files"),
     ["role": "assistant", "content": "", "tool_calls": [["id": "t1"]]],
@@ -79,8 +72,6 @@ let agentTurn: [String: Any] = ["messages": [
 check("a tool-result continuation is `agent`",
       perRequestHeaders(forBody: agentTurn)["X-Initiator"] == "agent")
 
-// A tool result EARLIER in history with a fresh user message after it is a
-// human turn again — only the last message decides.
 let humanAfterTools: [String: Any] = ["messages": [
     ["role": "tool", "tool_call_id": "t1", "content": "done"],
     textMsg("assistant", "I listed them."),
@@ -120,7 +111,6 @@ let responsesImage: [String: Any] = ["input": [imageMsg("user", type: "input_ima
 check("set for responses-API `input_image`",
       perRequestHeaders(forBody: responsesImage)["Copilot-Vision-Request"] == "true")
 
-// An image anywhere in history still means the request carries an image.
 let imageInHistory: [String: Any] = ["messages": [
     imageMsg("user", type: "image_url"),
     textMsg("assistant", "That is a cat."),
@@ -129,7 +119,6 @@ let imageInHistory: [String: Any] = ["messages": [
 check("set when the image is earlier in the conversation",
       perRequestHeaders(forBody: imageInHistory)["Copilot-Vision-Request"] == "true")
 
-// String content must not be mistaken for parts.
 let stringContent: [String: Any] = ["messages": [textMsg("user", "image_url")]]
 check("plain text mentioning image_url does NOT set the flag",
       perRequestHeaders(forBody: stringContent)["Copilot-Vision-Request"] == nil)
@@ -158,9 +147,9 @@ print("\n[6] The shipping source still wires this to the request path")
 
 func sourceOf(_ rel: String) -> String {
     let here = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()   // Standalone
-        .deletingLastPathComponent()   // PsycheTests
-        .deletingLastPathComponent()   // ios
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
     let url = here.appendingPathComponent(rel)
     return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
 }
@@ -180,10 +169,6 @@ check("makeCopilotProvider assigns perRequestHeaders",
 let openai = sourceOf("Providers/OpenAI/OpenAIProvider.swift")
 check("OpenAIProvider declares the hook",
       openai.contains("var perRequestHeaders:"))
-// The request paths the hook must reach: the agent loop (streamRaw), the two
-// conversation builders, and - since [T-opencode-every-entry] - passthrough,
-// image generation and image edit. A dropped call site here is the exact
-// regression that made these headers dead code in the first place.
 let callSites = openai.components(separatedBy: "perRequestHeaders?(").count - 1
 check("the hook is applied at all six request sites (found \(callSites))",
       callSites == 6)
@@ -197,8 +182,6 @@ check("BackupSecrets handles .githubCopilot",
       backup.contains("case .githubCopilot"))
 check("it reads CopilotTokenStorage",
       backup.contains("CopilotTokenStorage.self"))
-// The `default:` is what silently swallowed Copilot — the compiler could not
-// flag the missing case. Enumerating the remainder restores that protection.
 check("the switch no longer ends in a catch-all default",
       backup.contains("case .antigravity, .openAIResponses, .openRouter, .unsupported:"))
 
@@ -207,9 +190,6 @@ check("the switch no longer ends in a catch-all default",
 print("\n[8] Session-token single-flight clears its slot in the right scope")
 
 let oauth = sourceOf("Providers/Copilot/OAuth/CopilotOAuthManager.swift")
-// The slot must be assigned, THEN deferred-cleared in the enclosing scope. With
-// the defer inside the Task body it could clear an empty slot and leave a
-// completed task parked in the dictionary, serving a stale token forever.
 if let assignRange = oauth.range(of: "inFlightSession[instanceId] = task"),
    let deferRange = oauth.range(of: "defer { inFlightSession[instanceId] = nil }") {
     check("the defer follows the assignment",

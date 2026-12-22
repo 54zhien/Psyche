@@ -31,7 +31,6 @@ private let shareLog = AppLogger(category: "Share")
 private let draftLog = AppLogger(category: "DraftSession")
 
 extension ContentView {
-    // Apply app font scaling inside the unified NavigationStack hosting boundary.
     var homeNavigationLayout: some View {
         NavigationStack(path: $navigationPath) {
             homeListHost
@@ -87,9 +86,6 @@ extension ContentView {
         if let remote = Self.remoteSessionRoute(id) {
             AIChatView(sessionId: remote.sessionId, remoteDeviceId: remote.deviceId)
         } else {
-            // The host's .id remains the draft route after persistence, so
-            // the existing StateObject stays mounted. Pass the real ID so a
-            // later appearance can recover the same VM from the cache.
             AIChatView(sessionId: persistedSessionId(for: id),
                        draftId: Self.isNewSessionId(id) ? id : nil,
                        initialGroupId: Self.extractGroupId(from: id))

@@ -50,18 +50,7 @@ final class PsycheMediaCache {
 
     // MARK: - Fingerprint cache
 
-    /// Cached `size|mtime` fingerprints keyed by resolved host path, with the
-    /// time each was taken.
-    ///
-    /// `psycheMediaCacheKey` is evaluated inside `body` (it feeds `.task(id:)`),
-    /// so it runs on the main actor once per tile per body pass. Its `stat()`
-    /// was previously uncached, and for a `psyche://mounts/<name>/…` source the
-    /// underlying resolve also touches the mount's backing volume — on a slow
-    /// or unreachable SMB / FileProvider share that blocks the main thread and
-    /// trips the scene-update watchdog. A short TTL keeps the mtime-based
-    /// invalidation this key exists for (an agent rewriting a chart at the same
-    /// path still refreshes within `fingerprintTTL`) while collapsing a whole
-    /// scroll's worth of body passes into at most one `stat()` per file.
+    /// Cached `size|mtime` fingerprints keyed by resolved host path, with the time each was taken.
     private let fingerprintLock = NSLock()
     private var fingerprints: [String: (value: String, takenAt: CFAbsoluteTime)] = [:]
     private let fingerprintTTL: CFAbsoluteTime = 2.0
@@ -84,9 +73,7 @@ final class PsycheMediaCache {
         fingerprints[path] = (value, CFAbsoluteTimeGetCurrent())
     }
 
-    /// Drop a cached fingerprint so the next read re-stats immediately. Called
-    /// after we write to a psyche:// path ourselves, where waiting out the TTL
-    /// would leave a visibly stale thumbnail.
+    /// Drop a cached fingerprint so the next read re-stats immediately.
     func invalidateFingerprint(for path: String) {
         fingerprintLock.lock()
         defer { fingerprintLock.unlock() }
@@ -107,19 +94,12 @@ func downsampleImage(data: Data, maxPixelSize: CGFloat = 2048) -> UIImage? {
         kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
     ]
     guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, downsampleOptions as CFDictionary) else {
-        // Fallback: try full decode for formats ImageIO can't thumbnail
         return UIImage(data: data)
     }
     return UIImage(cgImage: cgImage)
 }
 
 /// Resolve a psyche:// URL with caching to avoid repeated FileManager lookups.
-///
-/// Cache key is scoped by the active session id because per-session paths
-/// (e.g. `psyche://attachments/foo.png`) resolve to different files in
-/// `Library/PsycheChat/psyche/<sessionId>/…` depending on which session is
-/// active. Keying on `url.absoluteString` alone caused cross-session hits
-/// where a bubble in session B resolved to session A's file.
 func resolvePsycheFileURLCached(url: URL) -> URL? {
     let sessionScope = AIChatViewModel.activeSessionId ?? "nil"
     let key = "\(sessionScope)|\(url.absoluteString)"
@@ -128,12 +108,6 @@ func resolvePsycheFileURLCached(url: URL) -> URL? {
         return cached
     }
     if let resolved = resolvePsycheFileURL(url: url) {
-        // Don't persist a mount resolution taken on the main thread: that path
-        // is returned unverified (see the mounts branch of resolvePsycheFileURL,
-        // which skips `fileExists` on main to avoid blocking on the backing
-        // volume). Caching it would poison later off-main callers, which do
-        // verify. Non-mount resolutions are always verified, so they cache
-        // normally.
         let isUnverifiedMountGuess = Thread.isMainThread && url.host == "mounts"
         if !isUnverifiedMountGuess {
             PsycheMediaCache.shared.setResolvedURL(resolved, for: key)
@@ -145,16 +119,7 @@ func resolvePsycheFileURLCached(url: URL) -> URL? {
     return nil
 }
 
-/// Fingerprint-based cache key for a media source string. Combines the
-/// source URL with the underlying file's size + mtime so in-memory image
-/// caches naturally invalidate whenever the file on disk is rewritten
-/// (e.g. the agent regenerates a chart at the same path).
-///
-/// For `psyche://` sources we resolve to the host file URL and stat it.
-/// For `http(s)://` and anything we can't resolve we fall back to the
-/// plain source string — remote caches are managed by URL loading layers
-/// above us, and a stale in-memory hit there is acceptable for this tool.
-/// Returns `nil` only when the source cannot be parsed as a URL.
+/// Fingerprint-based cache key for a media source string.
 func psycheMediaCacheKey(for source: String) -> String {
     guard let url = URL(string: source) else { return source }
     return psycheMediaCacheKey(for: url)
@@ -162,26 +127,16 @@ func psycheMediaCacheKey(for source: String) -> String {
 
 func psycheMediaCacheKey(for url: URL) -> String {
     let base = url.absoluteString
-    // Non-psyche schemes: return as-is, we don't own that file's lifecycle.
     guard url.scheme == "psyche" else { return base }
     guard let fileURL = resolvePsycheFileURLCached(url: url) else {
-        // File not resolvable (yet) — use the base key so a later real
-        // fingerprint load replaces it naturally.
         return base
     }
     let path = fileURL.path
-    // This runs inside `body` (it feeds `.task(id:)`), so it must stay cheap
-    // and must never block on a mount's backing volume. Serve a recent
-    // fingerprint when we have one; see PsycheMediaCache.fingerprint(for:).
     if let cached = PsycheMediaCache.shared.fingerprint(for: path) {
         return cached
     }
-    // Stat without going through FileManager's attribute wrapper — it
-    // allocates a dictionary and is measurably slower.
     var st = stat()
     guard stat(path, &st) == 0 else { return base }
-    // Seconds + nanoseconds (APFS has nanosecond-resolution mtime, HFS+
-    // only seconds — either way we capture every rewrite we care about).
     let secs = st.st_mtimespec.tv_sec
     let nsecs = st.st_mtimespec.tv_nsec
     let size = st.st_size
@@ -190,8 +145,8 @@ func psycheMediaCacheKey(for url: URL) -> String {
     return key
 }
 
-/// Standard placeholder height for media items to prevent layout jumps
-/// when LazyVStack recycles cells and images load asynchronously.
+/// Standard placeholder height for media items to prevent layout jumps when LazyVStack recycles cells
+/// and images load asynchronously.
 let mediaPlaceholderHeight: CGFloat = 200
 
 let psycheAudioExtensions: Set<String> = ["mp3", "m4a", "wav", "aac", "ogg", "flac"]
@@ -207,21 +162,13 @@ let psycheMarkdownExtensions: Set<String> = ["md", "markdown"]
 let psycheHTMLExtensions: Set<String> = ["html", "htm", "svg"]
 let psycheDocumentExtensions: Set<String> = [
     "pdf",
-    // Microsoft Office
     "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-    // iWork
     "pages", "numbers", "key",
-    // Rich text
     "rtf", "rtfd",
 ]
 
-/// [T-psyche-folder-link] Where the in-app file browser should be rooted for a
-/// resolved psyche:// folder, and how to label that root: the namespace
-/// directory (`/var/psyche/<host>`, or `/var/psyche/mounts/<name>` for a user
-/// mount), so the breadcrumb reads like the path the agent wrote and the user
-/// can walk up to the namespace but not out of it. Mirrors the bases
-/// `resolvePsycheFileURL` resolves against; when the folder is somehow not
-/// under the expected base, the browser is rooted at the folder itself.
+/// Where the in-app file browser should be rooted for a resolved psyche:// folder, and how to label
+/// that root.
 @MainActor
 func psycheFolderBrowseRoot(url: URL, resolved: URL, sessionId: String?) -> (root: URL, label: String) {
     let host = url.host ?? ""
@@ -254,25 +201,15 @@ func psycheFolderBrowseRoot(url: URL, resolved: URL, sessionId: String?) -> (roo
 }
 
 /// Resolve a psyche:// URL to a host filesystem URL.
-/// Maps directly to persistent storage: Library/PsycheChat/psyche/<sessionId>/<subdir>/<path>
-/// No dependency on iSH boot or bind mounts.
-///
-/// [T-psycheurl-wrong-active-session] Pass `sessionId` when the caller knows
-/// which session owns the reference (e.g. a link tapped inside a specific
-/// chat) — the `activeSessionId` fallback is the frontmost-UI session and can
-/// briefly diverge during session switches or concurrent background runs.
 func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
     guard let host = url.host else {
         psycheLogger.warning("[ResolvePsycheURL] no host in URL: \(url.absoluteString)")
         return nil
     }
-    // Try the single-decoded subpath first; fall back to a double-decoded
-    // variant when a link arrives double-encoded. [T-fix-double-encoding]
     let subPaths = PsycheURLPathDecoding.subPathCandidates(for: url)
 
     let fm = FileManager.default
 
-    // Primary: resolve via the owning session → persistent directory
     if let sid = sessionId ?? AIChatViewModel.activeSessionId {
         for subPath in subPaths {
             let persistURL = AIChatViewModel.psychePersistentBase
@@ -286,7 +223,6 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
         }
     }
 
-    // Fallback: global directories (skills, memory) are not per-session
     let globalDirs: [(subdir: String, url: URL)] = [
         ("skills", AIChatViewModel.psycheSkillsPersistentDir),
         ("memory", AIChatViewModel.psycheMemoryPersistentDir),
@@ -302,14 +238,10 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
         }
     }
 
-    // User-mounted external folders: psyche://mounts/<name>/<path>
-    // → resolve <name> through MountedFoldersManager, then append <path>.
     if host == "mounts" {
         for subPath in subPaths {
             let pieces = subPath.split(separator: "/", maxSplits: 1)
             guard let mountName = pieces.first.map(String.init) else { continue }
-            // MountedFoldersManager is @MainActor — hop over briefly when
-            // called from a non-main thread.
             let mountURL: URL? = {
                 if Thread.isMainThread {
                     return MainActor.assumeIsolated {
@@ -325,24 +257,9 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
             }()
             if let mountURL {
                 let relative = pieces.count > 1 ? String(pieces[1]) : ""
-                // Build the candidate by string concatenation, NOT
-                // `mountURL.appendingPathComponent(relative)`. On a `file:` URL
-                // without an `isDirectory:` hint, `appendingPathComponent` asks
-                // the filesystem whether the base is a directory — on a
-                // FileProvider- or network-backed mount that is a synchronous
-                // XPC round-trip to the owning provider, which stalls whatever
-                // thread we're on. `URL(fileURLWithPath:)` on a fully-formed
-                // path does no such lookup.
                 let candidate: URL = relative.isEmpty
                     ? mountURL
                     : URL(fileURLWithPath: mountURL.path + "/" + relative)
-                // `fileExists` on an unreachable mount blocks the same way.
-                // This resolver is reached from `body` via
-                // `psycheMediaCacheKey`, so on the main thread we accept the
-                // candidate unverified — a wrong guess just means the async
-                // image load fails and shows a placeholder, whereas a blocked
-                // main thread means a watchdog SIGKILL. Off-main callers keep
-                // the precise check.
                 if Thread.isMainThread {
                     psycheLogger.info("[PsycheImage][Resolve] \(url.absoluteString) → mount '\(mountName)' → \(candidate.path) (unverified, main thread)")
                     return candidate
@@ -355,15 +272,6 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
         }
     }
 
-    // [T-ios-psycheurl-cross-session-isolation] DO NOT scan other sessions.
-    // psyche://attachments/<file> is session-scoped: it must only resolve
-    // inside the ACTIVE session's directory (handled above), plus the genuinely
-    // global dirs (skills/memory/shared) and user-mounted folders. The old
-    // "scan all session directories and return the first same-named file"
-    // fallback was a P0 isolation leak — psyche-model-use emits fixed names like
-    // model-use-zimage-0.jpg, so session B referencing that path would silently
-    // resolve to session A's image. Not-found is the correct, safe result for a
-    // cross-session reference.
     psycheLogger.warning("[PsycheImage][Resolve] \(url.absoluteString) → not found in active session, global dirs, or mounts (cross-session scan disabled for isolation)")
     return nil
 }
@@ -433,7 +341,6 @@ private struct PsycheFileChipView: View {
 
 
 /// Displays user-attached files above the message bubble.
-/// Uses the same 64×64 tile style as the input bar: image/video thumbnails + file icon tiles.
 struct AsyncImageTile: View {
     let meta: AttachmentMeta
     let tileSize: CGFloat
@@ -460,16 +367,10 @@ struct AsyncImageTile: View {
             }
         }
         .buttonStyle(.plain)
-        // Fingerprint id (path + size + mtime) so an in-place rewrite of
-        // the underlying psyche:// file invalidates the displayed
-        // thumbnail (T-image-cache-mtime-35133). URL string alone would
-        // keep the stale image until the cell recycles.
         .task(id: psycheMediaCacheKey(for: meta.psycheURL)) { loadThumbnail() }
     }
 
     private func loadThumbnail() {
-        // Fingerprint key captures file size + mtime so a rewrite of the
-        // same psyche:// path invalidates the cache automatically.
         let cacheKey = "attach:\(psycheMediaCacheKey(for: meta.psycheURL))"
         if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
             thumbnail = cached
@@ -477,10 +378,6 @@ struct AsyncImageTile: View {
         }
         guard let url = URL(string: meta.psycheURL),
               let fileURL = resolvePsycheFileURLCached(url: url) else { return }
-        // The tile is `.frame(width: tileSize, height: tileSize)` in BOTH the
-        // loaded and the placeholder branch, so this completion does NOT change
-        // the cell's height and deliberately triggers no invalidateHeight /
-        // clearCachedHeight.
         Task.detached(priority: .utility) {
             guard let data = try? Data(contentsOf: fileURL),
                   let img = downsampleImageData(data, maxPixelSize: 256) else { return }
@@ -490,7 +387,7 @@ struct AsyncImageTile: View {
     }
 }
 
-/// Async video tile — generates thumbnail off the main thread, caches via NativeMediaImageCache.
+/// Async video tile - generates thumbnail off the main thread, caches via NativeMediaImageCache.
 struct AsyncVideoTile: View {
     let meta: AttachmentMeta
     let tileSize: CGFloat
@@ -526,10 +423,6 @@ struct AsyncVideoTile: View {
             }
         }
         .buttonStyle(.plain)
-        // Fingerprint id (path + size + mtime) so an in-place rewrite of
-        // the underlying psyche:// file invalidates the displayed
-        // thumbnail (T-image-cache-mtime-35133). URL string alone would
-        // keep the stale image until the cell recycles.
         .task(id: psycheMediaCacheKey(for: meta.psycheURL)) { loadThumbnail() }
     }
 
@@ -602,12 +495,6 @@ struct AsyncCacheURLImageTile: View {
 }
 
 /// Environment action for handling psyche:// and http(s):// URL taps.
-///
-/// Cell-level views (MessageRowView, MarkdownBlockView) live inside UICollectionView
-/// cells whose window hierarchy is unstable. Presenting a sheet from those views causes
-/// SwiftUI to drop the transition animation. To fix this, the actual sheet state and
-/// presentation lives on AIChatView (a stable NavigationStack root), and cell-level
-/// views forward URL taps up through this environment action.
 struct PsycheURLAction {
     var handler: (URL) -> OpenURLAction.Result
     func callAsFunction(_ url: URL) -> OpenURLAction.Result { handler(url) }
@@ -624,9 +511,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Thin modifier that overrides `\.openURL` for a subtree and forwards to the
-/// top-level `\.openPsycheURL` action. Keeps cell-internal views from holding their
-/// own sheet @State (which would break presentation animations).
+/// Thin modifier that overrides `\.openURL` for a subtree and forwards to the top-level
+/// `\.openPsycheURL` action.
 struct PsycheOpenURLHandler: ViewModifier {
     @Environment(\.openPsycheURL) private var openPsycheURL
 
@@ -648,9 +534,6 @@ private struct PsycheImageView: View {
     @State private var showFullscreen = false
     @State private var loadedImage: UIImage?
     @State private var loadAttempt = 0
-    // [T-attachment-size-invalidate] Guard against re-posting on cell
-    // reconfigure / view rebuild — only one invalidate per attachment per
-    // view lifetime is needed (size grows once: placeholder → fit).
     @State private var didNotifySizeChange = false
 
     var body: some View {
@@ -667,21 +550,11 @@ private struct PsycheImageView: View {
                 }
             } else {
                 psycheImageContent(url: url)
-                    // Re-run the load when the file's mtime/size changes,
-                    // not just when the URL string changes. Without the
-                    // fingerprint id, a same-path rewrite (e.g. Grok
-                    // generates `cat.jpg` twice) leaves the bubble showing
-                    // the stale UIImage because `.task` without an `id`
-                    // only fires once per view appearance and
-                    // `@State loadedImage` never re-computes
-                    // (T-image-cache-mtime-35133). The cache itself is
-                    // already fingerprint-keyed via psycheMediaCacheKey.
                     .task(id: psycheMediaCacheKey(for: url)) {
                         await loadWithRetry(url: url)
                     }
             }
         } else if let url {
-            // Fall through to default async loading for non-psyche URLs
             let maxH = UIScreen.main.bounds.height / 2
             AsyncImage(url: url) { phase in
                 switch phase {
@@ -699,9 +572,6 @@ private struct PsycheImageView: View {
                         .fullScreenCover(isPresented: $showFullscreen) {
                             AsyncImagePreviewView(url: url)
                         }
-                        // [T-applock-cover-bypass] Close this child cover when
-                        // the app lock engages; it presents above the lock
-                        // overlay (a ZStack sibling in PsycheApp).
                         .modifier(DismissImmersiveCoversListener {
                             if showFullscreen { showFullscreen = false }
                         })
@@ -730,15 +600,12 @@ private struct PsycheImageView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onTapGesture { showFullscreen = true }
                 .fullScreenCover(isPresented: $showFullscreen) {
-                    // [T-image-save-original] Export the file, not this 2048-px bitmap.
                     ImagePreviewView(image: image, source: .markdown(url.absoluteString))
                 }
-                // [T-applock-cover-bypass] See the AsyncImage preview above.
                 .modifier(DismissImmersiveCoversListener {
                     if showFullscreen { showFullscreen = false }
                 })
         } else {
-            // Fixed-height placeholder prevents layout jumps when LazyVStack recycles
             VStack(spacing: 8) {
                 if loadAttempt > 0 {
                     ProgressView()
@@ -760,12 +627,9 @@ private struct PsycheImageView: View {
     private func loadWithRetry(url: URL) async {
         let cacheKey = psycheMediaCacheKey(for: url)
         psycheLogger.info("[PsycheImage][MarkdownUI] loadWithRetry START url=\(url.absoluteString)")
-        // Check memory cache first — instant on cell recycle
         if let cached = PsycheMediaCache.shared.image(for: cacheKey) {
             psycheLogger.info("[PsycheImage][MarkdownUI] CACHE HIT url=\(url.absoluteString) size=\(cached.size.width)x\(cached.size.height)")
             loadedImage = cached
-            // Cache hit still changes the rendered intrinsic size from
-            // mediaPlaceholderHeight to aspect-fit; tell the cell to remeasure.
             notifySizeChangeOnce()
             return
         }
@@ -776,7 +640,6 @@ private struct PsycheImageView: View {
             loadAttempt = attempt
             if let fileURL = resolvePsycheFileURLCached(url: url) {
                 psycheLogger.info("[PsycheImage][MarkdownUI] attempt=\(attempt) url=\(url.absoluteString) resolved=\(fileURL.path) exists=\(FileManager.default.fileExists(atPath: fileURL.path))")
-                // Load and downsample on background thread to avoid blocking main thread
                 let image = await Task.detached(priority: .userInitiated) {
                     guard let data = try? Data(contentsOf: fileURL) else {
                         psycheLogger.warning("[PsycheImage][MarkdownUI] Data(contentsOf:) FAILED url=\(url.absoluteString) path=\(fileURL.path)")
@@ -795,7 +658,6 @@ private struct PsycheImageView: View {
                     PsycheMediaCache.shared.setImage(image, for: cacheKey)
                     loadedImage = image
                     psycheLogger.info("[PsycheImage][MarkdownUI] SUCCESS url=\(url.absoluteString) attempt=\(attempt)")
-                    // [T-attachment-size-invalidate] Placeholder (~fixed) → fit (variable, up to half-screen).
                     notifySizeChangeOnce()
                     return
                 }
@@ -808,9 +670,6 @@ private struct PsycheImageView: View {
     }
 
     /// Post .psycheAttachmentSizeChanged at most once per view lifetime.
-    /// Cell reconfigure may rerun .task / .onAppear and a fresh post
-    /// would re-trigger reconfigure → infinite loop. The cell only
-    /// needs to remeasure once, when the placeholder grows to fit.
     private func notifySizeChangeOnce() {
         guard !didNotifySizeChange else { return }
         didNotifySizeChange = true
@@ -818,8 +677,6 @@ private struct PsycheImageView: View {
         NotificationCenter.default.post(name: .psycheAttachmentSizeChanged, object: urlStr)
     }
 }
-
-
 
 
 // MARK: - psyche:// Image File Preview (from URL handler)
@@ -863,10 +720,8 @@ struct PsycheImageFilePreviewView: View {
 
 // MARK: - psyche:// Text/Code Preview
 
-/// File-preview navigation title that toggles between the file's last path
-/// component and its full path on tap. Long paths get middle-truncated since
-/// the directory prefix tends to be less load-bearing than the filename
-/// itself. Mirrors the Android-side affordance (issue #493).
+/// File-preview navigation title that toggles between the file's last path component and its full path
+/// on tap.
 struct PreviewTitleToggle: View {
     let fileURL: URL
     @Binding var showFullPath: Bool
@@ -881,24 +736,9 @@ struct PreviewTitleToggle: View {
     }
 }
 
-/// mtime+size fingerprint of an on-disk file, used to invalidate a preview's
-/// load `.task` when the agent rewrites the file in place.
-///
-/// [T-ios-file-preview-stale-cache] The text/markdown previews are presented
-/// via `.sheet(item: $previewFile)` where the item is a `URL` keyed by
-/// `absoluteString`. When the agent rewrites a file in place the path — hence
-/// the URL identity — is unchanged, so SwiftUI may reuse the existing preview
-/// view without re-running a bare `.task {}` (which only fires once per view
-/// appearance). The bubble image path already solved this with
-/// `.task(id: psycheMediaCacheKey(...))`; mirror it here with a cheap stat so a
-/// same-path rewrite re-reads the file. Unlike psycheMediaCacheKey this takes the
-/// already-resolved disk URL directly (no psyche:// re-resolve).
+/// mtime+size fingerprint of an on-disk file, used to invalidate a preview's load `.task` when the
+/// agent rewrites the file in place.
 private func filePreviewFingerprint(_ url: URL) -> String {
-    // Evaluated inline in `body` as a `.task(id:)` argument, so it runs on the
-    // main actor on every body pass. `fileURL` can point into a mounted
-    // external folder, where `stat()` on an unreachable volume blocks the main
-    // thread — go through the shared TTL cache for the same reason
-    // `psycheMediaCacheKey` does.
     let path = url.path
     if let cached = PsycheMediaCache.shared.fingerprint(for: path) {
         return cached
@@ -959,9 +799,6 @@ struct PsycheTextPreviewView: View {
                 PsycheShareSheet(url: fileURL)
             }
         }
-        // Re-read when the file's mtime/size changes, not just on first
-        // appearance, so an in-place rewrite shows current bytes.
-        // [T-ios-file-preview-stale-cache]
         .task(id: filePreviewFingerprint(fileURL)) {
             await loadFileContent()
         }
@@ -1010,13 +847,8 @@ private struct PsycheTextView: UIViewRepresentable {
 
 // MARK: - psyche:// Markdown Preview
 
-/// On iPad the default `.sheet` presents as a ~540pt-wide form sheet which
-/// wastes most of the screen for long-form markdown. iOS 18 introduced
-/// `presentationSizing(.page)` to widen the form sheet to a more readable
-/// page-style width. iPhone keeps the default behavior either way.
-// Non-private so cross-file preview sheets (e.g. PsycheLinkPreviewView in
-// WebPreviewSheet.swift) can reuse the same wide-sizing logic.
-// [T-ios-html-preview-wide-sheet]
+/// On iPad the default `.sheet` presents as a ~540pt-wide form sheet which wastes most of the screen
+/// for long-form markdown.
 struct WideSheetSizingModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
@@ -1042,12 +874,6 @@ struct PsycheMarkdownPreviewView: View {
                 if isLoading {
                     ProgressView()
                 } else {
-                    // [T-markdown-preview-paginate] PaginatedMarkdownView
-                    // transparently degrades to a single ScrollView +
-                    // SelectableMarkdownView for normal-sized files; only
-                    // huge documents (> 50K chars) get split into
-                    // LazyVStack segments so we don't trip CALayer's
-                    // backing-store ceiling.
                     PaginatedMarkdownView(markdown: markdownContent)
                 }
             }
@@ -1090,8 +916,6 @@ struct PsycheMarkdownPreviewView: View {
             }
         }
         .modifier(WideSheetSizingModifier())
-        // Re-read on in-place rewrite (mtime/size change), not just first
-        // appearance. [T-ios-file-preview-stale-cache]
         .task(id: filePreviewFingerprint(fileURL)) {
             await loadFileContent()
         }
@@ -1143,9 +967,6 @@ struct PsycheHTMLPreviewView: View {
                         }
                     }
                     ToolbarItem(placement: .principal) {
-                        // Tap to toggle between the page/file label and the
-                        // full file path. Web pageTitle wins over the filename
-                        // when present, matching the previous behavior.
                         let label = showFullPath
                             ? fileURL.path
                             : (holder.pageTitle.isEmpty ? fileURL.lastPathComponent : holder.pageTitle)
@@ -1177,8 +998,6 @@ struct PsycheHTMLPreviewView: View {
                 }
         }
         .presentationDetents([.large])
-        // [T-ios-html-preview-wide-sheet] Widen to a page-style sheet on
-        // iPad/Mac, matching PsycheMarkdownPreviewView. iPhone unaffected.
         .modifier(WideSheetSizingModifier())
         .presentationDragIndicator(.hidden)
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
@@ -1187,13 +1006,4 @@ struct PsycheHTMLPreviewView: View {
 
 
 // MARK: - psyche:// Document Preview
-//
-// Documents (pdf / Office / iWork / rtf) are presented from AIChatView via
-// SwiftUI's `.quickLookPreview($previewDocumentFile)` — see
-// [T-ios-office-preview-toolbar] there. The previous
-// UIViewControllerRepresentable wrapper (a bare QLPreviewController inside a
-// .sheet) never got QuickLook's system chrome: inside a sheet QL is a child
-// of the hosting controller, so no Done and no Share were installed. Its
-// [T-ios-file-preview-stale-cache] reloadData() workaround is obsolete with
-// the native presentation, which builds a fresh preview per open.
 

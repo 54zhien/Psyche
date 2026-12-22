@@ -1,21 +1,4 @@
 #!/usr/bin/env swift
-// [T-ios-model-refresh-visible] "Refresh model list" says what happened
-// (parity with Android bef5cfe05). Reports: a relay's hidden models "do not go
-// away after several refreshes"; "the refresh button does not sync the latest
-// models". A refresh that failed, fell back to a catalog, or kept the old list
-// looked the same as one that worked, and the /models parser only accepted
-// `{"data":[{"id":…}]}`.
-//
-//   [1] the shipping ModelListParsing block (OpenAIModelsAPI.swift): the
-//       shapes gateways send, entry ids, the provider's own error message
-//   [2] the shipping ModelRefreshOutcome block (ProviderConfigStore.swift):
-//       which list replaces a failed / empty provider list, the log line
-//   [3] one refresh end to end over both blocks: success with removals, 401,
-//       an error object in a 200, an unknown shape, an empty list (the old
-//       list is kept), the alternative shapes, fallback to the catalog
-//   [4] source guards: store, Refresh row, debug RPC, strings
-//
-// Run: swift ModelRefreshOutcomeTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

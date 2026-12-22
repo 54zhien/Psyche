@@ -1,13 +1,6 @@
 //
 //  BotMainThread.swift
-//  Psyche - deterministic Main Bot intro & main-thread rules (Agent/Bots)
-//
-//  1:1 port of OpenMausBot/server/main-thread.ts + intro/refusal helpers
-//  from OpenMausBot/server/default-bot.ts, adapted for Psyche iOS Bots.
-//
-//  Foundation-only on purpose: this file must compile standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotMainThread.swift ...` without UIKit,
-//  SwiftUI, SQLite3, or runtime types.
+//  Psyche
 //
 
 import Foundation
@@ -90,9 +83,7 @@ enum BotMainThread {
         }
     }
 
-    /// A bot's main thread, where it opens to with threads hidden and where its routines and briefs report:
-    /// the one saved as its choice (while it is open), else the oldest open conversation a person started,
-    /// else the oldest open one.
+    /// A bot's main thread, where it opens to with threads hidden and where its routines and briefs report.
     static func mainThread(_ tasks: [BotThreadCandidate], chosenId: String? = nil) -> String? {
         if let chosenId, !chosenId.isEmpty, tasks.contains(where: { $0.threadId == chosenId && isOpen($0) }) {
             return chosenId
@@ -100,11 +91,8 @@ enum BotMainThread {
         return oldestThread(tasks.filter { !$0.openedByBot && isOpen($0) }) ?? oldestThread(tasks)
     }
 
-    /// The thread to save as a bot's choice so its main thread stays put: nothing while the saved one is open.
-    /// A bot that never had one keeps the thread it showed until now: the open one a person last wrote in,
-    /// else the selected one, else the oldest open one. One whose saved thread was archived or deleted moves
-    /// to the oldest open conversation a person started, else the oldest open one, and reopening the old one
-    /// moves nothing.
+    /// The thread to save as a bot's choice so its main thread stays put: nothing while the saved one is
+    /// open.
     static func mainThreadToKeep(
         _ tasks: [BotThreadCandidate],
         chosenId: String? = nil,
@@ -116,7 +104,6 @@ enum BotMainThread {
                 ? nil
                 : (oldestThread(live.filter { !$0.openedByBot }) ?? oldestThread(live))
         }
-        // Only tasks with a non-nil `askedAt` count as asked (mirroring JS `(task.askedAt ?? -1) > (latest?.askedAt ?? -1)`).
         let asked = live.reduce(nil as BotThreadCandidate?) { latest, task in
             guard let taskAskedAt = task.askedAt else { return latest }
             guard let latestAskedAt = latest?.askedAt else { return task }
@@ -127,9 +114,8 @@ enum BotMainThread {
             ?? oldestThread(live)
     }
 
-    /// The conversation whose saves stay in the bot's own memory: the one the person set as main while it is open,
-    /// else the oldest, archived or not. Unlike `mainThread` it does not follow where the person last wrote, so a
-    /// conversation's notes keep their scope.
+    /// The conversation whose saves stay in the bot's own memory: the one the person set as main while it
+    /// is open, else the oldest, archived or not.
     static func memoryHomeThread(_ tasks: [BotThreadCandidate], chosenId: String? = nil) -> String? {
         let conversations = tasks.filter { $0.routineRunId == nil }
         if let chosenId, !chosenId.isEmpty,
@@ -142,9 +128,8 @@ enum BotMainThread {
         }?.threadId
     }
 
-    /// Clients see the main thread as `mainThreadTitle` ("Main") until a person names it, never its first message
-    /// or a generated title. A title from before `titleMode` existed counts as a person's unless it is the factory
-    /// one or came from the first message.
+    /// Clients see the main thread as `mainThreadTitle` ("Main") until a person names it, never its first
+    /// message or a generated title.
     static func withMainThreadTitle(_ tasks: [BotTitledThread], mainThreadId: String?) -> [BotTitledThread] {
         func isAutomatic(_ task: BotTitledThread) -> Bool {
             if task.titleMode == .automatic {

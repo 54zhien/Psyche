@@ -25,8 +25,8 @@ final class SpeechRecognitionManager: ObservableObject {
 
     // MARK: - Available Languages
 
-    /// All locales supported by the on-device speech recognizer,
-    /// sorted with user's preferred languages first.
+    /// All locales supported by the on-device speech recognizer, sorted with user's preferred languages
+    /// first.
     private(set) var availableLocales: [Locale] = []
 
     @Published private(set) var state: State = .idle
@@ -48,11 +48,6 @@ final class SpeechRecognitionManager: ObservableObject {
     }
 
     // MARK: - Composer input-mode preference
-    // [T-voice-input-mode-preference-ios] Remembers whether the user last
-    // composed by voice or by typing. "voice" makes new chats / the cold-launch
-    // initial chat auto-enter voice input; "text" (the default) changes nothing.
-    // Written on mic-tap recording start ("voice") and on a send composed
-    // without any voice session ("text").
 
     static let inputModePreferenceKey = "composerInputModePreference"
 
@@ -66,10 +61,8 @@ final class SpeechRecognitionManager: ObservableObject {
         AppLogger(category: "Speech").info("[InputModePref] preference -> \(mode)")
     }
 
-    /// Non-prompting permission probe for the preference-driven auto-entry:
-    /// true only when BOTH speech recognition and microphone access are
-    /// already granted. Never triggers a system permission dialog (the
-    /// auto-fire path must not open a permission storm on launch).
+    /// Non-prompting permission probe for the preference-driven auto-entry: true only when BOTH speech
+    /// recognition and microphone access are already granted.
     var permissionsAlreadyGranted: Bool {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return false }
         if #available(iOS 17.0, *) {
@@ -79,12 +72,11 @@ final class SpeechRecognitionManager: ObservableObject {
         }
     }
 
-    /// Short label for the badge (e.g. "EN", "FR", or a CJK glyph for zh / ja / ko).
+    /// Short label for the badge.
     var languageLabel: String {
         guard let langCode = locale.language.languageCode?.identifier else {
             return locale.identifier.prefix(2).uppercased()
         }
-        // Use the language's own script for CJK, otherwise uppercase Latin code
         switch langCode {
         case "zh": return "中"
         case "ja": return "日"
@@ -93,8 +85,7 @@ final class SpeechRecognitionManager: ObservableObject {
         }
     }
 
-    /// Display name for a locale in its own language (e.g. "English" for en,
-    /// the native endonym for zh / ja / ko / etc.).
+    /// Display name for a locale in its own language.
     func displayName(for loc: Locale) -> String {
         loc.localizedString(forIdentifier: loc.identifier)?.localizedCapitalized
             ?? loc.identifier
@@ -109,7 +100,6 @@ final class SpeechRecognitionManager: ObservableObject {
     private init() {
         let allSupported = SFSpeechRecognizer.supportedLocales()
 
-        // Restore previously selected locale, or fall back to system language
         let resolvedLocale: Locale
         if let savedId = UserDefaults.standard.string(forKey: Self.savedLocaleKey),
            allSupported.contains(where: { $0.identifier == savedId }) {
@@ -123,7 +113,6 @@ final class SpeechRecognitionManager: ObservableObject {
         self.locale = resolvedLocale
         self.speechRecognizer = SFSpeechRecognizer(locale: resolvedLocale)
 
-        // Build sorted list: user preferred languages first, then the rest alphabetically
         let preferredCodes = Locale.preferredLanguages.map { Locale(identifier: $0).language.languageCode?.identifier ?? "" }
 
         let sorted = allSupported.sorted { a, b in
@@ -132,17 +121,12 @@ final class SpeechRecognitionManager: ObservableObject {
             let aIdx = preferredCodes.firstIndex(of: aCode) ?? Int.max
             let bIdx = preferredCodes.firstIndex(of: bCode) ?? Int.max
             if aIdx != bIdx { return aIdx < bIdx }
-            // Same preference tier — sort by display name
             let aName = displayName(for: a)
             let bName = displayName(for: b)
             return aName.localizedCaseInsensitiveCompare(bName) == .orderedAscending
         }
         self.availableLocales = sorted
 
-        // [T-voice-interrupt-cannot-restart] Observe interruptions so a call /
-        // Siri that kills the engine is reflected in `state` immediately,
-        // instead of leaving the UI showing "recording" over a dead engine
-        // until the user taps and nothing happens.
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil, queue: .main
@@ -152,11 +136,6 @@ final class SpeechRecognitionManager: ObservableObject {
                   type == .began else { return }
             Task { @MainActor [weak self] in
                 guard let self, self.state == .recording else { return }
-                // Deliberately no auto-resume: this is a live dictation session
-                // whose partial transcript the user is watching. Tearing down
-                // keeps `recognizedText` (tearDown does not clear it) and hands
-                // control back, rather than silently reopening the mic after a
-                // call the user may still be on.
                 self.logger.info("Recording interrupted by the system — stopping")
                 self.tearDown()
             }
@@ -165,8 +144,8 @@ final class SpeechRecognitionManager: ObservableObject {
 
     // MARK: - Language Selection
 
-    /// Whether a language switch should automatically restart recording
-    /// after the picker sheet is dismissed.
+    /// Whether a language switch should automatically restart recording after the picker sheet is
+    /// dismissed.
     private(set) var pendingRecordingRestart = false
 
     func setLanguage(_ newLocale: Locale) {
@@ -175,13 +154,11 @@ final class SpeechRecognitionManager: ObservableObject {
         if wasRecording { stopRecording() }
         locale = newLocale
         logger.info("Language set to \(self.locale.identifier)")
-        // Defer restart until the sheet is fully dismissed,
-        // otherwise AVAudioSession conflicts with the sheet transition.
         pendingRecordingRestart = wasRecording
     }
 
-    /// Call after the language picker sheet is dismissed to restart recording
-    /// if a language switch interrupted it.
+    /// Call after the language picker sheet is dismissed to restart recording if a language switch
+    /// interrupted it.
     func restartRecordingIfPending() {
         guard pendingRecordingRestart else { return }
         pendingRecordingRestart = false
@@ -233,14 +210,8 @@ final class SpeechRecognitionManager: ObservableObject {
     // MARK: - Recording
 
     func startRecording() throws {
-        // [T-voice-interrupt-cannot-restart] This manager observes no audio
-        // interruptions at all, so a call/Siri that stops the engine leaves
-        // `state == .recording` with nothing running, and every later call
-        // returned silently here — the same "voice input never works again
-        // after an interruption" wedge as the VAD path. Reconcile against the
-        // engine instead of trusting the flag.
         if state == .recording {
-            guard !audioEngine.isRunning else { return }   // genuinely recording
+            guard !audioEngine.isRunning else { return }
             logger.warning("startRecording found a stale recording state (interrupted?) — tearing down first")
             tearDown()
         }
@@ -250,8 +221,6 @@ final class SpeechRecognitionManager: ObservableObject {
         recognitionTask = nil
 
         let audioSession = AVAudioSession.sharedInstance()
-        // No `.duckOthers`: capturing the mic shouldn't quiet other apps' audio
-        // (it sometimes stayed ducked after recording stopped).
         try audioSession.setCategory(.record, mode: .measurement)
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
 
@@ -263,7 +232,6 @@ final class SpeechRecognitionManager: ObservableObject {
         recognitionRequest = request
 
         let inputNode = audioEngine.inputNode
-        // Defensive: remove any stale tap before installing a new one.
         inputNode.removeTap(onBus: 0)
         let recordingFormat = inputNode.outputFormat(forBus: 0)
 
@@ -272,16 +240,6 @@ final class SpeechRecognitionManager: ObservableObject {
             throw NSError(domain: "SpeechRecognition", code: -1, userInfo: [NSLocalizedDescriptionKey: "Recording format has 0 channels"])
         }
 
-        // [Crash 1 — shared-185B90CB 2026-05-31] `installTap(onBus:…)` throws an
-        // Objective-C NSException (not a Swift Error) when the engine/format/
-        // hardware is in a bad state — e.g. the audio session got grabbed by
-        // another app, the input route changed mid-call, or the format is
-        // rejected. That NSException blows straight through this `throws`
-        // function and the caller's `try?`, landing in `abort()` (SIGABRT) via
-        // AVAudioEngineImpl::InstallTapOnNode. `audioEngine.start()` can do the
-        // same. Wrap both in noff_try_objc so the NSException is caught, we tear
-        // the tap/engine back down, and we surface a normal Swift error the
-        // caller's `try?` can swallow.
         var startError: Error?
         let installOk = noff_try_objc {
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
@@ -301,8 +259,6 @@ final class SpeechRecognitionManager: ObservableObject {
         }
 
         guard installOk, startError == nil else {
-            // Roll back anything that partially succeeded so the next attempt
-            // starts clean and no orphaned tap remains on the input node.
             audioEngine.stop()
             inputNode.removeTap(onBus: 0)
             recognitionRequest = nil

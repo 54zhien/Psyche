@@ -1,31 +1,14 @@
 //
 //  ScheduledTargetDelivery.swift
-//  PsycheApp
-//
-//  [T-scheduled-default-follow-up] Where a scheduled task's fires land, decided
-//  and announced in one place.
-//
-//  1. Default target. `psyche-scheduled create` without `--target` used to mean
-//     `new`, so a model that asked for "remind me in this chat" and simply left
-//     the flag out got every fire in a separate "Scheduled · …" chat: the
-//     result never came back to the conversation that asked for it. Run from
-//     inside a chat, the default is now `follow-up` (this chat). With no chat
-//     behind the command (a Shortcut, a script) it stays `new`.
-//  2. Delivery sentence. `create` answers with one plain sentence saying where
-//     the fires will land (this chat / another chat / a new chat / a rerun / a
-//     hidden helper), and whether the target was defaulted. A wrong target is
-//     then visible right away and can be corrected with delete + create,
-//     instead of being discovered when the first fire goes missing.
-//
-//  Foundation only: the standalone tests compile this file directly.
+//  Psyche
 //
 
 import Foundation
 
 enum ScheduledTargetDelivery {
 
-    /// `--target` to use: the explicit one (lower-cased), else `follow-up` when
-    /// a session is known (`--session` or the chat running the CLI), else `new`.
+    /// `--target` to use: the explicit one (lower-cased), else `follow-up` when a session is known
+    /// (`--session` or the chat running the CLI), else `new`.
     static func resolveTarget(explicit: String?, session: String?, callerSession: String?)
         -> (target: String, defaulted: Bool) {
         if let explicit = explicit?.trimmingCharacters(in: .whitespaces), !explicit.isEmpty {

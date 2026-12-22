@@ -1,23 +1,13 @@
 //
 //  PhotoLibraryAttachmentImport.swift
-//  Psyche - feeds assets picked in the floating photo library into the chat composer
-//
-//  Mirrors the old PhotosPicker placeholder pipeline: insert one `.loading`
-//  placeholder per selected asset in selection order, load all assets
-//  concurrently off the main actor, and resolve each placeholder in place as
-//  its bytes arrive (success -> ready, failure -> failed). Send stays gated on
-//  `hasLoadingAttachments` until every asset settles.
+//  Psyche
 //
 
 import Foundation
 import Photos
 
 extension AIChatViewModel {
-    /// Imports the ordered selection from `PhotoLibraryFloatingSheet` into the
-    /// composer. Images keep their original encoded bytes (HEIC/PNG/EXIF
-    /// preserved); videos are exported to a temporary file, copied into the
-    /// attachment cache by `finalizeVideoPlaceholder`, then the temp file is
-    /// removed. iCloud assets download on demand via `PhotoLibraryAssetLoader`.
+    /// Imports the ordered selection from `PhotoLibraryFloatingSheet` into the composer.
     func importPhotoLibraryAssets(_ assets: [PHAsset]) {
         guard !assets.isEmpty else { return }
         struct PhotoImportJob {
@@ -38,8 +28,6 @@ extension AIChatViewModel {
                 originalDate: asset.creationDate
             )
         }
-        // Local capture so the concurrent loaders only touch the main actor
-        // through `MainActor.run` (same contract as the old PhotosPicker path).
         let vm = self
 
         Task {

@@ -10,8 +10,7 @@ struct EnvVarEntry: Identifiable, Codable {
     let id: String
     var key: String
     var createdAt: Date
-    /// Optional human-readable description of what this variable is for. Empty
-    /// string when omitted. Stored in the JSON metadata file; not secret.
+    /// Optional human-readable description of what this variable is for.
     var note: String
 
     init(id: String = UUID().uuidString, key: String, createdAt: Date = Date(), note: String = "") {
@@ -21,7 +20,6 @@ struct EnvVarEntry: Identifiable, Codable {
         self.note = note
     }
 
-    // Custom decoder so older entries without a `note` field still load.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
@@ -32,19 +30,7 @@ struct EnvVarEntry: Identifiable, Codable {
 }
 
 // BEGIN EnvVarStateBook
-/// [T-envvar-disable] Which variables are switched off, by entry id.
-///
-/// Deliberately NOT a field of `EnvVarEntry` / env-vars.json: builds that
-/// predate this feature rewrite env-vars.json (an edit, the legacy whole-file
-/// iCloud merge, a downgrade) with only the fields they know, and would drop
-/// it. Kept in its own file (env-vars-state.json) and synced as its own
-/// record type (EnvVarStateItem), the state is something older builds never
-/// read, write or delete.
-///
-/// Keyed by entry id, not by name: a rename keeps the state, two entries that
-/// share a name keep their own, and deleting a variable drops its state, so a
-/// variable created later under the same name (a new id) starts enabled.
-/// A missing record means enabled.
+/// Which variables are switched off, by entry id.
 struct EnvVarStateBook: Codable, Equatable {
     struct Record: Codable, Equatable {
         var enabled: Bool
@@ -59,10 +45,7 @@ struct EnvVarStateBook: Codable, Equatable {
     func isEnabled(_ id: String) -> Bool { records[id]?.enabled ?? true }
     func record(_ id: String) -> Record? { records[id] }
 
-    /// A change made on this device. Its clock is the later of now and just
-    /// after the newest state this device has seen for the variable, so the
-    /// user's latest switch always wins against everything already known here
-    /// even when this device's wall clock is behind a peer's.
+    /// A change made on this device.
     @discardableResult
     mutating func setEnabled(_ enabled: Bool, id: String, key: String, now: Date) -> Record {
         let floor = records[id].map { $0.updatedAt.addingTimeInterval(0.001) } ?? .distantPast
@@ -71,9 +54,7 @@ struct EnvVarStateBook: Codable, Equatable {
         return record
     }
 
-    /// A state that arrived from another device. A record without the field
-    /// or its clock changes nothing - a missing value is not "enable". The
-    /// strictly newer clock wins; a tie keeps the local state.
+    /// A state that arrived from another device.
     @discardableResult
     mutating func applyRemote(id: String, key: String, enabled: Bool?, updatedAt: Date?) -> Bool {
         guard let enabled, let updatedAt else { return false }
@@ -88,9 +69,7 @@ struct EnvVarStateBook: Codable, Equatable {
     mutating func rename(_ id: String, to key: String) { records[id]?.key = key }
 }
 
-/// [T-envvar-disable] One line of a backup's data/env_vars.json. Same fields
-/// as `EnvVarEntry` plus `enabled`, which an older backup (or an older
-/// Android build) does not have - read as enabled.
+/// One line of a backup's data/env_vars.json.
 struct EnvVarBackupEntry: Codable, Equatable {
     var id: String
     var key: String
@@ -120,13 +99,13 @@ final class EnvVarStore: ObservableObject {
     static let shared = EnvVarStore()
 
     @Published private(set) var entries: [EnvVarEntry] = []
-    /// [T-envvar-disable] Enabled / disabled state, see EnvVarStateBook.
+    /// Enabled / disabled state, see EnvVarStateBook.
     @Published private(set) var stateBook = EnvVarStateBook()
 
     private let fileURL: URL
     nonisolated private static let keychainService = "com.psyche.app.envvar"
 
-    /// [T-envvar-disable] env-vars-state.json, beside env-vars.json.
+    /// env-vars-state.json, beside env-vars.json.
     nonisolated static var stateFileURL: URL {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
             .appendingPathComponent("PsycheChat/env-vars-state.json")
@@ -163,29 +142,12 @@ final class EnvVarStore: ObservableObject {
 
     private static let legacyCleanupKey = "cloudSync.envVar.legacyV2RecordDeleted"
 
-    /// One-time job that removes the old EnvVarV2 whole-file record
-    /// from this device's cloud zone after the first per-variable
-    /// EnvVarItem push round. Without this, the legacy record stays
-    /// on iCloud forever, taking storage and confusing other devices'
-    /// inbound merger.
-    ///
-    /// Sequencing:
-    ///   1. Re-mark every local entry dirty as EnvVarItem (idempotent —
-    ///      no-op if cloud already has them).
-    ///   2. Queue an op=delete dirty row for EnvVarV2 (recordId
-    ///      "env-vars"). SyncCore.sendNow drains the EnvVarItem
-    ///      upserts in the same batch as the EnvVarV2 delete; CloudKit
-    ///      orders the upserts before the delete by record id, so the
-    ///      new schema is in cloud before the old record disappears.
-    ///   3. Persist `legacyCleanupKey = true` so subsequent launches
-    ///      skip this work.
+    /// One-time job that removes the old EnvVarV2 whole-file record from this device's cloud zone after the
+    /// first per-variable EnvVarItem push round.
     private func scheduleLegacyRecordCleanupIfNeeded() {
         guard !UserDefaults.standard.bool(forKey: Self.legacyCleanupKey) else { return }
-        // Defer past actor init to avoid touching ChatStore before its
-        // SyncCore wiring has completed (ChatStore actor is also being
-        // brought up around the same time on app launch).
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000) // 5s
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard let self else { return }
             await MainActor.run {
                 self.markAllEntriesDirty()
@@ -214,11 +176,6 @@ final class EnvVarStore: ObservableObject {
     func reloadFromDisk() {
         entries = Self.loadEntries(from: fileURL)
         stateBook = Self.loadStateBook()
-        // [T-envvar-redactor-reload-invalidate] The iCloud whole-file merger
-        // (CloudSyncEngine.mergeEnvVars) rewrites env-vars.json directly and
-        // then calls this. When the new key's value already arrived via iCloud
-        // Keychain, importEnvVarSecrets skips saveValue, so nothing else drops
-        // the redactor cache and the new secret would stay unmasked.
         EnvVarRedactor.invalidateCache()
     }
 
@@ -229,26 +186,10 @@ final class EnvVarStore: ObservableObject {
         } catch {
             logger.error("Failed to save env var entries: \(error)")
         }
-        // [T-envvar-redactor-main-thread-keychain] The redactor caches the
-        // decoded values so it does not re-read disk + keychain on every tool
-        // result. Every entry mutation funnels through here, so this is the one
-        // place that has to drop the cache — a newly added secret is then
-        // masked from the very next tool output.
         EnvVarRedactor.invalidateCache()
-        // v2 sync uses per-variable EnvVarItem records. Per-key markDirty
-        // is issued by the call sites that actually mutate a specific
-        // entry (add / update / delete / updateNote). Bulk re-emit when
-        // we don't know which key changed (e.g. file rewritten via
-        // SyncDirtyScanner) is handled by markAllEntriesDirty.
-        //
-        // Legacy EnvVar (whole-file) markDirty is no longer issued —
-        // SyncedEnvVars builder returns nil, so any leftover dirty rows
-        // get drained as no-ops.
     }
 
-    /// Mark a single variable's per-key sync record as dirty. Caller
-    /// passes the entry's UUID (EnvVarEntry.id), which is also the
-    /// EnvVarItem record's recordName.
+    /// Mark a single variable's per-key sync record as dirty.
     fileprivate func markEntryDirty(entryId: String, operation: String = "upsert") {
         Task { await ChatStore.shared.markDirty(
             recordType: "EnvVarItem",
@@ -257,7 +198,7 @@ final class EnvVarStore: ObservableObject {
         ) }
     }
 
-    /// [T-envvar-disable] Queue the variable's EnvVarStateItem record.
+    /// Queue the variable's EnvVarStateItem record.
     fileprivate func markStateDirty(entryId: String, operation: String = "upsert") {
         Task { await ChatStore.shared.markDirty(
             recordType: "EnvVarStateItem",
@@ -266,9 +207,7 @@ final class EnvVarStore: ObservableObject {
         ) }
     }
 
-    /// Re-emit per-key markDirty for every current entry. Used by
-    /// markAllLocalForReupload and any post-restore path that doesn't
-    /// know which keys changed.
+    /// Re-emit per-key markDirty for every current entry.
     func markAllEntriesDirty() {
         for entry in entries {
             markEntryDirty(entryId: entry.id, operation: "upsert")
@@ -281,20 +220,6 @@ final class EnvVarStore: ObservableObject {
     // MARK: - Keychain (values)
 
     /// Persist a value under `key` in the synchronizable Keychain.
-    ///
-    /// Previously this did delete-then-add unconditionally. That had a
-    /// data-loss window: if the two SecItemDelete calls didn't fully remove
-    /// the prior synchronizable item (iCloud Keychain replication lag), the
-    /// following SecItemAdd returned errSecDuplicateItem — the old value was
-    /// already deleted and the new value never landed, so the variable read
-    /// back EMPTY. That is the intermittent "saved a value but it comes back
-    /// blank" the user hit (e.g. WEBDAV_USER).
-    ///
-    /// Now: update-in-place first; only add when the item genuinely doesn't
-    /// exist; and on a duplicate race, fall back to update. The prior value is
-    /// never deleted before the new one is committed, so a failed write leaves
-    /// the old value intact instead of blanking it. Returns whether the value
-    /// is now persisted.
     @discardableResult
     nonisolated private static func saveValue(_ value: String, forKey key: String) -> Bool {
         let syncMatch: [String: Any] = [
@@ -308,10 +233,6 @@ final class EnvVarStore: ObservableObject {
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
         ]
 
-        // Remove any legacy NON-synchronizable item for this key so reads
-        // (which prefer the sync item) don't shadow it — but do this only
-        // after we know the sync write will be attempted, and never let its
-        // result blank the value.
         func dropLegacyNonSyncItem() {
             var legacy = syncMatch
             legacy[kSecAttrSynchronizable as String] = false
@@ -323,9 +244,6 @@ final class EnvVarStore: ObservableObject {
             var addQuery = syncMatch
             addQuery.merge(attrs) { _, new in new }
             status = SecItemAdd(addQuery as CFDictionary, nil)
-            // Lost a race: the item appeared between our update and add
-            // (replication or a concurrent write). Update it instead of
-            // failing — this is the exact case that used to blank the value.
             if status == errSecDuplicateItem {
                 status = SecItemUpdate(syncMatch as CFDictionary, attrs as CFDictionary)
             }
@@ -333,10 +251,6 @@ final class EnvVarStore: ObservableObject {
 
         if status == errSecSuccess {
             dropLegacyNonSyncItem()
-            // [T-envvar-redactor-main-thread-keychain] A VALUE can change
-            // without `saveEntries()` running (the sync path writes values
-            // directly), so the redactor's cache has to be dropped here too or
-            // it would keep masking the old secret and miss the new one.
             EnvVarRedactor.invalidateCache()
             return true
         }
@@ -344,29 +258,13 @@ final class EnvVarStore: ObservableObject {
         return false
     }
 
-    /// [T-envvar-redactor-crash] One fresh `result` per SecItemCopyMatching.
-    ///
-    /// This used to declare a single `var result: AnyObject?` and pass `&result`
-    /// to BOTH calls. SecItemCopyMatching follows the Copy rule: it hands back a
-    /// +1 reference by writing straight through the pointer, without releasing
-    /// whatever was there. Swift, meanwhile, treats the inout `AnyObject?` as an
-    /// owning reference. So on the fallback call the first call's +1 object was
-    /// overwritten (leaked) while ARC's ownership bookkeeping still pointed at
-    /// it, and the eventual release landed on a stale pointer — EXC_BAD_ACCESS
-    /// at 0xffffffff inside CFRelease, surfacing as a crash in whatever happened
-    /// to be tearing down at the time (field report: EnvVarRedactor's decoded
-    /// entry array, mid-tool-call, iOS 16.7).
-    ///
-    /// Only reachable when the synchronizable lookup misses AND a legacy
-    /// non-synchronizable item exists, which is why it took a long-lived
-    /// session to hit.
+    /// One fresh `result` per SecItemCopyMatching.
     nonisolated private static func loadValue(forKey key: String) -> String? {
         func copyData(_ query: [String: Any]) -> Data? {
             var result: AnyObject?
             guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
             return result as? Data
         }
-        // Try synchronizable first
         let syncQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -376,7 +274,6 @@ final class EnvVarStore: ObservableObject {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         if let data = copyData(syncQuery) { return String(data: data, encoding: .utf8) }
-        // Fallback to legacy non-sync
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -398,9 +295,6 @@ final class EnvVarStore: ObservableObject {
         var syncQuery = query
         syncQuery[kSecAttrSynchronizable as String] = true
         SecItemDelete(syncQuery as CFDictionary)
-        // [T-envvar-redactor-main-thread-keychain] Deleting is a value change
-        // too — without this the redactor would keep masking a secret the user
-        // has removed.
         EnvVarRedactor.invalidateCache()
     }
 
@@ -426,32 +320,20 @@ final class EnvVarStore: ObservableObject {
     // MARK: - Value Sanitization
 
     /// Strip invisible/control characters that iOS paste can introduce (e.g. \u{9b} CSI).
-    /// Keeps only printable ASCII and common whitespace (space, tab).
-    ///
-    /// [T-shortcut-envvar] Shortcut-stored variables (`PSYCHE_SHORTCUT_OPT_*`)
-    /// hold captured text — an SMS, a note — so they keep Unicode and line
-    /// breaks; the ASCII-only rule is for pasted API keys and tokens. Routed
-    /// by key so that editing such a variable in Settings (even just its
-    /// note, which re-saves the value) cannot strip it.
     private static func sanitizeValue(_ value: String, forKey key: String) -> String {
         if isShortcutKey(key) { return sanitizeShortcutValue(value) }
         return String(value.unicodeScalars.filter { scalar in
-            // Allow printable ASCII (0x20-0x7E) and tab (0x09)
             (scalar.value >= 0x20 && scalar.value <= 0x7E) || scalar.value == 0x09
         })
     }
 
     // MARK: - Shortcut-stored variables [T-shortcut-envvar]
 
-    /// Every variable the "Save Environment Variable to Psyche" Shortcuts
-    /// action writes is named `PSYCHE_SHORTCUT_OPT_<SUFFIX>`.
+    /// Every variable the "Save Environment Variable to Psyche" Shortcuts action writes is named
+    /// `PSYCHE_SHORTCUT_OPT_<SUFFIX>`.
     nonisolated static let shortcutKeyPrefix = "PSYCHE_SHORTCUT_OPT_"
 
-    /// Largest value the action accepts, in UTF-8 bytes. Well inside what a
-    /// synchronizable Keychain item and its iCloud sync record carry, and far
-    /// below Linux's 128 KiB per-variable exec limit (MAX_ARG_STRLEN), so the
-    /// shell always starts. Longer input is refused, never cut: a truncated
-    /// SMS can silently lose the one line that mattered.
+    /// Largest value the action accepts, in UTF-8 bytes.
     nonisolated static let shortcutValueMaxBytes = 32 * 1024
 
     /// Longest suffix accepted, in characters.
@@ -463,10 +345,7 @@ final class EnvVarStore: ObservableObject {
 
     // Kept byte-identical with PsycheTests/Standalone/ShortcutEnvVarTests.swift.
     // BEGIN shortcutEnvVar
-    /// The variable name for a user-typed suffix, or nil when the suffix is
-    /// unusable. Trimmed, upper-cased, spaces / hyphens / dots become `_`, and
-    /// a prefix the user typed themselves is not doubled. What is left must be
-    /// 1…64 of A–Z, 0–9, `_`.
+    /// The variable name for a user-typed suffix, or nil when the suffix is unusable.
     nonisolated static func shortcutKey(forSuffix raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         s = String(s.map { " -.".contains($0) ? "_" : $0 })
@@ -477,12 +356,9 @@ final class EnvVarStore: ObservableObject {
         return shortcutKeyPrefix + s
     }
 
-    /// Text captured by a Shortcut, made safe for an environment variable
-    /// without losing content: CRLF / CR become LF, and control characters
-    /// other than LF and tab are dropped (NUL would end the C string the
-    /// shell receives). Everything else — CJK, emoji, quotes, `$` — stays;
-    /// the value reaches the shell through the process environment, not as
-    /// shell text, so nothing needs escaping.
+    /// Text captured by a Shortcut, made safe for an environment variable without losing content: CRLF / CR
+    /// become LF, and control characters other than LF and tab are dropped (NUL would end the C string the
+    /// shell receives).
     nonisolated static func sanitizeShortcutValue(_ value: String) -> String {
         let unified = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         return String(unified.unicodeScalars.filter { scalar in
@@ -512,13 +388,7 @@ final class EnvVarStore: ObservableObject {
         }
     }
 
-    /// [T-shortcut-envvar] Create or update `PSYCHE_SHORTCUT_OPT_<suffix>`
-    /// with `text`. Same storage as a variable added in Settings — key list in
-    /// env-vars.json, value in the synchronizable Keychain, iCloud-synced —
-    /// so every session's shell sees it from its next command, and the user
-    /// can edit or delete it under Settings → Environment Variables. Saving
-    /// the same name again replaces the value and keeps the user's note.
-    /// Returns the variable name and whether it was newly created.
+    /// Create or update `PSYCHE_SHORTCUT_OPT_<suffix>` with `text`.
     @discardableResult
     func saveFromShortcut(suffix: String, text: String) throws -> (key: String, created: Bool) {
         guard let key = Self.shortcutKey(forSuffix: suffix) else { throw ShortcutSaveError.invalidSuffix }
@@ -526,8 +396,6 @@ final class EnvVarStore: ObservableObject {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ShortcutSaveError.emptyText }
         let bytes = value.utf8.count
         guard bytes <= Self.shortcutValueMaxBytes else { throw ShortcutSaveError.tooLarge(bytes: bytes) }
-        // Value first: a failed Keychain write must not leave a list entry
-        // pointing at a blank value (same rule as add / update).
         guard Self.saveValue(value, forKey: key) else { throw ShortcutSaveError.storageFailed }
         if let idx = entries.firstIndex(where: { $0.key == key }) {
             saveEntries()
@@ -549,15 +417,12 @@ final class EnvVarStore: ObservableObject {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !trimmedKey.isEmpty, Self.isValidKey(trimmedKey) else { return }
 
-        // Don't allow duplicate keys
         guard !entries.contains(where: { $0.key == trimmedKey }) else {
             logger.warning("Duplicate env var key: \(trimmedKey)")
             return
         }
 
         let cleanValue = Self.sanitizeValue(value, forKey: trimmedKey)
-        // Commit the value to the Keychain FIRST. If it fails, don't insert a
-        // list entry — otherwise the variable shows up with a blank value.
         guard Self.saveValue(cleanValue, forKey: trimmedKey) else {
             logger.error("Add env var aborted — Keychain write failed for \(trimmedKey)")
             return
@@ -569,8 +434,7 @@ final class EnvVarStore: ObservableObject {
         logger.info("Added env var: \(trimmedKey)")
     }
 
-    /// Update an entry. Pass `note: nil` to leave the existing note untouched
-    /// (used by the deep-link overwrite path which only updates the value).
+    /// Update an entry.
     func update(id: String, key: String, value: String, note: String? = nil) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
 
@@ -578,7 +442,6 @@ final class EnvVarStore: ObservableObject {
         let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !trimmedKey.isEmpty, Self.isValidKey(trimmedKey) else { return }
 
-        // If key changed, delete old keychain entry and check for duplicates
         if oldKey != trimmedKey {
             guard !entries.contains(where: { $0.key == trimmedKey && $0.id != id }) else {
                 logger.warning("Cannot rename to duplicate key: \(trimmedKey)")
@@ -588,11 +451,6 @@ final class EnvVarStore: ObservableObject {
         }
 
         let cleanValue = Self.sanitizeValue(value, forKey: trimmedKey)
-        // Commit the new value FIRST; only mutate the entry (and persist the
-        // key rename) once the Keychain write succeeds, so a failed write
-        // never leaves the list pointing at a blanked value. On key rename the
-        // old value was already migrated/removed above; if the new write
-        // fails, re-log so the caller can retry.
         guard Self.saveValue(cleanValue, forKey: trimmedKey) else {
             logger.error("Update env var aborted — Keychain write failed for \(trimmedKey)")
             return
@@ -600,8 +458,6 @@ final class EnvVarStore: ObservableObject {
         entries[idx].key = trimmedKey
         if let note { entries[idx].note = note }
         if oldKey != trimmedKey, stateBook.record(id) != nil {
-            // [T-envvar-disable] Keyed by id, so a rename keeps the state;
-            // only the diagnostic name follows.
             stateBook.rename(id, to: trimmedKey)
             saveStateBook()
         }
@@ -610,10 +466,7 @@ final class EnvVarStore: ObservableObject {
         logger.info("Updated env var: \(trimmedKey)")
     }
 
-    /// Update only the human-readable note without touching the
-    /// Keychain-stored value. Used by psyche-config so the agent can
-    /// annotate variables without ever seeing or overwriting the
-    /// secret.
+    /// Update only the human-readable note without touching the Keychain-stored value.
     func updateNote(id: String, note: String) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[idx].note = note
@@ -627,12 +480,7 @@ final class EnvVarStore: ObservableObject {
         entries.remove(at: idx)
         Self.deleteValue(forKey: key)
         saveEntries()
-        // Mark the entry's per-key record for cloud deletion. Peers will
-        // hard-delete it via applyEnvVarItemDeletion. The recordId is the
-        // entry UUID, not the key — same as upsert path.
         markEntryDirty(entryId: id, operation: "delete")
-        // [T-envvar-disable] The state goes with the variable, so a variable
-        // created later under the same name starts enabled.
         if stateBook.record(id) != nil {
             stateBook.remove(id)
             saveStateBook()
@@ -647,10 +495,7 @@ final class EnvVarStore: ObservableObject {
 
     func stateRecord(id: String) -> EnvVarStateBook.Record? { stateBook.record(id) }
 
-    /// Switch a variable on or off. A disabled variable keeps its value and
-    /// note and stays in the list, but is not put into any shell or process
-    /// environment and does not resolve as a `$$NAME` reference. Its value is
-    /// still masked in tool output (EnvVarRedactor reads every entry).
+    /// Switch a variable on or off.
     func setEnabled(id: String, _ enabled: Bool) {
         guard let entry = entries.first(where: { $0.id == id }) else { return }
         guard stateBook.isEnabled(id) != enabled else { return }
@@ -660,8 +505,7 @@ final class EnvVarStore: ObservableObject {
         logger.info("Env var \(entry.key) \(enabled ? "enabled" : "disabled")")
     }
 
-    /// Apply an inbound EnvVarStateItem. The entry may not have arrived yet;
-    /// the state is kept for its id either way.
+    /// Apply an inbound EnvVarStateItem.
     @discardableResult
     func applyRemoteState(id: String, key: String, enabled: Bool?, updatedAt: Date?) -> Bool {
         guard stateBook.applyRemote(id: id, key: key, enabled: enabled, updatedAt: updatedAt) else { return false }
@@ -670,25 +514,21 @@ final class EnvVarStore: ObservableObject {
         return true
     }
 
-    /// A peer deleted the state record. Only meaningful together with the
-    /// variable itself; with the variable still here, the missing record is
-    /// not "enable", so the local state stays.
+    /// A peer deleted the state record.
     func applyRemoteStateDeletion(id: String) {
         guard !entries.contains(where: { $0.id == id }), stateBook.record(id) != nil else { return }
         stateBook.remove(id)
         saveStateBook()
     }
 
-    /// Names held by more than one entry (created on two devices before they
-    /// synced). The list marks them; they share one Keychain value.
+    /// Names held by more than one entry (created on two devices before they synced).
     var duplicateKeys: Set<String> {
         var seen: Set<String> = [], dupes: Set<String> = []
         for e in entries where !seen.insert(e.key).inserted { dupes.insert(e.key) }
         return dupes
     }
 
-    /// For `$$NAME` references: false only when the name exists and every
-    /// entry holding it is disabled. Reads the files, so callable off main.
+    /// For `$$NAME` references: false only when the name exists and every entry holding it is disabled.
     nonisolated static func isKeyEnabledSync(_ key: String) -> Bool {
         let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
             .appendingPathComponent("PsycheChat/env-vars.json")
@@ -710,35 +550,16 @@ final class EnvVarStore: ObservableObject {
 
     // MARK: - Sync inbound (per-variable)
 
-    /// Apply an inbound EnvVarItem. Lookup by id; if a local entry with
-    /// the same id exists, LWW-by-updatedAt decides the winner. If no
-    /// local entry exists by id but another one with the same key
-    /// exists (created independently on two devices before they ever
-    /// synced), keep both — they have distinct UUIDs and the user can
-    /// reconcile manually.
-    ///
-    /// `value` is empty when the sender sent an empty/missing valueB64
-    /// (e.g. legacy build that didn't fill it). In that case we leave
-    /// the local Keychain value untouched rather than wiping it.
+    /// Apply an inbound EnvVarItem.
     func applyRemoteItem(
         id: String, key: String, value: String, note: String,
         createdAt: Date, updatedAt: Date
     ) {
         if let idx = entries.firstIndex(where: { $0.id == id }) {
-            // Local entry exists — LWW by updatedAt. We don't track a
-            // per-entry updatedAt locally yet (the JSON file only has
-            // createdAt), so we accept any inbound update if the field
-            // values actually differ. This gives us last-writer-wins
-            // semantics relative to the inbound stream — both sides'
-            // mutations go through markEntryDirty and produce records
-            // with monotonic updatedAt = Date(), so the cloud serializes
-            // them and the receiver applies the latest one it sees.
             let existing = entries[idx]
             let keyChanged = existing.key != key
             entries[idx].key = key
             entries[idx].note = note
-            // Don't overwrite createdAt — keep the earliest timestamp
-            // we've ever seen for this id.
             if existing.createdAt > createdAt { entries[idx].createdAt = createdAt }
             if !value.isEmpty {
                 if keyChanged {
@@ -746,8 +567,6 @@ final class EnvVarStore: ObservableObject {
                 }
                 Self.saveValue(value, forKey: key)
             } else if keyChanged {
-                // Key renamed but no value supplied — migrate the existing
-                // value under the new key so we don't strand it.
                 if let oldVal = Self.loadValue(forKey: existing.key) {
                     Self.saveValue(oldVal, forKey: key)
                     Self.deleteValue(forKey: existing.key)
@@ -756,7 +575,6 @@ final class EnvVarStore: ObservableObject {
             saveEntries()
             logger.info("[EnvVarStore] applyRemoteItem UPDATE id=\(id.prefix(8)) key=\(key)")
         } else {
-            // New entry from a peer.
             let entry = EnvVarEntry(id: id, key: key, createdAt: createdAt, note: note)
             entries.append(entry)
             if !value.isEmpty {
@@ -765,21 +583,16 @@ final class EnvVarStore: ObservableObject {
             saveEntries()
             logger.info("[EnvVarStore] applyRemoteItem INSERT id=\(id.prefix(8)) key=\(key)")
         }
-        _ = updatedAt  // reserved for a future per-entry updatedAt column
+        _ = updatedAt
     }
 
-    /// Hard-delete a per-variable entry locally without re-queueing the
-    /// delete back into the sync layer. Mirrors the SessionV2 inbound
-    /// delete pattern. Caller is the sync hydrator; the cloud already
-    /// holds the tombstone.
+    /// Hard-delete a per-variable entry locally without re-queueing the delete back into the sync layer.
     func applyRemoteDeletion(id: String) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
         let key = entries[idx].key
         entries.remove(at: idx)
         Self.deleteValue(forKey: key)
         saveEntries()
-        // [T-envvar-disable] The variable is gone; so is its state (no
-        // re-queue: the peer that deleted it deletes the state record too).
         if stateBook.record(id) != nil {
             stateBook.remove(id)
             saveStateBook()
@@ -788,21 +601,14 @@ final class EnvVarStore: ObservableObject {
     }
 
     /// Returns all env vars as a dictionary for injection into shell execution.
-    ///
-    /// [T-swift6-nonisolated-env] Disk-only, so the implementation is static:
-    /// shell and terminal startup run outside the main actor and must not
-    /// reach through the singleton (`EnvVarStore.shared`) just to read a file.
     nonisolated static func allAsDict() -> [String: String] {
         var dict: [String: String] = [:]
-        // Read entries from the JSON file directly (avoid MainActor requirement)
         let libraryURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
         let fileURL = libraryURL.appendingPathComponent("PsycheChat/env-vars.json")
         guard let data = try? Data(contentsOf: fileURL),
               let entries = try? JSONDecoder().decode([EnvVarEntry].self, from: data) else {
             return dict
         }
-        // [T-envvar-disable] A disabled variable is not put into any
-        // environment. Its Keychain value is untouched.
         let book = Self.loadStateBook()
         for entry in entries where book.isEnabled(entry.id) {
             if let val = Self.loadValue(forKey: entry.key) {

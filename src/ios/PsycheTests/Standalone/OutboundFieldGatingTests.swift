@@ -1,28 +1,8 @@
-// Tests for [T-outbound-field-gating] — backlog item T19, iOS half.
 //
-// Fields that are harmless extras on one gateway are hard 400s on another:
-//   * `prompt_cache_key` — NVIDIA rejected it three times (#247, #259, #268):
-//     only the official OpenAI endpoint (and an explicit Responses relay)
-//     gets it;
-//   * a root `thinking` object is a hard 400 on Venice (#86); unified
-//     gateways (Ark / Azure / Venice) get root `reasoning_effort` only;
-//   * `reasoning_effort` lives at the root on Chat Completions, under
-//     `reasoning.effort` on the Responses API / OpenRouter, and under
-//     `output_config.effort` on Anthropic adaptive models (#177);
-//   * the explicit off value is an allowlist: "none" for official OpenAI,
-//     "minimal" for Ark, omission everywhere else.
-// (#304 / #327 / #347 x-opencode-session is pinned by OpenCodeSessionHeaderTests.)
+//  OutboundFieldGatingTests.swift
+//  Psyche
 //
-// Ports:
-//   shouldSendPromptCacheKey  — OpenAIAgentProvider.swift ~L929
-//   explicitOffEffort         — OpenAIAgentProvider.swift ~L1005
-//   usesUnifiedReasoningEffort — OpenAIProvider.swift ~L330
-//   ThinkingRuleResolver.emit for .reasoningEffort / .reasoningEffortNested /
-//     .deepSeekSibling and the unified-gateway rule ordering ~L310–640
-//   Responses reasoning.effort — OpenAIAgentProvider.swift ~L520
-//   Anthropic output_config.effort — OAuthHTTPClient.swift ~L1449
-//
-// Standalone (`swift OutboundFieldGatingTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -171,7 +151,6 @@ do {
     checkEq("the unified-gateway rule won over the deepseek-v4 vendor rule", apply(Ctx(modelId: "deepseek-v4-pro", level: .high, provider: venice, offEffort: nil, declared: nil)).label, "unified-gateway(ark|azure|venice)")
     let off = chatBody(venice, model: "deepseek-v4-pro", level: .off)
     check("off → field omitted (Venice has no allowlisted off value)", off["reasoning_effort"] == nil && off["thinking"] == nil)
-    // The same model on a plain relay takes the vendor-native sibling shape.
     let relay = Provider(customBaseURL: "https://relay.example/v1")
     checkEq("plain relay + deepseek-v4 → sibling shape", json(apply(Ctx(modelId: "deepseek-v4-pro", level: .high, provider: relay, offEffort: nil, declared: nil)).body), #"{"reasoning_effort":"high","thinking":{"type":"enabled"}}"#)
     let ark = Provider(customBaseURL: "https://ark.cn-beijing.volces.com/api/v3")
@@ -193,7 +172,6 @@ do {
     let a = anthropicAdaptive(effort: "xhigh")
     checkEq("Anthropic adaptive → output_config.effort", (a["output_config"] as? [String: String])?["effort"], "xhigh")
     check("…never a root reasoning_effort", a["reasoning_effort"] == nil)
-    // The #177 anti-pattern: effort nested INSIDE thinking must never appear on any path.
     for body in [chatBody(Provider(), model: "gpt-5.5", level: .max), chatBody(Provider(customBaseURL: "https://relay/v1"), model: "deepseek-v4", level: .max), responsesThinking(level: .max, offEffort: nil)] {
         let nested = (body["thinking"] as? [String: Any])?["reasoning_effort"]
         check("no `thinking.reasoning_effort` hybrid", nested == nil)

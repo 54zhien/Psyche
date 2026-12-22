@@ -1,20 +1,4 @@
 #!/usr/bin/env swift
-// [T-applock-cover-bypass] The app lock must not be bypassed by a presented
-// fullScreenCover, and dismissing Face ID must leave the app locked.
-//
-// Before: AppLockOverlay is a ZStack sibling of ContentView, so a cover
-// presented by Settings / WebApp / the terminal animates ABOVE it and keeps
-// its controls live. Nothing dismissed those covers when the lock engaged.
-// Turning "Lock App" off wrote the preference straight through with no
-// biometric check.
-//
-// Fix: the store posts .dismissAllImmersivePresentations the moment the lock
-// engages; every cover host already listens (Settings/terminal in ContentView,
-// WebApp at the root, chat covers via DismissImmersiveCoversListener). The
-// decision logic is a pure function (AppLockPolicy), and the lock screen's only
-// unlock path is `completeAppUnlockAttempt(success: true)`.
-//
-// Run: swift AppLockPolicyTests.swift
 import Foundation
 
 var failures = 0
@@ -71,7 +55,6 @@ check("a cancelled biometric never unlocks",
       AppLockPolicyPort.unlocks(succeeded: false) == false)
 check("a successful biometric unlocks", AppLockPolicyPort.unlocks(succeeded: true))
 
-// [T-applock-toggle-intent] Toggle decisions (ported from AppLockPolicy).
 func requiresAuthentication(desired: Bool, current: Bool) -> Bool {
     desired != current
 }

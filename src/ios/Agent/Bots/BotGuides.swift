@@ -1,22 +1,6 @@
 //
 //  BotGuides.swift
-//  Psyche - On-demand guides for Bots (Agent/Bots)
-//
-//  Adapted from OpenBot's `shared/bot-guides.ts` and the guide sources it consumes:
-//  `shared/bot-prompt/computer.ts`, `shared/bot-prompt/artifacts.ts`,
-//  `shared/bot-prompt/documents.ts`, `shared/bot-prompt/format.ts`,
-//  `shared/artifacts/page-api-guide.ts` and `shared/html-design-guide.ts` (MIT).
-//  Modified for Psyche: guide prose refers to Psyche's own tools (browser_use,
-//  file_read / file_write / file_edit, shell_execute, read_image) instead of
-//  OpenBot's computer_*, artifact_* and page-API tools, which Psyche does not
-//  expose. Sections that were entirely about unavailable tools are omitted or
-//  rephrased generically.
-//
-//  A Bot reads one guide at a time through the `read_guide` tool when it is
-//  about to do that kind of work, instead of carrying all of the prose in every
-//  call (progressive disclosure).
-//
-//  Foundation-only on purpose: keep it free of UIKit/SwiftUI/Providers.
+//  Psyche
 //
 
 import Foundation
@@ -54,8 +38,8 @@ enum BotGuides {
 
     // MARK: - Reading a guide
 
-    /// The guide's text for a topic, or the refusal that names the topics there are:
-    /// the valid values live in the error, not in the prompt.
+    /// The guide's text for a topic, or the refusal that names the topics there are: the valid values live
+    /// in the error, not in the prompt.
     static func readGuide(topic: String, computer: Bool = true) -> (text: String, isError: Bool) {
         switch topic {
         case "computer":

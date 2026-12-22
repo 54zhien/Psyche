@@ -9,32 +9,21 @@ enum ProviderType: String, Codable, CaseIterable, Hashable, Sendable {
     case gemini
     case antigravity
     case openRouter
-    /// OpenAI Responses API — uses the /v1/responses endpoint format.
-    /// Works with OpenAI directly or any Responses-API-compatible service.
+    /// OpenAI Responses API - uses the /v1/responses endpoint format.
     case openAIResponses
-    /// xAI Grok (SuperGrok / X Premium+ OAuth). OpenAI-compatible API,
-    /// flows through OpenAIProvider with custom base URL + OAuth bearer.
+    /// xAI Grok (SuperGrok / X Premium+ OAuth).
     case xAI
-    /// Kimi Code / Coding Plan (Moonshot). RFC 8628 device-code OAuth,
-    /// OpenAI-compatible coding upstream — flows through OpenAIProvider with
-    /// custom base URL + OAuth bearer, like xAI.
+    /// Kimi Code / Coding Plan (Moonshot).
     case kimiCode
-    /// [T-copilot-provider] GitHub Copilot via an UNOFFICIAL reverse-engineered
-    /// integration: RFC 8628 device-code sign-in to GitHub, then a short-lived
-    /// Copilot session token. The chat surface is OpenAI-compatible, so it
-    /// flows through OpenAIProvider like xAI/Kimi. Opt-in, warned about in the
-    /// sign-in UI, and hideable via CopilotConstants.isEnabled.
+    /// GitHub Copilot via an UNOFFICIAL reverse-engineered integration: RFC 8628 device-code sign-in to
+    /// GitHub, then a short-lived Copilot session token.
     case githubCopilot
-    /// Sentinel for a provider type this app build doesn't recognize — e.g. a
-    /// NEWER build synced an instance whose `provider_type` string isn't a known
-    /// case here. We DECODE to this instead of throwing/dropping, so the instance
-    /// is preserved (shown as "Unsupported", unusable) and not silently rewritten
-    /// to a wrong type on the next save. The original raw string is kept alongside
-    /// (see ProviderInstance.unknownProviderTypeRaw) for faithful round-tripping.
+    /// Sentinel for a provider type this app build does not recognize - e.g. a NEWER build synced an
+    /// instance whose `provider_type` string is not a known case here.
     case unsupported
 
-    /// Decode a raw provider-type string, never throwing: an unrecognized value
-    /// maps to `.unsupported` (forward-compat with newer builds).
+    /// Decode a raw provider-type string, never throwing: an unrecognized value maps to `.unsupported`
+    /// (forward-compat with newer builds).
     static func decoded(_ raw: String) -> ProviderType {
         ProviderType(rawValue: raw) ?? .unsupported
     }
@@ -54,39 +43,18 @@ enum ProviderType: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// Whether an OAuth instance of this provider can discover its model list
-    /// from the network, rather than only reporting a compiled-in catalog.
-    ///
-    /// [T-provider-oauth-model-discovery] This drives the one-shot refresh
-    /// `ProviderConfigStore.addInstance` fires after a provider is added, so a
-    /// freshly-authenticated account shows the vendor's CURRENT models instead
-    /// of whatever this build happened to ship with (GH#265: xAI OAuth seeded a
-    /// static catalog with no grok-4.6, and only a manual Settings → Models →
-    /// Refresh fixed it).
-    ///
-    /// Deliberately a property of the TYPE rather than a check at the call
-    /// site: the same question is asked of every provider, and the answer is a
-    /// fact about how that provider's OAuth branch in
-    /// `fetchModelsForInstance` is implemented. Keeping it here means adding a
-    /// provider means answering it, instead of silently inheriting "no".
-    ///
-    /// `false` for the two whose OAuth branch returns a static list without a
-    /// request — refreshing them would spend a network round-trip to arrive
-    /// back at the catalog already seeded.
+    /// Whether an OAuth instance of this provider can discover its model list from the network, rather than
+    /// only reporting a compiled-in catalog.
     var oauthSupportsModelDiscovery: Bool {
         switch self {
         case .anthropic, .gemini, .antigravity, .openRouter, .xAI, .kimiCode, .githubCopilot:
-            // These OAuth branches all reach a real /models endpoint.
             return true
         case .openAI:
             // OpenAIModelsAPI.fetchModelsOAuth() is a compiled-in list.
             return false
         case .openAIResponses:
-            // Responses-API instances are API-key only; the OAuth branch
-            // returns builtInModels.
             return false
         case .unsupported:
-            // Synced from a newer build — nothing to fetch with.
             return false
         }
     }
@@ -102,18 +70,13 @@ enum ProviderType: String, Codable, CaseIterable, Hashable, Sendable {
         case .openAIResponses: return LLMModel.allOpenAI
         case .xAI: return XAIModelsAPI.allModels
         case .kimiCode: return KimiModelsAPI.allModels
-        // Deliberately empty: the task requires the list come from the server
-        // (`model_picker_enabled`), never a compiled-in guess that would go
-        // stale and offer models the account cannot use.
         case .githubCopilot: return []
         case .unsupported: return []
         }
     }
 
-    /// Short description shown under the provider name in the Add Provider
-    /// picker — what kinds of services this protocol supports, rather than a
-    /// raw built-in model count. Localized; English key, translations in
-    /// Localizable.xcstrings.
+    /// Short description shown under the provider name in the Add Provider picker - what kinds of services
+    /// this protocol supports, rather than a raw built-in model count.
     var pickerSubtitle: String {
         switch self {
         case .openAI, .openAIResponses:
@@ -153,7 +116,7 @@ enum ProviderType: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// True when this build can't actually use the provider (synced from a newer app).
+    /// True when this build cannot actually use the provider (synced from a newer app).
     var isUnsupported: Bool { self == .unsupported }
 }
 

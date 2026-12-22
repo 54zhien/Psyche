@@ -9,40 +9,16 @@ private let logger = AppLogger(category: "AIChatVM")
 extension AIChatViewModel {
 
     // MARK: - File Tool Execution
-    //
-    // iSH uses a fakefs format (SQLite meta.db + data/ directory).
-    // File content lives at data/<linux-path> and metadata (mode, uid, gid)
-    // lives in meta.db (tables: paths, stats).
-    //
-    // We read/write files directly via FileManager on the data/ directory,
-    // then ensure metadata exists in meta.db for new files. This avoids all
-    // shell escaping issues and is significantly faster than shell commands.
 
     struct FileToolResult {
         let output: String
         let success: Bool
     }
 
-    /// [T-offload-placeholder-write-guard issue #374] Refuse a write whose
     /// payload is an offload placeholder rather than real content.
-    ///
-    /// `offloadContextIfNeeded` rewrites a historical `file_write`'s `content`
-    /// argument to the `[CONTEXT OFFLOADED] … saved to: <path>` stub to reclaim
-    /// the tokens. From then on that is what the model sees, so a re-issued call
-    /// carries a ~130-character reference where the file body used to be — and
-    /// nothing downstream could tell the difference, so the stub overwrote the
-    /// user's real file and was reported as a success whose byte count matched
-    /// the stub. Returns `nil` (write proceeds) for any genuine content.
-    ///
-    /// Leading whitespace is trimmed before the test so a payload the provider
-    /// prefixed with a newline is still caught.
     static func offloadPlaceholderRefusal(
         field: String, value: String, path: String
     ) -> FileToolResult? {
-        // [T-offload-stub-system-reminder issue #374] Both stub formats are
-        // refused: the current <system-reminder> notice and the legacy
-        // "[CONTEXT OFFLOADED]" text still present in older persisted history
-        // and in sync payloads from a peer on an older build.
         guard Self.isOffloadedStub(value) else { return nil }
         let prefix = offloadedStubPrefix
         logger.warning("[FileTools] REFUSED offload-placeholder write field=\(field) path=\(path)")
@@ -63,12 +39,8 @@ extension AIChatViewModel {
         let fm = FileManager.default
         guard let hostBase = resolveHostPath(Self.psycheLinuxBaseDir) else { return [:] }
         guard fm.fileExists(atPath: hostBase.path) else { return [:] }
-        // Resolve symlinks (e.g. /var → /private/var) so path prefix stripping works reliably.
         let resolvedBase = hostBase.resolvingSymlinksInPath().path
 
-        // Collect file URLs first in an autoreleasepool, then process.
-        // FileManager.enumerator can encounter stale entries when iSH modifies
-        // the filesystem concurrently — guard against nil / invalid URLs.
         var fileURLs: [URL] = []
         autoreleasepool {
             guard let enumerator = fm.enumerator(at: hostBase,
@@ -99,21 +71,12 @@ extension AIChatViewModel {
     }
 
     /// Resolve a psyche:// URL string to a host filesystem URL.
-    /// Global dirs (memory/skills/shared) live in the App Group container;
-    /// session dirs live under psychePersistentBase/<sessionId>/<host>/.
     private func resolvePsycheURL(_ urlString: String) -> URL? {
         guard let url = URL(string: urlString), url.scheme == "psyche",
               let host = url.host else { return nil }
-        // Tolerate double-encoded links. Prefer a variant that exists on disk;
-        // otherwise return the first (single-decoded) so the write path still
-        // gets a valid destination for a not-yet-created file.
-        // [T-fix-double-encoding]
         let base: URL
         let botBinding = fsSessionId.flatMap { PsycheFsRouter.shared.botBinding(for: $0) }
         if let binding = botBinding {
-            // A Bot-bound session reads/writes its own workspace, memory and
-            // browser. `shared` is private for a Private Bot and global
-            // otherwise; skills/MCP config stay app-global.
             switch host {
             case "workspace":
                 base = BotDirectoryLayout.workspaceDir(for: binding.botId)
@@ -158,36 +121,23 @@ extension AIChatViewModel {
     func linuxPathToPsycheURL(_ path: String) -> String? {
         let prefix = "/var/psyche/"
         guard path.hasPrefix(prefix) else { return nil }
-        let rest = String(path.dropFirst(prefix.count))  // "attachments/foo.png"
+        let rest = String(path.dropFirst(prefix.count))
         guard let slashIdx = rest.firstIndex(of: "/") else { return nil }
         let namespace = String(rest[rest.startIndex..<slashIdx])
-        let filename = String(rest[rest.index(after: slashIdx)...])  // "foo.png"
+        let filename = String(rest[rest.index(after: slashIdx)...])
         let encoded = filename.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filename
         return "psyche://\(namespace)/\(encoded)"
     }
 
     /// Resolve a Linux path for direct file reads (read_image, file_read, file_write).
-    /// For /var/psyche/ paths, queries ISHExecutionCoordinator's active bind mount table
-    /// to get the actual host URL, avoiding races when mounts switch between concurrent sessions.
-    /// Falls back to resolveHostPath for non-/var/psyche/ paths (e.g. /tmp, /root).
     func resolvePathForDirectRead(_ linuxPath: String) async -> URL? {
         if linuxPath.hasPrefix("/var/psyche/") || linuxPath == "/var/psyche" {
-            // Pass this VM's fs session so a Bot-bound session resolves its
-            // own workspace/memory/browser/private_shared instead of the
-            // global mounts used by legacy sessions.
             if let resolved = await ISHExecutionCoordinator.shared.hostURL(for: linuxPath, sessionId: fsSessionId) {
                 let exists = FileManager.default.fileExists(atPath: resolved.path)
                 logger.notice("📂[RESOLVE] \(linuxPath) → \(resolved.path) exists=\(exists) sid=\(self.sessionId ?? "nil")")
                 if exists { return resolved }
-                // Mount table returned a stale path — fall through to session/rootfs fallbacks
                 logger.notice("📂[RESOLVE] stale mount entry, trying fallbacks…")
             }
-            // Mount table has no entry — fall back to resolvePsycheURL with self.sessionId
-            // [T-psycheurl-wrong-active-session] This calls the INSTANCE
-            // overload above (String argument), which already scopes session
-            // hosts to self.sessionId — do not route it through the static
-            // resolver, whose activeSessionId fallback is the frontmost-UI
-            // session and wrong for background agent loops.
             if let psycheURL = linuxPathToPsycheURL(linuxPath),
                let resolved = resolvePsycheURL(psycheURL) {
                 let exists = FileManager.default.fileExists(atPath: resolved.path)
@@ -202,10 +152,8 @@ extension AIChatViewModel {
     }
 
     /// Resolve a psyche:// URL or /var/psyche/ Linux path for direct reads.
-    /// Unifies both URL schemes into a single async resolution path.
     func resolvePsychePath(_ pathOrURL: String) async -> URL? {
         if pathOrURL.hasPrefix("psyche://") {
-            // Convert psyche:// URL to Linux path, then resolve via mount table
             guard let url = URL(string: pathOrURL), let host = url.host else { return nil }
             let subPath = url.path.hasPrefix("/") ? String(url.path.dropFirst()) : url.path
             let linuxPath = "/var/psyche/\(host)" + (subPath.isEmpty ? "" : "/\(subPath)")
@@ -215,10 +163,8 @@ extension AIChatViewModel {
     }
 
     /// Resolve a Linux path (e.g. /tmp/test.py) to the host URL under data/.
-    /// Returns nil for invalid paths.
     func resolveHostPath(_ linuxPath: String) -> URL? {
         guard linuxPath.hasPrefix("/"), !linuxPath.contains("..") else { return nil }
-        // Strip leading / — fix_path() convention from iSH
         let relative = String(linuxPath.dropFirst())
         if relative.isEmpty {
             return RootfsManager.shared.dataPath
@@ -227,7 +173,6 @@ extension AIChatViewModel {
     }
 
     /// Ensure a path exists in meta.db so iSH can see it.
-    /// SQLITE_TRANSIENT tells SQLite to copy blob data immediately.
     private static let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     /// Bind a Linux path as a blob to a prepared statement parameter.
@@ -244,7 +189,6 @@ extension AIChatViewModel {
               let db else { return }
         defer { sqlite3_close(db) }
 
-        // Check if path already exists
         var checkStmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT inode FROM paths WHERE path = ?", -1, &checkStmt, nil) == SQLITE_OK,
               let checkStmt else { return }
@@ -253,12 +197,9 @@ extension AIChatViewModel {
         bindPathBlob(checkStmt, index: 1, path: linuxPath)
 
         if sqlite3_step(checkStmt) == SQLITE_ROW {
-            return // Already exists in meta.db
+            return
         }
 
-        // Build 16-byte ish_stat blob: mode(u32) + uid(u32) + gid(u32) + rdev(u32)
-        // Regular file: S_IFREG | 0644 = 0o100644
-        // Directory:    S_IFDIR | 0755 = 0o040755
         let mode: UInt32 = isDirectory ? 0o040755 : 0o100644
         var statBytes: [UInt8] = Array(repeating: 0, count: 16)
         let leMode = mode.littleEndian
@@ -266,7 +207,6 @@ extension AIChatViewModel {
             for i in 0..<4 { statBytes[i] = src[i] }
         }
 
-        // Insert stat
         var insertStatStmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT INTO stats (stat) VALUES (?)", -1, &insertStatStmt, nil) == SQLITE_OK,
               let insertStatStmt else { return }
@@ -275,7 +215,6 @@ extension AIChatViewModel {
         sqlite3_bind_blob(insertStatStmt, 1, statBytes, Int32(statBytes.count), Self.SQLITE_TRANSIENT)
         guard sqlite3_step(insertStatStmt) == SQLITE_DONE else { return }
 
-        // Insert path with last_insert_rowid() as inode
         var insertPathStmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO paths (path, inode) VALUES (?, last_insert_rowid())", -1, &insertPathStmt, nil) == SQLITE_OK,
               let insertPathStmt else { return }
@@ -293,7 +232,6 @@ extension AIChatViewModel {
             dirs.append(current)
             current = (current as NSString).deletingLastPathComponent
         }
-        // Create from root towards leaf
         for dir in dirs.reversed() {
             ensureFakefsMetadata(for: dir, isDirectory: true)
         }
@@ -312,14 +250,7 @@ extension AIChatViewModel {
         }
 
         let offset = max(1, (dict["offset"] as? Int) ?? 1)
-        let maxLines = dict["lines"] as? Int  // nil means no line limit
-        // T-FILEREAD-CAP: hard upper bound on returned content length.
-        // Pre-cap, the agent could ask for `max_length=1_000_000` and we'd
-        // happily inline a 400 KB base64 image into a tool_result —
-        // observed on Android as a 43 s StaticLayout / LineBreaker stall
-        // when that 800 KB string later renders as a single message bubble.
-        // Mirror the Android FileReadTool 80 KB cap so both platforms refuse
-        // the same oversized reads regardless of the agent-supplied value.
+        let maxLines = dict["lines"] as? Int
         let kMaxFileReadChars = 80_000
         let requested = (dict["max_length"] as? Int) ?? Self.kMaxToolResultChars
         let maxLength = min(requested, kMaxFileReadChars)
@@ -329,10 +260,6 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error: No such file: \(path)", success: false)
         }
 
-        // [T-filetool-io-offmain] Read off the main thread with a timeout; an
-        // iCloud file is downloaded first and read under file coordination.
-        // A plain read() of a not-yet-downloaded iCloud file froze the main
-        // thread until the watchdog killed the app (see FileToolIO).
         let fileData: Data
         do {
             fileData = try await FileToolIO.run("Reading \(path)", url: hostURL) { try FileToolIO.readData(hostURL, cancellation: $0) }
@@ -343,7 +270,6 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error reading \(path): \(error.localizedDescription)", success: false)
         }
 
-        // Check for binary content (null bytes in first 512 bytes)
 
         let sampleSize = min(fileData.count, 512)
         let sample = fileData.prefix(sampleSize)
@@ -362,10 +288,9 @@ extension AIChatViewModel {
         let allLines = fullText.components(separatedBy: "\n")
         let totalLines = allLines.count
 
-        // Apply offset/direction and line limit
         let selectedLines: ArraySlice<String>
-        let displayStart: Int  // 1-based line number of first returned line
-        let displayEnd: Int    // 1-based line number of last returned line
+        let displayStart: Int
+        let displayEnd: Int
 
         if direction == "tail" {
             let lineLimit = maxLines ?? allLines.count
@@ -383,19 +308,6 @@ extension AIChatViewModel {
         }
         var content = selectedLines.joined(separator: "\n")
 
-        // Apply max_length truncation.
-        //
-        // [T-fileread-truncation-header] The header used to keep reporting the
-        // line range chosen BEFORE this truncation, so a 1324-line file cut at
-        // 80 000 chars still announced "showing lines 1-1324 of 1324" — the
-        // agent read that as "the whole file arrived" and never paged on. The
-        // `(truncated at N chars)` note contradicted the range right next to
-        // it, and offered nothing actionable.
-        //
-        // So the truncated branch now recomputes which lines actually survived
-        // and hands back the offset to resume from. Everything here is inside
-        // `content.count > maxLength`; the untruncated path is byte-identical
-        // to before.
         var wasTruncated = false
         var effectiveStart = displayStart
         var effectiveEnd = displayEnd
@@ -403,24 +315,14 @@ extension AIChatViewModel {
         if content.count > maxLength {
             wasTruncated = true
             if direction == "tail" {
-                // tail means "the end of the file". Taking a prefix here threw
-                // away the very lines that were asked for and returned the
-                // start of the tail window instead.
                 content = String(content.suffix(maxLength))
-                // Drop a leading partial line so the first line is whole.
                 if let firstNewline = content.firstIndex(of: "\n"),
                    content.distance(from: content.startIndex, to: firstNewline) < content.count - 1 {
                     content = String(content[content.index(after: firstNewline)...])
                 }
                 effectiveStart = displayEnd - content.components(separatedBy: "\n").count + 1
-                // No next_offset for tail: paging forward from the end of the
-                // file is meaningless, and inventing one would send the agent
-                // somewhere it did not ask to go.
             } else {
                 content = String(content.prefix(maxLength))
-                // Back off to the last complete line. A half-line would either
-                // be re-read whole on the next page (duplicated) or silently
-                // stitched onto the next chunk (corrupted).
                 if let lastNewline = content.lastIndex(of: "\n") {
                     content = String(content[content.startIndex..<lastNewline])
                 }
@@ -434,8 +336,6 @@ extension AIChatViewModel {
         if wasTruncated {
             header += " | truncated at \(maxLength) chars"
             if let nextOffset {
-                // Named to match the tool's own `offset` parameter so the model
-                // can copy it straight into the next call.
                 header += ", next_offset=\(nextOffset)"
             } else {
                 header += ", retry with a smaller lines value"
@@ -463,23 +363,12 @@ extension AIChatViewModel {
         print("[FileWrite] ▶ START path=\(path) sessionId=\(self.sessionId ?? "<nil>") contentBytes=\(content.utf8.count)")
         #endif
 
-        // [T-offload-placeholder-write-guard issue #374] Refuse to write an
-        // offload placeholder as file content. Offloading rewrites a historical
-        // file_write's `content` to the stub, so a re-issued call carries the
-        // reference instead of the body and would overwrite the real file with
-        // it. The main gate is in +ConcurrentTools.swift before dispatch; this
-        // is defense-in-depth for every other caller of this handler (debug
-        // RPCs, sub-agent tool paths) so the check cannot be routed around.
         if let offloadRefusal = Self.offloadPlaceholderRefusal(
             field: "content", value: content, path: path
         ) {
             return offloadRefusal
         }
 
-        // Pre-reject writes to read-only mounts using the Linux path directly.
-        // This avoids the firmlink / symlink / case-sensitivity pitfalls of
-        // comparing resolved host URLs, and catches the bypass regardless of
-        // which branch `resolvePathForDirectRead` takes below.
         if MountedFolderCoordinator.isLinuxPathUnderReadOnlyMount(path) {
             return FileToolResult(
                 output: "Error: \(path) is inside a read-only mounted folder and cannot be modified. Toggle writability in Settings → Mount External Folders if this is a mistake.",
@@ -487,13 +376,6 @@ extension AIChatViewModel {
             )
         }
 
-        // If the target is under /var/psyche/mounts/ (user-mounted external
-        // folders bind-mounted by iSH), the mount table may not yet be
-        // populated for this session — `performMount` only runs lazily when
-        // the first shell command executes. Without this prime, `hostURL(for:)`
-        // returns nil and we fall back to `resolveHostPath` which writes to
-        // the fakefs data/ directory, silently diverging from the real host
-        // folder. Force a mount prime here so the lookup hits the real path.
         if path.hasPrefix("/var/psyche/mounts/"), let sid = self.sessionId {
             #if DEBUG
             let beforeSnap = await ISHExecutionCoordinator.shared.debugMountSnapshot()
@@ -515,19 +397,6 @@ extension AIChatViewModel {
             #endif
         }
 
-        // Write-specific resolution for /var/psyche/mounts/ targets:
-        // `resolvePathForDirectRead` gates its mount-table result on
-        // `fileExists(resolved)` — fine for reads, wrong for writes because a
-        // brand-new file doesn't exist yet. That gate silently falls through
-        // to `resolvePsycheURL` which returns a per-session fake path
-        // (`psychePersistentBase/<sid>/mounts/...`) that's not inside the
-        // fakefs `data/` dir, so the defense-in-depth check below also misses
-        // it and the write "succeeds" to a location nobody sees.
-        //
-        // For writes we want the mount-table URL even when the target file
-        // doesn't exist yet — the parent directory will be `mkdir -p`'d below,
-        // and the file will be created at the real host path (bind-mounted
-        // into iSH and visible in iOS Files).
         let hostURL: URL?
         if path.hasPrefix("/var/psyche/mounts/") {
             let mountURL = await ISHExecutionCoordinator.shared.hostURL(for: path)
@@ -563,9 +432,6 @@ extension AIChatViewModel {
         print("[FileWrite] FINAL hostURL=\(hostURL.path)")
         #endif
 
-        // Defense-in-depth: also check after host-URL resolution in case the
-        // path didn't match the Linux-prefix form but still resolved into a
-        // mounted folder.
         if MountedFolderCoordinator.isUnderReadOnlyMount(hostURL) {
             return FileToolResult(
                 output: "Error: \(path) is inside a read-only mounted folder and cannot be modified. Toggle writability in Settings → Mount External Folders if this is a mistake.",
@@ -580,13 +446,6 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error: Content is not valid UTF-8", success: false)
         }
 
-        // Defense-in-depth: if the Linux path is under /var/psyche/mounts/ but
-        // the resolved hostURL landed anywhere other than the real external
-        // folder (the fakefs `data/var/psyche/mounts/` shadow, or a per-session
-        // `psychePersistentBase/<sid>/mounts/` fallback path), the mount-table
-        // lookup missed and we'd be writing to an orphan file invisible to
-        // both iSH and the real host folder. Reject rather than silently
-        // "succeed".
         if path.hasPrefix("/var/psyche/mounts/") {
             let resolvedPath = hostURL.standardizedFileURL.path
             let fakefsMountsPrefix = RootfsManager.shared.dataPath
@@ -611,10 +470,6 @@ extension AIChatViewModel {
             }
         }
 
-        // [T-filetool-io-offmain] Create the parent directory (if needed) and
-        // write off the main thread with a timeout; an iCloud target is
-        // written under file coordination. The directory is now created after
-        // the read-only and mount checks above, not before them.
         do {
             try await FileToolIO.run("Writing \(path)", writes: true, url: hostURL) {
                 try FileToolIO.writeData(contentData, to: hostURL, append: appendMode,
@@ -633,7 +488,6 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error writing \(path): \(error.localizedDescription)", success: false)
         }
 
-        // Ensure parent directories and file path exist in meta.db
         if createDirs {
             let parentLinux = (path as NSString).deletingLastPathComponent
             ensureParentDirsInMetaDB(for: parentLinux)
@@ -658,17 +512,12 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error: Missing required parameters (path, old_string, new_string)", success: false)
         }
 
-        // [T-offload-placeholder-write-guard issue #374] See executeFileWrite.
-        // Only the REPLACEMENT text is checked: a placeholder in `old_string` is
-        // just a search that will not match, which is reported normally below.
         if let offloadRefusal = Self.offloadPlaceholderRefusal(
             field: "new_string", value: newString, path: path
         ) {
             return offloadRefusal
         }
 
-        // Pre-reject edits to read-only mounts via Linux path first — immune
-        // to firmlink / case-sensitivity issues that can hide mount membership.
         if MountedFolderCoordinator.isLinuxPathUnderReadOnlyMount(path) {
             return FileToolResult(
                 output: "Error: \(path) is inside a read-only mounted folder and cannot be modified. Toggle writability in Settings → Mount External Folders if this is a mistake.",
@@ -680,7 +529,6 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error: Invalid path: \(path)", success: false)
         }
 
-        // Defense-in-depth after host-URL resolution.
         if MountedFolderCoordinator.isUnderReadOnlyMount(hostURL) {
             return FileToolResult(
                 output: "Error: \(path) is inside a read-only mounted folder and cannot be modified. Toggle writability in Settings → Mount External Folders if this is a mistake.",
@@ -698,13 +546,6 @@ extension AIChatViewModel {
 
         let replaceAll = (dict["replace_all"] as? Bool) ?? false
 
-        // [T-filetool-io-offmain] Read, match/replace and write back off the
-        // main thread, with a timeout. An iCloud file is downloaded first and
-        // edited under one coordinated read+write. This String(contentsOf:)
-        // used to run on the main actor: on 2026-10-02 an edit of a mounted
-        // Surge iCloud config blocked in read() for 75s and FrontBoard's
-        // watchdog killed the app, twice. The matching code itself moved
-        // unchanged into FileToolIO.applyEdit.
         let outcome: FileToolIO.EditOutcome
         do {
             outcome = try await FileToolIO.run("Editing \(path)", writes: true, url: hostURL) {

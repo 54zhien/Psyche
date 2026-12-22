@@ -1,16 +1,6 @@
 //
 //  BotAPIImageStaging.swift
-//  Psyche - Bot API inbound image attachment staging
-//
-//  The Bot API accepts base64-encoded images alongside a message. The router
-//  validates the payload shape, but the runtime's programmatic prompt path
-//  needs concrete local files it can attach to the turn. This type is the one
-//  bridge between the two: it decodes + validates the image bytes, writes them
-//  atomically into an app-owned staging directory, and hands back a file URL
-//  that callers pass as `BotTurnRequest.attachments`.
-//
-//  Network/tool-free on purpose so it can be exercised by standalone checks
-//  compiled with only Foundation + `BotAPIImageInput`.
+//  Psyche
 //
 
 import Foundation
@@ -42,8 +32,7 @@ enum BotAPIImageStaging {
     /// Hard cap on the decoded image size (10 MiB).
     static let maxBytes = 10 * 1024 * 1024
 
-    /// Stable app-owned directory the staged files live in. Computed on every
-    /// call so callers never observe a stale/cached path across sandbox moves.
+    /// Stable app-owned directory the staged files live in.
     static var stagingDirectoryURL: URL {
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -55,19 +44,10 @@ enum BotAPIImageStaging {
             .appendingPathComponent("media", isDirectory: true)
     }
 
-    /// Decode, validate, and atomically write the image to the staging
-    /// directory. Returns the local file URL to hand to `BotTurnRequest.attachments`.
-    ///
-    /// - Parameters:
-    ///   - image: the base64 payload parsed from the Bot API request.
-    ///   - botId: owning bot identifier. Deliberately NOT embedded in the path:
-    ///     it may contain arbitrary characters and the directory is shared; the
-    ///     UUID filename keeps concurrent stages collision-free and safe.
-    /// - Returns: `.success(url)` on disk, or `.failure(error)` without throwing.
+    /// Decode, validate, and atomically write the image to the staging directory.
     static func stage(_ image: BotAPIImageInput, botId: String) -> Result<URL, BotAPIImageStagingError> {
         _ = botId
 
-        // Whitespace/newlines inside the base64 body are tolerated.
         let stripped = image.base64
             .components(separatedBy: .whitespacesAndNewlines)
             .joined()
@@ -111,17 +91,12 @@ enum BotAPIImageStaging {
         return .success(url)
     }
 
-    /// Delete a staged file. Only direct children of `stagingDirectoryURL` are
-    /// removed — never arbitrary caller-supplied paths. Missing files and any
-    /// filesystem failure are silently ignored.
+    /// Delete a staged file.
     static func cleanup(_ url: URL) {
         let fm = FileManager.default
         let directory = stagingDirectoryURL.standardizedFileURL.resolvingSymlinksInPath()
         let target = url.standardizedFileURL.resolvingSymlinksInPath()
 
-        // Require the target to be exactly one path component inside the
-        // canonical staging directory (this also defeats `..` traversal and
-        // symlinks that escape the directory).
         guard target.pathComponents.count == directory.pathComponents.count + 1,
               target.deletingLastPathComponent().path == directory.path else {
             return

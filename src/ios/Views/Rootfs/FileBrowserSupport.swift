@@ -1,6 +1,6 @@
 //
 //  FileBrowserSupport.swift
-//  PsycheApp (split from FileBrowserView.swift)
+//  Psyche
 //
 
 import Foundation
@@ -19,9 +19,7 @@ class FileBrowserViewModel: ObservableObject {
     var sortKey: FileSortKey = .name
     var sortAscending: Bool = true
     var foldersFirst: Bool = true
-    /// When false, entries whose name starts with `.` are hidden from the
-    /// listing (Unix convention). Toggled by the Settings entry in the
-    /// sort menu; persisted by the SwiftUI side via `@AppStorage`.
+    /// When false, entries whose name starts with `.` are hidden from the listing (Unix convention).
     var showHidden: Bool = false
     private var rawItems: [FileItem] = []
 
@@ -35,7 +33,6 @@ class FileBrowserViewModel: ObservableObject {
     }
 
     init(rootPath: URL, initialPath: URL? = nil, rootLabel: String? = nil) {
-        // Use standardized (not resolvingSymlinks) to normalize trailing slashes etc.
         self.rootPath = rootPath.standardized
         self.rootLabel = rootLabel ?? rootPath.lastPathComponent
         if let initialPath = initialPath?.standardized,
@@ -55,19 +52,7 @@ class FileBrowserViewModel: ObservableObject {
             guard let self = self else { return }
 
             do {
-                // Resolve symlinks so contentsOfDirectory works on bind-mounted dirs
-                // (e.g. /var/psyche/attachments -> Library/PsycheChat/...)
                 let resolvedPath = self.currentPath.resolvingSymlinksInPath()
-                // Note: we deliberately do NOT bulk-prefetch iCloud placeholder
-                // files here. A large iCloud folder could contain thousands of
-                // files, and kicking off that many simultaneous downloads just
-                // to display file sizes is a bandwidth/storage hazard. Files
-                // are downloaded on demand when the user opens them.
-                // Drop FileManager's `.skipsHiddenFiles` option: it filters by
-                // the macOS hidden flag AND dotfiles together, with no
-                // user-toggleable override. The "Show Hidden Files" toggle
-                // owns this decision now — we pull the full directory and
-                // filter dotfiles ourselves when `showHidden == false`.
                 let contents = try FileManager.default.contentsOfDirectory(
                     at: resolvedPath,
                     includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
@@ -143,14 +128,10 @@ class FileBrowserViewModel: ObservableObject {
     func deleteItem(_ item: FileItem) {
         let fm = FileManager.default
         do {
-            // For symlinks, also try removing the resolved target
             if item.isSymlink {
                 let resolved = item.url.resolvingSymlinksInPath()
                 try? MountedFolderCoordinator.remove(at: resolved)
             }
-            // Remove the item (or symlink) at the logical path.
-            // Use the path relative to currentPath to ensure we hit the right file
-            // in case the URL was resolved differently.
             let logicalURL = currentPath.resolvingSymlinksInPath().appendingPathComponent(item.name)
             let removedURL: URL
             if fm.fileExists(atPath: logicalURL.path) {
@@ -162,17 +143,8 @@ class FileBrowserViewModel: ObservableObject {
             }
             if let linux = linuxPath(for: removedURL) {
                 RootfsManager.shared.removeFakefsPath(linux)
-                // If the deleted file lived under one of the FileProvider-exposed
-                // trees (/var/psyche/{shared,skills,memory}/...), the Files app has
-                // a cached enumeration of the parent folder that is now stale.
-                // The underlying storage is a bind mount into the App Group
-                // container, so the file is already gone from disk — we just need
-                // to tell the FileProvider to re-enumerate the parent.
                 Self.signalFileProviderParent(forLinuxPath: linux)
             }
-            // iCloud Sync: if the removed file lives under a session's
-            // workspace tree (Library/PsycheChat/psyche/<sid>/...), queue
-            // a SessionFile cloud-delete so peers stop seeing it.
             Self.queueSessionFileCloudDelete(forRemovedURL: removedURL)
             loadItems()
         } catch {
@@ -181,11 +153,8 @@ class FileBrowserViewModel: ObservableObject {
         }
     }
 
-    /// Maps a Linux path under `/var/psyche/{shared,skills,memory}/...` to the
-    /// parent-folder identifier used by the FileProvider extension, and asks the
-    /// system to re-enumerate that folder so the Files app drops the stale entry.
-    /// Linux paths outside those three trees are not exposed by the FileProvider
-    /// and are skipped.
+    /// Maps a Linux path under `/var/psyche/{shared,skills,memory}/...` to the parent-folder identifier
+    /// used by the FileProvider extension.
     private static let fileProviderExposedRoots: [String: NSFileProviderItemIdentifier] = [
         "/var/psyche/shared":  NSFileProviderItemIdentifier("shared"),
         "/var/psyche/skills":  NSFileProviderItemIdentifier("skills"),
@@ -195,7 +164,6 @@ class FileBrowserViewModel: ObservableObject {
     private static func signalFileProviderParent(forLinuxPath linux: String) {
         var parentID: NSFileProviderItemIdentifier? = nil
         for (linuxRoot, rootID) in fileProviderExposedRoots {
-            // Exact match: deleting the top-level folder itself signals the root.
             if linux == linuxRoot {
                 parentID = .rootContainer
                 break
@@ -203,13 +171,10 @@ class FileBrowserViewModel: ObservableObject {
             let prefix = linuxRoot + "/"
             guard linux.hasPrefix(prefix) else { continue }
             let relative = String(linux.dropFirst(prefix.count))
-            // Derive the parent directory inside the exposed tree.
             let parentRelative = (relative as NSString).deletingLastPathComponent
             if parentRelative.isEmpty {
-                // File sits directly under the exposed root (e.g. shared/foo.txt)
                 parentID = rootID
             } else {
-                // File sits in a nested folder (e.g. shared/sub/foo.txt)
                 parentID = NSFileProviderItemIdentifier("\(rootID.rawValue)/\(parentRelative)")
             }
             break
@@ -226,10 +191,8 @@ class FileBrowserViewModel: ObservableObject {
     }
 
     /// If `removedURL` lives inside a session's per-session psyche directory
-    /// (`Library/PsycheChat/psyche/<sid>/<subdir>/<rel>`), queue a SessionFile
-    /// cloud-delete so peer devices stop seeing the file. Silent when the URL
-    /// is outside any session tree (e.g. shared/skills/memory deletes — those
-    /// are not SessionFile-scoped) or when sync isn't configured.
+    /// (`Library/PsycheChat/psyche/<sid>/<subdir>/<rel>`), queue a SessionFile cloud-delete so peer devices
+    /// stop seeing the file.
     private static func queueSessionFileCloudDelete(forRemovedURL removedURL: URL) {
         let baseURL = ChatStore.shared.psycheBaseURL
             .resolvingSymlinksInPath().standardized
@@ -240,17 +203,12 @@ class FileBrowserViewModel: ObservableObject {
         guard removedPath.hasPrefix(prefix) else { return }
 
         let after = String(removedPath.dropFirst(prefix.count))
-        // Layout: "<sid>/<subdir>/<rest>". Need at least sid + subdir + 1
-        // path component to constitute a SessionFile recordId.
         let parts = after.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else { return }
         let sid = String(parts[0])
         let rel = String(parts[1])
         guard !sid.isEmpty, !rel.isEmpty else { return }
 
-        // Only the session-scoped subdirs are SessionFiles. Filter early
-        // so global trees (memory/skills/shared) and stray dirs don't
-        // produce phantom cloud deletes.
         let firstSlash = rel.firstIndex(of: "/")
         let subdir: String = firstSlash.map { String(rel[..<$0]) } ?? rel
         let scoped: Set<String> = ["workspace", "attachments", "browser", "offloads"]
@@ -261,9 +219,6 @@ class FileBrowserViewModel: ObservableObject {
         Task.detached(priority: .utility) {
             await ChatStore.shared.markSessionFileForCloudDeletion(
                 sessionId: sid, relPath: rel)
-            // Drain any tracker entry for the same path so a stale
-            // upsert event recorded just before the user-driven delete
-            // doesn't race the explicit op=delete row we just queued.
             _ = await SessionFileChangeTracker.shared.drainSession(sid)
             if #available(iOS 17.0, *) {
                 await MainActor.run { SyncCore.shared.scheduleSend() }
@@ -271,11 +226,8 @@ class FileBrowserViewModel: ObservableObject {
         }
     }
 
-    /// Emit an `[FPSyncTrace]` line describing a host-filesystem write/copy/move
-    /// that lands inside one of the three FileProvider-exposed roots
-    /// (shared/skills/memory). Stays silent for writes outside those trees so
-    /// the log doesn't get noisy when the user is just browsing the rootfs.
-    /// Filenames are deliberately omitted — only structural info is logged.
+    /// Emit an `[FPSyncTrace]` line describing a host-filesystem write/copy/move that lands inside one of
+    /// the three FileProvider-exposed roots (shared/skills/memory).
     static func tracePotentialFPWrite(op: String, destURL: URL, srcURL: URL? = nil) {
         let fm = FileManager.default
         let dest = destURL.resolvingSymlinksInPath().standardized.path
@@ -351,57 +303,28 @@ class FileBrowserViewModel: ObservableObject {
     }
 
     func displayPath(for url: URL) -> String {
-        // [T-ios-copy-abs-path-varpsyche-rooted] Primary path: reconstruct the
-        // guest path from `currentPath` (the LOGICAL, un-symlink-resolved
-        // directory we're browsing, e.g. `.../data/var/psyche/browser`) + the
-        // item's filename, relative to `rootPath`.
-        //
-        // Why this is the reliable source: `loadItems()` lists
-        // `currentPath.resolvingSymlinksInPath()`, so each `item.url` is already
-        // symlink-RESOLVED. For a bind-mounted subdir like `/var/psyche/browser`
-        // (an APFS symlink → `.../Library/PsycheChat/psyche/<sid>/browser`) the
-        // resolved item URL lands OUTSIDE the rootfs `data/` tree, so BOTH the
-        // resolved-prefix and raw-prefix checks below miss and the function fell
-        // through to `url.lastPathComponent` — copying just the filename
-        // (`0419….jpg`) instead of `/var/psyche/browser/0419….jpg`.
-        // `currentPath` is never symlink-resolved (init standardizes; navigateTo
-        // appends names), so `currentPath` relative to `rootPath` is always the
-        // true guest directory regardless of bind mounts.
         let rawRootEarly = rootPath.standardized.path
         let curStd = currentPath.standardized.path
         if curStd == rawRootEarly || curStd.hasPrefix(rawRootEarly + "/") {
-            let relDir = String(curStd.dropFirst(rawRootEarly.count))   // "" or "/var/psyche/browser"
+            let relDir = String(curStd.dropFirst(rawRootEarly.count))
             let full = join(rootLabel, relDir)
             return join(full, url.lastPathComponent)
         }
-        // [T-ios-copy-abs-path-fullpath] Fallbacks (kept for any item URL not
-        // under currentPath). `item.url` is symlink-RESOLVED; compare in the
-        // resolved namespace so the prefix matches.
         let rootStd = rootPath.resolvingSymlinksInPath().standardized.path
         let urlStd = url.resolvingSymlinksInPath().standardized.path
         if urlStd.hasPrefix(rootStd) {
             return join(rootLabel, String(urlStd.dropFirst(rootStd.count)))
         }
-        // [T-ios-copy-abs-path-fullpath] Bind-mounted subtrees (attachments →
-        // PsycheChat container) resolve OUTSIDE the rootfs `data/` tree, so the
-        // resolved prefix check above won't match them. Fall back to the
-        // UN-resolved namespace: the listing keeps the logical `/var/psyche/…`
-        // path on the URL before symlink resolution would diverge.
         let rawRoot = rootPath.standardized.path
         let rawURL = url.standardized.path
         if rawURL.hasPrefix(rawRoot) {
             return join(rootLabel, String(rawURL.dropFirst(rawRoot.count)))
         }
-        // Last resort: at least keep the filename rather than returning an
-        // empty string. This should be unreachable for files listed here.
         return url.lastPathComponent
     }
 
-    /// [T-ios-copy-abs-path-fullpath] Join the guest `rootLabel` with a
-    /// relative remainder, collapsing the slash seam so a `rootLabel` of "/"
-    /// plus a rel of "/var/psyche/x" yields "/var/psyche/x" (not "//var/psyche/x")
-    /// — important now that the result is copied to the clipboard as a real
-    /// path, not just shown as a cosmetic breadcrumb.
+    /// Join the guest `rootLabel` with a relative remainder, collapsing the slash seam so a `rootLabel` of
+    /// "/" plus a rel of "/var/psyche/x" yields "/var/psyche/x" (not "//var/psyche/x").
     private func join(_ label: String, _ rel: String) -> String {
         if rel.isEmpty { return label }
         if label.hasSuffix("/") && rel.hasPrefix("/") {
@@ -442,11 +365,7 @@ class FileBrowserViewModel: ObservableObject {
         loadItems()
     }
 
-    /// Convert a host-filesystem URL under `rootPath` to its corresponding Linux
-    /// path inside the fakefs (e.g. `.../alpine-rootfs/data/root/foo` → `/root/foo`).
-    /// Returns nil when the URL is not under the fakefs `data/` tree — callers
-    /// should skip meta.db updates in that case (e.g. when browsing the rootfs
-    /// container directory itself, or mounted iCloud folders).
+    /// Convert a host-filesystem URL under `rootPath` to its corresponding Linux path inside the fakefs.
     private func linuxPath(for hostURL: URL) -> String? {
         let dataPrefix = RootfsManager.shared.dataPath.standardized.path
         let std = hostURL.standardized.path
@@ -458,10 +377,6 @@ class FileBrowserViewModel: ObservableObject {
     func navigateTo(_ item: FileItem) {
         guard item.isDirectory else { return }
         pathHistory.append(currentPath)
-        // Use appendingPathComponent instead of item.url directly to preserve
-        // the logical path within rootPath. Using item.url.standardizedFileURL
-        // would resolve symlinks, breaking path prefix checks when bind-mounted
-        // directories point outside the rootfs.
         currentPath = currentPath.appendingPathComponent(item.name)
         updatePathComponents()
         loadItems()
@@ -521,18 +436,13 @@ struct FileItem: Identifiable {
     let isSymlink: Bool
     let size: Int64
     let modificationDate: Date?
-    /// Lowercased extension of the symlink *target* (or of `url` itself when
-    /// not a link). Precomputed in `init?` so `iconName` — evaluated in `body`
-    /// for every visible row — never has to resolve the link again.
+    /// Lowercased extension of the symlink *target* (or of `url` itself when not a link).
     let resolvedPathExtension: String
 
     init?(url: URL) {
         self.url = url
         self.name = url.lastPathComponent
 
-        // Single combined resourceValues call covers both symlink detection and
-        // file metadata in one syscall per entry. For directories with 10k+
-        // items, halving the per-entry work noticeably speeds up listing.
         let allKeys: Set<URLResourceKey> = [
             .isSymbolicLinkKey,
             .isDirectoryKey,
@@ -544,8 +454,6 @@ struct FileItem: Identifiable {
         self.isSymlink = isLink
 
         if isLink {
-            // For symlinks, `.isDirectoryKey`/`.fileSizeKey` from the link URL
-            // refer to the link itself. Follow the link to get real target info.
             let resolved = url.resolvingSymlinksInPath()
             let targetValues = try? resolved.resourceValues(forKeys: [
                 .isDirectoryKey, .fileSizeKey, .contentModificationDateKey,
@@ -553,12 +461,6 @@ struct FileItem: Identifiable {
             self.isDirectory = targetValues?.isDirectory ?? false
             self.size = Int64(targetValues?.fileSize ?? 0)
             self.modificationDate = targetValues?.contentModificationDate
-            // Capture the target's extension now, while we're already off the
-            // main thread and have the resolved URL in hand. `iconName` is read
-            // from `body` for every visible row; re-resolving the symlink there
-            // meant a `getattrlist(2)` per row per body pass, which blocks the
-            // main thread when the link points into a slow or unreachable
-            // mounted volume.
             self.resolvedPathExtension = resolved.pathExtension.lowercased()
         } else {
             guard let values else { return nil }
@@ -682,9 +584,8 @@ struct DirectoryPickerView: View {
     @State private var currentDir: URL
     @State private var items: [FileItem] = []
     @State private var pathComponents: [String] = []
-    /// Monotonic id for the in-flight `loadDirectories` task, so a slow
-    /// enumeration that finishes after the user has already navigated
-    /// elsewhere doesn't overwrite the newer listing.
+    /// Monotonic id for the in-flight `loadDirectories` task, so a slow enumeration that finishes after the
+    /// user has already navigated elsewhere does not overwrite the newer listing.
     @State private var loadToken: UInt64 = 0
 
     init(rootPath: URL, rootLabel: String, initialPath: URL? = nil, excludedURL: URL, title: String, onSelect: @escaping (URL) -> Void) {
@@ -704,7 +605,6 @@ struct DirectoryPickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Breadcrumb
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PsycheSpacing.xsPlus) {
                     ForEach(pathComponents.indices, id: \.self) { index in
@@ -737,7 +637,6 @@ struct DirectoryPickerView: View {
                 Divider().overlay(PsycheColors.separator)
             }
 
-            // Directory list
             if items.isEmpty {
                 Spacer()
                 VStack(spacing: PsycheSpacing.md) {
@@ -808,16 +707,6 @@ struct DirectoryPickerView: View {
     }
 
     /// Enumerate `currentDir`'s subdirectories on a background queue.
-    ///
-    /// Every call here is a filesystem touch — `resolvingSymlinksInPath()`,
-    /// `contentsOfDirectory`, and `FileItem.init?`'s per-child
-    /// `resourceValues(forKeys:)` — and `currentDir` can be inside a mounted
-    /// external folder backed by a network share or another app's
-    /// FileProvider. On such a volume each of those is a synchronous XPC
-    /// round-trip to the provider, so running this loop inline from
-    /// `.onAppear` (as it used to) blocked the main thread for as long as the
-    /// volume took to answer, tripping the 10s scene-update watchdog. Hop off
-    /// the main actor and publish results back when done.
     private func loadDirectories() {
         updatePathComponents()
         let dir = currentDir
@@ -832,18 +721,14 @@ struct DirectoryPickerView: View {
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )) ?? []
-            // Resolve the exclusion once, not once per child.
             let excludedPath = excluded.resolvingSymlinksInPath().path
             let loaded = contents.compactMap { url -> FileItem? in
                 let item = FileItem(url: url)
                 guard let item, item.isDirectory else { return nil }
-                // Exclude the source item's directory to prevent moving into itself
                 if url.resolvingSymlinksInPath().path == excludedPath { return nil }
                 return item
             }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             await MainActor.run {
-                // Drop results from a superseded load (user navigated again
-                // while a slow volume was still enumerating).
                 guard token == loadToken else { return }
                 items = loaded
             }

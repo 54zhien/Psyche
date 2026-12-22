@@ -542,7 +542,6 @@ enum BotRoutineChecks {
     static func testFailureRecovery() async throws {
         let base = date("2026-01-01T12:00:00Z")
 
-        // Retry once then succeed.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -582,7 +581,6 @@ enum BotRoutineChecks {
             expect(settled?.warning == nil, "success clears warning")
         }
 
-        // Retry exhausted: second failure gets no further automatic retry.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -604,7 +602,6 @@ enum BotRoutineChecks {
             expectEqual(routine?.failureStreak, 2, "failure streak two")
         }
 
-        // Stalled running run is recovered and retried.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -648,7 +645,6 @@ enum BotRoutineChecks {
             expectEqual(await recorder.count(), 1, "stalled retry fired once")
         }
 
-        // Owner actions: signed out needs attention with no retry; usage limit keeps pending until reset.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -690,7 +686,6 @@ enum BotRoutineChecks {
             expect(cleared?.heldFor == nil, "heldFor cleared on success")
         }
 
-        // Busy: same run is rechecked, then succeeds.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -739,7 +734,6 @@ enum BotRoutineChecks {
         expectEqual(fireTick.firedRuns.count, 1, "resumed routine fires")
         expectEqual(await recorder.count(), 1, "resumed routine fired once")
 
-        // Undo pause.
         let second = try await engine.createRoutine(sampleRoutine(name: "Undo pause", prompt: "Brief.", schedule: daily), now: base)
         let secondPaused = try await engine.pause(routineId: second.id, at: base, by: "person")
         let token = try XCTUnwrapLike(secondPaused?.pause?.undoToken, "pause undo token")
@@ -749,7 +743,6 @@ enum BotRoutineChecks {
         let consumedUndo = try await engine.undo(token: token, at: base.addingTimeInterval(20))
         expect(consumedUndo == nil, "undo token consumed once")
 
-        // Expired undo token.
         let third = try await engine.createRoutine(sampleRoutine(name: "Expired undo", prompt: "Brief.", schedule: daily), now: base)
         let thirdPaused = try await engine.pause(routineId: third.id, at: base, by: "person")
         let expiredToken = try XCTUnwrapLike(thirdPaused?.pause?.undoToken, "expired undo token")
@@ -757,7 +750,6 @@ enum BotRoutineChecks {
         expect(expiredUndo == nil, "expired undo refused")
         expectEqual((try await engine.routine(id: third.id))?.isPaused, true, "expired undo leaves routine paused")
 
-        // Resume once in the past is exhausted.
         let once = try await engine.createRoutine(
             sampleRoutine(name: "Once", prompt: "Do it.", schedule: .once(at: base.addingTimeInterval(3600))),
             now: base
@@ -774,7 +766,6 @@ enum BotRoutineChecks {
             }
         }
 
-        // Paused routine's pending retry waits until resume.
         let retryFixture = makeFixture()
         defer { cleanup(retryFixture.dir) }
         let failing = FireRecorder(handler: { _ in throw BotRoutineFireError.provider("down") })
@@ -794,7 +785,6 @@ enum BotRoutineChecks {
         expectEqual(afterResume.firedRuns.count, 1, "pending retry fires after resume")
         expectEqual(afterResume.firedRuns.first?.output, "Back", "resumed retry output")
 
-        // Remove, cancel pending work and undo.
         let fourth = try await engine.createRoutine(sampleRoutine(name: "Remove me", prompt: "Brief.", schedule: daily), now: base)
         let pendingRun = BotRoutineRun(
             id: "run_pending_remove",
@@ -938,7 +928,6 @@ enum BotRoutineChecks {
     static func testChecksEvaluationAndGating() async throws {
         let now = date("2026-01-01T12:00:00Z")
 
-        // Pure evaluator.
         let routine = sampleRoutine(
             name: "Checked",
             prompt: "Review.",
@@ -990,7 +979,6 @@ enum BotRoutineChecks {
         expectEqual(quiet.outcome, .quiet, "seen findings are quiet")
         expect(quiet.findings.isEmpty, "seen findings filtered")
 
-        // Engine gating: quiet check skips the AI turn.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -1020,7 +1008,6 @@ enum BotRoutineChecks {
             expectEqual(await checks.calls, 1, "check runner invoked")
         }
 
-        // Engine gating: raised finding fires with findings; same finding next time is quiet.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -1064,7 +1051,6 @@ enum BotRoutineChecks {
             expectEqual(second.firedRuns.first?.output, "Checked — nothing new.", "seen finding is quiet")
         }
 
-        // Check failure backs off and the pending run waits for the backoff.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -1111,7 +1097,6 @@ enum BotRoutineChecks {
     static func testWaitHandling() async throws {
         let base = date("2026-01-01T12:00:00Z")
 
-        // Wait satisfied by duration; run resumes with follow-up prompt.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -1168,7 +1153,6 @@ enum BotRoutineChecks {
             expectEqual(secondRequest?.run.id, first.firedRuns.first?.id, "follow-up resumes same run")
         }
 
-        // Wait expires after a failing evaluator.
         do {
             let fixture = makeFixture()
             defer { cleanup(fixture.dir) }
@@ -1229,7 +1213,6 @@ enum BotRoutineChecks {
         )
         let created = try await engine.createRoutine(routine, now: base)
         _ = try await engine.tick(now: date("2026-01-01T09:00:00Z"))
-        // Store writes are async file operations; allow the write to settle before reopening.
         try await Task.sleep(nanoseconds: 100_000_000)
 
         let reopened = BotRoutineStore(fileURL: fixture.store.fileURL)
@@ -1244,7 +1227,6 @@ enum BotRoutineChecks {
         expectEqual(await reopened.routines(forBot: "bot_persist").count, 1, "routines(forBot:)")
         expectEqual(await reopened.routines(forRoom: "room_x").count, 0, "routines(forRoom:)")
 
-        // Corrupt archive: store becomes read-only and refuses writes.
         let corruptDir = fixture.dir.appendingPathComponent("corrupt", isDirectory: true)
         try FileManager.default.createDirectory(at: corruptDir, withIntermediateDirectories: true)
         let corruptURL = corruptDir.appendingPathComponent("routines.json")
@@ -1404,7 +1386,6 @@ enum BotRoutineChecks {
         expect(!secondUndo.success, "undo token cannot be reused")
         expect((jsonObject(secondUndo.output)["error"] as? String)?.contains("unknown or expired") == true, "undo error text")
 
-        // Errors.
         let missingPrompt = await BotRoutineToolHandlers.handle(
             name: BotRoutineToolName.create,
             args: ["name": "No prompt", "schedule_type": "once", "at": 1_800_000_000],
@@ -1458,7 +1439,6 @@ enum BotRoutineChecks {
         expect(!unknownTool.success, "unknown tool fails")
         expect((jsonObject(unknownTool.output)["error"] as? String)?.contains("Unknown routine tool") == true, "unknown tool error")
 
-        // Catalog metadata.
         expect(BotRoutineToolCatalog.specs.count >= 12, "catalog includes routine + proactivity tools")
         expect(BotRoutineToolCatalog.routineSpecs.count == 9, "nine routine tools")
         let createSpec = BotRoutineToolCatalog.spec(named: BotRoutineToolName.create)
@@ -1474,7 +1454,6 @@ enum BotRoutineChecks {
     // MARK: Proactivity
 
     static func testProactivity() async throws {
-        // Check-in offer.
         let offer = BotCheckInOffer.parse(args: [
             "subject": " Launch brief in Notion ",
             "focus": " mentions of launch ",
@@ -1486,14 +1465,12 @@ enum BotRoutineChecks {
         expect(BotCheckInOffer.parse(args: ["subject": "   "]) == nil, "blank subject rejected")
         expect(offer?.dictionary["focus"] as? String == "mentions of launch", "offer dictionary")
 
-        // Live check-in frame.
         expectEqual(BotLiveCheckIn.read(BotLiveCheckIn.frame("Check the inbox")), "Check the inbox", "live check-in round trip")
         expect(BotLiveCheckIn.read("Check the inbox") == nil, "unframed text is not a live check-in")
         expect(BotLiveCheckIn.read("Person said: " + BotLiveCheckIn.frame("Check the inbox")) == nil, "quoted frame is not a live check-in")
         expectEqual(BotRoutinePromptComposer.readFiring(BotRoutinePromptComposer.frameFiring("Ship it")), "Ship it", "firing frame round trip")
         expect(BotRoutinePromptComposer.readFiring("Ship it") == nil, "unframed firing is not a firing")
 
-        // Look state.
         let pausedLook = BotLookRun(outcome: "running", pausedRunId: "run_1")
         expect(BotLookState.waitsOnYou(pausedLook), "paused look waits on person")
         expect(!BotLookState.isRunning(pausedLook), "paused look is not running")
@@ -1503,7 +1480,6 @@ enum BotRoutineChecks {
         expect(!BotLookState.waitsOnYou(nil), "nil look does not wait")
         expectEqual(BotLookState.activityLookRun(outcomeState: "running", pausedRunId: "run_1"), pausedLook, "activity look mapping")
 
-        // Looking state & badge.
         expectEqual(BotProactivityState.lookingState(on: false, offForAll: true, paused: true), .off, "look off wins")
         expectEqual(BotProactivityState.lookingState(on: true, offForAll: true, paused: false), .offForAll, "look off for all")
         expectEqual(BotProactivityState.lookingState(on: true, offForAll: false, paused: true), .paused, "look paused")
@@ -1513,7 +1489,6 @@ enum BotRoutineChecks {
         expectEqual(BotProactivityState.badge(for: .off), BotLookingBadge(label: "Proactivity off", tone: "off"), "off badge")
         expect(BotProactivityState.badge(for: .offForAll) == nil, "off-for-all has no badge")
 
-        // Findings reader bounds.
         let now = date("2026-01-01T12:00:00Z")
         let manyBots = (0..<25).map { botIndex in
             BotFinding(
@@ -1544,7 +1519,6 @@ enum BotRoutineChecks {
         let encoded = BotFindingsReader.encodeJSON(bounded)
         expect(encoded?.contains("botId") == true, "findings encode to JSON")
 
-        // Plan reminder.
         expectEqual(BotPlanReminder.statusesOf(args: ["steps": [["text": "A", "status": "completed"], ["text": "B"], ["text": "C", "status": "in_progress"]]]),
                     ["completed", "pending", "in_progress"], "plan statuses from args")
         expectEqual(BotPlanReminder.statusesOf(argsJSON: "{\"steps\":[{\"status\":\"completed\"}]}"), ["completed"], "plan statuses from JSON string")
@@ -1556,7 +1530,6 @@ enum BotRoutineChecks {
         let pendingPlan = BotPlan(steps: [BotPlanStep(text: "One", status: "pending"), BotPlanStep(text: "Two", status: "completed")])
         let completedPlan = BotPlan(steps: [BotPlanStep(text: "One", status: "completed")])
 
-        // Five stale model steps (separated by tool results), then a result: reminder after that result.
         var entries: [BotPlanReminderEntry] = [.person, .model(plans: [pendingPlan], calls: true)]
         for _ in 0..<5 {
             entries.append(.result)
@@ -1566,7 +1539,6 @@ enum BotRoutineChecks {
         let stalePlace = entries.count - 1
         expectEqual(BotPlanReminder.planReminderPlaces(entries: entries), [stalePlace], "reminder after result once plan is stale")
 
-        // Completed plan never reminds.
         var completedEntries: [BotPlanReminderEntry] = [.person, .model(plans: [completedPlan], calls: true)]
         for _ in 0..<6 {
             completedEntries.append(.result)
@@ -1575,7 +1547,6 @@ enum BotRoutineChecks {
         completedEntries.append(.result)
         expectEqual(BotPlanReminder.planReminderPlaces(entries: completedEntries), [], "completed plan does not remind")
 
-        // A new person message resets the stale count and the plan.
         var resetEntries: [BotPlanReminderEntry] = [.person, .model(plans: [pendingPlan], calls: true)]
         for _ in 0..<4 {
             resetEntries.append(.result)
@@ -1585,7 +1556,6 @@ enum BotRoutineChecks {
         resetEntries.append(.result)
         expectEqual(BotPlanReminder.planReminderPlaces(entries: resetEntries), [], "person message resets reminder")
 
-        // Model messages with no tool calls do not count.
         var noCallEntries: [BotPlanReminderEntry] = [.person, .model(plans: [pendingPlan], calls: true)]
         for _ in 0..<6 {
             noCallEntries.append(.result)
@@ -1598,7 +1568,6 @@ enum BotRoutineChecks {
         expectEqual(merged[stalePlace], "A B", "reminders at the same place merge")
         expectEqual(merged[stalePlace + 2], "B", "second place keeps text")
 
-        // Routine checklist.
         let instruction = """
         Do these:
         1. Pull the launch brief from Notion

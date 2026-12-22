@@ -1,14 +1,6 @@
 //
 //  AIChatView+LinkAndDrop.swift
-//  Psyche - chat page (AIChatView)
-//
-//  AIChatView, taps and drops routed to this page: markdown image taps open
-//  the session-wide gallery, psyche:// / http(s) links open the right preview
-//  or the folder browser, full-screen covers are cleared before another
-//  presentation takes over, and items dropped from other apps become
-//  attachments.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -33,21 +25,6 @@ extension AIChatView {
     // MARK: - Drag & Drop Import
 
     /// Handle items dropped onto the chat from outside the app (Files, Photos, Safari, etc.).
-    /// Handle a psyche:// or http(s):// URL tap forwarded from a cell-level
-    /// view. Routes deep links and opens the appropriate file preview sheet
-    /// (state lives on AIChatView so sheet animations play correctly).
-    /// Route a tap on a markdown-embedded image into a paged gallery covering
-    /// **every** inline image in every assistant message in the current
-    /// session, in chronological order. The tapped image determines only
-    /// the starting page — the user can swipe freely across the whole
-    /// conversation's image history. The `messageId` carried by the tap
-    /// notification narrows the starting-index lookup so that duplicate
-    /// `src` values in different messages still resolve to the right page.
-    /// Clears every fullScreenCover state this view owns. Called when
-    /// a more important presentation (incoming share, WebApp deep link)
-    /// is about to take over the screen — iOS only allows one
-    /// fullScreenCover per host at a time, so without this the
-    /// new content would silently fail to present.
     func dismissAllOwnedImmersiveCovers() {
         if previewImageFile != nil { previewImageFile = nil }
         if imageGallery != nil { imageGallery = nil }
@@ -55,11 +32,6 @@ extension AIChatView {
         if fullBrowserURL != nil { fullBrowserURL = nil }
         if showTerminal { showTerminal = false }
         if showCamera { showCamera = false }
-        // [T-applock-cover-bypass] The app lock posts the same notification
-        // when it engages, and every one of these is a presentation layer the
-        // lock overlay (a ZStack sibling in PsycheApp) cannot cover. Clearing
-        // them is what keeps a returning-to-foreground lock from leaving a
-        // file preview / browser / picker interactive above the lock screen.
         if previewAudioFile != nil { previewAudioFile = nil }
         if previewTextFile != nil { previewTextFile = nil }
         if previewMarkdownFile != nil { previewMarkdownFile = nil }
@@ -82,10 +54,6 @@ extension AIChatView {
               let tappedSource = info[MarkdownImageTapRouter.sourceURLKey] as? String
         else { return }
 
-        // Collect every `![alt](src)` occurrence from every assistant
-        // message's text blocks, in chronological order. Tool-call blocks
-        // are skipped. Video/audio extensions are filtered out so the
-        // gallery only contains still images.
         let imagePattern = Self.markdownImageRegex
         struct MarkdownImageRef {
             let messageId: UUID
@@ -112,9 +80,6 @@ extension AIChatView {
         }
         guard !refs.isEmpty else { return }
 
-        // Prefer an exact `(messageId, source)` match so duplicate src values
-        // across different messages resolve correctly. Fall back to the first
-        // source match, then to 0.
         let startIndex: Int = {
             if let i = refs.firstIndex(where: { $0.messageId == tappedMessageId && $0.source == tappedSource }) {
                 return i
@@ -126,32 +91,19 @@ extension AIChatView {
         }()
 
         let items: [GalleryItem] = refs.enumerated().map { (index, ref) in
-            // Include index + messageId + fingerprinted canonical source
-            // in the id so:
-            //   - duplicate sources across messages stay distinct pages in
-            //     TabView's ForEach identity, and
-            //   - a rewrite of the underlying file (size/mtime change)
-            //     produces a new id and invalidates the cached TabView page.
-            // Canonicalize here so relative-path `src` values from the
-            // regex scan are resolved the same way the inline markdown
-            // renderer resolves them.
             let canonical = ImageAttachment.canonicalizeMarkdownImageSource(ref.source)
             let fpKey = psycheMediaCacheKey(for: canonical)
             return GalleryItem(
                 id: "\(index)|\(ref.messageId)|\(fpKey)",
                 title: ref.title,
                 load: { await Self.loadMarkdownImage(source: canonical, fingerprintKey: fpKey) },
-                // [T-image-save-original] Save / Copy / Share read the file itself.
                 source: .markdown(canonical)
             )
         }
         imageGallery = GalleryPresentation(items: items, startIndex: startIndex)
     }
 
-    /// Load a markdown image source (already canonicalized to psyche:// or
-    /// http(s)://) off the main thread. Caches in the shared
-    /// `NativeMediaImageCache` using a fingerprint-derived key so
-    /// in-place rewrites of local files are picked up on the next render.
+    /// Load a markdown image source (already canonicalized to psyche:// or http(s)://) off the main thread.
     private static func loadMarkdownImage(source: String, fingerprintKey: String) async -> UIImage? {
         let cacheKey = "gallery:\(fingerprintKey)"
         if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
@@ -178,7 +130,6 @@ extension AIChatView {
         }
         guard url.scheme == "psyche" else { return .systemAction }
 
-        // Terminal deep link: psyche://open_terminal?init_command=...
         if url.host == "open_terminal" {
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
             let initCmd = comps?.queryItems?.first(where: { $0.name == "init_command" })?.value
@@ -187,30 +138,16 @@ extension AIChatView {
             dl.showTerminal = true
             return .handled
         }
-        // View deep links: psyche://views/alarm
         if url.host == "views" && url.path == "/alarm" {
             DeepLinkCoordinator.shared.showAlarmList = true
             return .handled
         }
-        // Any psyche://settings/<path> goes through DeepLinkRouter so all
-        // supported settings sub-paths (logs, providers, model-groups,
-        // usage, skills, memory, storage, mounts, shared-folders,
-        // appearance, background, about, permissions, environments,
-        // rootfs, …) reach Settings instead of falling through to the
-        // file-resource resolver below — which would treat e.g. `logs`
-        // as a missing chat file and surface the "file not found" alert.
         if url.host == "settings" {
             DeepLinkRouter.handle(url: url, shareCoordinator: shareCoordinator)
             return .handled
         }
-        // [T-psycheurl-wrong-active-session] Scope to THIS chat's session: the
-        // tapped link lives in this view's message list, so its owner is
-        // vm.sessionId regardless of what any concurrent background session
-        // did to the frontmost pointer.
         if let fileURL = resolvePsycheFileURL(url: url, sessionId: vm.sessionId) {
             let ext = url.pathExtension.lowercased()
-            // [T-psyche-folder-link] A trailing slash marks a folder whatever
-            // its name looks like (a folder called `site.html/` is still one).
             if url.hasDirectoryPath {
                 openPsycheFolderOrShare(url: url, fileURL: fileURL)
                 return .handled
@@ -231,26 +168,17 @@ extension AIChatView {
                 } else if psycheDocumentExtensions.contains(ext) {
                     previewDocumentFile = fileURL
                 } else {
-                    // No known extension: usually a folder (the agent wrote
-                    // psyche://workspace/dir), otherwise an unknown file type.
                     openPsycheFolderOrShare(url: url, fileURL: fileURL)
                 }
             }
         } else {
-            // File doesn't exist on disk — likely deleted, from a pruned
-            // session, or iCloud sync hasn't brought it down yet. Surface
-            // a dismissable alert so the tap isn't silently ignored.
             let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
             missingPsycheFileName = name.isEmpty ? url.absoluteString : name
         }
         return .handled
     }
 
-    /// [T-psyche-folder-link] Open a folder link in the in-app file browser,
-    /// or share it when it turns out to be a file. The directory test runs off
-    /// the main thread: on a user-mounted folder, stat can be a synchronous
-    /// FileProvider round-trip, and the resolver hands back such paths
-    /// unverified on main for exactly that reason.
+    /// Open a folder link in the in-app file browser, or share it when it turns out to be a file.
     private func openPsycheFolderOrShare(url: URL, fileURL: URL) {
         Task { @MainActor in
             let isDirectory = await Task.detached(priority: .userInitiated) { () -> Bool in
@@ -273,7 +201,6 @@ extension AIChatView {
             let types = provider.registeredTypeIdentifiers
             psycheLogger.info("[Drop] provider[\(index)] types=\(types) suggestedName=\(provider.suggestedName ?? "nil")")
 
-            // Determine if this provider represents a file (vs. inline text).
             let hasFileType = types.contains { id in
                 guard let ut = UTType(id) else { return false }
                 return ut.conforms(to: .fileURL) || ut.conforms(to: .image)
@@ -291,7 +218,6 @@ extension AIChatView {
                 continue
             }
 
-            // 1. File URL (most common on iPad — files, images, videos, documents)
             let hasFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
             let canLoadImage = provider.canLoadObject(ofClass: UIImage.self)
             psycheLogger.info("[Drop] provider[\(index)] hasFileURL=\(hasFileURL) canLoadImage=\(canLoadImage)")
@@ -312,7 +238,6 @@ extension AIChatView {
                 }
                 continue
             }
-            // 2. Image not delivered as file URL (e.g. dragged from Photos)
             if canLoadImage {
                 provider.loadObject(ofClass: UIImage.self) { item, error in
                     if let error {
@@ -328,7 +253,6 @@ extension AIChatView {
                 }
                 continue
             }
-            // 3. Any other file content — load via file representation
             if let contentType = types.first(where: { id in
                 guard let ut = UTType(id) else { return false }
                 return ut.conforms(to: .data)

@@ -1,12 +1,6 @@
 import SwiftUI
 
 // MARK: - Shadow Voice Provider detail [T-mimo-shadow-voice]
-//
-// A read-only mirror of a Chat/OpenAI instance's voice capability, shown in
-// Voice Services. It does NOT own credentials or a base URL — those come from
-// the underlying instance (edit them in that instance's detail page). This view
-// lists the instance's audio-modality models (ASR / TTS) and offers a per-user
-// toggle to hide this shadow row from Voice Services.
 
 struct ShadowVoiceProviderDetailView: View {
     let instanceId: String
@@ -99,9 +93,6 @@ struct ShadowVoiceProviderDetailView: View {
         .navigationTitle(shadow?.displayName ?? instance?.label ?? AppLocalized("Voice Service"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $quickTestEntry) { entry in
-            // [T-quicktest-stale-session] Fresh identity per model — see
-            // UnifiedModelPicker: swipe-dismiss could reuse the previous
-            // sheet identity and its stale TestSession.
             ModelQuickTestSheet(entry: entry)
                 .id(entry.id)
                 .presentationDetents([.medium, .large])

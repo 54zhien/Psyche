@@ -1,22 +1,7 @@
-// SessionFileChangeTracker.swift
 //
-// Receives file change events from the iSH fakefs bind-mount tracker
-// (`fakefs_record_change` in deps/ish/fs/fake.c) via ISHKernel, dedupes
-// them per (sessionId, relPath), and exposes drain APIs for SyncCore to
-// translate them into SessionFile dirty rows just before push.
+//  SessionFileChangeTracker.swift
+//  Psyche
 //
-// Design:
-//   - Producer: ISHKernel handler queue → `recordBatch(_:)`.
-//   - Storage: in-memory dict, last-write-wins per relPath.
-//   - Consumer: SyncCore.sendNow() calls `drainAll()` before scanning
-//     sync_dirty_records, so any pending file changes turn into
-//     SessionFile dirty rows for this push cycle.
-//
-// Concurrency: actor isolates producer/consumer. Producers `await` to
-// record (cheap; producer lives on a serial queue and accepts arbitrary
-// latency since the C-side ring buffer absorbs bursts). The consumer
-// drains and clears atomically — events recorded between drain and
-// markDirty stay in the next snapshot, never lost.
 
 import Foundation
 import OSLog
@@ -36,7 +21,7 @@ actor SessionFileChangeTracker {
         let lastTouchedAt: Date
     }
 
-    /// sessionId → relPath → Change
+    /// sessionId → relPath → Change.
     private var pending: [String: [String: Change]] = [:]
 
     /// Total events received (diagnostic).
@@ -48,13 +33,7 @@ actor SessionFileChangeTracker {
 
     // MARK: - Producer
 
-    /// Called by the ISHKernel handler block on its serial queue. Each
-    /// event is a (sessionId, linuxPath, op, ts_ns) tuple — the sessionId
-    /// is captured *synchronously* on the producer side (the ISHKernel
-    /// handler block) at event-receive time, NOT here, because by the
-    /// time this actor method runs the user could have switched sessions
-    /// and the mount snapshot may have moved. See `installSessionFileChangeTracker`
-    /// for where the sid is captured.
+    /// Called by the ISHKernel handler block on its serial queue.
     func recordBatch(
         _ events: [(sid: String, rawPath: String, op: Int, tsNs: Int64)],
         psycheBaseURL: URL
@@ -87,17 +66,13 @@ actor SessionFileChangeTracker {
             let sample = "\(firstSid?.prefix(8) ?? "?"):\(firstRel ?? "?")"
             logger.info("[SessionFileTracker] batch recv: events=\(events.count) accepted=\(accepted) ignored=\(ignored) upsert=\(upserts) delete=\(deletes) sample=\(sample) pending_sessions=\(self.pending.count)")
         } else if ignored > 0 {
-            // Bumped to info + sample so we can diagnose why otherwise
-            // valid-looking shell writes never reach the SessionFile pipeline.
             logger.verbose("[SessionFileTracker] batch recv: events=\(events.count) all ignored (paths outside session subdirs) sample=\(firstIgnoredPath ?? "?")")
         }
     }
 
     // MARK: - Consumer
 
-    /// Atomically read-and-clear all pending changes. Returns a snapshot
-    /// of [sessionId: [relPath: Change]]. Caller (SyncCore) translates
-    /// each entry into a markDirty call.
+    /// Atomically read-and-clear all pending changes.
     func drainAll() -> [String: [String: Change]] {
         let snapshot = pending
         pending.removeAll(keepingCapacity: true)
@@ -108,26 +83,8 @@ actor SessionFileChangeTracker {
         return snapshot
     }
 
-    /// Drain entries whose host file shows real modification, AND keep
-    /// entries whose mtime hasn't caught up yet (the open() was recorded
-    /// but the actual write may still be in flight). Used by SyncCore
-    /// instead of `drainAll()` to suppress false positives where a
-    /// process opened a file write-mode but never wrote anything.
-    ///
-    /// Rules:
-    ///   • op = .delete → always drain (file is gone, stat will fail)
-    ///   • op = .upsert + file missing → drain anyway (race vs delete);
-    ///     downstream markDirty + buildPortable will skip if file doesn't
-    ///     exist by the time it builds the record
-    ///   • op = .upsert + mtime >= lastTouchedAt - 1s → real write,
-    ///     drain
-    ///   • op = .upsert + mtime < lastTouchedAt - 1s → write may still
-    ///     be in flight, KEEP in pending for next drain
-    ///
-    /// The 1s slack covers clock skew between open-time wall clock and
-    /// host-FS mtime resolution. Also covers cases where the kernel
-    /// flushes mtime slightly *before* we record the open (very tight
-    /// schedule races).
+    /// Drain entries whose host file shows real modification, AND keep entries whose mtime hasn't caught up
+    /// yet (the open() was recorded but the actual write may still be in flight).
     func drainAllWithMtimeFilter(psycheBaseURL: URL) -> [String: [String: Change]] {
         guard !pending.isEmpty else { return [:] }
         var drained: [String: [String: Change]] = [:]
@@ -150,7 +107,6 @@ actor SessionFileChangeTracker {
                     .appendingPathComponent(rel)
                 let attrs = try? FileManager.default.attributesOfItem(atPath: hostURL.path)
                 guard let mtime = attrs?[.modificationDate] as? Date else {
-                    // File missing — let downstream resolve the race.
                     sidDrained[rel] = change
                     totalUpsert += 1
                     continue
@@ -159,15 +115,8 @@ actor SessionFileChangeTracker {
                     sidDrained[rel] = change
                     totalUpsert += 1
                 } else {
-                    // Open recorded but mtime hasn't caught up. Either
-                    // the process opened-then-skipped-the-write (false
-                    // positive) or the write is still in flight. Keep
-                    // for next drain; if it stays unchanged for several
-                    // cycles the entry effectively "decays" out.
                     let age = now.timeIntervalSince(change.lastTouchedAt)
                     if age > 30.0 {
-                        // Stale enough to be confident it was a no-op
-                        // open. Drop without queuing markDirty.
                         droppedFalsePositive += 1
                     } else {
                         sidKept[rel] = change
@@ -189,15 +138,12 @@ actor SessionFileChangeTracker {
         return drained
     }
 
-    /// Drain only one session's pending changes. Used by deletion paths
-    /// (deleteSession, FileBrowser delete) so the explicit op=delete
-    /// markDirty wins over a stale upsert sitting in the tracker.
+    /// Drain only one session's pending changes.
     func drainSession(_ sessionId: String) -> [String: Change] {
         return pending.removeValue(forKey: sessionId) ?? [:]
     }
 
-    /// Diagnostic snapshot of how many sessions / how many files are
-    /// currently buffered. Cheap; for debug RPC.
+    /// Diagnostic snapshot of how many sessions / how many files are currently buffered.
     func snapshot() -> (sessionCount: Int, fileCount: Int) {
         let files = pending.values.reduce(0) { $0 + $1.count }
         return (pending.count, files)
@@ -205,44 +151,19 @@ actor SessionFileChangeTracker {
 
     // MARK: - Path parsing
 
-    /// Resolve a path emitted by the iSH realfs hook into a SessionFile
-    /// relative path ("<subdir>/<rel>"), or return nil to ignore.
-    ///
-    /// realfs may surface either of two path shapes for the same logical
-    /// file:
-    ///
-    ///   • Guest path:  `/var/psyche/<subdir>/<rel>` (fakefs path-normalize
-    ///     left the bind-mount symlink alone, e.g. unlink/rename)
-    ///   • Host path:   `<psycheBaseURL>/<sid>/<subdir>/<rel>` (path-normalize
-    ///     dereferenced the symlink — common for open() of a regular file
-    ///     under a bind mount)
-    ///
-    /// The mapping decision lives entirely on the Swift side so iSH
-    /// stays unaware of the "session" concept. The expected sessionId
-    /// is passed in from the producer (captured at event-receive time
-    /// from ISHExecutionCoordinator's mount snapshot).
+    /// Resolve a path emitted by the iSH realfs hook into a SessionFile relative path ("<subdir>/<rel>"),
+    /// or return nil to ignore.
     nonisolated static func resolveSessionRelative(
         rawPath: String, sessionId: String, psycheBaseURL: URL
     ) -> String? {
-        // Guest-shape: trivial prefix strip.
         let guestPrefix = "/var/psyche/"
         if rawPath.hasPrefix(guestPrefix) {
             let after = String(rawPath.dropFirst(guestPrefix.count))
             return validateAndReturnSubpath(after)
         }
 
-        // Host-shape: must live under this session's per-session psyche dir.
-        // We use the *current* sessionId (capture happens at producer
-        // time), so a path like ".../<sid>/workspace/foo.txt" matches.
-        // /var/folders symlink resolution and similar host quirks: we
-        // intentionally do a string-prefix check here without
-        // resolvingSymlinksInPath because that would block the consumer
-        // queue on disk syscalls. iOS sandbox paths are stable enough
-        // that string matching is sufficient.
         let hostBase = psycheBaseURL.path
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        // Match "<hostBase>/<sid>/" — accept both leading-slash and
-        // /private-prefixed variants (iOS resolves /var → /private/var).
         let candidates = [
             "/\(hostBase)/\(sessionId)/",
             "/private/\(hostBase)/\(sessionId)/",
@@ -256,9 +177,8 @@ actor SessionFileChangeTracker {
         return nil
     }
 
-    /// Validate that "<subdir>/<rest>" is one of the session-scoped
-    /// SessionFile subdirs. memory/skills/shared/mounts have their own
-    /// sync mechanisms and do NOT produce SessionFile rows.
+    /// Validate that "<subdir>/<rest>" is one of the session-scoped SessionFile subdirs.
+    /// memory/skills/shared/mounts have their own sync mechanisms and do not produce SessionFile rows.
     private nonisolated static func validateAndReturnSubpath(_ subpath: String) -> String? {
         guard let slash = subpath.firstIndex(of: "/") else { return nil }
         let subdir = String(subpath[..<slash])
@@ -270,27 +190,12 @@ actor SessionFileChangeTracker {
 
 // MARK: - ISHKernel installation
 
-/// Install the iSH fakefs change handler that pumps events into the
-/// tracker actor. Call once at app launch after ISHKernel has booted.
-///
-/// iSH stays agnostic about Psyche sessions — this Swift bridge knows the
-/// per-session host directory layout (`<psycheBaseURL>/<sid>/<subdir>/...`)
-/// and the bind-mount guest layout (`/var/psyche/<subdir>/...`), and resolves
-/// either shape to a SessionFile recordId on the consumer (actor) side.
+/// Install the iSH fakefs change handler that pumps events into the tracker actor.
 func installSessionFileChangeTracker(kernel: ISHKernel) {
     let installLogger = AppLogger(category: "SessionFileTracker")
     installLogger.info("[SessionFileTracker] installing fakefs change handler — iSH realfs writes/unlinks/renames under /var/psyche/{workspace,attachments,browser,offloads} (or the equivalent host APFS path) will be queued for iCloud SessionFile sync")
-    // Captured at install time; psycheBaseURL doesn't change for the
-    // lifetime of the app process.
     let psycheBaseURL = ChatStore.shared.psycheBaseURL
     kernel.installFakefsChangeHandler { events in
-        // Block runs on ISHKernel's private serial queue. Each event carries
-        // the fs_context u64 that was stamped on the task group that issued
-        // the write/delete; PsycheFsRouter maps that back to the sid that
-        // owns the per-session bucket. Events from skills/shared/memory
-        // (no per-session routing → fs_context = 0) fall back to the most
-        // recently active session — those buckets are global so the SessionFile
-        // ownership is approximate by design.
         guard !events.isEmpty else { return }
         let fallbackSid = ISHExecutionCoordinator.mountedSessionIdSnapshot
         var tuples: [(sid: String, rawPath: String, op: Int, tsNs: Int64)] = []
@@ -311,37 +216,22 @@ func installSessionFileChangeTracker(kernel: ISHKernel) {
             }
         }
 
-        // Skills side-channel: if any event in this batch touched a
-        // path under `/var/psyche/skills/` (or the equivalent host APFS
-        // path), kick the debounced skill reload. SkillStore owns the
-        // truth — we just nudge it to re-scan disk + markDirty any
-        // newly-discovered / modified / deleted skills it spots.
-        // Done synchronously here (cheap path check) so we don't lose
-        // the signal if the consumer queue is backed up.
         if FakefsSkillPathCheck.batchTouchesSkills(events: events, psycheBaseURL: psycheBaseURL) {
-            // [T-swift6-notifier-hop] `SkillFilesystemNotifier` is main-actor
-            // isolated and this runs on the actor's executor, so the nudge
-            // hops instead of reaching through the singleton. `notifyChanged`
-            // is itself debounced, so one extra hop is invisible.
             Task { @MainActor in SkillFilesystemNotifier.shared.notifyChanged() }
         }
     }
 }
 
-/// Helper sitting outside the actor so it can be called from the
-/// non-isolated installFakefsChangeHandler block.
+/// Helper sitting outside the actor so it can be called from the non-isolated
+/// installFakefsChangeHandler block.
 fileprivate enum FakefsSkillPathCheck {
     static func batchTouchesSkills(events: [ISHFakefsChangeEvent], psycheBaseURL: URL) -> Bool {
         let guestPrefix = "/var/psyche/skills"
-        // host APFS path looks like ".../PsycheChat/psyche/skills/..."
-        // — psycheBaseURL = "<lib>/PsycheChat/psyche", so the host prefix
-        //   to check is "<psycheBaseURL>/skills".
         let hostPrefix = psycheBaseURL.standardizedFileURL.path + "/skills"
         for evt in events {
             let p = evt.linuxPath
             if p.hasPrefix(guestPrefix) { return true }
             if p.hasPrefix(hostPrefix) { return true }
-            // /private prefix variant on iOS.
             if hostPrefix.hasPrefix("/var/")
                 && p.hasPrefix("/private" + hostPrefix) { return true }
         }
@@ -349,41 +239,24 @@ fileprivate enum FakefsSkillPathCheck {
     }
 }
 
-/// Marks "skills directory changed; rescan owed" and drains the flag
-/// at known-idle moments instead of on a fixed debounce timer. Keeps
-/// the rescan + markDirty work off the critical path while an AI turn
-/// is processing, since that's when iSH bursts hit the hardest.
-///
-/// Drain triggers:
-///   • AI turn finishes (AIChatViewModel observes isProcessing
-///     transition and calls drainIfDirty)
-///   • App scene goes to background / inactive
-///   • Fallback debounce: 60s after the last notify, if no other drain
-///     trigger has fired (so a session that never finishes streaming
-///     still eventually rescans)
-///
-/// All public entry points are nonisolated thunks that hop onto
-/// MainActor before touching state.
+/// Marks "skills directory changed; rescan owed" and drains the flag at known-idle moments instead of
+/// on a fixed debounce timer.
 @MainActor
 final class SkillFilesystemNotifier {
     static let shared = SkillFilesystemNotifier()
     private init() {}
 
-    /// True when at least one fakefs event touching /var/psyche/skills/
-    /// has landed since the last successful drain. Caller-side drain
-    /// triggers check this; rescan only runs when this is true.
+    /// True when at least one fakefs event touching /var/psyche/skills/ has landed since the last
+    /// successful drain.
     private var pendingRescan: Bool = false
-    /// Wall-clock time of the most recent notify, kept so logging can
-    /// report how long a rescan has been queued.
+    /// Wall-clock time of the most recent notify, kept so logging can report how long a rescan has been
+    /// queued.
     private var lastNotifyAt: Date?
-    /// Fallback timer Task — only used if neither AI-turn-end nor
-    /// scenePhase drains arrive within 60s.
+    /// Fallback timer Task - only used if neither AI-turn-end nor scenePhase drains arrive within 60s.
     private var fallbackTask: Task<Void, Never>?
     private let fallbackInterval: TimeInterval = 60
 
-    /// Hook entry. Called from the fakefs handler block on any thread.
-    /// Sets the dirty flag and (re)arms the fallback timer; does NOT
-    /// run a rescan synchronously.
+    /// Hook entry.
     nonisolated func notifyChanged() {
         Task { @MainActor in self.markDirty() }
     }
@@ -394,8 +267,6 @@ final class SkillFilesystemNotifier {
         }
         pendingRescan = true
         lastNotifyAt = Date()
-        // Restart fallback timer so a quiet session still gets a
-        // rescan even if no other drain trigger fires.
         fallbackTask?.cancel()
         fallbackTask = Task { @MainActor [weak self] in
             let nanos = UInt64((self?.fallbackInterval ?? 60) * 1_000_000_000)
@@ -405,10 +276,7 @@ final class SkillFilesystemNotifier {
         }
     }
 
-    /// Called from idle moments — AI turn done, scenePhase change,
-    /// foreground reload, etc. Cheap no-op when `pendingRescan` is
-    /// false. Safe to call as often as you want; the rescan body
-    /// itself only runs once per dirty cycle.
+    /// Called from idle moments - AI turn done, scenePhase change, foreground reload, etc.
     func drainIfDirty(reason: String) {
         guard pendingRescan else { return }
         pendingRescan = false
@@ -418,9 +286,8 @@ final class SkillFilesystemNotifier {
         SkillStore.shared.rescanAndMarkChangedSkillsDirty()
     }
 
-    /// Same as drainIfDirty but exposed as a nonisolated thunk for
-    /// callers that can't await MainActor inline. Asynchronous; OK to
-    /// fire-and-forget.
+    /// Same as drainIfDirty but exposed as a nonisolated thunk for callers that cannot await MainActor
+    /// inline.
     nonisolated func drainIfDirtyAsync(reason: String) {
         Task { @MainActor in self.drainIfDirty(reason: reason) }
     }

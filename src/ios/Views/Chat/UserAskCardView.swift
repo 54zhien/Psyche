@@ -2,19 +2,6 @@
 //  UserAskCardView.swift
 //  Psyche
 //
-//  [T-user-ask] The user_ask card in the chat. Same family as the sub-agent
-//  card (HelperBlockView: 12pt continuous corners, tinted fill, 0.8pt tinted
-//  stroke, 14/12 padding) — theme blue for questions, orange / red for
-//  confirms. Pending: header (type, progress, countdown), a scrollable body
-//  capped at ~50% of the screen, and a fixed action bar. Resolved: a
-//  one-line summary that expands to the questions and answers.
-//
-//  Free text (Other…, a note, a cancel reason) is typed in a sheet presented
-//  from the top view controller, not in the cell: message cells have no text
-//  input today, the list dismisses the keyboard on drag, and a recycled cell
-//  must not take the half-typed answer with it. Drafts go to UserAskCenter
-//  (persisted), so an interrupted sheet loses nothing.
-//
 
 import Combine
 import SwiftUI
@@ -60,7 +47,6 @@ enum UserAskCardModel {
         case .delegated: return AppLocalized("Left to Psyche")
         case .approved: return AppLocalized("Allowed once")
         case .denied: return AppLocalized("Cancelled")
-        // [T-user-ask-no-policy] Nothing was applied, approved or cancelled.
         case .timeout: return AppLocalized("Timed out")
         case .dismissed: return AppLocalized("Skipped")
         case .unavailable: return AppLocalized("Could not ask")
@@ -103,12 +89,9 @@ private struct UserAskSurface: ViewModifier {
 
 // Kept byte-identical with PsycheTests/Standalone/UserAskTypographyTests.swift.
 // BEGIN UserAskTypography
-/// [T-user-ask-font-scale] Every text size on the user_ask card, derived from
-/// the chat body size - FontSettings.scaledMessage(bodyReference), the same
-/// "message" font the bubbles use (Settings › Appearance) - so the card
-/// follows the user's font setting instead of fixed points. Ratios keep the
-/// hierarchy: question ≈ body, option titles and buttons just under it,
-/// descriptions one step smaller but never below the previous fixed 12pt.
+/// Every text size on the user_ask card, derived from the chat body size -
+/// FontSettings.scaledMessage(bodyReference), the same "message" font the bubbles use (Settings ›
+/// Appearance).
 struct UserAskTypography: Equatable {
     /// Chat body size at the default scale (ChatMessageViews / markdown).
     static let bodyReference: CGFloat = 16.5
@@ -118,8 +101,8 @@ struct UserAskTypography: Equatable {
     /// The chat body size the card derives from (already scaled).
     let body: CGFloat
 
-    /// Rounded to half points so a scale change cannot produce 16.005-style
-    /// sizes that re-measure without visibly changing.
+    /// Rounded to half points so a scale change cannot produce 16.005-style sizes that re-measure without
+    /// visibly changing.
     private func size(_ ratio: CGFloat, floor: CGFloat) -> CGFloat {
         max(floor, (body * ratio * 2).rounded() / 2)
     }
@@ -138,9 +121,8 @@ struct UserAskTypography: Equatable {
     var icon: CGFloat { size(1.03, floor: 15) }
     var resolvedTopic: CGFloat { size(0.88, floor: 13) }
     var resolvedDetail: CGFloat { size(0.79, floor: 12) }
-    /// [T-user-ask-thumbnail] The mini preview tile above the composer is a
-    /// fixed 100x65pt picture, so its text follows the setting only inside a
-    /// narrow band that still fits the tile: 7 / 5.5 at the default step.
+    /// The mini preview tile above the composer is a fixed 100x65pt picture, so its text follows the
+    /// setting only inside a narrow band that still fits the tile: 7 / 5.5 at the default step.
     var thumbTitle: CGFloat { min(8, size(0.42, floor: 6)) }
     var thumbLine: CGFloat { min(6.5, size(0.34, floor: 5)) }
 }
@@ -156,28 +138,7 @@ extension UserAskTypography {
 // MARK: - Card
 
 // BEGIN UserAskCardPhase
-/// [T-user-ask-not-asked-row] Which face a user_ask block shows.
-///
-/// `notAsked` is the call that never became a question: preflight rejected it
-/// (empty or invalid arguments), so no PendingAsk exists and none ever will.
-/// It used to fall through to `waiting`, a "Waiting for your answer…" shell
-/// that stayed above the real, answered card from the model's retry forever,
-/// live and after every reload.
-///
-/// The signal is that the call has ENDED (its tool status left
-/// streaming/running) with arguments that do not parse into a request. The
-/// status, not the content, is used because:
-/// - it is the same on both paths: preflight sets `.failed` live, and a
-///   reload maps the stored error result to `.failed`;
-/// - the content is not reliable: it is non-empty while the call streams (the
-///   "Tool: user_ask" placeholder), and its text differs between the live
-///   path ("Blocked invalid tool call") and a reload (the model-facing
-///   "Error: …").
-///
-/// An unparseable request is the other half on purpose: such a call can
-/// never be asked, so the row is right whatever ended it. A parseable call
-/// with no live ask keeps today's behaviour (stored result, or waiting while
-/// recovery scans).
+/// Which face a user_ask block shows.
 enum UserAskCardPhase: Equatable {
     case pending
     case resolvedLive
@@ -204,18 +165,8 @@ enum UserAskCardPhase: Equatable {
 // END UserAskCardPhase
 
 // BEGIN UserAskNotSentGrouping
-/// [T-user-ask-notsent-merge] A model that sends user_ask with empty or
-/// invalid arguments tends to do it several times in a row, each one rejected
-/// before it reaches the user. One "Question not sent" row per attempt filled
-/// the turn with identical rows, so a run of them shows as ONE row with the
-/// count: "Question not sent (3 times)".
-///
-/// A run is consecutive not-sent calls within one assistant message. Thinking
-/// and still-empty text between them do not end it; anything else does - a
-/// user_ask that was asked (pending, answered, …), another tool, real text.
-/// The first call of a run leads and carries the count; the rest are members,
-/// which the message list leaves out. Display only: the blocks, the stored
-/// messages and the replayed tool results are untouched.
+/// A model that sends user_ask with empty or invalid arguments tends to do it several times in a row,
+/// each one rejected before it reaches the user.
 enum UserAskNotSentRole: Equatable {
     case none
     case lead(count: Int)
@@ -267,23 +218,14 @@ enum UserAskNotSentGrouping {
 }
 // END UserAskNotSentGrouping
 
-/// [T-user-ask-notsent-merge] The run role of each not-sent user_ask block,
-/// by block id. Derived and never persisted: written when a call is rejected
-/// live and when a session loads (UserAskNotSentGrouping.annotate); read by
-/// the card, the preview tile and the message list. Main thread only.
-///
-/// A side table rather than a stored property on AssistantBlock: adding a
-/// field of a new type to that class pushed the first-frame type-metadata
-/// instantiation on launch past the main thread's stack (SIGSEGV "Thread
-/// stack size exceeded" under AIChatViewModel.inputText's key path).
+/// The run role of each not-sent user_ask block, by block id.
 final class UserAskNotSentStore: ObservableObject {
     static let shared = UserAskNotSentStore()
     @Published private(set) var roles: [UUID: UserAskNotSentRole] = [:]
 
     func role(_ blockId: UUID) -> UserAskNotSentRole { roles[blockId] ?? .none }
 
-    /// Apply new roles for a set of blocks; `.none` clears an entry. Returns
-    /// whether anything changed.
+    /// Apply new roles for a set of blocks; `.none` clears an entry.
     @discardableResult
     func update(_ updates: [(UUID, UserAskNotSentRole)]) -> Bool {
         var next = roles
@@ -297,13 +239,7 @@ final class UserAskNotSentStore: ObservableObject {
 }
 
 // BEGIN UserAskRetryRule
-/// [T-user-ask-notsent-retry] When a "Question not sent" row offers Retry.
-///
-/// Only the session's LAST not-sent run, only while nothing runs, and only
-/// while nothing has superseded it: an asked user_ask after it (the model
-/// retried by itself) or a later user turn (the conversation moved on). The
-/// assistant's own text after the run does not count - a model that gave up
-/// usually says so. A run already retried never offers it again.
+/// When a "Question not sent" row offers Retry.
 enum UserAskRetryRule {
     enum Item: Equatable {
         /// The first call of a not-sent run, by toolUseId.
@@ -326,8 +262,8 @@ enum UserAskRetryRule {
     }
 }
 
-/// One tap, one retry: the first claim of an id wins, every later one -
-/// a double tap, a tap racing a re-render - is refused.
+/// One tap, one retry: the first claim of an id wins, every later one - a double tap, a tap racing a
+/// re-render - is refused.
 struct UserAskRetryClaims: Equatable {
     private(set) var ids: [String] = []
     let cap: Int
@@ -339,7 +275,7 @@ struct UserAskRetryClaims: Equatable {
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
 
-    /// True the first time `id` is claimed. Oldest ids fall off past `cap`.
+    /// True the first time `id` is claimed.
     mutating func claim(_ id: String) -> Bool {
         guard !id.isEmpty, !ids.contains(id) else { return false }
         ids.append(id)
@@ -351,13 +287,7 @@ struct UserAskRetryClaims: Equatable {
 }
 // END UserAskRetryRule
 
-/// [T-user-ask-notsent-retry] Which not-sent run offers Retry (per session)
-/// and which runs were retried. Main thread only.
-///
-/// The retried ids (the run lead's toolUseId, stable across reloads, unlike
-/// block ids) persist in UserDefaults, so a reloaded row still reads
-/// "Retried". Nothing is written to the transcript or the tool results; the
-/// only transcript change is the hidden retry turn itself.
+/// Which not-sent run offers Retry (per session) and which runs were retried.
 final class UserAskRetryStore: ObservableObject {
     static let shared = UserAskRetryStore()
     static let retriedKey = "agent.tools.userAsk.retriedNotSent"
@@ -372,7 +302,6 @@ final class UserAskRetryStore: ObservableObject {
     private struct WeakChatVM { weak var vm: AIChatViewModel? }
 
     /// Refresh `vm`'s Retry offer whenever one of its runs starts or ends.
-    /// Idempotent; an entry whose vm is gone is replaced.
     @MainActor
     func track(_ vm: AIChatViewModel) {
         let key = ObjectIdentifier(vm)
@@ -401,8 +330,7 @@ final class UserAskRetryStore: ObservableObject {
         retryable[sessionId] = leadToolUseId
     }
 
-    /// The tap. Marks the run retried (persisted) and hands back the session
-    /// that should retry, once; nil for any later tap.
+    /// The tap.
     func claim(_ toolUseId: String) -> AIChatViewModel? {
         guard isRetryable(toolUseId), let vm = owners[toolUseId]?.vm else { return nil }
         guard claims.claim(toolUseId) else { return nil }
@@ -419,8 +347,8 @@ final class UserAskRetryStore: ObservableObject {
 }
 
 extension UserAskNotSentGrouping {
-    /// The same "never asked" test as UserAskCardPhase.notAsked: the call has
-    /// ended and its arguments do not parse into a request.
+    /// The same "never asked" test as UserAskCardPhase.notAsked: the call has ended and its arguments do
+    /// not parse into a request.
     static func input(_ block: AssistantBlock) -> Input {
         switch block.kind {
         case .userAskTool:
@@ -432,8 +360,7 @@ extension UserAskNotSentGrouping {
         }
     }
 
-    /// Recompute and store the roles of one message's blocks. Returns whether
-    /// any role changed. Cheap when the message has no user_ask at all.
+    /// Recompute and store the roles of one message's blocks.
     @discardableResult
     static func annotate(_ blocks: [AssistantBlock]) -> Bool {
         guard blocks.contains(where: { if case .userAskTool = $0.kind { return true }; return false }) else { return false }
@@ -485,14 +412,8 @@ struct UserAskCardView: View {
         .accessibilityIdentifier("userAskCard")
     }
 
-    /// The call never reached the user (see UserAskCardPhase.notAsked): one
-    /// grey line, no accent, nothing that reads as still waiting.
-    ///
-    /// [T-user-ask-notsent-merge] Plain words, not tool terms: what happened
-    /// ("Question not sent", with the count when several calls in a row were
-    /// rejected) and what comes next. The reason sits on its own line and may
-    /// wrap to a second one rather than truncate. A rejection that lands live
-    /// re-measures the cell (AIChatViewModel.regroupUserAskNotSent).
+    /// The call never reached the user (see UserAskCardPhase.notAsked): one grey line, no accent, nothing
+    /// that reads as still waiting.
     private var notAskedRow: some View {
         HStack(alignment: .top, spacing: 10) {
             PsycheListIconBadge(systemImage: "exclamationmark.bubble", tint: .neutral)
@@ -517,10 +438,7 @@ struct UserAskCardView: View {
         .modifier(UserAskSurface(background: PsycheColors.bgSecondary))
     }
 
-    /// [T-user-ask-notsent-retry] Retry on the session's last not-sent run
-    /// (UserAskRetryRule), "Retried" once tapped. The tap marks the run retried
-    /// before anything else, so the button is gone on the next render and a
-    /// second tap finds nothing to claim.
+    /// Retry on the session's last not-sent run (UserAskRetryRule), "Retried" once tapped.
     @ViewBuilder
     private var retryAccessory: some View {
         let id = block.toolUseId
@@ -530,9 +448,6 @@ struct UserAskCardView: View {
                 .foregroundStyle(PsycheColors.textSecondary)
                 .lineLimit(1)
         } else if retry.isRetryable(id), let id {
-            // Compact (no 44pt minimum height): it must not make the row taller
-            // than its two text lines, or the row would change height in place
-            // when the button appears. The hit area is grown instead.
             Button {
                 guard let vm = UserAskRetryStore.shared.claim(id) else { return }
                 Task { @MainActor in
@@ -573,21 +488,12 @@ struct UserAskCardView: View {
 // MARK: - Pending
 
 // BEGIN UserAskPendingLayoutCache
-/// [T-user-ask-pending-reuse] The pending card's measured body height and its
-/// "Show more" state, per ask and question, kept OUTSIDE the view.
-///
-/// As `@State` they reset whenever the list recycled the card's cell
-/// (scrolled out and back): the body then rendered 1pt tall inside a cell
-/// still sized for the full card, the height preference fired again, and that
-/// posted a re-measure (invalidate + reconfigure + apply) on every re-entry,
-/// often mid-scroll. Seeded from here, a returning card renders at its full
-/// height in its first frame and posts nothing. Plain storage on purpose (not
-/// observable): reading it must never re-render anything.
+/// The pending card's measured body height and its "Show more" state, per ask and question, kept
+/// OUTSIDE the view.
 enum UserAskPendingLayoutCache {
     private static var bodyHeights: [String: CGFloat] = [:]
     private static var expanded: Set<String> = []
-    /// A pending ask has a handful of questions; this only bounds a long
-    /// session's leftovers.
+    /// A pending ask has a handful of questions; this only bounds a long session's leftovers.
     private static let limit = 256
 
     static func key(_ requestId: String, _ index: Int) -> String { "\(requestId)#\(index)" }
@@ -613,18 +519,14 @@ private struct UserAskPendingCard: View {
     private var t: UserAskTypography { .current }
     @State private var bodyHeight: CGFloat
     @State private var questionExpanded: Bool
-    /// [T-user-ask-expand-measured] Heights of the question laid out with the
-    /// 3-line limit and without it (hidden probes, see `questionText`). The
-    /// Show more / Show less toggle exists only when the full text is taller,
-    /// i.e. when the collapsed text really is truncated.
+    /// Heights of the question laid out with the 3-line limit and without it (hidden probes, see
+    /// `questionText`).
     @State private var questionClampedHeight: CGFloat = 0
     @State private var questionFullHeight: CGFloat = 0
 
     init(ask: PendingAsk, blockId: UUID) {
         self.ask = ask
         self.blockId = blockId
-        // [T-user-ask-pending-reuse] Start from what this question last
-        // measured, so a recycled cell does not render a 1pt body first.
         let key = UserAskPendingLayoutCache.key(ask.requestId, min(ask.currentIndex, ask.questions.count - 1))
         _bodyHeight = State(initialValue: UserAskPendingLayoutCache.bodyHeight(key))
         _questionExpanded = State(initialValue: UserAskPendingLayoutCache.isExpanded(key))
@@ -636,8 +538,8 @@ private struct UserAskPendingCard: View {
     private var q: UserAskQuestion { ask.questions[index] }
     private var answer: UserAskAnswer { ask.answers[index] }
     private var tint: Color { UserAskTint.category(for: q).color }
-    /// ~50% of the screen for the whole card; header and action bar are
-    /// outside the scroll area, so the body gets that minus ~120pt.
+    /// ~50% of the screen for the whole card; header and action bar are outside the scroll area, so the
+    /// body gets that minus ~120pt.
     private var bodyCap: CGFloat { max(160, UIScreen.main.bounds.height * 0.5 - 120) }
 
     var body: some View {
@@ -665,8 +567,6 @@ private struct UserAskPendingCard: View {
         .padding(PsycheMetrics.AgentCard.padding)
         .modifier(UserAskSurface(radius: PsycheRadius.card))
         .onChange(of: ask.currentIndex) { _ in
-            // The new question starts from its own remembered state (collapsed
-            // unless the user opened it earlier in this card).
             questionExpanded = UserAskPendingLayoutCache.isExpanded(layoutKey)
             NotificationCenter.default.post(name: .thinkingBlockToggled, object: blockId)
         }
@@ -723,16 +623,14 @@ private struct UserAskPendingCard: View {
 
     // MARK: Body
 
-    /// The question with its type's font - one definition for the visible
-    /// text and both measuring probes, so they always wrap identically.
+    /// The question with its type's font - one definition for the visible text and both measuring probes,
+    /// so they always wrap identically.
     private var questionText: Text {
         Text(q.question)
             .font(q.type == .confirm ? .system(size: t.secondary, design: .monospaced) : .system(size: t.question, weight: .medium))
     }
 
-    /// [T-user-ask-expand-measured] True when the 3-line layout cuts the
-    /// question off. Independent of `questionExpanded`, so an expanded
-    /// question keeps its Show less.
+    /// True when the 3-line layout cuts the question off.
     private var questionOverflows: Bool {
         questionFullHeight > questionClampedHeight + 1
     }
@@ -744,10 +642,6 @@ private struct UserAskPendingCard: View {
                 .foregroundStyle(PsycheColors.textPrimary)
                 .lineLimit(questionExpanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true)
-                // [T-user-ask-expand-measured] Two hidden copies at the same
-                // width and font - capped at 3 lines and uncapped - measure
-                // whether the collapsed text is cut off. They sit in the
-                // background, so they never change the card's layout.
                 .background(alignment: .topLeading) {
                     ZStack(alignment: .topLeading) {
                         questionText
@@ -776,12 +670,6 @@ private struct UserAskPendingCard: View {
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .textSelection(.enabled)
                 .padding(.bottom, 6)
-            // [T-user-ask-expand-measured] Shown when the collapsed question
-            // is actually truncated. It used to be `question.count > 140`,
-            // which missed the common confirm case: monospaced text in a
-            // padded box fits ~60 mixed CJK/Latin characters in 3 lines, so a
-            // 61-140 character question was cut to "…" with no way to open it
-            // (and a long one that fit got a useless toggle).
             if questionOverflows {
                 Button {
                     questionExpanded.toggle()
@@ -791,8 +679,6 @@ private struct UserAskPendingCard: View {
                     Text(questionExpanded ? AppLocalized("Show less") : AppLocalized("Show more"))
                         .font(.system(size: t.secondary, weight: .medium))
                         .foregroundStyle(tint)
-                        // A full-height row like every other control on this
-                        // card; it was a bare ~26x15pt label.
                         .padding(.trailing, 16)
                         .frame(minHeight: UserAskTypography.minTapHeight, alignment: .leading)
                         .contentShape(Rectangle())
@@ -965,8 +851,6 @@ private struct UserAskPendingCard: View {
     private var actionBar: some View {
         switch q.type {
         case .options:
-            // Previous and Next/Submit share the row equally; alone, the
-            // primary button spans it.
             HStack(spacing: 10) {
                 if PendingAsk.showsPrevious(at: index) {
                     previousButton(fill: true)
@@ -980,14 +864,6 @@ private struct UserAskPendingCard: View {
                 .disabled(!answer.isComplete(for: q))
             }
         case .confirm:
-            // [T-user-ask-confirm-row] One row: Previous on the left, Cancel and
-            // Allow together on the right. A confirm button acts on one tap,
-            // so Previous is kept apart from them by the flexible gap rather than
-            // sitting next to one; without Previous the pair is still right-aligned.
-            // [T-user-ask-no-policy] Two choices only - Cancel and Allow;
-            // the app records no "always" rule.
-            // A long locale at a large font falls back to the pair on its own
-            // right-aligned row with Previous below on the left, then to a stack.
             let showsPrevious = PendingAsk.showsPrevious(at: index)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -1020,8 +896,7 @@ private struct UserAskPendingCard: View {
         }
     }
 
-    /// Back to the previous question - the same string and secondary style as
-    /// on an options card. Only shows it; submits and changes nothing.
+    /// Back to the previous question - the same string and secondary style as on an options card.
     private func previousButton(fill: Bool) -> some View {
         Button(AppLocalized("Previous")) {
             UserAskCenter.shared.goTo(requestId: ask.requestId, index: index - 1)
@@ -1030,7 +905,6 @@ private struct UserAskPendingCard: View {
     }
 
     private var cancelButton: some View {
-        // Cancel first: the safe choice sits where the thumb lands.
         Button(AppLocalized("Cancel")) {
             UserAskCenter.shared.confirm(requestId: ask.requestId, index: index, choice: .deny, note: answer.note)
             haptic()
@@ -1040,8 +914,6 @@ private struct UserAskPendingCard: View {
     }
 
     private var allowOnceButton: some View {
-        // [T-user-ask-allow-label] "Allow", not "Allow once": the app keeps no
-        // "always" rule ([T-user-ask-no-policy]), so there is nothing to contrast with.
         Button(AppLocalized("Allow")) {
             UserAskCenter.shared.confirm(requestId: ask.requestId, index: index, choice: .approve)
             haptic(heavy: q.risk == .high)
@@ -1056,7 +928,7 @@ private struct UserAskPendingCard: View {
     }
 }
 
-/// [T-user-ask-expand-measured] Hidden question probes (3-line and full).
+/// Hidden question probes (3-line and full).
 private struct UserAskQuestionClampedHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -1109,8 +981,7 @@ private struct UserAskResolvedCard: View {
     let dismissReason: UserAskDismissReason?
     @ObservedObject private var fonts = FontSettings.shared
     private var t: UserAskTypography { .current }
-    /// [T-in-chat-search] Set by the list cell; lets the topic, answer and
-    /// questions carry search highlights.
+    /// Set by the list cell; lets the topic, answer and questions carry search highlights.
     @Environment(\.chatSearchMessageId) private var searchMessageId
 
     private var tint: Color {
@@ -1120,20 +991,13 @@ private struct UserAskResolvedCard: View {
 
     private var isConfirm: Bool { questions.first?.type == .confirm }
 
-    // The leading slot aligns with the helper card. Tapping opens the
-    // full questions and answers under the summary.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                // A user tap. The list keeps this card's top in place
-                // (ToggleAnchorMath) and applies the toggle itself, in the same
-                // animated pass that resizes the cell - flipping the state here
-                // drew the new content a frame before the cell was resized.
                 let request = ToggleRequest { [block] in block.isThinkingExpanded.toggle() }
                 NotificationCenter.default.post(name: .thinkingBlockToggled, object: block.id,
                                                 userInfo: [ToggleAnchorMath.anchorTopKey: true,
                                                            ToggleAnchorMath.toggleRequestKey: request])
-                // No list showing this card (nothing ran it): toggle anyway.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { request.run() }
             } label: {
                 HStack(alignment: .center, spacing: 12) {
@@ -1163,8 +1027,6 @@ private struct UserAskResolvedCard: View {
                                 .lineLimit(1)
                         }
                         HStack(spacing: 6) {
-                            // Status wins the width but may truncate, so the
-                            // answer after it is never squeezed to nothing.
                             Text(status)
                                 .font(.system(size: t.meta, weight: .semibold))
                                 .foregroundStyle(statusColor)
@@ -1206,7 +1068,6 @@ private struct UserAskResolvedCard: View {
                 }
                 .padding(.leading, 46)
                 .textSelection(.enabled)
-                // Fades in / out while the card's height animates.
                 .transition(.opacity)
             }
         }
@@ -1214,11 +1075,6 @@ private struct UserAskResolvedCard: View {
         .padding(.vertical, PsycheSpacing.md)
         .modifier(UserAskSurface(radius: block.isThinkingExpanded ? PsycheRadius.card : PsycheRadius.surface))
         .opacity(dismissReason == .supersededByUserMessage ? 0.6 : 1)
-        // [T-user-ask-expand-anim] While the height animates, the cell and
-        // the card are briefly different heights; pin the card to the top of
-        // the cell (the hosting content is otherwise centred) so its top
-        // edge never moves. Measuring is unaffected: with only a maximum,
-        // the frame takes the card's own height.
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
@@ -1236,16 +1092,14 @@ private struct UserAskResolvedCard: View {
         return tint
     }
 
-    /// The model's header tag for a single question; for several, the tags
-    /// are the topic line instead.
+    /// The model's header tag for a single question; for several, the tags are the topic line instead.
     private var badge: String? {
         guard questions.count == 1, let h = questions.first?.header, !h.isEmpty else { return nil }
         return h
     }
 
-    /// What was asked: the question (the command, for a confirm), or the
-    /// questions' header tags when there are several.
-    /// [T-in-chat-search] Shared with the search (ChatSearchDisplayText).
+    /// What was asked: the question (the command, for a confirm), or the questions' header tags when there
+    /// are several.
     private var topic: String { ChatSearchDisplayText.userAskTopic(questions) }
 
     private var status: String {
@@ -1280,11 +1134,9 @@ private struct UserAskResolvedCard: View {
         }
     }
 
-    /// One line of what the user actually said, question by question: the
-    /// chosen labels or typed text; "Left to Psyche" when delegated; a cancel
-    /// reason for a confirm.
+    /// One line of what the user actually said, question by question: the chosen labels or typed text;
+    /// "Left to Psyche" when delegated; a cancel reason for a confirm.
     private var digest: String {
-        // [T-in-chat-search] Shared with the search (ChatSearchDisplayText).
         return ChatSearchDisplayText.userAskDigest(results, dismissed: dismissReason != nil)
     }
 }
@@ -1304,9 +1156,6 @@ enum UserAskInputPresenter {
         case .other: initial = a.otherText ?? ""
         case .note, .denyReason: initial = a.note ?? ""
         }
-        // Dismiss THIS sheet only, at most once: the sheet can ask to close
-        // from more than one path (Done, Cancel, its question being settled),
-        // and a second `top.dismiss` would dismiss whatever `top` is.
         weak var hostRef: UIViewController?
         let close = {
             guard let host = hostRef, host.presentingViewController != nil, !host.isBeingDismissed else { return }
@@ -1323,13 +1172,6 @@ enum UserAskInputPresenter {
             onCancel: { close() }))
         hostRef = host
         if let sheet = host.sheetPresentationController {
-            // [T-user-ask-dictation-style] One detent. With .medium as well,
-            // dropping the keyboard for dictation let the sheet fall back to
-            // the medium detent - a height jump - and on iOS 26 a partial-
-            // height sheet is translucent Liquid Glass, so the whole sheet
-            // turned grey with the conversation (blue card, red Stop button)
-            // bleeding through. Full height keeps the text state's opaque
-            // background in both input modes.
             sheet.detents = [.large()]
             sheet.prefersGrabberVisible = true
         }
@@ -1343,7 +1185,6 @@ enum UserAskInputPresenter {
         case .other:
             a.otherText = t
             if commit, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // Last action wins: typing an answer replaces a picked option.
                 if UserAskCenter.shared.asks[requestId]?.questions[index].multiSelect != true { a.selected = [] }
                 a.delegated = false
             }
@@ -1376,15 +1217,13 @@ private struct UserAskInputSheet: View {
     @ObservedObject private var center = UserAskCenter.shared
     @ObservedObject private var fonts = FontSettings.shared
     private var t: UserAskTypography { .current }
-    /// [T-user-ask-dictation-double] Voice input is the chat composer's own
-    /// inline voice panel and view model (configured ASR provider, VAD,
-    /// system fallback) - not a second dictation stack. One instance per
-    /// sheet: the VAD belongs to the view model.
+    /// Voice input is the chat composer's own inline voice panel and view model (configured ASR provider,
+    /// VAD, system fallback) - not a second dictation stack.
     @StateObject private var voiceVM = VoiceInputViewModel()
     @State private var voiceActive = false
     @State private var closing = false
-    /// The composer's remembered expanded/compact choice, put back when
-    /// dictation here ends (this sheet shows the panel compact).
+    /// The composer's remembered expanded/compact choice, put back when dictation here ends (this sheet
+    /// shows the panel compact).
     @State private var savedVoiceExpanded: Bool?
 
     var body: some View {
@@ -1394,14 +1233,6 @@ private struct UserAskInputSheet: View {
                     .font(.system(size: t.resolvedDetail))
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
-                // [T-user-ask-dictation-below] The text box stays in place in both
-                // modes: the voice panel mirrors its transcript into `text`, so
-                // what has been said shows up here as it is recognised. While
-                // dictating it takes no taps and no focus (no keyboard, no
-                // accidental edit); a double tap stops dictation and starts
-                // editing with the keyboard. Grows with the text between 3 and 8
-                // lines, then scrolls. One hairline frame: a TextEditor in a
-                // filled box read as a thick double frame in dark mode.
                 TextField("", text: $text, axis: .vertical)
                     .lineLimit(3...8)
                     .font(.system(size: t.question))
@@ -1439,14 +1270,6 @@ private struct UserAskInputSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 if voiceActive {
-                    // [T-user-ask-dictation-below] The composer's own voice panel,
-                    // under the Dictate / Stop dictation button, in its compact
-                    // layout (mic + model chip): the text box above already shows
-                    // the transcript, so the expanded layout's transcript band would
-                    // show it twice and offer a second, competing way to edit it.
-                    // The sheet is full height and top-aligned, so neither this
-                    // panel coming and going nor the keyboard rising moves the text
-                    // box or the button row.
                     InlineVoiceInputView(viewModel: voiceVM, inputText: $text)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
@@ -1459,8 +1282,6 @@ private struct UserAskInputSheet: View {
             }
             .padding(16)
             .animation(.easeOut(duration: 0.2), value: voiceActive)
-            // The same opaque sheet background in both input modes (light and
-            // dark follow the system colour).
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(UIColor.systemBackground).ignoresSafeArea())
             .onChange(of: text) { t in onChange(t) }
@@ -1475,10 +1296,6 @@ private struct UserAskInputSheet: View {
             text = initial
             focused = true
         }
-        // The question this sheet answers was settled elsewhere (timeout,
-        // superseded by a new message, answered from the notification, Stop)
-        // or the wizard moved on: close, which also tears the voice panel down
-        // and releases the microphone. The draft is already saved.
         .onReceive(center.$asks) { asks in
             guard !closing, UserAskInputSheet.shouldClose(ask: asks[requestId], index: index) else { return }
             closing = true
@@ -1503,31 +1320,22 @@ private struct UserAskInputSheet: View {
         }
     }
 
-    /// Composer order (MicButton): drop the keyboard first, then voice mode -
-    /// never both. The explicit resign covers a responder FocusState lost
-    /// track of; the system keyboard's own dictation goes away with it.
+    /// Composer order (MicButton): drop the keyboard first, then voice mode - never both.
     private func enterVoice() {
         focused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        // [T-user-ask-dictation-below] Compact panel here (see body). The
-        // expanded/compact choice is shared with the chat composer, so remember
-        // it and put it back in leaveVoice().
         let mode = VoiceModePreference.shared
         if savedVoiceExpanded == nil { savedVoiceExpanded = mode.expanded }
         mode.enteredFromText = false
         mode.expanded = false
         voiceActive = true
-        // The user asked to dictate: start listening once the panel has
-        // prepared its provider (its onAppear), via its own mic action.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             guard voiceActive, voiceVM.state == .waiting else { return }
             voiceVM.handleMainButtonTap()
         }
     }
 
-    /// Back to typing. As in the composer the keyboard stays down; the
-    /// panel's onDisappear stops the VAD and frees the microphone, and this
-    /// stops it right away for the paths that close the sheet.
+    /// Back to typing.
     private func leaveVoice() {
         guard voiceActive else { return }
         voiceVM.stopListening()
@@ -1538,11 +1346,8 @@ private struct UserAskInputSheet: View {
         }
     }
 
-    /// [T-user-ask-dictation-below] Double tap on the text box while
-    /// dictating: stop dictation, then focus the box so the keyboard comes up
-    /// and editing starts where the transcript left it. Focus is set on the
-    /// next turn of the run loop, after the panel has started leaving, so the
-    /// panel fading out and the keyboard rising happen together.
+    /// Double tap on the text box while dictating: stop dictation, then focus the box so the keyboard comes
+    /// up and editing starts where the transcript left it.
     private func editFromVoice() {
         leaveVoice()
         DispatchQueue.main.async { focused = true }
@@ -1552,10 +1357,4 @@ private struct UserAskInputSheet: View {
 // MARK: - Summary (mini preview tile + tool sheet)
 
 // BEGIN UserAskSummary
-/// [T-user-ask-thumbnail] A readable digest of one user_ask for the mini
-/// preview tile and the tool sheet. They used to print the raw tool output
-/// with no title: "Tool: user_ask" while waiting, the result JSON once
-/// answered.
-///
-/// One row per question: a short topic (the header chip, else the question
-/// cut short) and what happened to it, in the same words the card uses.
+/// A readable digest of one user_ask for the mini preview tile and the tool sheet.

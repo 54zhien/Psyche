@@ -1,12 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Built-in field registrations. This file is the single place to add
-/// or remove a setting from the agent-facing surface. Each section is
-/// keyed by topic; topic names line up with the CLI subcommands.
-///
-/// Registration is idempotent and runs once at app launch from
-/// `PsycheApp.onAppear` via `ConfigRegistry.shared.registerBuiltinsIfNeeded()`.
+/// Built-in field registrations.
 extension ConfigRegistry {
     @MainActor
     static func registerBuiltins(into r: ConfigRegistry) {
@@ -29,11 +24,8 @@ extension ConfigRegistry {
         registerAgentTools(into: r)
     }
 
-    /// [T-user-ask] `agentTools.userAsk.*` — the user_ask tool and its
-    /// timeout / notification settings (Settings › Agent Tools).
-    /// [T-user-ask-no-policy] There is no auto-default mode and no "Always
-    /// allow" rule list any more: the app never answers or approves for the
-    /// user, so nothing here can grant the agent unattended approval.
+    /// `agentTools.userAsk.*` - the user_ask tool and its timeout / notification settings (Settings › Agent
+    /// Tools).
     static func registerAgentTools(into r: ConfigRegistry) {
         r.register(AppStorageBoolField(
             path: UserAskSettings.enabledPath,
@@ -61,20 +53,6 @@ extension ConfigRegistry {
     }
 
     // MARK: Memory — global default toggle for the persistent memory feature
-    //
-    // `memory.enabled` mirrors the Settings → Memory switch
-    // (MemoryManagementView, AppStorage key "memory.global.enabled").
-    // It is the global DEFAULT applied to newly created sessions: a new
-    // chat starts with its per-session memoryEnabled seeded from this
-    // value (see ChatStore.getMemoryEnabled). It does NOT retroactively
-    // flip already-open sessions — those carry their own per-session
-    // toggle, changed via the /memory slash command.
-    //
-    // When off, new sessions skip auto-injection of GLOBAL.md + recent
-    // daily logs into the system prompt AND drop the memory_get /
-    // memory_write tools from the registered tool list
-    // (see AIChatViewModel.makeAgentTools). So this one bool gates both
-    // injection and tool access for sessions that inherit the default.
 
     @MainActor
     private static func registerMemory(into r: ConfigRegistry) {
@@ -88,31 +66,13 @@ extension ConfigRegistry {
     }
 
     // MARK: Soul — SOUL.md (persistent personality / identity file)
-    //
-    // Each field reads/writes one piece of SOUL.md (path:
-    // <psycheMemoryPersistentDir>/SOUL.md). The four fields below mirror
-    // the SOUL Settings UI exactly; everything goes through SoulStore so
-    // the on-disk file, the cached metadata, the chat bubble header, the
-    // sidebar title, and the system-prompt builder all observe the same
-    // .soulMdChanged notification fired by SoulStore.save().
-    //
-    // emoji is intentionally NOT exposed — the user-facing UI has it
-    // locked to ✨ (commit 9240f58); allowing the agent to mutate the
-    // on-disk emoji field would create the appearance of customization
-    // without any UI surface to read it back.
 
     @MainActor
     private static func registerSoul(into r: ConfigRegistry) {
-        // Helper: load current SOUL.md or synthesize a default-meta +
-        // empty-body file so writes against a missing/blank file still
-        // work (we'll create the file on first save).
         @MainActor func currentFile() -> SoulFile {
             SoulStore.load() ?? SoulFile(metadata: .default, body: "")
         }
 
-        // Helper: rewrite SOUL.md with one of the metadata fields replaced.
-        // Re-reads on every write so two consecutive set calls compose
-        // (e.g. set name then style without losing the prior write).
         @MainActor func updateMetadata(_ mutate: (inout SoulMetadata) -> Void) throws {
             var file = currentFile()
             mutate(&file.metadata)
@@ -163,10 +123,6 @@ extension ConfigRegistry {
             risk: .normal, revertable: true,
             readable: ConfigReadable(.enumLabels(["auto": "Automatic", "zh": "Chinese", "en": "English"])),
             reader: {
-                // Older SOUL.md files may have no `lang` field — surface
-                // "auto" rather than whatever happens to be in the
-                // SoulMetadata.default fallback so the contract matches
-                // the enum.
                 let raw = currentFile().metadata.lang
                 let normalized = ["auto", "zh", "en"].contains(raw) ? raw : "auto"
                 return .string(normalized)
@@ -177,16 +133,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Personality body. The Settings UI calls this the "Personality
-        // Prompt" — same field, different surface. Length cap is a unified
-        // 2000-token budget (CJK glyphs + CJK punctuation count one each;
-        // Latin words count one each) enforced via SoulStore.isOverLimit;
-        // the schema does not carry a byte-level maxLength because a fixed
-        // char count would be wrong for non-ASCII text. SoulMDParser
-        // injection scrubbing also runs at prompt-build time
-        // (SystemPromptBuilder.identitySection), so a stored body with an
-        // "ignore previous instructions" line still won't reach the model
-        // — but we leave it on disk verbatim so the user can see and fix it.
         r.register(ClosureField(
             path: "soul.body",
             displayName: "Soul personality body",
@@ -215,15 +161,6 @@ extension ConfigRegistry {
     }
 
     // MARK: Session — current chat's per-session settings
-    //
-    // These fields target whichever session is active when the call
-    // arrives. Active session is read from `AIChatViewModel.activeSessionId`,
-    // which the chat view keeps in sync as the user switches sessions.
-    // Reads return null when no session is active; writes throw.
-    //
-    // The CLI's `--session <id>` flag is intentionally NOT used to
-    // redirect target — it only labels the audit row. We don't want
-    // an agent in chat A to silently mutate chat B's settings.
 
     @MainActor
     private static func registerSession(into r: ConfigRegistry) {
@@ -253,10 +190,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Model binding: surfaced as a single string the agent sets to
-        // either an entry uuid or a group id. Reader returns the active
-        // primary source as `entry:<uuid>` / `group:<id>` so the value
-        // round-trips losslessly through the audit log.
         r.register(ClosureField(
             path: "session.primaryModel",
             displayName: "Primary model (current session)",
@@ -337,17 +270,11 @@ extension ConfigRegistry {
     }
 
     /// Parse `entry:<uuid>` / `group:<id>` strings into a SessionModelSource.
-    /// Verifies the referenced entry / group actually exists, since a
-    /// dangling binding would silently break the chat's next request.
     @MainActor
     private static func parseModelSource(_ s: String,
                                          store: ProviderConfigStore) throws -> SessionModelSource {
         if s.hasPrefix("entry:") {
             let raw = String(s.dropFirst("entry:".count))
-            // [T-ios-psyche-config-entry-id-composite] Same normalize-then-
-            // validate as defaults.agentLoopEntries: entry ids are composite
-            // keys now, but the agent may pass a legacy random uuid. Store the
-            // normalized (current) id so the binding never carries a stale ref.
             let entryId = store.normalizeEntryRef(raw)
             guard !raw.isEmpty,
                   store.config.modelEntries.contains(where: { $0.id == entryId }) else {
@@ -363,18 +290,14 @@ extension ConfigRegistry {
                   let group = store.config.modelGroups.first(where: { $0.id == gid }) else {
                 throw ConfigError.invalidValue("Unknown group id: \(gid)")
             }
-            // group source carries a resolvedEntryId for fast read-paths.
-            // Pick the first member; consumers re-resolve at request time
-            // using the group's strategy, so this is a hint, not a binding.
             let resolved = group.memberEntryIds.first ?? ""
             return .group(groupId: gid, resolvedEntryId: resolved)
         }
         throw ConfigError.invalidValue("Expected `entry:<uuid>` or `group:<id>`, got '\(s)'")
     }
 
-    /// One thinking rule rendered for the read-only `thinkingrules` summary.
-    /// `path` is the handle a caller needs for `set`/`remove`; it is omitted for
-    /// built-ins precisely because they have no writable path.
+    /// One thinking rule rendered for the read-only `thinkingrules` summary. `path` is the handle a caller
+    /// needs for `set`/`remove`; it is omitted for built-ins precisely because they have no writable path.
     @MainActor
     private static func describe(_ rule: ThinkingRule, instanceId: String) -> ConfigValue {
         var obj: [String: ConfigValue] = [
@@ -411,29 +334,14 @@ extension ConfigRegistry {
         r.register(GroupsCollection())
         r.register(EnvVarsCollection())
         r.register(ThinkingRulesCollection())
-        // [T-sub-agents-cli] Sub agents are global (not per-provider), so the
-        // collection uses a plain id as its child key and needs only one
-        // `order` field rather than one per instance.
         r.register(SubAgentsCollection())
         r.register(SubAgentsCollection.orderField())
 
-        // [T-thinking-rules-psyche-config] One `order` field per provider instance.
-        // These are flat fields rather than collection children because the collection
-        // keys its children `<instanceId>:<ruleId>`, so `<instanceId>.order` would not
-        // resolve as a child path. Registered at launch from the instances that exist
-        // then; a provider added later gets its order field on the next app start,
-        // which is acceptable because reordering requires rules to exist anyway.
         for inst in ProviderConfigStore.shared.config.instances {
             r.register(ThinkingRulesCollection.orderField(
                 instanceId: inst.id, instanceLabel: inst.label))
         }
 
-        // Aggregate read-only summary. This is the ONLY place built-in rules are
-        // exposed: they are computed per request from code, never persisted and never
-        // synced, so they are shown for reference but have no writable path anywhere.
-        // [T-sub-agents-cli] Aggregate view so `get subagents` alone answers
-        // "what exists, which is writable, and what is each one's model" —
-        // without it a caller has to walk every child path to find out.
         r.register(ReadOnlyField(
             path: "subagents",
             displayName: "Sub agents (summary)",
@@ -455,9 +363,6 @@ extension ConfigRegistry {
                     if let gid = def.modelGroupId {
                         obj["model_group"] = .string(store.group(for: gid)?.name ?? gid)
                     } else {
-                        // Spelled out rather than omitted: "Auto" is a real
-                        // setting, not an absence, and the reader should not
-                        // have to infer it from a missing key.
                         obj["model_group"] = .string("")
                         obj["model"] = .string("auto — chosen per task")
                     }
@@ -497,10 +402,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Aggregate read-only summary so `psyche-config get providers`
-        // returns a useful list of configured instances. Credentials
-        // (apiKey / oauthToken) are deliberately omitted — only the
-        // identity / type / endpoint-config fields ship.
         r.register(ReadOnlyField(
             path: "providers",
             displayName: "LLM provider instances (summary)",
@@ -524,10 +425,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Aggregate read-only summary so `psyche-config get models`
-        // returns every model entry along with its provider context —
-        // enough for the agent to find an entry_id to feed into
-        // `defaults.agentLoopEntries.append`.
         r.register(ReadOnlyField(
             path: "models",
             displayName: "Model entries (summary)",
@@ -535,9 +432,6 @@ extension ConfigRegistry {
             valueSchema: .json,
             reader: {
                 let cfg = ProviderConfigStore.shared.config
-                // Lookup map; on duplicate provider ids (corrupt config /
-                // mid-migration state) keep the latest so the read can't
-                // trap. Dictionary(uniqueKeysWithValues:) would assert.
                 let providersById = Dictionary(
                     cfg.instances.map { ($0.id, $0) },
                     uniquingKeysWith: { _, new in new }
@@ -559,10 +453,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Aggregate read-only summary so `psyche-config get envvars`
-        // returns every env var key with its non-secret metadata. The
-        // value (stored in Keychain) is never exposed; agents only see
-        // the key, note, and createdAt.
         r.register(ReadOnlyField(
             path: "envvars",
             displayName: "Environment variables (summary)",
@@ -583,13 +473,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Privacy Mode toggle. Read/write so the user can ask the
-        // agent to flip it without diving into Settings ("turn off
-        // privacy mode for the next command"). Routed through
-        // EnvVarPrivacyStore.shared so the @Published wrapper fires
-        // and the SwiftUI Toggle stays in sync. Default ON; risk
-        // .sensitive because turning it OFF means the next shell
-        // execute can leak unmasked secrets to the model.
         r.register(ClosureField(
             path: "envvars.privacyMode",
             displayName: "Privacy Mode",
@@ -605,11 +488,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Aggregate read-only summary so `psyche-config get groups`
-        // returns every model group with its expanded entries. Each
-        // entry is enriched with display_name + provider info so the
-        // agent doesn't need to cross-reference `models` to know what
-        // a group's entries actually are.
         r.register(ReadOnlyField(
             path: "groups",
             displayName: "Model groups (summary)",
@@ -617,9 +495,6 @@ extension ConfigRegistry {
             valueSchema: .json,
             reader: {
                 let cfg = ProviderConfigStore.shared.config
-                // Lookup maps; tolerate duplicate ids (corrupt config /
-                // mid-migration state). Dictionary(uniqueKeysWithValues:)
-                // would assert and crash the read.
                 let entriesById = Dictionary(
                     cfg.modelEntries.map { ($0.id, $0) },
                     uniquingKeysWith: { _, new in new }
@@ -708,21 +583,12 @@ extension ConfigRegistry {
                 }
             }
         ))
-        // Agent loop members are stored as two parallel arrays
-        // (entryIds + groupIds). Expose each as an array-of-strings
-        // field; writes replace the whole list.
         r.register(ClosureField(
             path: "defaults.agentLoopEntries",
             displayName: "Agent loop model entries",
             description: "Model entries available via psyche-model-use. Replace with full list to set.",
             valueSchema: .array(.string()),
             risk: .sensitive, revertable: true,
-            // [T-ios-psyche-config-entry-id-composite] Emit normalized ids so
-            // the agent never sees (and round-trips) a stale legacy uuid that
-            // survived in storage from before the composite-key migration.
-            // [T-ios-agentloop-dirty-data-skip] Normalize, then drop any id that
-            // still doesn't match a known entry (stale legacy uuid) so the agent
-            // never sees an unresolvable ref it can't act on.
             readable: ConfigReadable(.refList(.modelEntry, ordered: false)),
             reader: {
                 let store = ProviderConfigStore.shared
@@ -735,22 +601,9 @@ extension ConfigRegistry {
             writer: { v in
                 guard case .array(let arr) = v else { throw ConfigError.typeMismatch(expected: "array") }
                 let rawIds: [String] = arr.compactMap { if case .string(let s) = $0 { return s } else { return nil } }
-                // [T-ios-psyche-config-entry-id-composite] Entry ids became
-                // composite keys ("{instanceId}/{modelId}"); lists written by
-                // the agent may still carry legacy random uuids (read from an
-                // un-normalized store or older notes). Normalize each ref
-                // first, then validate — only ids that are neither valid
-                // composite keys nor resolvable legacy forms are rejected.
                 let store = ProviderConfigStore.shared
                 let normalized = rawIds.map { store.normalizeEntryRef($0) }
                 let valid = Set(store.config.modelEntries.map(\.id))
-                // [T-ios-agentloop-dirty-data-skip] Silently drop ids that don't
-                // resolve to a known entry instead of hard-failing the whole
-                // write. The config append flow ("read old list + add one →
-                // write the whole new list") would otherwise let a single
-                // legacy bare-uuid still sitting in storage block every valid
-                // new append. Filtering self-heals the stale data while letting
-                // the new entry through; a diagnostic log keeps a trace.
                 let ids = normalized.filter { valid.contains($0) }
                 let skipped = normalized.filter { !valid.contains($0) }
                 if !skipped.isEmpty {
@@ -765,7 +618,6 @@ extension ConfigRegistry {
             description: "Whole groups exposed via psyche-model-use.",
             valueSchema: .array(.string()),
             risk: .sensitive, revertable: true,
-            // [T-ios-agentloop-dirty-data-skip] Filter unknown group ids on read.
             readable: ConfigReadable(.refList(.group, ordered: false)),
             reader: {
                 let store = ProviderConfigStore.shared
@@ -776,8 +628,6 @@ extension ConfigRegistry {
                 guard case .array(let arr) = v else { throw ConfigError.typeMismatch(expected: "array") }
                 let rawIds: [String] = arr.compactMap { if case .string(let s) = $0 { return s } else { return nil } }
                 let valid = Set(ProviderConfigStore.shared.config.modelGroups.map(\.id))
-                // [T-ios-agentloop-dirty-data-skip] Silent-skip unknown group ids
-                // (see agentLoopEntries writer) so stale ids can't block a write.
                 let ids = rawIds.filter { valid.contains($0) }
                 let skipped = rawIds.filter { !valid.contains($0) }
                 if !skipped.isEmpty {
@@ -791,11 +641,6 @@ extension ConfigRegistry {
     // MARK: iCloud sync
 
     /// True when the v2 engine is the one actually running on this device.
-    ///
-    /// [GH#101] Not simply `SyncV2Bootstrap.isEnabled`: `shouldPauseV1()`
-    /// deliberately keeps v1 alive when a v2 migration has FAILED, so a user in
-    /// that state is really running v1 and must not be shown v2's flags. This
-    /// mirrors the exact condition PsycheApp uses to decide which engine to boot.
     @MainActor
     private static func syncV2Live() -> Bool {
         guard #available(iOS 17.0, *) else { return false }
@@ -803,13 +648,6 @@ extension ConfigRegistry {
     }
 
     /// Stable `sync.<suffix>` path for an upload category.
-    ///
-    /// [GH#101] Deliberately NOT `category.rawValue`: the pre-existing field
-    /// paths (`sync.sessions`, `sync.files`, `sync.environments`) are already
-    /// documented and used by agents, so they are preserved rather than renamed
-    /// to the raw case names (`chatSessions`, `sessionFiles`, `envVars`). New
-    /// categories fall through to the raw value, which is why `.memory` becomes
-    /// `sync.memory` for free.
     private static func syncFieldSuffix(for category: UploadPolicy.Category) -> String {
         switch category {
         case .chatSessions: return "sessions"
@@ -823,30 +661,9 @@ extension ConfigRegistry {
 
     @MainActor
     private static func registerSync(into r: ConfigRegistry) {
-        // The whole sync stack (CloudSyncEngine V2 + its Settings entry) is
-        // iOS 17+ — ContentView doesn't even show the iCloud Sync row on
-        // iOS 16. Register the same paths as UnavailableField stubs there so
-        // psyche-config answers with a clear feature_unavailable instead of
-        // silently flipping cloudSync.* UserDefaults keys no engine will
-        // ever read — or worse, keys a later OS upgrade would suddenly honor
-        // without the user ever having seen a sync consent surface.
         var syncFields: [ConfigField] = []
         func reg(_ field: ConfigField) { syncFields.append(field) }
 
-        // [GH#101] These fields USED to read/write the v1 `cloudSync.*`
-        // UserDefaults keys while the Settings UI and the engine that actually
-        // runs (SyncCore/v2) use `cloudSync.v2.*`. The two sets diverge
-        // permanently after `SyncV2Bootstrap.isEnabled` inherits v1 once, so
-        // `psyche-config get sync.enabled` could report `false` while the UI
-        // showed "ON / Running" — and, worse, `set sync.files false` wrote a key
-        // no running engine reads and still reported success. Both sides were
-        // "current"; they described different subsystems.
-        //
-        // The fields now mirror whichever engine is actually live. v1 is NOT
-        // dead code: PsycheApp starts it when v2 is off, and `shouldPauseV1()`
-        // deliberately lets it keep running when a v2 migration has failed, so
-        // reading v2 unconditionally would misreport state for those users.
-        // `syncV2Live` is the single predicate both the reader and writer use.
         reg(ClosureField(
             path: "sync.enabled",
             displayName: "iCloud sync enabled",
@@ -864,28 +681,16 @@ extension ConfigRegistry {
                 guard case .bool(let on) = v else { throw ConfigError.typeMismatch(expected: "bool") }
                 if #available(iOS 17.0, *) {
                     if syncV2Live() {
-                        // Goes through setEnabled so the engine start/stop side
-                        // effects fire exactly as they do from the Settings toggle.
                         SyncV2Bootstrap.setEnabled(on)
                     } else {
-                        // v1 is the live engine (v2 off, or its migration failed).
-                        // The property's didSet persists cloudSync.enabled.
                         CloudSyncEngine.shared.isEnabled = on
                     }
                     return
                 }
-                // Pre-iOS 17 never reaches here: the whole sync block registers
-                // as UnavailableField below. Kept total for exhaustiveness.
                 UserDefaults.standard.set(on, forKey: "cloudSync.enabled")
             }
         ))
 
-        // Per-category upload switches, DERIVED from UploadPolicy.Category
-        // rather than hand-listed. The previous hand-written set was modelled on
-        // v1's categories and silently missed `.memory` (the "Memory Files"
-        // toggle visible in Settings had no CLI field at all — GH#101.2).
-        // Deriving means a future category cannot drift out of the CLI again;
-        // same pattern as registerRootfsMirror below.
         for category in UploadPolicy.Category.allCases {
             reg(ClosureField(
                 path: "sync.\(syncFieldSuffix(for: category))",
@@ -916,10 +721,6 @@ extension ConfigRegistry {
             }
         ))
 
-        // Read-only view of the live engine, so an agent asking "is it safe to
-        // re-enable sync / will my local delete propagate?" can distinguish
-        // "switch is on" from "engine is actually running". The toggle's own
-        // footer says it takes effect on next launch, so these genuinely differ.
         reg(ReadOnlyField(
             path: "sync.status",
             displayName: "iCloud sync status",
@@ -953,9 +754,6 @@ extension ConfigRegistry {
 
     @MainActor
     private static func registerRootfsMirror(into r: ConfigRegistry) {
-        // Mirror selection is keyed by category. Persisted as
-        // `mirror.selected.<category>`. Empty value = use the
-        // built-in default.
         for category in ["alpine", "pip", "npm"] {
             let path = "rootfs-mirror.\(category)"
             r.register(AppStorageStringField(
@@ -971,10 +769,6 @@ extension ConfigRegistry {
     }
 
     // MARK: Network — Shell Container DNS [T-container-network-dns GH#396]
-    //
-    // Mirrors Settings › Rootfs › Container Network. Both writes take effect
-    // at once: they rewrite the container's /etc/resolv.conf through the same
-    // ISHKernel.refreshDns the network monitor uses.
 
     // BEGIN registerNetwork
     @MainActor
@@ -1022,8 +816,6 @@ extension ConfigRegistry {
                     }.joined(separator: "\n")
                 default: throw ConfigError.typeMismatch(expected: "array of strings, or a comma/newline-separated string")
                 }
-                // Canonical, de-duplicated addresses; anything invalid is kept
-                // verbatim so the validator can name it.
                 let parsed = ContainerDnsSettings.parse(text)
                 return .array((parsed.servers + parsed.invalid).map { .string($0) })
             },
@@ -1045,19 +837,6 @@ extension ConfigRegistry {
 
     @MainActor
     private static func registerSelfMeta(into r: ConfigRegistry) {
-        // The master switch surface. Agent CAN read it (so it knows why
-        // it might be denied later in the session) but CAN'T write it —
-        // the writer always throws. The bridge's first-line check on
-        // `PsycheConfigPermissionStore.shared.enabled` will short-circuit
-        // most of these calls when the switch is off; the registration
-        // exists for the rare case where the agent reads while we're
-        // still enabled, plus to surface the switch in topic-help.
-        // [T-ish-container-identity GH#99] Storage-identity fields. Users and
-        // agents had NO sanctioned way to tell which session's storage
-        // /var/psyche currently points at, or that the iOS data container UUID
-        // rotates on every app update (contents migrate) — so a per-session
-        // empty workspace or a post-update path change read as "my files are
-        // gone". Read-only, side-effect-free.
         r.register(ReadOnlyField(
             path: "system.containerId",
             displayName: "Data container UUID",
@@ -1141,11 +920,6 @@ extension ConfigRegistry {
             valueLabels: ["auto": "Automatic", "last": "Last chat", "new": "New chat", "home": "Home"],
             defaultIndex: 0
         ))
-        // Global UI font scale (settings labels, list rows, etc.).
-        // Backed by FontSettings.shared.appBaseScale — do NOT touch
-        // UserDefaults directly: the @Published setter posts a
-        // notification + retraits all UIWindows on iOS 17+, which a
-        // raw UserDefaults write would skip.
         r.register(fontScaleField(
             path: "appearance.appFontSize",
             displayName: "App font size",
@@ -1171,12 +945,10 @@ extension ConfigRegistry {
         r.register(AppStorageBoolField(
             path: "chat.keepScreenAwake",
             displayName: "Keep screen awake during tasks",
-            // [T-always-on] Always On mode is part of this switch, not a key of its own.
             description: "Prevents auto-lock while the agent is busy. Also Always On mode: with the Screen Saver on (`chat.alwaysOnIdleSeconds`), the chat on screen turns black after that long without a touch and shows only the current step (tap to return), which keeps the app in the foreground so tasks run faster, at some battery cost. A chat's … menu can turn it on or off for that chat only (not persisted).",
             userDefaultsKey: "keepScreenAwakeDuringTasks",
             defaultValue: false
         ))
-        // [T-always-on-idle-setting] Screen Saver sub-setting of Keep Screen Awake.
         r.register(AppStorageIntField(
             path: "chat.alwaysOnIdleSeconds",
             displayName: "Screen Saver (Always On black screen)",
@@ -1186,15 +958,6 @@ extension ConfigRegistry {
             min: 0, max: 3600,
             unit: .seconds, zeroLabel: "Off"
         ))
-        // [T-tools-switches-cli] The two optional-tool switches, same keys the
-        // Settings toggles write (AgentToolSwitch.browser / .agents). Exposed so
-        // they can be scripted and so their cost can be measured — each one adds
-        // its tool schema AND its system-prompt section to every request, which
-        // is invisible until you diff the token usage with them on and off.
-        //
-        // Registered as plain AppStorage fields rather than through
-        // AgentToolSwitch so the CLI reads and writes exactly the stored value;
-        // `isEnabled` applies the same `?? defaultValue` fallback on read.
         r.register(AppStorageBoolField(
             path: "chat.tools.browserUse",
             displayName: "Browser Use tool",
@@ -1209,7 +972,6 @@ extension ConfigRegistry {
             userDefaultsKey: AgentToolSwitch.agents.key,
             defaultValue: AgentToolSwitch.agents.defaultValue
         ))
-        // [T-fold-consecutive-tools] Settings → Appearance → Tool Calls.
         r.register(AppStorageBoolField(
             path: "chat.foldTools",
             displayName: "Fold Consecutive Tool Calls",
@@ -1217,8 +979,6 @@ extension ConfigRegistry {
             userDefaultsKey: "chat.foldConsecutiveTools",
             defaultValue: false
         ))
-        // [T-stop-mode-longpress] Settings → Appearance → Confirm Before
-        // Stopping; same key the stop button's long-press menu writes.
         r.register(AppStorageBoolField(
             path: "chat.confirmBeforeStopping",
             displayName: "Confirm before stopping",
@@ -1233,10 +993,6 @@ extension ConfigRegistry {
             userDefaultsKey: "fabOnLeft",
             defaultValue: false
         ))
-        // [T-keyboard-auto-pop default flip] On by default — most users
-        // want the input ready for a follow-up immediately after the
-        // reply lands; turn off if you prefer to read the response first.
-        // Mirrors the Settings → Chat toggle in ContentView.
         r.register(AppStorageBoolField(
             path: "chat.autoFocusAfterReply",
             displayName: "Auto-focus input after reply",
@@ -1244,10 +1000,6 @@ extension ConfigRegistry {
             userDefaultsKey: "chat.autoFocusAfterReply",
             defaultValue: true
         ))
-        // Chat font sizes — both axes route through FontSettings.shared
-        // so the @Published setter fires (writes UserDefaults, posts
-        // .fontSettingsMessageBaseChanged for cache invalidation, and
-        // updates SwiftUI subscribers immediately).
         r.register(fontScaleField(
             path: "chat.inputFontSize",
             displayName: "Input font size",
@@ -1265,11 +1017,6 @@ extension ConfigRegistry {
     }
 
     // MARK: Font-scale field factory
-    //
-    // Builds a ClosureField that reads/writes one FontScaleLevel axis
-    // on FontSettings.shared. Centralised so the three axes share
-    // identical schema + serialisation, and so audit/revert round-trip
-    // through the same string tokens (xSmall / small / default / …).
     @MainActor
     private static func fontScaleField(
         path: String,
@@ -1302,37 +1049,35 @@ extension ConfigRegistry {
         )
     }
 
-    /// Stable string token for a FontScaleLevel — must match exactly
-    /// across read/write so audit revert works without translation.
-    /// Decoupled from `label` (which is user-visible and may localise).
-    /// [T-config-readable] Token → label key.
+    /// Stable string token for a FontScaleLevel - must match exactly across read/write so audit revert
+    /// works without translation.
     private static let fontScaleLabels: [String: String] = [
         "xSmall": "Extra small", "small": "Small", "default": "Default",
         "medium": "Medium", "large": "Large", "extraLarge": "Extra large",
     ]
 
-    /// [T-config-readable] `sync.<suffix>` → label key.
+    /// `sync.<suffix>` → label key.
     private static let syncLabels: [String: String] = [
         "sessions": "Sync chats", "files": "Sync session files", "skills": "Sync skills",
         "providers": "Sync providers", "environments": "Sync environment variables",
         "memory": "Sync memory",
     ]
 
-    /// [T-config-readable] BCP-47 code → the language's name; "" = system.
+    /// BCP-47 code → the language's name; "" = system.
     @MainActor private static func languagePhrase(_ v: ConfigValue) -> ReadableArg {
         guard case .string(let code) = v else { return ConfigReadableRenderer.genericPhrase(v) }
         if code.isEmpty { return .key("System") }
         return .text(Locale.current.localizedString(forIdentifier: code) ?? code)
     }
 
-    /// [T-config-readable] A TTS voice identifier → the voice's name.
+    /// A TTS voice identifier → the voice's name.
     @MainActor private static func voicePhrase(_ v: ConfigValue) -> ReadableArg {
         guard case .string(let id) = v else { return ConfigReadableRenderer.genericPhrase(v) }
         if id.isEmpty { return .key("System default") }
         return .text(AVSpeechSynthesisVoice(identifier: id)?.name ?? id)
     }
 
-    /// [T-config-readable] A mirror base URL → the mirror's name.
+    /// A mirror base URL → the mirror's name.
     @MainActor private static func mirrorPhrase(_ v: ConfigValue) -> ReadableArg {
         guard case .string(let url) = v else { return ConfigReadableRenderer.genericPhrase(v) }
         if url.isEmpty { return .key("Default") }
@@ -1392,13 +1137,6 @@ extension ConfigRegistry {
     }
 
     // MARK: Browser (browser_use tool's WebKit pool)
-    //
-    // Storage backs UserDefaults directly. There is one BrowserTabPool per
-    // chat plus the home screen's own, so we don't reach into any of them
-    // from here - we write the UserDefaults keys every pool re-reads each
-    // time it creates a tab (BrowserTabPool.syncGlobalDefaultsFromStore).
-    // These are defaults for tabs opened from now on, in any chat; a tab
-    // that is already open keeps its UA and viewport until it is closed.
 
     @MainActor
     private static func registerBrowser(into r: ConfigRegistry) {
@@ -1516,7 +1254,6 @@ extension ConfigRegistry {
             defaultValue: false,
             risk: .sensitive
         ))
-        // [T-bka-continued-setting] Settings › Background, iOS 26+.
         r.register(AppStorageBoolField(
             path: "background.continuedProcessing",
             displayName: "Prefer continued background processing (iOS 26+)",
@@ -1540,15 +1277,6 @@ extension ConfigRegistry {
             risk: .sensitive
         ))
 
-        // Mirrors Settings → Background → Live Activity, which is hidden
-        // entirely on devices where ActivityKit doesn't work (iPad < iPadOS
-        // 17, iOS-on-Mac, failed runtime probe — see
-        // AgentLiveActivityManager.isLiveActivitySupported). Same gate here:
-        // where the UI hides the toggle, psyche-config returns
-        // feature_unavailable instead of flipping a switch that does nothing.
-        // Routed through BackgroundKeepAliveManager (not raw UserDefaults) so
-        // the didSet side effects run: OFF tears down the currently displayed
-        // activity, ON restores it for running sessions.
         let liveActivityField = ClosureField(
             path: "background.liveActivity",
             displayName: "Live Activity",

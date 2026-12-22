@@ -1,21 +1,6 @@
 //
 //  ComposerPullUpSheetController.swift
-//  Psyche - chat composer pull-up sheet
-//
-//  Drag-to-expand state for the floating sheet that lives behind the composer.
-//
-//  Why a manual spring instead of `withAnimation`:
-//  - The sheet expands continuously from the finger, so progress is a live
-//    presentation value, not a two-state Bool.
-//  - A gesture must be able to grab the sheet mid-flight (opening or closing)
-//    and continue from the exact on-screen progress, with the release velocity
-//    carried into the spring. SwiftUI's implicit animation state cannot do that
-//    without snapping back to the logical endpoint first.
-//  - The spring is critically damped and the release velocity is bounded so the
-//    sheet never crosses the collapsed or expanded end (no overshoot/bounce).
-//
-//  The display link only runs while a spring is settling; a resting sheet costs
-//  nothing. Reduce Motion snaps on release (the drag itself still tracks 1:1).
+//  Psyche
 //
 
 import Combine
@@ -27,12 +12,10 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
     /// 0 = fully collapsed behind the composer, 1 = fully expanded.
     @Published private(set) var progress: CGFloat = 0
     @Published private(set) var isDragging = false
-    /// Logical target after release / VoiceOver adjustment. True while the sheet
-    /// is expanded or springing toward expanded.
+    /// Logical target after release / VoiceOver adjustment.
     @Published private(set) var isExpanded = false
-    /// True while the sheet surface should exist in the hierarchy (dragging,
-    /// open, or settling between the two). Kept separate from `progress` so the
-    /// host view does not re-render its composer subtree on every frame.
+    /// True while the sheet surface should exist in the hierarchy (dragging, open, or settling between the
+    /// two).
     @Published private(set) var isSheetMounted = false
 
     private let springResponse: CGFloat
@@ -44,8 +27,8 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
     private var lastFrameTime: CFTimeInterval = 0
     private var displayLink: CADisplayLink?
 
-    /// Emits only when the logical expanded state flips (not per-frame progress),
-    /// so hosts can react (e.g. state cleanup) without observing every tick.
+    /// Emits only when the logical expanded state flips (not per-frame progress), so hosts can react (e.g.
+    /// state cleanup) without observing every tick.
     var expansionPublisher: AnyPublisher<Bool, Never> {
         $isExpanded.removeDuplicates().eraseToAnyPublisher()
     }
@@ -77,20 +60,17 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
     }
 
-    /// `translation` is the drag gesture's vertical translation from its start
-    /// point (positive = finger moved down). Dragging up increases progress.
+    /// `translation` is the drag gesture's vertical translation from its start point (positive = finger
+    /// moved down).
     func updateDrag(translation: CGFloat) {
         guard isDragging else { return }
         let raw = dragStartProgress - translation / dragTravel
-        // Clamp at the ends rather than rubber-banding past them: the sheet must
-        // never peek past its collapsed or expanded resting state mid-drag.
         let next = min(1, max(0, raw))
         let now = CACurrentMediaTime()
         if lastSampleTime > 0 {
             let dt = now - lastSampleTime
             if dt > 0.001, dt < 0.12 {
                 let instantaneous = (next - progress) / CGFloat(dt)
-                // Light smoothing removes pointer jitter without lagging the finger.
                 velocity = min(12, max(-12, velocity * 0.6 + instantaneous * 0.4))
             } else if dt >= 0.12 {
                 velocity = 0
@@ -131,14 +111,12 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
         startSpring(to: 0, initialVelocity: 0, reduceMotion: reduceMotion)
     }
 
-    /// Snap back behind the composer without animating. Used when the host hides
-    /// the handle (search/overlays) or the composer anchor disappears.
+    /// Snap back behind the composer without animating.
     func collapseImmediately() {
         cancel()
     }
 
-    /// Stop everything and hide the sheet. Called on disappear so a running
-    /// display link cannot keep the controller alive.
+    /// Stop everything and hide the sheet.
     func cancel() {
         stopDisplayLink()
         isDragging = false
@@ -171,9 +149,6 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
         if distance * v <= 0 {
             v = 0
         }
-        // A critically damped spring with |v0| <= omega * |distance| starting
-        // toward the target cannot cross it. Bounding the release velocity
-        // keeps the snap free of overshoot at both ends.
         let maxVelocity = omega * abs(distance)
         velocity = min(maxVelocity, max(-maxVelocity, v))
         lastFrameTime = 0
@@ -194,8 +169,6 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
     private func startDisplayLink() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(tick))
-        // Smooth at 30, fluid on 120Hz ProMotion, preferring 60 so a short
-        // snap does not force the display to its highest refresh rate.
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
         link.add(to: .main, forMode: .common)
         displayLink = link
@@ -219,9 +192,6 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
         let dt = min(1.0 / 30.0, max(0.001, now - lastFrameTime))
         lastFrameTime = now
 
-        // Closed-form critically damped step:
-        //   x(t) = (x0 + (v0 + w*x0) * t) * e^(-w*t)
-        //   v(t) = (v0 - w * (v0 + w*x0) * t) * e^(-w*t)
         let omega = angularFrequency
         let x0 = progress - targetProgress
         let v0 = velocity

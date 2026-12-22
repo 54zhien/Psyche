@@ -1,12 +1,6 @@
 //
 //  BotCompactionSummary.swift
-//  Psyche - Bot compaction fold point & deterministic summary fallback (Agent/Bots)
-//
-//  1:1 port of OpenMausBot/server/compaction-summary.ts (lines 1-83).
-//
-//  Foundation-only on purpose: this file must compile standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotContextRebuild.swift src/ios/Agent/Bots/BotCompactionSummary.swift ...`
-//  without UIKit, SwiftUI, SQLite3, or LLMTypes.
+//  Psyche
 //
 
 import Foundation
@@ -71,8 +65,7 @@ enum BotCompactionSummary {
     static let excerptSummaryHeader =
         "Historical excerpts in chronological order; newer corrections override older requests. These excerpts may omit earlier details."
 
-    /// Preserve recent exchanges verbatim. The caller excludes the incoming request,
-    /// so compaction never folds a turn that has not executed yet.
+    /// Preserve recent exchanges verbatim.
     static func foldPoint(_ history: [BotReplayEntry], keepExchanges: Int = 2) throws -> BotFoldPoint? {
         guard keepExchanges >= 1 else {
             throw BotCompactionSummaryError.invalidKeepExchanges
@@ -83,8 +76,8 @@ enum BotCompactionSummary {
         return cut > 0 ? BotFoldPoint(folded: Array(history[..<cut]), firstKeptId: history[cut].id) : nil
     }
 
-    /// A provider-independent fallback: the newest source excerpts with provenance;
-    /// never normalize text inside the quotes and never re-escape prior summaries.
+    /// A provider-independent fallback: the newest source excerpts with provenance; never normalize text
+    /// inside the quotes and never re-escape prior summaries.
     static func deterministicSummary(
         _ history: [BotReplayEntry],
         maxBytes: Int = BotContextRebuild.maxSummaryBytes
@@ -143,8 +136,8 @@ enum BotCompactionSummary {
         ].joined(separator: "\n\n")
     }
 
-    /// Timeout aborts the helper; Stop (parent Task cancellation) aborts the whole
-    /// operation rather than committing a late summary.
+    /// Timeout aborts the helper; Stop (parent Task cancellation) aborts the whole operation rather than
+    /// committing a late summary.
     static func draftSummary(
         _ history: [BotReplayEntry],
         timeoutSeconds: TimeInterval = 20,
@@ -178,7 +171,6 @@ enum BotCompactionSummary {
                 workerTask.cancel()
                 state.resolve(.success(nil))
             } catch {
-                // Cancelled once the worker completes or parent cancels.
             }
         }
 
@@ -233,8 +225,8 @@ extension BotCompactionSummary {
     static let handoffRecentMessageCount = 6
     static let handoffMaxRecentChars = 4_500
 
-    /// Builds the handoff package seeded into the next part. `recentEntries` is
-    /// the previous part's replay history (usually ending with the last reply).
+    /// Builds the handoff package seeded into the next part. `recentEntries` is the previous part's replay
+    /// history (usually ending with the last reply).
     static func handoffText(
         summary: String,
         recentEntries: [BotReplayEntry],

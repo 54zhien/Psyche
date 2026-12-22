@@ -1,23 +1,13 @@
-// Follow-up fixes from the 2026-09-23 weekly review (the items the first pass
-// only recorded as RISK). Each section models the fixed rule and re-reads the
-// shipping source so the model cannot drift from it.
 //
-//   [1] T-ctx-warmup-trim-undecided      (07ca2e8d2 follow-up)
-//       An undecided warm-up trim must not be cached as the marker's answer.
-//   [2] T-ctx-overflow-attribute-dispatch (df35445ee / 9aad0ffb5 follow-up)
-//       A context rejection is scored against the model the request went to.
-//   [3] T-codeblock-offset-reset          (3217cfea7 follow-up)
-//       A code block that no longer scrolls on an axis sits at offset 0 there.
-//   [4] T-toolbar-collapsed-bounds        (271633fb9 follow-up)
-//       The collapsed tool bar never indexes toolBlocks out of range.
+//  ReviewFollowupEdgeTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift ReviewFollowupEdgeTests.swift`
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -72,8 +62,8 @@ check("sources found", !compaction.isEmpty && !persist.isEmpty && !vm.isEmpty &&
 
 print("\n▶️  1. an undecided warm-up trim is not cached (T-ctx-warmup-trim-undecided)")
 struct Env { var hasEntry: Bool; var window: Int; var fixed: Int }
-/// Port of trimWarmUpToFit's decision guards (the trim math itself is pinned
-/// by CompactionDecisionTests / ContextMeasureOutboundTests).
+/// Port of trimWarmUpToFit's decision guards (the trim math itself is pinned by CompactionDecisionTests
+/// / ContextMeasureOutboundTests).
 func trim(_ warmUp: Int, overBy: Int, env: Env) -> (kept: Int, decided: Bool) {
     guard warmUp > 0 else { return (warmUp, true) }
     guard env.hasEntry else { return (warmUp, false) }
@@ -93,7 +83,6 @@ final class Builder {
 }
 do {
     let b = Builder()
-    // Session load: the entry is resolved but the fixed size is not seeded yet.
     let first = b.build(marker: "M", warmUp: 6, overBy: 2, env: Env(hasEntry: true, window: 200_000, fixed: 0))
     check("undecided pass keeps the warm-up as is", first == 6)
     check("…and caches nothing", b.cache["M"] == nil)
@@ -127,8 +116,6 @@ func attribution(explicit: String?, dispatched: String?, dispatchedWindow: Int,
     return (model, window)
 }
 do {
-    // Group member A (1M window) rejected; the binding already names B (200K)
-    // because the user switched mid-turn / the group moved on.
     let a = attribution(explicit: nil, dispatched: "A", dispatchedWindow: 1_000_000, bound: "B", boundWindow: 200_000)
     check("the rejected model is the one that received the request", a.model == "A")
     check("…with ITS window, not the binding's", a.window == 1_000_000)

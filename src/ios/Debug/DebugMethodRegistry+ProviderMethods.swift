@@ -1,6 +1,6 @@
 //
 //  DebugMethodRegistry+ProviderMethods.swift
-//  PsycheApp (split from DebugMethodRegistry.swift)
+//  Psyche
 //
 
 #if DEBUG

@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-in-chat-search] "Search in Chat": the pure half, compiled from the app's
-// own files (no copies):
-//
-//   Search/ChatSearchEngine.swift        matcher, engine, navigation
-//   Search/ChatSearchMarkdownText.swift  visible text of a parsed reply
-//   Agent/Markdown/PsycheMarkdownParser.swift, its node types only (the part
-//     before `MarkdownContent`, which needs cmark)
-//
-//   [1] matcher   case / diacritic insensitive, CJK, whole-string phrase,
-//                 non-overlapping, empty and blank queries
-//   [2] engine    display order, per-unit and total caps, "2000+", cancel
-//   [3] navigation newest first, wrapping both ways, keep-by-identity, counter
-//   [4] markdown  rendered text, not source: no **, no link URL, no backticks,
-//                 bullets / numbers / checkboxes as drawn, code and table text,
-//                 invisible spacers dropped
-//   [5] wiring    source guards on the cells, the bar and the menus
-//
-// Run: swift ChatSearchEngineTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

@@ -1,14 +1,8 @@
-// [T-ctx-builder] iOS-E Fixture Kit (catalog A1-A5): every input a scenario
-// feeds the chain is generated here at run time - nothing binary is checked in.
-// Pixels come from the iOS-D generators (ImageRealIosD/Fixtures.swift:
-// makeCGImage / encode / probe / sha256), compiled into the same program, so
-// a CAMERA_4032x3024 here is the same image the earlier rounds measured.
 //
-// Formats ImageIO cannot write on this host are produced as their smallest
-// valid header and flagged `headerOnly` - the report names each one.
+//  Kit.swift
+//  Psyche
 //
-// Guarded so the PsycheTests target (which picks up every .swift under
-// PsycheTests/) compiles this to nothing; the driver passes -D IMAGE_CTX_IOS_E.
+
 #if IMAGE_CTX_IOS_E
 import Foundation
 import UIKit
@@ -33,8 +27,8 @@ enum ImageFormat: String { case jpeg, png, pngAlpha, gif, bmp, heic, webp, tiff 
 struct Fixture {
     let data: Data
     let fileName: String
-    /// True when the platform cannot encode the format and `data` is only the
-    /// smallest valid header (catalog: "仅头部").
+    /// True when the platform cannot encode the format and `data` is only the smallest valid header
+    /// (catalog: "仅头部").
     var headerOnly = false
     var note = ""
 }
@@ -47,8 +41,8 @@ enum Kit {
         return ids.contains(type.identifier)
     }
 
-    /// A1: an image of `w` x `h` in `format`, optionally with an EXIF
-    /// orientation tag (1-8, mirrored ones included).
+    /// A1: an image of `w` x `h` in `format`, optionally with an EXIF orientation tag (1-8, mirrored ones
+    /// included).
     static func image(_ w: Int, _ h: Int, _ format: ImageFormat, pattern: Pattern = .photo,
                       orientation: Int? = nil, name: String? = nil, quality: Double = 0.85) -> Fixture {
         let ext: String
@@ -99,13 +93,12 @@ enum Kit {
     static func heicHeader() -> Data { Data([0, 0, 0, 0x18] + Array("ftypheic".utf8) + [0, 0, 0, 0] + Array("mif1heic".utf8)) }
     static func webpHeader() -> Data { Data(Array("RIFF".utf8) + [0x1A, 0, 0, 0] + Array("WEBPVP8 ".utf8) + [0x0E, 0, 0, 0] + [UInt8](repeating: 0, count: 14)) }
 
-    // A1 variants
     static func zeroBytes(_ name: String = "empty.jpg") -> Fixture { Fixture(data: Data(), fileName: name) }
     static func truncated(_ f: Fixture, keep: Int = 1024) -> Fixture { Fixture(data: f.data.prefix(keep), fileName: "truncated_" + f.fileName) }
     static func notAnImage(_ name: String = "fake.jpg") -> Fixture {
         Fixture(data: Data(String(repeating: "this is plain text pretending to be an image\n", count: 64).utf8), fileName: name)
     }
-    /// Same bytes, different extension (e.g. JPEG bytes named `.webp`).
+    /// Same bytes, different extension.
     static func renamed(_ f: Fixture, ext: String) -> Fixture {
         Fixture(data: f.data, fileName: ((f.fileName as NSString).deletingPathExtension) + "." + ext, headerOnly: f.headerOnly)
     }
@@ -130,8 +123,8 @@ enum Kit {
 
     // MARK: - A3 other attachments
 
-    /// ISO BMFF `ftyp` box only (catalog: header-only mp4; AVFoundation is not
-    /// used because no iOS code path decodes a video attachment).
+    /// ISO BMFF `ftyp` box only (catalog: header-only mp4; AVFoundation is not used because no iOS code
+    /// path decodes a video attachment).
     static func mp4Header(_ name: String = "clip.mp4") -> Fixture {
         Fixture(data: Data([0, 0, 0, 0x20] + Array("ftypisom".utf8) + [0, 0, 2, 0] + Array("isomiso2avc1mp41".utf8)),
                 fileName: name, headerOnly: true)
@@ -169,9 +162,8 @@ enum Kit {
 
     // MARK: - A4 browser artifacts (real encoder setting)
 
-    /// What the screenshot action returns for a page of `pointW` x `pointH`
-    /// points at screen scale 3: `BrowserUseManager.screenshotJPEGData`
-    /// (JPEG 0.8) of the snapshot UIImage.
+    /// What the screenshot action returns for a page of `pointW` x `pointH` points at screen scale 3:
+    /// `BrowserUseManager.screenshotJPEGData` (JPEG 0.8) of the snapshot UIImage.
     static func screenshot(pointW: Int, pointH: Int) -> (data: Data, size: CGSize) {
         let image = UIImage(cgImage: makeCGImage(w: pointW * 3, h: pointH * 3, pattern: .page), scale: 3, orientation: .up)
         return (BrowserUseManager.screenshotJPEGData(image)!, image.size)

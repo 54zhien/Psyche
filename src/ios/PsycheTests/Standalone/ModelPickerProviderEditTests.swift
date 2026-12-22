@@ -1,13 +1,7 @@
-// Tests for [T-picker-provider-edit]: an edit button in each provider section
-// header of the model picker (UnifiedModelPicker), left of the fold chevron,
-// that opens THAT provider's detail page.
 //
-//   [1] which sections get the button (port of providerEditTarget)
-//   [2] header layout and tap separation (source guards)
-//   [3] the button opens the provider's own detail page (source guards)
-//   [4] accessibility label is localized
+//  ModelPickerProviderEditTests.swift
+//  Psyche
 //
-// Standalone: `swift ModelPickerProviderEditTests.swift`.
 
 import Foundation
 
@@ -19,7 +13,7 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 
 // MARK: - Port: UnifiedModelPicker.providerEditTarget
 
-let systemId = "__system__"   // stands in for SystemVoiceProvider.builtinProviderId
+let systemId = "__system__"
 func providerEditTarget(forSectionInstanceId id: String, storedInstanceIds: [String]) -> String? {
     guard !id.isEmpty,
           id != systemId,
@@ -96,8 +90,6 @@ check("the chevron's own fold toggle is unchanged",
 check("long provider names truncate to one line instead of squeezing the buttons",
       header.contains("Text(item.instance.label)\n                    .lineLimit(1)\n                    .truncationMode(.tail)")
       && header.contains(".fixedSize()"))
-// [T-picker-provider-edit-text] A text "Edit" link styled like the Model
-// Groups header's, not an icon.
 let groupsEdit: String = {
     guard let a = picker.range(of: "Text(\"Model Groups\")"),
           let b = picker.range(of: "} footer: {", range: a.upperBound..<picker.endIndex) else { return "" }

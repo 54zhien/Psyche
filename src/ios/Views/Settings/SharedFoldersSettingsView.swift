@@ -1,11 +1,6 @@
 //
 //  SharedFoldersSettingsView.swift
-//  PsycheApp
-//
-//  Settings screen that lists the three FileProvider-exposed shared directories
-//  (shared, skills, memory), lets the user tap each row to browse its contents,
-//  and toggles whether each one is visible in the iOS Files app under
-//  "On My iPhone → Psyche".
+//  Psyche
 //
 
 import SwiftUI
@@ -134,10 +129,8 @@ struct SharedFolderEntry: Identifiable, Hashable {
     let linuxPath: String
     /// Host filesystem URL (App Group container) for FileBrowserView.
     let hostURL: URL
-    /// Whether the Files app (via FileProvider extension) can write to this
-    /// folder. `memory` and `skills` are read-only from Files; `shared` is r/w.
-    /// Note: the PsycheApp itself always reads/writes all three — this flag only
-    /// describes the Files-app-facing surface.
+    /// Whether the Files app (via FileProvider extension) can write to this folder. `memory` and `skills`
+    /// are read-only from Files; `shared` is r/w.
     let isWritableFromFiles: Bool
 
     var id: String { name }
@@ -165,13 +158,10 @@ final class SharedFoldersViewModel: ObservableObject {
     func setVisible(_ name: String, to visible: Bool) {
         visibilityState[name] = visible
         SharedFolderVisibility.setVisible(name, to: visible)
-        // Signal the FileProvider to re-enumerate so iOS Files reflects the
-        // change. This is best-effort — iOS Files may take a moment to refresh.
         SharedFoldersViewModel.signalFileProviderRoot()
     }
 
-    /// Re-read visibility state from the underlying UserDefaults store. Called
-    /// by the detail view's onDismiss so the parent list updates after a save.
+    /// Re-read visibility state from the underlying UserDefaults store.
     func refresh() {
         var state: [String: Bool] = [:]
         for name in SharedFolderVisibility.allFolderNames {

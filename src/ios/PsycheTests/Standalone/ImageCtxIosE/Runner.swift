@@ -1,17 +1,8 @@
-// [T-ctx-builder] iOS-E runner: runs C01-C32, adds the generic invariant
-// checks to every scenario, and writes one JSON file (argv[2]) with the
-// checks, metrics, the summary rows (scenario x provider x {live, restart})
-// and every RequestView for the golden snapshots. The driver prints and
-// compares it.
 //
-// Generic checks per capture and provider (catalog A8):
-//   (4) live vs restart image sha256 - reported, scenario rows assert it
-//   (5) the same image attached twice - reported (duplicates column)
-//   (6) silent loss: the history produced N images, the request carries
-//       fewer and no placeholder accounts for the rest
-//   (7) every placeholder path resolves to a file in the session directory
+//  Runner.swift
+//  Psyche
 //
-// Guarded like Kit.swift.
+
 #if IMAGE_CTX_IOS_E
 import Foundation
 
@@ -60,7 +51,6 @@ func runAll(workRoot: URL, resultsURL: URL) async {
             }
             scViews[phase] = pv
         }
-        // Generic (6) as a desired check, once per phase across providers.
         for phase in ["live", "restart"] where c.captures[phase] != nil {
             let losing = Provider.allCases.filter { p in
                 let inv = c.inv(phase, p)

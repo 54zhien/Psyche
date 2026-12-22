@@ -1,30 +1,4 @@
 #!/usr/bin/env swift
-// [T-provider-live-check] (ISS-036) Before every agent request: is the
-// provider instance in use still there, and enabled?
-//
-// User report (iOS, 2026-09-29): "I deleted every provider, the models are
-// gone, and it still works" - on a conversation that was running. The agent
-// loop builds its provider object once and reuses it for every round; the
-// object carries its credential in memory, so removing or disabling the
-// provider in Settings did not stop a running task.
-//
-// New rule: each request first checks the provider instance behind the entry
-// it is about to use. Removed or disabled -> move to the next usable member of
-// the model group through the existing router, with the reason on the fallback
-// trail; fail (with the reason) only when no member is left, or there is no
-// group. A hidden model entry is NOT a reason.
-//
-//   [1] the shipping ProviderAvailabilityRules (BEGIN/END block in
-//       AIChatViewModel+Fallback.swift), compiled standalone
-//   [2] the walk `streamWithGroupFallback` runs before each request, driven
-//       over a ported store (with removeInstance's cleanup) and the ported
-//       router: exists+enabled, removed, disabled, all unusable, no group,
-//       hidden entry, sole member (group removed with it), no endless walk,
-//       limits / prompt fragments follow the member moved to
-//   [3] source guards: where the check sits, and what it must not touch
-//   [4] the trail reasons and errors are localized (zh-Hans / zh-Hant)
-//
-// Run: swift ProviderLiveCheckTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -59,7 +33,6 @@ guard let block = between(fallback, "// BEGIN ProviderAvailabilityRules", "// EN
     print("❌ ProviderAvailabilityRules block not found"); exit(1)
 }
 
-// AppLocalized returns the key, so the harness sees the English source text.
 let prelude = """
 import Foundation
 func AppLocalized(_ key: String) -> String { key }
@@ -250,7 +223,6 @@ if cc != 0 { print(ccOut); print("\n❌ FAILED"); exit(1) }
 let (_, out) = run(bin, [])
 var r: [String: String] = [:]
 for line in out.split(separator: "\n") where line.hasPrefix("R ") {
-    // "R a=1 b=2" (several on a line, no spaces in values) or "R key=free text"
     let body = String(line.dropFirst(2))
     if body.hasPrefix("again.") {
         for kv in body.split(separator: " ") {

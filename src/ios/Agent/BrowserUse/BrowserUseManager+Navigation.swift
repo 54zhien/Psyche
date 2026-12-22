@@ -14,7 +14,6 @@ extension BrowserUseManager {
             return .error("Missing 'url' parameter")
         }
 
-        // Support bare domains like "google.com" → "https://google.com"
         var normalized = urlString
         if !normalized.contains("://") {
             normalized = "https://\(normalized)"
@@ -24,7 +23,6 @@ extension BrowserUseManager {
             return .error("Invalid URL: \(urlString)")
         }
 
-        // Only allow HTTP(S) and psyche:// schemes for direct navigation
         let scheme = url.scheme?.lowercased() ?? ""
         if !["http", "https", "psyche"].contains(scheme) {
             return .error("Cannot navigate to \(scheme):// URLs. Only http://, https://, and psyche:// are supported.")
@@ -32,34 +30,18 @@ extension BrowserUseManager {
 
         browserUseLogger.info("[NavTiming] load_start url=\(url.absoluteString.prefix(100))")
 
-        // Record the visit so this domain's cookie backup stays alive (keeps
-        // it out of the 30-day retention sweep in CookieBackupStore).
         if scheme == "http" || scheme == "https" {
             CookieBackupStore.shared.noteVisit(url: url)
         }
 
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.navigationTimeout)
-        lastRequestedURL = url          // [T-ios-webview-error-ui]
-        loadError = nil                 // clear any prior failure overlay
+        lastRequestedURL = url
+        loadError = nil
         webView.load(request)
         isLoading = true
 
-        // Wait for navigation to complete
-        // [T-browser-navigate-timeout-reports-success-ios] GH#234. Track whether
-        // we left the wait via the delegate or via the timeout, so the RESULT can
-        // say so. Previously the timeout resumed and navigate returned a normal
-        // BrowserActionResult (success defaults to true), so a frozen renderer
-        // reported `ok: true` while the DOM never updated — the caller then ran
-        // execute_js against the OLD page with no signal anything was wrong. The
-        // only trace was a log line the CLI user never sees.
         var timedOut = false
 
-        // [T-browser-navigate-timeout-gcd-ios] GCD wall-clock timer, not
-        // Task.sleep. Same reason documented on evaluateJavaScriptBounded: a
-        // Task timer is stretched several-fold by background CPU throttling
-        // (a 10s bound measured firing at ~42s on device), which would let this
-        // 30s nav bound overrun the pool's 60s serial wait and even the CLI's
-        // 90s ceiling — reintroducing the pile-up this fix exists to prevent.
         let navTimer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         navTimer.schedule(deadline: .now() + Self.navigationTimeout)
 
@@ -72,11 +54,7 @@ extension BrowserUseManager {
                         self.navigationContinuation = nil
                         self.isLoading = false
                         timedOut = true
-                        cont.resume()  // Don't fail on timeout, page may be partially loaded
-                        // [T-browser-bg-stuck-diag] Distinguish the two ways navigate
-                        // leaves the wait: this WARN = timed out (didFinish/didFail
-                        // never came — network stall or the load never completed);
-                        // absence of it = the delegate fired normally.
+                        cont.resume()
                         browserUseLogger.warning("[NavTiming] navigate_TIMEOUT after \(Int(Self.navigationTimeout))s — no didFinish/didFail; url=\(url.absoluteString.prefix(80))")
                     }
                 }
@@ -95,11 +73,6 @@ extension BrowserUseManager {
         let meta = await navigationMetadata()
         let totalMs = Int((CFAbsoluteTimeGetCurrent() - navStart) * 1000)
         browserUseLogger.info("[NavTiming] total elapsed=\(totalMs)ms url=\(url.absoluteString.prefix(100))")
-        // [T-browser-navigate-timeout-reports-success-ios] Report the timeout to
-        // the CALLER, not just the log. The page may still be partially usable,
-        // so this stays a non-error result carrying the metadata — but it now
-        // says the load did not complete, so a script can decide whether to
-        // retry or re-read rather than silently operating on a stale DOM.
         if timedOut {
             return BrowserActionResult(text: "Navigation did not complete within \(Int(Self.navigationTimeout))s — the page may be partially loaded or the renderer may be stalled. Content below reflects the current (possibly stale) state.\n\n\(meta)")
         }
@@ -115,28 +88,17 @@ extension BrowserUseManager {
         return dir
     }()
 
-    /// Max captured page height in CSS pixels — guards against runaway memory
-    /// allocation for infinite-scroll or pathologically tall pages. 32768 px ×
-    /// 1280 px wide × 4 bytes (ARGB) ≈ 160 MB raw bitmap; JPEG-80 keeps the
-    /// output file much smaller, but the in-memory snapshot is the limit.
+    /// Max captured page height in CSS pixels - guards against runaway memory allocation for
+    /// infinite-scroll or pathologically tall pages.
     private static let fullPageMaxHeight: CGFloat = 32_768
 
     func screenshot(fullPage: Bool = false) async throws -> BrowserActionResult {
         let ssStart = CFAbsoluteTimeGetCurrent()
         browserUseLogger.info("[ScreenshotTiming] enter fullPage=\(fullPage)")
-        // If the webView's current bounds don't match the intended viewport
-        // (e.g. the browser sheet is open and the WKWebView was stretched to
-        // fill the sheet frame), the page's visual viewport is whatever the
-        // container decided — so `takeSnapshot` only captures that cropped
-        // region. Re-apply the configured viewport to the frame for the
-        // duration of the snapshot so the snapshot covers the full intended
-        // layout area, then restore.
         let viewportSize = CGSize(width: CGFloat(currentViewport.width),
                                   height: CGFloat(currentViewport.height))
         let savedFrame = webView.frame
 
-        // Resolve target capture height: viewport height (default) or
-        // scrollHeight (full_page). Width is always the viewport width.
         var originalPageHeight: CGFloat = 0
         var truncated = false
         var captureHeight = viewportSize.height
@@ -162,21 +124,14 @@ extension BrowserUseManager {
             webView.frame = CGRect(origin: savedFrame.origin, size: targetSize)
             webView.setNeedsLayout()
             webView.layoutIfNeeded()
-            // Let the page re-flow at the new visual viewport before snapshotting.
-            try? await Task.sleep(nanoseconds: 120_000_000) // 120ms
+            try? await Task.sleep(nanoseconds: 120_000_000)
         }
         defer {
             if shouldResize {
-                // Restore to the configured viewport + force reflow rather
-                // than blindly reverting to savedFrame (which may be a
-                // sheet-polluted width). (T-ios-browser-sheet-viewport-pollution)
                 restoreViewportFrame()
             }
         }
 
-        // For full_page, force any `loading="lazy"` images to load eagerly and
-        // wait two RAFs so IntersectionObserver-driven decoders kick in before
-        // the snapshot. Best-effort; ignore failures.
         if fullPage {
             let lazyEager = """
             (async () => {
@@ -187,8 +142,7 @@ extension BrowserUseManager {
             })()
             """
             _ = try? await webView.evaluateJavaScript(lazyEager)
-            // Extra settle window for image decode after eager flip.
-            try? await Task.sleep(nanoseconds: 250_000_000) // 250ms
+            try? await Task.sleep(nanoseconds: 250_000_000)
         }
 
         let config = WKSnapshotConfiguration()
@@ -203,7 +157,6 @@ extension BrowserUseManager {
             return .error("Failed to encode screenshot as JPEG")
         }
 
-        // Save to disk
         let filename = "screenshot_\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
         let fileURL = Self.screenshotsDir.appendingPathComponent(filename)
         try jpegData.write(to: fileURL)
@@ -229,16 +182,14 @@ extension BrowserUseManager {
     }
 
     /// Collect viewport and page metadata for screenshot results.
-    // [T-image-seams] Moved verbatim out of screenshot() / viewportMetadata() so
-    // tests run the exact encoder setting and metadata line. No behaviour change.
 
     /// The JPEG the screenshot action returns and writes.
     nonisolated static func screenshotJPEGData(_ image: UIImage) -> Data? {
         image.jpegData(compressionQuality: 0.8)
     }
 
-    /// The `Image:` line of the screenshot metadata. `imageSize` is whatever the
-    /// caller passes — today the snapshot's `UIImage.size`, i.e. points (P-i9).
+    /// The `Image:` line of the screenshot metadata. `imageSize` is whatever the caller passes - today the
+    /// snapshot's `UIImage.size`, i.e. points (P-i9).
     nonisolated static func screenshotImageLine(imageSize: CGSize, fileSize: Int) -> String {
         "  Image: \(Int(imageSize.width))x\(Int(imageSize.height)) (\(fileSize / 1024)KB)"
     }
@@ -254,7 +205,6 @@ extension BrowserUseManager {
         let url = webView.url?.absoluteString ?? currentURL
         let title = webView.title ?? pageTitle
 
-        // Get scroll position and page dimensions via JS
         var scrollX = 0, scrollY = 0, pageW = 0, pageH = 0
         if let js = try? await webView.evaluateJavaScript(
             "JSON.stringify({sx:window.scrollX,sy:window.scrollY,pw:document.documentElement.scrollWidth,ph:document.documentElement.scrollHeight})"
@@ -306,11 +256,6 @@ extension BrowserUseManager {
         guard let selector else { return .error("type requires 'selector'") }
         guard let text else { return .error("type requires 'text'") }
         let result = try await evaluateAndReturn(BrowserUseJS.type(selector: selector, text: text))
-        // [T-ios-webview-phantom-keyboard] The type just focused a web input,
-        // raising a remote keyboard on this offscreen webView. Release it so it
-        // doesn't leave a window-wide phantom keyboard placeholder that SwiftUI's
-        // avoidance reserves (black gap below the composer / home FAB on all
-        // screens until the user toggles a real keyboard).
         releaseWebViewKeyboard()
         return result
     }
@@ -433,7 +378,6 @@ extension BrowserUseManager {
 
         if let items = json["items"] as? [String] {
             for (i, item) in items.enumerated() {
-                // Compact: replace excessive newlines
                 let compact = item.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
                 lines.append("[\(i + 1)] \(compact)")
             }

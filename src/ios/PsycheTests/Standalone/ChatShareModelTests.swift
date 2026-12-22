@@ -1,15 +1,8 @@
 #!/usr/bin/env swift
-// [T-multi-select-share] Tests the pure share model (Views/Chat/ChatShareModel.swift,
-// the BEGIN/END chat-share-model block) without a simulator: unit grouping, markdown
-// table chunking, PDF page breaks, the long-image budget and canvas widths. Also pins
-// the wiring: every "Copy Screenshot" menu entry became "Share…" and opens the picker.
-//
-// Run: swift ChatShareModelTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -20,9 +13,8 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -62,8 +54,6 @@ guard let b = model.range(of: "// [T-multi-select-share] BEGIN chat-share-model"
     print("❌ model block not found"); exit(1)
 }
 let block = String(model[b.lowerBound..<e.upperBound])
-// [T-share-fold-tools] The chat's own fold rule (pure part of ToolFoldPlanner),
-// compiled next to the share model so the share rows are checked against it.
 let plannerSource = source("Agent/MessageList/ToolFoldPlanner.swift")
 guard let pe = plannerSource.range(of: "// END ToolFoldPlanner") else { print("❌ planner block not found"); exit(1) }
 let planner = String(plannerSource[..<pe.lowerBound])
@@ -382,10 +372,6 @@ check("the long image draws text as glyphs too (sharp at 3x), not the views' 2x 
 
 // [T-share-fold-tools]
 let picker = source("Views/Chat/ChatShareSelectionView.swift")
-// [T-share-hide-title] [T-share-title-toggle] The title on/off is an option of the
-// rendered result: it sits in the preview's control strip, not in the picker.
-// [T-share-opts-not-remembered] Like width / tables / appearance, not remembered:
-// every share opens with the title shown; earlier builds' stored keys are purged.
 check("Title toggle: in the preview's control strip (Title: Shown / Hidden), not remembered, default shown",
       picker.contains("@State private var hideHeader = false")
       && !picker.contains("@AppStorage(\"chatShare.hideTitle\")")

@@ -1,14 +1,6 @@
 //
 //  AudioAttachment.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Attachments.
-//
-//  Markdown audio link: an inline player row driven by the shared
-//  GlobalAudioPlayer (InlineAudioController). Taps on the row are handled by
-//  AudioTapGesture in Media/MediaPreviewPresentation.swift.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -44,7 +36,6 @@ final class AudioAttachment: NSTextAttachment {
     }()
 
     private func resolveURL() {
-        // Strip query parameters for file URL resolution (they are metadata, not part of the path)
         let cleanSource: String
         if let url = URL(string: source), var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             components.queryItems = nil
@@ -81,7 +72,6 @@ final class AudioAttachment: NSTextAttachment {
         let rawFilename = source.components(separatedBy: "/").last ?? source
         let filename = rawFilename.components(separatedBy: "?").first ?? rawFilename
 
-        // Waveform icon + filename
         let waveIcon = UIImageView(image: PsycheIcon.uiImage(for: "waveform", pointSize: 17))
         waveIcon.tintColor = .secondaryLabel
         waveIcon.frame = CGRect(x: 10, y: 8, width: 14, height: 14)
@@ -95,21 +85,18 @@ final class AudioAttachment: NSTextAttachment {
         nameLabel.frame = CGRect(x: 28, y: 8, width: maxW - 62, height: 16)
         bg.addSubview(nameLabel)
 
-        // Play button
         let playBtn = UIButton(type: .system)
         playBtn.setImage(PsycheIcon.uiImage(for: "play.circle.fill", pointSize: 22), for: .normal)
         playBtn.tintColor = .systemOrange
         playBtn.frame = CGRect(x: 10, y: 30, width: 30, height: 30)
         bg.addSubview(playBtn)
 
-        // Slider
         let slider = UISlider()
         slider.minimumTrackTintColor = .systemOrange
         slider.frame = CGRect(x: 46, y: 34, width: maxW - 100, height: 22)
         slider.value = 0
         bg.addSubview(slider)
 
-        // Duration label
         let durLabel = UILabel()
         durLabel.text = "--:--"
         durLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
@@ -118,27 +105,21 @@ final class AudioAttachment: NSTextAttachment {
         durLabel.frame = CGRect(x: maxW - 50, y: 36, width: 40, height: 16)
         bg.addSubview(durLabel)
 
-        // Expand button (top-right)
         let expandBtn = UIButton(type: .system)
         expandBtn.setImage(PsycheIcon.uiImage(for: "arrow.up.left.and.arrow.down.right", pointSize: 11), for: .normal)
         expandBtn.tintColor = .secondaryLabel
         expandBtn.frame = CGRect(x: maxW - 28, y: 6, width: 22, height: 22)
         bg.addSubview(expandBtn)
 
-        // Wire up audio playback controller
         let controller = InlineAudioController(fileURL: resolvedURL, playButton: playBtn, slider: slider, durationLabel: durLabel)
-        // Keep controller alive by attaching to the view
         objc_setAssociatedObject(bg, &InlineAudioController.associatedKey, controller, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
-        // Expand button action
         let expandTap = AudioTapGesture(target: nil, action: nil)
         expandTap.fileURL = resolvedURL
         expandTap.addTarget(expandTap, action: #selector(AudioTapGesture.handleTap))
         expandBtn.addTarget(expandTap, action: #selector(AudioTapGesture.handleTap), for: .touchUpInside)
-        // Keep expandTap alive
         objc_setAssociatedObject(expandBtn, &AudioTapGesture.expandTapKey, expandTap, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
-        // Tap on filename area opens fullscreen audio preview
         let tapTarget = UIView(frame: CGRect(x: 0, y: 0, width: maxW, height: 26))
         tapTarget.backgroundColor = .clear
         tapTarget.isUserInteractionEnabled = true
@@ -172,12 +153,6 @@ private final class InlineAudioController: NSObject {
         playButton.addTarget(self, action: #selector(togglePlayPause), for: .touchUpInside)
         slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
 
-        // Pre-load duration for display
-        // Note: auto_play is NOT triggered here because InlineAudioController is
-        // re-created every time the view renders (including when re-entering a
-        // conversation). Auto-play on LLM response is handled by
-        // AIChatViewModel.triggerAutoPlayAudio() which only fires once at the end
-        // of streaming.
         if let fileURL {
             Task.detached(priority: .userInitiated) {
                 guard let p = try? AVAudioPlayer(contentsOf: fileURL) else { return }
@@ -190,7 +165,6 @@ private final class InlineAudioController: NSObject {
             }
         }
 
-        // Subscribe to global player state on the main actor
         Task { @MainActor [weak self] in
             guard let self else { return }
             let gp = GlobalAudioPlayer.shared

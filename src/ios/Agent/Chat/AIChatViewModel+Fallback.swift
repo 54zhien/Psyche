@@ -10,25 +10,10 @@ extension AIChatViewModel {
 
     nonisolated static let retryDelays = [3, 5, 10, 15, 30]
 
-    /// [T-fallback-503-budget] Budget for a transient the SERVER answered with
-    /// a 5xx (`isServerCapacityTransient`). Waiting 63s across five attempts is
-    /// the right shape for a flaky link, but the wrong one for "this deployment
-    /// has no workers": another group member is likely free right now, so try
-    /// twice, briefly, then let the caller fall back. Only reached in a group
-    /// context — a session with no group keeps the full budget, since there is
-    /// nothing to fall back to.
+    /// Budget for a transient the SERVER answered with a 5xx (`isServerCapacityTransient`).
     nonisolated static let serverCapacityRetryDelays = [2, 5]
 
-    /// [T-fallback-503-budget] Which retry budget this error gets on the
-    /// current model before the group falls back.
-    ///
-    /// The short budget applies ONLY to a transient the server answered with a
-    /// 5xx status AND only inside a group. Deliberately not applied to every
-    /// `transientError`: a dropped connection, a DNS failure, a TTFB stall or
-    /// an empty response carries no status code, and switching models does not
-    /// fix any of them — those keep the full 3/5/10/15/30s ladder. `always`
-    /// never reaches here (it falls back before auto-retry), and `rateLimited`
-    /// / `providerError` are `isFallbackable` and never reach here either.
+    /// Which retry budget this error gets on the current model before the group falls back.
     nonisolated static func retryDelaysFor(error: Error, hasGroup: Bool) -> [Int] {
         guard hasGroup, (error as? LLMError)?.isServerCapacityTransient == true else {
             return retryDelays
@@ -52,25 +37,17 @@ extension AIChatViewModel {
     ) async throws -> AsyncThrowingStream<AgentStreamEvent, Error> {
         var lastError: Error?
         var currentProvider = initialProvider
-        // [T-provider-live-check] The entry `currentProvider` was built for,
-        // so each attempt can ask whether its provider instance still exists.
         var checkedEntryId = entryId
         let retryDelays = delays ?? Self.retryDelays
         for attempt in 0...retryDelays.count {
             if attempt > 0 {
-                // [T-stop-queued-cancel-error] A stopped turn must not start a
-                // countdown: the failure it would show is most likely the
-                // Stop itself, and Stop has already reset the retry counters.
                 try Task.checkCancellation()
                 let delay = retryDelays[attempt - 1]
                 self.autoRetryAttempt = attempt
-                // Show the network error on the message during countdown
                 if let lastError {
                     let desc = (lastError as? LocalizedError)?.errorDescription ?? String(describing: lastError)
                     chatMessage?.error = desc
                 }
-                // [T-retry-log-sheet] One row per countdown, with the real
-                // ladder length (this call's `retryDelays`, not the static one).
                 RetryLogStore.shared.record(RetryLogEvent(
                     kind: .autoRetry,
                     attempt: attempt, maxAttempts: retryDelays.count, delaySeconds: delay,
@@ -84,9 +61,6 @@ extension AIChatViewModel {
                         try Task.checkCancellation()
                     }
                 } catch {
-                    // Stopped mid-countdown. Take down what the countdown put
-                    // up, or the row keeps the error and a "Retry in Ns" pill
-                    // that nothing will ever advance.
                     self.autoRetryAttempt = 0
                     self.autoRetryCountdown = 0
                     chatMessage?.error = nil
@@ -95,7 +69,6 @@ extension AIChatViewModel {
                 self.autoRetryCountdown = 0
                 chatMessage?.error = nil
 
-                // Re-read current model binding — user may have switched models during countdown
                 if let entry = resolveCurrentEntry() {
                     let newProvider = await makeAgentProvider(for: entry)
                     if newProvider.model.id != currentProvider.model.id {
@@ -107,19 +80,9 @@ extension AIChatViewModel {
             }
             do {
                 var thinkLvl = sessionId.flatMap { ProviderConfigStore.shared.inferenceConfig(for: $0)?.thinkingLevel } ?? .off
-                // [T-fallback-thinking-preclamp] Clamp to the CURRENT entry's
-                // effective max BEFORE building the request — the session's
-                // persisted level may exceed what this (possibly re-resolved)
-                // model accepts, and the protocol-extension clamp only knows
-                // the catalog max, not the entry-level override.
                 if let entry = resolveCurrentEntry() {
                     thinkLvl = min(thinkLvl, entry.effectiveMaxThinkingLevel)
                 }
-                // [T-provider-live-check] This ladder re-sends on ONE provider
-                // and has nowhere to move to, so a provider that was removed
-                // or disabled since it was built ends the ladder with the
-                // reason. It is fallbackable: callers with a group go on to
-                // `streamWithGroupFallback`, which picks the next member.
                 if let hit = providerProblem(forEntryId: checkedEntryId) {
                     logger.error("🔀ROUTE auto-retry: entry=\(checkedEntryId ?? "nil") \(String(describing: hit.problem)) instance=\(hit.identity.instanceId) — not sending")
                     throw LLMError.providerError(message: ProviderAvailabilityRules.message(hit.problem, identity: hit.identity))
@@ -155,16 +118,9 @@ extension AIChatViewModel {
 
     // MARK: - Exhausted-group error
 
-    /// The error the three exhaustion branches of `streamWithGroupFallback`
-    /// throw: the "⚠️ model (instance): reason" trail plus the last model's own
-    /// words, so the user sees why every candidate was passed over.
-    ///
-    /// [T-compact-last-resort-removed] This used to return a sentinel asking the
-    /// agent loop for one forced compaction and another lap. That layer is
-    /// gone by product decision: "every candidate failed" is equally true when
-    /// the link drops, and a compaction triggered by a network blip threw away
-    /// the user's history to fix a failure it could not fix. Exhaustion now
-    /// surfaces the real errors and nothing else.
+    /// The error the three exhaustion branches of `streamWithGroupFallback` throw: the "⚠️ model
+    /// (instance): reason" trail plus the last model's own words, so the user sees why every candidate was
+    /// passed over.
     func groupExhaustedError(fallbackTrail: [(model: String, instance: String, reason: String)],
                              finalError: Error) -> Error {
         guard !fallbackTrail.isEmpty else { return finalError }
@@ -175,18 +131,7 @@ extension AIChatViewModel {
 
     // MARK: - Group-Level Fallback
 
-    /// Resolve the entry and open a stream. This is the entry point for EVERY
-    /// LLM request in the agent loop — it tries the current entry first and
-    /// returns its stream on success. The `🔀ROUTE start → success with original
-    /// entry` log on every request is therefore the normal happy path, NOT error
-    /// recovery; only the `advancing`/`fallbackable` branches below are actual
-    /// fallback. [diag-0800 Q1]
-    ///
-    /// On provider-level errors (rate limit, invalid key, provider rejection)
-    /// immediately fallback to the next model in the group. On retryable errors
-    /// (network, 5xx), retry with countdown on the current entry via
-    /// `streamWithAutoRetry`; if retries are exhausted, also fallback to the next
-    /// model in the group.
+    /// Resolve the entry and open a stream.
     func streamWithGroupFallback(
         provider initialProvider: any AgentProvider,
         messages: [AgentMessage],
@@ -211,22 +156,6 @@ extension AIChatViewModel {
         }
 
         while true {
-            // [T-provider-live-check] Before EVERY request: is the provider
-            // instance this request would go to still there, and enabled?
-            //
-            // `currentProvider` was built once and carries its credential in
-            // memory, so removing or disabling the provider in Settings did
-            // not stop a running task: it kept sending for as long as it ran
-            // (reported 2026-09-29: "deleted every provider, the models are
-            // gone, and it still works"). An unusable provider is treated as
-            // one more reason to move on, through the same router and trail
-            // the error paths below use; only when no member is left does it
-            // fail, with the reason instead of a 401 from the network.
-            //
-            // Outside the `do`: the `catch` clauses below are for errors the
-            // REQUEST returned and would send this to the retry ladder.
-            // A stream that is already open is never interrupted - this runs
-            // only when a new request is about to be made.
             if let hit = providerProblem(forEntryId: currentEntryId), let unavailableEid = currentEntryId {
                 let store = ProviderConfigStore.shared
                 let trailLine = (model: hit.identity.modelName, instance: hit.identity.instanceLabel,
@@ -242,14 +171,10 @@ extension AIChatViewModel {
                 logger.error("🔀ROUTE entry=\(unavailableEid) provider \(String(describing: hit.problem)) instance=\(hit.identity.instanceId) group=\(activeGroupId ?? "nil") → \(String(describing: step))")
                 switch step {
                 case .failNoGroup:
-                    // A conversation pinned to one model, or a group that was
-                    // deleted with its only provider: nothing to move to.
                     throw LLMError.providerError(message: ProviderAvailabilityRules.message(hit.problem, identity: hit.identity))
                 case .failExhausted:
                     fallbackReasons.append(trailLine)
                     if let group {
-                        // The router's own list of skipped members, minus the
-                        // line just written for this one.
                         let skipped = ModelGroupRouter.unavailableMembers(group: group, store: store)
                             .filter { !($0.model == trailLine.model && $0.instance == trailLine.instance) }
                         fallbackReasons.append(contentsOf: skipped)
@@ -259,7 +184,6 @@ extension AIChatViewModel {
                         finalError: LLMError.providerError(message: AppLocalized("No usable model is left in this model group.")))
                 case .advance(let nextEntryId):
                     guard let nextEntry = store.entry(for: nextEntryId) else {
-                        // `candidate` was just looked up; never loop on it.
                         throw LLMError.providerError(message: ProviderAvailabilityRules.message(hit.problem, identity: hit.identity))
                     }
                     fallbackReasons.append(trailLine)
@@ -275,25 +199,14 @@ extension AIChatViewModel {
                         rebuiltPrompt += "\n\n" + behaviorFragment
                     }
                     currentSystemPrompt = rebuiltPrompt
-                    // Check the member just chosen as well before sending.
                     continue
                 }
             }
             do {
                 logger.info("🔀ROUTE trying entry=\(currentEntryId ?? "nil") provider=\(currentProvider.name) tried=\(triedEntries)")
-                // First attempt: call provider directly (no auto-retry) so we can
-                // distinguish fallbackable errors from network errors.
                 let currentModel = currentEntryId.flatMap { ProviderConfigStore.shared.entry(for: $0)?.model } ?? model
                 let maxTok = dynamicMaxTokens(provider: currentProvider, model: currentModel, lastContextTokens: lastContextTokens)
                 var thinkLvl = sessionId.flatMap { ProviderConfigStore.shared.inferenceConfig(for: $0)?.thinkingLevel } ?? .off
-                // [T-fallback-thinking-preclamp] When falling back (e.g. a
-                // Responses-API primary at xhigh → a Chat-API seed model that
-                // tops out at high), the session's persisted level was passed
-                // through unclamped and 400'd ("Invalid reasoning_effort:
-                // xhigh"): the existing effectiveMaxThinkingLevel clamp below
-                // runs only AFTER a successful request, to update the
-                // persisted config. Clamp for THIS request up front; the
-                // post-success write-back stays so the next turn starts right.
                 if let eid = currentEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
                     thinkLvl = min(thinkLvl, entry.effectiveMaxThinkingLevel)
                 }
@@ -304,17 +217,11 @@ extension AIChatViewModel {
                     maxTokens: maxTok,
                     thinkingLevel: thinkLvl
                 )
-                // Success — update binding if we fell back to a different entry
                 let prevEntryId = activeEntryId
                 if currentEntryId != activeEntryId, let currentEntryId,
                    let groupId = activeGroupId, let sid = sessionId {
                     logger.info("🔀ROUTE success with different entry: \(prevEntryId ?? "nil") → \(currentEntryId)")
                     activeEntryId = currentEntryId
-                    // [T-ios-switch-model-fallback-clobber] The user picked another model
-                    // while this request was open: that pick is already in the binding
-                    // and is applied at the next request. Writing the fallback member
-                    // here would erase it (the loop head would then see no change and
-                    // the header would revert), so only this request moves to it.
                     if pendingModelSwitch {
                         logger.info("🔀ROUTE binding NOT updated — user switch pending, keeping their pick")
                         return stream
@@ -342,8 +249,6 @@ extension AIChatViewModel {
                 }
                 return stream
             } catch let error as LLMError where error.isFallbackable {
-                // Provider-level error (rate limit, invalid key, provider rejection):
-                // immediately try next model in group without retry countdown.
                 logger.error("🔀ROUTE entry=\(currentEntryId ?? "nil") fallbackable error: \(error.localizedDescription)")
                 if let eid = currentEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
                     let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
@@ -377,7 +282,6 @@ extension AIChatViewModel {
                 triedEntries.insert(nextEntryId)
                 currentEntryId = nextEntryId
                 currentProvider = await makeAgentProvider(for: nextEntry)
-                // Rebuild system prompt for the new model's capabilities
                 var rebuiltPrompt = baseSystemPrompt
                 if let capFragment = nextEntry.model.capabilityPromptFragment {
                     rebuiltPrompt += "\n\n" + capFragment
@@ -386,10 +290,7 @@ extension AIChatViewModel {
                     rebuiltPrompt += "\n\n" + behaviorFragment
                 }
                 currentSystemPrompt = rebuiltPrompt
-                // continue loop — will try next entry immediately
             } catch {
-                // Check if group uses "always" fallback strategy — if so, treat all
-                // errors as immediately fallbackable (skip auto-retry on current model).
                 let groupFallbackStrategy = activeGroupId
                     .flatMap { ProviderConfigStore.shared.group(for: $0) }?.fallbackStrategy ?? .limited
                 if groupFallbackStrategy == .always {
@@ -437,17 +338,7 @@ extension AIChatViewModel {
                     continue
                 }
 
-                // Network error, unknown error, etc.: use auto-retry with countdown
-                // on the *current* entry first. If retries are exhausted, fallback to
-                // the next model in the group.
                 logger.error("🔀ROUTE entry=\(currentEntryId ?? "nil") non-fallbackable error, using auto-retry: \(error.localizedDescription)")
-                // [T-fallback-503-budget] The short ladder is only worth taking
-                // when there is somewhere to fall back TO. Gating on "has a
-                // group" alone cut a single-member group (or one whose other
-                // members are disabled / uncredentialed / hidden) from 63s to
-                // ~7s and then threw with nowhere to go — strictly worse than
-                // the full ladder it used to get. Ask the router, which applies
-                // the same availability filter the fallback branch will.
                 let hasFallbackTarget: Bool = {
                     guard let gid = activeGroupId, let eid = currentEntryId,
                           let group = ProviderConfigStore.shared.group(for: gid) else { return false }
@@ -469,14 +360,11 @@ extension AIChatViewModel {
                         delays: retryDelaysFor(error: error, hasGroup: hasFallbackTarget),
                         entryId: currentEntryId
                     )
-                    // Auto-retry succeeded
                     let prevEntryId = activeEntryId
                     if currentEntryId != activeEntryId, let currentEntryId,
                        let groupId = activeGroupId, let sid = sessionId {
                         logger.info("🔀ROUTE auto-retry success with different entry: \(prevEntryId ?? "nil") → \(currentEntryId)")
                         activeEntryId = currentEntryId
-                        // [T-ios-switch-model-fallback-clobber] See the first success
-                        // path: a pending user switch owns the binding.
                         if !pendingModelSwitch {
                             let binding = SessionModelBinding(
                                 sessionId: sid,
@@ -491,7 +379,6 @@ extension AIChatViewModel {
                     }
                     return stream
                 } catch {
-                    // Auto-retry exhausted — attempt group fallback
                     logger.error("🔀ROUTE auto-retry exhausted for entry=\(currentEntryId ?? "nil"), attempting group fallback")
                     if let eid = currentEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
                         let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
@@ -533,7 +420,6 @@ extension AIChatViewModel {
                         rebuiltPrompt += "\n\n" + behaviorFragment
                     }
                     currentSystemPrompt = rebuiltPrompt
-                    // continue loop — will try next entry
                 }
             }
         }
@@ -541,11 +427,8 @@ extension AIChatViewModel {
 
     // MARK: - Group Fallback Until Content
 
-    /// Wraps `streamWithGroupFallback` + `processStreamEvents` in a loop that
-    /// keeps advancing through group entries when a model returns an empty response
-    /// (HTTP 200 but no content blocks). This handles the case where one provider
-    /// is silently failing (e.g. Anthropic overloaded returning empty SSE) and the
-    /// group should advance to a different provider (e.g. OpenAI).
+    /// Wraps `streamWithGroupFallback` + `processStreamEvents` in a loop that keeps advancing through group
+    /// entries when a model returns an empty response (HTTP 200 but no content blocks).
     func streamWithGroupFallbackUntilContent(
         provider: any AgentProvider,
         messages: [AgentMessage],
@@ -559,16 +442,8 @@ extension AIChatViewModel {
         activeGroupId: inout String?,
         activeEntryId: inout String?
     ) async throws -> StreamResult {
-        // Track entries we've gotten empty responses from to avoid infinite loops.
         var emptyResponseEntries: Set<String> = []
 
-        // `provider` was built for the entry that was active at entry. After an
-        // empty-response advance (or a fallback inside streamWithGroupFallback)
-        // activeEntryId points at a DIFFERENT member, so the provider must be
-        // rebuilt for it: reusing the old object on the next lap sends the new
-        // entry's model name to the old vendor, and processStreamEvents would
-        // read the wrong provider's idle timeout and record Gemini thought
-        // signatures on the wrong instance.
         var currentProvider = provider
         var currentProviderEntry = activeEntryId
         func rebuildProviderIfEntryChanged() async {
@@ -600,13 +475,6 @@ extension AIChatViewModel {
                 provider: currentProvider
             )
 
-            // Empty-response detection: HTTP 200 + stream finished, but no text,
-            // no tool calls, no reasoning. Some providers (e.g. OpenAI gpt-5.5
-            // on long contexts) emit `finish_reason=stop` with zero output, which
-            // the provider maps to `.endTurn`. Treat any such "ghost" turn as
-            // empty regardless of the reported stopReason — only `.maxTokens` is
-            // excluded since it has its own surfaced error path. `.toolUse` is
-            // implicitly excluded because toolEntries would be non-empty.
             let hasReasoning = !(result.reasoningContent ?? "").isEmpty
             let isEmpty = result.assistantText.isEmpty && result.toolEntries.isEmpty
                 && !hasReasoning && !result.isStreamInterrupted
@@ -614,8 +482,6 @@ extension AIChatViewModel {
 
             guard isEmpty else { return result }
 
-            // Empty response — record this entry and force-fail so the next
-            // streamWithGroupFallback call advances to a different entry.
             let entryKey = activeEntryId ?? "unknown"
             logger.error("🔀ROUTE-CONTENT entry=\(entryKey) returned empty response, advancing")
             if let eid = activeEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
@@ -625,41 +491,21 @@ extension AIChatViewModel {
 
             emptyResponseEntries.insert(entryKey)
 
-            // Check if we've exhausted all entries
             if let gid = activeGroupId, let group = ProviderConfigStore.shared.group(for: gid) {
                 let available = group.memberEntryIds.filter { !emptyResponseEntries.contains($0) }
                 if available.isEmpty {
                     logger.error("🔀ROUTE-CONTENT all entries returned empty, giving up")
-                    return result  // Return the empty result — caller will surface the error
+                    return result
                 }
             } else {
-                return result  // No group context — can't fallback further
+                return result
             }
 
-            // Clear the incomplete in-flight tail before trying the next entry.
-            // [T-ios-stream-retry-text-disappear] Bound the clear to the
-            // uncommitted tail (>= committedBlockCount) so text/tool blocks
-            // already committed+persisted by earlier rounds of this loop stay on
-            // screen — the old unbounded removeAll wiped them from the UI on a
-            // mid-stream fallback even though they were still in the DB.
             await MainActor.run {
                 guard msgIdx < self.messages.count else { return }
                 AIChatViewModel.clearUncommittedStreamTail(self.messages[msgIdx], committedBlockCount: self.committedBlockCount)
             }
 
-            // Throw a fallbackable error so streamWithGroupFallback skips the
-            // current entry and picks the next one.
-            // We catch it immediately in the next loop iteration.
-            // But wait — streamWithGroupFallback creates its own triedEntries...
-            // We need to make the current entry "fail" from streamWithGroupFallback's
-            // perspective. The simplest way: temporarily disable the entry? No.
-            // Better: just call streamWithGroupFallback again — it starts fresh with
-            // triedEntries = {activeEntryId}. If the activeEntryId hasn't changed,
-            // it will try the same entry again.
-            //
-            // Fix: update activeEntryId to force streamWithGroupFallback to start
-            // from a different entry. We do this by finding the next available entry
-            // ourselves and updating the binding.
             if let gid = activeGroupId, let currentEid = activeEntryId,
                let group = ProviderConfigStore.shared.group(for: gid) {
                 let nextEid = ModelGroupRouter.nextFallback(
@@ -668,9 +514,6 @@ extension AIChatViewModel {
                 if let nextEid, !emptyResponseEntries.contains(nextEid) {
                     logger.info("🔀ROUTE-CONTENT manually advancing: \(currentEid) → \(nextEid)")
                     activeEntryId = nextEid
-                    // [T-ios-switch-model-fallback-clobber] A pending user switch owns
-                    // the binding; this path has the widest window (the whole empty
-                    // stream was consumed before it runs).
                     if let sid = sessionId, !pendingModelSwitch {
                         let binding = SessionModelBinding(
                             sessionId: sid,
@@ -692,13 +535,10 @@ extension AIChatViewModel {
 // MARK: - Provider still usable? [T-provider-live-check]
 
 // BEGIN ProviderAvailabilityRules
-/// Whether the provider instance behind a model entry can still be used, and
-/// what a request about to be sent should do when it cannot. Pure: no store,
-/// no view model - the callers pass in what they looked up.
+/// Whether the provider instance behind a model entry can still be used, and what a request about to be
+/// sent should do when it cannot.
 enum ProviderAvailabilityRules {
     /// Who a provider object was built for, remembered when it is built.
-    /// Removing a provider also removes its model entries, so by the time the
-    /// check fails the store can no longer say which model or provider it was.
     struct Identity: Equatable {
         let entryId: String
         let modelName: String
@@ -713,9 +553,7 @@ enum ProviderAvailabilityRules {
         case disabled
     }
 
-    /// Only these two make a provider unusable here. A hidden model entry is
-    /// a list-display choice and does not; neither does a missing model entry
-    /// on a provider that is still present and enabled.
+    /// Only these two make a provider unusable here.
     static func problem(instanceExists: Bool, instanceEnabled: Bool) -> Problem? {
         if !instanceExists { return .removed }
         if !instanceEnabled { return .disabled }
@@ -731,10 +569,8 @@ enum ProviderAvailabilityRules {
         case failExhausted
     }
 
-    /// What to do about an unusable provider. `candidate` is the router's next
-    /// member (already filtered to usable ones), nil when it has none.
-    /// `tried` holds every member this request has been on, so the same one is
-    /// never picked twice and the walk always ends.
+    /// What to do about an unusable provider. `candidate` is the router's next member (already filtered to
+    /// usable ones), nil when it has none.
     static func nextStep(hasGroup: Bool, candidate: String?, tried: Set<String>) -> Step {
         guard hasGroup else { return .failNoGroup }
         guard let candidate, !tried.contains(candidate) else { return .failExhausted }
@@ -770,12 +606,8 @@ extension AIChatViewModel {
             instanceId: entry.providerInstanceId, instanceLabel: label)
     }
 
-    /// The reason the provider behind `entryId` can no longer be used, or nil
-    /// when it can - or when nothing is known about it, which never blocks.
-    ///
-    /// Cost per request: one dictionary read, and `instance(for:)`, a scan of
-    /// the provider instances (tens at most). No I/O; all on the main actor
-    /// the caller is already on.
+    /// The reason the provider behind `entryId` can no longer be used, or nil when it can - or when nothing
+    /// is known about it, which never blocks.
     func providerProblem(forEntryId entryId: String?) -> (problem: ProviderAvailabilityRules.Problem, identity: ProviderAvailabilityRules.Identity)? {
         guard let entryId else { return nil }
         let store = ProviderConfigStore.shared
@@ -796,15 +628,8 @@ extension AIChatViewModel {
 // MARK: - Retry log (one run) [T-retry-log-sheet]
 
 // BEGIN RetryLogTypes
-/// One retry-related event of an agent run, for the yellow retry marker in
-/// front of "<name> is thinking…" and the details sheet it opens.
-///
-/// In memory only, for the current generation: the marker shows only WHILE a
-/// retry is under way (an event is still pending) and the log is dropped
-/// when the run ends - nothing is persisted on the message, and nothing is
-/// left in the bubble afterwards. The existing persisted
-/// `ChatMessage.streamInterruptCount` keeps being counted and synced as
-/// before; only its "↻ N" badge is gone.
+/// One retry-related event of an agent run, for the yellow retry marker in front of "<name> is
+/// thinking…" and the details sheet it opens.
 struct RetryLogEvent: Identifiable, Equatable {
     enum Kind: Equatable {
         /// A countdown before re-sending a request that failed to open.
@@ -834,9 +659,7 @@ struct RetryLogEvent: Identifiable, Equatable {
     var outcome: Outcome = .pending
 }
 
-/// The retry events of each conversation's current run, keyed by
-/// `AIChatViewModel.retryLogKey`. A run clears its key when it starts and
-/// drops it when it ends (a one-line summary goes to the log).
+/// The retry events of each conversation's current run, keyed by `AIChatViewModel.retryLogKey`.
 @MainActor
 final class RetryLogStore: ObservableObject {
     static let shared = RetryLogStore()
@@ -844,8 +667,7 @@ final class RetryLogStore: ObservableObject {
 
     func events(for key: String) -> [RetryLogEvent] { events[key] ?? [] }
 
-    /// A retry is under way: started, and not yet recovered, failed for good
-    /// or stopped. Drives the marker's visibility.
+    /// A retry is under way: started, and not yet recovered, failed for good or stopped.
     func isRetrying(key: String) -> Bool {
         events[key]?.contains { $0.outcome == .pending } ?? false
     }
@@ -860,8 +682,6 @@ final class RetryLogStore: ObservableObject {
     }
 
     /// Settle the run's still-pending events - all of them, or only `kind`.
-    /// The auto-retry ladder settles just its own rows: a stream interruption
-    /// before it may still recover through a model switch afterwards.
     func resolvePending(key: String, outcome: RetryLogEvent.Outcome, kind: RetryLogEvent.Kind? = nil) {
         func matches(_ e: RetryLogEvent) -> Bool { e.outcome == .pending && (kind == nil || e.kind == kind) }
         guard var list = events[key], list.contains(where: matches) else { return }
@@ -882,8 +702,7 @@ final class RetryLogStore: ObservableObject {
 // END RetryLogTypes
 
 extension AIChatViewModel {
-    /// Which conversation a retry event belongs to; also handed to the footer
-    /// that draws the marker. A draft with no session yet keys by this VM.
+    /// Which conversation a retry event belongs to; also handed to the footer that draws the marker.
     var retryLogKey: String { sessionId ?? "vm-\(vmInstanceId)" }
 
     /// "Model (Instance)", the same shape as the fallback trail lines.

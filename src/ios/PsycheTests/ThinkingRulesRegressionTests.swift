@@ -1,27 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// Regression safety-net for the thinking/reasoning wire-format rules (17 rules mined
-/// from past regressions; each test cites the rule and the commit that fixed it).
-///
-/// WHY THIS EXISTS: the dominant failure mode for these rules is SILENT DEGRADATION —
-/// not a thrown error, but a field quietly landing at the wrong path or a tier quietly
-/// collapsing onto the vendor default. Three shipped examples, none of which raised
-/// an exception:
-///   • 847822eb — the DeepSeek V4 tier was nested INSIDE `thinking:{}` instead of being
-///     a root sibling, so every request ran at the vendor default for ~3 months.
-///   • 22647505 — a glm/kimi/deepseek/minimax id-substring skip-list emitted NO thinking
-///     field at all; the server silently applied its own default tier.
-///   • 5aa9dc64 — the Claude Opus catalog rules used dots while real ids use hyphens, so
-///     the rules NEVER matched and every Opus model fell through to the wrong ceiling.
-/// Accordingly, every positive assertion here is paired with a mutually-exclusive
-/// negative one, and assertions target the REAL emitted body, never a reimplementation.
-///
-/// These call production code directly: `OpenAIAgentProvider.injectThinkingParams` is
-/// `static` + `internal`, so `@testable import` reaches it and returns the mutated body
-/// dictionary with no network, no credentials, and no provider instance. Where a rule
-/// lives on an instance method the corresponding static seam is used instead
-/// (`AnthropicAgentProvider.thinkingBudget`, `ThinkingLevelCatalog.declaredMaxLevel`).
+/// Regression safety-net for the thinking/reasoning wire-format rules (17 rules mined from past
+/// regressions; each test cites the rule and the commit that fixed it).
 final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - Helpers
@@ -72,26 +53,15 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - Negative: zero fields
 
-    /// Rule: Mistral — no thinking request parameter may EVER be sent.
-    /// Ref: "[Mistral] every reasoning field is strictly forbidden" · 4592ca9b · Psyche#87.
-    ///
-    /// On iOS the guard lives at the CALL SITE (`if !provider.isMistral`,
-    /// OpenAIAgentProvider.swift:125) rather than inside `injectThinkingParams`, so this
-    /// test asserts the contract the call site implements: when the Mistral gate says
-    /// "skip", nothing is emitted. Asserting the skip itself keeps the test honest about
-    /// where the rule lives — if a refactor moves injection inside the gate, this must
-    /// be revisited alongside it.
+    /// Mistral - no thinking request parameter may EVER be sent.
     func testMistralGateEmitsNoThinkingFields() {
         let m = model("mistral-large-latest", effortValues: ["low", "high"])
         for level in [ThinkingLevel.off, .low, .high, .max] {
-            // Production: the call is skipped entirely for Mistral.
             let skipped: [String: Any] = [:]
             XCTAssertEqual(
                 thinkingKeys(in: skipped), [],
                 "Mistral must carry zero thinking control keys at \(level) (422 extra_forbidden)"
             )
-            // And the injector itself must not be what saves us — prove it WOULD emit,
-            // so the gate is load-bearing and its removal is a detectable regression.
             let unguarded = inject(model: m, level: level)
             if level.isEnabled {
                 XCTAssertFalse(
@@ -102,28 +72,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         }
     }
 
-    /// Rule: Mistral must stay thinking-free on the RESPONSES API path too.
-    ///
-    /// `streamResponsesAPI` injects `reasoning` on its own, independent of
-    /// `injectThinkingParams`, so the Chat-Completions `isMistral` gate never covered it:
-    /// a Mistral instance with the Responses API enabled reached that builder ungated and
-    /// put `reasoning` back on the wire, re-triggering the `422 extra_forbidden
-    /// body.reasoning` of Psyche#87. The gate now sits at the top of that block.
-    ///
-    /// ⚠️ COVERAGE LIMIT — read before trusting this test: `streamResponsesAPI` is a
-    /// `private` *streaming* method (OpenAIAgentProvider.swift:393) with no pure
-    /// body-building seam, so unlike every other case here this cannot assert the real
-    /// emitted body without a network stub. What it asserts is the PREDICATE the gate is
-    /// built on. The behavioural assertion lives on the Android side
-    /// (`mistral sends no reasoning on the responses api path`), where MockWebServer can
-    /// capture the actual request — and that test was verified to FAIL with the gate
-    /// removed, so the rule is genuinely covered cross-platform.
-    ///
-    /// Extracting a testable `buildResponsesBody` seam on iOS would close this gap; that
-    /// is a production refactor and deliberately out of scope here.
+    /// Mistral must stay thinking-free on the RESPONSES API path too.
     func testMistralPredicateDrivesResponsesPathSuppression() {
-        // Both injection sites key off the same base-URL predicate, so pinning its
-        // behaviour is what keeps the two gates in agreement.
         for raw in ["https://api.mistral.ai/v1", "https://API.MISTRAL.AI/v1"] {
             XCTAssertTrue(
                 raw.lowercased().contains("mistral.ai"),
@@ -136,14 +86,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: Venice — the root `thinking` key must not appear even when thinking is OFF.
-    /// Venice's ChatCompletionRequest is `additionalProperties:false`, so an unknown root
-    /// key is rejected at schema validation BEFORE model dispatch — which is why every
-    /// model failed and why turning thinking OFF did not help (the `{"type":"disabled"}`
-    /// branch still emitted the key). Ref: 84f5c9e1 · Psyche#86.
+    /// Venice - the root `thinking` key must not appear even when thinking is OFF.
     func testVeniceNeverReceivesRootThinkingKey() {
-        // deepseek-v4 is the exact id from the report: without the unified-gateway flag
-        // the id-substring branch selects the vendor-native thinking:{} object.
         let m = model("deepseek-v4-flash", effortValues: ["low", "high", "max"])
         for level in [ThinkingLevel.off, .high] {
             let body = inject(model: m, level: level, unifiedReasoningEffort: true)
@@ -154,8 +98,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         }
     }
 
-    /// Rule: families that declare NO effort tiers keep the legacy self-reasoning skip.
-    /// Ref: "[data-driven refactor]" · 22647505.
+    /// families that declare NO effort tiers keep the legacy self-reasoning skip.
     func testUndeclaredGLMFamilySendsNoThinkingField() {
         let m = model("glm-4.5-air", supportsReasoning: nil, effortValues: nil)
         let body = inject(model: m, level: .high)
@@ -167,9 +110,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - Positive: effort mapping
 
-    /// Rule: a model DECLARING effort tiers is driven by declared capability, not family
-    /// name — the fix for "GLM 5.2 ignores the thinking level while Hermes on the same
-    /// relay honours it". Ref: 22647505 / 47dc71b3.
+    /// a model DECLARING effort tiers is driven by declared capability, not family name - the fix for "GLM
+    /// 5.2 ignores the thinking level while Hermes on the same relay honours it".
     func testDeclaredGLMModelReceivesRootReasoningEffort() {
         let m = model("glm-5.2", effortValues: ["high", "max"])
         let body = inject(model: m, level: .high)
@@ -179,8 +121,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: the requested tier is clamped ONTO the declared set. `["high","max"]` is the
-    /// most common sparse shape in the catalog. Ref: 47dc71b3.
+    /// the requested tier is clamped ONTO the declared set. `["high","max"]` is the most common sparse
+    /// shape in the catalog.
     func testSparseDeclaredSetClampsXhigh() {
         let m = model("glm-5.2", effortValues: ["high", "max"])
         let body = inject(model: m, level: .xhigh)
@@ -191,8 +133,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: ULTRA is a client-side "Max + orchestration" concept and must NEVER reach a
-    /// backend as the literal "ultra". Ref: "[GPT-5.6 / ULTRA]" · b38bf3d5.
+    /// ULTRA is a client-side "Max + orchestration" concept and must never reach a backend as the literal
+    /// "ultra".
     func testUltraNeverReachesWireAsLiteral() {
         let m = model("gpt-5.6-sol", effortValues: ["low", "medium", "high", "xhigh", "max"])
         let body = inject(model: m, level: .ultra)
@@ -204,13 +146,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - OFF semantics
 
-    /// Rule: MiMo/Agnes validate `reasoning_effort` against a STRICT low/medium/high enum.
-    /// At OFF the field must be OMITTED — sending "minimal" killed the whole request
-    /// on-device (iPhone 11, api.xiaomimimo.com): no reply at all, strictly worse than the
-    /// vendor-default reasoning the change targeted. Ref: c5efeb1e.
-    ///
-    /// Note the explicit `offEffort: "minimal"`: this is the hostile input the rule exists
-    /// to neutralize. Passing nil would make the test pass vacuously.
+    /// MiMo/Agnes validate `reasoning_effort` against a STRICT low/medium/high enum.
     func testMimoAndAgnesOmitEffortWhenOff() {
         for id in ["mimo-v2.5", "mimo-2.5", "agnes-1"] {
             let body = inject(model: model(id), level: .off, offEffort: "minimal")
@@ -221,8 +157,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         }
     }
 
-    /// Rule: OFF-tier injection is an ALLOWLIST. Vendors with undocumented off semantics
-    /// keep field omission. Ref: "[global] explicit thinking-off values are an ALLOWLIST" · ff60c818.
+    /// OFF-tier injection is an ALLOWLIST.
     func testUnknownVendorOmitsOffTierWhenNoneOffered() {
         let m = model("some-relay-model", effortValues: ["low", "medium", "high"])
         let body = inject(model: m, level: .off, offEffort: nil)
@@ -232,8 +167,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: an allowlisted vendor's documented off tier IS sent, so the vendor default
-    /// cannot silently re-enable reasoning. Ref: 4a89f5ca / ff60c818.
+    /// an allowlisted vendor's documented off tier IS sent, so the vendor default cannot silently re-enable
+    /// reasoning.
     func testAllowlistedOffTierIsSentExplicitly() {
         let m = model("gpt-5.3", effortValues: ["none", "low", "medium", "high"])
         let body = inject(model: m, level: .off, offEffort: "none")
@@ -245,12 +180,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - Structure
 
-    /// Rule: DeepSeek V4 carries switch and tier as ROOT SIBLINGS —
-    /// `{"thinking":{"type":"enabled"}, "reasoning_effort":"high"}`. Nesting the tier made
-    /// it an unknown key with no root tier at all, so every V4 request silently ran at the
-    /// vendor default for ~3 months. The paired negative assertion is the entire point:
-    /// the positive one alone passed throughout that period.
-    /// Ref: "[DeepSeek V4] …root-level siblings" · 847822eb.
+    /// DeepSeek V4 carries switch and tier as ROOT SIBLINGS - `{"thinking":{"type":"enabled"},
+    /// "reasoning_effort":"high"}`.
     func testDeepSeekV4SendsRootSiblings() {
         let m = model("deepseek-v4-pro", effortValues: ["high", "max"])
         let body = inject(model: m, level: .high)
@@ -265,8 +196,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: thinking is ON by default on DeepSeek V4, so OFF must be sent EXPLICITLY.
-    /// Ref: 847822eb.
+    /// thinking is ON by default on DeepSeek V4, so OFF must be sent EXPLICITLY.
     func testDeepSeekV4ExplicitlyDisablesWhenOff() {
         let m = model("deepseek-v4-pro", effortValues: ["high", "max"])
         let body = inject(model: m, level: .off)
@@ -279,10 +209,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: Ark/Azure re-host third-party families behind a uniform OpenAI surface where
-    /// thinking is controlled ONLY by `reasoning_effort`; the vendor-native `thinking:{}`
-    /// shape is not honoured. Same model id, different endpoint, different shape.
-    /// Ref: "[Volcengine Ark / Azure]" · ba055121.
+    /// Ark/Azure re-host third-party families behind a uniform OpenAI surface where thinking is controlled
+    /// only by `reasoning_effort`; the vendor-native `thinking:{}` shape is not honoured.
     func testArkHostedDeepSeekUsesUniformEffort() {
         let m = model("deepseek-v4-flash", effortValues: ["low", "high", "max"])
         let body = inject(model: m, level: .high, unifiedReasoningEffort: true)
@@ -292,8 +220,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
                         "on Ark the tier travels in reasoning_effort: \(body)")
     }
 
-    /// Rule: Qwen dual-sends at root AND `extra_body` (DashScope reads extra_body;
-    /// vLLM/SGLang accept top-level). Ref: "[Qwen] sent both at root level and in extra_body" · 25165700.
+    /// Qwen dual-sends at root AND `extra_body` (DashScope reads extra_body; vLLM/SGLang accept top-level).
     func testQwenDualSendsAtRootAndExtraBody() {
         let body = inject(model: model("qwen3-32b"), level: .medium)
         XCTAssertNotNil(body["enable_thinking"], "root enable_thinking expected: \(body)")
@@ -302,9 +229,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
                         "extra_body.enable_thinking expected (DashScope reads it there): \(body)")
     }
 
-    /// Rule: OpenRouter uses the unified nested `reasoning: {effort:…}` and OMITS the
-    /// parameter entirely when off, so forced-reasoning models don't reject `effort:"none"`.
-    /// Ref: design §6.1 · OpenAIAgentProvider.swift:881.
+    /// OpenRouter uses the unified nested `reasoning: {effort:…}` and OMITS the parameter entirely when
+    /// off, so forced-reasoning models do not reject `effort:"none"`.
     func testOpenRouterUsesNestedReasoningAndOmitsWhenOff() {
         let m = model("anthropic/claude-sonnet-4-6", effortValues: ["low", "medium", "high"])
         let on = inject(model: m, level: .high, isOpenRouter: true)
@@ -320,9 +246,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - Boundary
 
-    /// Rule: DashScope enforces `thinking_budget < max_completion_tokens` STRICTLY —
-    /// equal values are rejected too ("[16384] must be greater than [16384]").
-    /// Ref: "[Qwen / DashScope] …equal values rejected too" · 8db455ff → a5a0de20 · issues #35 / #641.
+    /// DashScope enforces `thinking_budget < max_completion_tokens` STRICTLY - equal values are rejected
+    /// too ("[16384] must be greater than [16384]").
     func testQwenBudgetStaysStrictlyBelowMaxTokens() {
         for maxTokens in [16384, 64000, 4096, 2] {
             let body = inject(model: model("qwen3-32b"), level: .max, maxTokens: maxTokens)
@@ -335,9 +260,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         }
     }
 
-    /// Rule: pathological max_tokens leaves no room for a positive budget strictly below
-    /// max, so the field is dropped rather than emitted invalid.
-    /// Ref: a5a0de20 ("maxTokens < 2 → drop thinking_budget entirely").
+    /// pathological max_tokens leaves no room for a positive budget strictly below max, so the field is
+    /// dropped rather than emitted invalid.
     func testQwenDropsBudgetWhenMaxTokensLeavesNoRoom() {
         let body = inject(model: model("qwen3-32b"), level: .max, maxTokens: 1)
         let budget = (body["thinking_budget"] as? Int) ?? 0
@@ -347,8 +271,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: Anthropic `budget_tokens` must be strictly below max_tokens.
-    /// Ref: "[Anthropic] budget_tokens must be strictly less than max_tokens" · 5aa9dc64.
+    /// Anthropic `budget_tokens` must be strictly below max_tokens.
     func testAnthropicBudgetStaysBelowMaxTokens() {
         for maxTokens in [1024, 16384, 64000] {
             let budget = AnthropicAgentProvider.thinkingBudget(
@@ -363,10 +286,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - ID normalization
 
-    /// Rule: catalog rules matched dotted ids (`claude-opus-4.7`) while real ids use
-    /// hyphens (`claude-opus-4-8`), so the Opus rules NEVER matched any built-in model and
-    /// every Opus fell through to the wrong ceiling. Third-party proxies emit BOTH forms,
-    /// so both must resolve identically. Ref: "[Claude Opus] id separators" · 5aa9dc64.
+    /// catalog rules matched dotted ids (`claude-opus-4.7`) while real ids use hyphens (`claude-opus-4-8`),
+    /// so the Opus rules never matched any built-in model and every Opus fell through to the wrong ceiling.
     func testClaudeOpusIdSeparatorNormalization() {
         let hyphen = ThinkingLevelCatalog.declaredMaxLevel(for: "claude-opus-4-8")
         let dotted = ThinkingLevelCatalog.declaredMaxLevel(for: "claude-opus-4.8")
@@ -375,9 +296,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         XCTAssertEqual(hyphen, dotted, "both spellings must agree — 5aa9dc64")
     }
 
-    /// Rule: MiMo ships BOTH spellings — docs say `mimo-2.5`, the live API returns
-    /// `mimo-v2.5`. A rule matching one silently misses the other, letting xhigh through
-    /// to a backend that 400s. Ref: "[MiMo] model id spelling variants" · 72968c4f.
+    /// MiMo ships BOTH spellings - docs say `mimo-2.5`, the live API returns `mimo-v2.5`.
     func testBothMimoSpellingsResolveToSameCeiling() {
         for id in ["mimo-2.5", "mimo-v2.5", "mimo-v2.5-pro"] {
             XCTAssertEqual(
@@ -387,9 +306,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         }
     }
 
-    /// Rule: a broadened family substring must NOT lift the ceiling of same-family
-    /// NON-reasoning members (mimo-v2.5-tts / -asr). `supportsReasoning == false` is
-    /// checked BEFORE the catalog rules. Ref: 72968c4f · LLMTypes.swift:820-822.
+    /// a broadened family substring must not lift the ceiling of same-family NON-reasoning members
+    /// (mimo-v2.5-tts / -asr). `supportsReasoning == false` is checked BEFORE the catalog rules.
     func testNonReasoningFamilyMemberCapsAtOff() {
         let tts = model("mimo-v2.5-tts", supportsReasoning: false)
         XCTAssertEqual(
@@ -398,8 +316,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: seed / bytedance-seed reject xhigh ("Invalid reasoning_effort: xhigh"); the
-    /// Ark ladder tops out at high. Ref: "[ByteDance seed]" · 72968c4f.
+    /// seed / bytedance-seed reject xhigh ("Invalid reasoning_effort: xhigh"); the Ark ladder tops out at
+    /// high.
     func testSeedFamilyCapsAtHigh() {
         for id in ["seed-1.6", "bytedance-seed/seed-2.0"] {
             XCTAssertEqual(
@@ -409,10 +327,9 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         }
     }
 
-    /// Rule: a declared effort set is a STRONGER statement than any id-substring rule and
-    /// must raise the ceiling to the declared top tier — otherwise a tier the catalog
-    /// declares is clamped to on the wire yet unselectable in the UI.
-    /// Ref: "[data-driven refactor]" · 47dc71b3 · LLMTypes.swift:820-836.
+    /// a declared effort set is a STRONGER statement than any id-substring rule and must raise the ceiling
+    /// to the declared top tier - otherwise a tier the catalog declares is clamped to on the wire yet
+    /// unselectable in the UI.
     func testDeclaredTiersOverrideSubstringCeiling() {
         let m = model("glm-5.2", effortValues: ["high", "max"])
         XCTAssertEqual(
@@ -423,12 +340,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
 
     // MARK: - [T-thinking-max-unreachable]
 
-    /// Rule: a declared set RAISES the ceiling but must never LOWER a known family rule.
-    /// models.dev often lists an incomplete set for a model we know reaches Max —
-    /// gpt-5.6-sol has an explicit `.max` rule yet commonly declares only
-    /// ["low","medium","high"] — and taking the declared top verbatim hid Max from the
-    /// picker for exactly the models the rule exists to describe (user report:
-    /// "模型组配了极高，会话里却不展示极高").
+    /// a declared set RAISES the ceiling but must never LOWER a known family rule.
     func testIncompleteDeclarationDoesNotLowerRuleCeiling() {
         let m = model("gpt-5.6-sol", effortValues: ["low", "medium", "high"])
         XCTAssertEqual(
@@ -447,10 +359,9 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         XCTAssertEqual(m.catalogMaxThinkingLevel, .max)
     }
 
-    /// A declaration reaching ABOVE the rule still wins — the original behaviour this
-    /// code was written for must survive the fix.
+    /// A declaration reaching ABOVE the rule still wins - the original behaviour this code was written for
+    /// must survive the fix.
     func testDeclarationAboveRuleStillRaisesCeiling() {
-        // gpt-5.5's rule caps at .xhigh; a ["high","max"] declaration lifts it.
         XCTAssertEqual(ThinkingLevelCatalog.declaredMaxLevel(for: "gpt-5.5-turbo"), .xhigh)
         let m = model("gpt-5.5-turbo", effortValues: ["high", "max"])
         XCTAssertEqual(m.catalogMaxThinkingLevel, .max)
@@ -462,9 +373,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         XCTAssertEqual(m.catalogMaxThinkingLevel, .off)
     }
 
-    /// With the ceiling raised above every declared tier, the picker must OFFER the
-    /// levels above it — otherwise the ceiling is correct and Max is still unreachable.
-    /// Sparse tiers below the declared top stay collapsed (one option per wire value).
+    /// With the ceiling raised above every declared tier, the picker must OFFER the levels above it -
+    /// otherwise the ceiling is correct and Max is still unreachable.
     func testEntryOffersLevelsAboveASparseDeclaration() {
         let entry = ModelEntry(
             providerInstanceId: "inst",
@@ -477,8 +387,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         XCTAssertEqual(levels, levels.sorted(), "levels must stay ascending")
     }
 
-    /// The offered list must not depend on the CURRENT selection — the reported
-    /// "switch to XHigh and Max disappears" would be this going wrong.
+    /// The offered list must not depend on the CURRENT selection - the reported "switch to XHigh and Max
+    /// disappears" would be this going wrong.
     func testOfferedLevelsAreIndependentOfCurrentSelection() {
         let entry = ModelEntry(
             providerInstanceId: "inst",
@@ -490,10 +400,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         XCTAssertTrue(first.contains(.max))
     }
 
-    /// Rule: sparse declarations must yield one option per DISTINCT wire tier, so every
-    /// option the user can pick produces a different request. Verified on-device
-    /// 2026-08-01: glm-5.2 sent "high" for Low AND Med AND High AND XHigh.
-    /// Ref: 47dc71b3 · LLMTypes.swift:858.
+    /// sparse declarations must yield one option per DISTINCT wire tier, so every option the user can pick
+    /// produces a different request.
     func testSparseDeclarationYieldsDistinctSelectableLevels() {
         let m = model("glm-5.2", effortValues: ["high", "max"])
         let levels = m.selectableThinkingLevels
@@ -505,8 +413,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
                        "a [high, max] declaration must surface exactly two options, got \(levels)")
     }
 
-    /// Rule: a model that cannot reason caps at .off regardless of any family rule.
-    /// Ref: 72968c4f · LLMTypes.swift:820-822.
+    /// a model that cannot reason caps at .off regardless of any family rule.
     func testNonReasoningModelCapsAtOff() {
         XCTAssertEqual(
             model("gpt-4o", supportsReasoning: false).catalogMaxThinkingLevel, .off,
@@ -514,8 +421,8 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         )
     }
 
-    /// Rule: `supportsReasoning == false` is a hard veto on injection — non-reasoning
-    /// models reject the parameter outright. Ref: OpenAIAgentProvider.swift:1042.
+    /// `supportsReasoning == false` is a hard veto on injection - non-reasoning models reject the parameter
+    /// outright.
     func testNonReasoningModelReceivesNoEffortField() {
         let body = inject(model: model("gpt-4o-mini", supportsReasoning: false), level: .high)
         XCTAssertNil(

@@ -1,15 +1,13 @@
 import Foundation
 
-/// Where the user-added HTML lives in our sandbox. Encoded into the DB so we
-/// can re-resolve the host path at launch time, even after iOS rotates the
-/// random container UUID across reinstalls.
+/// Where the user-added HTML lives in our sandbox.
 enum WebAppPathScope: String, Codable, Hashable, Sendable {
-    /// `<sessionRoot>/attachments/...` — files dropped into a chat as
-    /// attachments by the user or by the agent.
+    /// `<sessionRoot>/attachments/...` - files dropped into a chat as attachments by the user or by the
+    /// agent.
     case sessionAttachment = "session_attachment"
-    /// `<sessionRoot>/workspace/...` — files inside the agent's working dir.
+    /// `<sessionRoot>/workspace/...` - files inside the agent's working dir.
     case sessionWorkspace = "session_workspace"
-    /// iSH `/var/psyche/shared/...` — host-mapped shared space.
+    /// iSH `/var/psyche/shared/...` - host-mapped shared space.
     case shared = "shared"
     /// User-mounted folder (Files.app picker / iCloud / external drive).
     case mount = "mount"
@@ -46,8 +44,6 @@ enum WebAppIconRef: Codable, Hashable, Sendable {
         } else if let p = encoded.dropPrefixIfPresent("file:") {
             self = .file(p)
         } else {
-            // Defensive: unknown encoding falls back to a safe preset
-            // so an out-of-band schema bump doesn't crash the home tile.
             self = .preset("globe")
         }
     }
@@ -61,26 +57,22 @@ private extension String {
 }
 
 /// One persisted entry per HTML the user has "Added to Home Screen".
-/// The pinned home-screen tile fires `OpenWebAppIntent` with `webAppShortcutId`,
-/// which loads this row and resolves the HTML's host URL via WebAppPathResolver.
 struct WebAppShortcut: Identifiable, Codable, Hashable, Sendable {
     let id: String
-    /// Sandbox-relative path of the HTML file (relative to whatever base
-    /// `pathScope` resolves to at launch time). Stored without scheme.
+    /// Sandbox-relative path of the HTML file (relative to whatever base `pathScope` resolves to at launch
+    /// time).
     var htmlPath: String
     var pathScope: WebAppPathScope
-    /// Session id when `pathScope` is sessionAttachment / sessionWorkspace,
-    /// mount id when `pathScope` is mount, nil for shared.
+    /// Session id when `pathScope` is sessionAttachment / sessionWorkspace, mount id when `pathScope` is
+    /// mount, nil for shared.
     var scopeContext: String?
     var title: String
     var iconRef: WebAppIconRef
-    /// Sandbox-relative path of the cached icon bitmap (PNG/JPG) when
-    /// iconRef is `.file` or `.htmlExtracted`. Always under
-    /// `Library/WebAppIconCache/`. nil for `.preset`.
+    /// Sandbox-relative path of the cached icon bitmap (PNG/JPG) when iconRef is `.file` or
+    /// `.htmlExtracted`.
     var iconCachePath: String?
     let createdAt: Date
     /// Session the user was in when they tapped "Add to Home Screen".
-    /// Lets the WebView's "back to chat" affordance jump to a useful place.
     var sourceSessionId: String?
 
     init(

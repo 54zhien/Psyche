@@ -1,8 +1,6 @@
 //
 //  SkillStore+ZipReader.swift
-//  PsycheApp
-//
-//  Minimal in-memory ZIP reader for SkillStore (split from SkillStore.swift).
+//  Psyche
 //
 
 import Foundation

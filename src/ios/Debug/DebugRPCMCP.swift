@@ -1,23 +1,12 @@
 #if DEBUG
 import Foundation
 
-/// [T-debug-mcp-rpc] Debug JSON-RPC surface for MCP server configuration.
-///
-/// Motivation: MCPStore loads `servers.json` into memory once (init / MCP
-/// screen onAppear). Writing the file directly via debug.writeFile does NOT
-/// refresh the in-memory list, so a staged config never takes effect until the
-/// user opens the MCP screen or relaunches. These methods go through
-/// MCPStore's own import/delete API, which updates the @Published list AND
-/// persists servers.json — so a test harness can stage MCP config and have it
-/// live immediately (used for the iSH mm-leak MCP stress test).
-///
-/// All methods are @MainActor (MCPStore is @MainActor); the dispatcher hops
-/// via `await MainActor.run { ... }`.
+/// Debug JSON-RPC surface for MCP server configuration.
 @MainActor
 enum DebugRPCMCP {
 
-    /// `debug.mcp.list` → the current in-memory server list (what's actually
-    /// active), each with transport + enabled state.
+    /// `debug.mcp.list` → the current in-memory server list (what's actually active), each with transport +
+    /// enabled state.
     static func list() -> [String: Any] {
         let servers = MCPStore.shared.servers.map { s -> [String: Any] in
             var d: [String: Any] = [
@@ -37,10 +26,8 @@ enum DebugRPCMCP {
         return ["count": servers.count, "servers": servers]
     }
 
-    /// `debug.mcp.import` → import server(s) from a Claude-style JSON blob
-    /// (`{"mcpServers": {...}}` or a bare `{...}` map). Upserts by name into the
-    /// live list and persists servers.json. Returns the imported ids.
-    /// Params: { json: string }  (the raw config text)
+    /// `debug.mcp.import` → import server(s) from a Claude-style JSON blob (`{"mcpServers": {...}}` or a
+    /// bare `{...}` map).
     static func importJSON(params: [String: Any]) throws -> [String: Any] {
         guard let json = params["json"] as? String, !json.isEmpty else {
             throw DebugRPCErr(-32602, "Missing required 'json' (string): the MCP config text, e.g. {\"mcpServers\": {...}}.")
@@ -55,7 +42,6 @@ enum DebugRPCMCP {
     }
 
     /// `debug.mcp.delete` → remove a server by id from the live list + file.
-    /// Params: { id: string }
     static func delete(params: [String: Any]) throws -> [String: Any] {
         guard let id = params["id"] as? String, !id.isEmpty else {
             throw DebugRPCErr(-32602, "Missing required 'id' (string): the server name to delete.")

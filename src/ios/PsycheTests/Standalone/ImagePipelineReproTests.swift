@@ -1,36 +1,4 @@
 #!/usr/bin/env swift
-// [T-image-repro] Image-pipeline reproduction suite (iOS).
-//
-// Runs the REAL image code paths on generated images and records what each
-// stage does to the bytes: ingest (resize / re-encode / MIME), the copies
-// written to disk, the live-turn message, the message rebuilt after a reload,
-// and what every provider serializer puts on the wire. It answers whether the
-// earlier static analysis (propositions P-i1..P-i9) matches what the code actually does.
-//
-// How "real code" is achieved without linking the app (device-only deps):
-//   * Whole production files are compiled as-is where they stand alone:
-//     Providers/AgentProvider.swift, Agent/Chat/ChatStoreModels.swift,
-//     Providers/LLMTypes.swift, ProviderTypes.swift, ThinkingLevelCatalog.swift,
-//     Gemini/GeminiWireFormat.swift, plus a SwiftAnthropic subset (Parameters,
-//     ResponseModels, Model) from the SPM checkout.
-//   * Everything else is EXTRACTED from the current sources at run time - whole
-//     declarations by brace matching, inline blocks between two anchors - and
-//     compiled into stand-in containers (AIChatViewModel, ChatStore, the four
-//     agent providers, RequestBodyPatcher). Nothing is copied into this file;
-//     every anchor must still match the tree or the suite fails with DRIFT.
-//   * The harness is built for Mac Catalyst (arm64-apple-ios17.0-macabi) so
-//     UIKit / ImageIO behave as on iOS. Not the iPhone itself - see the report.
-//
-// Two kinds of checks:
-//   (A) characterization - asserts TODAY's behaviour; passing = the problem is
-//       reproduced. Printed as ✅ / ❌.
-//   (B) desired behaviour - what the fixed pipeline must do. Fails today, so it
-//       prints "⚠️ KNOWN GAP" and does not fail the suite. When a fix lands the
-//       line turns into "✅ (gap closed)" - then promote it to a hard check.
-//
-// Run:   swift src/ios/PsycheTests/Standalone/ImagePipelineReproTests.swift
-// Env:   IMG_REPRO_KEEP=1 keeps the build dir; IMG_REPRO_JSON=<path> writes the
-//        raw measurements as JSON.
 import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -74,13 +42,12 @@ func src(_ rel: String) -> String {
 
 // MARK: - Swift-aware declaration extraction
 
-/// Index just past the matching close brace of the `{` at `open`, skipping
-/// string literals (incl. interpolation and multi-line), raw strings and comments.
+/// Index just past the matching close brace of the `{` at `open`, skipping string literals (incl.
+/// interpolation and multi-line), raw strings and comments.
 func matchBrace(_ s: [Character], from open: Int) -> Int? {
     var i = open
     var depth = 0
     func skipString(_ start: Int) -> Int {
-        // returns index after the closing quote of the string starting at `start`
         var hashes = 0
         var j = start
         while j < s.count, s[j] == "#" { hashes += 1; j += 1 }
@@ -88,12 +55,10 @@ func matchBrace(_ s: [Character], from open: Int) -> Int? {
         j += multi ? 3 : 1
         while j < s.count {
             if s[j] == "\\" {
-                // escape or interpolation (raw strings need \#)
                 var k = j + 1
                 var h = 0
                 while k < s.count, s[k] == "#", h < hashes { h += 1; k += 1 }
                 if h == hashes, k < s.count, s[k] == "(" {
-                    // interpolation: balance parens, recursing into nested strings
                     var p = 0
                     var m = k
                     while m < s.count {
@@ -155,11 +120,10 @@ func decl(_ file: String, _ anchor: String) -> String {
     guard let r = text.range(of: anchor) else { drift.append("\(file): `\(anchor)`"); return "" }
     let lineStart = text[..<r.lowerBound].lastIndex(of: "\n").map { text.index(after: $0) } ?? text.startIndex
     let chars = Array(text[lineStart...])
-    // a stored property on one line has no body
     let firstLine = String(chars.prefix { $0 != "\n" })
     let words = firstLine.split(separator: " ").map(String.init)
     let isProperty = words.contains("let") || words.contains("var")
-    var codeOnly = ""          // the first line with string-literal contents removed
+    var codeOnly = ""
     var inString = false, escaped = false
     for c in firstLine {
         if inString {
@@ -170,7 +134,6 @@ func decl(_ file: String, _ anchor: String) -> String {
     guard let open = chars.firstIndex(of: "{"), var end = matchBrace(chars, from: open) else {
         drift.append("\(file): unbalanced `\(anchor)`"); return ""
     }
-    // `static let x: T = { ... }()` — keep the call
     if isProperty, end + 1 < chars.count, chars[end] == "(", chars[end + 1] == ")" { end += 2 }
     return String(chars[0..<end])
 }
@@ -185,8 +148,8 @@ func block(_ file: String, from: String, through: String) -> String {
     let lineEnd = text[b.upperBound...].firstIndex(of: "\n") ?? text.endIndex
     return String(text[lineStart..<lineEnd])
 }
-/// Require a literal to still be in the file (for checks on inline code that
-/// cannot be executed in isolation).
+/// Require a literal to still be in the file (for checks on inline code that cannot be executed in
+/// isolation).
 func guardLiteral(_ file: String, _ literal: String) -> Bool {
     let ok = src(file).contains(literal)
     if !ok { drift.append("\(file): literal `\(literal.prefix(80))`") }
@@ -232,7 +195,6 @@ import SwiftAnthropic
 """
 func emit(_ s: String) { out += s + "\n" }
 
-// --- AIChatViewModel stand-in: static image helpers + request budget + attachment paths
 emit("final class AIChatViewModel {")
 emit("    var sessionId: String? = HarnessEnv.sessionId")
 emit("    var transientNotice: String?")
@@ -262,8 +224,6 @@ for (f, a) in [
     (ATT, "func processAttachments("),
 ] { emit(decl(f, a)) }
 
-// Send path (AIChatViewModel+Send.swift, inside send()): the per-image block,
-// verbatim, wrapped with the locals it reads.
 let sendBlock = block(SND, from: "                if attachment.kind == .image {\n                    if inlinedImages < inlineBudget {",
                       through: "                        logger.info(\"📎[SEND-ASYNC]   image not inlined (count budget")
 emit("""
@@ -281,7 +241,6 @@ emit("""
     }
 """)
 
-// read_image live-turn bytes (ConcurrentTools.swift), verbatim.
 let readImageBlock = block(CT, from: "                let inferenceData: Data\n", through: "                    resizedH = originalH")
 emit("""
     func readImageLive(fileData: Data, uiImage: UIImage) -> (data: Data, w: Int, h: Int, mime: String) {
@@ -295,7 +254,6 @@ emit("""
     }
 """)
 
-// browser_use live-turn bytes (ConcurrentTools.swift), verbatim.
 emit("""
     static func psycheBrowserPersistentDir(for sid: String) -> URL {
         HarnessEnv.root.appendingPathComponent("PsycheChat/psyche/\\(sid)/browser")
@@ -308,8 +266,6 @@ emit("""
     }
 """)
 
-// Tool snapshot persistence (ConcurrentTools.swift): browser_use and read_image
-// saveMedia calls, verbatim.
 emit("""
     func persistBrowserSnapshot(imageData: Data, sid: String, toolImageLinuxPath: String?) async -> MediaRef {
     \(block(CT, from: "                let ref = await ChatStore.shared.saveMedia(\n                    data: imageData, mimeType: \"image/jpeg\", sessionId: sid,", through: "                )"))
@@ -321,7 +277,6 @@ emit("""
     }
 """)
 
-// Message persistence (Persistence.swift): which bytes a part's mediaRef points to.
 emit("""
     func persistedToolResultRef(imgData: Data?, snapshotRef: MediaRef?) -> MediaRef? {
         struct SnapshotShim { let mediaRef: MediaRef? }
@@ -335,7 +290,6 @@ emit("""
     }
 """)
 
-// Takeover (BackgroundTask.swift): the message it appends, verbatim.
 emit("""
     var agentHistory: [AgentMessage] = []
     static var psycheBrowserLinuxDir: String { "/var/psyche/browser" }
@@ -347,12 +301,10 @@ emit("""
 """)
 emit("}")
 
-// --- AttachmentMeta / InputAttachment / PastePlaceholder
 emit(decl(CM, "struct AttachmentMeta: Identifiable, Equatable {"))
 emit(decl(CM, "struct InputAttachment: Identifiable {"))
 emit(decl(ATT, "enum PastePlaceholder {"))
 
-// --- ChatStore stand-in: saveMedia + resolver (real code)
 emit("actor ChatStore {")
 emit("    static let shared = ChatStore()")
 emit("    let psycheBaseURL: URL = HarnessEnv.root.appendingPathComponent(\"PsycheChat/psyche\")")
@@ -363,22 +315,18 @@ emit(decl(MEDIA, "    func mediaFileURLResolver() -> (MediaRef) -> URL {"))
 emit(decl(HELP, "static func fileExtension(for mimeType: String) -> String {"))
 emit("}")
 
-// --- Rebuild after reload (RawMessage+Conversion.swift): toAgentMessage + sniff
 emit("extension RawMessage {")
 emit(decl(RMC, "    func toAgentMessage(mediaResolver: (MediaRef) -> URL) -> AgentMessage {"))
 emit(decl(RMC, "    private static func sniffImageMimeType(_ data: Data) -> String? {"))
 emit("}")
 emit(decl(CPC, "func parseJSONToDict(_ json: String) -> [String: Any] {"))
 
-// --- Vision Group text helpers used by the OpenAI serializers
 emit("enum VisionGroupResolver {")
-// Wording switch for text-only models; the harness models all have vision.
 emit("    nonisolated static var isConfiguredCached: Bool { false }")
 emit(decl(VGR, "nonisolated static func visionImagePathNote(linuxPath: String?) -> String? {"))
 emit(decl(VGR, "nonisolated static func attachmentPlaceholder(linuxPath: String?) -> String {"))
 emit("}")
 
-// --- OpenAI (Responses + Chat Completions)
 emit("""
 final class OpenAIAgentProvider {
     struct ProviderShim { var isMistral = false; var isCerebras = false; var customBaseURL: String? = nil }
@@ -400,7 +348,6 @@ for a in ["static let encryptedReasoningMarker", "static let responsesAPIProvide
           "static let maxChatCompletionsIdLength", "static let maxResponsesAPIIdLength"] { emit(decl(OAI, a)) }
 emit("}")
 
-// --- Gemini + Antigravity
 emit("""
 final class GeminiAgentProvider {
     let model: LLMModel
@@ -423,7 +370,6 @@ emit(decl(AG, "    private var isClaude: Bool"))
 emit(decl(AG, "    func convertMessages(_ messages: [AgentMessage]) -> [[String: Any]] {"))
 emit("}")
 
-// --- Anthropic (SwiftAnthropic request model + RequestBodyPatcher)
 emit("""
 final class AnthropicAgentProvider {
     let model: LLMModel
@@ -454,14 +400,11 @@ for a in ["    static let requestTokenHeader", "    private static let imageLock
           "    static func patchToolResultsWithImages(into request: NSMutableURLRequest) {"] { emit(decl(OAUTH, a)) }
 emit("}")
 
-// --- P-i9: the screenshot metadata line reports `image.size` (points)
-// The harness encodes MessageParameter like the SDK's Endpoint.swift does.
 let sdkEndpoint = (try? String(contentsOf: repoRoot.appendingPathComponent("build/DerivedData/SourcePackages/checkouts/SwiftAnthropic/Sources/Anthropic/Private/Network/Endpoint.swift"), encoding: .utf8)) ?? ""
 if !sdkEndpoint.contains("encoder.keyEncodingStrategy = .convertToSnakeCase") { drift.append("SwiftAnthropic Endpoint.swift: snake_case request encoder") }
 let sizeLineOK = guardLiteral(BUM, "        let size = image.size")
     && guardLiteral(BUM, "lines.append(\"  Image: \\(Int(imageSize.width))x\\(Int(imageSize.height))")
     && guardLiteral(BUM, "guard let jpegData = image.jpegData(compressionQuality: 0.8) else {")
-// --- P-i4: takeover does not persist through saveMedia / persistAgentMessage
 let takeoverFn = decl(BG, "            let takeoverNote = ").isEmpty ? "" : block(BG, from: "        // Take a screenshot so the agent sees what the user did during takeover", through: "            agentHistory.append(msg)")
 let takeoverPersists = takeoverFn.contains("saveMedia") || takeoverFn.contains("persistAgentMessage")
 let takeoverResizes = takeoverFn.contains("resizedImageData") || takeoverFn.contains("jpegEncode")
@@ -481,7 +424,6 @@ func sh(_ args: [String], cwd: URL? = nil, timeout: TimeInterval = 600) -> (Int3
     if let cwd { p.currentDirectoryURL = cwd }
     let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
     try? p.run()
-    // never hang the suite: kill a child that overruns
     let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
     DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
     defer { killer.cancel() }

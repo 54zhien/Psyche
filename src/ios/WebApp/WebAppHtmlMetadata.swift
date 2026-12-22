@@ -2,23 +2,15 @@ import Foundation
 
 private let htmlMetaLogger = AppLogger(category: "WebAppHtmlMeta")
 
-/// Pulls a default title and a candidate icon URL out of an HTML file at
-/// rest. Best-effort: reads only the first ~64KB so we don't slurp giant
-/// generated single-page apps. Failures fall back gracefully — the picker
-/// just shows the filename instead of the parsed title and offers presets
-/// when no `<link rel="icon">` is found.
+/// Pulls a default title and a candidate icon URL out of an HTML file at rest.
 enum WebAppHtmlMetadata {
     struct Parsed {
         let title: String?
         /// Icon URL as it appeared in the HTML (relative or absolute).
-        /// Caller resolves it against the HTML's directory before reading
-        /// the bitmap from disk.
         let iconHref: String?
     }
 
-    /// Read at most `maxBytes` bytes of the HTML and return what we can
-    /// glean. Synchronous on purpose — call from a Task at presentation
-    /// time, not from the slot you'll redraw on.
+    /// Read at most `maxBytes` bytes of the HTML and return what the implementation can glean.
     static func parse(htmlURL: URL, maxBytes: Int = 64 * 1024) -> Parsed {
         guard let handle = try? FileHandle(forReadingFrom: htmlURL) else {
             htmlMetaLogger.warning("parse: cannot open \(htmlURL.lastPathComponent)")
@@ -43,11 +35,8 @@ enum WebAppHtmlMetadata {
 
     // MARK: - Title
 
-    /// Find `<title>...</title>`, case-insensitive, first match. Trims
-    /// whitespace and decodes the handful of HTML entities common in
-    /// titles. Returns nil if absent or empty.
+    /// Find `<title>...</title>`, case-insensitive, first match.
     private static func extractTitle(_ html: String) -> String? {
-        // Range search for `<title` so we tolerate attributes (rare but legal).
         guard let openStart = html.range(of: "<title", options: .caseInsensitive) else { return nil }
         guard let openEnd = html.range(of: ">", range: openStart.upperBound..<html.endIndex) else { return nil }
         guard let closeStart = html.range(of: "</title>", options: .caseInsensitive,
@@ -59,14 +48,7 @@ enum WebAppHtmlMetadata {
 
     // MARK: - Icon
 
-    /// Locate the first usable `<link rel="...icon...">` and return its
-    /// `href`. Preference order:
-    ///   1. apple-touch-icon (typically PNG, sized for iOS home screen)
-    ///   2. apple-touch-icon-precomposed
-    ///   3. icon (the generic favicon attribute)
-    ///   4. shortcut icon
-    /// Stops at the first hit per priority tier — we don't try to be
-    /// clever about resolution; iOS will scale.
+    /// Locate the first usable `<link rel="...icon...">` and return its `href`.
     private static func extractIconHref(_ html: String) -> String? {
         let priorities = [
             "apple-touch-icon",
@@ -83,7 +65,6 @@ enum WebAppHtmlMetadata {
     }
 
     private static func findLinkHref(_ html: String, relMatching wantedRel: String) -> String? {
-        // Walk every <link ...> tag and inspect its attributes.
         var cursor = html.startIndex
         while cursor < html.endIndex,
               let openStart = html.range(of: "<link", options: .caseInsensitive, range: cursor..<html.endIndex),
@@ -91,9 +72,7 @@ enum WebAppHtmlMetadata {
             let tag = String(html[openStart.lowerBound..<openEnd.upperBound])
             cursor = openEnd.upperBound
             guard let rel = attribute(tag, name: "rel")?.lowercased() else { continue }
-            // rel can be space-separated (`apple-touch-icon precomposed`).
             let tokens = rel.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-            // For wanted "shortcut icon" (two-word) we accept exact tokenized form.
             let wantedTokens = wantedRel.split(whereSeparator: { $0.isWhitespace }).map(String.init)
             let allPresent = wantedTokens.allSatisfy { tokens.contains($0) }
             if !allPresent { continue }
@@ -105,9 +84,7 @@ enum WebAppHtmlMetadata {
         return nil
     }
 
-    /// Extract a single attribute value from a tag string. Handles
-    /// `name="value"`, `name='value'`, and unquoted (attribute=value).
-    /// Returns nil when the attribute is absent.
+    /// Extract a single attribute value from a tag string.
     private static func attribute(_ tag: String, name: String) -> String? {
         let lower = tag.lowercased()
         let needle = "\(name.lowercased())="
@@ -121,7 +98,6 @@ enum WebAppHtmlMetadata {
             guard let close = tag.range(of: String(quote), range: inner..<tag.endIndex) else { return nil }
             return decodeEntities(String(tag[inner..<close.lowerBound]))
         } else {
-            // Unquoted: read until whitespace or '>'.
             var end = valStart
             while end < tag.endIndex, !tag[end].isWhitespace, tag[end] != ">" {
                 end = tag.index(after: end)
@@ -130,8 +106,7 @@ enum WebAppHtmlMetadata {
         }
     }
 
-    /// Decode the small set of HTML entities likely to appear in titles
-    /// and href attributes. We don't pull in a full HTML parser for this.
+    /// Decode the small set of HTML entities likely to appear in titles and href attributes.
     private static func decodeEntities(_ s: String) -> String {
         var out = s
         let map: [(String, String)] = [
@@ -149,16 +124,11 @@ enum WebAppHtmlMetadata {
         return out
     }
 
-    /// Resolve a relative `iconHref` against the HTML's directory and
-    /// return the resulting host file URL if it exists. Absolute http/https
-    /// hrefs are rejected (we never network-fetch icons in the WebApp flow).
-    /// Returns nil for any issue — callers should fall back to presets.
+    /// Resolve a relative `iconHref` against the HTML's directory and return the resulting host file URL if
+    /// it exists.
     static func resolveLocalIconURL(href: String, htmlURL: URL) -> URL? {
         let trimmed = href.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return nil }
-        // data: URIs aren't supported in the picker right now (would need
-        // base64 decode + write). Treated as "no local icon, fall back to
-        // presets". TODO if user demand surfaces.
         let lower = trimmed.lowercased()
         if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("//") || lower.hasPrefix("data:") {
             return nil
@@ -166,11 +136,6 @@ enum WebAppHtmlMetadata {
         let baseDir = htmlURL.deletingLastPathComponent()
         let resolved: URL
         if trimmed.hasPrefix("/") {
-            // Absolute-from-HTML-root: resolve against the site root we
-            // grant readAccess to. We don't know the readAccess root here
-            // (the picker calls us with just htmlURL), so treat absolute
-            // paths as relative to baseDir to stay sandboxed. A future
-            // enhancement could pass the readAccess root through.
             resolved = baseDir.appendingPathComponent(String(trimmed.dropFirst())).standardizedFileURL
         } else {
             resolved = baseDir.appendingPathComponent(trimmed).standardizedFileURL

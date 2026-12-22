@@ -1,16 +1,6 @@
 //
 //  BotHandoffLedger.swift
-//  Psyche - Bot-to-Bot Call & Return Handoff Ledger (Agent/Bots)
-//
-//  1:1 strict port of OpenMausBot/server/:
-//    - coordinator.ts + runtime-coordinator.ts
-//    - handoff-ticks.ts + too-long.ts
-//    - peer-provenance.ts + provenance-label.ts
-//    - runtime/{types,tree,envelope,questions,handoff-limits,runtime}.ts
-//
-//  Foundation-only on purpose: this file must typecheck on its own via
-//  `xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift src/ios/Agent/Bots/BotHandoffLedger.swift ...`,
-//  so it may not reference UIKit / SwiftUI / SQLite3 / Providers anywhere.
+//  Psyche
 //
 
 import Foundation
@@ -334,26 +324,26 @@ enum BotHandoffLedger {
     // MARK: - 2. Provenance & Anti-Spoofing Escaping (provenance-label.ts + peer-provenance.ts)
 
     private static let noteBracketScalars: Set<UInt32> = [
-        0x005B, 0x005D, // [ ]
-        0xFF3B, 0xFF3D, // ［ ］
-        0x3010, 0x3011, // 【 】
-        0x3014, 0x3015, // 〔 〕
-        0x3016, 0x3017, // 〖 〗
-        0x3018, 0x3019, // 〘 〙
-        0x301A, 0x301B, // 〚 〛
-        0x27E6, 0x27E7, // ⟦ ⟧
-        0x2045, 0x2046, // ⁅ ⁆
-        0x298B, 0x298C, // ⦋ ⦌
+        0x005B, 0x005D,
+        0xFF3B, 0xFF3D,
+        0x3010, 0x3011,
+        0x3014, 0x3015,
+        0x3016, 0x3017,
+        0x3018, 0x3019,
+        0x301A, 0x301B,
+        0x27E6, 0x27E7,
+        0x2045, 0x2046,
+        0x298B, 0x298C,
     ]
 
     private static let middleDotScalars: Set<UInt32> = [
-        0x00B7, // ·
-        0x2027, // ‧
-        0x30FB, // ・
-        0xFF65, // ･
-        0x22C5, // ⋅
-        0x2219, // ∙
-        0x2022, // •
+        0x00B7,
+        0x2027,
+        0x30FB,
+        0xFF65,
+        0x22C5,
+        0x2219,
+        0x2022,
     ]
 
     static func noteField(_ value: String, max: Int = fieldMax) -> String {
@@ -411,29 +401,29 @@ enum BotHandoffLedger {
     }
 
     private static let openerScalars: Set<UInt32> = [
-        0x005B, // [
-        0xFF3B, // ［
-        0x3010, // 【
-        0x3014, // 〔
-        0x3016, // 〖
-        0x3018, // 〘
-        0x301A, // 〚
-        0x27E6, // ⟦
-        0x2045, // ⁅
-        0x298B, // ⦋
+        0x005B,
+        0xFF3B,
+        0x3010,
+        0x3014,
+        0x3016,
+        0x3018,
+        0x301A,
+        0x27E6,
+        0x2045,
+        0x298B,
     ]
 
     private static let closerScalars: Set<UInt32> = [
-        0x005D, // ]
-        0xFF3D, // ］
-        0x3011, // 】
-        0x3015, // 〕
-        0x3017, // 〗
-        0x3019, // 〙
-        0x301B, // 〛
-        0x27E7, // ⟧
-        0x2046, // ⁆
-        0x298C, // ⦌
+        0x005D,
+        0xFF3D,
+        0x3011,
+        0x3015,
+        0x3017,
+        0x3019,
+        0x301B,
+        0x27E7,
+        0x2046,
+        0x298C,
     ]
 
     private static let lookalikes: [Character: Character] = [
@@ -844,22 +834,18 @@ enum BotHandoffLedger {
         newId: String,
         now: TimeInterval
     ) -> BotHandoffEnqueueDecision {
-        // 1. Parent must still be running.
         guard parent.status == .running else {
             return .refuse(reason: "The requesting turn is no longer running", outcome: .refused)
         }
 
-        // 2. Peer reachability & Private Bot isolation.
         if let reachRefusal = BotPeerRoster.reachRefusal(from: requesterBot, target: targetBot) {
             return .refuse(reason: reachRefusal, outcome: .refused)
         }
 
-        // 3. Resolved reply mode.
         let resolvedReply: BotHandoffReply = mode == .notify ? .none : (reply ?? .resume)
         let clippedBrief = clipText(brief, max: limits.briefMax)
         let lineage = ancestryPath(from: parent, in: existingRecords)
 
-        // 4. Ancestor cycle check (unless one-way notify answering a fire-and-forget sender, or non-resume).
         if !answersSender(
             parent: parent,
             mode: mode,
@@ -878,7 +864,6 @@ enum BotHandoffLedger {
             )
         }
 
-        // 5. Duplicate detection under parent.
         let siblings = existingRecords.filter { $0.parentId == parent.id }
         if let existing = siblings.last(where: {
             $0.assigneeBotId == targetBot.id
@@ -889,7 +874,6 @@ enum BotHandoffLedger {
             return .duplicate(existing)
         }
 
-        // 6. Already-completed guard (requires rework=true for concrete follow-up work).
         if mode == .work && !rework,
            siblings.contains(where: {
                $0.mode == .work
@@ -903,7 +887,6 @@ enum BotHandoffLedger {
             )
         }
 
-        // 7. Room ancestor guard.
         if let roomId,
            parent.roomId != roomId,
            lineage.contains(where: { $0.roomId == roomId }) {
@@ -913,7 +896,6 @@ enum BotHandoffLedger {
             )
         }
 
-        // 8. Crossed-handoff deadlock guard (1:1 port of runtime-coordinator.ts:149-155, 794-806).
         if mode != .notify && roomId == nil {
             let byId = Dictionary(existingRecords.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             var hereMatch: BotHandoffRecord?
@@ -965,12 +947,10 @@ enum BotHandoffLedger {
             }
         }
 
-        // 9. Depth limit.
         if parent.depth + 1 > limits.depth {
             return .refuse(reason: "Handoff depth limit reached (\(limits.depth))", outcome: .refused)
         }
 
-        // 10. Request budget per root (siblings sharing the same non-nil fanOut count once).
         let sameCall = fanOut != nil && siblings.contains(where: { $0.fanOut == fanOut })
         if !sameCall {
             var seenFanOuts: Set<String> = []
@@ -992,7 +972,6 @@ enum BotHandoffLedger {
             }
         }
 
-        // 11. Admit queued record.
         let record = BotHandoffRecord(
             id: newId,
             rootId: parent.rootId,

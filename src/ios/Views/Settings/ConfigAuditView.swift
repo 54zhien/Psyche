@@ -1,19 +1,13 @@
 import SwiftUI
 
-/// Logs → Config Changes tab. Lists every config write attempt
-/// recorded in `ConfigAuditLog` (rolling cap: 1000 rows). Tap an
-/// applied entry to revert it via the same ConfirmationGate.
+/// Logs → Config Changes tab.
 struct ConfigAuditView: View {
     @ObservedObject private var log = ConfigAuditLog.shared
     @State private var entries: [ConfigAuditEntry] = []
     @State private var usage: (count: Int, capacity: Int) = (0, 1000)
     @State private var revertingId: String?
     @State private var revertResult: AlertMessage?
-    /// Entry the user just tapped Revert on; non-nil drives the
-    /// confirmation dialog. We use a dialog (not the gate's sheet)
-    /// because Logs is itself a sheet, and iOS won't stack two sheets
-    /// in one scene. Confirmation dialogs render via UIAlertController
-    /// and aren't subject to that restriction.
+    /// Entry the user just tapped Revert on; non-nil drives the confirmation dialog.
     @State private var revertCandidate: ConfigAuditEntry?
 
     var body: some View {
@@ -46,8 +40,6 @@ struct ConfigAuditView: View {
             } else {
                 ForEach(entries) { entry in
                     PsycheSettingsNovaSection {
-                        // [T-config-readable] Tap a record for its details: the
-                        // readable description plus the full raw change.
                         NavigationLink {
                             ConfigAuditDetailView(entry: entry)
                         } label: {
@@ -126,8 +118,6 @@ struct ConfigAuditView: View {
                 .font(.system(.subheadline, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            // [T-config-readable] The readable description when the row has
-            // one; older rows keep the raw one-line diff.
             if let readable = entry.readable, !readable.displayText.isEmpty {
                 ConfigReadableDivider()
                 Text(verbatim: readable.displayText)
@@ -172,9 +162,7 @@ struct ConfigAuditView: View {
         .padding(.vertical, 4)
     }
 
-    /// Coarse, static relative time. Computed once per `reload()` —
-    /// no Timer-driven updates. Buckets: just-now / N min ago /
-    /// N hr ago / yesterday / absolute date.
+    /// Coarse, static relative time.
     private func coarseRelativeTime(_ date: Date) -> String {
         let now = Date()
         let secs = max(0, Int(now.timeIntervalSince(date)))
@@ -201,19 +189,13 @@ struct ConfigAuditView: View {
 
     private func displayJSON(_ json: String) -> String {
         if json.isEmpty { return "—" }
-        // Strip outer quotes for plain strings so the row reads cleaner.
         if json.hasPrefix("\""), json.hasSuffix("\""), json.count >= 2 {
             return String(json.dropFirst().dropLast())
         }
         return json
     }
 
-    /// Stage a revert — the `.confirmationDialog` bound to
-    /// `revertCandidate` then asks the user Yes/No. We use a dialog
-    /// (not the gate's ConfigConfirmSheet) because Logs is itself a
-    /// sheet and iOS won't stack two sheets in one scene; the bridge
-    /// is invoked with `skipConfirmation: true` since the user has
-    /// already confirmed here.
+    /// Stage a revert - the `.confirmationDialog` bound to `revertCandidate` then asks the user Yes/No.
     private func revert(_ entry: ConfigAuditEntry) {
         revertCandidate = entry
     }

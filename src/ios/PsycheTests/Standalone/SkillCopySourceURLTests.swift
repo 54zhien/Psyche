@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-skill-copy-source-url] Feature request from Telegram: on the Skills screens,
-// long-press a skill to copy the URL it was installed from.
-//
-//   [1] SkillImportSource (BEGIN/END block in SkillStore.swift), compiled as
-//       shipped: copyableURL for url / file / bundled / session sources, the
-//       "url:<value>" DB round-trip, blank and whitespace-padded URLs.
-//   [2] Source guards: the context menu exists only when there is a URL, the
-//       Settings list / detail Source row / in-session list all use it, the
-//       copy writes the pasteboard and gives feedback, and both new strings
-//       are in the catalog for every shipped language.
-//
-// Run: swift SkillCopySourceURLTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

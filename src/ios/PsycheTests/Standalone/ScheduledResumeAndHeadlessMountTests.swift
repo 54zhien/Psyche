@@ -1,19 +1,7 @@
-// [T27] Scheduled-task resume must not self-skip on its own previous
-// completion marker; a headless AppIntent must wait for external mounts
-// before it starts an agent.
 //
-// Issues: Psyche#201 (a daily follow-up task answered "this is a dedup
-// marker, already done" with zero tool calls after reading YESTERDAY's
-// completion report in the same session), #335 (iCloud Drive mounts missing
-// in a cold headless Shortcut run because `activateAll()` only ran from the
-// root view's `.onAppear`), #325.
+//  ScheduledResumeAndHeadlessMountTests.swift
+//  Psyche
 //
-// Standalone (`swift ScheduledResumeAndHeadlessMountTests.swift`): the app
-// cannot link for a simulator (deps/libs/libish_emu.a is device-only arm64).
-// Sections [1]-[2] port ScheduledJobRunner.fire / scheduledEnvelope and
-// MountedFoldersManager.ensureActivated verbatim (file:line cited); section
-// [3] re-reads the shipping sources — including every headless intent's
-// ordering — so the ports cannot drift.
 
 import Foundation
 
@@ -102,7 +90,7 @@ func scheduledEnvelope(_ job: SchedJob, prompt: String, now: Date = Date()) -> S
         case .loop(let interval, _):
             if let r = job.remaining, r - 1 <= 0 { return nil }
             return now.addingTimeInterval(interval)
-        case .cron: return now.addingTimeInterval(86_400)   // stands in for nextCronDate
+        case .cron: return now.addingTimeInterval(86_400)
         case .once, .immediate, .onCompletion: return nil
         }
     }()
@@ -117,9 +105,7 @@ func scheduledEnvelope(_ job: SchedJob, prompt: String, now: Date = Date()) -> S
 
 enum FireOutcome: Equatable { case aborted, submitted(String) }
 
-/// `.followUp(sid)`: the ONLY guard is that the session still exists. The
-/// session's history — including the previous fire's envelope and whatever
-/// the model said about it — is never consulted.
+/// `.followUp(sid)`: the only guard is that the session still exists.
 func fireFollowUp(job: SchedJob, sessionExists: Bool, history: [String],
                   submit: (String) -> Void) -> FireOutcome {
     guard sessionExists else { return .aborted }
@@ -130,8 +116,8 @@ func fireFollowUp(job: SchedJob, sessionExists: Bool, history: [String],
 
 // MARK: - Ported: awaitable mount activation (MountedFoldersManager.swift:413-528)
 
-/// A deterministic model of `ensureActivated` / `ensureActivated(timeout:)`
-/// driven by a fake clock: `resolveCost` is how long the pass takes.
+/// A deterministic model of `ensureActivated` / `ensureActivated(timeout:)` driven by a fake clock:
+/// `resolveCost` is how long the pass takes.
 final class MountActivation {
     var didCompleteActivationPass = false
     var passesStarted = 0
@@ -144,13 +130,13 @@ final class MountActivation {
     let resolveCost: TimeInterval
     init(entries: Int, resolveCost: TimeInterval) { self.entries = entries; self.resolveCost = resolveCost }
 
-    /// `ensureActivated()` — single-flight, at most one pass per process.
+    /// `ensureActivated()` - single-flight, at most one pass per process.
     func ensureActivated() {
         if didCompleteActivationPass { return }
-        if passInFlight { return }              // join the existing pass
+        if passInFlight { return }
         passesStarted += 1
         passInFlight = true
-        passCompletesAt = now + resolveCost     // resolves run CONCURRENTLY: one cost, not n×cost
+        passCompletesAt = now + resolveCost
     }
     /// Advance the fake clock; the pass lands when its deadline passes.
     func tick(_ dt: TimeInterval) {
@@ -163,8 +149,8 @@ final class MountActivation {
             passCompletesAt = nil
         }
     }
-    /// `ensureActivated(timeout:)` — start the pass, poll the flag until the
-    /// deadline, RETURN (never cancel) on expiry. Returns whether it completed.
+    /// `ensureActivated(timeout:)` - start the pass, poll the flag until the deadline, RETURN (never
+    /// cancel) on expiry.
     func ensureActivated(timeout: TimeInterval) -> Bool {
         if didCompleteActivationPass { return true }
         ensureActivated()
@@ -172,14 +158,13 @@ final class MountActivation {
         while !didCompleteActivationPass && now < deadline { tick(0.05) }
         return didCompleteActivationPass
     }
-    /// `activateAll()` — fire-and-forget wrapper over the same pass.
+    /// `activateAll()` - fire-and-forget wrapper over the same pass.
     func activateAll() { ensureActivated() }
 }
 
 /// The headless intent's sequence (SendPromptIntent.swift:122-131).
 func headlessIntentStart(_ m: MountActivation) -> (mountsVisibleAtAgentStart: Int, waited: Bool) {
     let done = m.ensureActivated(timeout: 12)
-    // …only now: getOrCreate / createDraft / loadSession / submit.
     return (m.activeCount, done)
 }
 
@@ -189,7 +174,6 @@ print("\n[1] The scheduled fire ignores the session's previous completion marker
 do {
     var job = SchedJob(id: "job-daily", label: "Daily scan", title: "scan", trigger: .cron,
                        firedCount: 6, remaining: nil, prompt: "Scan the market and publish today's article.")
-    // The #201 transcript: yesterday's envelope, then the model's "already done".
     var history: [String] = []
     let yesterday = scheduledEnvelope(job, prompt: job.prompt).xml
     history.append(yesterday)
@@ -208,21 +192,16 @@ do {
           submitted!.contains("[Scheduled task \"Daily scan\" · fire 8 · cron]"))
     check("the body still carries the task prompt verbatim", submitted!.contains(job.prompt))
 
-    // The only abort is a deleted session.
     checkEq("a deleted follow-up session aborts the fire",
             fireFollowUp(job: job, sessionExists: false, history: history) { _ in }, .aborted)
 
-    // A history-based skip would look like this; the shipped path has none.
     let selfSkip = history.contains { $0.hasPrefix("<agent_callback kind=\"scheduled\"") }
     check("(the tempting heuristic) history DOES contain a previous scheduled envelope", selfSkip)
     check("…and the fire path does not consult it", { if case .submitted = outcome { return true }; return false }())
 
-    // #201 asks for runtime context (today's date / last fire) in the envelope so
-    // the model can tell this firing from the previous one without a prompt hack.
     knownGap("the scheduled envelope carries today's date / last-fired-at for the model (#201 feature; only fire index + next_fire_at exist)",
              submitted!.contains("today=") || submitted!.contains("last_fired_at=") || submitted!.contains("date="))
 
-    // Loop trigger: remaining counts down, next_fire_at disappears on the last fire.
     let loop = SchedJob(id: "j2", label: nil, title: "ping", trigger: .loop(interval: 60, count: 3),
                         firedCount: 2, remaining: 1, prompt: "p")
     let last = scheduledEnvelope(loop, prompt: "p")
@@ -238,7 +217,6 @@ do {
 
 print("\n[2] A headless intent awaits mount activation before constructing the agent")
 do {
-    // #335 reproduction: cold process, 4 iCloud bookmarks at ~5s each.
     let m = MountActivation(entries: 4, resolveCost: 5)
     let r = headlessIntentStart(m)
     check("the agent starts with every mount visible", r.mountsVisibleAtAgentStart == 4)
@@ -246,32 +224,25 @@ do {
     check("resolves ran concurrently: 4×5s finished in ~5s, not 20s", m.now < 6)
     checkEq("exactly one activation pass ran", m.passesStarted, 1)
 
-    // PRE-FIX: activateAll only ran from .onAppear, which a headless run never builds.
     let cold = MountActivation(entries: 4, resolveCost: 5)
     let rootViewAppeared = false
     if rootViewAppeared { cold.activateAll() }
     check("PRE-FIX: without the await the agent saw zero mounts", cold.activeCount == 0)
 
-    // A cached VM in a process that never activated is the force-quit case:
-    // the await sits OUTSIDE the "is the VM new" branch.
     let cached = MountActivation(entries: 2, resolveCost: 1)
     let vmWasCached = true
     let r2 = headlessIntentStart(cached)
     check("a cached VM still waits for activation", vmWasCached && r2.mountsVisibleAtAgentStart == 2)
 
-    // Fast path: a second intent in the same process does not wait again.
     let before = cached.now
     _ = headlessIntentStart(cached)
     check("a later intent returns immediately once a pass completed", cached.now == before && cached.passesStarted == 1)
 
-    // Single-flight: .onAppear's activateAll and a headless intent join one pass.
     let shared = MountActivation(entries: 3, resolveCost: 2)
     shared.activateAll()
     _ = headlessIntentStart(shared)
     checkEq("activateAll + ensureActivated share one pass", shared.passesStarted, 1)
 
-    // The ceiling is real: a hung FileProvider returns the intent, and the
-    // pass keeps running so the mount becomes usable mid-run.
     let slow = MountActivation(entries: 1, resolveCost: 30)
     let r3 = headlessIntentStart(slow)
     check("a 30s resolve gives up at the 12s ceiling", !r3.waited && slow.now >= 12 && slow.now < 13)
@@ -279,7 +250,6 @@ do {
     slow.tick(20)
     check("…and the pass still lands afterwards (not cancelled)", slow.didCompleteActivationPass && slow.snapshotPushes == 1)
 
-    // No entries: nothing to wait for, snapshot still pushed.
     let none = MountActivation(entries: 0, resolveCost: 0)
     check("zero mounts completes immediately", headlessIntentStart(none).waited)
 }
@@ -298,7 +268,6 @@ let app = source("PsycheApp.swift")
 if sched.isEmpty || mfm.isEmpty || app.isEmpty {
     print("  ⏭  a source is not readable"); failures += 1
 } else {
-    // Scheduled fire
     let fu = sched.range(of: "case .followUp(let sid):")!.lowerBound
     let fuEnd = sched.range(of: "case .rerun(let sid, let messageId):")!.lowerBound
     let followUpBranch = String(sched[fu..<fuEnd])
@@ -308,17 +277,13 @@ if sched.isEmpty || mfm.isEmpty || app.isEmpty {
           !followUpBranch.contains("agentHistory") && !followUpBranch.contains("isCallbackText")
           && !followUpBranch.contains("kind: .scheduled") && !followUpBranch.contains("lastFire"))
     check("follow-up fire submits through the job-origin channel",
-          // [T-scheduled-preset-tool] followed by the job's optional preset.
           followUpBranch.contains("vm.submitProgrammaticPrompt(text, origin: .job(jobId: job.id), silent: true,"))
     check("the envelope's fire index is firedCount + 1", sched.contains("fireIndex = job.firedCount + 1"))
-    // [T-scheduled-preset-tool] The preset note is empty for a job without one,
-    // so that body is still exactly roundPrefix + prompt.
     check("the body keeps roundPrefix + prompt verbatim for the model",
           sched.contains(#"body: roundPrefix(job) + (job.presetToolCall?.envelopeNote ?? "") + prompt,"#))
     check("the round prefix names the fire in prose",
           sched.contains("return \"[Scheduled task \\\"\\(name)\\\" · fire \\(fire)\\(remaining) · \\(job.trigger.logLabel)]\\n\""))
 
-    // Mount activation
     check("activateAll delegates to the awaitable pass", mfm.contains("Task { await self.ensureActivated() }"))
     check("ensureActivated is single-flight",
           mfm.contains("if didCompleteActivationPass { return }\n        if let existing = activationPass {\n            await existing.value\n            return\n        }"))
@@ -328,7 +293,6 @@ if sched.isEmpty || mfm.isEmpty || app.isEmpty {
     check("…and returns on expiry without cancelling", mfm.contains("gave up after") && !mfm.contains("activationPass?.cancel()"))
     check("the root view still calls activateAll", app.contains("MountedFoldersManager.shared.activateAll()"))
 
-    // Every headless intent awaits BEFORE it touches the VM or sends.
     for name in ["SendPromptIntent", "QuickTaskIntent", "FollowUpSessionIntent", "RetryRunIntent"] {
         let src = source("Agent/Intents/\(name).swift")
         guard !src.isEmpty else { check("\(name) readable", false); continue }
@@ -336,19 +300,15 @@ if sched.isEmpty || mfm.isEmpty || app.isEmpty {
         guard let waitIdx = src.range(of: "await MountedFoldersManager.shared.ensureActivated(timeout: 12)")?.lowerBound else {
             check("\(name) awaits ensureActivated(timeout:)", false); continue
         }
-        // The agent is constructed by loadSession / started by send; a draft VM
-        // object may be created earlier (QuickTaskIntent) — that is inert.
         let starts = ["vm.send(overrideText:", ".submitProgrammaticPrompt(", "await vm.loadSession()", "vm.retryFromMessage("]
             .compactMap { src.range(of: $0)?.lowerBound }
         check("\(name) awaits mounts before loadSession and before any send",
               !starts.isEmpty && starts.allSatisfy { $0 > waitIdx })
-        // `send`/`submit` in particular must come after the wait.
         let sendIdx = (src.range(of: "vm.send(overrideText:")?.lowerBound)
             ?? (src.range(of: ".submitProgrammaticPrompt(")?.lowerBound)
             ?? (src.range(of: "vm.retryFromMessage(")?.lowerBound)
         check("\(name): the send comes after the wait", sendIdx.map { $0 > waitIdx } ?? false)
     }
-    // AskPsyche opens the app, so .onAppear's activateAll covers it.
     let ask = source("Agent/Intents/AskPsycheIntent.swift")
     check("AskPsycheIntent opens the app (activateAll runs from .onAppear)", ask.contains("static var openAppWhenRun = true"))
 }

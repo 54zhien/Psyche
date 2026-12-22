@@ -1,30 +1,7 @@
-// Tests for [T-voice-interrupt-cannot-restart] — after an audio interruption
-// (FaceTime / phone call / Siri) mid-dictation, voice input must be startable
-// again.
 //
-// Bug: recording, FaceTime interrupts, and from then on the mic is dead — no
-// error, no capture, taps do nothing.
+//  VoiceInterruptRestartTests.swift
+//  Psyche
 //
-// Root cause: `isRunning` stays true across an interruption ON PURPOSE (that is
-// what lets `.ended` resume the same capture), but the entry points treated it
-// as proof that capture was live:
-//
-//   VoiceActivityDetector.start()   `guard !isRunning else { return }`  ← silent
-//   SpeechRecognitionManager        `guard state == .idle else { return }` ← silent
-//   VoiceInputPanel.handleMainButtonTap  `if vad.isRunning { ...pause... }`
-//
-// `.ended` is not guaranteed: iOS does not post it to a SUSPENDED app, and
-// answering a FaceTime call backgrounds us. The 15s background auto-stop timer
-// cannot rescue it either — Timers do not fire while suspended. A second path
-// needs no backgrounding at all: `.began` arriving while `audioEngine.isRunning`
-// was still true was dismissed as "spurious" WITHOUT arming the resume, so the
-// matching `.ended` had nothing to do and no second `.began` ever came.
-//
-// Standalone (`swift VoiceInterruptRestartTests.swift`) like its neighbours:
-// the PsycheTests target has a pre-existing compile break and these types pull
-// in AVFoundation + the VAD library. Sections [1]-[3] exercise reproduced
-// state machines; section [4] re-reads the shipping sources so they cannot
-// drift.
 
 import Foundation
 
@@ -56,14 +33,14 @@ final class VAD {
     func start() -> Bool {
         if fixed {
             if isRunning {
-                if engineRunning { return false }   // genuinely capturing
-                tearDown()                          // reclaim the stale state
+                if engineRunning { return false }
+                tearDown()
             }
         } else {
-            if isRunning { return false }           // silent no-op — the bug
+            if isRunning { return false }
         }
         guard micAvailable else { return false }
-        sessionClaims += 1                          // configureSession()
+        sessionClaims += 1
         isRunning = true; engineRunning = true
         interruptedWhileRunning = false
         return true
@@ -78,11 +55,11 @@ final class VAD {
     func interruptionBegan() {
         guard isRunning else { return }
         if fixed {
-            interruptedWhileRunning = true          // arm FIRST
-            if engineRunning { return }             // engine survived, keep going
+            interruptedWhileRunning = true
+            if engineRunning { return }
             engineRunning = false
         } else {
-            if engineRunning { return }             // "spurious" — resume NOT armed
+            if engineRunning { return }
             interruptedWhileRunning = true
             engineRunning = false
         }
@@ -91,14 +68,14 @@ final class VAD {
     func interruptionEnded() {
         guard interruptedWhileRunning else { return }
         interruptedWhileRunning = false
-        if fixed, isRunning, engineRunning { return }   // nothing to rebuild
+        if fixed, isRunning, engineRunning { return }
         attemptResume()
     }
 
     private func attemptResume() {
         engineRunning = false
-        if fixed { if sessionClaims > 0 { sessionClaims -= 1 } }  // release before re-claim
-        sessionClaims += 1                                        // configureSession()
+        if fixed { if sessionClaims > 0 { sessionClaims -= 1 } }
+        sessionClaims += 1
         guard micAvailable else { tearDown(); return }
         isRunning = true; engineRunning = true
     }
@@ -113,10 +90,8 @@ for fixed in [false, true] {
     let tag = fixed ? "AFTER " : "BEFORE"
     let v = VAD(fixed: fixed)
     v.start()
-    v.systemStopsEngine()        // FaceTime takes the mic
+    v.systemStopsEngine()
     v.interruptionBegan()
-    // User answers the call; app is suspended, so no `.ended` is delivered and
-    // the 15s background timer never fires. Later they come back and tap.
     let restarted = v.start()
     if fixed {
         check("\(tag): the mic restarts after the call", restarted)
@@ -134,14 +109,12 @@ for fixed in [false, true] {
     let tag = fixed ? "AFTER " : "BEFORE"
     let v = VAD(fixed: fixed)
     v.start()
-    v.interruptionBegan()        // arrives while the engine still looks alive
-    v.systemStopsEngine()        // ...and the system kills it right after
-    // Pre-fix this is FALSE (the "spurious" return skipped arming) and
-    // post-fix TRUE — the whole difference between the two paths.
+    v.interruptionBegan()
+    v.systemStopsEngine()
     check(fixed ? "AFTER : `.began` arms the resume even with the engine alive"
                 : "BEFORE: `.began` did NOT arm the resume (bug reproduced)",
           v.interruptedWhileRunning, fixed)
-    v.interruptionEnded()        // pre-fix: nothing armed, so this is a no-op
+    v.interruptionEnded()
     let restarted = v.start()
     if fixed {
         check("\(tag): recovers", restarted || v.isCapturing)
@@ -154,7 +127,7 @@ print("\n[3] Interrupt → resume must not leak session claims")
 
 let leak = VAD(fixed: false)
 leak.start()
-for _ in 0..<3 {                 // three call/Siri interruptions in one recording
+for _ in 0..<3 {
     leak.systemStopsEngine(); leak.interruptionBegan(); leak.interruptionEnded()
 }
 check("BEFORE: claims leaked (count > 1)", leak.sessionClaims > 1)
@@ -170,7 +143,6 @@ check("AFTER: all claims released on stop", noLeak.sessionClaims == 0)
 
 print("\n[4] The mic button must not treat a dead capture as 'pause'")
 
-// Reproduces VoiceInputPanel.handleMainButtonTap's branch condition.
 func tapTakesPauseBranch(useIsCapturing: Bool, v: VAD) -> Bool {
     useIsCapturing ? v.isCapturing : v.isRunning
 }

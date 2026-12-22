@@ -155,7 +155,6 @@ enum BotHandoffLedgerChecks {
             now: t0
         )
 
-        // Private Bot target refused.
         if case .refuse(let reason, _) = BotHandoffLedger.admit(
             parent: root,
             requesterBot: chief,
@@ -171,7 +170,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "Private Bot target must be refused")
         }
 
-        // Private Bot sender refused.
         let secretRoot = BotHandoffLedger.makeRoot(
             id: "root-secret",
             botId: secret.id,
@@ -195,7 +193,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "Private Bot sender must be refused")
         }
 
-        // Non-running parent refused.
         var waitingRoot = root
         waitingRoot.status = .waiting
         if case .refuse(let reason, _) = BotHandoffLedger.admit(
@@ -213,7 +210,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "non-running parent must be refused")
         }
 
-        // Multi-hop ancestor cycle check & answersSender exception.
         guard case .admit(var hop1) = BotHandoffLedger.admit(
             parent: root,
             requesterBot: chief,
@@ -229,7 +225,6 @@ enum BotHandoffLedgerChecks {
         }
         hop1.status = .running
 
-        // Worker cannot assign work back to chief (ancestor).
         if case .refuse(let reason, _) = BotHandoffLedger.admit(
             parent: hop1,
             requesterBot: worker,
@@ -247,7 +242,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "ancestor cycle must be refused")
         }
 
-        // One-way notify back to sender when parent.reply == .none IS allowed (answersSender).
         var fireForgetParent = hop1
         fireForgetParent.reply = .none
         let answerBackDecision = BotHandoffLedger.admit(
@@ -268,7 +262,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "answersSender one-way notify must be admitted")
         }
 
-        // Depth limit 4: depth 1->2->3->4 allowed, depth 5 refused.
         var d1 = hop1
         d1.depth = 1
         var d2 = BotHandoffLedger.makeRoot(id: "d2", botId: checker.id, threadId: "t-d2", isChief: false, brief: "d2", now: t0 + 2)
@@ -308,8 +301,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "depth 4 must be admitted")
         }
 
-        // Crossed-handoff deadlock guard (crossed-handoffs.e2e.test.ts).
-        // Tree 1: Post (in post-main) asks CoS (in cos-work-1).
         let pRoot = BotHandoffLedger.makeRoot(id: "p-root", botId: post.id, threadId: "post-main", isChief: false, brief: "P1-JOB", now: t0)
         guard case .admit(var pAsk) = BotHandoffLedger.admit(
             parent: pRoot,
@@ -327,7 +318,6 @@ enum BotHandoffLedgerChecks {
         }
         pAsk.status = .running
 
-        // Tree 2: CoS in its OWN main chat (cos-main) asks Post into a separate thread (post-work-2) -> ALLOWED!
         let cRoot = BotHandoffLedger.makeRoot(id: "c-root", botId: cos.id, threadId: "cos-main", isChief: true, brief: "C1-JOB", now: t0 + 2)
         let separateThreadDecision = BotHandoffLedger.admit(
             parent: cRoot,
@@ -345,7 +335,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "crossed handoff from separate thread must be allowed")
         }
 
-        // Crossed handoff FROM inside cos-work-1 back to Post -> REFUSED (here)!
         if case .refuse(let reason, _) = BotHandoffLedger.admit(
             parent: pAsk,
             requesterBot: cos,
@@ -362,7 +351,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "crossed handoff from holding conversation must be refused")
         }
 
-        // Crossed handoff from cos-main INTO post-main (where Post is waiting) -> REFUSED (there)!
         if case .refuse(let reason, _) = BotHandoffLedger.admit(
             parent: cRoot,
             requesterBot: cos,
@@ -386,7 +374,6 @@ enum BotHandoffLedgerChecks {
         let root = BotHandoffLedger.makeRoot(id: "r-main", botId: worker.id, threadId: "t-w", isChief: false, brief: "Improve dialogue", now: t0)
         var records: [BotHandoffRecord] = [root]
 
-        // Initial admit.
         guard case .admit(var first) = BotHandoffLedger.admit(
             parent: root,
             requesterBot: worker,
@@ -402,7 +389,6 @@ enum BotHandoffLedgerChecks {
         }
         records.append(first)
 
-        // Duplicate while queued returns .duplicate.
         if case .duplicate(let dup) = BotHandoffLedger.admit(
             parent: root,
             requesterBot: worker,
@@ -418,7 +404,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "duplicate sibling must return .duplicate")
         }
 
-        // Mark completed -> sending new work without rework=true is refused.
         first.status = .completed
         first.outcome = .done
         records[1] = first
@@ -439,7 +424,6 @@ enum BotHandoffLedgerChecks {
             expect(false, "acknowledgement after completed must be refused")
         }
 
-        // 6+ rework rounds succeed with identical brief!
         for round in 1...7 {
             let decision = BotHandoffLedger.admit(
                 parent: root,
@@ -462,7 +446,6 @@ enum BotHandoffLedgerChecks {
         }
         expect(records.count == 9, "all 7 rework rounds admitted cleanly")
 
-        // Budget limit 64 with fanOut counting once.
         let bRoot = BotHandoffLedger.makeRoot(id: "b-root", botId: chief.id, threadId: "t-b", isChief: true, brief: "Fan out", now: t0)
         var bRecords: [BotHandoffRecord] = [bRoot]
         for i in 0..<63 {
@@ -480,7 +463,6 @@ enum BotHandoffLedgerChecks {
                 bRecords.append(rec)
             }
         }
-        // 64th request is a fanOut to 3 bots -> all 3 admitted because fanOut counts once!
         let fanOutId = "fan-64"
         for j in 0..<3 {
             let peer = BotRosterMember(id: "fan-\(j)", name: "Fan \(j)")
@@ -501,7 +483,6 @@ enum BotHandoffLedgerChecks {
                 expect(false, "fanOut sibling \(j) must be admitted within 64th slot")
             }
         }
-        // 65th request is refused with .budget!
         let overPeer = BotRosterMember(id: "p-65", name: "Peer 65")
         if case .refuse(_, let outcome) = BotHandoffLedger.admit(
             parent: bRoot,

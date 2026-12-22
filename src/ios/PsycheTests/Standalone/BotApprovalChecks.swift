@@ -102,7 +102,6 @@ enum BotApprovalChecks {
         expect(defaults.visibility == .public, "non-private profile visibility is public")
         expect(BotProfile(name: "Priv", isPrivate: true).visibility == .private, "private profile visibility is private")
 
-        // Old persisted JSON has none of the new keys: decoding must fill defaults.
         let legacy = LegacyBotProfileRecord(
             id: "legacy-bot",
             name: "Legacy",
@@ -126,7 +125,6 @@ enum BotApprovalChecks {
         expect(decodedLegacy.title.isEmpty && decodedLegacy.description.isEmpty, "legacy profile missing metadata defaults empty")
         expect(decodedLegacy.playbooks.isEmpty && decodedLegacy.maxThreads == nil, "legacy profile missing metadata defaults nil/empty")
 
-        // New fields survive an encode/decode round-trip and participate in equality.
         let pauseDate = Date(timeIntervalSince1970: 1_700_000_000)
         let full = BotProfile(
             id: "roundtrip-bot",
@@ -161,7 +159,6 @@ enum BotApprovalChecks {
         expect(roundTripped.title == "Subtitle" && roundTripped.description == "Longer description", "round-trip preserves metadata")
         expect(roundTripped.playbooks == ["Daily", "Ops"] && roundTripped.maxThreads == 3, "round-trip preserves playbooks/maxThreads")
 
-        // Unknown persisted approval mode fails closed to Ask; missing rules keys use defaults.
         let invalidMode = try JSONDecoder().decode(BotApprovalMode.self, from: Data("\"bogus\"".utf8))
         expect(invalidMode == .ask, "unknown approvalMode fails closed to ask")
         let validMode = try JSONDecoder().decode(BotApprovalMode.self, from: Data("\"auto\"".utf8))
@@ -174,7 +171,6 @@ enum BotApprovalChecks {
     // MARK: - Approval policy
 
     private static func runApprovalChecks(expect: (Bool, String) -> Void) throws {
-        // Normalization, validation, matching, and 200-entry cap.
         expect(BotApprovalPolicy.normalizeAlwaysAllowEntry("  Shell_Execute ") == "shell_execute", "always-allow entry trims and lowercases")
         expect(BotApprovalPolicy.normalizeAlwaysAllowEntry("") == nil, "empty always-allow entry is invalid")
         expect(BotApprovalPolicy.normalizeAlwaysAllowEntry("bad entry") == nil, "whitespace inside entry is invalid")
@@ -219,7 +215,6 @@ enum BotApprovalChecks {
 
         let defaultAuto = makeProfile(mode: .auto)
 
-        // Safe reads and own-file boundary.
         expect(
             BotApprovalPolicy.evaluate(toolName: "file_read", args: ["path": "notes.txt"], profile: defaultAuto) == .allow,
             "relative own file read is auto-approved"
@@ -254,8 +249,6 @@ enum BotApprovalChecks {
             "traversal outside workspace root asks"
         )
 
-        // Below Full access, writes/destructive/unknown ask unless edits mode
-        // is auto-accepting files or the person saved an always-allow grant.
         expect(
             BotApprovalPolicy.evaluate(toolName: "file_write", args: ["path": "notes.txt"], profile: defaultAuto) == .ask,
             "file write asks in auto mode"
@@ -282,7 +275,6 @@ enum BotApprovalChecks {
             )
         }
 
-        // Auto-accept edits approves file writes/edits and nothing else.
         let editsProfile = makeProfile(mode: .edits, rules: allSafeRules)
         expect(
             BotApprovalPolicy.evaluate(toolName: "file_write", args: ["path": "notes.txt"], profile: editsProfile) == .allow,
@@ -307,7 +299,6 @@ enum BotApprovalChecks {
             "edits mode still asks before network sends"
         )
 
-        // Ask mode: safe reads only; always-allow grants still work.
         let askProfile = makeProfile(mode: .ask)
         expect(
             BotApprovalPolicy.evaluate(toolName: "file_read", args: ["path": "notes.txt"], profile: askProfile) == .allow,
@@ -329,7 +320,6 @@ enum BotApprovalChecks {
             "explicit always-allow permits a write in ask mode"
         )
 
-        // Shell safe classifier: opt-in read-only commands only.
         let shellAuto = makeProfile(
             mode: .auto,
             rules: BotAutoApproveRules(
@@ -397,7 +387,6 @@ enum BotApprovalChecks {
             "absolute shell path inside workspace root is allowed"
         )
 
-        // Browser read-only actions and web search.
         let browserAuto = makeProfile(
             mode: .auto,
             rules: BotAutoApproveRules(
@@ -436,9 +425,6 @@ enum BotApprovalChecks {
             "web search respects its safe rule toggle"
         )
 
-        // Full access is upstream's literal grant: every residual permission
-        // request is auto-approved, including writes, destructive commands,
-        // network sends, and sandbox widening.
         let full = makeProfile(
             mode: .full,
             rules: BotAutoApproveRules(ownFileReads: false, readOnlyShell: false, readOnlyBrowser: false, webSearch: false)
@@ -473,7 +459,6 @@ enum BotApprovalChecks {
         )
         expect(fullExplicit.decision == .allow && fullExplicit.reason == .fullAccess, "full access answers explicit sandbox-widening requests")
 
-        // Network sends and explicit always-allow.
         expect(
             BotApprovalPolicy.evaluate(toolName: "mcp__gmail__send_message", args: [:], profile: defaultAuto) == .ask,
             "MCP send asks by default"
@@ -490,15 +475,12 @@ enum BotApprovalChecks {
         )
         expect(sendAssessment.reason == .alwaysAllowed, "always-allow reason is reported")
 
-        // Questions always wait for a person, even with wildcard grants/full access.
         let allGranted = makeProfile(mode: .full, alwaysAllow: ["*"])
         for askTool in ["user_ask", "ask_user", "mcp__server__AskUserQuestion"] {
             let assessment = BotApprovalPolicy.assess(toolName: askTool, args: [:], profile: allGranted)
             expect(assessment.decision == .ask && assessment.reason == .asksPerson, "\(askTool) always reaches a person")
         }
 
-        // toolsOff denies even with full access and always-allow; explicit
-        // approval context asks below Full access and blocks saved grants too.
         let off = makeProfile(mode: .full, alwaysAllow: ["shell_execute"], toolsOff: ["shell_*"])
         let offAssessment = BotApprovalPolicy.assess(toolName: "shell_execute", args: ["command": "ls"], profile: off)
         expect(offAssessment.decision == .deny && offAssessment.reason == .toolDisabled, "toolsOff denies tool calls")
@@ -511,7 +493,6 @@ enum BotApprovalChecks {
         )
         expect(explicitAssessment.decision == .ask && explicitAssessment.reason == .explicitApprovalRequired, "requiresExplicitApproval blocks grants below full access")
 
-        // Local memory read is a safe read in non-ask modes.
         expect(
             BotApprovalPolicy.evaluate(toolName: "memory_get", args: [:], profile: defaultAuto) == .allow,
             "memory_get is allowed as a safe local read in auto mode"

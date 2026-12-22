@@ -1,15 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ctx-trim-collapse-first] Collapse before paying for a summary that
-/// would free almost nothing, and never undo a collapse on the next re-plan.
-/// Port of Android f9cb31a87 (ContextTrimWiringTest).
-///
-/// Android replay 2026-10-07: two in-loop compactions cost a model call each
-/// and took the history only 244K -> 226K, because inside one long user turn
-/// the turn itself is the slice a compaction keeps; and an after-compact plan
-/// that had collapsed 26 iterations was rebuilt without collapse by the next
-/// in-loop re-plan, 72K -> 92K.
+/// Collapse before paying for a summary that would free almost nothing, and never undo a collapse on
+/// the next re-plan.
 @MainActor
 final class ContextCollapseFirstTests: XCTestCase {
 
@@ -66,7 +59,6 @@ final class ContextCollapseFirstTests: XCTestCase {
     }
 
     func testARoundOverTheCapKeepsOnlyTheRequestSoTheGainIsLarge() throws {
-        // 121 messages in one round: the real compaction would keep the request only.
         var history = [user("请把计划表写完", "u0")]
         for i in 0..<60 { history += round(i, result: 900) }
         let g = try XCTUnwrap(gain(history))
@@ -75,7 +67,7 @@ final class ContextCollapseFirstTests: XCTestCase {
 
     func testWithoutAnAnchorIdNothingIsSimulated() {
         var history = [user("请把计划表写完", "u0")] + round(0, result: 900)
-        history[history.count - 1].dbMessageId = nil   // newest message not persisted yet
+        history[history.count - 1].dbMessageId = nil
         XCTAssertNil(gain(history))
         XCTAssertNil(gain([]))
     }
@@ -117,8 +109,8 @@ final class ContextCollapseFirstTests: XCTestCase {
         XCTAssertFalse(P.planFitsWindow(planWindow: nil, window: 128_000))
     }
 
-    /// The on-device case in numbers: what a 128K plan leaves is far below
-    /// anything a 1M window would trim to.
+    /// The on-device case in numbers: what a 128K plan leaves is far below anything a 1M window would trim
+    /// to.
     func testUnderALargerWindowTheSameHistoryNeedsNoTrim() {
         let small = P.watermarks(window: 128_000, fixed: 18_049, maxOutput: 128_000)!
         let large = P.watermarks(window: 1_000_000, fixed: 18_049, maxOutput: 128_000)!
@@ -130,9 +122,7 @@ final class ContextCollapseFirstTests: XCTestCase {
     // MARK: - Escalation
 
     func testAPlanThatRecoversLessThanHalfTheRoomEscalates() {
-        // The on-device case: re-plan at 100,967 came back to 83,919; target 63,279, trigger 99,695.
         XCTAssertTrue(P.shouldEscalate(after: 83_919, target: 63_279, trigger: 99_695))
-        // The first run's second plan missed the target by 2.9K only: no escalation.
         XCTAssertFalse(P.shouldEscalate(after: 67_462, target: 64_580, trigger: 99_877))
         XCTAssertFalse(P.shouldEscalate(after: 63_000, target: 63_279, trigger: 99_695), "target reached")
         XCTAssertFalse(P.shouldEscalate(after: 81_487, target: 63_279, trigger: 99_695), "exactly the midpoint")

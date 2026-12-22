@@ -1,11 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-antigravity-credential-routing] `computeHasAnyCredential` and
-/// `isAuthenticated` now share `AntigravityTokenStorage.isUsable`. These cover
-/// logged-in / logged-out / expired states without touching the Keychain: the
-/// predicate is pure, and the Keychain read itself is a one-line load of the
-/// same storage type in both places.
+/// `computeHasAnyCredential` and `isAuthenticated` now share `AntigravityTokenStorage.isUsable`.
 final class AntigravityCredentialRoutingTests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

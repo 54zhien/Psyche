@@ -1,12 +1,6 @@
 //
 //  ChatStore+StoredPreview.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, the persisted session preview: updating / recomputing the
-//  stored list preview when messages change, so listSessions need not decode
-//  messages.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -19,45 +13,18 @@ extension ChatStore {
     // MARK: - Persisted session preview [T-ios-listsessions-perf]
 
     /// Apply a freshly-written message to its session's stored preview.
-    ///
-    /// The rule reproduces exactly what listSessions used to derive by
-    /// re-reading both candidate rows on every refresh: the latest ASSISTANT
-    /// message with text or a tool_use wins, UNLESS the latest USER text
-    /// message is strictly newer by sort_order (the user has just sent
-    /// something the assistant has not answered yet). Ties go to the
-    /// assistant, matching the old `uo > ao` comparison.
-    ///
-    /// Applied incrementally, that becomes: overwrite the stored preview when
-    /// this message's sort_order is >= the stored one (it is at least as
-    /// recent), and additionally require that a user message not displace an
-    /// assistant message at the SAME sort_order. Because sort_order increases
-    /// monotonically per session, a message arriving now always has the
-    /// highest sort_order in its session, so the common path is a plain
-    /// overwrite — the comparison only matters for out-of-order arrivals from
-    /// an iCloud merge.
-    ///
-    /// Messages carrying no displayable part (a tool_result, an empty
-    /// assistant row) leave the stored preview alone: they are exactly the
-    /// rows the old SQL's part_flags filter excluded.
     func updateStoredPreview(
         sessionId: String, parts: [ContentPart], partsJSON: String,
         role: MessageRole, sortOrder: Int
     ) {
         let flags = Self.partFlags(for: parts)
-        // Assistant rows qualify on text OR tool_use; user rows on text only.
         let qualifies = role == .assistant
             ? (flags & (Self.partFlagHasText | Self.partFlagHasToolUse)) != 0
             : (flags & Self.partFlagHasText) != 0
         guard qualifies else { return }
 
-        // `partsJSON` is the string the caller just bound into the INSERT —
-        // reuse it rather than encoding `parts` a second time per message.
         guard let preview = extractTextFromPartsJSON(partsJSON) else { return }
 
-        // `>=` for an assistant row (it wins ties), `>` for a user row (it must
-        // be strictly newer to displace the assistant).
-        // A stored position above every row of the session is stale (an older
-        // repair renumbered the rows below it) and loses to any new message.
         let comparison = role == .assistant ? ">=" : ">"
         let sql = SessionOrderRules.storedPreviewUpdateSQL(comparison: comparison)
         var stmt: OpaquePointer?
@@ -72,11 +39,7 @@ extension ChatStore {
         sqlite3_finalize(stmt)
     }
 
-    /// Recompute one session's preview from its messages the way listSessions
-    /// always has, and store it. Used for the NULL fallback (rows written
-    /// before the column existed) and after a delete, where the winning
-    /// message may have been the one removed and the preview must move
-    /// BACKWARDS — something the incremental rule deliberately cannot do.
+    /// Recompute one session's preview from its messages the way listSessions always has, and store it.
     func recomputeStoredPreview(sessionId: String) {
         let asstMask = Self.partFlagHasText | Self.partFlagHasToolUse
         let userMask = Self.partFlagHasText
@@ -129,9 +92,6 @@ extension ChatStore {
             }
         }
         sqlite3_finalize(stmt)
-        // Empty-string sentinel rather than NULL when nothing is displayable —
-        // NULL means "never computed" and would re-trigger the slow backfill
-        // path on every refresh. See the backfill write in listSessions.
         storePreview(sessionId: sessionId, text: preview ?? "", sortOrder: order)
     }
 
@@ -147,8 +107,8 @@ extension ChatStore {
         return sid.isEmpty ? nil : sid
     }
 
-    /// Unconditional write of the preview pair (used by the recompute paths,
-    /// which have already decided the winner).
+    /// Unconditional write of the preview pair (used by the recompute paths, which have already decided the
+    /// winner).
     func storePreview(sessionId: String, text: String?, sortOrder: Int?) {
         let sql = "UPDATE sessions SET preview_text = ?, preview_sort_order = ? WHERE id = ?"
         var stmt: OpaquePointer?

@@ -1,11 +1,6 @@
 //
 //  MoveToSessionSheet.swift
-//  Psyche - chat page (AIChatView)
-//
-//  "Move to Session": picks the session that receives this chat's composer
-//  content (text and attachments).
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -15,28 +10,16 @@ import SwiftUI
 struct MoveToSessionSheet: View {
     let currentSessionId: String?
     let onSelect: (String) -> Void
-    /// [T-ios-moveto-perf] Rows to show immediately, before the sheet's own
-    /// query returns. The caller already holds a loaded list, so the common
-    /// case renders populated on the first frame instead of empty-then-filled;
-    /// `.task` still runs and replaces this with the authoritative result.
+    /// Rows to show immediately, before the sheet's own query returns.
     var initialSessions: [ChatSession] = []
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: [ChatSession]
     @State private var searchText = ""
-    /// [T-ios-moveto-perf] Search results as full rows, not a set of ids.
-    ///
-    /// This used to be `Set<String>` that `displayedSessions` INTERSECTED with
-    /// `sessions`. That was fine while `sessions` was every session, but the
-    /// recent-list is now capped — and an intersection would have silently
-    /// reduced search to "matches among the newest N", losing the older
-    /// sessions that are exactly what someone searches for. Holding the rows
-    /// keeps `searchSessions` full-corpus, which is what it always was.
+    /// Search results as full rows, not a set of ids.
     @State private var searchResults: [ChatSession]?
     @State private var searchTask: Task<Void, Never>?
 
-    /// How many recent sessions the picker loads up front. Search reaches the
-    /// whole corpus regardless, so this only bounds the unsearched "Recent"
-    /// list — far more than fits on screen, and cheap to fetch.
+    /// How many recent sessions the picker loads up front.
     private static let recentLimit = 50
 
     init(currentSessionId: String?,
@@ -54,9 +37,6 @@ struct MoveToSessionSheet: View {
     private var isSearching: Bool { !searchText.isEmpty }
 
     private var displayedSessions: [ChatSession] {
-        // [T-ios-moveto-perf] While searching, show the search's OWN rows —
-        // see `searchResults`. Only the current session and child sessions are
-        // filtered out, the same exclusions the recent list applies.
         let source = searchResults ?? sessions
         return source.filter { $0.id != currentSessionId && !$0.isChild }
     }
@@ -141,14 +121,6 @@ struct MoveToSessionSheet: View {
             }
         }
         .task {
-            // [T-child-session-leak] Agent child sessions are hidden from the
-            // main list; they must not be offered as move targets either.
-            //
-            // [T-ios-moveto-perf] Bounded: this runs on the ChatStore actor and
-            // queues behind whatever else holds it (background sync, a
-            // streaming turn writing messages), which is what made the sheet
-            // sit on a spinner. A capped query does strictly less work in that
-            // slot; `initialSessions` covers the wait itself.
             sessions = await ChatStore.shared.listSessions(limit: Self.recentLimit)
                 .filter { !$0.isChild }
         }
@@ -186,9 +158,6 @@ struct MoveToSessionSheet: View {
     }
 
     private func buildHighlighted(_ text: String, query: String, font: Font, color: Color) -> Text {
-        // [T-search-multi-keyword] Every keyword of the query, as in the
-        // home list's rows. Ranges are taken on `text` itself (they used to
-        // come from a lowercased copy, whose indices need not line up).
         var result = Text("")
         var current = text.startIndex
 

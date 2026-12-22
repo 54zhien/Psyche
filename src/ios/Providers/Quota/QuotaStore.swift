@@ -1,35 +1,6 @@
 //
 //  QuotaStore.swift
-//  PsycheApp
-//
-//  [T-provider-quota] Owns upstream quota state: resolves provider instances
-//  to quota subjects, runs adapter fetches under the refresh / capability
-//  gates with per-subject single flight, merges snapshots, persists a
-//  secret-free cache locally, and schedules foreground refreshes.
-//
-//  Rate rules (product decisions §3):
-//  - [T-quota-attention-refresh] attention decides the interval. A provider
-//    is WATCHED while a view showing its quota is on screen: the chat's nav
-//    bar dot (the current model), a picker section header or Model Group
-//    member pill scrolled into view, the provider page, the quota sheet.
-//    Coming into view refreshes it if due, and while watched it keeps the
-//    normal interval below. Everything else is refreshed at most once an
-//    hour;
-//  - normal refresh: at most every 10 minutes per subject (one subject =
-//    one credential = one canonical pool set; every currency / window of it
-//    comes back from the same single request);
-//  - no automatic request for a subject is ever sooner than 5 minutes after
-//    the previous one, failures included (backoff starts at 5 min);
-//  - forced refresh (the user's button) bypasses the 10-minute cache but not
-//    Retry-After, the single-flight lock, or a 30 s debounce;
-//  - capability: a failed probe (404 / unreadable answer) blocks queries for
-//    that provider type + base URL for 24 h, unless the user re-checks;
-//  - foreground only: on becoming active (after a 3 s settle) and then on a
-//    60 s tick, every eligible subject that is due is refreshed — due by the
-//    watched interval or the unattended hour. Nothing runs in the background.
-//
-//  Never logs or persists a credential, an Authorization header or a raw
-//  response body.
+//  Psyche
 //
 
 import Combine
@@ -40,8 +11,7 @@ private let logger = AppLogger(category: "Quota")
 
 /// What the detail section shows for one instance.
 enum QuotaInstanceDisplay: Equatable {
-    /// Hidden: disabled instance or no credential (the credential section
-    /// above already asks for one).
+    /// Hidden: disabled instance or no credential (the credential section above already asks for one).
     case hidden
     case unsupported(QuotaSubject.UnsupportedReason)
     case loading
@@ -81,8 +51,8 @@ final class QuotaStore: ObservableObject {
     /// [ISS-031] Adapters whose response shape was already logged this launch.
     private var loggedResponseShapes: Set<String> = []
     private var lastViewed: [String: Date] = [:]
-    /// [T-quota-attention-refresh] Instance id → number of on-screen views
-    /// showing its quota right now (`beginWatching` / `endWatching`).
+    /// Instance id → number of on-screen views showing its quota right now (`beginWatching` /
+    /// `endWatching`).
     private var watchCounts: [String: Int] = [:]
 
     private let singleFlight = QuotaSingleFlight<QuotaSubjectID, QuotaRefreshResult>()
@@ -128,7 +98,7 @@ final class QuotaStore: ObservableObject {
 
     func isRefreshing(_ instanceId: String) -> Bool { refreshingInstanceIds.contains(instanceId) }
 
-    /// Other instances resolving to the same account (for the "don't add them up" note).
+    /// Other instances resolving to the same account (for the "do not add them up" note).
     func sharingInstanceIds(for instanceId: String) -> [String] {
         guard let sid = instanceSubjects[instanceId], let s = subjects[sid] else { return [] }
         return s.instanceIds.filter { $0 != instanceId }.sorted()
@@ -154,9 +124,8 @@ final class QuotaStore: ObservableObject {
         return .empty(sid)
     }
 
-    /// [T-quota-relay-probe] What the last probe of this relay found, for the
-    /// details: "Sub2API · /v1/usage", or why nothing was found. nil for
-    /// non-relays and relays not probed yet.
+    /// What the last probe of this relay found, for the details: "Sub2API · /v1/usage", or why nothing was
+    /// found. nil for non-relays and relays not probed yet.
     func relayDetection(for instance: ProviderInstance) -> (text: String, found: Bool, at: Date)? {
         ensureLoaded()
         let d = Self.descriptor(for: instance)
@@ -175,8 +144,6 @@ final class QuotaStore: ObservableObject {
     }
 
     /// The model's view over every pool that applies to it.
-    /// [T-quota-no-manual-mapping] Upstream bindings only: the user-declared
-    /// manual mapping was removed from the product (2026-09-27).
     func modelView(instanceId: String, modelId: String, now: Date = Date()) -> ModelQuotaView {
         ensureLoaded()
         return QuotaModelResolver.view(instanceId: instanceId, modelId: modelId, subjectId: instanceSubjects[instanceId],
@@ -184,8 +151,8 @@ final class QuotaStore: ObservableObject {
                                        freshness: freshnessPolicy, thresholds: thresholds)
     }
 
-    /// [T-quota-tag-level] The account's level over ALL its pools, for the picker
-    /// header tag (yellow = low, red = nothing left).
+    /// The account's level over ALL its pools, for the picker header tag (yellow = low, red = nothing
+    /// left).
     func subjectLevel(instanceId: String, now: Date = Date()) -> QuotaLevel {
         ensureLoaded()
         guard let sid = instanceSubjects[instanceId] else { return .normal }
@@ -205,9 +172,8 @@ final class QuotaStore: ObservableObject {
         lastViewed[instanceId] = Date()
     }
 
-    /// [T-quota-attention-refresh] A view showing this instance's quota came on
-    /// screen: from now on it refreshes on the watched interval, and right
-    /// away when due. Balanced by `endWatching` (see `quotaWatch`).
+    /// A view showing this instance's quota came on screen: from now on it refreshes on the watched
+    /// interval, and right away when due.
     func beginWatching(instanceId: String, reason: String) {
         watchCounts[instanceId, default: 0] += 1
         refreshIfDue(instanceId: instanceId, reason: reason)
@@ -221,10 +187,7 @@ final class QuotaStore: ObservableObject {
 
     func isWatched(_ instanceId: String) -> Bool { watchCounts[instanceId] != nil }
 
-    /// Picker appearance: mark the instance as in use and refresh only when its
-    /// subject is due. A subject known to be within its gate is skipped
-    /// without a Keychain read, so opening the picker costs nothing when the
-    /// data is current.
+    /// Picker appearance: mark the instance as in use and refresh only when its subject is due.
     func refreshIfDue(instanceId: String, reason: String) {
         ensureLoaded()
         noteViewed(instanceId: instanceId)
@@ -241,11 +204,9 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    /// Refresh the instance's subject. `forced` = the user's refresh / re-check
-    /// button: bypasses the 10-minute cache and the daily capability limit,
-    /// never Retry-After, the in-flight lock, or the 30 s debounce.
-    /// `attended == false` (the scheduler, for a provider not on screen) adds
-    /// the unattended hour to the gate.
+    /// Refresh the instance's subject. `forced` = the user's refresh / re-check button: bypasses the
+    /// 10-minute cache and the daily capability limit, never Retry-After, the in-flight lock, or the 30 s
+    /// debounce.
     @discardableResult
     func refresh(instanceId: String, forced: Bool, reason: String, attended: Bool = true) async -> QuotaRefreshResult {
         ensureLoaded()
@@ -258,10 +219,6 @@ final class QuotaStore: ObservableObject {
         guard adapter.capability(for: d).active else { return .unsupported }
         guard instance.isEnabled else { return note(instanceId, .instanceDisabled) }
 
-        // [T-quota-claude-subscription] An OAuth subscription is keyed by its
-        // instance: the access token rotates on every refresh, so hashing it
-        // would move the data to a new subject each time. Its token is only
-        // fetched (possibly refreshed) once the gates below allow a request.
         let subjectId: QuotaSubjectID
         let credentialSource: @MainActor () async -> String?
         if adapter.vendor == .claudeSubscription {
@@ -273,10 +230,6 @@ final class QuotaStore: ObservableObject {
             attach(instanceId: instanceId, to: subjectId, maskedKey: "OAuth")
             credentialSource = { try? await CodexOAuthManager.shared.validAccessToken(instanceId: instanceId) }
         } else if adapter.vendor == .kimiCode, d.isOAuth {
-            // [ISS-031] Same token the Kimi Code chat requests use
-            // (LLMProviderFactory.makeKimiProvider): a pasted bearer token
-            // first, else the device-flow token (refreshed when due). Keyed by
-            // instance: the device-flow token rotates.
             subjectId = Self.subscriptionSubject(vendor: adapter.vendor, instanceId: instanceId)
             attach(instanceId: instanceId, to: subjectId, maskedKey: "OAuth")
             credentialSource = {
@@ -333,10 +286,8 @@ final class QuotaStore: ObservableObject {
                                     transport: QuotaURLSessionTransport.shared, now: started)
         switch adapter.vendor {
         case .claudeSubscription:
-            // The usage endpoint answers the official CLI; send its fingerprint.
             ctx.extraHeaders = ClaudeCLIMimicry.headers
         case .codexSubscription:
-            // Same identity the Codex chat requests send (OpenAIProvider).
             var h = ["User-Agent": "codex_cli_rs/\(OpenAIProvider.codexClientVersion) (iOS; arm64)",
                      "Originator": "codex_cli_rs"]
             if let account = CodexOAuthManager.shared.accountId(instanceId: d.instanceId) {
@@ -344,8 +295,6 @@ final class QuotaStore: ObservableObject {
             }
             ctx.extraHeaders = h
         case .customRelay:
-            // [T-quota-relay-probe] Reuse the type found by a probe less than a
-            // day old; otherwise (none yet, stale, or last probe failed) probe.
             if let rec = capabilities[d.capabilityKey], rec.status == .supported,
                let kind = RelayKind.from(adapterId: rec.adapterId),
                !QuotaCapabilityGate.shouldProbe(rec, now: started, userRequested: false,
@@ -399,8 +348,6 @@ final class QuotaStore: ObservableObject {
         for e in outcome.partialErrors {
             logger.warning("[Quota] partial failure \(subjectId): \(e.kind.rawValue) \(e.detail)")
         }
-        // [ISS-031] Field names + types only (no values), once per adapter per
-        // launch: lets an installed build confirm an unverified response shape.
         if let shape = outcome.responseShape, !loggedResponseShapes.contains(adapter.adapterId) {
             loggedResponseShapes.insert(adapter.adapterId)
             logger.info("[Quota] 🧩 \(adapter.adapterId) response shape: \(shape)")
@@ -419,10 +366,6 @@ final class QuotaStore: ObservableObject {
                                                              forced: forced, policy: Self.policy(for: subjectId.vendor))
         subject.state = pools(of: subjectId).isEmpty ? .failed : .available
         subjects[subjectId] = subject
-        // An endpoint that does not exist or answers something unreadable is a
-        // capability failure for this provider type + base URL: stop until the
-        // next daily probe or a user re-check. Auth failures are the key's
-        // problem, not the endpoint's.
         if QuotaCapabilityRules.failureDisablesEndpoint(fe.kind, vendor: subjectId.vendor) {
             capabilities[capKey] = QuotaCapabilityRecord(key: capKey, adapterId: adapterId, status: .failed,
                                                          source: nil, confidence: nil, probedAt: now,
@@ -446,8 +389,8 @@ final class QuotaStore: ObservableObject {
                      state: .available, lastRefresh: nil)
     }
 
-    /// Point the instance at `subjectId`; when its key changed, leave the old
-    /// subject and drop it (with its pools) once no instance uses it.
+    /// Point the instance at `subjectId`; when its key changed, leave the old subject and drop it (with its
+    /// pools) once no instance uses it.
     private func attach(instanceId: String, to subjectId: QuotaSubjectID, maskedKey: String) {
         var changedAny = false
         if let old = instanceSubjects[instanceId], old != subjectId {
@@ -497,10 +440,7 @@ final class QuotaStore: ObservableObject {
 
     // MARK: - Passive observation (response headers)
 
-    /// [T-quota-claude-subscription] Rate policy per vendor. A Claude
-    /// subscription refreshes on a 5-minute window measured from the last update
-    /// by EITHER source: a reply's headers or an active query. Everyone else
-    /// keeps the 10-minute query interval.
+    /// Rate policy per vendor.
     static func policy(for vendor: QuotaVendor) -> QuotaRefreshPolicy {
         QuotaRefreshPolicy.forVendor(vendor)
     }
@@ -509,19 +449,12 @@ final class QuotaStore: ObservableObject {
         QuotaSubjectID(vendor: vendor, accountKey: "instance:\(instanceId)")
     }
 
-    /// A reply from an OAuth Claude instance carried `anthropic-ratelimit-unified-*`
-    /// headers: merge them in as the same pools / windows the active query
-    /// writes, and count them as a refresh so the scheduler does not query
-    /// again within the 5-minute window.
-    /// Also used for Codex replies ([T-quota-codex-subscription]): `vendor`
-    /// says which parser applies.
+    /// A reply from an OAuth Claude instance carried `anthropic-ratelimit-unified-*` headers.
     func observeSubscriptionHeaders(instanceId: String, vendor: QuotaVendor, headers: [String: String]) {
         ensureLoaded()
         guard let instance = ProviderConfigStore.shared.instance(for: instanceId), instance.isEnabled,
               QuotaVendorDetector.vendor(for: Self.descriptor(for: instance)) == vendor else { return }
         if loggedObservationInstances.insert(instanceId).inserted {
-            // Header names and values only (usage fractions, reset times, status);
-            // no credential is ever part of these response headers.
             let line = headers.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
             logger.info("[Quota][SubscriptionHeaders] first observation vendor=\(vendor.rawValue) instance=\(instanceId.prefix(8)) \(line)")
         }
@@ -552,7 +485,7 @@ final class QuotaStore: ObservableObject {
 
     // MARK: - Scheduling
 
-    /// Called once at launch. Refreshes run only while the app is active.
+    /// Called once at launch.
     func start() {
         guard !started else { return }
         started = true
@@ -567,9 +500,6 @@ final class QuotaStore: ObservableObject {
                                         queue: .main) { [weak self] _ in
             Task { @MainActor in self?.resignedActive() }
         })
-        // A key added, changed or removed: forget "no credential" notes so the
-        // section can reappear, and re-resolve instances the user is looking at
-        // (a new key is a new subject, so its gate is open).
         authCancellable = ProviderConfigStore.shared.$authRevision.dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor in self?.credentialsChanged() }
@@ -611,20 +541,15 @@ final class QuotaStore: ObservableObject {
         flushPersist()
     }
 
-    /// Refresh every eligible instance whose subject is due: on the watched
-    /// interval when on screen, else on the unattended hour. Instances sharing
-    /// a subject collapse into one request (the gate / single flight). At most
-    /// two fetches run at once.
+    /// Refresh every eligible instance whose subject is due: on the watched interval when on screen, else
+    /// on the unattended hour.
     private func refreshDue(reason: String) async {
         let now = Date()
         let candidates = ProviderConfigStore.shared.instances.filter { instance in
             guard instance.isEnabled else { return false }
-            // Known to have no credential: nothing to send until a key is added
-            // (credentialsChanged clears the note).
             guard instanceNotes[instance.id] == nil else { return false }
             let d = Self.descriptor(for: instance)
             guard QuotaAdapterRegistry.adapter(for: d).capability(for: d).active else { return false }
-            // Skip without a Keychain read when the known subject is not due.
             if let sid = instanceSubjects[instance.id],
                !QuotaRefreshGate.decide(subjects[sid]?.lastRefresh, now: now, forced: false,
                                         policy: Self.policy(for: sid.vendor),
@@ -670,8 +595,6 @@ final class QuotaStore: ObservableObject {
         pools = Dictionary(file.pools.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         bindings = file.bindings
         capabilities = Dictionary(file.capabilities.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        // [T-quota-no-manual-mapping] Mappings saved by older builds are not
-        // loaded; the next save writes an empty list, which clears them.
         summaries = Dictionary(file.summaries.map { ("\($0.subjectId)|\($0.source.rawValue)", $0) },
                                uniquingKeysWith: { a, _ in a })
         instanceSubjects = file.instanceSubjects
@@ -716,12 +639,9 @@ final class QuotaStore: ObservableObject {
     }
 
     #if DEBUG
-    /// [ISS-031] DEBUG builds only: `Library/Caches/quota-debug-endpoints.json`,
-    /// `{"<instanceId>": "<http(s) URL>"}`, points ONE instance's query at a fake
-    /// server (vphone verification of the Kimi Code `/usages` parser). Keyed by
-    /// instance, never by vendor, so a real account's token on the same device
-    /// never goes to the fake server. Absent in Release builds; no file = no
-    /// override.
+    /// [ISS-031] DEBUG builds only: `Library/Caches/quota-debug-endpoints.json`, `{"<instanceId>":
+    /// "<http(s) URL>"}`, points ONE instance's query at a fake server (vphone verification of the Kimi
+    /// Code `/usages` parser).
     static func debugEndpointOverride(instanceId: String) -> URL? {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
               let data = try? Data(contentsOf: caches.appendingPathComponent("quota-debug-endpoints.json")),
@@ -745,9 +665,7 @@ final class QuotaStore: ObservableObject {
             isOpenCodeChannel: instance.isOpenCodeChannel)
     }
 
-    /// The bearer credential for an active balance query: the API key, else a
-    /// manually pasted token. A real OAuth sign-in (Codex / Claude) never
-    /// reaches here — those vendors have no active adapter.
+    /// The bearer credential for an active balance query: the API key, else a manually pasted token.
     private static func credential(for instance: ProviderInstance) -> String? {
         if let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id, caller: "quota"),
            !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -771,10 +689,7 @@ final class QuotaStore: ObservableObject {
     }
 }
 
-/// [T-quota-claude-subscription] Entry point for the Anthropic URLProtocols:
-/// called on the network delegate queue for every response. Filters on the
-/// calling thread and allocates nothing unless the response carries unified
-/// rate-limit headers; only then hops to the main actor.
+/// Entry point for the Anthropic URLProtocols: called on the network delegate queue for every response.
 enum QuotaObservationSink {
     static func recordAnthropicResponse(instanceId: String?, response: HTTPURLResponse) {
         guard let instanceId else { return }
@@ -792,7 +707,7 @@ enum QuotaObservationSink {
         }
     }
 
-    /// [T-quota-codex-subscription] Codex replies (OpenAIProvider.streamRaw).
+    /// Codex replies (OpenAIProvider.streamRaw).
     static func recordCodexResponse(instanceId: String?, response: HTTPURLResponse) {
         guard let instanceId else { return }
         var found: [String: String]?

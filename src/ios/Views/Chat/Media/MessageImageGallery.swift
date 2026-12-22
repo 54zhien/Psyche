@@ -1,14 +1,6 @@
 //
 //  MessageImageGallery.swift
-//  PsycheApp
-//
-//  Paged fullscreen image gallery shared by both preview paths:
-//    1. User-message attachments (via \.openImageGallery environment action)
-//    2. Assistant-message markdown-embedded images (via notification router)
-//
-//  Each `GalleryItem` is loaded lazily — only the current page (and its
-//  neighbors, once TabView builds them) decode an image. Heavy pages off the
-//  current slot stay as placeholders until navigated to.
+//  Psyche
 //
 
 import ImageIO
@@ -20,19 +12,6 @@ import UniformTypeIdentifiers
 // MARK: - ImageExport [T-image-save-original]
 
 /// Save / copy / share / print for chat images, from the ORIGINAL file.
-///
-/// Every preview decodes its image for the screen: the gallery, the Markdown
-/// renderer and the inline previews cap the longest edge at 2048 px
-/// (`downsampleImageData`). Save used to hand that display bitmap to Photos
-/// (`creationRequestForAsset(from: UIImage)`), which re-encoded it at display
-/// resolution: a 2560×7488 PNG (5.3 MB) came out as 700×2048 (546 KB)
-/// (Telegram report, 2026-09-27). Copy, share and print exported the same
-/// bitmap.
-///
-/// Now each action reads the original bytes. Save adds them to Photos as-is
-/// (`addResource(with: .photo, data:)` — same pixels, format and metadata).
-/// If Photos refuses that format it falls back to a FULL-resolution decode,
-/// and only if the original cannot be read at all to the displayed bitmap.
 enum ImageExport {
     private static let logger = AppLogger(category: "ImageExport")
 
@@ -53,8 +32,7 @@ enum ImageExport {
         let pixelSize: CGSize?
     }
 
-    /// Read the original bytes. Local files are read directly; remote URLs are
-    /// fetched again (the preview kept only the decoded bitmap).
+    /// Read the original bytes.
     static func loadOriginal(_ source: Source) async -> Original? {
         switch source {
         case .file(let url):
@@ -77,8 +55,8 @@ enum ImageExport {
         }
     }
 
-    /// Wrap bytes that ImageIO recognises as an image; the filename gets the
-    /// real format's extension when it has none (or a wrong one).
+    /// Wrap bytes that ImageIO recognises as an image; the filename gets the real format's extension when
+    /// it has none (or a wrong one).
     static func make(data: Data, name: String) -> Original? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let typeId = CGImageSourceGetType(src) as String? else { return nil }
@@ -115,8 +93,6 @@ enum ImageExport {
                         logger.info("[ImageExport] saved ORIGINAL \(original.filename) \(sizeText(original.pixelSize)) bytes=\(original.data.count)")
                         finish(true); return
                     }
-                    // Photos refused the format (e.g. SVG-rendered or exotic
-                    // codecs): save a full-resolution decode instead.
                     if let full = UIImage(data: original.data) {
                         let ok = await perform { PHAssetChangeRequest.creationRequestForAsset(from: full) }
                         logger.info("[ImageExport] original rejected by Photos — saved FULL-RES decode \(Int(full.size.width * full.scale))x\(Int(full.size.height * full.scale)) ok=\(ok)")
@@ -131,8 +107,7 @@ enum ImageExport {
         }
     }
 
-    /// Copy the original bytes (with their type) to the pasteboard, else the
-    /// displayed bitmap.
+    /// Copy the original bytes (with their type) to the pasteboard, else the displayed bitmap.
     static func copy(source: Source?, displayed: UIImage?) async {
         if let source, let original = await loadOriginal(source), let type = original.type {
             await MainActor.run { UIPasteboard.general.setItems([[type.identifier: original.data]]) }
@@ -141,8 +116,7 @@ enum ImageExport {
         if let displayed { await MainActor.run { UIPasteboard.general.image = displayed } }
     }
 
-    /// A temp file to share: the original bytes under their own filename, else
-    /// the displayed bitmap as PNG.
+    /// A temp file to share: the original bytes under their own filename, else the displayed bitmap as PNG.
     static func shareFile(source: Source?, displayed: UIImage?) async -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share_\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -179,16 +153,14 @@ enum ImageExport {
 
 // MARK: - GalleryItem
 
-/// A single image in a multi-image preview session. Images are loaded lazily
-/// via the `load` closure so large sets don't decode all bitmaps up front.
+/// A single image in a multi-image preview session.
 struct GalleryItem: Identifiable, Equatable {
-    let id: String              // unique per session — typically the source URL string
-    let title: String           // human-readable caption (usually file name)
-    /// Decodes for DISPLAY (downsampled). Never what Save / Copy / Share export.
+    let id: String
+    let title: String
+    /// Decodes for DISPLAY (downsampled).
     let load: () async -> UIImage?
-    /// [T-image-save-original] Where the original file is, for Save / Copy /
-    /// Share / Print. nil only when the image has no file (then the displayed
-    /// bitmap is exported, as before).
+    /// Where the original file is, for Save / Copy / Share / Print. nil only when the image has no file
+    /// (then the displayed bitmap is exported, as before).
     var source: ImageExport.Source? = nil
 
     static func == (lhs: GalleryItem, rhs: GalleryItem) -> Bool {
@@ -196,8 +168,7 @@ struct GalleryItem: Identifiable, Equatable {
     }
 }
 
-/// Presentation payload for a gallery session. Wrap `.fullScreenCover(item:)`
-/// around this on the chat root view.
+/// Presentation payload for a gallery session.
 struct GalleryPresentation: Identifiable {
     let id = UUID()
     let items: [GalleryItem]
@@ -216,8 +187,8 @@ struct MessageImageGallery: View {
     @State private var copyDone = false
     @State private var showShareSheet = false
     @State private var shareURL: URL?
-    /// Chrome (top action buttons + bottom caption) visibility toggled by
-    /// single-tapping the image area, matching the system Photos app.
+    /// Chrome (top action buttons + bottom caption) visibility toggled by single-tapping the image area,
+    /// matching the system Photos app.
     @State private var chromeVisible: Bool = true
 
     private enum SaveStatus { case idle, saving, saved, failed }
@@ -225,7 +196,6 @@ struct MessageImageGallery: View {
     init(items: [GalleryItem], startIndex: Int) {
         self.items = items
         self.startIndex = startIndex
-        // Clamp in case the caller passes a stale/out-of-range index.
         let clamped = max(0, min(startIndex, max(items.count - 1, 0)))
         _currentIndex = State(initialValue: clamped)
     }
@@ -242,10 +212,6 @@ struct MessageImageGallery: View {
 
     var body: some View {
         ZStack {
-            // No backdrop here — `ImagePreviewContent` renders its own
-            // inside each page so it can fade in lock-step with the
-            // pull-to-dismiss offset without bouncing a @Binding back
-            // up through TabView and resetting the drag.
             Color.black.ignoresSafeArea()
 
             TabView(selection: $currentIndex) {
@@ -265,7 +231,6 @@ struct MessageImageGallery: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
 
-            // Top chrome — action buttons only (close, copy, save, share).
             VStack {
                 chromeTopBar
                 Spacer()
@@ -274,7 +239,6 @@ struct MessageImageGallery: View {
             .animation(.easeInOut(duration: 0.2), value: chromeVisible)
             .zIndex(10)
 
-            // Bottom caption — file title, centered horizontally.
             VStack {
                 Spacer()
                 if let item = currentItem {
@@ -295,8 +259,6 @@ struct MessageImageGallery: View {
             .zIndex(10)
         }
         .onChange(of: currentIndex) { _ in
-            // Reset per-image chrome state when swiping between pages so the
-            // new image starts in an untouched state.
             saveStatus = .idle
             copyDone = false
         }
@@ -406,7 +368,6 @@ struct MessageImageGallery: View {
     private func saveCurrentToPhotos() {
         guard let image = currentImage else { return }
         saveStatus = .saving
-        // [T-image-save-original] The original file, not the display bitmap.
         ImageExport.saveToPhotos(source: currentItem?.source, displayed: image) { success in
             saveStatus = success ? .saved : .failed
             if success {
@@ -420,10 +381,8 @@ struct MessageImageGallery: View {
 
 // MARK: - GalleryPage
 
-/// A single page in the gallery — shows the zoomable content when the image is
-/// loaded, otherwise a progress spinner. Pass-through horizontal drag is enabled
-/// so TabView retains full control of paging gestures when the image is at
-/// its default scale.
+/// A single page in the gallery - shows the zoomable content when the image is loaded, otherwise a
+/// progress spinner.
 private struct GalleryPage: View {
     let item: GalleryItem
     let image: UIImage?
@@ -450,9 +409,7 @@ private struct GalleryPage: View {
 
 // MARK: - Environment action
 
-/// Environment action for requesting a paged gallery preview, used by
-/// user-message attachment tiles. The chat root view installs a handler that
-/// presents `MessageImageGallery` in a full-screen cover.
+/// Environment action for requesting a paged gallery preview, used by user-message attachment tiles.
 struct OpenImageGalleryAction {
     let perform: (GalleryPresentation) -> Void
 
@@ -463,15 +420,8 @@ struct OpenImageGalleryAction {
 
 // MARK: - Markdown inline image tap routing
 
-/// Bridge used by UIKit-level tap handlers inside `SelectableMarkdownView` to
-/// request a gallery preview of all markdown-embedded images in a given
-/// assistant message. SwiftUI views observe `NotificationCenter` for these
-/// posts and resolve the message → gallery items list on their side.
-///
-/// Payload keys:
-///   - `messageId: UUID` — the assistant message that owns the tapped image
-///   - `sourceURL: String` — the psyche:// (or http) URL inside the markdown
-///     `![](...)` that was tapped; used to pick the starting page
+/// Bridge used by UIKit-level tap handlers inside `SelectableMarkdownView` to request a gallery preview
+/// of all markdown-embedded images in a given assistant message.
 enum MarkdownImageTapRouter {
     static let tappedNotification = Notification.Name("MarkdownImageTappedNotification")
     static let messageIdKey = "messageId"

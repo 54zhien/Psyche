@@ -1,8 +1,6 @@
 //
 //  SkillStore+BundledSkills.swift
-//  PsycheApp
-//
-//  Bundled skill-creator content and install (split from SkillStore.swift).
+//  Psyche
 //
 
 import Foundation
@@ -112,7 +110,6 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
     func installBundledSkills() {
         let bundledId = "skill-creator"
         if let existing = skills.first(where: { $0.id == bundledId }) {
-            // Upgrade if the bundled version is newer
             guard existing.version < Self.skillCreatorVersion else { return }
         }
         _ = try? importSkill(content: Self.skillCreatorContent, source: .bundled)
@@ -120,9 +117,8 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
 
     // MARK: - One-time Migration: re-sync skills with bundled files
 
-    /// On first launch after the bundle-sync update, mark all skills that have bundled files
-    /// (scripts, references, assets) as dirty so they get re-uploaded with the ZIP asset.
-    /// Without this, skills synced by the old code (SKILL.md only) would never re-sync.
+    /// On first launch after the bundle-sync update, mark all skills that have bundled files (scripts,
+    /// references, assets) as dirty so they get re-uploaded with the ZIP asset.
     func migrateMarkBundledSkillsDirty() {
         let key = "skillStore.didMigrateBundleSync"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
@@ -131,7 +127,7 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
         var count = 0
         for skill in skills {
             let skillDir = skillsDir.appendingPathComponent(skill.id)
-            let bundledFiles = collectRelativePaths(in: skillDir)  // excludes SKILL.md
+            let bundledFiles = collectRelativePaths(in: skillDir)
             if !bundledFiles.isEmpty {
                 AppLogger(category: "SkillSync").info("[MIGRATE] '\(skill.name)' has \(bundledFiles.count) bundled files — marking dirty for re-sync")
                 Task { await ChatStore.shared.markDirty(recordType: "Skill", recordId: skill.id) }

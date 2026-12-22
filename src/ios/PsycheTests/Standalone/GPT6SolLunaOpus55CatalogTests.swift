@@ -1,37 +1,4 @@
 #!/usr/bin/env swift
-// [T-gpt6-sol-luna, T-anthropic-opus55] Catalog entries for three models added
-// from CLIProxyAPI registry commit 2430354330af ("update model definitions and
-// bump codex client version to 0.155.0"):
-//
-//   claude-opus-5-5   Claude Opus 5.5   Anthropic          1M ctx / 128k out
-//   gpt-6-sol         GPT-6 Sol         OpenAI Codex OAuth
-//   gpt-6-luna        GPT-6 Luna        OpenAI Codex OAuth
-//
-// The behavioural assertions (level → wire effort, thinking-disabled gating)
-// live in PsycheTests/GPT6SolLunaOpus55Tests.swift, which links the app and can
-// call the real functions. THIS file is the Standalone half: it re-reads the
-// shipping sources, so the catalog wiring is guarded by the suite that actually
-// runs on every change — `deps/libs/libish_emu.a` is device-arm64 only, so the
-// XCTest half cannot execute here.
-//
-// Three hazards are pinned, each of which has bitten before:
-//
-//  1. `supportsReasoning: true` must be EXPLICIT on the two GPT-6 ids. A
-//     brand-new id is absent from models-dev-api.json, so
-//     `ModelsDevAPI.enrichModels()` leaves the flag nil and
-//     `reasoningEffort(for:)` — which guards on `supportsReasoning ?? false` —
-//     collapses every level to the Codex-OAuth fallback "low". Exactly the
-//     gpt-6-astra regression ([T-gpt6-astra-effort]).
-//  2. Two client-version floors move together with the ids: Anthropic gates
-//     claude-opus-5-5 on `claude-cli >= 2.1.280`, OpenAI gates gpt-6-sol/luna
-//     on Codex client >= 0.155.0. A stale fingerprint reads as a 400 that looks
-//     like a bad catalog entry rather than a version gate.
-//  3. Opus 5.5 rejects `thinking.type: "disabled"`. It is already correct
-//     because the gate is `major == 4 && minor >= 6` and this is major 5 — an
-//     accident worth pinning, since widening that predicate would silently
-//     start sending a payload the model 400s on.
-//
-// Run: swift GPT6SolLunaOpus55CatalogTests.swift
 import Foundation
 
 var failures = 0
@@ -114,14 +81,12 @@ do {
     check("the Codex list was located", !codexList.isEmpty)
     check("allOpenAICodexOAuth carries gpt6Sol", codexList.contains(".gpt6Sol"))
     check("allOpenAICodexOAuth carries gpt6Luna", codexList.contains(".gpt6Luna"))
-    // GPT6AstraReasoningTests asserts astra is FIRST; keep that true.
     check("gpt6Astra is still the first entry",
           codexList.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(".gpt6Astra"))
 }
 
 print("\n▶️  3. supportsReasoning is explicit on both GPT-6 ids")
 do {
-    // Scoped to each definition — a bare grep for the flag would match astra's.
     func body(_ decl: String) -> String {
         guard let s = types.range(of: decl),
               let e = types.range(of: ")", range: s.upperBound..<types.endIndex) else { return "" }
@@ -137,8 +102,6 @@ print("\n▶️  4. thinking ceilings")
 do {
     check("a rule covers gpt-6-sol and gpt-6-luna",
           catalog.contains("{ $0.hasPrefix(\"gpt-6-sol\") || $0.hasPrefix(\"gpt-6-luna\") }, .max)"))
-    // Sol's "no ultra" IS the .max ceiling — the picker stops there, and the
-    // shared wire clamp folds .max/.ultra to "max" anyway.
     check("the ceiling is .max, not .ultra",
           !catalog.contains("hasPrefix(\"gpt-6-sol\") || $0.hasPrefix(\"gpt-6-luna\") }, .ultra)"))
     check("the shared ultra→max wire clamp is intact",
@@ -148,20 +111,11 @@ do {
 
 print("\n▶️  4b. Claude Opus 5.5 reaches Max in the picker")
 do {
-    // [T-anthropic-opus55-ceiling] Hotfix on ff6692c76. The Opus family rule
-    // only matched `claude-opus-4`, and claude-opus-5-5 is NOT in
-    // models-dev-api.json (the catalog has claude-opus-5, -5-fast and
-    // -5-thinking, no -5-5). So `selectableThinkingLevels` was empty AND the
-    // rule missed, and `catalogMaxThinkingLevel` fell through to
-    // `ruleTop ?? .xhigh` — Max silently absent from the picker, no error.
     check("a rule covers the claude-opus-5 family",
           catalog.contains("{ Self.normalizedHasPrefix($0, \"claude-opus-5\") }, .max)"))
     check("…and the 4.x rule is still there",
           catalog.contains("{ Self.normalizedHasPrefix($0, \"claude-opus-4\") }, .max)"))
 
-    // Behavioural, not textual: port the matcher + the ceiling fallback and run
-    // the real ids through them. A source-presence check alone would not catch
-    // a normalizedHasPrefix that stopped normalising.
     func normalizedHasPrefix(_ id: String, _ prefix: String) -> Bool {
         id.replacingOccurrences(of: ".", with: "-").hasPrefix(prefix)
     }
@@ -171,15 +125,15 @@ do {
         if normalizedHasPrefix(id, "claude-opus-5") { return "max" }
         return nil
     }
-    /// Rank the levels so the port's `max` means "higher tier", not
-    /// lexicographic order — `max("xhigh", "max")` as Strings is "xhigh", which
-    /// would model the real `Swift.max` on the `ThinkingLevel` enum backwards.
+    /// Rank the levels so the port's `max` means "higher tier", not lexicographic order - `max("xhigh",
+    /// "max")` as Strings is "xhigh", which would model the real `Swift.max` on the `ThinkingLevel` enum
+    /// backwards.
     let order = ["off": 0, "low": 1, "medium": 2, "high": 3, "xhigh": 4, "max": 5, "ultra": 6]
     func higher(_ a: String, _ b: String) -> String {
         (order[a] ?? -1) >= (order[b] ?? -1) ? a : b
     }
-    /// `LLMModel.catalogMaxThinkingLevel`'s tail: declared tiers win, else the
-    /// rule, else the historical .xhigh default.
+    /// `LLMModel.catalogMaxThinkingLevel`'s tail: declared tiers win, else the rule, else the historical
+    /// .xhigh default.
     func ceiling(id: String, declaredTiers: [String]) -> String {
         if let top = declaredTiers.last { return higher(top, declaredMaxLevel(for: id) ?? top) }
         return declaredMaxLevel(for: id) ?? "xhigh"
@@ -187,18 +141,11 @@ do {
 
     checkEq("declaredMaxLevel(claude-opus-5-5) == max", declaredMaxLevel(for: "claude-opus-5-5"), "max")
     checkEq("claude-opus-5 too", declaredMaxLevel(for: "claude-opus-5"), "max")
-    // A proxy may return dots. `claude-opus-5.5` would match even WITHOUT the
-    // dot normalisation (the dot falls after the prefix), so it proves only
-    // that such ids are covered — not that normalisation works. This one needs
-    // it: the dot lands inside the prefix span.
     checkEq("…and a dotted id that genuinely needs normalising",
             declaredMaxLevel(for: "claude-opus.5-5"), "max")
 
-    // The reported symptom, reproduced through the real fallback: unenriched
-    // (no declared tiers) is exactly the claude-opus-5-5 situation.
     checkEq("unenriched claude-opus-5-5 now ceilings at max",
             ceiling(id: "claude-opus-5-5", declaredTiers: []), "max")
-    // Non-vacuous: without the new rule this is the bug.
     func ceilingPreFix(id: String, declaredTiers: [String]) -> String {
         let rule = normalizedHasPrefix(id, "claude-opus-4") ? "max" : nil
         if let top = declaredTiers.last { return higher(top, rule ?? top) }
@@ -207,20 +154,14 @@ do {
     checkEq("PRE-FIX it silently fell back to xhigh",
             ceilingPreFix(id: "claude-opus-5-5", declaredTiers: []), "xhigh")
 
-    // claude-opus-5 IS enriched, so its ceiling never depended on the rule —
-    // the fix must not change models that were already correct.
     checkEq("enriched claude-opus-5 is unaffected",
             ceiling(id: "claude-opus-5", declaredTiers: ["low", "medium", "high", "max"]), "max")
 
-    // And the rule must not leak onto unrelated Anthropic ids.
     check("claude-sonnet-5 is not caught by the Opus rule",
           declaredMaxLevel(for: "claude-sonnet-5") == nil)
     check("claude-haiku-4-5 is not caught either",
           declaredMaxLevel(for: "claude-haiku-4-5") == nil)
 
-    // The catalog really is missing claude-opus-5-5 — if a future snapshot adds
-    // it, the rule becomes belt-and-braces rather than load-bearing, and this
-    // line is where that shows up.
     let catalogJSON = (try? String(contentsOf: URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Resources/models-dev-api.json"), encoding: .utf8)) ?? ""
@@ -236,7 +177,6 @@ do {
 
 print("\n▶️  5. both client-version floors are cleared")
 do {
-    // Codex: gpt-6-sol/luna need >= 0.155.0; astra's 0.153.0 must still clear.
     let codexVer: String? = {
         guard let r = openai.range(of: "static let codexClientVersion = \"") else { return nil }
         return String(openai[r.upperBound...].prefix { $0 != "\"" })
@@ -247,8 +187,6 @@ do {
         check("…>= 0.153.0 (gpt-6-astra still clears)", atLeast(v, "0.153.0"))
     }
 
-    // Anthropic: claude-opus-5-5 needs claude-cli >= 2.1.280; Fable 5.1's
-    // 2.1.251 floor must still clear (a gate is a floor, not an exact match).
     let ua: String? = {
         guard let r = anthropicUA.range(of: "\"User-Agent\": \"claude-cli/") else { return nil }
         return String(anthropicUA[r.upperBound...].prefix { $0 != " " })
@@ -262,8 +200,6 @@ do {
 
 print("\n▶️  6. Opus 5.5 must never be sent thinking.type=disabled")
 do {
-    // Port the predicate and its parser, then assert on the real id. Pinning
-    // the source text alone would not catch a widened predicate.
     func parseClaudeVersion(_ modelId: String) -> (major: Int, minor: Int)? {
         let lower = modelId.lowercased()
         guard let claudeRange = lower.range(of: "claude") else { return nil }
@@ -276,8 +212,6 @@ do {
         let minor = Range(m.range(at: 2), in: lower).flatMap { Int(lower[$0]) } ?? 0
         return (major, minor)
     }
-    // [T-claude5-thinking-off] Ported AnthropicProvider.offThinking(for:): true iff
-    // "thinking off" goes on the wire as the `disabled` literal.
     func acceptsDisabled(_ id: String) -> Bool {
         guard let v = parseClaudeVersion(id) else { return false }
         if v.major < 4 || (v.major == 4 && v.minor < 6) { return false }
@@ -287,20 +221,16 @@ do {
 
     check("claude-opus-5-5 does NOT accept thinking.type=disabled",
           acceptsDisabled("claude-opus-5-5"), false)
-    // …and for the right reason: a nil parse would also answer false.
     let v = parseClaudeVersion("claude-opus-5-5")
     checkEq("…because it parses as major 5", v?.major, 5)
     checkEq("…minor 5", v?.minor, 5)
 
-    // The 4.6+ models that DO accept it must keep accepting it, or the
-    // assertion above could be satisfied by disabling the feature outright.
     check("claude-opus-4-8 still accepts it", acceptsDisabled("claude-opus-4-8"))
     check("claude-opus-4-6 still accepts it", acceptsDisabled("claude-opus-4-6"))
     check("claude-opus-5 still does not", acceptsDisabled("claude-opus-5"), false)
     check("claude-fable-5-1 still does not", acceptsDisabled("claude-fable-5-1"), false)
     check("claude-sonnet-4-5 still does not", acceptsDisabled("claude-sonnet-4-5"), false)
 
-    // The shipping predicate must still be the one ported above.
     check("the shipping gate is unchanged",
           anthropic.contains("        if v.major == 4 { return .disabled }\n        if v.major == 5, modelId.lowercased().contains(\"sonnet\") {\n            if v.minor == 0 { return .disabled }"))
 }

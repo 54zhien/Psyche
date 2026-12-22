@@ -4,30 +4,20 @@ import PDFKit
 
 private let logger = AppLogger(category: "ChatExport")
 
-// [T-multi-select-share] Renders the selected cells of a chat into one long PNG or a
-// paged, vector PDF.
-//
-// Each group of selected cells (one question, or the selected pieces of one reply) is
-// laid out offscreen in its own hosting view using the chat's OWN row views
-// (ChatShareCellContent → ChatMessageRow / AssistantBlockView), so the export looks
-// like the session list; it is rendered and thrown away before the next group. That
-// lets any selection be shared (the old "Copy Screenshot" stitched a live scroll of
-// one question + answer), keeps peak memory to one group, and lets the PDF draw text
-// as vector glyphs (drawVector).
 
 struct ChatExportOptions: Equatable {
     enum Format: String, CaseIterable { case image, pdf }
     var format: Format = .image
-    /// Lay the chat out at iPad width instead of the phone's, so wide tables get room
-    /// (they plan their columns exactly as the chat does at that width).
+    /// Lay the chat out at iPad width instead of the phone's, so wide tables get room (they plan their
+    /// columns exactly as the chat does at that width).
     var wideLayout = false
     /// Dark appearance; the preview starts from the app's current one.
     var dark = false
-    /// Adaptive table width: each table at its natural width, the page widening to
-    /// the widest (capped); independent of the phone / iPad reading width.
+    /// Adaptive table width: each table at its natural width, the page widening to the widest (capped);
+    /// independent of the phone / iPad reading width.
     var adaptiveTables = false
-    /// [T-share-hide-title] No title header: the export starts at the first message,
-    /// and the title is left out of the PDF footer, its metadata and the file name.
+    /// No title header: the export starts at the first message, and the title is left out of the PDF
+    /// footer, its metadata and the file name.
     var hideHeader = false
 }
 
@@ -59,8 +49,8 @@ extension ChatShareUnitSource {
     }
 }
 
-/// A text block's markdown split for adaptive tables: prose at the reading width,
-/// each table at its own width.
+/// A text block's markdown split for adaptive tables: prose at the reading width, each table at its own
+/// width.
 struct ChatShareTableChunk: Equatable {
     let text: String
     let width: CGFloat
@@ -68,8 +58,8 @@ struct ChatShareTableChunk: Equatable {
 }
 
 enum ChatExportContent {
-    /// The chunks of a text block for adaptive tables, or nil when it has no table
-    /// (then it renders exactly as in the chat).
+    /// The chunks of a text block for adaptive tables, or nil when it has no table (then it renders exactly
+    /// as in the chat).
     @MainActor
     static func tableChunks(_ markdown: String, contentWidth: CGFloat, base: CGFloat) -> [ChatShareTableChunk]? {
         let chunks = ChatShareMarkdownChunker.split(markdown)
@@ -111,11 +101,6 @@ enum ChatExportContent {
     }
 
     /// The picker's cells for a chat, from its messages as they are now.
-    ///
-    /// [T-share-fold-tools] `foldTools`: runs of tool calls become one "Ran N
-    /// tools · 9s" row, by the chat's own rule (ToolFoldPlanner.foldedRuns),
-    /// and a reply still being written folds only as far as the chat does
-    /// (its fold horizon, from `runningMessageId` / `separators`).
     @MainActor
     static func cells(for messages: [ChatMessage], foldTools: Bool = false,
                       runningMessageId: UUID? = nil,
@@ -167,12 +152,8 @@ final class ChatExportBreakSink {
     var itemBottoms: [Int: CGFloat] = [:]
 }
 
-/// One picker cell drawn with the chat's own views, so the picker and the export look
-/// like the session list: user and callback rows are ChatMessageRow, reply pieces are
-/// AssistantBlockView (same markdown renderer, tool capsules and thinking chip), with
-/// the list's 16pt side padding. Callers disable hit testing — nothing here is
-/// interactive. `tableChunks` (adaptive tables) swaps a text block for its prose and
-/// tables laid out at their own widths.
+/// One picker cell drawn with the chat's own views, so the picker and the export look like the session
+/// list.
 struct ChatShareCellContent: View {
     let cell: ChatShareCell
     @ObservedObject var message: ChatMessage
@@ -187,8 +168,6 @@ struct ChatShareCellContent: View {
         case .user:
             ChatMessageRow(message: message, isActiveMessage: false)
         case .callback:
-            // The list insets callback cards itself (BridgedWholeMessageV3); without
-            // it the card ran edge to edge and was clipped on the right.
             ChatMessageRow(message: message, isActiveMessage: false)
                 .padding(.horizontal, AgentCallbackCellView.horizontalInset)
         case .text, .tool, .thinking:
@@ -210,7 +189,6 @@ struct ChatShareCellContent: View {
                 .padding(.horizontal, 16)
             }
         case .toolGroup:
-            // [T-share-fold-tools] The chat's own folded row, closed.
             if let fold = cell.fold, let first = cell.blockId {
                 ToolGroupRowView(firstBlockId: first, toolCount: fold.toolCount,
                                  failedCount: fold.failedCount, cancelledCount: fold.cancelledCount,
@@ -228,11 +206,8 @@ struct ChatShareCellContent: View {
     }
 }
 
-/// One group of selected cells, as the export lays it out: the chat's rows at the
-/// chosen reading width (phone, or iPad for the wide layout). With adaptive tables the
-/// page can be wider than a row: the reply (prose, thinking, tools) re-wraps at the
-/// page width so its text lines up with the tables, while user bubbles and callback
-/// cards keep the reading width (a user bubble stays at the page's right edge).
+/// One group of selected cells, as the export lays it out: the chat's rows at the chosen reading width
+/// (phone, or iPad for the wide layout).
 private struct ChatExportGroupView: View {
     let cells: [ChatShareCell]
     let messages: [UUID: ChatMessage]
@@ -261,8 +236,8 @@ private struct ChatExportGroupView: View {
         .background(Color(uiColor: .systemBackground))
     }
 
-    /// Bubbles and cards are objects with a width of their own; stretching them
-    /// across a wide page reads as a layout bug rather than more room.
+    /// Bubbles and cards are objects with a width of their own; stretching them across a wide page reads as
+    /// a layout bug rather than more room.
     private static func keepsReadingWidth(_ cell: ChatShareCell) -> Bool {
         cell.kind == .user || cell.kind == .callback
     }
@@ -276,8 +251,8 @@ private struct ChatExportHeaderView: View {
 
     private static let avatarSize: CGFloat = 28
 
-    /// The assistant's default letter avatar (solid circle + first character of
-    /// the SOUL name) drawn as a ringed circle.
+    /// The assistant's default letter avatar (solid circle + first character of the SOUL name) drawn as a
+    /// ringed circle.
     private var avatar: some View {
         let size = Self.avatarSize
         let name = SoulStore.cachedMetadata.name
@@ -285,10 +260,8 @@ private struct ChatExportHeaderView: View {
             .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
     }
 
-    /// "model · date" on one line when it fits; otherwise one part per line, so a
-    /// narrow page never splits the date itself. Chosen by layout rather than by
-    /// gluing characters: joiners inside a CJK date made the PDF's text layer map
-    /// 月 / 日 to their Kangxi-radical look-alikes, breaking copy and search.
+    /// "model · date" on one line when it fits; otherwise one part per line, so a narrow page never splits
+    /// the date itself.
     @ViewBuilder
     private var subtitleLine: some View {
         let font = UIFont.systemFont(ofSize: 13)
@@ -306,15 +279,12 @@ private struct ChatExportHeaderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Avatar, title block and brand share one vertical centre line.
             HStack(alignment: .center, spacing: 10) {
                 avatar
                 VStack(alignment: .leading, spacing: 2) {
                     ExportLabel(text: title, font: .systemFont(ofSize: 16, weight: .semibold), lines: 2)
                     subtitleLine
                 }
-                // Measured before the Spacer, so "model · date" only wraps when it
-                // truly runs into the brand, not when the Spacer claims a share.
                 .layoutPriority(1)
                 Spacer(minLength: 12)
                 HStack(spacing: 6) {
@@ -323,7 +293,6 @@ private struct ChatExportHeaderView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                             .stroke(Color(uiColor: .separator), lineWidth: 0.5))
-                    // Product name: not localized.
                     ExportLabel(text: "Psyche", font: .systemFont(ofSize: 14, weight: .semibold),
                                 color: .label, lines: 1)
                         .fixedSize()
@@ -371,7 +340,7 @@ private struct ExportLabel: UIViewRepresentable {
 final class ChatExportRenderer {
     struct Result {
         let url: URL
-        /// Long image: pixel size. PDF: page size in points.
+        /// Long image: pixel size.
         let size: CGSize
         /// Pixels per point of a long image (1 for a PDF): the preview shows it at 1:1.
         let scale: CGFloat
@@ -381,10 +350,7 @@ final class ChatExportRenderer {
 
     static let margin: CGFloat = 8
     static let unitGap: CGFloat = 18
-    /// The page's content width: the chat list's width on a phone (rows carry their
-    /// own 16pt side padding), or a 13-inch iPad's portrait width for the wide layout
-    /// (at the 11-inch 834pt a 7-column table still fell into the scrolling plan and
-    /// was cut off at the page edge).
+    /// The page's content width: the chat list's width on a phone (rows carry their own 16pt side padding).
     static func rowWidth(wide: Bool) -> CGFloat {
         wide ? 1024 : min(max(UIScreen.main.bounds.width, 360), 460)
     }
@@ -405,8 +371,6 @@ final class ChatExportRenderer {
             .first(where: \.isKeyWindow) ?? UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first
         else { throw ChatExportError.noWindow }
-        // Off to the left of the window: in the hierarchy (so text views and
-        // attachments lay out as on screen) but never visible.
         stage = UIView(frame: CGRect(x: -30_000, y: 0, width: 1, height: 1))
         stage.isUserInteractionEnabled = false
         stage.clipsToBounds = false
@@ -442,8 +406,6 @@ final class ChatExportRenderer {
         var size = measure()
         host.view.frame = CGRect(origin: .zero, size: size)
         host.view.layoutIfNeeded()
-        // Markdown attachments (tables, code, math) place their views on a later
-        // main-queue hop; give them a few turns and re-measure until stable.
         for _ in 0..<4 {
             try? await Task.sleep(nanoseconds: 50_000_000)
             let next = measure()
@@ -476,9 +438,7 @@ final class ChatExportRenderer {
         laid.host.view.removeFromSuperview()
     }
 
-    /// "<model> · <date>" under the title, so a shared export shows which model did
-    /// the work. The model is the concrete one the session resolves to (not a group
-    /// name); either part is dropped when unavailable.
+    /// "<model> · <date>" under the title, so a shared export shows which model did the work.
     private static func subtitle(for messages: [ChatMessage], model: String?) -> [String] {
         let f = DateFormatter()
         f.dateStyle = .medium
@@ -492,15 +452,13 @@ final class ChatExportRenderer {
         FileManager.default.temporaryDirectory.appendingPathComponent("ChatExport", isDirectory: true)
     }
 
-    /// Drops earlier exports; the share preview calls it when it opens (its own
-    /// renders stay until the next time, so switching format back reuses them).
+    /// Drops earlier exports; the share preview calls it when it opens (its own renders stay until the next
+    /// time, so switching format back reuses them).
     static func clearExports() {
         try? FileManager.default.removeItem(at: exportRoot)
     }
 
     private static func fileURL(title: String, ext: String) throws -> URL {
-        // Its own folder per export, so the image and the PDF of one selection can
-        // both be kept while the preview switches between them.
         let dir = exportRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let bad = CharacterSet(charactersIn: "/\\:?%*|\"<>\n\r")
@@ -511,8 +469,8 @@ final class ChatExportRenderer {
         return dir.appendingPathComponent("\(clean.isEmpty ? "Chat" : String(clean)) \(f.string(from: Date())).\(ext)")
     }
 
-    /// Renders the selected cells. `groups` is `ChatShareCells.renderGroups`: each group
-    /// is the selected part of one unit and is laid out (and page-broken) as one block.
+    /// Renders the selected cells. `groups` is `ChatShareCells.renderGroups`: each group is the selected
+    /// part of one unit and is laid out (and page-broken) as one block.
     func render(groups: [[ChatShareCell]], messages: [ChatMessage], title: String,
                 options: ChatExportOptions,
                 progress: @escaping (Int, Int) -> Void) async throws -> Result {
@@ -533,14 +491,8 @@ final class ChatExportRenderer {
                 chunks[cell.id] = split
             }
         }
-        // The page follows the widest table, up to ChatShareGeometry.maxCanvasWidth;
-        // a table capped below its natural width wraps its cells to fit.
         let canvas = ChatShareGeometry.canvasWidth(
             base: base, tableRowWidths: chunks.values.joined().map { $0.width + ChatShareGeometry.rowPadding })
-        // Prose was split at the reading width only to find the table widths; once
-        // the page is known it re-wraps at the page's content width, so the text
-        // around a table is as wide as the widest table rather than a narrow column
-        // beside it. Tables keep their own width (a narrow one is not stretched).
         let proseWidth = canvas - ChatShareGeometry.rowPadding
         chunks = chunks.mapValues { split in
             split.map { $0.isTable ? $0 : ChatShareTableChunk(text: $0.text, width: proseWidth) }
@@ -550,8 +502,6 @@ final class ChatExportRenderer {
                                                   rowWidth: base, canvasWidth: canvas, sink: sink)) }
         }
         let covered = groups.flatMap { $0.map(\.messageId) }.compactMap { byId[$0] }
-        // [T-share-hide-title] Hidden: no header, and no title anywhere in the file
-        // (an empty title names it "Chat <date>").
         let header = options.hideHeader ? nil
             : ChatExportHeaderView(title: title, subtitle: Self.subtitle(for: covered, model: vm.resolveCurrentEntry()?.model.displayName),
                                    width: canvas)
@@ -578,10 +528,6 @@ final class ChatExportRenderer {
     private func renderImage(contents: [(ChatExportBreakSink) -> AnyView], header: ChatExportHeaderView?,
                              canvas: CGFloat, title: String,
                              progress: @escaping (Int, Int) -> Void) async throws -> Result {
-        // Each piece is rendered at 3x into a temp PNG right away, so only one hosting
-        // view and one bitmap are alive at a time; the final image is composed after.
-        // Text is drawn as glyphs (drawVector), not copied from the views' own
-        // screen-scale bitmaps, which is what made a 2x image of a 2x device soft.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ChatExportParts-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -613,8 +559,6 @@ final class ChatExportRenderer {
         }
 
         let m = Self.margin
-        // [T-share-hide-title] With the header, part 0 is it (8pt gap after); without,
-        // the first group starts at the top margin.
         let placement = ChatShareImageLayout.place(
             header: header == nil ? nil : parts.first?.size.height,
             groups: parts.dropFirst(header == nil ? 0 : 1).map(\.size.height),
@@ -650,7 +594,6 @@ final class ChatExportRenderer {
         let m = Self.margin
         let footer: CGFloat = 22
         let pageWidth = canvas + m * 2
-        // A4 proportions at the export width; a full-width-table page grows with it.
         let pageHeight = (pageWidth * 297 / 210).rounded()
         let contentHeight = pageHeight - m * 2 - footer
         let url = try Self.fileURL(title: title, ext: "pdf")
@@ -667,7 +610,6 @@ final class ChatExportRenderer {
                 openPage += 1
                 ctx.beginPDFPage(nil)
                 ctx.saveGState()
-                // UIKit's top-left, y-down coordinates.
                 ctx.translateBy(x: 0, y: pageHeight)
                 ctx.scaleBy(x: 1, y: -1)
                 ctx.setFillColor(pageColor.cgColor)
@@ -675,7 +617,6 @@ final class ChatExportRenderer {
             }
         }
         func closePage() {
-            // [T-share-hide-title] Page number only when the title is hidden.
             let label = (title.isEmpty ? "\(openPage + 1)" : "\(title) · \(openPage + 1)") as NSString
             UIGraphicsPushContext(ctx)
             let footerColor = UIColor.secondaryLabel.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
@@ -720,22 +661,7 @@ final class ChatExportRenderer {
     }
 
     /// Draws a laid-out unit into a PDF context with its TEXT as vector glyphs.
-    ///
-    /// `layer.render(in:)` alone copies each text view's already-rendered bitmap, so a
-    /// PDF built that way is a picture of the chat: text not selectable, searchable or
-    /// sharp when zoomed. Instead, two passes:
-    /// 1. every TextKit 1 text view's private drawing subviews (its glyph canvas, scroll
-    ///    indicators) and every label are hidden, and the layer tree is rendered —
-    ///    backgrounds, borders, table rules and images, with no text;
-    /// 2. each of those text views draws its glyphs through its layout manager, and each
-    ///    label through `drawText(in:)`, straight into the context, clipped like on screen.
-    /// App-added subviews of a text view (table, code and math attachment views) stay
-    /// visible in pass 1, and their own text views are handled in pass 2 like any other.
-    /// A text view on TextKit 2 is left alone and comes out as a bitmap, as before.
     private func drawVector(_ root: UIView, in ctx: CGContext) {
-        // Dynamic colours (text, code, table rules) resolve against the CURRENT trait
-        // collection while drawing — the app's, not the export's. A dark app exporting
-        // a light page drew white text on white. Draw under the hosting view's traits.
         root.traitCollection.performAsCurrent { drawVectorInCurrentTraits(root, in: ctx) }
     }
 
@@ -812,19 +738,17 @@ final class ChatExportRenderer {
 }
 
 extension Notification.Name {
-    /// [T-multi-select-share] Posted by debug.chatShare.openPicker; object is
-    /// `(sessionId: String, messageId: UUID)`.
+    /// Posted by debug.chatShare.openPicker; object is `(sessionId: String, messageId: UUID)`.
     static let chatShareDebugOpen = Notification.Name("chatShareDebugOpen")
 }
 
 #if DEBUG
-/// `debug.chatExport.render`: runs the share export headlessly for a loaded session,
-/// so a device check does not need the picker UI. The file is copied under
-/// Library/Caches/ChatExportDebug/ where `debug.readFile` can fetch it.
+/// `debug.chatExport.render`: runs the share export headlessly for a loaded session, so a device check
+/// does not need the picker UI.
 @MainActor
 enum ChatExportDebugRPC {
-    /// `debug.chatShare.openPicker`: opens the share picker on the session on screen, as
-    /// a long-press "Share Chat…" on its last user message (or the message given).
+    /// `debug.chatShare.openPicker`: opens the share picker on the session on screen, as a long-press
+    /// "Share Chat…" on its last user message (or the message given).
     static func openPicker(params: [String: Any]) async throws -> [String: Any] {
         guard let sid = params["sessionId"] as? String else {
             throw DebugRPCErr(-32602, "Missing required param: sessionId")
@@ -847,7 +771,6 @@ enum ChatExportDebugRPC {
             throw DebugRPCErr(-32602, "session \(sid) is not loaded — open it first (debug.openSession)")
         }
         let messages = vm.messages
-        // [T-share-fold-tools] Fold like the chat unless told otherwise.
         let foldTools = params["foldTools"] as? Bool ?? ToolFoldPlanner.isEnabled
         let cells = ChatExportContent.cells(for: messages, foldTools: foldTools,
                                             runningMessageId: vm.toolFoldRunningMessageId,

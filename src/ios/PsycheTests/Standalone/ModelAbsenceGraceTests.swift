@@ -1,29 +1,7 @@
-// Tests for [T-model-absence-grace] — a catalog model the provider stops
-// listing must not be deleted on the spot, taking the user's overrides with it.
 //
-// The report: `gemini-3.8-flash-high` disappeared entirely from the CPA-Mini2
-// provider, and separately a context-window override on that same model
-// "reverted" after a refresh. Those were the same event seen from two sides.
+//  ModelAbsenceGraceTests.swift
+//  Psyche
 //
-// `ProviderConfigStore.replaceEntries` rebuilds an instance's entries from the
-// API response. For a model STILL in the list it already does the right thing —
-// it looks `prior` up by model id and carries uuid / overrides / isHidden /
-// userModifiedAt forward, replacing only the base. The bug was the other branch:
-// a catalog entry (`isCustom == false`) missing from the response was deleted
-// immediately. `isCustom` entries were exempt; provider-supplied ones — which is
-// where user overrides actually live — were not.
-//
-// Neither existing guard covers it:
-//   * fetchModelsWithFallback rescues only an EMPTY list or an unreachable
-//     endpoint. A relay returning a valid list that merely omits one model is
-//     neither.
-//   * suspiciousShrink needs the list to roughly halve (`after*2 < before`), so
-//     losing 1 of 12 never trips it — and it protects only group references,
-//     never the entry, which `removeAll` has already dropped.
-//
-// Standalone (`swift ModelAbsenceGraceTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
@@ -41,13 +19,13 @@ let gracePeriod: TimeInterval = 7 * 24 * 60 * 60
 
 struct Entry: Equatable {
     var modelId: String
-    var contextWindowOverride: Int?      // stands in for ModelOverrides
+    var contextWindowOverride: Int?
     var isCustom: Bool = false
     var absentSince: Date? = nil
     var baseContextWindow: Int = 1_048_576
 
     var isUnavailableFromProvider: Bool { absentSince != nil }
-    /// effective = override ?? base, the rule ModelEntry.model applies
+    /// effective = override ??
     var effectiveContextWindow: Int { contextWindowOverride ?? baseContextWindow }
 }
 
@@ -56,24 +34,21 @@ func replaceEntries(existing: [Entry], returned: [String], now: Date,
                     newBase: Int = 1_048_576) -> [Entry] {
     let returnedSet = Set(returned)
     var out: [Entry] = []
-    // Models present in the response: rebuild, carrying prior state forward.
     for id in returned {
         let prior = existing.first { $0.modelId == id }
         out.append(Entry(modelId: id,
                          contextWindowOverride: prior?.contextWindowOverride,
                          isCustom: false,
-                         absentSince: nil,                 // listed again ⇒ clear
+                         absentSince: nil,
                          baseContextWindow: newBase))
     }
-    // Catalog models NOT in the response: keep within grace, else drop.
     for e in existing where !e.isCustom && !returnedSet.contains(e.modelId) {
         let since = e.absentSince ?? now
-        if now.timeIntervalSince(since) > gracePeriod { continue }   // expired → drop
+        if now.timeIntervalSince(since) > gracePeriod { continue }
         var kept = e
         kept.absentSince = since
         out.append(kept)
     }
-    // Custom entries are kept unconditionally (pre-existing behaviour).
     for e in existing where e.isCustom && !returnedSet.contains(e.modelId) {
         out.append(e)
     }
@@ -90,7 +65,7 @@ func replaceEntriesOLD(existing: [Entry], returned: [String], newBase: Int = 1_0
                          baseContextWindow: newBase))
     }
     for e in existing where e.isCustom && !returnedSet.contains(e.modelId) { out.append(e) }
-    return out   // catalog entries not returned are simply gone
+    return out
 }
 
 let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -105,7 +80,6 @@ let before = [
     Entry(modelId: "gemini-3.8-flash"),
     Entry(modelId: "gpt-4o"),
 ]
-// The relay returns a perfectly valid list that merely omits `target`.
 let after1 = replaceEntries(existing: before, returned: ["gemini-3.8-flash", "gpt-4o"], now: t0)
 ck("the entry survives the refresh", find(after1, target) != nil)
 ck("it is marked unavailable", find(after1, target)?.isUnavailableFromProvider == true)
@@ -130,8 +104,6 @@ print("\n▶️  the base IS refreshed for models that are listed")
 let bumped = replaceEntries(existing: before, returned: [target, "gpt-4o"], now: t0, newBase: 2_000_000)
 ckEq("base picked up the vendor's new value", find(bumped, target)?.baseContextWindow, 2_000_000)
 ckEq("but the user's override still wins", find(bumped, target)?.effectiveContextWindow, 400_000)
-// A model with no override follows the vendor, which is the point of not
-// freezing entries wholesale.
 ckEq("an un-overridden model follows the vendor", find(bumped, "gpt-4o")?.effectiveContextWindow, 2_000_000)
 
 // MARK: - 3. The clock starts once and does not drift
@@ -140,7 +112,7 @@ print("\n▶️  repeated absences keep the FIRST timestamp")
 var rolling = before
 var t = t0
 for i in 0..<5 {
-    t = t0.addingTimeInterval(Double(i) * 6 * 3600)          // a refresh every 6h
+    t = t0.addingTimeInterval(Double(i) * 6 * 3600)
     rolling = replaceEntries(existing: rolling, returned: ["gemini-3.8-flash", "gpt-4o"], now: t)
 }
 ckEq("absentSince is still the first miss", find(rolling, target)?.absentSince, t0)
@@ -158,7 +130,6 @@ let past = replaceEntries(existing: rolling, returned: ["gemini-3.8-flash", "gpt
 ck("dropped 1 minute after the deadline", find(past, target) == nil)
 
 print("\n▶️  the grace window spans many automatic refreshes")
-// modelsRefreshWindow is 6h, so the window must cover far more than one.
 ck("7d grace ≫ 6h refresh window", gracePeriod / (6 * 3600) >= 20)
 
 // MARK: - 5. No collateral change
@@ -199,12 +170,10 @@ let store = storeSrc
 
 ck("the field exists", entryS.contains("var absentSince: Date?"))
 ck("and a readable accessor", entryS.contains("var isUnavailableFromProvider: Bool { absentSince != nil }"))
-// Absence is a local observation; it must not make an untouched entry sync.
 let umRange = entryS.range(of: "var isUserModified: Bool {").map {
     String(entryS[$0.lowerBound...].prefix(160))
 } ?? ""
 ck("absence is NOT part of isUserModified", !umRange.contains("absentSince"))
-// Equality must see it, or the DB row-dirty check skips persisting the change.
 ck("equality includes it", entryS.contains("lhs.absentSince == rhs.absentSince"))
 
 ck("the grace constant exists", store.contains("static let modelAbsenceGracePeriod"))
@@ -214,7 +183,6 @@ ck("being listed again clears the mark", store.contains("absentSince: nil"))
 ck("expiry is measured against the grace period",
    store.contains("now.timeIntervalSince(since) > Self.modelAbsenceGracePeriod"))
 
-// Routing must skip an unavailable model while it is retained.
 ck("the picker reports it as unavailable",
    picker.contains("if entry.isUnavailableFromProvider { return AppLocalized(\"Not listed by provider\") }"))
 

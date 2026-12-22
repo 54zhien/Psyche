@@ -1,12 +1,6 @@
 //
 //  CompactSummarySheet.swift
-//  Psyche - chat page (AIChatView)
-//
-//  CompactSummarySheet shows a compaction summary with an optional revert
-//  action (opened from the message list); SelectableTextView renders the long
-//  text with a UITextView.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -16,9 +10,7 @@ import UIKit
 
 struct CompactSummarySheet: View {
     let summary: String
-    /// Optional revert action. When provided, a "Revert Compact" button is shown
-    /// below the summary; tapping it invokes the closure (typically wired to
-    /// AIChatViewModel.revertCompact()) and dismisses the sheet.
+    /// Optional revert action.
     var onRevert: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -125,12 +117,6 @@ private struct SelectableTextView: UIViewRepresentable {
         let tv = UITextView()
         tv.isEditable = false
         tv.isSelectable = true
-        // [T-ios-datadetector-hardening] DEFENSIVE ONLY — see the longer note
-        // in SelectableMarkdownTextView.init. UITextView already defaults this
-        // to [], so this changes no behavior today and does NOT address the
-        // 1.14(8) DataDetectorsUI/Calculate watchdog hang (a system-framework
-        // stall during edit-menu construction, no Psyche frames). It states the
-        // policy so a future SDK default cannot silently opt this view in.
         tv.dataDetectorTypes = []
         tv.font = .preferredFont(forTextStyle: .subheadline)
         tv.adjustsFontForContentSizeCategory = true

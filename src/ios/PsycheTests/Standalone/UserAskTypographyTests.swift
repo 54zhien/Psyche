@@ -1,19 +1,8 @@
 #!/usr/bin/env swift
-// [T-user-ask-font-scale] The user_ask card's text follows the chat font
-// setting (Settings › Appearance, FontSettings.messageBaseScale) instead of
-// fixed points, keeps its hierarchy at every step, and keeps ≥44pt targets.
-//
-//   [1] UserAskTypography (shipping code, compiled standalone) at all six
-//       FontScaleLevel multipliers (read from FontSettings.swift)
-//   [2] source guards: the base is the chat body size, no fixed text sizes
-//       left on the card, views observe FontSettings, tap targets
-//
-// Run: swift UserAskTypographyTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -47,7 +36,6 @@ let fontSettings = source("Shared/FontSettings.swift")
 guard let block = between(card, "// BEGIN UserAskTypography", "// END UserAskTypography") else {
     print("❌ UserAskTypography block not found"); exit(1)
 }
-// The six multipliers, in display order, straight from FontScaleLevel.
 let multiplierBody = between(fontSettings, "var multiplier: CGFloat {", "\n    }\n") ?? ""
 let multipliers: [String] = multiplierBody.split(separator: "\n").compactMap { line in
     guard let r = line.range(of: "return ") else { return nil }
@@ -93,7 +81,6 @@ for line in out.split(separator: "\n") where line.hasPrefix("R ") {
     let kv = line.dropFirst(2).split(separator: "=", maxSplits: 1).map(String.init)
     if kv.count == 2 { r[kv[0]] = kv[1] }
 }
-// question, optionTitle, optionDetail, secondary, title, meta, chip, button, icon, resolvedTopic, resolvedDetail
 let rows: [[Double]] = (0..<6).map { i in (r["L\(i)"] ?? "").split(separator: ",").compactMap { Double($0) } }
 
 print("\n1. Sizes per Appearance step (XS … Extra Large)")
@@ -118,14 +105,13 @@ print("\n2. Source guards")
 check("the base is the chat body size: bubbles use scaledMessage(16.5) and so does the card",
       r["ref"] == "16.5" && source("Views/Chat/ChatMessageViews.swift").contains("FontSettings.shared.scaledMessage(16.5)")
       && card.contains("UserAskTypography(body: FontSettings.shared.scaledMessage(bodyReference))"))
-// Only icon glyphs (header badge, resolved badge) and the chevron keep a fixed size.
 let fixed = card.split(separator: "\n").filter { $0.contains(".font(.system(size: ") && $0.contains(".font(.system(size: 1") }
 check("no fixed text sizes left on the card (only the 3 icon/chevron glyphs)", fixed.count == 3)
 let observers = card.components(separatedBy: "@ObservedObject private var fonts = FontSettings.shared").count - 1
 check("card, pending card, resolved card, answer sheet and summary tile observe FontSettings (re-render on change)", observers == 5)
 check("buttons get the derived size and a 44pt minimum height",
       card.contains("minHeight: UserAskTypography.minTapHeight)") && card.contains(".font(.system(size: fontSize, weight: .semibold))")
-      && card.components(separatedBy: "fontSize: t.button)").count - 1 == 4)   // Previous, Next/Submit, Cancel, Allow once
+      && card.components(separatedBy: "fontSize: t.button)").count - 1 == 4)
 check("tappable rows (options, Other, You decide, note, cancel reason) are ≥44pt",
       card.components(separatedBy: ".frame(minHeight: UserAskTypography.minTapHeight)").count - 1 == 4)
 check("the list re-measures every cell when the message font changes",

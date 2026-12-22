@@ -1,12 +1,6 @@
 import SwiftUI
 
-/// iCloud Sync status sheet. Long-lived destination — used during the
-/// v1→v2 migration to show migration progress, and after migration to
-/// show ongoing sync activity (pending push, last send/fetch, totals).
-///
-/// The "Migration" sections are conditional on
-/// `MigrationEngine.progressSummary()` returning non-nil; once status is
-/// `completed` they disappear and only the day-to-day sync view remains.
+/// iCloud Sync status sheet.
 struct SyncMigrationDetailView: View {
     @State private var vm: VM?
     @State private var showPauseDialog = false
@@ -16,51 +10,30 @@ struct SyncMigrationDetailView: View {
     @State private var showResetMigrationConfirm = false
     @State private var forceDeleteV1Status: String? = nil
     @State private var forceDeleteV1InProgress = false
-    // iCloud Zones inventory section
     @State private var zonesList: [ZoneRow] = []
     @State private var zonesLoading = false
     @State private var zonesLoadError: String? = nil
-    /// [T-icloud-zone-delete-resurrect] Delete failures are kept SEPARATE from
-    /// `zonesLoadError`, which `refreshZones()` clears on every entry. Sharing
-    /// one slot meant the refresh that follows a delete always erased the
-    /// reason the delete failed.
+    /// Delete failures are kept SEPARATE from `zonesLoadError`, which `refreshZones()` clears on every
+    /// entry.
     @State private var zoneDeleteError: String? = nil
     @State private var pendingZoneDelete: ZoneRow? = nil
-    /// Second-stage confirmation. First dialog ("are you sure?") flips
-    /// pendingZoneDelete → zoneSecondConfirm so the user has to
-    /// acknowledge a more pointed warning before the actual API call
-    /// fires. Two distinct sheets prevent muscle-memory taps from
-    /// silently nuking a v2 zone that v2 sync is actively writing to.
+    /// Second-stage confirmation.
     @State private var zoneSecondConfirm: ZoneRow? = nil
     @State private var zoneDeleteInProgress: String? = nil
-    /// Persists the "v1 zone has been force-deleted" state so the
-    /// confirmation row stays visible across app launches and the
-    /// destructive button doesn't reappear after a successful delete.
-    /// Reset by the "Delete iCloud Data" recovery flow if it ever
-    /// re-creates a v1 zone.
+    /// Persists the "v1 zone has been force-deleted" state so the confirmation row stays visible across app
+    /// launches and the destructive button does not reappear after a successful delete.
     @AppStorage("cloudSync.v2.v1ZoneForceDeletedAt") private var v1ZoneForceDeletedAtTs: Double = 0
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("cloudSync.v2.tipsDismissed") private var tipsDismissed: Bool = false
-    // [T-ios-migration-timer-sessionlist-uaf-crash] The 5s refresh cadence is
-    // driven by a `.task` async loop (see refreshLoop), NOT a process-lived
-    // `Timer.publish(every:5).autoconnect()` subscribed via `.onReceive`. A
-    // graph-bound Combine publisher's sink is a SwiftUI attribute AttributeGraph
-    // re-creates on every body transaction; a tick delivered while that attribute
-    // is torn down/rebuilt releases the dangling `SubscriptionView` sink closure →
-    // use-after-free (SubscriptionView.Subscriber.updateValue → MutableBox.value.setter
-    // → destroy for SubscriptionView → swift_release_dealloc, CODESIGNING Invalid Page,
-    // TestFlight crash1/crash2, 1.10(43)). This is the same mechanism 665c15fb fixed
-    // in ContentView; that commit only converted the ContentView binding point, so
-    // this sheet (and CloudSyncSettingsV2View) remained on the crashing pattern.
     private static let refreshIntervalSeconds: UInt64 = 5
 
     struct VM {
         var v2Enabled: Bool = false
         var isRunning: Bool = false
         var transportName: String = ""
-        var pendingPush: Int = 0          // current V2 dirty count (sum)
-        var pendingPushNew: Int = 0       // priority=0 (user-driven)
-        var pendingPushMigration: Int = 0 // priority=1 (history backfill)
+        var pendingPush: Int = 0
+        var pendingPushNew: Int = 0
+        var pendingPushMigration: Int = 0
         var totalSent: Int = 0
         var totalReceived: Int = 0
         var lastSendAt: Date?
@@ -70,7 +43,6 @@ struct SyncMigrationDetailView: View {
         var throttledUntil: Date?
 
         var migration: MigrationVM?
-        // Opt-in migration: history left local until the user requests.
         var migrationRequested: Bool = false
         var unmigratedHistoryCount: Int = 0
         var lastFailureMessage: String?
@@ -88,18 +60,10 @@ struct SyncMigrationDetailView: View {
         let pushTotal: Int
         let v1Deleted: Int
         let v1DeletePending: Int
-        // Removed: v1ZoneTotalAtStart / v1ZoneRemaining — the displayed
-        // count was an unreliable estimate (snapshot at migration start
-        // minus reclaimed, with the rolling cloud-side query layered on
-        // top), and gave users a misleading sense of progress. The new
-        // v1-zone control is a manual "Force Delete V1 Zone" button.
         let lastError: String?
-        /// [T-icloud-migration-suspended-ui] Nothing is driving the migration
-        /// until the app is relaunched. Distinct from `status`, which stays
-        /// "in_progress" across a deferral.
+        /// Nothing is driving the migration until the app is relaunched.
         let isSuspended: Bool
-        /// [T-icloud-migration-keeps-going] Why it suspended, the engine is
-        /// driving right now, and what the Phase 3 drain is doing.
+        /// Why it suspended, the engine is driving right now, and what the Phase 3 drain is doing.
         var suspendedReason: String? = nil
         var isDriving: Bool = false
         var activity: MigrationDrain.Activity? = nil
@@ -112,11 +76,6 @@ struct SyncMigrationDetailView: View {
                     upgradeTipsBanner
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        // Zero out the Form Section's default cell
-                        // insets so the banner sits flush against the
-                        // sheet edges. Banner provides its own 16pt
-                        // horizontal + 12pt vertical padding inside the
-                        // rounded yellow background.
                         .listRowInsets(EdgeInsets())
                 }
             }
@@ -132,7 +91,6 @@ struct SyncMigrationDetailView: View {
                 }
             }
             let vm = vm ?? .empty
-            // Top status — always visible while v2 is enabled.
             Section {
                 LabeledContent("iCloud Sync") {
                     PsycheStatusPill(
@@ -159,10 +117,6 @@ struct SyncMigrationDetailView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(PsycheColors.textSecondary)
                         } else if !vm.isRunning {
-                            // boot deadline passed but SyncCore.start() is still
-                            // mid-flight (CKDatabase ensureZonesExist + initial
-                            // sendChanges take a few seconds after the delay
-                            // expires). Show 'Starting…' until isRunning flips.
                             Text("Starting…")
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.textSecondary)
@@ -293,16 +247,6 @@ struct SyncMigrationDetailView: View {
                 }
             }
 
-            // Opt-in section: V2 is enabled but the user has never
-            // tapped "Request Migration", and there is local pre-v2
-            // history sitting unsynced. Without this entry point, an
-            // upgrading user has NO way to backfill their old chats
-            // into V2 from the UI — progressSummary() short-circuits on
-            // !isMigrationRequested, the Recovery section below requires
-            // a prior failure/cancel, and CloudSyncSettingsV2View
-            // doesn't surface migration directly. Surface a single
-            // "Migrate Now" prompt with the eligible count so the user
-            // can decide.
             if vm.migration == nil, vm.v2Enabled,
                !vm.migrationRequested,
                vm.lastFailureMessage == nil, !vm.isCanceledByUser,
@@ -334,10 +278,6 @@ struct SyncMigrationDetailView: View {
                 }
             }
 
-            // Recovery section: appears when migration is not running
-            // and either (a) the last attempt failed, or (b) the user
-            // canceled and there's still backlog to migrate. Lets them
-            // resume.
             if vm.migration == nil, vm.v2Enabled,
                vm.lastFailureMessage != nil || vm.isCanceledByUser {
                 Section {
@@ -383,18 +323,6 @@ struct SyncMigrationDetailView: View {
                         done: m.pushDone, total: m.pushTotal
                     )
                     .psycheSettingsFlatRow()
-                    // [T-icloud-migration-suspended-ui] A deferred phase leaves
-                    // `status` at "in_progress" even though nothing is running,
-                    // so the sheet used to show an active status over a frozen
-                    // counter plus an ETA computed from a rate of zero. Say
-                    // plainly that it is paused and name the one action that
-                    // resumes it, and drop the meaningless estimate.
-                    //
-                    // [T-icloud-migration-keeps-going] Suspension now happens only
-                    // after a whole window with no progress, resumes on its own
-                    // (foreground, opening this page), and can be resumed here.
-                    // While it runs, say what it is actually doing instead of
-                    // letting a throttled wait read as "stuck".
                     if m.isSuspended {
                         HStack(alignment: .top, spacing: PsycheSpacing.sm) {
                             PsycheIconView(systemName: "pause.circle.fill")
@@ -440,10 +368,6 @@ struct SyncMigrationDetailView: View {
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .psycheSettingsFlatRow()
-                    // [T-icloud-migration-reset] Escape hatch for a migration
-                    // that no retry can un-stick (Psyche#154). Distinct from
-                    // "Force Delete V1 Zone" below: this only discards LOCAL
-                    // progress, nothing on the server.
                     Button {
                         showResetMigrationConfirm = true
                     } label: {
@@ -476,11 +400,6 @@ struct SyncMigrationDetailView: View {
                     }
                     .psycheSettingsFlatRow()
                     if v1ZoneForceDeletedAtTs > 0 {
-                        // Permanent confirmation row — once the user has
-                        // force-deleted, the destructive action is no
-                        // longer relevant on this device, so we hide
-                        // the button and show a green confirmation
-                        // instead. Survives relaunches via @AppStorage.
                         HStack(spacing: PsycheSpacing.sm) {
                             PsycheIconView(systemName: "checkmark.seal.fill")
                                 .foregroundStyle(PsycheColors.connectionReady)
@@ -544,10 +463,6 @@ struct SyncMigrationDetailView: View {
                 }
             }
 
-            // iCloud Zones inventory. Lists every CKRecordZone the user's
-            // private database holds for this app, classified by kind
-            // (v2 / v1 / system). Lets the user reclaim space by
-            // deleting whole zones they no longer need.
             iCloudZonesSection
         }
         .psycheSettingsFlatFormCanvas()
@@ -564,7 +479,7 @@ struct SyncMigrationDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             let count = vm?.unmigratedHistoryCount ?? 0
-            let etaH = max(1, count / (50 * 60))   // 50 records/min ballpark, hours
+            let etaH = max(1, count / (50 * 60))
             Text(AppLocalized("About \(count) local records will upload to iCloud. Estimated time ~\(etaH) hr depending on iCloud throttling. You can pause or cancel any time."))
         }
         .confirmationDialog("Cancel Migration?", isPresented: $showCancelMigrationConfirm, titleVisibility: .visible) {
@@ -632,19 +547,12 @@ struct SyncMigrationDetailView: View {
             } pauseLabel: { pauseLabel(hours: $0) }
         }
         .safeAreaInset(edge: .bottom) {
-            // Bottom breathing room so the trailing section footer doesn't
-            // butt up against the sheet edge / show-through content.
             Color.clear.frame(height: 24)
         }
         .navigationTitle("iCloud Sync")
 #if !os(macOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
-        // [T-ios-migration-timer-sessionlist-uaf-crash] `.task` async refresh loop
-        // replaces the old `.task { await refresh() }` + `.onReceive(timer)` pair.
-        // SwiftUI owns this Task by view identity and cancels it deterministically on
-        // teardown, so there is no graph-bound Combine sink to be released
-        // mid-transaction (the crash that pattern caused — see refreshIntervalSeconds).
         .task { await refreshLoop() }
         .onAppear {
             if #available(iOS 17.0, *) { SyncCore.shared.userOnSyncSheet = true }
@@ -652,12 +560,9 @@ struct SyncMigrationDetailView: View {
         }
         .onDisappear {
             if #available(iOS 17.0, *) { SyncCore.shared.userOnSyncSheet = false }
-            // Always release the idle-timer hold when the sheet goes away.
             setIdleTimerDisabled(false)
         }
         .onChange(of: scenePhase) { phase in
-            // App backgrounded → release the hold so the OS can sleep
-            // normally. Re-applies on return based on current activity.
             if phase != .active {
                 setIdleTimerDisabled(false)
             } else {
@@ -677,14 +582,9 @@ struct SyncMigrationDetailView: View {
             titleVisibility: .visible,
             presenting: pendingZoneDelete
         ) { row in
-            // First confirmation — explains what's about to happen. Tap
-            // "Continue" to advance to the second, stronger dialog.
             Button("Continue", role: .destructive) {
                 let captured = row
                 pendingZoneDelete = nil
-                // Defer to next runloop so the first sheet is fully
-                // dismissed before the second one appears (SwiftUI
-                // refuses to present overlapping confirmationDialogs).
                 DispatchQueue.main.async {
                     zoneSecondConfirm = captured
                 }
@@ -702,7 +602,6 @@ struct SyncMigrationDetailView: View {
             titleVisibility: .visible,
             presenting: zoneSecondConfirm
         ) { row in
-            // Final hard-confirm. Spell out what cannot be undone.
             Button("Permanently Delete", role: .destructive) {
                 zoneSecondConfirm = nil
                 deletePendingZone(row)
@@ -715,9 +614,7 @@ struct SyncMigrationDetailView: View {
 
     // MARK: - iCloud Zones inventory
 
-    /// Plain-Swift snapshot of one CKRecordZone for the UI. Mirrors
-    /// MigrationEngine.ZoneInfo but lives here so the section doesn't
-    /// have to drag the engine type through SwiftUI conformances.
+    /// Plain-Swift snapshot of one CKRecordZone for the UI.
     struct ZoneRow: Identifiable, Hashable {
         let name: String
         let kind: Kind
@@ -753,10 +650,6 @@ struct SyncMigrationDetailView: View {
                         .psycheSettingsFlatRow()
                 }
             }
-            // [T-icloud-zone-delete-resurrect] A delete that failed says so,
-            // right under the list it failed to change. Previously the message
-            // was written into a slot the following refresh cleared, so the
-            // row silently stayed and the user was left retrying forever.
             if let zoneDeleteError {
                 HStack(alignment: .top, spacing: PsycheSpacing.xsPlus) {
                     PsycheIconView(systemName: "exclamationmark.triangle.fill")
@@ -832,8 +725,6 @@ struct SyncMigrationDetailView: View {
                         .foregroundStyle(row.kind == .system ? PsycheColors.iconTertiary : PsycheColors.statusErrorText)
                 }
                 .buttonStyle(.borderless)
-                // The default _defaultZone is system-managed and can't
-                // safely be deleted; gray it out.
                 .disabled(row.kind == .system)
                 .accessibilityLabel(Text("Delete"))
             }
@@ -841,9 +732,7 @@ struct SyncMigrationDetailView: View {
         .padding(.vertical, PsycheSpacing.xxs)
     }
 
-    /// Human-readable explanation of what each zone stores. Branches on
-    /// well-known zone names first (V2 zones have stable, code-defined
-    /// names) and falls back to kind for V1 / other.
+    /// Human-readable explanation of what each zone stores.
     private func zoneDescription(for row: ZoneRow) -> String {
         switch row.name {
         case "psyche-shared":
@@ -904,17 +793,13 @@ struct SyncMigrationDetailView: View {
         return lines.joined(separator: "\n\n")
     }
 
-    /// Second-stage hard-confirm title. Mirrors the destructive verb
-    /// of the final button so the user sees the same wording twice.
+    /// Second-stage hard-confirm title.
     private var zoneSecondConfirmTitle: String {
         guard let row = zoneSecondConfirm else { return "" }
         return AppLocalized("Permanently delete \"\(row.name)\"?")
     }
 
-    /// Second-stage hard-confirm message. Spells out the irreversible
-    /// nature in plain language + explicitly warns about live-sync
-    /// disruption for V2 zones (the case most likely to surprise the
-    /// user — V1 is legacy + likely already abandoned).
+    /// Second-stage hard-confirm message.
     private func zoneSecondConfirmMessage(for row: ZoneRow) -> String {
         var lines: [String] = []
         lines.append(AppLocalized("Last chance. Permanently deleting this zone removes every record and asset Apple holds for it. There is no recovery — even Apple cannot restore this data."))
@@ -940,10 +825,6 @@ struct SyncMigrationDetailView: View {
         do {
             let zones = try await V1FetcherShim.listAllZones()
             zonesList = zones
-                // _defaultZone is CloudKit's built-in zone present in every
-                // private database. Psyche never writes to it and CK refuses
-                // to delete it, so showing it just adds noise + a disabled
-                // trash button. Hide it.
                 .filter { $0.name != "_defaultZone" }
                 .map { ZoneRow(
                     name: $0.name,
@@ -951,8 +832,6 @@ struct SyncMigrationDetailView: View {
                     isOwn: $0.isOwn
                 ) }
             .sorted { (a, b) in
-                // v2 first, then v1, then system, then other; secondary
-                // sort by name so output is stable.
                 let order: (ZoneRow.Kind) -> Int = { k in
                     switch k {
                     case .v2: return 0
@@ -979,20 +858,11 @@ struct SyncMigrationDetailView: View {
         Task {
             var failure: String? = nil
             do {
-                // [T-icloud-zone-delete-resurrect] purgeZone (not
-                // deleteOwnZone) — it stops the engine that owns the zone,
-                // deletes, then reads the zone list back to confirm the zone
-                // is really gone instead of trusting the delete call.
                 try await V1FetcherShim.purgeZone(zoneName: row.name)
             } catch {
                 failure = error.localizedDescription
             }
             zoneDeleteInProgress = nil
-            // Refresh FIRST, then publish the error. refreshZones() clears
-            // `zonesLoadError` on entry, so setting it before the refresh —
-            // as this did — wiped the message every time and made a failed
-            // delete look exactly like a successful one: no error, and a row
-            // that stubbornly stays put. That silence is why this shipped.
             await refreshZones(force: true)
             if let failure {
                 zoneDeleteError = failure
@@ -1000,18 +870,13 @@ struct SyncMigrationDetailView: View {
         }
     }
 
-    /// Decide whether the screen should stay awake based on whether sync
-    /// has work to do. While the sheet is the active foreground context
-    /// AND there are pending pushes, hold the idle timer. Otherwise let
-    /// the system sleep normally.
+    /// Decide whether the screen should stay awake based on whether sync has work to do.
     private func updateIdleTimer() {
         let hasWork = (vm?.pendingPush ?? 0) > 0
         setIdleTimerDisabled(hasWork && scenePhase == .active)
     }
 
-    /// [T-idle-timer-lease] The sheet's own lease. Writing the flag directly
-    /// set it to false whenever there was no pending push, which also turned
-    /// off Keep Screen Awake and the backup's lock.
+    /// The sheet's own lease.
     private func setIdleTimerDisabled(_ disabled: Bool) {
 #if canImport(UIKit) && !os(macOS)
         IdleTimerLease.set(.syncMigration, held: disabled, reason: "migration")
@@ -1113,9 +978,7 @@ struct SyncMigrationDetailView: View {
         return AppLocalized("Throttled · \(mins)m")
     }
 
-    /// ETA from current 1-min average rate. Returns "—" when rate is
-    /// effectively zero (heavy throttle window). Formats: "<1 min",
-    /// "12 min", "3 hr", "2 day".
+    /// ETA from current 1-min average rate.
     private func estimateETA(remaining: Int, rps: Double) -> String {
         guard remaining > 0 else { return AppLocalized("Done") }
         guard rps > 0.05 else { return "—" }
@@ -1163,24 +1026,17 @@ struct SyncMigrationDetailView: View {
         return AppLocalized("\(days) day ago")
     }
 
-    /// Renders the persisted v1-zone-deleted timestamp as a relative
-    /// string (e.g. "2 min ago"). Falls back to "just now" when the
-    /// timestamp is in the future or missing.
+    /// Renders the persisted v1-zone-deleted timestamp as a relative string (e.g. "2 min ago").
     private func deletedAtRelativeString() -> String {
         guard v1ZoneForceDeletedAtTs > 0 else { return AppLocalized("Just now") }
         return relative(Date(timeIntervalSince1970: v1ZoneForceDeletedAtTs))
     }
 
-    /// [T-ios-migration-timer-sessionlist-uaf-crash] Self-cancelling 5s refresh
-    /// loop driven by `.task`, replacing the graph-bound `Timer.publish().autoconnect()`
-    /// + `.onReceive` that AttributeGraph could tear down mid-transaction (UAF).
-    /// SwiftUI cancels this Task on the sheet's teardown, so no dangling subscription
-    /// survives. Refreshes once immediately (mirroring the old `.task { await refresh() }`)
-    /// then every 5s. Skips the refresh while backgrounded — the sheet has nothing to
-    /// display then, and it resumes on the next tick after return to foreground.
+    /// Self-cancelling 5s refresh loop driven by `.task`, replacing the graph-bound
+    /// `Timer.publish().autoconnect()` + `.onReceive` that AttributeGraph could tear down mid-transaction
+    /// (UAF).
     @MainActor
-    /// [T-icloud-migration-keeps-going] One line for what the Phase 3 drain is
-    /// doing; nil when there is nothing to add to the status row.
+    /// One line for what the Phase 3 drain is doing; nil when there is nothing to add to the status row.
     private func migrationActivityLine(_ activity: MigrationDrain.Activity?) -> String? {
         guard let activity else { return nil }
         let time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }
@@ -1197,9 +1053,6 @@ struct SyncMigrationDetailView: View {
     }
 
     private func refreshLoop() async {
-        // [T-icloud-migration-keeps-going] Opening this page resumes a
-        // suspended migration (subject to the auto-resume interval). Its own
-        // Task: the run lasts far longer than the page, and must not end with it.
         if #available(iOS 17.0, *) {
             Task { await MigrationEngine.shared.resumeIfSuspended(trigger: "syncSheet") }
         }
@@ -1208,7 +1061,7 @@ struct SyncMigrationDetailView: View {
             do {
                 try await Task.sleep(nanoseconds: Self.refreshIntervalSeconds * 1_000_000_000)
             } catch {
-                return  // cancelled during sleep
+                return
             }
             let backgrounded: Bool
             if #available(iOS 17.0, *) {

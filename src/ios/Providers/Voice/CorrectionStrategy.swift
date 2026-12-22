@@ -3,11 +3,6 @@ import Foundation
 private let logger = AppLogger(category: "VoiceCorrection")
 
 /// How a transcript actually gets corrected, given the retrieved candidates (design §4.3).
-///
-/// v1 ships only `LLMCorrectionStrategy`. The protocol exists now so that a
-/// `RuleBasedCorrectionStrategy` (skip the LLM entirely when confidence is overwhelming —
-/// saves tokens and ~600ms) or an on-device model strategy can be swapped in later
-/// without touching the engine (design §8).
 protocol CorrectionStrategy: Sendable {
     var strategyIdentifier: String { get }
     func correct(transcript: String,
@@ -16,18 +11,8 @@ protocol CorrectionStrategy: Sendable {
                  locale: String) async throws -> CorrectionOutcome
 }
 
-// ConversationContext moved to CorrectionContextBuilder.swift (2026-07-16): the
-// budgeted context builder both produces it and is unit-tested, and the test
-// target compiles files individually — keeping the type next to its producer
-// lets the tests build without dragging this file's provider-stack imports in.
 
 /// Collects which evidence terms survived `buildPrompt`'s budget clamping.
-///
-/// A reference type so the builder can fill it in place without changing its return type
-/// (every existing caller keeps working, and the value stays `nil` in Release paths that
-/// don't ask for it). Not `#if DEBUG`: the type is trivial and keeping it unconditional
-/// avoids `#if` noise around the parameter at each call site — only the trace that
-/// consumes it is DEBUG-only.
 final class PromptDiagnosticsSink: @unchecked Sendable {
     /// Typed-vocabulary terms that fit the 400-char block, in the order presented.
     var vocabTerms: [String] = []
@@ -40,13 +25,11 @@ final class PromptDiagnosticsSink: @unchecked Sendable {
 
 struct CorrectionOutcome: Sendable {
     let correctedText: String
-    /// The model group we actually reached ("sub" / "primary") — surfaced by
+    /// The model group the implementation actually reached ("sub" / "primary") - surfaced by
     /// `debug.voiceCorrection.runCorrection` so a bad correction can be traced to a model.
     let modelGroupUsed: String
     let durationMs: Int
     /// The prompt that was actually sent, plus which evidence terms survived clamping.
-    /// Populated only when the strategy builds a prompt (the LLM one); a future
-    /// rule-based strategy leaves it nil. DEBUG tracing is its only consumer.
     var prompt: String? = nil
     var diagnostics: PromptDiagnosticsSink? = nil
 }
@@ -76,22 +59,13 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
         let profile = CorrectionLanguageProfile.resolve(locale: locale, transcript: transcript)
         let prompt = Self.buildPrompt(transcript: transcript, candidates: candidates,
                                       context: context, profile: profile, diagnostics: diagnostics)
-        // [T-opencode-every-entry] A correction belongs to no chat: its own one-off id.
         let provider = await AIChatViewModel.makeAgentProvider(for: resolved.entry, sessionId: OpenCodeChannel.oneOffSessionId())
 
-        // thinkingLevel: .off, exactly like title generation — this is a mechanical
-        // rewrite, reasoning traces would only add latency (and on some providers cause
-        // an empty text body with finish_reason=tool_calls; see the TitleGen comment).
         let messages = [AgentMessage(role: .user, parts: [.text(prompt)])]
         let stream = try await provider.streamAgentMessage(
             messages: messages,
             systemPrompt: Self.systemPrompt(for: profile),
             tools: [],
-            // Output is at most the transcript re-emitted, so budget off its
-            // length: floor 512 (a 256 floor once got fully eaten by adaptive
-            // thinking_tokens before the explicit-disable fix landed — keep
-            // headroom), target 1.2× the input chars, ceiling = the model
-            // entry's own max-output limit (group override included).
             maxTokens: Self.correctionMaxTokens(transcriptChars: transcript.count,
                                                 modelCap: resolved.entry.model.maxOutputTokens),
             thinkingLevel: .off
@@ -116,29 +90,14 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
                                  diagnostics: diagnostics)
     }
 
-    /// Output-token budget for one correction call (user decision 2026-07-17):
-    /// max(512, ceil(1.2 × transcript chars)), clamped to the resolved model
-    /// entry's maxOutputTokens (which already reflects any Model Group
-    /// per-entry override) when one is declared.
+    /// Output-token budget for one correction call (user decision 2026-07-17).
     static func correctionMaxTokens(transcriptChars: Int, modelCap: Int?) -> Int {
         let target = max(512, Int((Double(transcriptChars) * 1.2).rounded(.up)))
         guard let cap = modelCap, cap > 0 else { return target }
         return min(target, cap)
     }
 
-    /// [T-voice-mixed-term-restore] The rules half of the prompt. Before this, the only
-    /// instruction was "fix homophones", and a Chinese recognizer's commonest miss on this
-    /// user's speech is not a homophone at all: an English term spoken inside a Chinese
-    /// sentence comes back as look-alike hanzi. On device, "下一个 Issue" became
-    /// "下一个遗穴"; with "Issue" on screen ten times, the model still answered "议题" —
-    /// it searched Chinese words only, and picked the one that MEANS issue.
-    ///
-    /// Three layers: the output contract; the setting (the transcript is a message to the
-    /// agent, usually a reply that picks or names something the agent just offered, so the
-    /// agent's own nouns and options are the likeliest reading of a misheard span); and the
-    /// way recognition fails, which depends on the language — so that part comes from
-    /// `CorrectionLanguageProfile` and each language's rules stay separate. The method
-    /// (sound it out, restore the reference's spelling, never translate) is shared.
+    /// The rules half of the prompt.
     static func systemPrompt(for profile: CorrectionLanguageProfile) -> String {
         """
         You fix speech-recognition errors in transcribed text. Output ONLY the corrected text, \
@@ -169,20 +128,9 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
         """
     }
 
-    /// Design §6 prompt, assembled under the per-block budgets of
-    /// `CorrectionContextBudget` (decided BEFORE assembly; every block's spend is
-    /// logged under `[CorrectionPrompt]` so prompt composition is auditable).
-    /// The evidence blocks are peers — none is presented as outranking the others;
-    /// the model weighs them against the sentence. The context block is explicitly
-    /// labeled "not the text to process", because otherwise models happily
-    /// "correct" the quoted previous turn instead of the transcript.
-    ///
-    /// `diagnostics` (DEBUG tracing) receives the terms that actually SURVIVED budget
-    /// clamping. Those were previously unrecoverable after the fact: the `[CorrectionPrompt]`
-    /// log line records only each block's char count, and re-deriving the winners from the
-    /// candidate list would duplicate the clamp logic here and silently drift from it.
-    /// Knowing which terms won the 400-char vocab budget — and, by omission, which were
-    /// pushed out — is the main lever for tuning that budget.
+    /// Design §6 prompt, assembled under the per-block budgets of `CorrectionContextBudget` (decided BEFORE
+    /// assembly; every block's spend is logged under `[CorrectionPrompt]` so prompt composition is
+    /// auditable).
     static func buildPrompt(transcript: String,
                             candidates: [CorrectionCandidate],
                             context: ConversationContext,
@@ -192,20 +140,8 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
         var blocks: [String] = []
         var vocabChars = 0, confusionChars = 0, digestChars = 0, contextChars = 0
 
-        // Hoisted above the vocab block: the vocab filter below needs to know
-        // which phonetic keys a confusion record already covers.
         let confusion = candidates.filter { $0.sourceIdentifier == "confusion_dictionary" }
 
-        // Typed vocabulary — clamped to its char budget, not just a term count.
-        //
-        // [T-correction-low-freq-evidence] Terms whose phonetic key is already
-        // answered by a confusion record are dropped here. Listing "Linux" as a
-        // high-frequency typed term (56×) alongside "Linux→psyche（用户已手动纠正1次）"
-        // put the two signals in direct competition and the model kept Linux —
-        // frequency read as authority. The confusion record is strictly
-        // higher-quality evidence (explicit user correction vs. a typing count),
-        // so the vocab echo is pure noise for exactly those keys. Terms with no
-        // confusion record are unaffected.
         let confusionKeys = Set(confusion.map(\.phoneticKey))
         let vocab = candidates
             .filter { $0.sourceIdentifier == "typed_vocabulary" }
@@ -225,7 +161,6 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
             }
         }
 
-        // Confusion history — line-clamped to its char budget.
         if !confusion.isEmpty {
             var kept: [String] = []
             var used = 0
@@ -242,14 +177,12 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
             }
         }
 
-        // Rare-content digest (builder-capped at 200 chars; defensive re-clamp).
         if let digest = context.rareTermsDigest, !digest.isEmpty {
             let clamped = String(digest.prefix(CorrectionContextBudget.rareDigest))
             digestChars = clamped.count
             blocks.append("以下是近期对话中出现的少见词/专有名词（语音识别容易听错，供参考）：\n\(clamped)")
         }
 
-        // Conversation context: budgeted excerpts preferred, legacy two-field fallback.
         if !context.recentExcerpts.isEmpty {
             let body = context.recentExcerpts.joined(separator: "\n")
             contextChars = body.count
@@ -262,11 +195,6 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
             blocks.append(ctx)
         }
 
-        // [T-voice-viewport-context] What the user is looking at right now, and the
-        // newest reply. Both come after the recent-turns block: the recent turns say what
-        // the conversation has been about, these say what the user is reading as they
-        // speak — which, in a long session scrolled back, is not the latest turn. The
-        // builder already capped and deduplicated them; the clamps here are defensive.
         var viewportChars = 0, latestReplyChars = 0
         if !context.viewportLines.isEmpty {
             let body = String(context.viewportLines.joined(separator: "\n")
@@ -285,15 +213,6 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
         }
 
         let evidence = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n\n"
-        // [T-correction-low-freq-evidence] The closing instruction branches on
-        // whether any confusion evidence actually made it into the prompt. The
-        // single conservative closing ("已经正确…请不要修改") was being applied
-        // even when a user-confirmed correction was listed right above it, and a
-        // transcript like "去远程Linux开发环境" reads as perfectly valid text — so
-        // the model had explicit license to leave it alone. When we DO have a
-        // manual-correction record, say plainly that surface validity is not a
-        // reason to skip it, since ASR substitutes real look-alike words rather
-        // than producing obvious nonsense.
         let closing: String
         if confusionChars > 0 {
             closing = "如果上方纠错记录中的原文出现在转录里，请按记录修正"
@@ -303,10 +222,6 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
             closing = "如果转录内容本身已经正确、或者是无法用参考信息判断的正常表达，请不要修改。"
                 + "只输出修正后的文本，不要输出任何解释。"
         }
-        // With an on-screen block, ask the model to reason from it explicitly: a word the
-        // user is looking at is the likeliest thing they just said.
-        // [T-voice-mixed-term-restore] "同音字" alone steered the model to Chinese-only
-        // substitutes; each language names its own error kinds.
         let errorKinds = profile.errorKinds
         let lead = viewportChars > 0
             ? "请结合以上参考信息，尤其是用户此刻在屏幕上看到的对话内容，推断用户这句要发给 AI 的话的整体意图（常常是在回应、选择或提及 AI 刚提到的名词、内容或选项），据此判断并修正下面这段语音转录文本中可能的\(errorKinds)。"
@@ -327,8 +242,6 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
     }
 
     /// Models like to wrap output in quotes, code fences, or an obliging "修正后：" prefix.
-    /// Strip that before the diff check, or a perfectly good correction gets rejected as
-    /// "too different" purely because of decoration.
     static func cleanResponse(_ raw: String) -> String {
         var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasPrefix("```") {
@@ -340,7 +253,6 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
         for prefix in ["修正后的文本：", "修正后：", "修正：", "Corrected:", "Output:"] {
             if t.hasPrefix(prefix) { t = String(t.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces) }
         }
-        // Only strip symmetric wrapping quotes — a quote that's part of the sentence stays.
         let pairs: [(Character, Character)] = [("\"", "\""), ("“", "”"), ("「", "」"), ("'", "'")]
         for (open, close) in pairs where t.count >= 2 && t.first == open && t.last == close {
             t = String(t.dropFirst().dropLast())
@@ -351,12 +263,8 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
 
 // MARK: - Language profiles
 
-/// [T-voice-mixed-term-restore] How speech recognition fails differs by language, so the
-/// prompt's failure-mode rules are kept per language instead of one Chinese-centred list
-/// applied to everyone. Chosen from what the transcript is written in, with the recognizer
-/// locale as the tie-breaker: a user on a zh-CN recognizer who dictates an English sentence
-/// gets the Western rules, and a kanji-only Japanese transcript still reads as Japanese
-/// because the locale says so.
+/// How speech recognition fails differs by language, so the prompt's failure-mode rules are kept per
+/// language instead of one Chinese-centred list applied to everyone.
 enum CorrectionLanguageProfile: String, Sendable, CaseIterable {
     case chinese, japanese, korean, western, generic
 
@@ -435,8 +343,7 @@ enum CorrectionLanguageProfile: String, Sendable, CaseIterable {
         }
     }
 
-    /// What the user prompt's closing line asks the model to fix. The user prompt is
-    /// written in Chinese for every language, so this is too.
+    /// What the user prompt's closing line asks the model to fix.
     var errorKinds: String {
         switch self {
         case .chinese:
@@ -455,14 +362,12 @@ enum CorrectionLanguageProfile: String, Sendable, CaseIterable {
 
 // MARK: - Model resolution
 
-/// Sub-model-group → primary-model-group fallback (design §6), but VM-independent so the
-/// engine and the debug RPCs can both use it. Mirrors the *intent* of
-/// `AIChatViewModel.resolveSubEntry()`: prefer the cheap sub group, degrade to primary
-/// rather than failing.
+/// Sub-model-group → primary-model-group fallback (design §6), but VM-independent so the engine and the
+/// debug RPCs can both use it.
 enum CorrectionModelResolver {
     struct Resolved {
         let entry: ModelEntry
-        let groupKind: String   // "sub" | "primary"
+        let groupKind: String
     }
 
     @MainActor
@@ -486,8 +391,8 @@ enum CorrectionModelResolver {
 }
 
 private extension Array where Element == String {
-    /// Order-preserving dedup (Set would scramble the "most relevant first" ordering the
-    /// retrieval step just established).
+    /// Order-preserving dedup (Set would scramble the "most relevant first" ordering the retrieval step
+    /// just established).
     func uniqued() -> [String] {
         var seen = Set<String>()
         return filter { seen.insert($0).inserted }

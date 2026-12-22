@@ -1,11 +1,6 @@
 import Foundation
 
 /// Append-only JSONL writer with automatic shard rollover (§2).
-///
-/// Every record is one self-contained line, so the importer can parse
-/// line-by-line and skip a bad record without losing the file (§2.2 rule 3).
-/// Writes go straight to a FileHandle — nothing accumulates in memory, which is
-/// what lets a 100k-message export stay flat.
 final class BackupJSONLWriter {
     private let directory: URL
     /// `messages` → `messages.jsonl`, then `messages-0002.jsonl` on rollover.
@@ -23,8 +18,6 @@ final class BackupJSONLWriter {
 
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
-        // Deterministic key order keeps package diffs readable and makes the
-        // integrity hash reproducible for the same input.
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         e.dateEncodingStrategy = .iso8601
         return e
@@ -38,7 +31,7 @@ final class BackupJSONLWriter {
 
     func write<T: Codable>(_ envelope: BackupRecordEnvelope<T>) throws {
         var line = try encoder.encode(envelope)
-        line.append(0x0A)  // newline — the record separator
+        line.append(0x0A)
         try append(line)
         writtenRecords += 1
     }
@@ -73,13 +66,13 @@ final class BackupJSONLWriter {
         currentURL = nil
     }
 
-    /// True when nothing was ever written, so the caller can avoid emitting an
-    /// empty file (and an empty category) into the package.
+    /// True when nothing was ever written, so the caller can avoid emitting an empty file (and an empty
+    /// category) into the package.
     var isEmpty: Bool { writtenRecords == 0 }
 }
 
-/// Small helper for the one-shot JSON files (`provider_config.json`,
-/// `mcp_servers.json`, `manifest.json`).
+/// Small helper for the one-shot JSON files (`provider_config.json`, `mcp_servers.json`,
+/// `manifest.json`).
 enum BackupJSONFile {
     static func write<T: Encodable>(_ value: T, to url: URL) throws {
         let encoder = JSONEncoder()

@@ -1,11 +1,6 @@
 import Foundation
 import CoreGraphics
 
-// [T-multi-select-share] Pure model for sharing selected messages as one long image
-// or a PDF: which rows form one selectable unit and cell, how a reply's markdown
-// splits into prose and tables (for adaptive table width), where PDF pages break, and
-// how large a long image may get. No UIKit and no app types, so the standalone test compiles
-// this block on its own.
 
 // [T-multi-select-share] BEGIN chat-share-model
 
@@ -25,16 +20,14 @@ struct ChatShareUnitSource: Equatable {
     let role: Role
     /// A user-role message that is really a sub agent reporting back.
     let isCallback: Bool
-    /// Not shown as its own row (queued, internal bridge): skipped without
-    /// splitting the reply around it.
+    /// Not shown as its own row (queued, internal bridge): skipped without splitting the reply around it.
     let isHidden: Bool
 }
 
 enum ChatShareUnits {
-    /// A user message is one unit, a callback card is one unit, and a reply is one
-    /// unit: every consecutive assistant message up to the next visible non-assistant
-    /// row, the same span the chat groups under one assistant header. Dividers and
-    /// system rows are not selectable and end the reply before them.
+    /// A user message is one unit, a callback card is one unit, and a reply is one unit: every consecutive
+    /// assistant message up to the next visible non-assistant row, the same span the chat groups under one
+    /// assistant header.
     static func group(_ sources: [ChatShareUnitSource]) -> [ChatShareUnit] {
         var units: [ChatShareUnit] = []
         var reply: [UUID] = []
@@ -62,19 +55,18 @@ enum ChatShareUnits {
     }
 }
 
-/// One selectable row of the share picker: a user message, a callback card, or one
-/// piece of a reply (a text block, a tool call, a thinking block, the error line), so
-/// a long tool log can be left out while the answer around it is kept.
+/// One selectable row of the share picker: a user message, a callback card, or one piece of a reply (a
+/// text block, a tool call, a thinking block, the error line).
 struct ChatShareCell: Identifiable, Equatable {
     enum Kind: Equatable { case user, callback, text, tool, thinking, note, toolGroup }
     let kind: Kind
     let messageId: UUID
-    /// The block for text / tool / thinking cells, the first folded block for a
-    /// tool group; nil for whole-message cells.
+    /// The block for text / tool / thinking cells, the first folded block for a tool group; nil for
+    /// whole-message cells.
     let blockId: UUID?
     /// The unit the cell belongs to; selected cells of one unit render together.
     let unitId: UUID
-    /// [T-share-fold-tools] For a `.toolGroup`: the folded run it stands for.
+    /// For a `.toolGroup`: the folded run it stands for.
     var fold: ChatShareFold? = nil
 
     var id: String {
@@ -83,19 +75,14 @@ struct ChatShareCell: Identifiable, Equatable {
         return kind == .note ? "\(messageId.uuidString)/error" : messageId.uuidString
     }
 
-    /// [T-share-fold-tools] The block cells this cell covers: a tool group its
-    /// folded blocks, any other cell itself. What a selection is carried by
-    /// when the picker folds or unfolds.
+    /// The block cells this cell covers: a tool group its folded blocks, any other cell itself.
     var coveredIds: [String] {
         guard let fold else { return [id] }
         return fold.memberIds.map { "\(messageId.uuidString)/\($0.uuidString)" }
     }
 }
 
-/// [T-share-fold-tools] One run of tool calls folded into a single row, as the
-/// chat folds it (ToolFoldPlanner.foldedRuns): every block it covers (tools,
-/// the thinking that led to them, one-line remarks between them) and what the
-/// "Ran N tools · 9s" row shows.
+/// One run of tool calls folded into a single row, as the chat folds it (ToolFoldPlanner.foldedRuns).
 struct ChatShareFold: Equatable {
     let memberIds: [UUID]
     let toolCount: Int
@@ -113,12 +100,8 @@ struct ChatShareBlockSource: Equatable {
 }
 
 enum ChatShareCells {
-    /// Cells in chat order: a user or callback unit is one cell; a reply is its blocks
-    /// in order (empty and info blocks dropped), each message followed by its error line.
-    ///
-    /// [T-share-fold-tools] `folds` (per message): runs to show as one
-    /// `.toolGroup` cell in place of the blocks they cover, exactly where the
-    /// chat shows its folded row (at the run's first block).
+    /// Cells in chat order: a user or callback unit is one cell; a reply is its blocks in order (empty and
+    /// info blocks dropped), each message followed by its error line.
     static func cells(units: [ChatShareUnit], blocks: [UUID: [ChatShareBlockSource]],
                       errors: Set<UUID>, folds: [UUID: [ChatShareFold]] = [:]) -> [ChatShareCell] {
         var out: [ChatShareCell] = []
@@ -159,10 +142,9 @@ enum ChatShareCells {
         return out
     }
 
-    /// Opening the picker from a message selects its whole ROUND: the user message
-    /// that starts it and everything up to the next user message — the reply, its
-    /// thinking and tool calls, callback cards, errors. A reply with no user message
-    /// before it starts its round.
+    /// Opening the picker from a message selects its whole ROUND: the user message that starts it and
+    /// everything up to the next user message - the reply, its thinking and tool calls, callback cards,
+    /// errors.
     static func roundSelection(unit: UUID?, in cells: [ChatShareCell]) -> Set<String> {
         guard let unit, let idx = cells.firstIndex(where: { $0.unitId == unit }) else { return [] }
         var start = idx
@@ -173,10 +155,9 @@ enum ChatShareCells {
         return Set(cells[start..<end].map(\.id))
     }
 
-    /// [T-share-fold-tools] The selection carried across a fold / unfold:
-    /// a cell is selected when any block it covers was (a folded row selects
-    /// all of its tools on unfolding; folding selects the row when any of its
-    /// tools was selected).
+    /// The selection carried across a fold / unfold: a cell is selected when any block it covers was (a
+    /// folded row selects all of its tools on unfolding; folding selects the row when any of its tools was
+    /// selected).
     static func remapSelection(_ selected: Set<String>, from old: [ChatShareCell],
                                to new: [ChatShareCell]) -> Set<String> {
         let covered = Set(old.filter { selected.contains($0.id) }.flatMap(\.coveredIds))
@@ -190,8 +171,8 @@ enum ChatShareCells {
         return on ? selected.union(ids) : selected.subtracting(ids)
     }
 
-    /// The selected cells in chat order, grouped into runs that belong to one unit —
-    /// what the renderer lays out as one block (and keeps apart from the next by a gap).
+    /// The selected cells in chat order, grouped into runs that belong to one unit - what the renderer lays
+    /// out as one block (and keeps apart from the next by a gap).
     static func renderGroups(_ cells: [ChatShareCell], selected: Set<String>) -> [[ChatShareCell]] {
         var groups: [[ChatShareCell]] = []
         for cell in cells where selected.contains(cell.id) {
@@ -205,8 +186,8 @@ enum ChatShareCells {
     }
 }
 
-/// Splits a reply's markdown into prose and GFM tables, so a full-width export can
-/// give each table its own (wider) canvas while prose keeps the reading width.
+/// Splits a reply's markdown into prose and GFM tables, so a full-width export can give each table its
+/// own (wider) canvas while prose keeps the reading width.
 enum ChatShareMarkdownChunker {
     struct Chunk: Equatable {
         let text: String
@@ -243,9 +224,6 @@ enum ChatShareMarkdownChunker {
                       !lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
                     table.append(lines[i]); i += 1
                 }
-                // Ends with a newline: rendered on its own, a table's last row is
-                // the document's last line, and without one it came out as raw
-                // "| … |" text under a table one row short (seen on device).
                 chunks.append(Chunk(text: table.joined(separator: "\n") + "\n", isTable: true))
                 continue
             }
@@ -279,10 +257,7 @@ enum ChatShareMarkdownChunker {
     }
 }
 
-/// Page breaks for the PDF. Units are placed one after another; a unit that does not
-/// fit the rest of the page moves to a new page, and one taller than a page is cut at
-/// the lowest break point (a line or block edge) in the lower part of the page, or at
-/// the page edge when there is none.
+/// Page breaks for the PDF.
 enum ChatSharePagination {
     struct Cursor: Equatable {
         var page = 0
@@ -299,11 +274,11 @@ enum ChatSharePagination {
         let pageY: CGFloat
     }
 
-    /// A break is only taken if it keeps at least this share of the space on the page;
-    /// otherwise a hard cut at the page edge wastes less paper than an early break.
+    /// A break is only taken if it keeps at least this share of the space on the page; otherwise a hard cut
+    /// at the page edge wastes less paper than an early break.
     static let minFill: CGFloat = 0.5
-    /// A unit that does not fit the rest of the page moves whole to the next page only
-    /// when less than this share of the page is left; otherwise it is split.
+    /// A unit that does not fit the rest of the page moves whole to the next page only when less than this
+    /// share of the page is left; otherwise it is split.
     static let moveWholeBelow: CGFloat = 0.3
 
     static func place(height h: CGFloat, breaks: [CGFloat], pageHeight: CGFloat,
@@ -317,10 +292,6 @@ enum ChatSharePagination {
             defer { cursor.y += h }
             return [Slice(page: cursor.page, unitY: 0, height: h, pageY: cursor.y)]
         }
-        // Moving a whole unit to the next page is only worth it when little of this page
-        // is left; with a large remainder (a short question at the top of a page, then a
-        // long reply) that left most of the page blank, so the unit is split at a clean
-        // break instead (below; it still moves when no break fits the remainder).
         if h <= pageHeight, pageHeight - cursor.y < pageHeight * moveWholeBelow {
             cursor = Cursor(page: cursor.page + 1, y: h)
             return [Slice(page: cursor.page, unitY: 0, height: h, pageY: 0)]
@@ -337,7 +308,6 @@ enum ChatSharePagination {
             }
             let best = sorted.last { $0 > s + avail * minFill && $0 <= s + avail }
             if best == nil, cursor.y > 0 {
-                // No clean break in what is left of this page: start the unit afresh.
                 cursor = Cursor(page: cursor.page + 1, y: 0)
                 continue
             }
@@ -353,14 +323,14 @@ enum ChatSharePagination {
 enum ChatShareImageBudget {
     /// Bitmap ceiling for one long image (~240 MB at 4 bytes per pixel).
     static let maxPixels: CGFloat = 60_000_000
-    /// Tallest long image offered, in pixels: beyond this the image is not made (a
-    /// picture that tall is unwieldy to view or send) and the selection goes to PDF.
+    /// Tallest long image offered, in pixels: beyond this the image is not made (a picture that tall is
+    /// unwieldy to view or send) and the selection goes to PDF.
     static let maxPixelHeight: CGFloat = 50_000
     /// The scale long images are rendered at.
     static let preferredScale: CGFloat = 3
 
-    /// The render scale for a long image of `width` x `height` points: `preferred` when
-    /// it fits both budgets, lower when not, nil below 1x (share as PDF).
+    /// The render scale for a long image of `width` x `height` points: `preferred` when it fits both
+    /// budgets, lower when not, nil below 1x (share as PDF).
     static func scale(width: CGFloat, height: CGFloat, preferred: CGFloat = preferredScale) -> CGFloat? {
         guard width > 0, height > 0 else { return preferred }
         let fit = min((maxPixels / (width * height)).squareRoot(), maxPixelHeight / height)
@@ -370,10 +340,8 @@ enum ChatShareImageBudget {
     }
 }
 
-/// A cheap estimate of an export's height, made before rendering so the share sheet
-/// can say up front that a selection is too long for one image. Text is wrapped by
-/// character width (CJK one em, other scripts about half), tables and code count
-/// rows, the rest are fixed-height rows; it errs a little high rather than low.
+/// A cheap estimate of an export's height, made before rendering so the share sheet can say up front
+/// that a selection is too long for one image.
 struct ChatShareEstimateInput: Equatable {
     let kind: ChatShareCell.Kind
     let text: String
@@ -384,13 +352,12 @@ enum ChatShareHeightEstimate {
     static var lineHeight: CGFloat { fontSize * 1.45 }
     /// Header, margins and the gaps between pieces.
     static let headerHeight: CGFloat = 80
-    /// [T-share-hide-title] The page's top and bottom margins alone, for an export
-    /// without the header.
+    /// The page's top and bottom margins alone, for an export without the header.
     static let marginsHeight: CGFloat = 16
     static let perCellGap: CGFloat = 10
 
-    /// Estimated export height in points for rows laid out at `width` (the page width;
-    /// rows keep 16pt side padding). `includesHeader`: the title header is drawn.
+    /// Estimated export height in points for rows laid out at `width` (the page width; rows keep 16pt side
+    /// padding). `includesHeader`: the title header is drawn.
     static func points(_ inputs: [ChatShareEstimateInput], width: CGFloat,
                        includesHeader: Bool = true) -> CGFloat {
         let content = max(width - 32, 100)
@@ -443,10 +410,8 @@ enum ChatShareHeightEstimate {
     }
 }
 
-/// [T-share-hide-title] Where the pieces of a long image go: the optional title header,
-/// then each rendered group, top to bottom inside the page margin. The header is
-/// followed by a short gap, groups by the wider unit gap; with no header the first
-/// group starts at the top margin.
+/// Where the pieces of a long image go: the optional title header, then each rendered group, top to
+/// bottom inside the page margin.
 enum ChatShareImageLayout {
     struct Placement: Equatable {
         /// Top of each piece (header first when there is one), in page points.
@@ -471,23 +436,19 @@ enum ChatShareImageLayout {
     }
 }
 
-/// Canvas widths for adaptive tables. Rows keep the chosen reading width (phone or
-/// iPad); a table gets its natural width and the page widens to the widest one, up
-/// to a readable cap that scales with the reading width.
+/// Canvas widths for adaptive tables.
 enum ChatShareGeometry {
     /// A chat row's side padding (16pt each side) around its content.
     static let rowPadding: CGFloat = 32
 
-    /// A readable page, not an unbounded one: a table wider than this wraps its
-    /// cells to fit instead of stretching the page (pages are A4-proportioned at
-    /// whatever width they end up). 1000pt from a phone base, 1.4x an iPad one.
+    /// A readable page, not an unbounded one: a table wider than this wraps its cells to fit instead of
+    /// stretching the page (pages are A4-proportioned at whatever width they end up).
     static func maxCanvasWidth(base: CGFloat) -> CGFloat {
         max(1000, (base * 1.4).rounded())
     }
 
-    /// The width a table chunk is laid out at: its natural width (+2 so the table's
-    /// usable width, which is 1pt under the line, still fits every column), never
-    /// narrower than prose and never so wide that its row passes the page cap.
+    /// The width a table chunk is laid out at: its natural width (+2 so the table's usable width, which is
+    /// 1pt under the line, still fits every column).
     static func tableWidth(natural: CGFloat, contentWidth: CGFloat, base: CGFloat) -> CGFloat {
         min(max(contentWidth, (natural + 2).rounded(.up)), maxCanvasWidth(base: base) - rowPadding)
     }
@@ -497,14 +458,7 @@ enum ChatShareGeometry {
     }
 }
 
-/// [T-share-link-anchor-crash] What the preview's toolbar ShareLink offers.
-///
-/// A presented system share sheet keeps the ShareLink's view as its popover anchor, and
-/// SwiftUI traps (SharingActivityPickerBridge.popoverSource) when it re-anchors after that
-/// view left the hierarchy. The ShareLink used to exist only while the CURRENT options had a
-/// finished render, so any option change while the sheet was up removed it. Now, once any
-/// render exists, the ShareLink stays: it offers the current render, or - while that is still
-/// being made (or failed) - keeps the last one and is disabled, so nothing stale is shared.
+/// What the preview's toolbar ShareLink offers.
 enum ChatShareLinkTarget {
     static func resolve(current: URL?, last: URL?) -> (url: URL, enabled: Bool)? {
         if let current { return (current, true) }
@@ -513,11 +467,7 @@ enum ChatShareLinkTarget {
     }
 }
 
-/// [T-share-link-anchor-crash] The light / dark appearance the preview follows when the
-/// user has not picked one. It is the app's, but only while the scene is active: going to
-/// the background, iOS snapshots the app in the other appearance too, and following that
-/// flip re-rendered the export (and swapped the ShareLink) behind an open share sheet.
-/// Back in the foreground the preview catches up with the real appearance.
+/// The light / dark appearance the preview follows when the user has not picked one.
 enum ChatShareAppearance {
     static func followed(previous: Bool?, appDark: Bool, sceneActive: Bool) -> Bool {
         if let previous, !sceneActive { return previous }
@@ -525,10 +475,8 @@ enum ChatShareAppearance {
     }
 }
 
-/// [T-share-opts-not-remembered] UserDefaults keys earlier builds used for share
-/// options that are no longer remembered (the preview's title toggle and iPad
-/// width, the old full-width-tables / tool-call / thinking switches). Nothing reads
-/// them any more; purging is idempotent and leaves every other key alone.
+/// UserDefaults keys earlier builds used for share options that are no longer remembered (the preview's
+/// title toggle and iPad width, the old full-width-tables / tool-call / thinking switches).
 enum ChatShareLegacyKeys {
     static let keys = ["chatShare.hideTitle", "chatShare.wideLayout", "chatShare.fullWidthTables",
                        "chatShare.hideTools", "chatShare.includeToolCalls", "chatShare.includeThinking"]

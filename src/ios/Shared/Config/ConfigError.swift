@@ -1,13 +1,6 @@
 import Foundation
 
 /// Failure modes a ConfigField operation may surface.
-///
-/// Errors flow back through the offload bridge into the CLI's stdout
-/// JSON envelope, where each case maps to a specific exit code:
-///   typeMismatch / invalidValue / outOfRange / regexMismatch  → 1
-///   permissionDenied                                          → 126
-///   unknownPath                                               → 1
-///   io                                                        → 1
 enum ConfigError: Error, CustomStringConvertible {
     case typeMismatch(expected: String)
     case invalidValue(String)
@@ -33,11 +26,8 @@ enum ConfigError: Error, CustomStringConvertible {
     }
 }
 
-/// [T-envvar-disable] Non-fatal notes raised while a confirmed write is being
-/// applied - e.g. a `$$NAME` reference to a disabled environment variable,
-/// which resolves to an empty value instead of failing. The write batch
-/// clears this before applying and returns what was collected as `warnings`
-/// next to `applied`, so the agent can tell the user.
+/// Non-fatal notes raised while a confirmed write is being applied - e.g. a `$$NAME` reference to a
+/// disabled environment variable, which resolves to an empty value instead of failing.
 @MainActor
 enum ConfigWriteWarnings {
     private static var pending: [String] = []

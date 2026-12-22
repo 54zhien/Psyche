@@ -1,42 +1,9 @@
 #!/usr/bin/env swift
-// [T-responses-orphan-tool-output, T-responses-tool-id-normalize]
-//
-// Field report (2026-09): a multi-turn session started answering
-//     {"error":{"message":"No tool call found for function call output with
-//      call_id call_M1ate3tSzXCh3c1lr8QCsild.","type":"invalid_request_error"}}
-// and, because the request array is rebuilt deterministically from the same
-// history, it repeated on every retry and every fallback model — the session
-// was unrecoverable without clearing it.
-//
-// Two defects, pinned separately below.
-//
-// [1] The Responses builder had NO pairing pass. Chat Completions has run
-//     `sanitizeToolCallAdjacency` over its flattened array forever;
-//     `convertMessagesResponsesAPI` emitted `function_call_output`
-//     UNCONDITIONALLY and returned. The gap was even noted in that file's own
-//     comment ("the Responses path has no such pass") without being closed, so
-//     every upstream mechanism that can strand a tool result — ChatStore's
-//     pruneOldMessages, per-record iCloud merges, legacy-marker index slices —
-//     reached the wire unchecked.
-//
-// [2] The layer above (`dropOrphanedToolParts`) and the wire layer used
-//     DIFFERENT notions of identity. Responses carries a combined id
-//     "<call_id>|<fc_id>"; the wire splits it and matches on the call_id half
-//     alone, while the repair pass compared raw ids. A history mixing the two
-//     forms looked paired upstream and came apart on the wire.
-//
-// Both ports below are verbatim apart from the logger. Section [5] re-reads
-// the shipping sources so a rewrite fails here rather than passing stale.
-//
-// Run: swift ResponsesToolPairingTests.swift
-//
-// Convention: a bare `swift` script — `deps/libs/libish_emu.a` is device-arm64
-// only, so the app cannot link for the simulator.
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -143,7 +110,7 @@ func sanitizeResponsesToolPairing(_ items: [[String: Any]], logger: LogSpy) -> [
     return out
 }
 
-/// The OLD behaviour — no pass at all — kept only to prove the tests bite.
+/// The OLD behaviour - no pass at all - kept only to prove the tests bite.
 func noSanitize(_ items: [[String: Any]]) -> [[String: Any]] { items }
 
 // MARK: - Verbatim port: AIChatViewModel.pairingKey
@@ -190,8 +157,6 @@ func outputRunContiguous(_ items: [[String: Any]]) -> Bool {
 
 print("▶️  1. the reported bug: an output whose call is gone")
 do {
-    // Exactly the shape the field report produced: compaction dropped the
-    // assistant turn, the tool result survived.
     let wire = [userMsg(), out("call_M1ate3tSzXCh3c1lr8QCsild"), userMsg("next")]
     let spy = LogSpy()
     let fixed = sanitizeResponsesToolPairing(wire, logger: spy)
@@ -200,15 +165,12 @@ do {
     check("…and it is logged, not silent",
           spy.warnings.contains { $0.contains("orphanedOutputs=1") })
 
-    // Non-vacuous: without the pass the orphan goes straight to the wire,
-    // which is what produced the 400.
     check("PRE-FIX the orphan reached the wire",
           shape(noSanitize(wire)).contains("function_call_output(call_M1ate3tSzXCh3c1lr8QCsild)"))
 }
 
 print("\n▶️  2. a call with no output gets a placeholder, not deletion")
 do {
-    // Deleting the call would silently discard the assistant's own turn.
     let wire = [userMsg(), fc("call_a"), userMsg("later")]
     let spy = LogSpy()
     let fixed = sanitizeResponsesToolPairing(wire, logger: spy)
@@ -222,9 +184,6 @@ do {
 
 print("\n▶️  3. a TRAILING call is exempt — the round is still in flight")
 do {
-    // A request ending on function_call is exactly what the API expects between
-    // "model asked" and "results appended". Fabricating a failure here would
-    // tell the model a tool it is about to run has already failed.
     let wire = [userMsg(), reasoning("rs_1"), fc("call_a"), fc("call_b")]
     let spy = LogSpy()
     let fixed = sanitizeResponsesToolPairing(wire, logger: spy)
@@ -235,17 +194,12 @@ do {
 
 print("\n▶️  4. parallel calls: the output run stays contiguous")
 do {
-    // The load-bearing invariant. [T-openai-tool-result-image] buffers image
-    // carriers precisely so the run of function_call_output items is never
-    // split; a placeholder emitted INLINE after its own call would split the
-    // function_call run instead, which is the same defect on the other side.
     let wire = [userMsg(), reasoning("rs_1"),
                 fc("call_01"), fc("call_02"), fc("call_03"),
                 out("call_01"), out("call_03"), imageCarrier(), userMsg("next")]
     let spy = LogSpy()
     let fixed = sanitizeResponsesToolPairing(wire, logger: spy)
 
-    // call_02 is unanswered and NOT trailing (outputs follow), so it is filled.
     checkEq("shape", shape(fixed),
             ["user", "reasoning",
              "function_call(call_01)", "function_call(call_02)", "function_call(call_03)",
@@ -258,7 +212,6 @@ do {
                                  ? $0["call_id"] as? String : nil })
           == Set(["call_01", "call_02", "call_03"]))
 
-    // Prove the inline form — the shape I wrote first — really would split it.
     var inline: [[String: Any]] = []
     for item in wire {
         inline.append(item)
@@ -271,8 +224,6 @@ do {
 
 print("\n▶️  5. a healthy conversation is untouched")
 do {
-    // The guard must be a no-op on the overwhelmingly common case, or it is a
-    // cache-breaking rewrite of every request.
     let wire = [userMsg(), reasoning("rs_1"), fc("call_01"), fc("call_02"),
                 out("call_01"), out("call_02"), userMsg("next")]
     let spy = LogSpy()
@@ -284,17 +235,14 @@ do {
 
 print("\n▶️  6. the two layers agree on identity (combined vs bare id)")
 do {
-    // Responses carries "<call_id>|<fc_id>"; the wire matches on call_id alone.
     checkEq("a combined id normalizes to its call_id",
             pairingKey("call_abc|fc_123"), "call_abc")
     checkEq("a bare id is unchanged", pairingKey("call_abc"), "call_abc")
     checkEq("toolu_ (Anthropic) is unchanged", pairingKey("toolu_01X"), "toolu_01X")
     checkEq("an empty id is unchanged", pairingKey(""), "")
-    // Degenerate forms must not crash or produce surprises.
     checkEq("a leading pipe yields empty", pairingKey("|fc_1"), "")
     checkEq("only the FIRST pipe splits", pairingKey("call_a|fc_1|x"), "call_a")
 
-    // The actual defect: a use/result pair recorded in the two different forms.
     let useId = "call_M1ate3tSzXCh3c1lr8QCsild|fc_0a1b2c3d"
     let resultId = "call_M1ate3tSzXCh3c1lr8QCsild"
     check("PRE-FIX raw comparison called this an orphan", useId != resultId)
@@ -311,8 +259,6 @@ do {
     } else {
         check("the Responses sanitize pass ships",
               oai.contains("static func sanitizeResponsesToolPairing("))
-        // Must assert it is CALLED, not merely defined — an earlier guard in
-        // this repo passed while a helper's call site was disabled.
         check("…and convertMessagesResponsesAPI actually calls it",
               oai.contains("return Self.sanitizeResponsesToolPairing(result, logger: logger)"))
         check("…and the bare `return result` is gone from that builder",
@@ -330,8 +276,6 @@ do {
         check("…including the filter and the in-flight exemption",
               persist.contains("return !orphanedResults.contains(Self.pairingKey(id))")
               && persist.contains("orphanedUses.remove(Self.pairingKey(id))"))
-        // The runAgentLoop startup sweep is a SECOND pairing pass over the full
-        // history; leaving it on raw ids could delete a correctly paired result.
         check("the runAgentLoop sweep normalizes too",
               vm.contains("allToolUseIds.insert(Self.pairingKey(id))")
               && vm.contains("if !allToolUseIds.contains(Self.pairingKey(id)) {"))

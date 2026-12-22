@@ -16,8 +16,8 @@ enum VoiceOutputPreferences {
     /// The speed steps the floating speaker button cycles through.
     static let speedSteps: [Float] = [1.0, 1.25, 1.5, 2.0]
 
-    /// Playback speed multiplier for read-replies TTS (applies to subsequently
-    /// generated/queued utterances). Persisted so it survives across replies.
+    /// Playback speed multiplier for read-replies TTS (applies to subsequently generated/queued
+    /// utterances).
     static var speedMultiplier: Float {
         get {
             let v = UserDefaults.standard.object(forKey: speedKey) as? Float ?? 1.0
@@ -37,12 +37,7 @@ enum VoiceOutputPreferences {
     private static let offXKey = "voiceCapsule.anchorOffset.dx"
     private static let offYKey = "voiceCapsule.anchorOffset.dy"
 
-    /// Last dragged offset of the floating capsule RELATIVE to its default
-    /// bottom-trailing resting corner. Window-size independent: the capsule
-    /// keeps its distance from the anchor corner across rotation / iPad Stage
-    /// Manager window resizes. (The previous scheme persisted an ABSOLUTE
-    /// window-coordinate center, which landed mid-content once the window
-    /// shrank.) nil = never dragged → default resting corner.
+    /// Last dragged offset of the floating capsule RELATIVE to its default bottom-trailing resting corner.
     static var capsuleAnchorOffset: CGSize? {
         get {
             let d = UserDefaults.standard
@@ -64,10 +59,8 @@ enum VoiceOutputPreferences {
 
     private static let windowHKey = "voiceCapsule.anchorOffset.windowH"
 
-    /// [GH#399] Height of the window `capsuleAnchorOffset` was saved in. nil for
-    /// offsets written before this key existed. Lets restore tell "this offset
-    /// was bad where it was saved" (discard) from "the window changed since"
-    /// (clamp, keep the user's position).
+    /// [GH#399] Height of the window `capsuleAnchorOffset` was saved in. nil for offsets written before
+    /// this key existed.
     static var capsuleAnchorWindowHeight: CGFloat? {
         get {
             let d = UserDefaults.standard
@@ -80,10 +73,8 @@ enum VoiceOutputPreferences {
         }
     }
 
-    /// [T-readaloud-volume] The one read-aloud volume, applied to BOTH playback
-    /// paths: the System voice's live utterances and this player's
-    /// AVAudioPlayer (cloud models, and System voices rendered to WAV). See
-    /// ReadAloudVolume.
+    /// The one read-aloud volume, applied to BOTH playback paths: the System voice's live utterances and
+    /// this player's AVAudioPlayer (cloud models, and System voices rendered to WAV).
     static var readAloudVolume: Float {
         get { ReadAloudVolume.read(UserDefaults.standard) }
         set { ReadAloudVolume.write(newValue, to: UserDefaults.standard) }
@@ -91,21 +82,7 @@ enum VoiceOutputPreferences {
 }
 
 // BEGIN ReadAloudVolume
-/// [T-readaloud-volume] Read-aloud volume, 0...1, default 1.0 (= the behaviour
-/// before the slider existed).
-///
-/// It is a GAIN on this app's own speech signal, which the system then scales by
-/// the single media volume every app shares - so 1.0 is the loudest read-aloud
-/// can be, and the slider can only make it quieter, never louder than other
-/// media. (Other apps' audio is already ducked while reading aloud: the
-/// replyTTS session profile carries `.duckOthers`.)
-///
-/// Stored under the existing "speechVolume" key, which the System voice already
-/// read and the Settings > Enhanced Background > Speech > Volume slider (and the
-/// `speech.volume` config path) already wrote - one value, so a user's earlier
-/// choice carries over and the two controls never disagree or multiply.
-/// Read through NSNumber: `as? Float` on a value stored as a Double (e.g. by a
-/// config write) fails and silently fell back to 1.0.
+/// Read-aloud volume, 0...1, default 1.0 (= the behaviour before the slider existed).
 enum ReadAloudVolume {
     static let key = "speechVolume"
     static let defaultValue: Float = 1.0
@@ -133,16 +110,6 @@ enum ReadAloudVolume {
 // END ReadAloudVolume
 
 // MARK: - VoiceOutputPlayer
-//
-// Ordered, streaming TTS queue for reading replies aloud with a CONFIGURED cloud
-// voice model (Groq/MiniMax/Doubao/…). Text units (sentences / titles / tool
-// announcements) are enqueued in order; audio is generated ahead of time
-// (pipelined, up to `maxPrefetch` concurrent synthesize requests) but PLAYED
-// strictly in enqueue order, so playback stays gapless and correctly sequenced.
-//
-// The offline System provider is NOT handled here — the AIChatViewModel keeps its
-// existing AVSpeechSynthesizer path for System (it already carries voice/rate/
-// pitch/volume + background keep-alive). This player is the cloud-model path.
 
 @MainActor
 final class VoiceOutputPlayer: NSObject, ObservableObject {
@@ -150,35 +117,23 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     static let shared = VoiceOutputPlayer()
 
     @Published private(set) var isPlaying = false
-    /// True while a cloud TTS network synthesis is in flight with nothing yet
-    /// playing — drives the "…" loading animation on the speaker control so the
-    /// user knows audio is being generated (not stuck).
+    /// True while a cloud TTS network synthesis is in flight with nothing yet playing - drives the "…"
+    /// loading animation on the speaker control so the user knows audio is being generated (not stuck).
     @Published private(set) var isSynthesizing = false
-    /// Display name of the model that LAST successfully synthesized — set when a
-    /// fail-over picks a different group member, so the speech control's capsule
-    /// can show the model that's actually producing audio. nil = use the resolved
-    /// default label.
+    /// Display name of the model that LAST successfully synthesized - set when a fail-over picks a
+    /// different group member, so the speech control's capsule can show the model that is actually
+    /// producing audio.
     @Published private(set) var activeModelLabel: String?
-    /// Bumped each time a unit fully fails (all candidates exhausted) — the speech
-    /// control observes it to flash the speaker icon red for a few seconds.
+    /// Bumped each time a unit fully fails (all candidates exhausted) - the speech control observes it to
+    /// flash the speaker icon red for a few seconds.
     @Published private(set) var synthFailureTick = 0
 
     /// One ordered fail-over candidate.
     struct Candidate {
-        let key: String          // ModelEntry.id (stable identity for stickiness)
+        let key: String
         let modelId: String?
-        /// [T-ios-tts-voice-never-sent] The voice to synthesize with — the SAME
-        /// `ModelEntry.model.id` as `modelId`, because model entries double as
-        /// voices in this architecture (see the note in `VoiceProviderTemplate`:
-        /// the Azure catalog is a list of voice names, not models).
-        ///
-        /// Carried as its own field so it can be handed to `VoiceOutputRequest`
-        /// as `voice:`. It used to travel only as `model:`, which meant every
-        /// vendor that reads `request.voice` FIRST — Azure (`?? default`),
-        /// Xunfei, Gemini, and the base-class OpenAI-compatible body — saw nil
-        /// and silently fell back to its default voice. Azure's default is
-        /// `zh-CN-XiaoxiaoNeural`, a female voice: exactly the reported
-        /// "every voice tests fine but playback is always the default woman".
+        /// The voice to synthesize with - the same `ModelEntry.model.id` as `modelId`, because model entries
+        /// double as voices in this architecture.
         let voiceId: String?
         let label: String
         let provider: any VoiceOutputCapable
@@ -186,13 +141,11 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         /// [T-openrouter-voice-catalog]
         var resolvedModel: LLMModel? = nil
     }
-    /// STICKY cursor: the ModelEntry.id we're currently synthesizing with. Persists
-    /// across units (and the whole reply) until that model fails, then advances.
+    /// STICKY cursor: the ModelEntry.id the implementation're currently synthesizing with.
     private var stickyCandidateKey: String?
 
-    /// Recompute `isSynthesizing`: a unit is generating (task running, no audio
-    /// yet) AND nothing is currently playing (so it reads as "loading", not as a
-    /// background prefetch behind active playback).
+    /// Recompute `isSynthesizing`: a unit is generating (task running, no audio yet) AND nothing is
+    /// currently playing (so it reads as "loading", not as a background prefetch behind active playback).
     private func refreshSynthesizingState() {
         let generating = queue.contains { $0.task != nil && $0.audio == nil && !$0.failed }
         let next = generating && player == nil
@@ -203,50 +156,43 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     private var player: AVAudioPlayer?
 
     /// One queued unit: its order index, source text, and (once generated) audio.
-    /// `ownerSessionId` records which chat session (or manual read-aloud source)
-    /// enqueued it, so `stopSession` can clear ONE session's units without
-    /// touching other concurrent sessions' queued speech.
     private final class Unit {
         let seq: Int
         let text: String
         let ownerSessionId: String
-        var audio: Data?          // nil until synthesize completes
-        var failed = false        // synthesize errored → skip on playback
+        var audio: Data?
+        var failed = false
         var task: Task<Void, Never>?
         init(seq: Int, text: String, ownerSessionId: String) {
             self.seq = seq; self.text = text; self.ownerSessionId = ownerSessionId
         }
     }
 
-    private var queue: [Unit] = []      // pending + generating, in order
+    private var queue: [Unit] = []
     private var nextSeq = 0
-    private var playingSeq = -1         // seq currently playing (-1 = idle)
+    private var playingSeq = -1
     /// Owner session of the unit currently playing (nil = idle).
     private var playingSessionId: String?
 
-    /// Owner id used by non-session read-aloud entry points (long-press menu,
-    /// markdown preview) — never collides with a real session id.
+    /// Owner id used by non-session read-aloud entry points (long-press menu, markdown preview) - never
+    /// collides with a real session id.
     static let manualOwnerId = "__manual__"
 
     // MARK: - Dynamic TTS window measurement
-    // Exponentially-smoothed estimates from completed synth+play cycles, used to
-    // recommend how many characters the next batch should accumulate so audio
-    // never under-runs (next batch's audio ≥ time to synthesize it) but batches
-    // aren't so large they risk a synth timeout.
-    /// Seconds of AUDIO produced per source character (e.g. ~0.18 s/char for CJK).
+    /// Seconds of AUDIO produced per source character.
     private var secPerChar: Double = 0.18
     /// Seconds of SYNTHESIS time per source character (network + model).
     private var synthSecPerChar: Double = 0.05
-    /// Fixed synthesis latency per request (s) — connection + model warmup.
+    /// Fixed synthesis latency per request (s) - connection + model warmup.
     private var synthLatency: Double = 0.6
-    /// Safety factor (<1) applied to the computed minimum so accumulation stays
-    /// slightly ahead of consumption instead of exactly matching it.
+    /// Safety factor (<1) applied to the computed minimum so accumulation stays slightly ahead of
+    /// consumption instead of exactly matching it.
     private static let windowSafety: Double = 0.8
     /// Hard ceiling on a single batch's character count (avoid synth timeouts).
     static let maxBatchChars = 220
-    /// Floor so we never recommend a uselessly tiny batch.
+    /// Floor so the implementation never recommend a uselessly tiny batch.
     static let minBatchChars = 8
-    /// Retry the SAME text this many times before falling back to splitting it.
+    /// Retry the same text this many times before falling back to splitting it.
     nonisolated static let synthRetriesSameText = 2
     /// Backoff between retries (seconds), grows per attempt.
     nonisolated static let synthRetryBackoff = 0.4
@@ -262,16 +208,15 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         guard chars > 0 else { return }
         let audioDur = Self.wavDuration(wav)
         guard audioDur > 0.05, synthTime > 0.01 else { return }
-        let a = 0.3   // smoothing
+        let a = 0.3
         secPerChar      += (audioDur / Double(chars)  - secPerChar)      * a
         synthSecPerChar += (synthTime / Double(chars) - synthSecPerChar) * a
-        // Latency ≈ synthTime minus the per-char portion (floored at 0).
         let perCharPart = synthSecPerChar * Double(chars)
         synthLatency    += (max(0, synthTime - perCharPart) - synthLatency) * a
     }
 
-    /// How many seconds of generated-but-not-yet-played audio are buffered now
-    /// (the front unit's remaining time + all ready units behind it).
+    /// How many seconds of generated-but-not-yet-played audio are buffered now (the front unit's remaining
+    /// time + all ready units behind it).
     private var bufferedAudioSeconds: Double {
         var total = 0.0
         if let p = player { total += max(0, p.duration - p.currentTime) }
@@ -281,25 +226,17 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         return total
     }
 
-    /// Recommended minimum characters for the NEXT batch so audio doesn't
-    /// under-run. Base requirement (no buffer): enough chars that the batch's
-    /// audio duration covers the time to synthesize it —
-    ///   N·secPerChar ≥ synthLatency + N·synthSecPerChar
-    ///   ⇒ N ≥ synthLatency / (secPerChar − synthSecPerChar)
-    /// Then ×0.8 (don't over-accumulate). When there's ALREADY buffered audio
-    /// (mid/late reply), we can afford to wait for a LONGER, more coherent batch —
-    /// grow the minimum proportionally to the buffer, capped at maxBatchChars.
+    /// Recommended minimum characters for the NEXT batch so audio does not under-run.
     var recommendedMinChars: Int {
         let denom = max(0.02, secPerChar - synthSecPerChar)
         let base = (synthLatency / denom) * Self.windowSafety
-        // Buffer headroom in seconds → extra chars we can wait to coalesce.
         let headroomChars = (bufferedAudioSeconds / max(0.01, secPerChar)) * Self.windowSafety
         let n = Int((base + headroomChars).rounded())
         return max(Self.minBatchChars, min(Self.maxBatchChars, n))
     }
 
-    /// Whether the queue currently has any audio playing/ready (used by the caller
-    /// to apply the "speak the first batch ASAP" rule when idle).
+    /// Whether the queue currently has any audio playing/ready (used by the caller to apply the "speak the
+    /// first batch ASAP" rule when idle).
     var hasPendingAudio: Bool {
         player != nil || queue.contains { $0.audio != nil && !$0.failed }
     }
@@ -315,9 +252,6 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     // MARK: - Public API
 
     /// Enqueue a text unit to be read aloud via the configured cloud TTS model.
-    /// No-op when read-aloud is off or the text is blank. Order is preserved.
-    /// `sessionId` tags the unit's owner so `stopSession` can clear one
-    /// session's speech without touching concurrent sessions'.
     func enqueue(_ text: String, sessionId: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard VoiceOutputPreferences.isEnabled, !trimmed.isEmpty else { return }
@@ -332,10 +266,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         pumpPlayback()
     }
 
-    /// Sanitize, split into speech-sized segments using the streaming segmenter,
-    /// and enqueue each segment. Used by long-press "Read Aloud" / markdown
-    /// preview / "Read Selected" — same splitting as live streaming TTS.
-    /// Non-session callers pass `VoiceOutputPlayer.manualOwnerId`.
+    /// Sanitize, split into speech-sized segments using the streaming segmenter, and enqueue each segment.
     func enqueueSegmented(_ rawText: String, sessionId: String) {
         let sanitized = VoiceTextSanitizer.sanitize(rawText)
         guard !sanitized.isEmpty else { return }
@@ -357,11 +288,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         releaseSessionIfSafe()
     }
 
-    /// Clear ONE session's queued/synthesizing units. If the currently-playing
-    /// unit belongs to that session, stop it and continue with the next unit
-    /// from other sessions. Units owned by other sessions are untouched — this
-    /// is what lets multiple concurrent chats share the queue without a new
-    /// reply in one chat wiping another chat's pending speech.
+    /// Clear ONE session's queued/synthesizing units.
     func stopSession(_ sessionId: String) {
         let owned = queue.filter { $0.ownerSessionId == sessionId }
         guard !owned.isEmpty || playingSessionId == sessionId else { return }
@@ -374,7 +301,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             playingSeq = -1
             playingSessionId = nil
             isPaused = false
-            pumpPlayback()   // continue with other sessions' queued content
+            pumpPlayback()
         }
         refreshSynthesizingState()
         if queue.isEmpty && player == nil {
@@ -383,9 +310,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         }
     }
 
-    /// Clear the sticky fail-over cursor + active-model label. Call when the user
-    /// MANUALLY changes the voice output selection so the capsule reflects the new
-    /// choice instead of a stale failed-over model.
+    /// Clear the sticky fail-over cursor + active-model label.
     func resetActiveModel() {
         stickyCandidateKey = nil
         activeModelLabel = nil
@@ -393,40 +318,27 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 
     @Published private(set) var isPaused = false
 
-    /// Apply a new playback rate to the CURRENTLY-playing cloud audio immediately
-    /// (real-time speed change). New units pick it up from VoiceOutputPreferences.
+    /// Apply a new playback rate to the CURRENTLY-playing cloud audio immediately (real-time speed change).
     func setRate(_ rate: Float) {
         player?.enableRate = true
         player?.rate = rate
     }
 
-    /// [T-readaloud-volume] Apply the read-aloud volume to the CURRENTLY-playing
-    /// audio immediately; new units read it from VoiceOutputPreferences.
+    /// Apply the read-aloud volume to the CURRENTLY-playing audio immediately; new units read it from
+    /// VoiceOutputPreferences.
     func setVolume(_ volume: Float) {
         player?.volume = ReadAloudVolume.clamp(volume)
     }
 
     /// Pause the currently-playing cloud audio (queue keeps filling in background).
-    /// Sets `isPaused` even when there's no live `player` yet — an external
-    /// recording can silence/stop our AVAudioPlayer BEFORE the pause signal
-    /// arrives, and we still need `isPaused` latched so `pumpPlayback` won't
-    /// start the next queued unit under the recorder, and so `resume()` knows to
-    /// pick the queue back up. Playback stays gated on `!isPaused` in
-    /// `pumpPlayback`.
     func pause() {
         if let p = player, p.isPlaying { p.pause() }
         isPaused = true
         loggedPauseHold = false
     }
 
-    /// Resume paused cloud audio. Resumes the live player if one is paused, and
-    /// ALWAYS kicks the pump so a queue that drained its player while paused
-    /// (external recording stopped our AVAudioPlayer) starts its next unit.
+    /// Resume paused cloud audio.
     func resume() {
-        // A resume is a user or coordinator decision to play again, so any
-        // external-audio latch is stale from here on. Clearing it also re-arms
-        // the coordinator: its pause path is idempotent on that latch and would
-        // otherwise ignore the next real interruption.
         AudioSessionCoordinator.shared.clearExternalPauseLatch(reason: "resume")
         guard isPaused else { return }
         isPaused = false
@@ -434,9 +346,8 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         if let p = player { p.play() } else { pumpPlayback() }
     }
 
-    /// [T-tts-external-pause-stuck] Explicit read-aloud (long-press "read reply",
-    /// "read all", "read selection") must start playing even if an earlier
-    /// external-audio pause was never lifted. Call before enqueueing.
+    /// Explicit read-aloud (long-press "read reply", "read all", "read selection") must start playing even
+    /// if an earlier external-audio pause was never lifted.
     func clearPauseForExplicitReadAloud() {
         let hadLatch = AudioSessionCoordinator.shared.clearExternalPauseLatch(reason: "explicit read-aloud")
         guard isPaused || hadLatch else { return }
@@ -444,14 +355,11 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         resume()
     }
 
-    /// Logs once per pause that ready audio is being held, so a "spins but never
-    /// speaks" report shows the cause in the log.
+    /// Logs once per pause that ready audio is being held, so a "spins but never speaks" report shows the
+    /// cause in the log.
     private var loggedPauseHold = false
 
-    /// The cloud TTS queue has drained — end the reply-TTS intent. The coordinator
-    /// then re-applies the next-highest intent's profile (e.g. capture, keep-alive)
-    /// or deactivates the session. No need to guard on capture here: the coordinator
-    /// won't deactivate a session a higher-priority intent still owns.
+    /// The cloud TTS queue has drained - end the reply-TTS intent.
     private func releaseSessionIfSafe() {
         AudioSessionCoordinator.shared.end(.replyTTS)
     }
@@ -464,11 +372,6 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         var slots = Self.maxPrefetch - inFlight
         guard slots > 0 else { return }
 
-        // Ordered fail-over candidates from the configured output group (override
-        // first, then each usable group member). System voices are INCLUDED now —
-        // SystemVoiceProvider.synthesize() returns a valid WAV, so a System candidate
-        // plays through the same AVAudioPlayer path as any cloud model, which makes
-        // mixed groups (e.g. [Doubao, System]) fail over cloud→System correctly.
         var candidates: [Candidate] =
             VoiceProviderResolver.resolvedOutputCandidates().compactMap { entry in
                 guard let p = VoiceProviderResolver.outputProvider(for: entry) else { return nil }
@@ -478,16 +381,11 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
                                  resolvedModel: entry.model)
             }
         guard !candidates.isEmpty else { return }
-        // STICKY fail-over (mirrors the agent loop): once we've moved to a model,
-        // keep using it for subsequent units — only advance when IT fails. We
-        // realize this by moving the currently-active candidate to the FRONT, so
-        // synthWithFailover tries it first and only walks forward on its failure.
         if let active = stickyCandidateKey,
            let i = candidates.firstIndex(where: { $0.key == active }), i > 0 {
             let c = candidates.remove(at: i)
             candidates.insert(c, at: 0)
         }
-        // Drop a stale active label if the active model is no longer a candidate.
         if let active = stickyCandidateKey, !candidates.contains(where: { $0.key == active }) {
             stickyCandidateKey = nil
             activeModelLabel = nil
@@ -502,16 +400,12 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
                 guard let self else { return }
                 let t0 = DispatchTime.now()
                 do {
-                    // Synthesize at 1× always; speed is applied at PLAYBACK via
-                    // AVAudioPlayer.rate. Fails over across group models: each model
-                    // gets same-text retries + a split fallback before the next.
                     let (data, used) = try await Self.synthWithFailover(
                         text: unit.text, candidates: candidates, seq: seq)
                     if Task.isCancelled { return }
                     let synthTime = Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e9
                     await MainActor.run {
                         unit.audio = data
-                        // Stick to the model that just worked; surface it on the capsule.
                         if self.stickyCandidateKey != used.key {
                             self.stickyCandidateKey = used.key
                             self.activeModelLabel = used.label
@@ -526,11 +420,8 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
                     return
                 } catch {
                     await MainActor.run {
-                        // All retries + split fallback exhausted — give up on THIS
-                        // unit (mark failed so playback skips it and continues with
-                        // the next), and tell the user some content can't be read.
                         unit.failed = true
-                        self.synthFailureTick &+= 1   // flash the control red
+                        self.synthFailureTick &+= 1
                         self.logger.error("TTS synth failed #\(seq): \(error.localizedDescription)")
                         VoiceLog.log("TTS synth FAILED #\(seq) after all retries + split: \(error.localizedDescription)")
                         PsycheToast.show(AppLocalized("Voice synthesis failed — some content may not be read aloud."),
@@ -546,10 +437,8 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 
     // MARK: - Synthesis with retry / split fallback
 
-    /// Fail over across Model-Group TTS candidates: try each model's
-    /// `synthWithRetry` (same-text retries + split) in order; return the first
-    /// success. Throws only when EVERY candidate has been exhausted — that's the
-    /// only case the caller surfaces a failure toast to the user.
+    /// Fail over across Model-Group TTS candidates: try each model's `synthWithRetry` (same-text retries +
+    /// split) in order; return the first success.
     nonisolated private static func synthWithFailover(
         text: String, candidates: [Candidate], seq: Int
     ) async throws -> (Data, Candidate) {
@@ -572,22 +461,12 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         throw lastError ?? VoiceProviderError.parseError("All TTS candidates failed")
     }
 
-    /// Synthesize `text`, retrying the SAME text `synthRetriesSameText` times with
-    /// backoff; if it still fails, SPLIT the text into smaller sentence chunks and
-    /// synthesize+concatenate those (a too-long / partially-rejected batch often
-    /// succeeds in smaller pieces). Throws only if even the split fallback fails.
-    ///
-    /// [T-ios-tts-voice-never-sent] `voice` is passed through to every
-    /// `VoiceOutputRequest` built here. Both construction sites must set it —
-    /// the chunked fallback below is a real playback path, not a diagnostic
-    /// one, so omitting it there would keep the default-voice bug alive for any
-    /// reply long enough to be split.
+    /// Synthesize `text`, retrying the same text `synthRetriesSameText` times with backoff.
     nonisolated private static func synthWithRetry(
         text: String, model: String?, voice: String?, resolvedModel: LLMModel? = nil,
         provider: any VoiceOutputCapable, seq: Int
     ) async throws -> Data {
         var lastError: Error?
-        // Phase 1: retry the same text.
         for attempt in 0...synthRetriesSameText {
             if Task.isCancelled { throw CancellationError() }
             do {
@@ -599,7 +478,6 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(backoff * 1e9))
             }
         }
-        // Phase 2: split into smaller chunks and synthesize each, then concatenate.
         let chunks = splitForRetry(text)
         guard chunks.count > 1 else { throw lastError ?? VoiceProviderError.parseError("synth failed") }
         VoiceLog.log("TTS synth #\(seq): retrying as \(chunks.count) smaller chunks")
@@ -638,13 +516,12 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     }
 
     /// Concatenate multiple WAV blobs into one (uses the first header, sums data).
-    /// Assumes identical format (same model → same 24 kHz/16-bit mono).
     nonisolated private static func concatWav(_ wavs: [Data]) -> Data {
         guard let first = wavs.first else { return Data() }
         guard wavs.count > 1 else { return first }
         var pcm = Data()
         for w in wavs where w.count > 44 { pcm.append(w.subdata(in: 44..<w.count)) }
-        var out = first.subdata(in: 0..<44)   // reuse header, then fix sizes
+        var out = first.subdata(in: 0..<44)
         let dataSize = UInt32(pcm.count).littleEndian
         let riffSize = UInt32(36 + pcm.count).littleEndian
         out.replaceSubrange(4..<8, with: withUnsafeBytes(of: riffSize) { Data($0) })
@@ -653,13 +530,8 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         return out
     }
 
-    /// Play the front unit if it's ready and nothing is currently playing.
+    /// Play the front unit if it is ready and nothing is currently playing.
     private func pumpPlayback() {
-        // Honor an external-audio pause: while paused (e.g. another app is
-        // recording) we must NOT start the next queued unit, even though there
-        // is no live `player` — otherwise a unit whose synthesis completes
-        // mid-recording would start playing under the recorder. `resume()`
-        // re-enters here when the pause lifts.
         guard !isPaused else {
             if !loggedPauseHold, let front = queue.first, front.audio != nil {
                 loggedPauseHold = true
@@ -667,23 +539,18 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             }
             return
         }
-        guard player == nil else { return }            // already playing
-        guard let front = queue.first else {           // queue drained
+        guard player == nil else { return }
+        guard let front = queue.first else {
             if isPlaying { isPlaying = false }
-            // Also reached when the last unit failed to synthesize/play (the
-            // AVAudioPlayer throw path, failed-unit skip): no delegate callback
-            // will ever fire then, so release the reply-TTS intent here instead
-            // of leaking it. end() is idempotent.
             releaseSessionIfSafe()
             return
         }
-        // Skip a failed front unit.
         if front.failed {
             queue.removeFirst()
             pumpPlayback()
             return
         }
-        guard let audio = front.audio else { return }  // front not generated yet
+        guard let audio = front.audio else { return }
 
         queue.removeFirst()
         playingSeq = front.seq
@@ -692,12 +559,8 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             try activatePlaybackSession()
             let p = try AVAudioPlayer(data: audio)
             p.delegate = self
-            // Real-time variable speed: rate is applied at PLAYBACK (not synthesis),
-            // so changing speed takes effect on the CURRENTLY-playing audio.
             p.enableRate = true
             p.rate = VoiceOutputPreferences.speedMultiplier
-            // [T-readaloud-volume] The read-aloud volume; setVolume() changes it
-            // on the playing unit in real time.
             p.volume = VoiceOutputPreferences.readAloudVolume
             p.prepareToPlay()
             p.play()
@@ -709,15 +572,12 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             logger.error("TTS play failed #\(front.seq): \(error.localizedDescription)")
             playingSeq = -1
             playingSessionId = nil
-            pumpPlayback()                              // try next
+            pumpPlayback()
         }
         pumpPrefetch()
     }
 
     private func activatePlaybackSession() throws {
-        // Session is owned by AudioSessionCoordinator — declare the reply-TTS intent
-        // (idempotent; AIChatViewModel.speak* already did). It applies the
-        // `.playback/.spokenAudio/.duckOthers` profile.
         AudioSessionCoordinator.shared.begin(.replyTTS)
     }
 }
@@ -725,15 +585,11 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 extension VoiceOutputPlayer: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
-            // Only react if THIS player is still the current one — stopAll() or a
-            // newly-started unit may have already replaced it.
             guard self.player === finished else { return }
             let finishedSeq = self.playingSeq
             self.player = nil
             self.playingSeq = -1
             self.playingSessionId = nil
-            // Detect an UNDER-RUN: audio finished but the next unit isn't ready yet
-            // (still generating) → a gap. Logged so the dynamic window can be tuned.
             let nextReady = self.queue.first?.audio != nil
             let generating = self.queue.contains { $0.task != nil && $0.audio == nil && !$0.failed }
             if !self.queue.isEmpty && !nextReady && generating {
@@ -742,8 +598,6 @@ extension VoiceOutputPlayer: AVAudioPlayerDelegate {
                 VoiceLog.log("TTS ■ finished #\(finishedSeq) (queue=\(self.queue.count) buffered=\(String(format: "%.2f", self.bufferedAudioSeconds))s)")
             }
             self.pumpPlayback()
-            // Nothing left and nothing generating → release the session (guarded
-            // so it never deactivates a recording session).
             if self.queue.isEmpty && self.player == nil && !generating {
                 self.releaseSessionIfSafe()
             }

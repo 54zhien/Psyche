@@ -1,25 +1,12 @@
 import Foundation
 
-/// Exposes ProviderInstance fields under `providers.<id>.…`.
-///
-/// [T-psyche-config-provider-add] Write is open, secret READ stays shut.
-/// The agent CAN now create a provider (`add`) and write its credential
-/// (`apiKey`, literal or `$$ENV` reference) and other settings — every write
-/// goes through the confirmation sheet + revertable audit, and the user
-/// initiates these flows. What stays locked is READING a secret: `get
-/// providers` is a credential-free summary, and the `apiKey` / `oauthToken`
-/// fields return `permission_denied` on read. Net rule: writable (incl.
-/// secrets), never readable (secrets).
+/// Exposes ProviderInstance fields under `providers.<id>.
 @MainActor
 struct ProvidersCollection: ConfigCollection {
     let basePath = "providers"
     let displayName = "LLM provider instances"
     let description = "Configured provider accounts (Anthropic, OpenAI, …). Credentials can be written but are never read back."
     let addable = true
-    // Removing a provider is intentionally still blocked: it orphans the
-    // instance's model entries / group memberships / session bindings and can
-    // break later tool calls mid-conversation. The user removes a provider in
-    // the Settings UI. (Spec left remove to our judgement — kept denied.)
     let removable = false
     let risk: ConfigRisk = .sensitive
     let addPayloadSchema: ConfigValueSchema = .json
@@ -33,22 +20,15 @@ struct ProvidersCollection: ConfigCollection {
             return []
         }
         return [
-            // Read-only summary fields (helpful for `get`).
             providerType(for: id),
             credentialType(for: id),
-            // Editable fields.
             label(for: id),
             enabled(for: id),
             customBaseURL(for: id),
             customUserAgent(for: id),
             appendV1Suffix(for: id),
             imageEndpointMode(for: id),
-            // [T-psyche-config-provider-add] API key is now WRITABLE (literal or
-            // `$$ENV`) but reading it still returns permission_denied — the
-            // secret only ever moves INTO Keychain, never back out.
             apiKeyField(for: id),
-            // OAuth tokens remain fully hidden (read AND write): they're minted
-            // by interactive OAuth flows, not a value the agent can supply.
             HiddenField(
                 path: "providers.\(id).oauthToken",
                 displayName: "OAuth Token",
@@ -61,19 +41,6 @@ struct ProvidersCollection: ConfigCollection {
     // MARK: - Add
 
     /// Create a new provider instance.
-    ///
-    /// Payload (JSON object):
-    ///   providerType   (required) one of ProviderType.rawValue
-    ///                  (openAI / anthropic / gemini / openRouter /
-    ///                   openAIResponses / xAI / antigravity)
-    ///   label          (required) user-facing nickname
-    ///   apiKey         (optional) literal secret OR `$$ENV_VAR` reference.
-    ///                  When omitted the instance is created credential-less
-    ///                  (user populates the key later in Settings).
-    ///   customBaseURL  (optional) override endpoint (for OpenAI/Anthropic-
-    ///                  compatible proxies)
-    ///   appendV1Suffix (optional, default true)
-    ///   imageEndpointMode (optional) auto / images_generations / chat_completions
     func add(_ payload: ConfigValue) throws -> String {
         guard case .object(let dict) = payload else {
             throw ConfigError.invalidValue("Expected a JSON object")
@@ -94,8 +61,6 @@ struct ProvidersCollection: ConfigCollection {
             throw ConfigError.invalidValue("A provider labelled \"\(label)\" already exists")
         }
 
-        // Resolve the credential (literal or $$ENV) BEFORE creating the
-        // instance, so a bad $$ reference fails the add atomically.
         var resolvedKey: String? = nil
         if case .string(let rawKey)? = dict["apiKey"], !rawKey.isEmpty {
             resolvedKey = try Self.resolveSecret(rawKey)
@@ -121,8 +86,6 @@ struct ProvidersCollection: ConfigCollection {
             imageEndpointMode: imageEndpointMode
         )
 
-        // Save credential to Keychain BEFORE addInstance() so the model-refresh
-        // it kicks off can authenticate.
         if let key = resolvedKey {
             ProviderKeychainHelper.saveAPIKey(key, instanceId: instance.id)
         }
@@ -136,12 +99,8 @@ struct ProvidersCollection: ConfigCollection {
         )
     }
 
-    /// Resolve a credential string: a `$$VAR` reference is expanded from the
-    /// App environment variables (reusing the existing EnvVarStore); anything
-    /// else is treated as a literal secret. Throws if a `$$VAR` reference names
-    /// a variable that doesn't exist (fail loud instead of saving an empty key).
-    /// [T-envvar-disable] A variable that exists but is disabled resolves to
-    /// an empty string, with a warning (log + the write's `warnings`).
+    /// Resolve a credential string: a `$$VAR` reference is expanded from the App environment variables
+    /// (reusing the existing EnvVarStore); anything else is treated as a literal secret.
     static func resolveSecret(_ raw: String) throws -> String {
         guard raw.hasPrefix("$$") else { return raw }
         let name = String(raw.dropFirst(2))
@@ -151,8 +110,6 @@ struct ProvidersCollection: ConfigCollection {
         guard let value = EnvVarStore.loadValueSync(forKey: name), !value.isEmpty else {
             throw ConfigError.invalidValue("Environment variable \"\(name)\" is not set — create it in Settings → Environment Variables first")
         }
-        // [T-envvar-disable] A disabled variable resolves to an empty value
-        // (product decision: warn, do not fail).
         guard EnvVarStore.isKeyEnabledSync(name) else {
             let warning = "$$\(name) refers to a disabled environment variable, so it resolved to an empty value. Enable it in Settings → Environment Variables and set this again to use it."
             AppLogger(category: "EnvVarRef").warning("[EnvVarRef] \(warning)")
@@ -176,9 +133,7 @@ struct ProvidersCollection: ConfigCollection {
         "chat_completions": "Chat Completions",
     ]
 
-    /// The payload is already masked: `apiKey` is either "••• (hidden)" or a
-    /// `$$VAR` reference. Only the fact that a key was given (or the variable
-    /// name) is described — never a value.
+    /// The payload is already masked: `apiKey` is either "••• (hidden)" or a `$$VAR` reference.
     func readableForAdd(_ payload: RedactedConfigValue) -> [ReadableLine] {
         guard case .object(let d) = payload.value else { return [] }
         let label: String = { if case .string(let s)? = d["label"] { return s }; return "?" }()
@@ -203,8 +158,7 @@ struct ProvidersCollection: ConfigCollection {
         return lines
     }
 
-    /// Not reachable today (`removable = false`); kept so the text is right if
-    /// removal is ever allowed.
+    /// Not reachable today (`removable = false`); kept so the text is right if removal is ever allowed.
     func readableForRemove(id: String) -> [ReadableLine] {
         guard let label = ConfigRefResolver.instanceLabel(id) else { return [] }
         let models = ProviderConfigStore.shared.config.modelEntries.filter { $0.providerInstanceId == id }.count
@@ -225,11 +179,8 @@ struct ProvidersCollection: ConfigCollection {
         ProviderConfigStore.shared.updateInstance(inst)
     }
 
-    /// Write-only credential field: writing accepts a literal secret or a
-    /// `$$ENV` reference (resolved to the real value, then stored in Keychain);
-    /// reading always returns permission_denied. The bridge masks the value in
-    /// the audit/confirm surfaces (ConfigValue.secretObjectKeys).
-    /// [T-psyche-config-provider-add]
+    /// Write-only credential field: writing accepts a literal secret or a `$$ENV` reference (resolved to
+    /// the real value, then stored in Keychain); reading always returns permission_denied.
     private func apiKeyField(for id: String) -> ConfigField {
         WriteOnlySecretField(
             path: "providers.\(id).apiKey",
@@ -247,8 +198,7 @@ struct ProvidersCollection: ConfigCollection {
                 }
                 let resolved = try Self.resolveSecret(trimmed)
                 ProviderKeychainHelper.saveAPIKey(resolved, instanceId: id)
-                // Keep the instance's credentialType consistent with having a key.
-                try? mutate(id) { _ in }   // touch → updateInstance persists/notifies
+                try? mutate(id) { _ in }
             }
         )
     }
@@ -333,8 +283,6 @@ struct ProvidersCollection: ConfigCollection {
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
                 try mutate(id) {
                     $0.customBaseURL = s.isEmpty ? nil : s
-                    // Resetting the base means we should re-probe the
-                    // image endpoint on next call.
                     $0.imageEndpointResolved = nil
                 }
             }
@@ -355,11 +303,6 @@ struct ProvidersCollection: ConfigCollection {
             },
             writer: { [self] v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
-                // [T-ua-block-oauth-provider] Custom UA only applies to third-party
-                // API-key providers. OAuth providers (Anthropic/Codex) use their own
-                // CLI-gated authentication UA; overriding it can break the OAuth
-                // handshake or be rejected upstream. Reject any write (including the
-                // empty-string clear) for non-apiKey instances; reads stay unguarded.
                 guard let inst = instance(id) else { throw ConfigError.invalidValue("Provider not found") }
                 guard inst.credentialType == .apiKey else {
                     throw ConfigError.invalidValue("Custom User-Agent is only supported for third-party API-key providers. OAuth providers (Anthropic/Codex) use their own authentication UA and cannot be overridden.")

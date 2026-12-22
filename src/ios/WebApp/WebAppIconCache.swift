@@ -3,15 +3,12 @@ import UIKit
 
 private let iconCacheLogger = AppLogger(category: "WebAppIconCache")
 
-/// Manages the on-disk bitmap cache for WebApp-shortcut icons under
-/// `Library/WebAppIconCache/`. Bitmaps written here are referenced by
-/// `WebAppShortcut.iconCachePath` (sandbox-relative). Files are owned 1:1 by
-/// shortcut id so deleting a shortcut can deterministically delete its icon.
+/// Manages the on-disk bitmap cache for WebApp-shortcut icons under `Library/WebAppIconCache/`.
 enum WebAppIconCache {
     /// Path component below `Library/` where all icon bitmaps live.
     static let directoryName = "WebAppIconCache"
 
-    /// Absolute URL of the cache directory. Idempotently created.
+    /// Absolute URL of the cache directory.
     static func directoryURL() -> URL {
         let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
         let dir = lib.appendingPathComponent(directoryName, isDirectory: true)
@@ -19,12 +16,8 @@ enum WebAppIconCache {
         return dir
     }
 
-    /// Sandbox-relative path stored in `WebAppShortcut.iconCachePath`. Survives
-    /// container UUID rotation (we recompute the absolute URL at read time).
+    /// Sandbox-relative path stored in `WebAppShortcut.iconCachePath`.
     static func relativePath(forShortcutId id: String) -> String {
-        // Encoded as "<dir>/<id>.png" — we always write PNG since iOS's
-        // home-screen icon pipeline copes with PNG more reliably than JPEG
-        // (transparency, alpha-premultiplication).
         "\(directoryName)/\(id).png"
     }
 
@@ -34,9 +27,7 @@ enum WebAppIconCache {
         return lib.appendingPathComponent(relativePath)
     }
 
-    /// Write a bitmap for the given shortcut id. Resizes to `targetEdge`
-    /// (default 192px, sized for iOS home-screen rendering at @2x/@3x) and
-    /// encodes as PNG. Returns the sandbox-relative path on success.
+    /// Write a bitmap for the given shortcut id.
     @discardableResult
     static func write(_ image: UIImage, forShortcutId id: String, targetEdge: CGFloat = 192) -> String? {
         let resized = resize(image, longestEdge: targetEdge)
@@ -55,15 +46,14 @@ enum WebAppIconCache {
         }
     }
 
-    /// Read a cached bitmap by shortcut id. Returns nil when missing.
+    /// Read a cached bitmap by shortcut id.
     static func read(forShortcutId id: String) -> UIImage? {
         let url = directoryURL().appendingPathComponent("\(id).png")
         guard let data = try? Data(contentsOf: url) else { return nil }
         return UIImage(data: data)
     }
 
-    /// Delete the cached bitmap for a shortcut id, if any. Safe to call when
-    /// the file doesn't exist.
+    /// Delete the cached bitmap for a shortcut id, if any.
     static func delete(forShortcutId id: String) {
         let url = directoryURL().appendingPathComponent("\(id).png")
         try? FileManager.default.removeItem(at: url)
@@ -71,9 +61,7 @@ enum WebAppIconCache {
 
     // MARK: - Private
 
-    /// Aspect-fit downscale with no upscale. Handles both the
-    /// HTML-extracted icon (often 180×180 / 192×192 already) and a photo
-    /// from the picker (much bigger).
+    /// Aspect-fit downscale with no upscale.
     private static func resize(_ image: UIImage, longestEdge: CGFloat) -> UIImage {
         let size = image.size
         let longest = max(size.width, size.height)
@@ -81,7 +69,7 @@ enum WebAppIconCache {
         let scale = longestEdge / longest
         let target = CGSize(width: size.width * scale, height: size.height * scale)
         let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1.0  // store at exact pixel dimensions, not @screen scale
+        format.scale = 1.0
         let renderer = UIGraphicsImageRenderer(size: target, format: format)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: target))

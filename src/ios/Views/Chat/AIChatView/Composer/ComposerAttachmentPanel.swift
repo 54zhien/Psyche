@@ -67,7 +67,6 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         guard let timing = keyboardTiming, CACurrentMediaTime() - timing.time < 0.12 else {
             return .easeInOut(duration: 0.25)
         }
-        // Same UIKit-to-SwiftUI curve mapping as the reference implementation's ComposerInputAnimation.
         switch timing.curve {
         case .easeIn: return .easeIn(duration: timing.duration)
         case .easeOut: return .easeOut(duration: timing.duration)
@@ -77,10 +76,8 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         }
     }
 
-    /// The composer asked for focus: raise with the tap instead of waiting for
-    /// UIKit's `keyboardWillChangeFrame`, which lands a runloop (and a SwiftUI
-    /// commit) later. The expectation expires on its own if no keyboard event
-    /// follows, e.g. focus was refused because a modal is presented.
+    /// The composer asked for focus: raise with the tap instead of waiting for UIKit's
+    /// `keyboardWillChangeFrame`, which lands a runloop (and a SwiftUI commit) later.
     func expectKeyboard() {
         guard !keyboardVisible, keyboardReservation == 0 else { return }
         keyboardExpected = true
@@ -132,15 +129,11 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
             physicalKeyboardHeight = overlap.isNull ? 0 : overlap.height
         }
         let safeBottom = window.safeAreaInsets.bottom
-        // The short shortcut bar of a hardware keyboard can't hold the sheet.
         if focus.wrappedValue, physicalKeyboardHeight - safeBottom >= KeyboardDockRules.minFloatingHeight {
             let reservation = physicalKeyboardHeight - safeBottom
             phase = .preparingMenu
             setKeyboardReservation(reservation, animated: false)
             setKeyboardMenuGlyph(true)
-            // Let SwiftUI commit the reservation + .ignoresSafeArea(.keyboard)
-            // before UIKit begins dismissing the keyboard, otherwise the two
-            // bottom-inset updates race and bounce the composer.
             handoffTask = Task { @MainActor [weak self, weak window] in
                 await Task.yield()
                 guard !Task.isCancelled, let self, self.phase == .preparingMenu else { return }
@@ -155,8 +148,6 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
                 _ = window.endEditing(true)
             }
         } else {
-            // Same plus→X turn as the keyboard path; the panel now floats
-            // above the composer so the button stays on screen and closes it.
             setKeyboardMenuGlyph(true)
             reveal(keyboardHeight: nil)
         }
@@ -314,13 +305,6 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         }
     }
 
-    // the reference implementation's ComposerHostView.setKeyboardMenuGlyph. This follows the tap, even
-    // while the session is still holding space for the outgoing keyboard.
-    //
-    // The turn itself is rendered and interpolated by SwiftUI (see
-    // ComposerAttachmentGlyph). Rotating the root view of a UIViewRepresentable
-    // left SwiftUI's layout pass free to reset/shrink it, which is why the
-    // button went blank instead of turning into an X.
     private func setKeyboardMenuGlyph(_ expanded: Bool) {
         guard keyboardGlyphExpanded != expanded else { return }
         keyboardGlyphExpanded = expanded
@@ -328,10 +312,6 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
 }
 
 /// The plus that turns into an X while the attachment menu is open.
-///
-/// Deliberately a plain SwiftUI view: `rotationEffect` interpolates inside the
-/// same transaction that flips `keyboardGlyphExpanded`, and the glyph cannot be
-/// disturbed by the layout pass of an enclosing representable.
 struct ComposerAttachmentGlyph: View {
     @ObservedObject var panel: ComposerAttachmentPanel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -388,11 +368,7 @@ struct ComposerAttachmentAnchor: UIViewRepresentable {
     }
 }
 
-/// Shared glass surface for both plus-menu presentations. Native Liquid Glass
-/// (`UIGlassEffect`) on iOS 26, an ultra-thin material fallback below that, and
-/// an opaque fill when Reduce Transparency is on. `showMaterial` flips the
-/// effect itself (not the hierarchy alpha) so UIKit materializes /
-/// dematerializes the glass the way the reference implementation's `ComposerMenuPanel` does.
+/// Shared glass surface for both plus-menu presentations.
 @MainActor
 private final class ComposerAttachmentGlassSurface {
     let glass: UIVisualEffectView
@@ -448,9 +424,8 @@ private final class ComposerAttachmentGlassSurface {
     }
 }
 
-/// The floating panel: each level owns its material, and the content scales on
-/// a fixed layout canvas so opening does not reflow labels or change their
-/// final alignment. Port of the reference implementation's `ComposerMenuPanel`.
+/// The floating panel: each level owns its material, and the content scales on a fixed layout canvas so
+/// opening does not reflow labels or change their final alignment.
 @MainActor
 private final class ComposerAttachmentMenuPanel {
     let surface = ComposerAttachmentGlassSurface()
@@ -511,14 +486,7 @@ private protocol ComposerAttachmentMenuPresenting: AnyObject {
 
 // MARK: - Floating plus menu (port of the reference implementation ComposerActionMenuPresenter)
 
-/// Floating plus menu, ported 1:1 from the reference implementation's `ComposerActionMenuPresenter`:
-/// anchored to the display's lower-left arc (8pt inset, radius
-/// `screenRadius - 8` so its bottom corner is concentric with the display
-/// corner, width `min(window - 16, 300)`, height capped at 65% of the window),
-/// expands from the plus button's circular frame with the 0.44s / 0.72 spring
-/// while UIKit materializes the glass, and collapses into the composer's
-/// lower-left corner arc — fading the material with a 0.12s linear animator as
-/// the glass reaches the circle. No secondary detail pages.
+/// Floating plus menu, ported 1:1 from the reference implementation's `ComposerActionMenuPresenter`.
 @MainActor
 private final class ComposerAttachmentFloatingPresenter: UIViewController, ComposerAttachmentMenuPresenting {
     private weak var sourceView: UIView?
@@ -632,8 +600,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
         outside.frame = view.bounds
         guard let window = view.window, let nextPlacement = placement(in: window),
               nextPlacement != placementFrame else { return }
-        // A moving keyboard or rotation invalidates the source geometry. Close
-        // without moving or reparenting the retained editor to chase that change.
         close(animated: false)
     }
 
@@ -653,8 +619,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
 
     private func placement(in window: UIWindow) -> CGRect? {
         guard let sourceView else { return nil }
-        // Equal left/bottom inset and R-inset preserve the display's lower-left
-        // arc center. Composer-relative placement cannot satisfy that geometry.
         let screenRadius = PsycheDisplayGeometry.displayCornerRadius
         let inset = screenRadius > 0 ? min(8, screenRadius) : 8
         let left = window.bounds.minX + inset
@@ -679,8 +643,7 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
 
     private var sourceRadius: CGFloat { min(sourceFrame.width, sourceFrame.height) / 2 }
 
-    /// The composer's lower-left corner arc circle. Matches the capsule's
-    /// 32pt corner radius rather than the smaller plus hit target.
+    /// The composer's lower-left corner arc circle.
     private var dismissalCircle: CGRect {
         guard let alignmentView else { return sourceFrame }
         let bounds = alignmentView.bounds
@@ -741,7 +704,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
             link.add(to: .main, forMode: .common)
         }
         animate(duration: menuMotionDuration, dampingRatio: menuMotionDamping) {
-            // Keep the first part visible; the late material fade has its own animator.
             self.rootPanel?.showMaterial(true)
             self.rootPanel?.place(circle, radius: radius,
                 contentAlpha: 0, contentScale: self.contentScale(fitting: circle))
@@ -763,7 +725,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
               let size = rootPanel?.glass.layer.presentation()?.bounds.size,
               size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0 else { return }
-        // Read displayed size only; never replay a glass backing layer's frame.
         let remainingWidth = abs(size.width - circle.width)
         let remainingHeight = abs(size.height - circle.height)
         let tolerance = 1 / max(1, view.window?.screen.scale ?? 1)
@@ -780,7 +741,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
         collapseDisplayLink?.invalidate()
         collapseDisplayLink = nil
         let changes: () -> Void = {
-            // Apple's dematerialization path: leave the effect view at alpha 1.
             self.rootPanel?.showMaterial(false)
         }
         if UIAccessibility.isReduceMotionEnabled {
@@ -809,8 +769,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
         guard let current = animator else { return }
         animator = nil
         guard current.state == .active else { return }
-        // UIKit freezes every animated view property in its own coordinate
-        // space. Replaying a glass backing layer's frame can move the panel.
         current.stopAnimation(false)
         current.finishAnimation(at: .current)
     }
@@ -852,8 +810,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
         if let completion {
             completion()
         } else {
-            // Self-initiated close (layout/placement invalidation): the panel
-            // still believes the menu is open, so hand control back to it.
             onInvalidated()
         }
         if sourceView?.window != nil {
@@ -896,11 +852,7 @@ private final class ComposerAttachmentMenuOverlay: UIView {
 
 // MARK: - Keyboard-attached plus sheet (port of the reference implementation ComposerKeyboardMenuPresenter)
 
-/// While the software keyboard is up the plus menu owns the vacated keyboard
-/// region: a full-width sheet inset 6pt from the display sides and bottom with
-/// `screenRadius - 6` corners, a 44×5 grey handle at its top, sliding up from
-/// the bottom in 0.28s easeOut and back down in 0.23s easeIn — the reference implementation's
-/// `ComposerKeyboardMenuPresenter` layout and motion.
+/// While the software keyboard is up the plus menu owns the vacated keyboard region.
 @MainActor
 private final class ComposerAttachmentKeyboardPresenter: UIViewController, ComposerAttachmentMenuPresenting {
     private let keyboardHeight: CGFloat

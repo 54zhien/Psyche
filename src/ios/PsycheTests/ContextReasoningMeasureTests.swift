@@ -1,13 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ctx-count-reasoning] The context meter counts what is really sent.
-///
-/// Android field run 2026-10-07 (DeepSeek, max thinking, 128K window): the
-/// provider counted 341,873 prompt tokens while the meter read 146,874, because
-/// the `reasoning_content` replayed on every past assistant turn was not in the
-/// estimate and the calibration ratio that should have absorbed it was clamped
-/// at 3.0. iOS had the same three gaps.
+/// The context meter counts what is really sent.
 final class ContextReasoningMeasureTests: XCTestCase {
 
     private let reasoning = String(repeating: "Considering the next step carefully. ", count: 400)
@@ -84,7 +78,6 @@ final class ContextReasoningMeasureTests: XCTestCase {
     // MARK: - Calibration samples are versioned
 
     func testSamplesFromTheOldEstimatorAreSkipped() {
-        // An old row: estimated WITHOUT reasoning, so its ratio is 5x.
         let old = ContextSizeMeter.CalibrationSample(reported: 100_000, estimated: 20_000,
                                                      fixedTokens: 9_000, modelId: "deepseek-flash")
         let state = ContextSizeMeter.replayCalibration([old])
@@ -111,8 +104,8 @@ final class ContextReasoningMeasureTests: XCTestCase {
         XCTAssertEqual(state.fixedTokens, 21_000)
     }
 
-    /// The Android regression: old 5x rows replayed onto an estimate that now
-    /// contains reasoning read a 22K request as 229K and stopped every turn.
+    /// The Android regression: old 5x rows replayed onto an estimate that now contains reasoning read a 22K
+    /// request as 229K and stopped every turn.
     func testOldRowsCannotInflateARequestThatNowCountsReasoning() {
         let old = (0..<6).map { _ in
             ContextSizeMeter.CalibrationSample(reported: 140_000, estimated: 20_000, fixedTokens: 9_000, modelId: "m")
@@ -128,8 +121,8 @@ final class ContextReasoningMeasureTests: XCTestCase {
         XCTAssertEqual(ContextSizeMeter.estimatorVersion, 3)
     }
 
-    /// Pairs taken before wire framing was counted (version 2) carry a ratio
-    /// that includes it; replaying them now would count it twice.
+    /// Pairs taken before wire framing was counted (version 2) carry a ratio that includes it; replaying
+    /// them now would count it twice.
     func testVersionTwoPairsAreSkippedToo() {
         let v2 = ContextSizeMeter.CalibrationSample(reported: 119_400, estimated: 100_000, fixedTokens: 17_000,
                                                     modelId: "deepseek-flash", estimatorVersion: 2)
@@ -166,8 +159,8 @@ final class ContextReasoningMeasureTests: XCTestCase {
         XCTAssertEqual(usage.estimatedRequestTokens, 300)
     }
 
-    /// What an older build does with a row from this one: it has no such
-    /// property and must still decode everything else.
+    /// What an older build does with a row from this one: it has no such property and must still decode
+    /// everything else.
     func testAnOlderReaderIgnoresTheNewKey() throws {
         struct OlderStoredTokenUsage: Codable {
             var inputTokens: Int, outputTokens: Int, cacheCreationTokens: Int, cacheReadTokens: Int

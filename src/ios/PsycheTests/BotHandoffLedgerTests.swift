@@ -1,6 +1,6 @@
 //
 //  BotHandoffLedgerTests.swift
-//  PsycheTests - P2-2 BotHandoffLedger, SQLite bot_handoffs CRUD & Tool Exposure Tests
+//  Psyche
 //
 
 import XCTest
@@ -79,7 +79,6 @@ final class BotHandoffLedgerTests: XCTestCase {
             now: t0 + 3
         )
         if case .admit = allowedCross {
-            // Expected: separate thread allowed.
         } else {
             XCTFail("Expected separate-thread crossed handoff to be admitted")
         }
@@ -167,7 +166,6 @@ final class BotHandoffLedgerTests: XCTestCase {
         let threadOpen = await store.listHandoffsInThread("thread-patch", openOnly: true)
         XCTAssertEqual(threadOpen.map(\.id), ["h-child-1"])
 
-        // Complete child and verify active filter + prune.
         child.status = .completed
         child.outcome = .done
         child.result = "All checks passed"

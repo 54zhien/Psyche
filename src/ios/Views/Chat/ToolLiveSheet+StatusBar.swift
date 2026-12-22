@@ -5,12 +5,7 @@ import WebKit
 
 // MARK: - Step Timestamp Formatter
 
-/// [T-step-timestamp aa8b1128] Shared HH:mm:ss formatter for the "this
-/// step started at..." annotation that lives on every tool capsule and
-/// on the bottom Tool Status Bar. Single static instance so we don't
-/// pay the DateFormatter alloc on every recompose. Locale-independent
-/// numeric format ("posix" + HH:mm:ss) so a CJK locale renders the same
-/// glyphs as an English locale.
+/// step started at..." annotation that lives on every tool capsule and on the bottom Tool Status Bar.
 enum PsycheStepTimestampFormatter {
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
@@ -23,14 +18,7 @@ enum PsycheStepTimestampFormatter {
         formatter.string(from: date)
     }
 
-    /// [T-step-timestamp v2 aa8b1128] Short "elapsed-or-final duration"
-    /// label for the tool detail header. Format:
-    ///   < 60s   → "3s"
-    ///   < 1h    → "2m30s" (drops the seconds suffix when seconds == 0)
-    ///   ≥ 1h    → "1h12m"
-    /// When `stillRunning` is true the result is suffixed "…" so the
-    /// header reads "12s…" while the tool is in flight.
-    /// Negative values clamp to 0; non-finite values render as "0s".
+    /// label for the tool detail header.
     static func duration(seconds: TimeInterval, stillRunning: Bool = false) -> String {
         let safe = (seconds.isFinite && seconds > 0) ? seconds : 0
         let totalSecs = Int(safe.rounded())

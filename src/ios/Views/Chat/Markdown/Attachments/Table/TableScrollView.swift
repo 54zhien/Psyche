@@ -1,14 +1,6 @@
 //
 //  TableScrollView.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Attachments / Table.
-//
-//  Horizontal scroller that hosts a table's grid. Re-resolves its border
-//  CGColor when the trait collection changes, and reports a user's horizontal
-//  scroll so a streaming rebuild of the table keeps the offset.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -18,31 +10,19 @@ import Photos
 import SwiftUI
 import UIKit
 
-/// UIScrollView subclass that re-resolves its `layer.borderColor` whenever
-/// the active trait collection changes. CGColor values frozen from a
-/// dynamic UIColor at view-creation time would otherwise lock in whichever
-/// appearance was active when the attachment was first laid out — typically
-/// before the view enters the window, so light-mode `UIColor.label`
-/// resolves and renders nearly invisible against a dark message background.
+/// UIScrollView subclass that re-resolves its `layer.borderColor` whenever the active trait collection
+/// changes.
 final class TableScrollView: UIScrollView, UIScrollViewDelegate {
-    /// Closure called every time the trait collection changes; should
-    /// return a CGColor resolved for the supplied trait collection.
+    /// Closure called every time the trait collection changes; should return a CGColor resolved for the
+    /// supplied trait collection.
     var borderColorProvider: ((UITraitCollection) -> CGColor)?
 
-    /// [T-ios-table-hscroll-stream-interrupt] One-shot callback fired when a
-    /// user scroll interaction fully ends (finger lifted with no momentum, or
-    /// deceleration settled). Armed by updateAttachmentViews when a streaming
-    /// rebuild of this table was deferred because the view was mid-gesture;
-    /// the callback replays the deferred rebuild. Cleared before invocation
-    /// so a later interaction with no pending rebuild fires nothing.
+    /// One-shot callback fired when a user scroll interaction fully ends (finger lifted with no momentum,
+    /// or deceleration settled).
     var onInteractionEnded: (() -> Void)?
 
-    /// [T-ios-table-hscroll-offset-lost] Reports every USER-driven offset
-    /// change (finger down or momentum) so the owning TableAttachment can
-    /// persist the position across streaming rebuilds. Programmatic
-    /// setContentOffset calls (e.g. the makeView restore) don't fire this —
-    /// they run with isTracking/isDragging/isDecelerating all false — so a
-    /// clamped restore can never overwrite the user's real position.
+    /// Reports every USER-driven offset change (finger down or momentum) so the owning TableAttachment can
+    /// persist the position across streaming rebuilds.
     var onUserScroll: ((CGPoint) -> Void)?
 
     override init(frame: CGRect) {
@@ -80,9 +60,6 @@ final class TableScrollView: UIScrollView, UIScrollViewDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        // The trait collection becomes meaningful only after the view is
-        // attached to a window; resolve once at that moment so the border
-        // is correct on the very first frame the user sees.
         applyBorderColorForCurrentTraits()
     }
 
@@ -93,5 +70,3 @@ final class TableScrollView: UIScrollView, UIScrollViewDelegate {
 }
 
 /// Minimal UITextView subclass for table cells with tappable links.
-/// Intercepts link taps and routes them through the same openURL handler
-/// used by the main markdown text view.

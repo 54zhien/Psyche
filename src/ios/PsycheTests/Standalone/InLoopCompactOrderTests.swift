@@ -1,24 +1,7 @@
-// Regression test for GH#235 — in-loop compaction must not leave the run's
-// subsequent output ABOVE the "messages compacted" divider.
 //
-// Standalone (run with `swift InLoopCompactOrderTests.swift`) because the
-// PsycheTests target has a pre-existing compile break — same rationale as
-// SkillDescriptionStaleTests.swift.
+//  InLoopCompactOrderTests.swift
+//  Psyche
 //
-// What is modelled here, and why this is a meaningful test rather than a
-// tautology: the two production rules that interact to produce the bug are
-// reproduced verbatim from the source, and the fix is applied on top of them.
-//
-//   1. `compactBefore` (AIChatViewModel+Compaction.swift, `dividerInsertIdx`)
-//      inserts the divider immediately AFTER the anchor row and marks every
-//      row at index < dividerInsertIdx as `isCompactedHistory`.
-//   2. The in-loop call site (AIChatViewModel+AgentLoop.swift, `case .needsCompact`)
-//      picks the anchor as `messages.last(where: active)` — which during a
-//      run IS the assistant bubble currently being streamed into.
-//
-// Composing (1) and (2) is what puts the divider *after* the live bubble; the
-// loop then `continue`s and keeps writing into it, so new thinking/tool blocks
-// land above the divider inside the greyed-out region.
 
 import Foundation
 
@@ -47,13 +30,13 @@ func inLoopAnchorId(_ messages: [Msg]) -> UUID? {
     })?.id
 }
 
-/// Verbatim port of `compactBefore`'s divider placement + greying, reduced to
-/// the in-session case (anchor located by identity).
+/// Verbatim port of `compactBefore`'s divider placement + greying, reduced to the in-session case
+/// (anchor located by identity).
 func applyCompactBefore(_ messages: inout [Msg], anchorId: UUID) {
     messages.removeAll { $0.role == .compactDivider }
     let dividerInsertIdx: Int
     if let idx = messages.firstIndex(where: { $0.id == anchorId }) {
-        dividerInsertIdx = idx + 1          // divider goes AFTER the anchor
+        dividerInsertIdx = idx + 1
     } else {
         dividerInsertIdx = messages.count
     }
@@ -74,9 +57,8 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool) {
 /// Index of the single divider, or nil.
 func dividerIdx(_ m: [Msg]) -> Int? { m.firstIndex { $0.role == .compactDivider } }
 
-/// Build the state at the moment in-loop compaction fires: a finished turn,
-/// then the current run's assistant bubble which has already streamed some
-/// content and is still open.
+/// Build the state at the moment in-loop compaction fires: a finished turn, then the current run's
+/// assistant bubble which has already streamed some content and is still open.
 func makeRunningState() -> (msgs: [Msg], runMsgId: UUID) {
     let live = Msg(.assistant, blocks: ["thinking-1", "tool_use-1"])
     live.isAwaitingModelResponse = true
@@ -100,7 +82,6 @@ do {
 
     applyCompactBefore(&msgs, anchorId: anchor)
 
-    // Old behaviour: loop `continue`s and keeps appending into the same bubble.
     let liveIdx = msgs.firstIndex { $0.id == runMsgId }!
     msgs[liveIdx].blocks.append("thinking-2-after-compact")
     msgs[liveIdx].blocks.append("final-answer")
@@ -120,7 +101,6 @@ do {
     let anchor = inLoopAnchorId(msgs)!
     applyCompactBefore(&msgs, anchorId: anchor)
 
-    // --- the fix, mirroring the production edit ---
     if let sealedIdx = msgs.firstIndex(where: { $0.id == runMsgId }) {
         let sealed = msgs[sealedIdx]
         sealed.isAwaitingModelResponse = false
@@ -130,7 +110,6 @@ do {
     fresh.isAwaitingModelResponse = true
     msgs.append(fresh)
     let newRunMsgId = fresh.id
-    // -------------------------------------------------
 
     let newIdx = msgs.firstIndex { $0.id == newRunMsgId }!
     msgs[newIdx].blocks.append("thinking-2-after-compact")
@@ -141,7 +120,6 @@ do {
     check("post-compaction bubble is NOT greyed", !msgs[newIdx].isCompactedHistory, true)
     check("its blocks are the new output", msgs[newIdx].blocks == ["thinking-2-after-compact", "final-answer"], true)
 
-    // The pre-compaction bubble keeps its own content, above the line.
     let sealed = msgs.first { $0.id == runMsgId }!
     let sealedIdx = msgs.firstIndex { $0.id == runMsgId }!
     check("sealed bubble stays above the divider", sealedIdx < dIdx, true)
@@ -157,7 +135,7 @@ do {
         Msg(.user, content: "hi"),
         Msg(.assistant, blocks: ["prior answer"]),
     ]
-    let live = Msg(.assistant)                 // no blocks, no content
+    let live = Msg(.assistant)
     live.isAwaitingModelResponse = true
     msgs.append(live)
     let runMsgId = live.id

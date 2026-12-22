@@ -1,14 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ctx-real-user-turns] [T-ctx-pin-request] What a compaction keeps in
-/// front of its summary.
-///
-/// Two gaps (Android 2e13ae7b6, same on iOS):
-///  - `<system-reminder>` and `<agent_callback>` user messages counted as
-///    "user turns" and filled the 3 warm-up slots.
-///  - one round longer than the 100-message cap kept NO warm-up, so the
-///    user's request survived only as the summary's paraphrase of it.
+/// What a compaction keeps in front of its summary.
 @MainActor
 final class ContextSliceRulesTests: XCTestCase {
 
@@ -75,7 +68,6 @@ final class ContextSliceRulesTests: XCTestCase {
     // MARK: - Warm-up slots
 
     func testRemindersAndCallbacksDoNotEatTheWarmUpSlots() {
-        // Three real requests, then three app-written user messages, then the anchor.
         var history: [AgentMessage] = [user("old question", "u0"), assistantText("old answer", "x0")]
         for i in 1...3 { history += [user("request \(i)", "u\(i)"), assistantText("answer \(i)", "x\(i)")] }
         history += [user("<system-reminder>persona</system-reminder>", "n1"), assistantText("noted", "y1"),
@@ -104,7 +96,6 @@ final class ContextSliceRulesTests: XCTestCase {
     // MARK: - Pinned request
 
     func testARoundOverTheCapKeepsTheUsersRequestVerbatim() {
-        // One "continue" driving 60 tool rounds = 121 messages before the anchor.
         var history: [AgentMessage] = [user("earlier topic", "u0"), assistantText("earlier answer", "x0"),
                                        user("请把计划表写完", "u1")]
         for i in 0..<60 { history += round(i) }

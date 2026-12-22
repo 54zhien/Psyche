@@ -111,7 +111,6 @@ struct ICloudBackupView: View {
             }
 
             Section {
-                // empty section for footer
             } footer: {
                 Text("Backups are stored in iCloud Drive and sync across your devices. Restoring will replace your current local data.")
                     .settingsSectionFooter()

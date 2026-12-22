@@ -1,21 +1,7 @@
-// Tests for [T-ish-shell-timeout-preserve-output] (commit 3092a9c4b) — the
-// edge the original suite (ShellTimeoutPreserveOutputTests) does not cover:
-// what survives when a timed-out command printed MORE than the mirror cap.
 //
-// The commit's stated goal is that the model can "read the error that preceded
-// the hang". The mirror, however, keeps the FIRST kMaxPartialOutputChars and
-// drops every later line (`guard partialChars < cap else { truncated = true;
-// return }`) — i.e. it throws away exactly the tail that holds that error —
-// and then labels the loss "[Earlier output ... was dropped]", which is the
-// opposite of what happened. The downstream head+tail truncation in
-// AIChatViewModel+ISHCommand cannot recover it: its "tail" is the tail of the
-// already-clipped head.
+//  ShellTimeoutPartialTailTests.swift
+//  Psyche
 //
-// Invariant pinned: after a timeout, the LAST line the command printed before
-// it hung is always in the returned output, and the truncation notice names
-// the part that was actually dropped.
-//
-// Standalone: `swift ShellTimeoutPartialTailTests.swift`.
 
 import Foundation
 
@@ -38,7 +24,6 @@ func source(_ rel: String) -> String {
 
 let coord = source("Agent/ISH/ISHExecutionCoordinator.swift")
 
-// Read the cap from the shipping source so the model tracks it.
 let cap: Int = {
     guard let r = coord.range(of: "static let kMaxPartialOutputChars = ") else { return 256_000 }
     let digits = coord[r.upperBound...].prefix { $0.isNumber || $0 == "_" }.filter { $0 != "_" }
@@ -63,7 +48,6 @@ struct HeadMirror {
     }
 }
 
-// A build that logs a lot, then prints its real error, then hangs.
 let noisy = (0..<6000).map { "compiling unit \($0) ........................................" }
 let fatal = "error: linker command failed — undefined symbol _foo"
 var shipped = HeadMirror()
@@ -108,7 +92,6 @@ check("the notice precedes the kept output and matches what was dropped",
 
 print("\n▶️  source invariants (ISHExecutionCoordinator)")
 if !coord.isEmpty {
-    // Locate recordPartial's body.
     let recordSrc: String = {
         guard let r = coord.range(of: "func recordPartial(_ line: String) {") else { return "" }
         return String(coord[r.lowerBound...].prefix(900))

@@ -1,28 +1,7 @@
-// Tests for [T-ios-compact-orphan-toolcall] — the tool-pairing invariants that
-// sit between compaction and the provider request.
 //
-// Pins the JOINT behaviour of two functions that ship in the view model:
+//  ToolPairingInvariantTests.swift
+//  Psyche
 //
-//   * `AIChatViewModel.dropOrphanedToolParts` (AIChatViewModel+Persistence.swift
-//     ~1892, commits 60b4603f0 / 04db20f01 / 5d346dc2e): a tool_result with no
-//     tool_use anywhere in the slice is dropped; a tool_use with no tool_result
-//     gets a synthetic "interrupted" error result spliced in right after its
-//     assistant turn; the tool_uses of the FINAL assistant message are exempt
-//     because the loop is legitimately between "model asked" and "results
-//     appended" (5d346dc2e — a cache-warmup snapshot inside that gap used to
-//     fabricate failures for tools that were about to run normally).
-//   * `AIChatViewModel.walkBackUserTurnsBounded` (AIChatViewModel+Compaction.swift
-//     ~409, commit c7f6a299e): the v2 compaction walk-back may only cut at a
-//     user message that carries NO toolResult part, or it splits an
-//     assistant(tool_use)/user(tool_result) pair down the middle and every
-//     retry re-sends the same 400 (`No tool call found for function call
-//     output with call_id …`), wedging the conversation.
-//
-// Both are ported verbatim (minus logging) — they are instance/static members
-// of the view model and the app cannot link for a simulator. Section [6]
-// re-reads the shipping sources so the copies cannot drift.
-//
-// Standalone: `swift ToolPairingInvariantTests.swift`.
 
 import Foundation
 
@@ -54,9 +33,7 @@ let interruptedText = "Tool execution was interrupted by an unexpected error."
 
 // MARK: - Verbatim port: AIChatViewModel+Persistence.swift dropOrphanedToolParts
 
-/// [T-responses-tool-id-normalize] Verbatim port of AIChatViewModel.pairingKey.
-/// The Responses path carries "<call_id>|<fc_id>" and the wire matches on the
-/// call_id half, so this layer must too or the two disagree.
+/// Verbatim port of AIChatViewModel.pairingKey.
 func pairingKey(_ id: String) -> String {
     guard let pipe = id.firstIndex(of: "|") else { return id }
     return String(id[id.startIndex..<pipe])
@@ -77,7 +54,6 @@ func dropOrphanedToolParts(_ history: [AgentMessage]) -> [AgentMessage] {
     let orphanedResults = toolResultIds.subtracting(toolUseIds)
     var orphanedUses = toolUseIds.subtracting(toolResultIds)
 
-    // IN-FLIGHT EXEMPTION (5d346dc2e).
     if let last = history.last, last.role == .assistant {
         for part in last.parts {
             if case .toolUse(let id, _) = part { orphanedUses.remove(pairingKey(id)) }
@@ -190,7 +166,6 @@ func syntheticIds(_ h: [AgentMessage]) -> [String] {
 /// The pairing invariant every outbound slice must satisfy.
 func isPaired(_ h: [AgentMessage]) -> Bool {
     let uses = Set(toolUseIds(h)), res = Set(toolResultIds(h))
-    // Every result has a use; every use has a result, except in-flight ones on a trailing assistant.
     guard res.isSubset(of: uses) else { return false }
     var trailing: Set<String> = []
     if let last = h.last, last.role == .assistant {
@@ -205,7 +180,7 @@ print("\n[1] orphaned tool_result → dropped")
 do {
     let h = [
         user("hi"),
-        results(["call_ghost"]),          // its tool_use was compacted away
+        results(["call_ghost"]),
         assistant("done"),
     ]
     let out = dropOrphanedToolParts(h)
@@ -214,7 +189,6 @@ do {
           out.count == 2 && out[0] == user("hi") && out[1] == assistant("done"))
     check("nothing synthetic was invented", syntheticIds(out).isEmpty)
 
-    // Mixed: one orphan and one legitimate result in the same user message.
     let mixed = [calls(["a"]), AgentMessage(role: .user, parts: [
         .toolResult(id: "a", name: "shell_execute", content: "ok", isError: false),
         .toolResult(id: "ghost", name: "shell_execute", content: "?", isError: false),
@@ -229,8 +203,8 @@ print("\n[2] mid-history dangling tool_use → synthetic 'interrupted' result")
 do {
     let h = [
         user("run it"),
-        calls(["call_1"]),                // stream died before the result was appended
-        user("are you still there?"),     // the user typed again
+        calls(["call_1"]),
+        user("are you still there?"),
         assistant("yes"),
     ]
     let out = dropOrphanedToolParts(h)
@@ -251,14 +225,12 @@ print("\n[3] tail assistant with in-flight tool_use → untouched")
 do {
     let h = [
         user("run it"),
-        calls(["call_live_1", "call_live_2"]),   // results are about to be appended
+        calls(["call_live_1", "call_live_2"]),
     ]
     let out = dropOrphanedToolParts(h)
     check("history is returned as-is (same instance shape, no synthetic)", out == h)
     check("no fabricated failure for a tool that is about to run", syntheticIds(out).isEmpty)
 
-    // The exemption is scoped to the LAST message only: an earlier dangle in
-    // the same history is still repaired while the tail stays untouched.
     let h2 = [
         user("run it"),
         calls(["call_old"]),
@@ -270,7 +242,6 @@ do {
     check("trailing in-flight call still has no result", !toolResultIds(out2).contains("call_live"))
     check("tail message is the original assistant turn", out2.last == calls(["call_live"]))
 
-    // A trailing USER message does not exempt anything.
     let h3 = [calls(["call_x"]), user("go on")]
     checkEq("dangle before a trailing user message is repaired", syntheticIds(dropOrphanedToolParts(h3)), ["call_x"])
 }
@@ -279,21 +250,18 @@ do {
 
 print("\n[4] walk-back boundary skips tool_result carriers")
 let history: [AgentMessage] = [
-    user("first question"),            // 0
-    calls(["c1"]),                     // 1
-    results(["c1"]),                   // 2  ← illegal boundary
-    assistant("answer 1"),             // 3
-    user("second question"),           // 4
-    calls(["c2", "c3"]),               // 5
-    results(["c2", "c3"]),             // 6  ← illegal boundary
-    assistant("answer 2"),             // 7
-    user("third question"),            // 8
-    assistant("answer 3"),             // 9
+    user("first question"),
+    calls(["c1"]),
+    results(["c1"]),
+    assistant("answer 1"),
+    user("second question"),
+    calls(["c2", "c3"]),
+    results(["c2", "c3"]),
+    assistant("answer 2"),
+    user("third question"),
+    assistant("answer 3"),
 ]
 do {
-    // Field report shape: the tool_result at [2] was the natural candidate
-    // (it is the user message nearest the target), and cutting there stranded
-    // its function_call_output without the function_call at [1].
     let r = walkBackUserTurnsBounded(history, anchorIdx: 3, maxUserTextTurns: 1, maxMessages: 50)
     checkEq("anchor 3, 1 turn: skips the tool_result at [2] and lands on [0]", r.priorIdx, 0)
     checkEq("…stop reason", r.stopReason, "userTextTargetMet")
@@ -303,9 +271,6 @@ do {
     let r3 = walkBackUserTurnsBounded(history, anchorIdx: 7, maxUserTextTurns: 2, maxMessages: 50)
     checkEq("anchor 7, 2 turns: [4] then [0], never [6] or [2]", r3.priorIdx, 0)
 
-    // Exhaustive: for every anchor and every turn budget, the chosen boundary
-    // is never a tool_result carrier and the resulting slice is already paired
-    // (dropOrphanedToolParts has nothing to repair).
     var violations = 0
     var sliceRepairs = 0
     for anchor in 0..<history.count {
@@ -322,7 +287,6 @@ do {
     checkEq("no boundary ever lands on a tool_result user message", violations, 0)
     checkEq("every [priorIdx…anchor] slice is already paired (no repair needed)", sliceRepairs, 0)
 
-    // The message cap still applies to the accepted candidate, not the skipped one.
     let r4 = walkBackUserTurnsBounded(history, anchorIdx: 7, maxUserTextTurns: 2, maxMessages: 4)
     checkEq("cap 4 from anchor 7 accepts [4] (4 msgs) and stops before [0]", r4.priorIdx, 4)
     checkEq("…stop reason", r4.stopReason, "messageCapWouldExceed")
@@ -337,7 +301,7 @@ do {
     let h = [
         user("do three things"),
         calls(["p1", "p2", "p3"]),
-        results(["p1", "p2"]),            // p3 never came back
+        results(["p1", "p2"]),
         assistant("two done"),
         user("and the third?"),
     ]
@@ -347,7 +311,6 @@ do {
     check("all three calls are answered", Set(toolResultIds(out)) == ["p1", "p2", "p3"])
     check("the real results are untouched",
           out.contains(results(["p1", "p2"])))
-    // No result precedes its call.
     var seenUses: Set<String> = []
     var ordered = true
     for m in out {
@@ -359,14 +322,11 @@ do {
     check("every result follows its tool_use", ordered)
     check("the slice is paired", isPaired(out))
 
-    // All-or-nothing on the RESULT side: when the whole batch's tool_use turn
-    // was compacted away, every one of its results is dropped, not just some.
     let noCalls = [user("x"), results(["p1", "p2", "p3"]), assistant("…")]
     let out2 = dropOrphanedToolParts(noCalls)
     check("a batch of results with no calls is cleared entirely", toolResultIds(out2).isEmpty)
     checkEq("…and the emptied message vanishes", out2.count, 2)
 
-    // Idempotent: a repaired slice is a fixed point.
     check("repair is idempotent", dropOrphanedToolParts(out) == out)
 }
 
@@ -389,18 +349,12 @@ check("Persistence source read", !persistence.isEmpty)
 check("Compaction source read", !compaction.isEmpty)
 check("dropOrphanedToolParts ships as a static pure function",
       persistence.contains("static func dropOrphanedToolParts(_ history: [AgentMessage], logger: AppLogger) -> [AgentMessage]"))
-// [T-bridge-to-reminder] Legacy bridge rows are dropped first; the orphan
-// pass stays the LAST step before the request.
 check("effectiveAgentHistory routes through it (last, after the legacy-bridge drop)",
       persistence.contains("let sliced = effectiveAgentHistoryUncounted()")
       && persistence.contains("let result = Self.dropOrphanedToolParts(withoutBridges, logger: logger)"))
 check("in-flight exemption is scoped to the trailing assistant message",
       persistence.contains("if let last = history.last, last.role == .assistant {")
         && persistence.contains("if case .toolUse(let id, _, _, _) = part { orphanedUses.remove(Self.pairingKey(id)) }"))
-// [T-responses-tool-id-normalize] Comparisons go through `pairingKey`, not the
-// raw id: the Responses path carries "<call_id>|<fc_id>" while the wire matches
-// on the call_id half, and the two layers disagreeing is what let an orphan
-// through to a 400. These assertions used to pin the raw-id form.
 check("orphan results are filtered by the normalized id",
       persistence.contains("return !orphanedResults.contains(Self.pairingKey(id))"))
 check("…and the id sets are built with it too",

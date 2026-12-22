@@ -1,21 +1,11 @@
 //
 //  BotModels.swift
-//  Psyche - bot domain model (Agent/Bots)
-//
-//  The first-class Bot entity: where a Bot executes its agent loop (Phase 1
-//  local iOS, Phase 3 remote psyche-host), its capability allowlist, and the
-//  persisted profile stored in the SQLite `bots` table.
-//
-//  Foundation-only on purpose: this file must typecheck on its own via
-//  `xcrun swiftc src/ios/Agent/Bots/BotModels.swift`, so it may not reference
-//  UIKit / SwiftUI / SQLite3 / Providers (LLMTypes) anywhere.
+//  Psyche
 //
 
 import Foundation
 
 /// Where a Bot executes its agent loop and tool calls.
-/// Phase 1 ships `.localIOS`; `.remoteHost` reserves the wire-compatible slot
-/// for Phase 3 Windows/macOS `psyche-host`.
 enum BotExecutionTarget: Codable, Equatable, Hashable, Sendable {
     case localIOS
     case remoteHost(hostId: String, agentKind: String)
@@ -57,10 +47,8 @@ enum BotExecutionTarget: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Per-Bot capability allowlist / toggles.
-/// `allowedMCPServerIds == nil` means inherit globally enabled MCP servers;
-/// non-nil means restrict strictly to the listed server IDs.
-/// Same rule for `allowedSkillIds`.
+/// Per-Bot capability allowlist / toggles. `allowedMCPServerIds == nil` means inherit globally enabled
+/// MCP servers; non-nil means restrict strictly to the listed server IDs.
 struct BotToolPolicy: Codable, Equatable, Hashable, Sendable {
     var shellEnabled: Bool
     var browserEnabled: Bool
@@ -95,10 +83,7 @@ struct BotToolPolicy: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Per-Bot approval level. Raw values and ordering mirror the upstream
-/// OpenMausBot `APPROVAL_MODES` wire choices. `defaultMode` matches upstream's
-/// `DEFAULT_APPROVAL_MODE` (Full access). Unknown persisted values fail closed
-/// to `.ask` in `init(from:)`.
+/// Per-Bot approval level.
 enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case ask
     case edits
@@ -157,10 +142,7 @@ enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendab
     }
 }
 
-/// Granular safe-operation auto-approval rules for a Bot. Mirrors upstream's
-/// conservative grants: own-file reads and web search are on by default;
-/// shell and browser read-only rules are opt-in because they can reach data
-/// outside the Bot's workspace.
+/// Granular safe-operation auto-approval rules for a Bot.
 struct BotAutoApproveRules: Codable, Equatable, Hashable, Sendable {
     var ownFileReads: Bool
     var readOnlyShell: Bool
@@ -210,9 +192,7 @@ struct BotAutoApproveRules: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Sharing level for profile metadata. Derived from the existing `isPrivate`
-/// flag so old records stay single-source-of-truth; upstream uses the same
-/// `public` / `private` wire choices.
+/// Sharing level for profile metadata.
 enum BotVisibility: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case `private`
     case `public`
@@ -225,21 +205,21 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     let id: String
     var name: String
-    /// Optional hex accent color string (e.g. "#7C5CFF") for UI tinting.
+    /// Optional hex accent color string.
     var accentHex: String?
     /// One-line role description used in sidebar subtitle and Phase 2 group routing.
     var roleSummary: String
     /// Main Bot (Chief) cannot be deleted and has elevated team-management role in Phase 2.
     var isMain: Bool
-    /// Private Bot: isolated workspace/memory, never reads global GLOBAL.md or /var/psyche/shared,
-    /// cannot join group chats in Phase 2.
+    /// Private Bot: isolated workspace/memory, never reads global GLOBAL.md or /var/psyche/shared, cannot
+    /// join group chats in Phase 2.
     var isPrivate: Bool
     var pinnedAt: Date?
     var executionTarget: BotExecutionTarget
     var modelGroupId: String?
     var modelIdOverride: String?
-    /// Stores `ThinkingLevel.rawValue` ("off", "low", "medium", "high", "xhigh") so
-    /// BotModels stays Foundation-only with zero dependency on Providers/LLMTypes.
+    /// Stores `ThinkingLevel.rawValue` ("off", "low", "medium", "high", "xhigh") so BotModels stays
+    /// Foundation-only with zero dependency on Providers/LLMTypes.
     var thinkingLevelOverrideRaw: String?
     var toolPolicy: BotToolPolicy
     /// The Bot's current active ChatSession ID (latest continuous segment).
@@ -253,16 +233,14 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var approvalMode: BotApprovalMode
     /// Safe-operation auto-approval rules (own-file reads, read-only shell/browser, web search).
     var autoApproveRules: BotAutoApproveRules
-    /// Explicit tool-name / glob-pattern grants. Normalized and capped at 200
-    /// by `BotApprovalPolicy` (upstream MAX_ALWAYS_ALLOW).
+    /// Explicit tool-name / glob-pattern grants.
     var alwaysAllow: [String]
     /// Tool names / patterns that are turned off for this Bot; evaluated as deny.
     var toolsOff: [String]
 
     // MARK: Pause and conservative profile metadata
 
-    /// Non-nil while the Bot is paused. Resume clears it; assigning a new pause
-    /// preserves the original timestamp until resumed.
+    /// Non-nil while the Bot is paused.
     var pausedAt: Date?
     /// Short subtitle under the Bot's name (may be empty).
     var title: String
@@ -361,8 +339,8 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         case maxThreads
     }
 
-    /// Custom decoding keeps old persisted JSON (missing approval/pause/profile
-    /// metadata keys) source-compatible by filling in defaults.
+    /// Custom decoding keeps old persisted JSON (missing approval/pause/profile metadata keys)
+    /// source-compatible by filling in defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -419,8 +397,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         try c.encodeIfPresent(maxThreads, forKey: .maxThreads)
     }
 
-    // Cheap Equatable/Hashable following [T-ios-session-list-equatable-jank]:
-    // compare identity + short metadata fields and use updatedAt as the change proxy.
     static func == (lhs: BotProfile, rhs: BotProfile) -> Bool {
         lhs.id == rhs.id
             && lhs.updatedAt == rhs.updatedAt

@@ -1,10 +1,6 @@
 //
 //  BotRoomStore.swift
-//  Psyche - Multi-Bot Group Room Store (Agent/Bots)
-//
-//  Main-actor ObservableObject authority over group rooms, backed by
-//  ChatStore+Rooms SQLite persistence. Enforces strict Private Bot isolation
-//  on every room creation and membership update.
+//  Psyche
 //
 
 import Combine
@@ -175,8 +171,8 @@ final class BotRoomStore: ObservableObject {
         return .success(updated)
     }
 
-    /// Toggles a room's star (pinned) state without bumping `updatedAt`, so
-    /// starring preserves the room's list timestamp and secondary sort order.
+    /// Toggles a room's star (pinned) state without bumping `updatedAt`, so starring preserves the room's
+    /// list timestamp and secondary sort order.
     func togglePin(roomId: String) async {
         guard var targetRoom = await resolveRoom(roomId) else { return }
         targetRoom.pinnedAt = targetRoom.isPinned ? nil : Date()
@@ -186,8 +182,8 @@ final class BotRoomStore: ObservableObject {
 
     // MARK: - Advanced Room Settings & Planning Mutations
 
-    /// Applies an arbitrary update block to an existing room through the same
-    /// Private-Bot-safe validation path as `updateRoom`.
+    /// Applies an arbitrary update block to an existing room through the same Private-Bot-safe validation
+    /// path as `updateRoom`.
     func mutateRoom(
         roomId: String,
         _ mutate: (inout BotRoom) -> Void

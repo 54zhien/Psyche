@@ -1,15 +1,6 @@
 //
 //  ChatSearchDebugRPC.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  [T-in-chat-search] DEBUG builds only: `debug.chatSearch` drives the search
-//  of the chat on screen (open / query / next / previous / done / state) for
-//  on-device tests, and `action=spike` checks the one assumption the feature
-//  rests on - that the text worked out from a reply's markdown
-//  (ChatSearchMarkdownText) is the text its cell renders (ChatSearchComposite
-//  over MarkdownNSRenderer's output) - over every text block of the chat.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 #if DEBUG
@@ -77,9 +68,8 @@ enum ChatSearchDebugRPC {
         return out
     }
 
-    /// Renders every assistant text block of the chat the way its cell does
-    /// and compares the visible text the cell's highlighter would read with
-    /// the text the search worked out from the markdown.
+    /// Renders every assistant text block of the chat the way its cell does and compares the visible text
+    /// the cell's highlighter would read with the text the search worked out from the markdown.
     static func spike(_ vm: AIChatViewModel, query: String?) -> [String: Any] {
         var blocks = 0, identical = 0
         var differing: [[String: Any]] = []

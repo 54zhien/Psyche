@@ -56,8 +56,6 @@ struct PsycheNovaBarGeometry: Equatable, Sendable {
             return .replacement(slotIndex - 1, slot(at: slotIndex, count: restingCount))
         }
 
-        // Ignore Home/More for insertion. Their halves resolve to the nearest
-        // end of the customizable span, also when that span is mirrored.
         let candidate = (1..<(proposedCount - 1)).min {
             abs(slot(at: $0, count: proposedCount).midX - point.x) <
                 abs(slot(at: $1, count: proposedCount).midX - point.x)

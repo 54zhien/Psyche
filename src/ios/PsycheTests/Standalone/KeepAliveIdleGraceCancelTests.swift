@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-bg-idle-grace-cancel] A sub agent → parent handoff must not stop the
-// background keep-alive 60 s later while the parent is still working.
-//
-// Field log 2026-09-26 (TestFlight 1.15, four terminations): the sub agent
-// finishes → tracked set empty → 60 s idle grace armed; the parent is woken
-// milliseconds later → decision NOOP(already playing); the grace was never
-// cancelled because the only `cancelIdleGrace` for "work returned" sat in a
-// trailing `else if shouldPlay` that the two branches above always shadow.
-// 60 s later: IdleGrace expired … sessions=1 → keep-alive stopped →
-// `remaining: 0.0s` → iOS terminated the app mid-task, no crash report.
-//
-// Run: swift KeepAliveIdleGraceCancelTests.swift
 import Foundation
 
 var failures = 0
@@ -30,21 +18,21 @@ struct KA {
     let fixed: Bool
     mutating func evaluate() {
         let shouldPlay = isActive
-        if fixed, shouldPlay { graceArmed = false }                 // NEW: ahead of both branches
-        if shouldPlay && !playing { playing = true; graceArmed = false }   // startSilentAudio cancels too
+        if fixed, shouldPlay { graceArmed = false }
+        if shouldPlay && !playing { playing = true; graceArmed = false }
         else if shouldPlay && playing { /* cancelPendingSilentAudioStop only */ }
-        else if !shouldPlay && playing { graceArmed = true }       // idle-only → grace
-        else if shouldPlay { graceArmed = false }                  // OLD dead branch
+        else if !shouldPlay && playing { graceArmed = true }
+        else if shouldPlay { graceArmed = false }
     }
     mutating func graceExpires() { if graceArmed { playing = false; graceArmed = false } }
 }
 func handoff(fixed: Bool) -> Bool {
     var k = KA(fixed: fixed)
-    k.isActive = true; k.evaluate()          // sub agent running in background
-    k.isActive = false; k.evaluate()         // sub agent ends, set empty → grace
-    k.isActive = true; k.evaluate()          // parent woken, set non-empty
-    k.graceExpires()                         // 60 s later
-    return k.playing                         // still keeping the app alive?
+    k.isActive = true; k.evaluate()
+    k.isActive = false; k.evaluate()
+    k.isActive = true; k.evaluate()
+    k.graceExpires()
+    return k.playing
 }
 
 print("══ [1] sub agent → parent handoff in background ══")

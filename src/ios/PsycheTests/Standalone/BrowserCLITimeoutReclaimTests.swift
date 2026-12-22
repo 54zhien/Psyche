@@ -1,26 +1,4 @@
 #!/usr/bin/env swift
-// [T-browser-cli-timeout-reclaim] Psyche#245: after `psyche-browser-use
-// navigate` hit the sandbox's 90s timeout, the browser stayed unusable for
-// about 5 minutes.
-//
-// Root cause: BrowserUseOffload.m stopped waiting at 90s but left the action
-// running natively. BrowserTabPool only treats a tab as dead after its 300s
-// `actionDeadTimeout`, so the abandoned action held the tab's serial slot for
-// another ~210s. Every follow-up command queued on that slot and failed its
-// 20s slot wait.
-//
-// Fix: on the 90s timeout the handler calls
-// BrowserUseOffloadBridge.cancelAndReclaim, which cancels the execution task it
-// abandoned. withDeadOnTimeout turns that cancellation into the same abort
-// BrowserTabPool.abortAndRebuildTab fires: the op task is cancelled, the tab is
-// rebuilt, and the slot is released by the caller's defer. The 300s ceiling is
-// left as the last-resort net.
-//
-// Part 1 runs the race/abort mechanism, ported from BrowserTabPool, because the
-// app target can't run on a host. Part 2 pins the ported code to the real
-// sources so the two can't drift apart silently.
-//
-// Run: swift BrowserCLITimeoutReclaimTests.swift
 import Foundation
 
 var failures = 0
@@ -28,7 +6,6 @@ func check(_ label: String, _ ok: Bool) {
     if ok { print("  ✅ \(label)") } else { print("  ❌ \(label)"); failures += 1 }
 }
 
-// ── Part 1: mechanism port ──────────────────────────────────────────────────
 
 struct ActionDeadTimeout: Error { var abortedByCaller = false }
 
@@ -57,9 +34,8 @@ final class RaceBox: @unchecked Sendable {
     }
 }
 
-/// A one-slot-per-tab pool with the same shape as BrowserTabPool's
-/// executeInner: acquire slot → withDeadOnTimeout → rebuild on dead → defer
-/// release.
+/// A one-slot-per-tab pool with the same shape as BrowserTabPool's executeInner: acquire slot →
+/// withDeadOnTimeout → rebuild on dead → defer release.
 @MainActor final class MiniPool {
     var slotHeld = false
     var rebuilds = 0
@@ -113,8 +89,7 @@ final class RaceBox: @unchecked Sendable {
     }
 }
 
-/// A WebKit call that never calls back and ignores cancellation, like a wedged
-/// WebContent process.
+/// A WebKit call that never calls back and ignores cancellation, like a wedged WebContent process.
 @Sendable func wedged() async throws -> String {
     await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
     return "never"
@@ -129,7 +104,7 @@ func runMechanism() async {
         let t0 = Date()
         let exec = Task { @MainActor in try await pool.execute(tab: 0, wedged) }
         try? await Task.sleep(nanoseconds: 200_000_000)
-        exec.cancel()                                  // cancelAndReclaim
+        exec.cancel()
         let r = try? await exec.value
         check("the wedged action ends as a dead tab (\(r ?? "nil"))", r == "rebuilt")
         check("…well before the dead-tab ceiling (\(String(format: "%.2f", elapsed(t0)))s < 1s)", elapsed(t0) < 1)
@@ -149,7 +124,7 @@ func runMechanism() async {
         try? await Task.sleep(nanoseconds: 300_000_000)
         let next = try? await pool.execute(tab: 0) { "ok" }
         check("a follow-up command is blocked by the abandoned action (\(next ?? "nil"))", next == "slot-busy")
-        _ = try? await exec.value                      // drains via the ceiling
+        _ = try? await exec.value
         check("…until the ceiling finally fires", await pool.rebuilds == 1)
     }
 
@@ -180,7 +155,7 @@ func runMechanism() async {
     do {
         let pool = await MiniPool(deadline: 5, honourCancellation: true)
         let exec = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 300_000_000)  // stuck ahead of the action
+            try? await Task.sleep(nanoseconds: 300_000_000)
             return try await pool.execute(tab: 0) { "late" }
         }
         exec.cancel()
@@ -190,7 +165,6 @@ func runMechanism() async {
     }
 }
 
-// ── Part 2: the real sources carry the ported pieces ────────────────────────
 
 let repo = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent()
@@ -217,8 +191,6 @@ func runSourceGuards() {
 
     print("\n▶️  6. BrowserUseOffload.m reclaims on the 90s timeout")
     let timeoutBranch = body(objc, from: "if (waitErr != 0 || resultDict == nil) {", to: "return NOFF_EXIT_ERROR;")
-    // [T-browser-cli-reclaim-scope] The reclaim is keyed on the invocation
-    // token execute returns, not (session, tab) — see BrowserCLIReclaimScopeTests.
     check("the timeout branch calls cancelAndReclaim",
           timeoutBranch.contains("[BrowserUseOffloadBridge cancelAndReclaimWithInvocation:invocation];"))
     check("…only when the wait actually timed out", timeoutBranch.contains("if (waitErr != 0) {"))

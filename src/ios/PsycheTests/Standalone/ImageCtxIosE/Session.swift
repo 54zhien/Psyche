@@ -1,28 +1,8 @@
-// [T-ctx-builder] iOS-E session DSL (catalog A6) and storage isolation (A7).
 //
-// A Session is one conversation in its own temp directory: `ChatStore(baseURL:
-// <case dir>/PsycheChat)` (the same initializer the app's tests use), and every
-// /var/psyche path resolves under `<case dir>/PsycheChat/psyche/<sid>/...`.
-// Nothing outside the case directory is read or written.
+//  Session.swift
+//  Psyche
 //
-// What runs for real (compiled from the current sources by the driver):
-//   * attachment intake: addDataAttachment / addFileAttachment (kind
-//     detection), processAttachments (queue route), inlineAttachmentImage /
-//     attachmentImageOverflowsMessage (send route), consumePastedDraft
-//   * tool images: browserUseInferenceImage, writeBrowserScreenshotCopy,
-//     saveBrowserSnapshotMedia, readImageInference, saveReadImageSnapshotMedia,
-//     takeoverScreenshotMessage
-//   * persistence: AIChatViewModel.storedParts (buildRawMessage's conversion),
-//     the ContentPart JSON ChatStore writes, RawMessage.toAgentMessage
-//   * the request: RequestContextBuilder.build, then each provider's serializer
-// Mirrored (the original is not a callable function; the driver checks the
-// mirrored lines still exist verbatim in the source):
-//   * send()'s attachment loop around the real per-image step
-//   * the loadSession loop: toAgentMessage + dbMessageId per stored row
-//   * edit: the attachment restore of editMessage + the history cut
-//   * fork: SessionForkManager.duplicateSession's verbatim parts copy
-//
-// Guarded like Kit.swift.
+
 #if IMAGE_CTX_IOS_E
 import Foundation
 import UIKit
@@ -61,8 +41,8 @@ final class Session {
 
     // MARK: persistence
 
-    /// Appends to agentHistory and persists like persistAgentMessage: real
-    /// storedParts, JSON round trip, dbMessageId set on the live entry.
+    /// Appends to agentHistory and persists like persistAgentMessage: real storedParts, JSON round trip,
+    /// dbMessageId set on the live entry.
     @discardableResult
     func append(_ msg: AgentMessage, pasted: [String: [ContentPart]] = [:]) async -> Int {
         seq += 1
@@ -81,8 +61,7 @@ final class Session {
         return history.count - 1
     }
 
-    /// restart(): drop memory, rebuild agentHistory from the stored rows the
-    /// way loadSession does.
+    /// restart(): drop memory, rebuild agentHistory from the stored rows the way loadSession does.
     func restart() async {
         let resolver = await store.mediaFileURLResolver()
         history = rows.map { raw in
@@ -94,8 +73,8 @@ final class Session {
 
     // MARK: user input
 
-    /// user(text, attachments): attachments go through the real intake
-    /// (addDataAttachment kind detection, then the chosen route).
+    /// user(text, attachments): attachments go through the real intake (addDataAttachment kind detection,
+    /// then the chosen route).
     @discardableResult
     func user(_ text: String, _ files: [Fixture] = [], route: AttachRoute = .send, pastes: [String] = []) async -> Int {
         vm.attachments = []
@@ -134,8 +113,7 @@ final class Session {
         return idx
     }
 
-    /// send()'s attachment loop (AIChatViewModel+Send.swift), mirrored around
-    /// the real per-image functions. Same order, texts and budgets.
+    /// send()'s attachment loop (AIChatViewModel+Send.swift), mirrored around the real per-image functions.
     func sendRouteAttachments(_ attachments: [InputAttachment], uploadsDir: URL, nowStr: String) -> ([AgentContentPart], [AttachmentMeta]) {
         let fm = FileManager.default
         var metas: [AttachmentMeta] = []
@@ -216,8 +194,6 @@ final class Session {
         await assistant(nil, toolUses: [(id, "browser_use", ["action": "screenshot"])])
         let inference = AIChatViewModel.browserUseInferenceImage(shot.data)
         let linuxPath = AIChatViewModel.writeBrowserScreenshotCopy(shot.data, sessionId: sid)
-        // [T-image-gate #412] The snapshot stores the model image (ConcurrentTools:
-        // `toolImageData ?? <file>`), not the original.
         let ref = await AIChatViewModel.saveBrowserSnapshotMedia(imageData: inference.data, sessionId: sid, linuxPath: linuxPath,
                                                                  mimeType: inference.mimeType)
         let snap = ToolSnapshot(type: .image, text: nil, mediaRef: ref, duration: nil)
@@ -247,16 +223,16 @@ final class Session {
         return inf.data
     }
 
-    /// takeover: the message the agent loop appends - [T-image-gate] and now
-    /// stores like its other injected rows (was: agentHistory only, P-i4).
+    /// takeover: the message the agent loop appends - and now stores like its other injected rows (was:
+    /// agentHistory only, P-i4).
     func takeover(_ data: Data) async {
         _ = await append(AIChatViewModel.takeoverScreenshotMessage(data, sessionId: sid, timestamp: 1_800_000_123))
     }
 
     // MARK: compaction / edit / fork
 
-    /// compaction(anchorAt, summary): a v2 marker whose anchor is the message
-    /// at `index` (its dbMessageId), as the compactor writes it.
+    /// compaction(anchorAt, summary): a v2 marker whose anchor is the message at `index` (its dbMessageId),
+    /// as the compactor writes it.
     func compaction(anchorAt index: Int, summary: String) {
         let anchor = history[index].dbMessageId
         let firstKept = index + 1 < history.count ? history[index + 1].dbMessageId : nil
@@ -268,9 +244,8 @@ final class Session {
         marker = m
     }
 
-    /// edit(messageIndex, newText): editMessage restores the bubble's
-    /// attachments from uploads into the composer, send() cuts history at the
-    /// bubble and sends again.
+    /// edit(messageIndex, newText): editMessage restores the bubble's attachments from uploads into the
+    /// composer, send() cuts history at the bubble and sends again.
     func edit(_ index: Int, _ newText: String) async {
         let metas = userAttachmentMetas[index] ?? []
         vm.attachments = []

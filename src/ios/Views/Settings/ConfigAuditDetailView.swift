@@ -1,12 +1,6 @@
 import SwiftUI
 
-/// [T-config-readable] Logs → Config Changes → one record.
-///
-/// Shows what the change meant in words (the readable description stored with
-/// the row when it was requested), then the raw setting path and full old /
-/// new JSON. Rows written before readable descriptions existed have no
-/// description; they say so and show the raw change only — names are NOT
-/// re-derived from today's data, which could have changed since.
+/// Logs → Config Changes → one record.
 struct ConfigAuditDetailView: View {
     let entry: ConfigAuditEntry
     @State private var status: ConfigAuditStatus
@@ -148,8 +142,8 @@ struct ConfigAuditDetailView: View {
         }
     }
 
-    /// Audit JSON → readable raw text: pretty-printed objects / arrays, bare
-    /// strings unquoted, "—" for an empty side (add / remove).
+    /// Audit JSON → readable raw text: pretty-printed objects / arrays, bare strings unquoted, " - " for an
+    /// empty side (add / remove).
     static func prettyJSON(_ json: String) -> String {
         if json.isEmpty { return "—" }
         guard let data = json.data(using: .utf8),
@@ -192,8 +186,8 @@ struct ConfigAuditStatusBadge: View {
 
 /// User-initiated revert from Logs, shared by the list row and the detail page.
 enum ConfigAuditRevert {
-    /// The Logs sheet cannot stack ConfigConfirmSheet, so the local dialog is
-    /// the confirmation and the bridge runs with `skipConfirmation: true`.
+    /// The Logs sheet cannot stack ConfigConfirmSheet, so the local dialog is the confirmation and the
+    /// bridge runs with `skipConfirmation: true`.
     static func perform(_ entry: ConfigAuditEntry) async -> (ok: Bool, reason: String) {
         let id = entry.id
         let (ok, reason) = await Task.detached { () -> (Bool, String?) in

@@ -1,11 +1,6 @@
 //
 //  ChatStore+Search.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, session search: searchSessions over titles and message text,
-//  and the hit-line / snippet helpers for search results.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -28,9 +23,8 @@ enum SearchKeywords {
     /// Keywords past this many are ignored: each one adds a LIKE per message.
     static let maxTerms = 10
 
-    /// The keywords of `query`: split on any whitespace (runs of it, tabs,
-    /// newlines, the full-width space), empties dropped, a keyword repeated
-    /// in another letter case kept once. Empty for a blank query.
+    /// The keywords of `query`: split on any whitespace (runs of it, tabs, newlines, the full-width space),
+    /// empties dropped, a keyword repeated in another letter case kept once.
     static func terms(_ query: String) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
@@ -43,9 +37,7 @@ enum SearchKeywords {
         return out
     }
 
-    /// `%term%` for LIKE ... ESCAPE '\': `%` and `_` in the keyword are
-    /// matched as themselves, not as wildcards ("100%" used to match
-    /// "1000 items", "a_b" matched "axb").
+    /// `%term%` for LIKE ...
     static func likePattern(_ term: String) -> String {
         var escaped = ""
         for ch in term {
@@ -55,19 +47,11 @@ enum SearchKeywords {
         return "%\(escaped)%"
     }
 
-    /// `(column LIKE ?1 ESCAPE '\' OR column LIKE ?2 ESCAPE '\' ...)`: the
-    /// column holds any of the `termCount` patterns bound to ?1...?n.
+    /// `.
     static func anyLike(_ column: String, termCount: Int) -> String {
         "(" + (1...max(1, termCount)).map { "\(column) LIKE ?\($0) ESCAPE '\\'" }.joined(separator: " OR ") + ")"
     }
 
-    // [T-search-visible-only] SQL condition: message `m` holds one of the
-    // patterns in a field the user can see - a text part, a tool call's input
-    // or a tool's output. `parts_json LIKE` alone also matched opaque fields
-    // (tool-call ids, Gemini thought signatures - random base64 in which a
-    // short case-insensitive keyword like "gpt" turns up by chance), listing
-    // sessions that never mention the keyword. The plain LIKE stays first as
-    // the cheap prefilter; json_each only runs on its survivors.
     static func visibleHitClause(termCount n: Int) -> String {
         """
         \(anyLike("m.parts_json", termCount: n)) AND EXISTS (
@@ -78,9 +62,6 @@ enum SearchKeywords {
         """
     }
 
-    // [T-search-visible-only] Sessions whose title matches, or holding a
-    // message that shows a keyword in a visible field, with the newest such
-    // message (SQLite's bare column beside MAX() is that row's).
     static func visibleSQL(termCount n: Int) -> String {
         """
         WITH newest AS (
@@ -96,8 +77,6 @@ enum SearchKeywords {
         """
     }
 
-    // Pre-JSON1 fallback: raw-JSON LIKE, as before. Rows it lists without a
-    // visible line are still dropped by the caller.
     static func legacySQL(termCount n: Int) -> String {
         """
         SELECT DISTINCT s.id, s.title, s.model_id, s.created_at, s.updated_at, s.category,
@@ -112,8 +91,7 @@ enum SearchKeywords {
         """
     }
 
-    /// The newest matching messages of one session (its id is bound after
-    /// the patterns, to ?n+1).
+    /// The newest matching messages of one session.
     static func olderSQL(termCount n: Int, visibleOnly: Bool) -> String {
         """
         SELECT m.parts_json FROM messages m
@@ -122,8 +100,7 @@ enum SearchKeywords {
         """
     }
 
-    /// The first keyword, in the order typed, that occurs in `text`, with
-    /// where it first occurs. Case-insensitive.
+    /// The first keyword, in the order typed, that occurs in `text`, with where it first occurs.
     static func firstHit(in text: String, terms: [String]) -> (range: Range<String.Index>, term: String)? {
         for term in terms where !term.isEmpty {
             if let range = text.range(of: term, options: .caseInsensitive) { return (range, term) }
@@ -131,9 +108,8 @@ enum SearchKeywords {
         return nil
     }
 
-    /// Every occurrence of every keyword in `text`, in text order, with
-    /// overlapping and touching occurrences joined ("gpt" and "gpt-5" in
-    /// "GPT-5" are one range). What a row highlights.
+    /// Every occurrence of every keyword in `text`, in text order, with overlapping and touching
+    /// occurrences joined ("gpt" and "gpt-5" in "GPT-5" are one range).
     static func hitRanges(in text: String, terms: [String]) -> [Range<String.Index>] {
         var found: [Range<String.Index>] = []
         for term in terms where !term.isEmpty {
@@ -160,14 +136,11 @@ enum SearchKeywords {
 
 extension ChatStore {
     /// Search sessions by keyword across title and message text content.
-    /// Returns matching sessions with the line of the newest matching message
-    /// that holds the keyword (if a message matched).
     struct SearchResult {
         let session: ChatSession
-        /// [T-search-hit-line] The line of the newest matching message that
-        /// holds the query, windowed around the hit (see searchHitLine), or
-        /// nil when no message shows the query (title-only match, or a hit
-        /// inside JSON structure the user never sees).
+        /// The line of the newest matching message that holds the query, windowed around the hit (see
+        /// searchHitLine), or nil when no message shows the query (title-only match, or a hit inside JSON
+        /// structure the user never sees).
         let matchSnippet: String?
         /// Whether the title matched the query.
         let titleMatched: Bool
@@ -197,27 +170,18 @@ extension ChatStore {
         var from = 0
         var to = line.count
         if line.count > maxLength {
-            // Always `lead` characters before the hit, even near the line's
-            // end: the row shows two lines, so a window that back-fills to
-            // maxLength before a late hit pushes the keyword out of view.
             from = max(0, hitStart - lead)
             to = min(line.count, max(from + maxLength, hitStart + hitLength))
         }
         var window = String(line[from..<to])
-        // Trim the window's own edge whitespace, but never into the hit.
         let body = window.trimmingCharacters(in: .whitespaces)
         if body.range(of: q, options: .caseInsensitive) != nil { window = body }
         return (from > 0 ? "…" : "") + window + (to < line.count ? "…" : "")
     }
     // END searchHitLine
 
-    /// [T-search-hit-line] The display line for a matched message: the first
-    /// hit in its visible text, then in its tool calls' inputs, then in their
-    /// outputs. Tool hits are prefixed with 🔧 (and the tool name where the
-    /// part carries it) so the user can tell a hit in a command or its
-    /// output from one in the conversation. Markdown syntax is stripped from
-    /// the line when that keeps a hit intact. nil when no part shows any
-    /// keyword — `parts_json LIKE` also matches JSON keys and escapes.
+    /// The display line for a matched message: the first hit in its visible text, then in its tool calls'
+    /// inputs, then in their outputs.
     private func searchSnippet(fromPartsJSON json: String, terms: [String]) -> String? {
         guard let data = json.data(using: .utf8),
               let parts = try? JSONDecoder().decode([ContentPart].self, from: data) else { return nil }
@@ -238,9 +202,6 @@ extension ChatStore {
         }
         for part in parts {
             guard case .toolUse(let tu) = part else { continue }
-            // Search the input's string values (what the tool card shows), so
-            // the line is real text rather than escaped JSON ("…\\n4. …");
-            // the raw JSON only as a last resort (a hit in a key name).
             for text in Self.toolInputStrings(tu.input) + [tu.input] {
                 if let line = Self.searchHitLine(in: text, terms: terms) { return "🔧 \(tu.name): \(line)" }
             }
@@ -253,9 +214,7 @@ extension ChatStore {
         return nil
     }
 
-    /// [T-search-visible-only] The string values of a tool call's JSON input,
-    /// depth-first, keys in sorted order for determinism. Empty when the
-    /// input is not JSON.
+    /// The string values of a tool call's JSON input, depth-first, keys in sorted order for determinism.
     // Kept byte-identical with PsycheTests/Standalone/SearchHitLineTests.swift.
     // BEGIN toolInputStrings
     static func toolInputStrings(_ input: String) -> [String] {
@@ -272,9 +231,8 @@ extension ChatStore {
     }
     // END toolInputStrings
 
-    /// [T-search-hit-line] When the newest matching message shows nothing
-    /// (its hit was in JSON structure), look further back through a few more
-    /// matching messages for a line that does.
+    /// When the newest matching message shows nothing (its hit was in JSON structure), look further back
+    /// through a few more matching messages for a line that does.
     private func olderSearchSnippet(sessionId: String, terms: [String], visibleOnly: Bool) -> String? {
         let sql = SearchKeywords.olderSQL(termCount: terms.count, visibleOnly: visibleOnly)
         var stmt: OpaquePointer?
@@ -284,7 +242,6 @@ extension ChatStore {
         sqlite3_bind_text(stmt, Int32(terms.count + 1), sessionId, -1, Self.searchBindTransient)
         var first = true
         while sqlite3_step(stmt) == SQLITE_ROW {
-            // The newest one was already tried by the caller.
             if first { first = false; continue }
             guard let json = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
             if let snippet = searchSnippet(fromPartsJSON: json, terms: terms) { return snippet }
@@ -292,11 +249,9 @@ extension ChatStore {
         return nil
     }
 
-    // SQLITE_TRANSIENT: SQLite copies each pattern, so the temporary string
-    // backing it may go away before the statement steps.
     private static let searchBindTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-    /// [T-search-multi-keyword] Bind keyword k's LIKE pattern to ?k (1-based).
+    /// Bind keyword k's LIKE pattern to ?
     private static func bindSearchPatterns(_ terms: [String], to stmt: OpaquePointer?) {
         for (i, term) in terms.enumerated() {
             sqlite3_bind_text(stmt, Int32(i + 1), SearchKeywords.likePattern(term), -1, searchBindTransient)
@@ -304,8 +259,6 @@ extension ChatStore {
     }
 
     func searchSessions(query: String) -> [SearchResult] {
-        // [T-search-multi-keyword] Whitespace separates keywords; a session
-        // matching ANY of them is a result. Nothing but whitespace: no search.
         let terms = SearchKeywords.terms(query)
         guard !terms.isEmpty else { return [] }
         let visibleSQL = SearchKeywords.visibleSQL(termCount: terms.count)
@@ -325,9 +278,6 @@ extension ChatStore {
         }
         Self.bindSearchPatterns(terms, to: stmt)
 
-        // [T-search-hit-line] Bound the look-further-back work: each attempt
-        // decodes up to 20 messages on this actor. Results are newest first,
-        // so the budget goes to the rows users see.
         var fallbackBudget = 40
         var dropped = 0
         while sqlite3_step(stmt) == SQLITE_ROW {
@@ -340,18 +290,11 @@ extension ChatStore {
             let matchedPartsJSON = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
 
             let titleMatched = title.map { SearchKeywords.firstHit(in: $0, terms: terms) != nil } ?? false
-            // [T-search-hit-line] The line that actually holds a keyword,
-            // not the matched message's generic preview (which often did
-            // not contain it, so nothing could be highlighted).
             var snippet = matchedPartsJSON.flatMap { searchSnippet(fromPartsJSON: $0, terms: terms) }
             if snippet == nil, matchedPartsJSON != nil, fallbackBudget > 0 {
                 fallbackBudget -= 1
                 snippet = olderSearchSnippet(sessionId: id, terms: terms, visibleOnly: visibleOnly)
             }
-            // [T-search-visible-only] Every result must show why it is one:
-            // a highlighted title or a line holding a keyword. A session whose
-            // only hits are in text the user never sees (a <system-reminder>,
-            // an opaque field on the legacy path) is not a result.
             guard titleMatched || snippet != nil else {
                 dropped += 1
                 continue

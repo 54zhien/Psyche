@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-not-asked-row] A user_ask call that preflight rejected (empty or
-// invalid arguments) never becomes a question. Its card used to fall through
-// to the "Waiting for your answer…" placeholder and stay there, above the
-// answered card of the model's retry, both live and after a reload.
-//
-//   [1] the shipping UserAskCardPhase (BEGIN/END block in UserAskCardView.swift)
-//       compiled with the real UserAskParser (UserAskCore block) and the real
-//       ToolBlockStatus (ChatModels.swift), driven by block states taken from
-//       the live preflight path and from a reload of the stored rows
-//   [2] source guards: the card body routes through the phase, the not-asked
-//       row reuses existing 18-locale strings, the status the phase reads is
-//       the one both paths set
-//
-// Run: swift UserAskCardPhaseTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

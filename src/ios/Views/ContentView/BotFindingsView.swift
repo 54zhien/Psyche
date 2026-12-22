@@ -1,6 +1,6 @@
 //
 //  BotFindingsView.swift
-//  Psyche - per-Bot findings list with resolve action
+//  Psyche
 //
 
 import SwiftUI

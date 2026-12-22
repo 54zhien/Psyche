@@ -2,19 +2,12 @@ import Foundation
 
 private let readableLogger = AppLogger(category: "ConfigReadable")
 
-// [T-config-readable] App-side half of the readable descriptions: id → name
-// resolution against the live stores, sentence assembly per formatter, and the
-// launch-time template validation. The pure pieces live in ConfigReadable.swift.
-//
-// Every sentence produced here is USER-FACING ONLY (confirm sheet + Logs →
-// Config Changes). Nothing here may be returned to the CLI or the model.
 
 // MARK: - Id → name
 
 @MainActor
 enum ConfigRefResolver {
-    /// The user-facing name of a record, frozen as literal text. Unknown ids
-    /// read "unknown model 1234abcd…" rather than disappearing.
+    /// The user-facing name of a record, frozen as literal text.
     static func name(_ kind: ConfigRefKind, _ id: String) -> ReadableArg {
         switch kind {
         case .modelEntry:
@@ -23,8 +16,6 @@ enum ConfigRefResolver {
             if let e = store.config.modelEntries.first(where: { $0.id == ref }) {
                 return .text(modelLabel(e))
             }
-            // A composite "<instance>/<model>" still names the model even
-            // after the entry is gone.
             if let slash = id.firstIndex(of: "/") {
                 let model = String(id[id.index(after: slash)...])
                 let inst = String(id[..<slash])
@@ -58,8 +49,8 @@ enum ConfigRefResolver {
         }
     }
 
-    /// "Claude Sonnet 5.5 (Anthropic(53))" — the model qualified by its
-    /// provider instance, so two instances of one model stay distinguishable.
+    /// "Claude Sonnet 5.5 (Anthropic(53))" - the model qualified by its provider instance, so two instances
+    /// of one model stay distinguishable.
     static func modelLabel(_ e: ModelEntry) -> String {
         let model = e.model.displayName.isEmpty ? e.model.id : e.model.displayName
         guard let label = instanceLabel(e.providerInstanceId) else { return model }
@@ -98,9 +89,7 @@ enum ConfigReadableRenderer {
 
     // MARK: Field writes (set / .append / .remove)
 
-    /// Sentences for one field write. `.append` / `.remove` arrive as the
-    /// whole old and new arrays, so the list diff describes them naturally.
-    /// Never fails: anything unexpected falls back to the generic sentence.
+    /// Sentences for one field write.
     static func forFieldWrite(_ field: ConfigField,
                               old: RedactedConfigValue,
                               new: RedactedConfigValue) -> ReadableSummary {
@@ -183,8 +172,8 @@ enum ConfigReadableRenderer {
         }
     }
 
-    /// One value → phrase for the value formatters; nil when the value does
-    /// not have the shape the formatter expects.
+    /// One value → phrase for the value formatters; nil when the value does not have the shape the
+    /// formatter expects.
     static func phraseFor(_ f: ConfigValueFormatter, _ v: ConfigValue) -> ReadableArg? {
         switch f {
         case .bool(let on, let off):
@@ -255,8 +244,8 @@ enum ConfigReadableRenderer {
         return ReadableLine("%1$@: %2$@", [phrase, .clauses(clauses)])
     }
 
-    /// Names merged by what they read as (two ids that name the same thing
-    /// count together), "×N" for repeats, the first few then "+N more".
+    /// Names merged by what they read as (two ids that name the same thing count together), "×N" for
+    /// repeats, the first few then "+N more".
     static func nameList(_ items: [ReadableCore.ListItem], _ name: (String) -> ReadableArg) -> ReadableArg {
         var order: [ReadableArg] = []
         var counts: [ReadableArg: Int] = [:]
@@ -311,9 +300,8 @@ enum ConfigReadableRenderer {
 
     // MARK: Launch validation
 
-    /// Logs every writable field still on the generic template and, in DEBUG,
-    /// stops on an enum label table that misses a case of its schema — the
-    /// strong reminder the plan asks for when a new setting lands.
+    /// Logs every writable field still on the generic template and, in DEBUG, stops on an enum label table
+    /// that misses a case of its schema - the strong reminder the plan asks for when a new setting lands.
     static func validateRegistry(_ r: ConfigRegistry) {
         var writable = 0
         var generic: [String] = []
@@ -349,8 +337,8 @@ enum ConfigReadableRenderer {
 // MARK: - Display
 
 extension ReadableSummary {
-    /// Rendered in the CURRENT UI language from `lines` (names stay as frozen
-    /// at write time); `text` if there are no lines.
+    /// Rendered in the CURRENT UI language from `lines` (names stay as frozen at write time); `text` if
+    /// there are no lines.
     var displayText: String {
         guard !lines.isEmpty else { return text }
         return lines.map { ReadableCore.render($0, localize: ConfigReadableRenderer.localize) }
@@ -359,7 +347,7 @@ extension ReadableSummary {
 }
 
 extension ThinkingLevel {
-    /// [T-config-readable] Raw value → the label keys `displayName` uses.
+    /// Raw value → the label keys `displayName` uses.
     static let readableLabels: [String: String] = [
         "off": "Off", "low": "Low", "medium": "Med", "high": "High",
         "xhigh": "XHigh", "max": "Max", "ultra": "Ultra",

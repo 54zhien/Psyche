@@ -164,7 +164,6 @@ enum BotAPIPrompt {
     }
 
     /// Wraps incoming Bot API message text in an explicit untrusted block.
-    /// Any embedded boundary tags are defused first.
     static func prompt(message: String, deliveryId: String, receivedAt: Date) -> String {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         return [
@@ -259,8 +258,8 @@ typealias BotThreadStatusProvider = @Sendable (_ botId: String, _ threadId: Stri
 typealias BotApprovalListProvider = @Sendable (_ botId: String, _ threadId: String) -> [BotApprovalPendingSnapshot]?
 typealias BotApprovalResolver = @Sendable (_ botId: String, _ threadId: String, _ approvalId: String?, _ allow: Bool) -> Bool
 
-/// One pending human approval, exposed to the Bot API without pulling
-/// `BotApprovalCenter` (or UIKit) into the standalone router module.
+/// One pending human approval, exposed to the Bot API without pulling `BotApprovalCenter` (or UIKit)
+/// into the standalone router module.
 struct BotApprovalPendingSnapshot: Equatable, Sendable {
     let approvalId: String
     let toolName: String
@@ -394,10 +393,8 @@ enum BotAPIRoute: Equatable, Sendable {
 
 // MARK: - Router
 
-/// Pure request pipeline for the Bot API door:
-/// `POST /hooks/api/bots/<id>/messages`, `GET /hooks/api/bots/<id>/messages?thread=...`,
-/// `GET /hooks/api/bots/<id>/status`, `GET /hooks/api/bots/<id>/approvals?thread=...`
-/// and `POST /hooks/api/bots/<id>/approvals`. No socket or HTTP server dependency.
+/// Pure request pipeline for the Bot API door: `POST /hooks/api/bots/<id>/messages`, `GET
+/// /hooks/api/bots/<id>/messages?
 final class BotAPIRouter: @unchecked Sendable {
     typealias Clock = @Sendable () -> Date
 
@@ -850,11 +847,8 @@ final class BotAPIRouter: @unchecked Sendable {
         )
     }
 
-    /// Persisted endpoints were created with `BotAPIFencePolicy.botAPIDefault`,
-    /// whose allowed paths predate `/approvals`. For that route, accept the
-    /// explicit approvals path when allowed; otherwise fall back to the
-    /// messages path for the same bot so default endpoints keep working while
-    /// deny-all / restricted policies still refuse.
+    /// Persisted endpoints were created with `BotAPIFencePolicy.botAPIDefault`, whose allowed paths predate
+    /// `/approvals`.
     private func approvalAwarePolicyDecision(
         endpoint: BotWebhookEndpoint,
         route: BotAPIRoute,
@@ -1034,8 +1028,7 @@ enum BotWebhookPayloadFilter {
         return nil
     }
 
-    /// Resolves a dotted payload path. A non-numeric segment applied to an
-    /// array traverses every element; a numeric segment indexes one element.
+    /// Resolves a dotted payload path.
     static func values(at segments: [String], in value: BotJSONValue) -> [BotJSONValue] {
         guard let head = segments.first else { return [value] }
         let rest = Array(segments.dropFirst())
@@ -1464,8 +1457,8 @@ enum BotWaitScheduler {
         }
     }
 
-    /// Applies one settle decision to one wait: records the ending notice when
-    /// decided, or updates error count / next check time otherwise.
+    /// Applies one settle decision to one wait: records the ending notice when decided, or updates error
+    /// count / next check time otherwise.
     static func nextCheck(after wait: BotWaitRecord, verdict: BotWaitVerdict?, now: Date) -> BotWaitRecord {
         var updated = wait
         guard updated.ending == nil else { return updated }
@@ -1494,9 +1487,8 @@ enum BotWaitScheduler {
         waits.filter { $0.ending == nil && now >= $0.nextCheckAt }
     }
 
-    /// Mirrors upstream's `startDueTimer` next-deadline calculation: ending
-    /// waits wake for follow-up retry (immediately when no retry is set); open
-    /// waits wake at the earlier of next check and expiry.
+    /// Mirrors upstream's `startDueTimer` next-deadline calculation: ending waits wake for follow-up retry
+    /// (immediately when no retry is set); open waits wake at the earlier of next check and expiry.
     static func nextWakeDate(_ waits: [BotWaitRecord], now: Date) -> Date? {
         var earliest: Date?
         for wait in waits {

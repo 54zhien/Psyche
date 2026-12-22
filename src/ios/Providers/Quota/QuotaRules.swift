@@ -1,11 +1,6 @@
 //
 //  QuotaRules.swift
-//  PsycheApp
-//
-//  [T-provider-quota] Pure rules over the quota model: percent derivation,
-//  freshness, pool / model status, snapshot merging, and the refresh / probe
-//  rate gates. No I/O, no UIKit, no app types — the standalone tests compile
-//  this file together with QuotaModels.swift.
+//  Psyche
 //
 
 import Foundation
@@ -13,14 +8,12 @@ import Foundation
 // MARK: - Percent (design §3 rules 3–4)
 
 extension QuotaAmounts {
-    /// `computed` utilization — only for capped pool kinds, a positive total,
-    /// and a used/remaining figure in the same amounts (hence the same unit).
+    /// `computed` utilization - only for capped pool kinds, a positive total, and a used/remaining figure
+    /// in the same amounts (hence the same unit).
     func computedUtilization(kind: QuotaPool.Kind, unlimited: Bool) -> QuotaUtilization? {
         guard !unlimited else { return nil }
         switch kind {
         case .spendCap, .allowance, .usageWindow: break
-        // Prepaid balances can be topped up without limit, and rate limits are
-        // not consumable quota: neither gets a percent.
         case .prepaidBalance, .rateLimit: return nil
         }
         guard let total, total > 0 else { return nil }
@@ -53,8 +46,7 @@ extension QuotaWindow {
 // MARK: - Freshness (design §8.4, adjusted to the 10-minute refresh decision)
 
 struct QuotaFreshnessPolicy: Sendable {
-    /// Active queries refresh at most every 10 minutes; anything younger than
-    /// this is shown as current.
+    /// Active queries refresh at most every 10 minutes; anything younger than this is shown as current.
     var activeFresh: TimeInterval = 15 * 60
     /// Balances / spend caps: shown greyed with "N min ago" up to this age.
     var activeAmountsStale: TimeInterval = 6 * 3600
@@ -118,7 +110,6 @@ enum QuotaStatusRules {
                               decidingWindowId: limited?.id, utilization: nil, freshness: freshness)
         }
 
-        // Windows: worst window wins; windows are never averaged.
         var best: (status: QuotaStatus, window: QuotaWindow, util: QuotaUtilization?)?
         for w in pool.windows where policy.freshness(of: w, now: now) != .expired {
             let u = w.utilization(poolKind: pool.kind, unlimited: pool.unlimited)
@@ -139,7 +130,6 @@ enum QuotaStatusRules {
             }
         }
 
-        // Non-windowed amounts.
         var amountStatus: QuotaStatus = .unknown
         var amountUtil: QuotaUtilization?
         if let amounts = pool.amounts {
@@ -158,8 +148,6 @@ enum QuotaStatusRules {
                 }
             case .spendCap, .allowance, .usageWindow:
                 if pool.unlimited {
-                    // [T-quota-low-dot] Checked first: an unlimited cap reporting
-                    // 0 "remaining" (no cap to subtract from) is not exhausted.
                     amountStatus = .available
                 } else if let u = amounts.computedUtilization(kind: pool.kind, unlimited: pool.unlimited) {
                     amountUtil = u
@@ -218,8 +206,7 @@ enum QuotaModelKey {
 }
 
 enum QuotaModelResolver {
-    /// The model's view over every pool that applies to it. Manual mappings are
-    /// passed separately and merged here, at read time only.
+    /// The model's view over every pool that applies to it.
     static func view(instanceId: String,
                      modelId: String,
                      subjectId: QuotaSubjectID?,
@@ -240,12 +227,9 @@ enum QuotaModelResolver {
             case .subject: applies = true
             case .model(let key): applies = QuotaModelKey.normalize(key) == modelKey
             case .modelFamily(let pattern): applies = QuotaModelKey.matches(pattern: pattern, key: modelKey)
-            // Products are not models: code-review style pools never bind to a model.
             case .product: applies = false
             }
             guard applies else { return }
-            // A pool that binds both as shared and model-specific (e.g. a manual
-            // mapping onto an account pool) is reported by its most specific binding.
             if let existing = chosen[b.poolKey] {
                 if specificity(b) > specificity(existing)
                     || (specificity(b) == specificity(existing) && b.evidence.rank > existing.evidence.rank) {
@@ -295,13 +279,8 @@ enum QuotaModelResolver {
 // MARK: - Merging snapshots (design §4.3 / §8.4)
 
 enum QuotaMerge {
-    /// Upsert a snapshot's pools by key (windows merged by id, newer wins) and
-    /// its bindings by (pool, target) (higher evidence wins).
-    ///
-    /// `authoritative` snapshots — a complete active query — also retire pools
-    /// the SAME adapter produced for this subject earlier but no longer returns
-    /// (e.g. a currency the account no longer holds), so a vanished balance is
-    /// not shown forever.
+    /// Upsert a snapshot's pools by key (windows merged by id, newer wins) and its bindings by (pool,
+    /// target) (higher evidence wins).
     static func ingest(_ snapshot: UpstreamQuotaSnapshot,
                        authoritative: Bool,
                        pools: inout [QuotaPoolKey: QuotaPool],
@@ -362,14 +341,10 @@ struct QuotaRefreshPolicy: Sendable {
     var normalInterval: TimeInterval = 10 * 60
     /// A user-forced refresh bypasses `normalInterval` but not this debounce.
     var forcedMinInterval: TimeInterval = 30
-    /// [T-quota-attention-refresh] A provider nobody is looking at (not the
-    /// current chat's model, not on a visible picker / group / quota row) is
-    /// refreshed at most this often. `normalInterval` applies only while it
-    /// is on screen.
+    /// A provider nobody is looking at (not the current chat's model, not on a visible picker / group /
+    /// quota row) is refreshed at most this often. `normalInterval` applies only while it is on screen.
     var unattendedInterval: TimeInterval = 60 * 60
-    /// Failure backoff steps (5 min → 60 min). Starts at 5 min so a failing
-    /// provider on screen cannot be retried in a tight loop: no automatic
-    /// request for one subject is ever sooner than 5 min after the last.
+    /// Failure backoff steps (5 min → 60 min).
     var backoff: [TimeInterval] = [300, 600, 1200, 1800, 3600]
     /// Capability probe: at most once per day per provider type + base URL.
     var capabilityProbeInterval: TimeInterval = 24 * 3600
@@ -379,7 +354,7 @@ struct QuotaRefreshPolicy: Sendable {
 
 enum QuotaRefreshDecision: Equatable, Sendable {
     case allowed
-    /// Retry-After from the server — binds forced refreshes too.
+    /// Retry-After from the server - binds forced refreshes too.
     case serverCooldown(until: Date)
     /// Normal 10-minute interval not yet elapsed.
     case tooSoon(until: Date)
@@ -387,17 +362,15 @@ enum QuotaRefreshDecision: Equatable, Sendable {
     case backoff(until: Date)
     /// Forced refresh within the debounce.
     case forcedDebounce(until: Date)
-    /// Credential rejected; automatic refresh stops until the key changes or
-    /// the user forces a refresh.
+    /// Credential rejected; automatic refresh stops until the key changes or the user forces a refresh.
     case credentialRejected
 
     var isAllowed: Bool { self == .allowed }
 }
 
 enum QuotaRefreshGate {
-    /// `attended` = the provider is on screen right now (or just came into
-    /// view): the normal interval applies. Otherwise the unattended hour does
-    /// too, counted from the last update by any source.
+    /// `attended` = the provider is on screen right now (or just came into view): the normal interval
+    /// applies.
     static func decide(_ record: QuotaRefreshRecord?, now: Date, forced: Bool,
                        policy: QuotaRefreshPolicy = QuotaRefreshPolicy(),
                        attended: Bool = true) -> QuotaRefreshDecision {
@@ -406,10 +379,6 @@ enum QuotaRefreshGate {
             return .serverCooldown(until: cooldown)
         }
         if forced {
-            // [T-quota-manual-refresh] Debounced only against the user's own
-            // previous manual refresh. An automatic request (the one a view
-            // fires when it opens, or the scheduler's) never blocks the button:
-            // a tap right after opening the quota sheet must go through.
             guard let lastForced = record.lastForcedAt else { return .allowed }
             let until = lastForced.addingTimeInterval(policy.forcedMinInterval)
             return until > now ? .forcedDebounce(until: until) : .allowed
@@ -441,11 +410,8 @@ enum QuotaRefreshGate {
         return r
     }
 
-    /// [T-quota-claude-subscription] Fresh data from a passive observation
-    /// (response headers) counts as a refresh for the scheduler: the next
-    /// automatic query waits `policy.normalInterval` from it. A server cooldown
-    /// and the forced-refresh debounce are left as they were, and so is a
-    /// pending backoff that runs longer.
+    /// Fresh data from a passive observation (response headers) counts as a refresh for the scheduler: the
+    /// next automatic query waits `policy.normalInterval` from it.
     static func recordObservation(_ record: QuotaRefreshRecord?, now: Date,
                                   policy: QuotaRefreshPolicy = QuotaRefreshPolicy()) -> QuotaRefreshRecord {
         var r = record ?? QuotaRefreshRecord(attemptedAt: .distantPast)
@@ -468,7 +434,6 @@ enum QuotaRefreshGate {
             r.serverCooldownUntil = retryAfter
             next = max(next, retryAfter)
         }
-        // Never retry a failure sooner than a success would have been.
         if error.kind == .notFound || error.kind == .unsupportedResponse {
             next = max(next, now.addingTimeInterval(policy.normalInterval))
         }
@@ -483,10 +448,6 @@ enum QuotaCapabilityGate {
     static func shouldProbe(_ record: QuotaCapabilityRecord?, now: Date, userRequested: Bool,
                             policy: QuotaRefreshPolicy = QuotaRefreshPolicy()) -> Bool {
         guard let record else { return true }
-        // [T-quota-manual-refresh] A manual refresh always re-checks a paused
-        // endpoint; repeated taps are debounced by the refresh gate's
-        // `forcedDebounce` (against the previous manual tap), not here —
-        // an automatic probe a few seconds earlier must not block the button.
         if userRequested { return true }
         return now.timeIntervalSince(record.probedAt) >= policy.capabilityProbeInterval
     }
@@ -495,13 +456,8 @@ enum QuotaCapabilityGate {
 // MARK: - Headline pool (design §9.3)
 
 enum QuotaHeadline {
-    /// The pool that best represents a subject in one short line: the worst
-    /// status first; when everything is fine, the busiest window, then a prepaid
-    /// balance, then a sized allowance. Rate limits never headline.
-    ///
-    /// [ISS-035] One exception to "worst first": an emptied money balance does
-    /// not headline while the same account still holds money in another
-    /// currency (see `withoutSpentCurrencyBalances`).
+    /// The pool that best represents a subject in one short line: the worst status first; when everything
+    /// is fine, the busiest window, then a prepaid balance, then a sized allowance.
     static func pick(_ pools: [QuotaPool], now: Date,
                      freshness: QuotaFreshnessPolicy = QuotaFreshnessPolicy(),
                      thresholds: QuotaThresholds = QuotaThresholds()) -> (pool: QuotaPool, status: PoolStatus)? {
@@ -527,34 +483,14 @@ enum QuotaHeadline {
         }
     }
 
-    /// A prepaid balance held as money (`.currency`), as opposed to credits or
-    /// relay quota units.
+    /// A prepaid balance held as money (`.currency`), as opposed to credits or relay quota units.
     static func isCurrencyBalance(_ pool: QuotaPool) -> Bool {
         guard pool.kind == .prepaidBalance, case .currency = pool.unit else { return false }
         return true
     }
 
-    /// [ISS-035] Removes the emptied money balances from a one-line choice when
-    /// another money balance of the same set still has funds (available or
-    /// low).
-    ///
-    /// Why: DeepSeek keeps one balance per currency, so an account with
-    /// CN¥7.62 and US$0.00 has an exhausted USD pool next to an available CNY
-    /// pool. Under "worst first", US$0.00 headlined and read as "no money
-    /// left", while the account-level dot (`QuotaLevelRules.level`, which
-    /// judges money balances together) correctly said otherwise.
-    ///
-    /// Scope, kept deliberately narrow:
-    /// - only `.prepaidBalance` pools in a currency; credits, spend caps,
-    ///   allowances and windows keep "worst first", so an exhausted window
-    ///   still headlines over any balance;
-    /// - a balance exhausted because the vendor rejected the account
-    ///   (`verdict == .rejected`) is never dropped: that is not a zero amount
-    ///   but a refusal, and it must stay visible;
-    /// - when every money balance is exhausted, nothing is dropped and the
-    ///   headline still says so.
-    /// Among several funded currencies the caller's usual ordering decides
-    /// (no exchange rate is applied here); the detail sheet lists them all.
+    /// [ISS-035] Removes the emptied money balances from a one-line choice when another money balance of
+    /// the same set still has funds (available or low).
     static func withoutSpentCurrencyBalances<T>(_ items: [T], pool: (T) -> QuotaPool?,
                                                 status: (T) -> QuotaStatus) -> [T] {
         func spent(_ item: T) -> Bool {

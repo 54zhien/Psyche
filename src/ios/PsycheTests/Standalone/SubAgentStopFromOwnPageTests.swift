@@ -1,16 +1,8 @@
 #!/usr/bin/env swift
-// [T-subagent-stop-from-own-page] Stopping a sub agent from its own page must
-// behave like stopping it from its card: no "cancelled" callback wakes the
-// parent. Field-reproduced on iPhone 11 (2026-09-26): cancelling sub agent B1
-// on its own session woke the parent with `status="cancelled"` and started a
-// new parent turn — the path a model uses to re-delegate what the user stopped.
-//
-// Run: swift SubAgentStopFromOwnPageTests.swift
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -38,18 +30,18 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-/// Model: a job's callback wakes the parent unless it was cancelled silently
-/// (then = none) or the parent is muted.
+/// Model: a job's callback wakes the parent unless it was cancelled silently (then = none) or the
+/// parent is muted.
 struct World {
     var thenArmed = true, parentMuted = false, parentWoken = false
     mutating func childLoopEnds() { if thenArmed && !parentMuted { parentWoken = true } }
 }
 print("══ [1] Stop from the child's own page ══")
 do {
-    var w = World()                    // OLD: child.cancel() only
+    var w = World()
     w.childLoopEnds()
     check("OLD: raw cancel() leaves the callback armed → parent woken with 'cancelled'", w.parentWoken)
-    var n = World()                    // NEW: registry path — mute + silent cancel
+    var n = World()
     n.parentMuted = true; n.thenArmed = false; n.childLoopEnds()
     check("NEW: parent muted and callback dropped → parent stays quiet", !n.parentWoken)
 }
@@ -67,8 +59,6 @@ check("the card uses it", card.contains("AgentJobRegistry.shared.stopSubAgentByU
 check("the vm routes a sub agent's own Stop through it, else plain cancel()",
       runner.contains("func stopByUser() {") && runner.contains("if isHelper, let sid = sessionId,")
       && runner.contains("AgentJobRegistry.shared.stopSubAgentByUser(\n               childSessionId: sid"))
-// [T-stop-confirm] 4: the composer Stop (setting off), its "Stop this task?"
-// dialog's Stop, Stop All and Stop & New Chat.
 check("composer Stop, its confirmation, Stop All and Stop & New Chat call stopByUser",
       chat.components(separatedBy: "vm.stopByUser()").count - 1 == 4)
 check("…and none of them calls a raw vm.cancel() any more",

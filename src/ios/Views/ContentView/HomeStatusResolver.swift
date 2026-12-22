@@ -1,19 +1,13 @@
 //
 //  HomeStatusResolver.swift
-//  Psyche - Home status-filter resolution for Bots and multi-Bot rooms
-//
-//  Resolves which Home status capsule (Working / Needs Reply / Paused / Idle /
-//  Failed / Scheduled) each Bot and room belongs to. The snapshot stores only
-//  value-type inputs so it is cheap to build once per Home body pass and can
-//  be unit-tested without touching the shared activity singletons.
+//  Psyche
 //
 
 import Foundation
 
 struct HomeStatusSnapshot {
-    /// Room activity entries older than this are ignored so a turn that died
-    /// with the app cannot pin a Bot or room to a busy state forever.
-    /// Matches the activity cutoff used by the avatar activity projection.
+    /// Room activity entries older than this are ignored so a turn that died with the app cannot pin a Bot
+    /// or room to a busy state forever.
     static let defaultActivityFreshness: TimeInterval = 180
 
     private let activeSessionIds: Set<String>
@@ -75,8 +69,7 @@ struct HomeStatusSnapshot {
         self.latestRoomActivityByBotId = latestByBot
     }
 
-    /// Builds a snapshot from the app's live activity sources. Call on the
-    /// main actor; the resulting value can be read from anywhere.
+    /// Builds a snapshot from the app's live activity sources.
     @MainActor
     static func live(
         bots: [BotProfile],
@@ -112,8 +105,6 @@ struct HomeStatusSnapshot {
     // MARK: - Classification
 
     /// Precedence: paused → needsReply → working → failed → scheduled → idle.
-    /// A Bot can carry several signals at once; the highest-precedence one
-    /// wins so filtering stays deterministic.
     func status(for bot: BotProfile) -> HomeFilterKind {
         if bot.isPaused { return .paused }
 
@@ -125,8 +116,7 @@ struct HomeStatusSnapshot {
         return .idle
     }
 
-    /// Active rounds/speakers win; otherwise the room's latest fresh activity
-    /// decides. Paused and scheduled have no room-level signal.
+    /// Active rounds/speakers win; otherwise the room's latest fresh activity decides.
     func status(for room: BotRoom) -> HomeFilterKind {
         if activeRoundRoomIds.contains(room.id) || activeSpeakerByRoom[room.id] != nil {
             return .working
@@ -177,7 +167,6 @@ struct HomeStatusSnapshot {
     }
 
     private func isFresh(_ entry: BotRoomActivityEntry) -> Bool {
-        // Entries persisted without a usable timestamp (decoded as 0) are stale.
         guard entry.at > 0 else { return false }
         let age = now - entry.at
         return age >= -5 && age <= activityFreshness

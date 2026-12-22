@@ -2,17 +2,8 @@ import Foundation
 
 private let logger = AppLogger(category: "Bashism")
 
-/// Detects busybox-ash-incompatible bash syntax in a script so `shell_execute`
-/// can transparently install + switch to bash only when needed
-/// (T-bash-on-demand). Rules and their fix hints live in the shared JSON
-/// (`bashism_rules.json`, also loaded by Android) — this type is only the
-/// matching engine.
-///
-/// Algorithm (design §1):
-///   1. strip heredoc BODIES (they are data — python/awk/SQL — not shell
-///      syntax; scanning them caused the F1 false-positive storm),
-///   2. line-by-line regex scan of the remaining shell-layer text,
-///   3. 50ms wall-clock fuse (fail-open) + 4KB per-line cap (M2 ReDoS guard).
+/// Detects busybox-ash-incompatible bash syntax in a script so `shell_execute` can transparently
+/// install + switch to bash only when needed (T-bash-on-demand).
 enum BashismDetector {
 
     enum Tier: String { case S, E, T1 }
@@ -26,10 +17,10 @@ enum BashismDetector {
     }
 
     struct Hit {
-        let line: Int          // 1-based, into the ORIGINAL script
+        let line: Int
         let ruleName: String
         let tier: Tier
-        let matchedText: String  // sanitized + truncated snippet of the hit line
+        let matchedText: String
         let behaviorNote: String
         let fixHint: String
     }
@@ -38,8 +29,8 @@ enum BashismDetector {
         let hits: [Hit]
         /// Any hit at all → confirm/install bash.
         var needsBash: Bool { !hits.isEmpty }
-        /// A hit that requires switching the interpreter to bash (S or E, not
-        /// the T1 "script already asks for bash" case).
+        /// A hit that requires switching the interpreter to bash (S or E, not the T1 "script already asks for
+        /// bash" case).
         var mustSwitchInterpreter: Bool { hits.contains { $0.tier == .S || $0.tier == .E } }
         var hasSilent: Bool { hits.contains { $0.tier == .S } }
     }
@@ -80,17 +71,16 @@ enum BashismDetector {
 
     // MARK: - Heredoc stripping (F1)
 
-    /// Returns each original line paired with the text to scan; heredoc-body
-    /// lines (and the delimiter lines) are returned as nil so they are skipped
-    /// while line numbers stay aligned to the original script.
+    /// Returns each original line paired with the text to scan; heredoc-body lines (and the delimiter
+    /// lines) are returned as nil so they are skipped while line numbers stay aligned to the original
+    /// script.
     static func shellLayerLines(_ script: String) -> [(line: Int, text: String?)] {
         let lines = script.components(separatedBy: "\n")
         var out: [(Int, String?)] = []
         var i = 0
         while i < lines.count {
             let line = lines[i]
-            out.append((i + 1, line))  // opening line IS shell-layer
-            // Collect every heredoc delimiter opened on this line, in order.
+            out.append((i + 1, line))
             let ns = line as NSString
             var delims: [String] = []
             for m in heredocOpen.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
@@ -101,10 +91,10 @@ enum BashismDetector {
             i += 1
             for delim in delims {
                 while i < lines.count && lines[i].trimmingCharacters(in: .whitespaces) != delim {
-                    out.append((i + 1, nil))  // body line — do not scan
+                    out.append((i + 1, nil))
                     i += 1
                 }
-                if i < lines.count {   // the delimiter line itself
+                if i < lines.count {
                     out.append((i + 1, nil))
                     i += 1
                 }

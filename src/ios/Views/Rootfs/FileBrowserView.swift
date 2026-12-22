@@ -1,8 +1,6 @@
 //
 //  FileBrowserView.swift
-//  PsycheApp
-//
-//  File browser for exploring and exporting files from the rootfs
+//  Psyche
 //
 
 import SwiftUI
@@ -36,10 +34,7 @@ struct FileBrowserView: View {
     @AppStorage("fileBrowser.sortKey") private var sortKeyRaw: String = FileSortKey.name.rawValue
     @AppStorage("fileBrowser.sortAscending") private var sortAscending: Bool = true
     @AppStorage("fileBrowser.foldersFirst") private var foldersFirst: Bool = true
-    /// Show files whose name starts with `.` (and macOS-flagged hidden
-    /// items). Off by default so the listing matches typical Unix `ls`
-    /// behaviour; persisted across app launches via UserDefaults.
-    /// (T-hidden-files 74b70818)
+    /// Show files whose name starts with `.` (and macOS-flagged hidden items).
     @AppStorage("fileBrowser.showHidden") private var showHidden: Bool = false
     @State private var exportingFile: FileItem?
     @State private var showExportSheet = false
@@ -50,12 +45,10 @@ struct FileBrowserView: View {
     @State private var moveOrCopyMode: MoveOrCopyMode = .move
     @State private var successMessage = ""
     @State private var showSuccess = false
-    /// Lightweight "Copied" toast for Copy Absolute Path. Separate from
-    /// `showSuccess` (which drives a blocking .alert for move/copy-to); this
-    /// is a self-dismissing capsule. [T-ios-copy-abs-path-copied-toast]
+    /// Lightweight "Copied" toast for Copy Absolute Path.
     @State private var copiedToast = false
-    /// [T-browser-download-ux-v2] Filename to scroll to and briefly highlight
-    /// after the first listing loads (downloads panel "Show in Files").
+    /// Filename to scroll to and briefly highlight after the first listing loads (downloads panel "Show in
+    /// Files").
     private let highlightFileName: String?
     private let showsCloseButton: Bool
     private let usesCompactBreadcrumb: Bool
@@ -163,7 +156,6 @@ struct FileBrowserView: View {
                 standardBreadcrumb
             }
 
-            // File list
             if viewModel.isLoading {
                 Spacer()
                 ProgressView("Loading...")
@@ -216,8 +208,6 @@ struct FileBrowserView: View {
                                 showCopiedToast()
                             }
                             .id(item.id)
-                            // [T-browser-download-ux-v2] Transient locate
-                            // highlight (downloads panel "Show in Files").
                             .listRowBackground(
                                 highlightActive && item.name == highlightFileName
                                     ? PsycheColors.bgProgressTrack
@@ -239,7 +229,6 @@ struct FileBrowserView: View {
         .background(PsycheColors.bgCanvas)
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
-        // [T-ios-copy-abs-path-copied-toast] Self-dismissing "Copied" capsule.
         .overlay(alignment: .bottom) {
             if copiedToast {
                 PsycheLabel(AppLocalized("Copied"), icon: .checkCircleFilled, iconSize: 16)
@@ -261,13 +250,6 @@ struct FileBrowserView: View {
                     }
                 }
             }
-            // T-hidden-files a3e7f1d0: trailing toolbar collapsed to a
-            // single ⋯ menu. Previously surfaced Sort / Import (+) /
-            // Parent-dir (up.doc) as three separate buttons; users
-            // ignored the menu icon, accidentally tapped Import while
-            // trying to switch sort, etc. All functional actions now live
-            // under one entry point so the chrome stays consistent with
-            // the rest of the app's "... overflow" pattern.
             ToolbarItem(placement: .navigationBarTrailing) {
                 moreMenu
             }
@@ -354,7 +336,6 @@ struct FileBrowserView: View {
     }
 
     /// Show the "Copied" toast and auto-dismiss it after ~1.5s.
-    /// [T-ios-copy-abs-path-copied-toast]
     private func showCopiedToast() {
         copiedToast = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -362,9 +343,8 @@ struct FileBrowserView: View {
         }
     }
 
-    /// [T-browser-download-ux-v2] Scroll to `highlightFileName` once the
-    /// listing contains it, then flash the row background and let it fade.
-    /// One-shot: later listing refreshes (sort changes, edits) don't re-jump.
+    /// Scroll to `highlightFileName` once the listing contains it, then flash the row background and let it
+    /// fade.
     private func locateHighlightTarget(proxy: ScrollViewProxy) {
         guard let target = highlightFileName, !didLocateHighlight,
               let item = viewModel.items.first(where: { $0.name == target }) else { return }
@@ -384,18 +364,12 @@ struct FileBrowserView: View {
         let listingChanged = viewModel.showHidden != showHidden
         viewModel.showHidden = showHidden
         viewModel.updateSort(key: currentSortKey, ascending: sortAscending, foldersFirst: foldersFirst)
-        // Toggling showHidden changes which entries appear in the listing,
-        // not just the sort order — reload from disk so newly-included /
-        // newly-excluded dotfiles surface immediately.
         if listingChanged {
             viewModel.loadItems()
         }
     }
 
-    /// Trailing-toolbar `⋯` menu. Holds every functional action so the
-    /// toolbar stays at one entry point. Order: navigation (go-to-parent
-    /// when applicable) → create/import → display options (sort, hidden
-    /// files). T-hidden-files a3e7f1d0.
+    /// Trailing-toolbar `⋯` menu.
     private var moreMenu: some View {
         Menu {
             if viewModel.canGoBack {
@@ -488,7 +462,6 @@ private func richPreviewKind(for item: FileItem) -> RichPreviewKind {
          "env", "dockerfile", "makefile", "mk", "cmake", "patch", "diff":
         return .text
     default:
-        // Files with no extension often are text (Dockerfile, Makefile, README, LICENSE).
         if ext.isEmpty {
             let name = url.lastPathComponent.lowercased()
             if ["dockerfile", "makefile", "readme", "license", "licence",
@@ -583,22 +556,6 @@ private struct MarkdownFilePreview: View {
         .toolbar {
             if case .loaded = loadState {
                 ToolbarItem(placement: .topBarLeading) {
-                    // Single toggle button, NOT a segmented Picker.
-                    //
-                    // A `.segmented` Picker asks for the width of all its
-                    // segments, but a toolbar item on iOS 26's Liquid Glass
-                    // bar is laid out as one round glass button. The control
-                    // got squeezed into that circular slot and drew both
-                    // segments on top of each other — the reported "two
-                    // overlapping, distorted icons" (screenshot
-                    // /tmp/md_preview_toggle_bug.jpg), not an animation stuck
-                    // mid-transition.
-                    //
-                    // A plain Button showing ONE icon is what a toolbar slot
-                    // is shaped for, and it matches the icon-swap toggles
-                    // used elsewhere in the app. The icon shows the mode you
-                    // will switch TO, which is the convention for a toggle
-                    // that has no separate label.
                     Button {
                         renderMode = (renderMode == .rendered) ? .source : .rendered
                     } label: {
@@ -627,9 +584,6 @@ private struct MarkdownFilePreview: View {
             }
         }.value
         if case .loaded(let text) = result {
-            // Rough pre-render formula count so we can correlate the
-            // MathRenderScheduler burst log below with a specific file
-            // when triaging slow previews.
             let inlineDollars = text.reduce(0) { $0 + ($1 == "$" ? 1 : 0) }
             let blockMarkers = text.components(separatedBy: "$$").count / 2
             let inlineApprox = max(0, inlineDollars - blockMarkers * 2) / 2
@@ -647,9 +601,6 @@ private struct HTMLFilePreview: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        // [T-ios-psycheurl-cross-session-isolation] Bind psyche:// to the session
-        // that owns the previewed file (when it lives under one); there is no
-        // shared handler and no cross-session fallback any more.
         let sessionId = PsycheURLScope.sessionId(containing: url, under: AIChatViewModel.psychePersistentBase)
         config.setURLSchemeHandler(PsycheURLSchemeHandler(sessionId: sessionId), forURLScheme: "psyche")
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -693,7 +644,6 @@ private struct TextFilePreview: View {
 
     private func load() async {
         let url = self.url
-        // Cap at 2 MB for safety — large files fall through to QuickLook elsewhere.
         let result: MarkdownFilePreview.LoadState = await Task.detached(priority: .userInitiated) {
             do {
                 let handle = try FileHandle(forReadingFrom: url)
@@ -854,8 +804,7 @@ private struct FileBrowserRow: View {
     let onExport: () -> Void
     let onMove: () -> Void
     let onCopy: () -> Void
-    /// Called after the guest path is placed on the clipboard, so the parent
-    /// can show the "Copied" toast. [T-ios-copy-abs-path-copied-toast]
+    /// Called after the guest path is placed on the clipboard, so the parent can show the "Copied" toast.
     var onCopiedPath: () -> Void = {}
 
     @State private var showAddWebApp = false
@@ -870,11 +819,6 @@ private struct FileBrowserRow: View {
         FileItemRow(item: item, onTap: onTap, onExport: onExport)
             .contextMenu {
                 Button {
-                    // [T-ios-file-context-copy-abs-path] Copy the file's guest
-                    // absolute path (e.g. /var/psyche/workspace/.../L3_0001.png)
-                    // to the system clipboard. displayPath() is the same
-                    // host-URL → guest-path mapping the breadcrumb uses, so we
-                    // reuse it instead of reconstructing the path by hand.
                     UIPasteboard.general.string = viewModel.displayPath(for: item.url)
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onCopiedPath()
@@ -893,9 +837,6 @@ private struct FileBrowserRow: View {
                         PsycheLabel("Export", icon: .share)
                     }
                     if isHTML {
-                        // WebApp entry point — file browser surfaces both
-                        // shared and mounted folders, so this single hook
-                        // covers two of the three required entry points.
                         Button {
                             showAddWebApp = true
                         } label: {
@@ -917,9 +858,6 @@ private struct FileBrowserRow: View {
                 }
             }
             .sheet(isPresented: $showAddWebApp) {
-                // The browser exposes already-resolved host URLs via
-                // FileItem.url, so we hand the URL straight to the sheet
-                // without going through psyche:// resolution.
                 WebAppAddToHomeSheet(htmlURL: item.url, sourceSessionId: nil)
             }
     }
@@ -934,7 +872,6 @@ struct FileItemRow: View {
 
     var body: some View {
         HStack(spacing: PsycheSpacing.md) {
-            // Colorful file-type / folder vector icon
             ZStack(alignment: .bottomLeading) {
                 PsycheFileTypeIconView(fileName: item.name, isDirectory: item.isDirectory, size: 28)
                     .frame(width: 34, height: 34)
@@ -947,7 +884,6 @@ struct FileItemRow: View {
                 }
             }
 
-            // Name and info
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(item.name)
                     .font(PsycheTypography.bodyLarge)
@@ -972,7 +908,6 @@ struct FileItemRow: View {
 
             Spacer()
 
-            // Export button for files
             if !item.isDirectory {
                 Button(action: onExport) {
                     PsycheIconView(systemName: "square.and.arrow.up")
@@ -982,7 +917,6 @@ struct FileItemRow: View {
                 .accessibilityLabel(Text("Export"))
             }
 
-            // Chevron for directories
             if item.isDirectory {
                 PsycheIconView(systemName: "chevron.right")
                     .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
@@ -1000,21 +934,12 @@ struct FileItemRow: View {
 
 // MARK: - Document Export View
 
-/// [T-file-browser-export-share-sheet] Presents the SYSTEM share sheet for a
-/// file, so the user chooses what to do (Save to Files, AirDrop, open in
-/// another app, …) rather than being forced straight into the Files "save to"
-/// picker. Previously this used `UIDocumentPickerViewController(forExporting:)`,
-/// which can ONLY save to Files — the reported "分享按钮实际是保存" behavior.
-///
-/// The source lives on the rootfs/fakefs, which isn't a stable URL the share
-/// extensions can read, so we stage a copy in tmp first (mirrors the old
-/// export path), then hand it to `UIActivityViewController` (reusing
-/// `PsycheShareSheet.sanitizedShareURL` for the ShareKit UTI crash mitigation).
+/// Presents the SYSTEM share sheet for a file, so the user chooses what to do (Save to Files, AirDrop,
+/// open in another app, …) rather than being forced straight into the Files "save to" picker.
 struct DocumentExportView: UIViewControllerRepresentable {
     let fileURL: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        // Stage a stable copy in tmp so the share target can read it.
         let staged = FileManager.default.temporaryDirectory
             .appendingPathComponent(fileURL.lastPathComponent)
         try? FileManager.default.removeItem(at: staged)

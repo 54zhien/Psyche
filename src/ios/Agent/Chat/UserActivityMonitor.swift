@@ -1,18 +1,6 @@
 //
 //  UserActivityMonitor.swift
-//  PsycheApp
-//
-//  [T-always-on] Tells AlwaysOnController when the user last did something,
-//  so it can tell "watching the task" from "put the phone down".
-//
-//  Touches: a gesture recognizer on every app window that only observes. It
-//  never recognizes, never cancels or delays touches and runs simultaneously
-//  with every other recognizer, so no existing interaction changes. Sheets live
-//  in the same window, so they are covered too.
-//  Typing: the system keyboard runs in another process and its key taps never
-//  reach our windows, so text changes and keyboard frame changes count too.
-//  Windows that adopt AlwaysOnExcludedWindow (the Always On overlay itself) are
-//  skipped: a tap there is handled by the overlay.
+//  Psyche
 //
 
 import UIKit
@@ -34,7 +22,6 @@ final class UserActivityMonitor {
         self.onActivity = onActivity
         installOnAllWindows()
         let center = NotificationCenter.default
-        // New windows (a scene connecting, the keyboard's host window, alerts).
         observers.append(center.addObserver(forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
                 guard let window = note.object as? UIWindow else { return }
@@ -93,12 +80,12 @@ final class ActivityObservingGestureRecognizer: UIGestureRecognizer, UIGestureRe
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        onTouch()   // a long drag or scroll is activity the whole time
+        onTouch()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         onTouch()
-        state = .failed   // never recognizes; failing lets UIKit reset it
+        state = .failed
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {

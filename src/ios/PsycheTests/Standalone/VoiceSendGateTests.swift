@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-voice-send-lock] Tapping Send while voice input is still recording stops
-// the mic, waits for recognition, and only then sends. That can take seconds,
-// and the send button looked and behaved as if nothing had happened, so users
-// tapped it again.
-//
-// Now the button is busy (not tappable) for exactly that wait and for nothing
-// else. It can never stay that way: every end of the wait - sent, a failed
-// transcription, the time limit, the user cancelling, editing the text,
-// starting to record again, leaving voice mode or the chat - goes through one
-// function with the attempt it belongs to. A late callback of an attempt that
-// already ended does nothing: it cannot send a second message and it cannot
-// lock the button again.
-//
-// [1] runs the shipping gate (VoiceSendGate, lifted as text) through those
-//     sequences with a driver shaped like VoiceInputViewModel's wait.
-// [2] pins the wiring in the shipping sources.
-//
-// Run: swift VoiceSendGateTests.swift
 import Foundation
 
 var failures = 0
@@ -213,7 +195,7 @@ check("one function ends a wait: gate first, then the lock, then the completion 
       && conclude.contains("finishCompletion = nil"))
 check("the lock is set in one place and cleared in one place",
       vmCode.components(separatedBy: "isFinishingForSend = true").count - 1 == 1
-      && vmCode.components(separatedBy: "isFinishingForSend = false").count - 1 == 2   // the declaration's initial value + concludeFinishForSend
+      && vmCode.components(separatedBy: "isFinishingForSend = false").count - 1 == 2
       && vmCode.contains("@Published private(set) var isFinishingForSend = false"))
 
 func starts(_ marker: String, with call: String) -> Bool {

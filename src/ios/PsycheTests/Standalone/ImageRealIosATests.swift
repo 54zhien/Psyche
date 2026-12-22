@@ -1,31 +1,4 @@
 #!/usr/bin/env swift
-// [T-image-real-seams] iOS-A: user-attachment images, through the REAL function.
-//
-// send() and the queued-prompt path (processAttachments) now share
-// `AIChatViewModel.inlineAttachmentImage(_:ext:route:)` and
-// `attachmentImageOverflowsMessage(cumulativeImageBytes:compressedB64:)`, defined
-// between `// BEGIN InlineAttachmentImage` / `// END InlineAttachmentImage` in
-// AIChatViewModel+Send.swift. This driver compiles that block VERBATIM
-// (no anchor slicing of the logic under test) and runs it on generated
-// images: S3 (camera), S4 (photo-library picks), S6 (queue vs send), P-i5 and
-// the live half of P-i7.
-//
-// The function's own dependencies live in files outside iOS-A's scope
-// (AIChatViewModel+Misc.swift, +RequestBudget.swift, AIChatViewModel.swift), so
-// they are lifted from the current source by declaration and compiled next
-// to it: resizedImageData, compressedImageDataUnderBudget, jpegEncode,
-// downsampledCameraJPEG, estimatedBase64Length, rawBytesForBase64Budget,
-// kPerImageMaxBytes, kMessageImageMaxBytes. A missing declaration fails as
-// DRIFT. They are AIChatViewModel statics, so the harness supplies an empty
-// `AIChatViewModel` class to hang them on.
-//
-// Characterization assertions pin today's behaviour (including the two route
-// differences, which this round must not change); desired behaviour that is
-// still missing is reported as KNOWN GAP and does not fail the run.
-//
-// Built for Mac Catalyst (UIKit / ImageIO as on iOS). Cached by content hash.
-// Run: swift src/ios/PsycheTests/Standalone/ImageRealIosATests.swift
-// IOSA_JSON=<path> exports every measured value.
 import Foundation
 import CryptoKit
 
@@ -63,8 +36,8 @@ func block(_ src: String, _ name: String) -> String? {
     return String(src[b.lowerBound..<e.upperBound])
 }
 
-/// A declaration starting at the line containing `signature`: one line for a
-/// `let`, through the matching brace for a func (strings and comments skipped).
+/// A declaration starting at the line containing `signature`: one line for a `let`, through the
+/// matching brace for a func (strings and comments skipped).
 func declaration(_ src: String, _ signature: String) -> String? {
     guard let hit = src.range(of: signature) else { return nil }
     let lineStart = src[..<hit.lowerBound].lastIndex(of: "\n").map { src.index(after: $0) } ?? src.startIndex

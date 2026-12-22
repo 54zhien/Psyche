@@ -1,13 +1,6 @@
 //
 //  VideoAttachment.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Attachments.
-//
-//  Markdown video link: a thumbnail card. Taps are handled by VideoTapGesture
-//  in Media/MediaPreviewPresentation.swift.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -19,9 +12,8 @@ import UIKit
 
 // MARK: - Video Attachment
 
-/// [T-swift6-unchecked-sendable] Same contract as ImageAttachment: the
-/// detached thumbnail task reads entry data and hops to the main actor for
-/// every write.
+/// Same contract as ImageAttachment: the detached thumbnail task reads entry data and hops to the main
+/// actor for every write.
 final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
     let source: String
     let theme: SelectableMarkdownTheme
@@ -46,10 +38,8 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
 
     private static let placeholderHeight: CGFloat = 200
 
-    /// [T-video-squish-evidence] Last branch `attachmentBounds` answered from,
-    /// so the log shows each TRANSITION (placeholder → probed → thumbnail)
-    /// exactly once instead of once per TextKit probe. Value: 0 placeholder,
-    /// 1 recorded-size, 2 thumbnail.
+    /// Last branch `attachmentBounds` answered from, so the log shows each TRANSITION (placeholder → probed
+    /// → thumbnail) exactly once instead of once per TextKit probe.
     private var lastBoundsBranch: Int = -1
 
     override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect, glyphPosition position: CGPoint, characterIndex charIndex: Int) -> CGRect {
@@ -58,14 +48,8 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
             let aspect = thumb.size.height / max(thumb.size.width, 1)
             let h = min(width * aspect, UIScreen.main.bounds.height / 2)
             logBoundsBranch(2, height: h + 24, aspect: aspect, width: width)
-            // +24 for filename label below
             return CGRect(x: 0, y: 0, width: lineFrag.width, height: h + 24)
         }
-        // [T-ios-video-squish] No thumbnail yet — use the recorded display
-        // size (track-metadata probe or a previous run's thumbnail) so a
-        // portrait video's placeholder already has the right aspect ratio
-        // instead of the fixed 200pt box. Mirrors ImageAttachment's
-        // recorded-size fallback (8f9ffc437).
         if let known = NativeMediaImageCache.shared.size(forSource: source),
            known.width > 0 {
             let aspect = known.height / known.width
@@ -73,10 +57,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
             logBoundsBranch(1, height: h + 24, aspect: aspect, width: width)
             return CGRect(x: 0, y: 0, width: lineFrag.width, height: h + 24)
         }
-        // [T-attach-bounds-probe-kick] Same closed loop as ImageAttachment: with
-        // no thumbnail and no recorded size this branch returns 200pt and kicks
-        // nothing, so the track-metadata probe (which lives in the thumbnail
-        // load) never runs and the next pass lands here again. Ask for it.
         if lineFrag.width < ImageAttachment.unconstrainedProbeWidth {
             Self.kickTrackProbe(source: source)
         }
@@ -84,9 +64,8 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
         return CGRect(x: 0, y: 0, width: lineFrag.width, height: Self.placeholderHeight)
     }
 
-    /// [T-attach-bounds-probe-kick] See `ImageAttachment.kickHeaderProbe` — same
-    /// once-per-source, off-the-layout-pass contract, reading video track
-    /// metadata instead of an image header.
+    /// See `ImageAttachment.kickHeaderProbe` - same once-per-source, off-the-layout-pass contract, reading
+    /// video track metadata instead of an image header.
     private static let probeKickedLock = NSLock()
     private static var probeKicked: Set<String> = []
 
@@ -105,17 +84,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
     }
 
     /// Record a video's display size from container metadata.
-    ///
-    /// Track metadata (naturalSize + preferredTransform) is read from the
-    /// container header — far lighter than AVAssetImageGenerator, which spins up
-    /// a decoder for a real frame. Recording it lets attachmentBounds return the
-    /// true aspect ratio while the (slow) thumbnail is still cooking — the
-    /// 8f9ffc437 header-probe idea applied to video. Orientation is handled by
-    /// applying preferredTransform (portrait phone captures store a landscape
-    /// naturalSize + 90° transform).
-    ///
-    /// Idempotent: no-op once a size is recorded, so the two callers (thumbnail
-    /// load and the bounds kick) cannot double-publish.
     private static func probeAndPublishTrackSize(asset: AVAsset, src: String, via: String) async {
         guard NativeMediaImageCache.shared.size(forSource: src) == nil,
               let track = try? await asset.loadTracks(withMediaType: .video).first,
@@ -131,12 +99,7 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
         }
     }
 
-    /// [T-video-squish-evidence] The 200-vs-real-height fact, with a
-    /// timestamp. Emitted only when the answering branch CHANGES, so a burst
-    /// of TextKit probes costs one line, not dozens. Pair with
-    /// `[PsycheVideo][Probe]` (when the size became known) and
-    /// `[AttachmentSize] clear` (when the cell was asked to re-measure) to
-    /// see whether the correction was late, or swallowed.
+    /// The 200-vs-real-height fact, with a timestamp.
     private func logBoundsBranch(_ branch: Int, height: CGFloat, aspect: CGFloat, width: CGFloat) {
         guard branch != lastBoundsBranch else { return }
         lastBoundsBranch = branch
@@ -149,10 +112,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
         isLoading = true
 
         let src = source
-        // [T-video-squish-evidence] START of the async probe+thumbnail work.
-        // The gap between this line and the first `[PsycheVideo][Bounds]`
-        // placeholder line is how long TextKit laid out at 200pt before the
-        // probe was even kicked off.
         imgLogger.info("[PsycheVideo][LoadStart] sizeKnown=\(NativeMediaImageCache.shared.size(forSource: src) != nil) src=\(src)")
         Task.detached(priority: .userInitiated) {
             var fileURL: URL?
@@ -167,7 +126,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
                 return
             }
 
-            // Check thumbnail cache
             let cacheKey = fileURL.path
             if let cached = NativeMediaImageCache.shared.image(for: "thumb:" + cacheKey) {
                 await MainActor.run {
@@ -175,13 +133,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
                     self.resolvedURL = fileURL
                     self.isLoading = false
                     self.onLoad?()
-                    // Cell-side height re-measure: attachmentBounds now returns
-                    // aspect-fit height instead of the 200pt placeholder, so
-                    // the surrounding cell must invalidate its cached height.
-                    // Without this, the cell stays at the placeholder height
-                    // until some unrelated event (scroll, reconfigure) forces
-                    // a re-measure (the "appears half-rendered, then snaps
-                    // 10s later" bug).
                     NotificationCenter.default.post(name: .psycheAttachmentSizeChanged, object: src)
                 }
                 return
@@ -189,15 +140,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
 
             let asset = AVAsset(url: fileURL)
 
-            // [T-ios-video-squish] Probe the video track's display size BEFORE
-            // generating the thumbnail. Track metadata (naturalSize +
-            // preferredTransform) is read from the container header — far
-            // lighter than AVAssetImageGenerator, which spins up a decoder for
-            // a real frame. Recording it now lets attachmentBounds return the
-            // true aspect ratio while the (slow) thumbnail is still cooking —
-            // the 8f9ffc437 header-probe idea applied to video. Orientation is
-            // handled by applying preferredTransform (portrait phone captures
-            // store a landscape naturalSize + 90° transform).
             await Self.probeAndPublishTrackSize(asset: asset, src: src, via: "thumbnail-load")
 
             let generator = AVAssetImageGenerator(asset: asset)
@@ -209,14 +151,10 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
                 let (cgImage, _) = try await generator.image(at: .zero)
                 thumb = UIImage(cgImage: cgImage)
             } catch {
-                // Fallback: no thumbnail
             }
 
             if let thumb {
                 NativeMediaImageCache.shared.set(thumb, for: "thumb:" + cacheKey)
-                // Durable size record (the in-memory thumb cache dies on cold
-                // start; the recorded size persists in UserDefaults). Also
-                // covers assets whose track probe failed.
                 NativeMediaImageCache.shared.recordSize(thumb.size, forSource: src)
             }
 
@@ -256,21 +194,18 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
         thumbView.clipsToBounds = true
         container.addSubview(thumbView)
 
-        // Dark overlay
         let overlay = UIView(frame: thumbView.frame)
         overlay.backgroundColor = UIColor.black.withAlphaComponent(0.3)
         overlay.layer.cornerRadius = 8
         overlay.clipsToBounds = true
         container.addSubview(overlay)
 
-        // Play icon
         let playIcon = UIImageView(image: PsycheIcon.uiImage(for: "play.circle.fill", pointSize: 44))
         playIcon.tintColor = .white.withAlphaComponent(0.9)
         playIcon.sizeToFit()
         playIcon.center = CGPoint(x: maxWidth / 2, y: h / 2)
         container.addSubview(playIcon)
 
-        // Filename label with film icon
         let filename = source.components(separatedBy: "/").last ?? source
         let filmIcon = UIImageView(image: PsycheIcon.uiImage(for: "film", pointSize: 10))
         filmIcon.tintColor = .secondaryLabel
@@ -285,7 +220,6 @@ final class VideoAttachment: NSTextAttachment, @unchecked Sendable {
         label.frame = CGRect(x: 18, y: h + 4, width: maxWidth - 18, height: 16)
         container.addSubview(label)
 
-        // Tap to play
         container.isUserInteractionEnabled = true
         let tap = VideoTapGesture(target: nil, action: nil)
         tap.fileURL = resolvedURL

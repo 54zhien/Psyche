@@ -1,11 +1,6 @@
 //
 //  SkillStore.swift
-//  PsycheApp
-//
-//  Manages AI skill (SKILL.md) lifecycle: import, storage, session overrides,
-//  and system prompt injection.  All metadata is stored in a SQLite database
-//  (skills.db) so SKILL.md files stay untouched and compatible with the
-//  official Anthropic skill format.
+//  Psyche
 //
 
 import Foundation
@@ -18,11 +13,11 @@ import zlib
 // BEGIN SkillImportSource
 enum SkillImportSource: Codable, Equatable {
     case url(String)
-    case file       // imported via file picker / paste
-    case bundled     // shipped with app
-    case session     // created by the AI agent during a chat session
+    case file
+    case bundled
+    case session
 
-    /// Encode to a simple string for DB storage: "url:<value>", "file", "bundled", "session"
+    /// Encode to a simple string for DB storage: "url:<value>", "file", "bundled", "session".
     var dbValue: String {
         switch self {
         case .url(let u): return "url:\(u)"
@@ -43,11 +38,8 @@ enum SkillImportSource: Codable, Equatable {
         return .file
     }
 
-    /// [T-skill-copy-source-url] The source URL as the long-press "Copy Source
-    /// URL" action copies it, or nil when there is nothing worth copying.
-    /// Only URL-installed skills qualify; file / bundled / session skills have
-    /// no source, and a blank stored URL (a bare "url:" row) shows no action
-    /// rather than putting an empty string on the clipboard.
+    /// The source URL as the long-press "Copy Source URL" action copies it, or nil when there is nothing
+    /// worth copying.
     var copyableURL: String? {
         guard case .url(let raw) = self else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,10 +58,10 @@ struct Skill: Identifiable {
     var installedAt: Date
     var updatedAt: Date
 
-    /// Raw body content (everything after YAML frontmatter)
+    /// Raw body content (everything after YAML frontmatter).
     var body: String
 
-    /// Normalized usage count (0–100 range after normalization, raw count before).
+    /// Normalized usage count (0 - 100 range after normalization, raw count before).
     var useCount: Double = 0
 
     var sourceURL: String? {

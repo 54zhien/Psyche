@@ -3,14 +3,12 @@ import UIKit
 
 // MARK: - Sources [T-crash-diag-export]
 
-/// The crash diagnostics on this device - earlier runs' breadcrumbs, the
-/// minimal signal contexts, MetricKit JSON - as a list for Settings > Logs and
-/// the debug RPC, and as the export bundle. Everything a caller reads through
-/// here is already sanitised (LogRedaction).
+/// The crash diagnostics on this device - earlier runs' breadcrumbs, the minimal signal contexts,
+/// MetricKit JSON - as a list for Settings > Logs and the debug RPC, and as the export bundle.
 enum CrashDiagnostics {
     struct Item: Identifiable, Hashable {
         enum Kind: String { case breadcrumbs, currentRun = "current", context, metricKit = "metrickit" }
-        let id: String          // "<kind>:<file name>"
+        let id: String
         let kind: Kind
         let url: URL
         let title: String
@@ -74,9 +72,8 @@ enum CrashDiagnostics {
         }
     }
 
-    /// Builds the zip: breadcrumbs (the current run's include its page/sheet
-    /// slots), the resource samples pulled out of every run, the minimal
-    /// contexts, MetricKit JSON and the last ~2 MB of the newest log.
+    /// Builds the zip: breadcrumbs (the current run's include its page/sheet slots), the resource samples
+    /// pulled out of every run, the minimal contexts, MetricKit JSON and the last ~2 MB of the newest log.
     static func exportZip() throws -> URL {
         let stamp: String = {
             let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss"; return df.string(from: Date())
@@ -122,7 +119,6 @@ enum CrashDiagnostics {
     }
 
     private static func runTitle(_ name: String) -> String {
-        // crumbs-<launch ms>.bin
         let digits = name.dropFirst("crumbs-".count).prefix { $0.isNumber }
         guard let ms = Double(digits) else { return name }
         let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .medium
@@ -261,7 +257,6 @@ private struct CrashDiagnosticTextView: View {
 private struct CrashDiagnosticsShareSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        // [T-share-sheet-uti] Same sanitising as the log share sheet.
         UIActivityViewController(activityItems: [PsycheShareSheet.sanitizedShareURL(url) ?? url], applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}

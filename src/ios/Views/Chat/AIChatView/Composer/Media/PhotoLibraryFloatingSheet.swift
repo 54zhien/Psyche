@@ -1,18 +1,6 @@
 //
 //  PhotoLibraryFloatingSheet.swift
-//  Psyche - custom floating photo-library sheet (AIChatView composer)
-//
-//  Replaces the system PhotosPicker UI with a bottom-attached, full-width
-//  sheet (rounded top corners, flush bottom): a Photos-framework grid
-//  (PHAsset + PHCachingImageManager) sorted newest first, supporting images
-//  and videos, multi-select up to 50 with numbered badges, video durations,
-//  a "View All" height toggle (50% collapsed / 90% expanded), grabber-driven
-//  drag-to-expand / collapse / dismiss, limited-library banner and explicit
-//  permission states. Controls float over the edge-to-edge grid as native
-//  Liquid Glass capsules and circles.
-//
-//  Selecting "Add (n)" hands the ordered PHAssets to `onAdd` (which feeds them
-//  into the existing placeholder/finalize attachment pipeline) and dismisses.
+//  Psyche
 //
 
 import Combine
@@ -86,9 +74,6 @@ final class PhotoLibraryViewModel: ObservableObject {
     }
 
     /// Called when the app returns to the foreground (e.g. back from Settings).
-    /// Always re-fetches the library: granting/revoking access or editing the
-    /// Limited selection in Settings leaves the status (`.limited` /
-    /// `.authorized`) unchanged, so only a forced reload picks up the change.
     func handleSceneActive() {
         guard hasStarted else { return }
         refreshAuthorization(allowRequest: false, forceReload: true)
@@ -274,8 +259,8 @@ final class PhotoLibraryViewModel: ObservableObject {
         cachingManager.cancelImageRequest(requestID)
     }
 
-    /// Keeps a local-only prefetch window around the visible cells and loads
-    /// the next page as the grid nears the end of the loaded slice.
+    /// Keeps a local-only prefetch window around the visible cells and loads the next page as the grid
+    /// nears the end of the loaded slice.
     func updatePrefetchWindow(centerIndex: Int) {
         loadNextPageIfNeeded(currentIndex: centerIndex)
         let bucket = (centerIndex / 12) * 12
@@ -552,8 +537,8 @@ struct PhotoLibraryFloatingSheet: View {
         }
     }
 
-    /// Extra scroll clearance when the floating limit / limited-access notices
-    /// stack above the bottom controls.
+    /// Extra scroll clearance when the floating limit / limited-access notices stack above the bottom
+    /// controls.
     private var noticeClearance: CGFloat {
         var extra: CGFloat = 0
         if viewModel.isAtLimit { extra += 44 }
@@ -684,10 +669,7 @@ struct PhotoLibraryFloatingSheet: View {
 
 // MARK: - Floating Panel
 
-/// Freezes the sheet's grid/chrome body while the top handle is dragged. The
-/// parent mints a new revision whenever it re-evaluates (assets, selection,
-/// expansion); drag frames reuse the same revision, so SwiftUI skips
-/// re-evaluating the grid and its cells.
+/// Freezes the sheet's grid/chrome body while the top handle is dragged.
 private struct PhotoSheetContentBox<Content: View>: View, Equatable {
     let revision: UUID
     let content: Content
@@ -704,9 +686,8 @@ private struct PhotoSheetContentBox<Content: View>: View, Equatable {
     var body: some View { content }
 }
 
-/// Owns the drag-expansion state in its own small view so dragging the top
-/// handle only changes this panel's frame; the boxed photo grid is not
-/// re-evaluated per frame.
+/// Owns the drag-expansion state in its own small view so dragging the top handle only changes this
+/// panel's frame; the boxed photo grid is not re-evaluated per frame.
 private struct PhotoSheetPanel<Content: View>: View {
     let containerSize: CGSize
     let panelWidth: CGFloat

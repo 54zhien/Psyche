@@ -1,23 +1,11 @@
 //
 //  BotApprovalCardView.swift
-//  Psyche - per-Bot tool approval prompt (banner host + card)
-//
-//  `BotApprovalBannerHost` is mounted in the chat's bottom composer stack
-//  (see AIChatView+MessagesArea.swift `chatMessagesWithBottomBar`), directly
-//  above the input bar. It shows the first pending `BotApprovalCenter`
-//  request belonging to the visible session, so the human can answer without
-//  scrolling to the tool block or sending a message. The card itself only
-//  reports the tap to the center; the waiting tool task resumes from
-//  `BotApprovalCenter` and either executes or returns the denial to the model.
-//
-//  Kept in the AIChatView folder (file-system synchronized Xcode group) so no
-//  pbxproj edit is needed to add it.
+//  Psyche
 //
 
 import SwiftUI
 
 /// Always-visible banner slot for pending Bot tool approvals in one session.
-/// Renders nothing when the session has no pending requests.
 struct BotApprovalBannerHost: View {
     let sessionId: String?
 
@@ -51,8 +39,8 @@ struct BotApprovalBannerHost: View {
     }
 }
 
-/// Approval prompt card: Bot identity, the tool it wants to run, a readable
-/// argument summary, and the Allow once / Deny actions.
+/// Approval prompt card: Bot identity, the tool it wants to run, a readable argument summary, and the
+/// Allow once / Deny actions.
 struct BotApprovalCardView: View {
     let request: BotApprovalRequest
     let bot: BotProfile?

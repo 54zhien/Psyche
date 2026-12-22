@@ -1,6 +1,6 @@
 //
 //  BotRoomEngineTests.swift
-//  PsycheTests - P2-3 BotRoomEngine & BotRoomContext XCTest suite
+//  Psyche
 //
 
 import XCTest
@@ -120,7 +120,6 @@ final class BotRoomEngineTests: XCTestCase {
         )
         guard case .allowed(let b1) = a1 else { return XCTFail("Expected first post allowed") }
 
-        // Duplicate within 60s refused.
         let dup = BotRoomEngine.decideRoomPost(
             budget: b1,
             attempt: BotRoomPostAttempt(botId: "a", botName: "Alpha", text: "hi", now: t0 + 30)
@@ -133,7 +132,6 @@ final class BotRoomEngineTests: XCTestCase {
             XCTFail("Expected duplicate refusal")
         }
 
-        // 3-bot ring trips breaker.
         guard case .allowed(let b2) = BotRoomEngine.decideRoomPost(
             budget: b1,
             attempt: BotRoomPostAttempt(botId: "b", botName: "Beta", text: "two", now: t0 + 1)

@@ -1,23 +1,8 @@
-// Tests for [T-oauth-callback-double-resume] — OAuthCallbackServer must resume
-// its waiter exactly once.
 //
-// Crash (1.15 build 3, 2 TestFlight events, one iPhone 15, 01:51 and 02:37):
-// SIGTRAP in CheckedContinuation.resume(throwing:) from the timeout closure of
-// waitForCallback, while the main thread sat in stop() (MCP sign-in defer).
-// Sequence reproduced here:
-//   1. the accept loop runs ON `queue` and blocks in accept(), so the 300 s
-//      timeout (queue.asyncAfter) cannot run while the server listens;
-//   2. an error callback (?error=access_denied) resumed the waiter but left
-//      `stopped` false;
-//   3. the flow threw, its defer called stop(): closing the socket freed the
-//      queue, the overdue timeout ran first, saw stopped == false, and resumed
-//      the SAME continuation a second time.
+//  OAuthCallbackServerTests.swift
+//  Psyche
 //
-// Compiles the real OAuthCallbackServer out of ClaudeOAuthManager.swift with
-// small stubs, drives it over a real loopback socket, and runs each scenario
-// in a child process so a crash shows up as a failed check, not a dead runner.
-//
-// Standalone: `swift OAuthCallbackServerTests.swift` from this directory.
+
 import Foundation
 
 var failures = 0
@@ -25,7 +10,6 @@ func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
 
-// OAUTH_SRC overrides the source (e.g. an older revision, to see a check fail).
 let srcURL = ProcessInfo.processInfo.environment["OAUTH_SRC"].map { URL(fileURLWithPath: $0) }
     ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     .appendingPathComponent("../../Providers/Anthropic/OAuth/ClaudeOAuthManager.swift").standardized

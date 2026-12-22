@@ -1,33 +1,8 @@
 #!/usr/bin/env swift
-// [T-ctx-measure-outbound] Capacity decisions judge the request that is about
-// to be sent, not the size of the previous one.
-//
-// The bug: checkContextBeforeSend took max(localEstimate, lastAPIReport). The
-// report describes the PREVIOUS request and only the next successful call ever
-// replaced it. So after a compaction the stale pre-compaction size won the
-// max(); the in-loop guard — which runs BEFORE that next call — re-compacted on
-// it (folding the user's just-sent message into a second summary), hit its cap
-// and stopped with "Context is full and could not be compacted further" having
-// made zero API calls. Reopening the session re-seeded the same number from the
-// message it was stamped on, so the session stayed wedged. A revert went the
-// other way: the last report came from the compacted context and under-read the
-// restored history, while chars/3.5 read CJK at under a third of its size.
-//
-// The fix measures the outbound history (+ system prompt + tools) and uses the
-// provider's count only to CALIBRATE that estimate — report ÷ estimate of the
-// same request — so compaction, offload, revert and relaunch all show up in the
-// very next decision.
-//
-// Run: swift ContextMeasureOutboundTests.swift
-//
-// Convention: a bare `swift` script like its neighbours (deps/libs/libish_emu.a
-// is device-arm64 only). The meter is ported verbatim from ContextPolicy.swift,
-// the flow is modelled on AIChatViewModel's call order, and section [9] greps
-// the real sources so a rewrite fails here instead of passing a stale copy.
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -44,9 +19,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -89,7 +64,7 @@ func estimateTokens(_ text: String) -> Int {
     copy.withUTF8 { bytes in
         for b in bytes {
             if b >= 0x80 {
-                if b & 0xC0 != 0x80 { nonASCII += 1 }   // lead byte = one scalar
+                if b & 0xC0 != 0x80 { nonASCII += 1 }
             } else if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) {
                 letters += 1
             } else if b >= 48 && b <= 57 {
@@ -181,32 +156,27 @@ func policyCheck(_ tokens: Int, window: Int) -> CheckResult {
 }
 
 // MARK: - Model of the session
-//
-// Token sizes are what the MEASUREMENT sees. `providerFactor` is how much more
-// the provider's tokenizer counts than our estimate — the thing calibration
-// learns. The "provider" reports `estimate × providerFactor` for whatever was
-// actually sent.
 
 let window = 128_000
 let providerFactor = 1.4
-let fixed = 9_000                          // system prompt + tool schemas (estimate)
+let fixed = 9_000
 
 struct Session {
-    var history: [Int]                     // estimated tokens per outbound message
+    var history: [Int]
     var fullHistoryBeforeCompaction: [Int] = []
     var ratio = 1.0
     var lastDispatchEstimate = 0
     var apiCalls = 0
     var compactions = 0
-    var stampedReport = 0                  // latestContextTokens on the last turn
-    var stampedEstimate = 0                // estimatedRequestTokens on the last turn
+    var stampedReport = 0
+    var stampedEstimate = 0
 
     var outboundEstimate: Int { history.reduce(0, +) + fixed }
-    /// measureOutboundContextTokens()
+    /// measureOutboundContextTokens().
     var measured: Int { calibrated(outboundEstimate, ratio: ratio) }
 
     mutating func dispatch() {
-        lastDispatchEstimate = outboundEstimate                         // recordContextDispatch
+        lastDispatchEstimate = outboundEstimate
         apiCalls += 1
         let report = Int(Double(outboundEstimate) * providerFactor)     // provider's count
         if let r = calibrationRatio(reported: report, estimated: lastDispatchEstimate) { ratio = r }
@@ -215,7 +185,7 @@ struct Session {
     }
     mutating func compact() {
         fullHistoryBeforeCompaction = history
-        history = [3_000] + history.suffix(2)                           // summary + kept tail
+        history = [3_000] + history.suffix(2)
         compactions += 1
     }
     mutating func revert() { history = fullHistoryBeforeCompaction + history.suffix(from: 3) }
@@ -225,8 +195,8 @@ struct Session {
     }
 }
 
-/// The in-loop guard as fixed: measure before/after, no retry without
-/// progress, and send while the request still fits the window.
+/// The in-loop guard as fixed: measure before/after, no retry without progress, and send while the
+/// request still fits the window.
 func runTurnFixed(_ s: inout Session, maxCompactions: Int = 3) -> String {
     var noProgress = false
     while true {
@@ -246,13 +216,13 @@ func runTurnFixed(_ s: inout Session, maxCompactions: Int = 3) -> String {
     }
 }
 
-/// The OLD rule: max(chars/3.5-style estimate, last report), cap then abort.
-/// `staleReport` is the live mirror / stamped value, replaced only by dispatch.
+/// The OLD rule: max(chars/3.5-style estimate, last report), cap then abort. `staleReport` is the live
+/// mirror / stamped value, replaced only by dispatch.
 func runTurnOld(history: inout [Int], staleReport: inout Int, apiCalls: inout Int,
                 compactions: inout Int, underRead: Double = 1.0) -> String {
     var inLoop = 0
     while true {
-        let estimate = Int(Double(history.reduce(0, +)) * underRead)   // no fixed share
+        let estimate = Int(Double(history.reduce(0, +)) * underRead)
         switch policyCheck(max(estimate, staleReport), window: window) {
         case .ok:
             apiCalls += 1
@@ -261,7 +231,7 @@ func runTurnOld(history: inout [Int], staleReport: inout Int, apiCalls: inout In
         case .needsCompact, .exhausted:
             if inLoop < 3 {
                 inLoop += 1; compactions += 1
-                if history.count > 3 { history = [3_000] + history.suffix(2) }   // nothing left → no-op
+                if history.count > 3 { history = [3_000] + history.suffix(2) }
                 continue
             }
             return "exhausted"
@@ -273,7 +243,6 @@ func runTurnOld(history: inout [Int], staleReport: inout Int, apiCalls: inout In
 
 print("\n══ [1] the estimator reads CJK at its real size ══")
 do {
-    // 64 characters; cl100k_base counts 61 tokens (tiktoken, measured).
     let zh = "我们需要排查自动压缩逻辑，如果会话消息触发自动压缩阈值并自动压缩后继续发消息，此时会更新之前成功对话消息的 usage 数据吗？"
     let real = 61
     let est = estimateTokens(zh)
@@ -290,23 +259,21 @@ do {
 
 print("\n══ [2] after a compaction the next request goes out ══")
 do {
-    // 13 messages; the last request measured ~108.8k by the provider.
     var s = Session(history: Array(repeating: 5_500, count: 13) + [1_000])
     s.dispatch()
     check("the session really is over the compact line", policyCheck(s.measured, window: window) == .needsCompact)
     let before = (calls: s.apiCalls, compactions: s.compactions)
-    s.compact()                                                    // compactAndSend
-    let outcome = runTurnFixed(&s)                                 // drained prompt → loop
+    s.compact()
+    let outcome = runTurnFixed(&s)
     checkEq("the drained prompt is SENT", outcome, "sent")
     checkEq("…with exactly one API call", s.apiCalls - before.calls, 1)
     checkEq("…and no in-loop re-compaction", s.compactions - before.compactions, 1)
     check("the measurement after compaction is under the line", policyCheck(s.measured, window: window) == .ok)
 
-    // Falsification: the old rule on the same state.
     var h = Array(repeating: 5_500, count: 13) + [1_000]
     var report = Int(Double(h.reduce(0, +) + fixed) * providerFactor)
     var calls = 0, compactions = 0
-    h = [3_000] + h.suffix(2)                                      // the send-time compaction
+    h = [3_000] + h.suffix(2)
     let oldOutcome = runTurnOld(history: &h, staleReport: &report, apiCalls: &calls, compactions: &compactions)
     checkEq("OLD: the turn ended exhausted", oldOutcome, "exhausted")
     checkEq("OLD: with zero API calls", calls, 0)
@@ -320,10 +287,9 @@ do {
     var s = Session(history: Array(repeating: 5_500, count: 13) + [1_000])
     s.dispatch()
     s.compact()
-    s.reload()                          // stamped pair predates the compaction
+    s.reload()
     checkEq("the next send after reopening is ok", policyCheck(s.measured, window: window), .ok)
     check("the ratio (not the size) was carried over", abs(s.ratio - providerFactor) < 0.01)
-    // Old: liveContextTokensForCapacity re-seeded to the stamped raw report.
     check("OLD: the stamped raw report still judged it over the line",
           policyCheck(max(s.history.reduce(0, +), s.stampedReport), window: window) == .needsCompact)
 }
@@ -335,15 +301,13 @@ do {
     var s = Session(history: Array(repeating: 5_500, count: 13) + [1_000])
     s.dispatch()
     s.compact()
-    s.history += [2_000, 2_000]; s.dispatch()   // turns on the compacted context
+    s.history += [2_000, 2_000]; s.dispatch()
     let smallReport = s.stampedReport
     s.revert()
-    s.reload()                                  // revertCompact → loadSession
+    s.reload()
     check("the restored history is judged over the line", policyCheck(s.measured, window: window) == .needsCompact)
     check("…at least as large as before the compaction plus the new turns",
           s.measured >= Int(Double(Array(repeating: 5_500, count: 13).reduce(0, +) + 1_000 + 4_000 + fixed) * providerFactor) - 10)
-    // Old: max(chars/3.5 over the restored history — CJK read at ~0.3x — , the
-    // report from the COMPACTED context).
     let oldJudged = max(Int(Double(s.history.reduce(0, +)) * 0.3), smallReport)
     checkEq("OLD: under-read as ok, so an over-length request would go out", policyCheck(oldJudged, window: window), .ok)
 }
@@ -355,7 +319,6 @@ do {
     var s = Session(history: Array(repeating: 5_500, count: 13) + [1_000])
     s.dispatch()
     let staleReport = s.stampedReport
-    // offloadContextIfNeeded replaces six large tool results with short stubs in place.
     for i in 0..<6 { s.history[i] = 120 }
     checkEq("after offload the guard answers ok — no compaction", policyCheck(s.measured, window: window), .ok)
     checkEq("OLD: the pre-offload report still forced a compaction",
@@ -366,7 +329,6 @@ do {
 
 print("\n══ [6] no-progress compaction ══")
 do {
-    // Everything compactable is already a summary: compact() changes nothing.
     var s = Session(history: [3_000, 60_000, 30_000])
     s.ratio = 1.1
     let r = runTurnFixed(&s)
@@ -399,7 +361,7 @@ do {
 
 print("\n══ [8] StoredTokenUsage ══")
 do {
-    struct StoredTokenUsage: Codable, Equatable {       // ChatStore.swift, verbatim fields
+    struct StoredTokenUsage: Codable, Equatable {
         var inputTokens: Int
         var outputTokens: Int
         var cacheCreationTokens: Int
@@ -432,13 +394,11 @@ do {
         check("sources readable", false); exit(1)
     }
 
-    // The port is the shipping code.
     check("estimator weights match the port",
           policy.contains("let tokens = Double(letters) / 4.5 + Double(digits) / 2.0")
           && policy.contains("+ Double(asciiOther) * 0.35 + Double(nonASCII)"))
     check("calibration band matches the port", policy.contains("calibrationRange: ClosedRange<Double> = 0.8...8.0"))
 
-    // The guard judges the measurement; the stale raw report is gone.
     check("the check judges the outbound measurement", compaction.contains("let measured = m.measured\n        let result = policy.check(estimatedTokens: measured, contextWindow: contextWindow)"))
     check("…not max(estimate, report)", !compaction.contains("max(estimated, apiReported)"))
     check("the raw-report mirror no longer exists", !vm.contains("var liveContextTokensForCapacity"))
@@ -446,7 +406,6 @@ do {
           compaction.contains("let history = ContextSizeMeter.estimateTokens(effectiveAgentHistoryUncounted(),\n                                                      includeReasoning: contextEchoesReasoning)")
           && compaction.contains("ContextSizeMeter.calibrated(history + contextFixedTokens, ratio: ratio)"))
 
-    // Calibration is paired with the SAME request.
     let lines = vm.components(separatedBy: "\n")
     let dispatchIdx = lines.firstIndex { $0.contains("let dispatchInputTokens = recordContextDispatch(history: contextHistory, model: activeModel)") }
     let budgetIdx = lines.firstIndex { $0.contains("contextHistory = applyRequestImageBudget(contextHistory)") }
@@ -461,29 +420,22 @@ do {
     check("the fixed share is measured every iteration",
           vm.contains("contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: userSystemPrompt, tools: tools)"))
 
-    // Every size consumer in the loop reads the same number.
     check("offload is judged on the measurement",
           vm.contains("offloadContextIfNeeded(model: activeModelForOffload, lastContextTokens: measureOutboundContextTokens())"))
-    // 6 sizing sites + the [CtxMeter] dispatch log, which reports the same max_tokens.
     checkEq("max_tokens / fallback sizing read the dispatch measurement (6 sites + dispatch log)",
             vm.components(separatedBy: "lastContextTokens: dispatchInputTokens").count - 1, 7)
     check("no loop site sizes a request from the stale report",
           !vm.contains("lastContextTokens: turnUsage.latestContextTokens"))
 
-    // In-loop guard: progress, then window.
     check("in-loop compaction is measured before and after",
           vm.contains("lastInLoopCompactionMadeNoProgress = sizeAfter >= sizeBefore"))
     check("…and not retried without progress", vm.contains("!lastInLoopCompactionMadeNoProgress,"))
     check("budget spent but within the window → send", vm.contains("if settle.step == .sendWithinWindow {"))
 
-    // Reload, compaction and revert.
     check("load seeds calibration from the stamped pair", persist.contains("if seedContextCalibration() {"))
     check("…and never re-seeds a raw size", !persist.contains("liveContextTokensForCapacity ="))
     let compactTail = compaction.range(of: "offloadContextIfNeeded(model: activeModel, lastContextTokens: 0, force: true)")
         .map { String(compaction[$0.upperBound...].prefix(400)) } ?? ""
-    // [T-ctx-usage-after-compact] The refresh now runs inside
-    // announceContextUsageAfterCompaction(), which also re-issues the
-    // placeholder line; it must still start from the measured size.
     check("the glow is refreshed after a compaction",
           compactTail.contains("announceContextUsageAfterCompaction()")
             && vm.contains("        })?.id\n        // Live measured size, not the message-derived path: it also works when\n        // no turn has reported usage yet.\n        publishMeasuredContextUsage()"))
@@ -492,7 +444,6 @@ do {
     check("…and after a revert", revertTail.contains("await loadSession()\n        // [T-ctx-measure-outbound]")
           && revertTail.contains("publishMeasuredContextUsage()"))
 
-    // Persistence wiring.
     check("StoredTokenUsage carries the pair as optionals",
           store.contains("var estimatedRequestTokens: Int? = nil") && store.contains("var estimatedFixedTokens: Int? = nil"))
     check("it is restored on load", store.contains("estimatedRequestTokens: usage.estimatedRequestTokens ?? 0"))
@@ -522,11 +473,9 @@ do {
     checkEq("…and the margin respects the ceiling", ratio(for: "x", known: [:], lastLearned: 2.9), 3.0)
     checkEq("a session with no usage at all stays at 1.0", ratio(for: "x", known: [:], lastLearned: nil), 1.0)
 
-    // The reported case: A (ratio 1.05) near its limit; switch to B whose
-    // tokenizer counts 30% more. Same history, same 128K window.
-    let estimate = 95_000                                // outbound estimate incl. fixed
-    let realOnB = Int(Double(estimate) * 1.36)          // 129,200 — over B's window
-    let oldJudged = Int(Double(estimate) * 1.05)        // A's count carried over: 99,750
+    let estimate = 95_000
+    let realOnB = Int(Double(estimate) * 1.36)
+    let oldJudged = Int(Double(estimate) * 1.05)
     checkEq("OLD: B judged by A's count → ok → sent over B's window", check(oldJudged), .ok)
     check("…which B rejects", realOnB > window)
     let newJudged = calibrated(estimate, ratio: ratio(for: "B", known: ["A": 1.05], lastLearned: 1.05))
@@ -554,7 +503,6 @@ do {
     checkEq("the larger number is the request", requestedTokens(inOverflowMessage: anthropic), 205_000)
     check("no count stated → nil", requestedTokens(inOverflowMessage: issue133) == nil)
 
-    // estimate of the rejected request 100k at ratio 1.05; provider said 131,244
     let raised = ratioAfterOverflow(current: 1.05, estimated: 100_000, requested: 131_244, window: 128_000)
     checkEq("ratio follows the stated count", raised, 1.31244)
     check("…so that request now measures over the compact line", check(calibrated(100_000, ratio: raised)) == .needsCompact)
@@ -570,8 +518,6 @@ do {
 
 print("\n══ [13] an over-the-window verdict that is only an extrapolation sends once ══")
 do {
-    // Ratio 2.4 learned on shell output (estimator under-reads it), history
-    // now prose after compaction: calibrated 132k > window, raw 55k fits.
     let raw = 55_000
     let ratioNow = 2.4
     var sentOnce = false
@@ -582,8 +528,6 @@ do {
     }
     checkEq("first time: sent once for the provider to decide", decide(), "send-once")
     checkEq("never twice in one loop", decide(), "stop")
-    // A real overflow then raises the ratio from ground truth, so a later
-    // stop is backed by the provider's count, not the extrapolation.
 }
 
 // MARK: - [14] Source invariants for the optimisation round
@@ -617,8 +561,6 @@ do {
 
 print("\n══ [15] warm-up turns are trimmed only when they keep the request over the line ══")
 do {
-    // Raw-estimate units, as trimWarmUpToFit works: budget = line/ratio − fixed.
-    // Turns are (userText, reply) pairs; tool results ride as extra user msgs.
     enum Role { case userText, assistant, toolResult }
     func trim(_ warm: [(Role, Int)], rest: Int, budget: Int) -> [(Role, Int)] {
         var kept = warm
@@ -643,15 +585,11 @@ do {
     check("the builder trims the warm-up before appending it",
           persist.contains("let fitted = trimWarmUpToFit(preAnchorPruned, rest: postAnchor, summaryText: summaryText)"))
     check("only when over the line", compaction.contains("guard ContextSizeMeter.estimateTokens(warmUp, includeReasoning: echo) + restTokens >= budget else { return (warmUp, true) }"))
-    // [T-ctx-warmup-trim-undecided] Nothing to measure against → undecided.
     check("no entry / window / fixed size yet → undecided, not 'drop nothing'",
           compaction.contains("guard let entry = resolveCurrentEntry() else { return (warmUp, false) }")
           && compaction.contains("guard resolved.window > 0, contextFixedTokens > 0 else { return (warmUp, false) }"))
     check("drops whole user-TEXT turns (behaviour: CompactionDecisionTests [4])", compaction.contains("let drop = ContextSizeMeter.warmUpDrop("))
 
-    // Decided once per marker: re-deciding each request slid the warm-up one
-    // turn per message on device (constant 49,354-token requests, prefix
-    // changing every turn → no prompt-cache hits).
     struct Req { let prefix: [Int]; let size: Int }
     func requests(sticky: Bool, turns: Int) -> [Req] {
         let warm = [9_000, 9_000, 9_000]; let line = 49_500; var post = [700]
@@ -683,19 +621,15 @@ do {
 
 print("\n══ [16] reloading the same session keeps an overflow-raised ratio ══")
 do {
-    // Port of seedContextCalibration's merge rule.
     func seed(persisted: [String: Double], inMemory: [String: Double], sameSession: Bool) -> [String: Double] {
         var out = persisted
         if sameSession { out.merge(inMemory) { _, mem in mem } }
         return out
     }
-    // Measured on device: a rejection raised ctx-c to 1.97; a reload re-seeded
-    // only the persisted 1.29, and the retry was rejected again.
     let reloaded = seed(persisted: ["ctx-c": 1.29], inMemory: ["ctx-c": 1.97], sameSession: true)
     checkEq("same session: the raised ratio survives the reload", reloaded["ctx-c"], 1.97)
     let switched = seed(persisted: ["ctx-a": 1.04], inMemory: ["ctx-c": 1.97], sameSession: false)
     check("another session starts from its own transcript", switched["ctx-c"] == nil)
-    // Retry after the rejection (device run, 64K window): 36,356 raw × 1.97 ≥ window → compacts.
     check("…so the retry measures over the window and compacts instead of re-sending",
           policyCheck(calibrated(36_356, ratio: reloaded["ctx-c"]!), window: 64_000) == .needsCompact)
 
@@ -710,7 +644,7 @@ do {
 print("\n══ [17] the ratio is an asymmetric weighted average ══")
 do {
     let fall = 0.3
-    func smoothed(_ previous: Double?, _ sample: Double) -> Double {   // port of ContextSizeMeter.smoothed
+    func smoothed(_ previous: Double?, _ sample: Double) -> Double {
         guard let previous else { return sample }
         if sample >= previous { return sample }
         return previous + fall * (sample - previous)
@@ -720,7 +654,6 @@ do {
     let dipped = smoothed(1.46, 0.90)
     check("a single LOW sample moves it only 30% of the way (1.46 → \(String(format: "%.3f", dipped)))",
           abs(dipped - 1.292) < 0.001)
-    // The unsmoothed rule on the same outlier: a relay under-counting once.
     let window = 64_000, estimate = 45_000
     check("…so one under-count no longer drops a near-limit request below the line",
           policyCheck(calibrated(estimate, ratio: dipped), window: window) == .needsCompact
@@ -728,7 +661,6 @@ do {
     var r = 1.46
     for _ in 0..<4 { r = smoothed(r, 1.0) }
     check("a real, sustained drop settles within 4 responses (1.46 → \(String(format: "%.3f", r)))", r < 1.12)
-    // Reload replays samples oldest → newest through the same rule.
     let samples = [1.04, 1.10, 0.96, 0.97]
     let replayed = samples.dropFirst().reduce(samples[0]) { smoothed($0, $1) }
     check("replay reproduces the live value, not the newest raw sample", abs(replayed - 0.97) > 0.05)
@@ -741,8 +673,6 @@ do {
     check("live calibration blends into the model's OWN ratio only",
           compaction.contains("let updated = ContextSizeMeter.smoothed(previous: own, sample: sample)"))
 
-    // [CtxMeter] logs: every decision, dispatch, response, rejection,
-    // compaction, revert, seed and warm-up trim.
     for tag in ["[CtxMeter] decide", "[CtxMeter] actual", "[CtxMeter] rejected", "[CtxMeter] compacted",
                 "[CtxMeter] reverted", "[CtxMeter] seed", "[CtxMeter] warmup"] {
         check("logs \(tag)", compaction.contains(tag))

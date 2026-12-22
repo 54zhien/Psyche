@@ -1,18 +1,8 @@
-// [T-image-real-seams] iOS-D: request-body image parser for every provider's
-// wire format. Pure Foundation, no app types, so any harness can include it:
-// compile it with -D IMAGE_REAL_WIRE (or -D IMAGE_REAL_IOS_D) and call
-// `wireImages(_:)` on a parsed JSON body (Data, [String: Any] or [[String: Any]]).
 //
-// Recognised image carriers:
-//   * OpenAI Responses `input_image.image_url` and Chat Completions
-//     `image_url.url`: a `data:<mime>;base64,<payload>` string
-//   * Gemini / Antigravity `inlineData` / `inline_data` {mimeType, data}
-//   * Anthropic `{"type":"image","source":{"type":"base64","media_type","data"}}`
-// Each hit is reported with the JSON path it was found at, in document order
-// (object keys sorted, so the order is stable across serializers).
+//  WireImages.swift
+//  Psyche
 //
-// Guarded so the PsycheTests target (which picks up every .swift under
-// PsycheTests/) compiles this to nothing.
+
 #if IMAGE_REAL_WIRE || IMAGE_REAL_IOS_D
 import Foundation
 

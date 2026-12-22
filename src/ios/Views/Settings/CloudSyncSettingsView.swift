@@ -36,8 +36,6 @@ struct CloudSyncSettingsView: View {
         .alert("Delete iCloud Data?", isPresented: $showDeleteCloudStep1) {
             Button("Cancel", role: .cancel) {}
             Button("Continue") {
-                // Small delay so the first alert fully dismisses before the second
-                // appears — otherwise SwiftUI sometimes swallows the second alert.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                     showDeleteCloudStep2 = true
                 }
@@ -324,9 +322,6 @@ struct CloudSyncSettingsView: View {
         Task {
             devices = await ChatStore.shared.listSyncDevices()
                 .filter { $0.id != DeviceIdentity.deviceId }
-            // [T-ios-session-coldload-listsessions-block] COUNT(*) not
-            // listSessions().count — the latter is a full 4-subquery-per-
-            // session scan just to get a number.
             localSessionCount = await ChatStore.shared.sessionCount()
             sessionsSize = await ChatStore.shared.estimateSessionsSize()
             skillsSize = await ChatStore.shared.estimateSkillsSize()
@@ -397,7 +392,6 @@ private struct DeviceSyncSection: View {
 
     var body: some View {
         Section {
-            // Enable toggle with device info
             Toggle(isOn: Binding(
                 get: { engine.isDeviceSyncEnabled(device.id) },
                 set: { engine.setDeviceSyncEnabled(device.id, enabled: $0) }
@@ -418,7 +412,6 @@ private struct DeviceSyncSection: View {
                 }
             }
 
-            // Content type toggles — same style as Upload section
             if isEnabled {
                 ForEach(Array(availableTypes.enumerated()), id: \.offset) { _, item in
                     Toggle(isOn: Binding(
@@ -762,7 +755,6 @@ struct SyncLogView: View {
     }
 
     private func formatRecordName(_ name: String) -> String {
-        // "Session:ABC-DEF-123" → "ABC-DEF-123"
         if let idx = name.firstIndex(of: ":") {
             return String(name[name.index(after: idx)...])
         }
@@ -781,7 +773,6 @@ private struct ShareFileItem: Identifiable {
 private struct SyncLogShareSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        // [T-share-sheet-uti] See PsycheShareSheet.sanitizedShareURL.
         let safeURL = PsycheShareSheet.sanitizedShareURL(url) ?? url
         return UIActivityViewController(activityItems: [safeURL], applicationActivities: nil)
     }

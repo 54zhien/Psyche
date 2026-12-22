@@ -1,31 +1,12 @@
-// Guards the "a V2 sync record type is live only when ALL wiring points agree"
-// invariant, which broke repeatedly in the 2026-09-16..23 window:
 //
-//   668150aed  scripted delete of MCPServersV2's hydrator block also removed the
-//              CompactMarkerV2 / FolderV2 / SessionFileV2 / SkillV2 /
-//              ProviderConfigV2 registrations — BUILD SUCCEEDED, sync of five
-//              types silently died in both directions.
-//   016c2f23c  restored those five registrations.
-//   266fa68dc  never-written types polled every run tripped the self-backoff.
-//   fd53f4ce5  SessionV2 must be polled by updatedAt (createdAt never moves).
-//   1e85ef3c1  parentsFirst rank: FolderV2 < SessionV2 < children < rest.
+//  SyncTypeWiringParityTests.swift
+//  Psyche
 //
-// The five wiring points (see memory note "New V2 sync type = 5 wiring points"):
-//   1. SyncedTypes.swift syncMetadata + SyncedTypesBootstrap.registerAll()
-//   2. ChatStoreSyncHydrators.registerAll()  h.register(recordType: …)
-//   3. ChatStore.v2SyncRecordTypes           outbound dirty-row whitelist
-//   4. ICloudSharedZoneTransport.zoneByRecordType
-//   5. ICloudSharedZoneTransport.fetchRecentV2 typesAndKeys (poll list)
-//
-// Every assertion here re-reads the shipping source, so a scripted edit that
-// drops a block fails this file instead of shipping silently.
-//
-// Run: cd src/ios/PsycheTests/Standalone && swift SyncTypeWiringParityTests.swift
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -91,12 +72,10 @@ func stripComments(_ s: String) -> String {
 
 // MARK: - Parse the five wiring points
 
-// 1. SyncedTypes: every `static let syncMetadata` block names its recordType.
 let metadataTypes = Set(matches(#"syncMetadata: SyncTypeMetadata<\w+> = \{\s*[^}]*?recordType: "(\w+)""#, in: syncedTypes))
 let bootstrapBody = stripComments(slice(syncedTypes, from: "enum SyncedTypesBootstrap {", to: "\n}\n"))
 let bootstrapRegisterCount = matches(#"r\.register\((\w+)\.self\)"#, in: bootstrapBody).count
 
-// 2. Hydrators: h.register(recordType: "X", builder: …, merger: …)
 let registerAllBody = stripComments(slice(hydrators, from: "static func registerAll()", to: "registered: \\("))
 struct HydratorReg { let type: String; let hasBuilder: Bool; let hasMerger: Bool; let builderAlwaysNil: Bool }
 var hydratorRegs: [String: HydratorReg] = [:]
@@ -111,15 +90,12 @@ for block in registerAllBody.components(separatedBy: "h.register(").dropFirst() 
     )
 }
 
-// 3. Outbound whitelist.
 let whitelistBody = stripComments(slice(chatStore, from: "static let v2SyncRecordTypes: [String] = [", to: "\n    ]"))
 let whitelist = Set(matches(#""(\w+)""#, in: whitelistBody))
 
-// 4. Zone map.
 let zoneBody = stripComments(slice(transport, from: "private static let zoneByRecordType: [String: String] = [", to: "\n    ]"))
 let zoneTypes = Set(matches(#""(\w+)":"#, in: zoneBody))
 
-// 5. Poll list.
 let pollBody = stripComments(slice(transport, from: "let typesAndKeys: [(String, String)] = [", to: "\n        ]"))
 let pollPairs = matches(#"\("(\w+)", "(\w+)"\)"#, in: pollBody, group: 1)
     .enumerated().map { ($0.element, matches(#"\("(\w+)", "(\w+)"\)"#, in: pollBody, group: 2)[$0.offset]) }
@@ -169,8 +145,6 @@ for t in pollTypes.sorted() {
     check("\(t): merger", hydratorRegs[t]?.hasMerger == true)
     check("\(t): zone mapping", zoneTypes.contains(t))
 }
-// Types deliberately NOT polled, with the reason; anything else missing from
-// the poll list is a type whose peer updates only arrive via the token path.
 let deliberatelyUnpolled: [String: String] = [
     "SyncDeviceV2": "device records have their own bootstrap path",
     "EnvVarV2": "legacy whole-file; builder emits nil, cleaned up server-side",
@@ -206,7 +180,6 @@ for child in ["MessageV2", "CompactMarkerV2", "SessionFileV2"] {
 check("every ranked type is a real sync type", Set(rank.keys).isSubset(of: metadataTypes),
       "\(Set(rank.keys).subtracting(metadataTypes))")
 
-// Model of parentsFirst (verbatim algorithm) — stable, and a no-op without ranked types.
 struct R { let type: String; let id: Int }
 func parentsFirst(_ records: [R]) -> [R] {
     guard records.count > 1, records.contains(where: { rank[$0.type] != nil }) else { return records }

@@ -1,18 +1,16 @@
 //
 //  RootfsResetButton.swift
-//  PsycheApp
-//
-//  Quick reset button component for easy integration
+//  Psyche
 //
 
 import SwiftUI
 
-/// Quick reset button that can be embedded anywhere in the UI
+/// Quick reset button that can be embedded anywhere in the UI.
 struct RootfsResetButton: View {
     enum Style {
-        case compact  // Small icon button
-        case normal   // Regular button
-        case prominent // Large styled button
+        case compact
+        case normal
+        case prominent
     }
 
     let style: Style
@@ -158,7 +156,6 @@ struct RootfsResetButton: View {
                         self.statusMessage = "✅ Reset complete. Restart app to reinstall."
                     }
 
-                    // Clear message after 5 seconds
                     DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                         self.statusMessage = nil
                     }
@@ -173,7 +170,7 @@ struct RootfsResetButton: View {
     }
 }
 
-/// Quick access reset toolbar item
+/// Quick access reset toolbar item.
 struct RootfsResetToolbarItem: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {

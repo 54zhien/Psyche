@@ -16,9 +16,9 @@ final class ICloudBackupManager: ObservableObject {
     static let shared = ICloudBackupManager()
 
     enum BackupCategory: String, CaseIterable, Identifiable {
-        case sessions           // psyche.db + media/ + psyche/
-        case skillsAndMemories  // skills.db + skills/ + memory/
-        case full               // all
+        case sessions
+        case skillsAndMemories
+        case full
 
         var id: String { rawValue }
 
@@ -94,14 +94,6 @@ final class ICloudBackupManager: ObservableObject {
 
     private var backupDirectoryURL: URL? {
         guard let container = iCloudContainerURL else { return nil }
-        // Deliberately NOT `DeviceIdentity.displayName`, even though the user
-        // can now rename this device ([T-backup-device-name-setting]). This
-        // string is a DIRECTORY PATH in the ubiquity container, not a label:
-        // honouring a rename would point the app at a new, empty folder and
-        // silently strand every backup already sitting in the old one. The
-        // folder keeps the name it was created under; renaming what a user
-        // sees is the settings field's job, relocating their existing iCloud
-        // backups is not.
         let deviceName = UIDevice.current.name
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
@@ -144,10 +136,8 @@ final class ICloudBackupManager: ObservableObject {
             statusMessage = ""
         }
 
-        // Ensure destination directory exists
         try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
 
-        // Create temp staging directory
         let tempDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tempDir) }
@@ -155,7 +145,6 @@ final class ICloudBackupManager: ObservableObject {
         let stageDir = tempDir.appendingPathComponent("backup", isDirectory: true)
         try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
 
-        // Stage files based on category
         statusMessage = "Copying files..."
         progress = 0.1
 
@@ -172,7 +161,6 @@ final class ICloudBackupManager: ObservableObject {
         progress = 0.6
         statusMessage = "Creating archive..."
 
-        // Create ZIP
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HHmmss"
         let timestamp = formatter.string(from: Date())
@@ -184,7 +172,6 @@ final class ICloudBackupManager: ObservableObject {
         progress = 0.8
         statusMessage = "Uploading to iCloud..."
 
-        // Move ZIP to iCloud
         let destURL = destDir.appendingPathComponent(zipName)
         if fm.fileExists(atPath: destURL.path) {
             try fm.removeItem(at: destURL)
@@ -195,48 +182,39 @@ final class ICloudBackupManager: ObservableObject {
         statusMessage = "Backup complete"
         logger.info("Backup created: \(zipName)")
 
-        // Refresh backup list
         await listBackups()
     }
 
     // MARK: - Stage Files
 
     private func stageSessionFiles(to dir: URL) async throws {
-        // WAL checkpoint psyche.db before copying
         try walCheckpoint(dbPath: psycheDBURL.path)
 
-        // Copy psyche.db
         let dbDest = dir.appendingPathComponent("psyche.db")
         if fm.fileExists(atPath: psycheDBURL.path) {
             try fm.copyItem(at: psycheDBURL, to: dbDest)
         }
 
-        // Copy media/
         if fm.fileExists(atPath: mediaURL.path) {
             try fm.copyItem(at: mediaURL, to: dir.appendingPathComponent("media"))
         }
 
-        // Copy psyche/ (session workspace files)
         if fm.fileExists(atPath: sessionPsycheURL.path) {
             try fm.copyItem(at: sessionPsycheURL, to: dir.appendingPathComponent("psyche"))
         }
     }
 
     private func stageSkillsAndMemoryFiles(to dir: URL) async throws {
-        // WAL checkpoint skills.db before copying
         try walCheckpoint(dbPath: skillsDBURL.path)
 
-        // Copy skills.db
         if fm.fileExists(atPath: skillsDBURL.path) {
             try fm.copyItem(at: skillsDBURL, to: dir.appendingPathComponent("skills.db"))
         }
 
-        // Copy skills/
         if fm.fileExists(atPath: skillsURL.path) {
             try fm.copyItem(at: skillsURL, to: dir.appendingPathComponent("skills"))
         }
 
-        // Copy memory/
         if fm.fileExists(atPath: memoryURL.path) {
             try fm.copyItem(at: memoryURL, to: dir.appendingPathComponent("memory"))
         }
@@ -263,7 +241,6 @@ final class ICloudBackupManager: ObservableObject {
     // MARK: - ZIP Creation (using NSFileCoordinator)
 
     private func createZip(from sourceDir: URL, to zipURL: URL) async throws {
-        // Use Foundation's built-in ZIP capability via NSFileCoordinator
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let coordinator = NSFileCoordinator()
             var error: NSError?
@@ -288,31 +265,21 @@ final class ICloudBackupManager: ObservableObject {
     // MARK: - Unzip
 
     private func unzip(from zipURL: URL, to destDir: URL) async throws {
-        // Use Process/spawning is unavailable on iOS, use a manual approach
-        // We'll use NSFileCoordinator reading + FileManager to extract
-        // Actually, on iOS we need a different approach since there's no built-in unzip API
-        // We'll shell out to the approach of creating a temp dir and using the
-        // compression framework, or use a simple custom unzip
 
-        // For iOS, the simplest approach is to use the `Archive` type if available,
-        // or we can use the command-line zip format. Let's use a minimal unzip implementation.
         try extractZip(at: zipURL, to: destDir)
     }
 
     /// Minimal ZIP extraction using Apple's compression support.
-    /// ZIP files created by NSFileCoordinator are standard ZIP archives.
     private func extractZip(at zipURL: URL, to destination: URL) throws {
         let zipData = try Data(contentsOf: zipURL)
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)
 
-        // Parse ZIP file structure
         try zipData.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
             guard let base = buffer.baseAddress else {
                 throw BackupError.zipError("Empty ZIP data")
             }
             let size = buffer.count
 
-            // Find End of Central Directory record
             var eocdOffset = -1
             for i in stride(from: size - 22, through: 0, by: -1) {
                 let sig = base.load(fromByteOffset: i, as: UInt32.self)
@@ -346,10 +313,8 @@ final class ICloudBackupManager: ObservableObject {
                 let nameData = Data(bytes: base + offset + 46, count: nameLen)
                 let name = String(data: nameData, encoding: .utf8) ?? ""
 
-                // Skip to next central directory entry
                 offset += 46 + nameLen + extraLen + commentLen
 
-                // Read from local file header
                 guard localHeaderOffset + 30 <= size else { continue }
                 let localNameLen = Int(base.load(fromByteOffset: localHeaderOffset + 26, as: UInt16.self))
                 let localExtraLen = Int(base.load(fromByteOffset: localHeaderOffset + 28, as: UInt16.self))
@@ -358,19 +323,15 @@ final class ICloudBackupManager: ObservableObject {
                 let fileURL = destination.appendingPathComponent(name)
 
                 if name.hasSuffix("/") {
-                    // Directory
                     try fm.createDirectory(at: fileURL, withIntermediateDirectories: true)
                 } else {
-                    // File
                     try fm.createDirectory(at: fileURL.deletingLastPathComponent(),
                                            withIntermediateDirectories: true)
 
                     if method == 0 {
-                        // Stored (no compression)
                         let fileData = Data(bytes: base + dataStart, count: uncompressedSize)
                         try fileData.write(to: fileURL)
                     } else if method == 8 {
-                        // Deflate
                         let compressedData = Data(bytes: base + dataStart, count: compressedSize)
                         let decompressed = try decompressDeflate(compressedData, expectedSize: uncompressedSize)
                         try decompressed.write(to: fileURL)
@@ -383,7 +344,6 @@ final class ICloudBackupManager: ObservableObject {
     }
 
     private func decompressDeflate(_ data: Data, expectedSize: Int) throws -> Data {
-        // Use Compression framework for raw deflate
         let destinationBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: max(expectedSize, 1))
         defer { destinationBuffer.deallocate() }
 
@@ -416,7 +376,6 @@ final class ICloudBackupManager: ObservableObject {
         var entries: [BackupEntry] = []
 
         do {
-            // Ensure directory exists
             if !fm.fileExists(atPath: root.path) {
                 try? fm.createDirectory(at: root, withIntermediateDirectories: true)
             }
@@ -451,7 +410,6 @@ final class ICloudBackupManager: ObservableObject {
     }
 
     private func parseBackupFileName(_ name: String, deviceName: String, url: URL) -> BackupEntry? {
-        // Format: <category>_<yyyy-MM-dd_HHmmss>
         let parts = name.split(separator: "_", maxSplits: 1)
         guard parts.count == 2 else { return nil }
 
@@ -466,12 +424,9 @@ final class ICloudBackupManager: ObservableObject {
         default: return nil
         }
 
-        // Re-parse: prefix may contain hyphen (skills-memories)
         let actualDateStr: String
         if categoryStr == "skills-memories" {
-            // name = "skills-memories_2026-03-05_143022"
             let underscoreParts = name.components(separatedBy: "_")
-            // ["skills-memories", "2026-03-05", "143022"]
             guard underscoreParts.count >= 3 else { return nil }
             actualDateStr = underscoreParts[1] + "_" + underscoreParts[2]
         } else {
@@ -501,13 +456,11 @@ final class ICloudBackupManager: ObservableObject {
             statusMessage = ""
         }
 
-        // Ensure file is downloaded from iCloud
         try await ensureDownloaded(entry.url)
 
         progress = 0.3
         statusMessage = "Extracting backup..."
 
-        // Extract to temp directory
         let tempDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tempDir) }
@@ -515,7 +468,6 @@ final class ICloudBackupManager: ObservableObject {
         let extractDir = tempDir.appendingPathComponent("extracted", isDirectory: true)
         try await unzip(from: entry.url, to: extractDir)
 
-        // The ZIP may contain a "backup" subdirectory from our staging
         let contentDir: URL
         let backupSubdir = extractDir.appendingPathComponent("backup", isDirectory: true)
         if fm.fileExists(atPath: backupSubdir.path) {
@@ -527,7 +479,6 @@ final class ICloudBackupManager: ObservableObject {
         progress = 0.5
         statusMessage = "Restoring data..."
 
-        // Restore based on category
         switch entry.category {
         case .sessions:
             try await restoreSessionFiles(from: contentDir)
@@ -541,7 +492,6 @@ final class ICloudBackupManager: ObservableObject {
         progress = 0.9
         statusMessage = "Reloading..."
 
-        // Reload stores
         await ChatStore.shared.reloadDatabase()
         await SkillStore.shared.reloadDatabase()
 
@@ -553,13 +503,11 @@ final class ICloudBackupManager: ObservableObject {
     private func restoreSessionFiles(from dir: URL) async throws {
         let dbSrc = dir.appendingPathComponent("psyche.db")
         if fm.fileExists(atPath: dbSrc.path) {
-            // Close existing DB connection before replacing
             await ChatStore.shared.closeDatabase()
 
             if fm.fileExists(atPath: psycheDBURL.path) {
                 try fm.removeItem(at: psycheDBURL)
             }
-            // Also remove WAL and SHM files
             let walPath = psycheDBURL.path + "-wal"
             let shmPath = psycheDBURL.path + "-shm"
             try? fm.removeItem(atPath: walPath)
@@ -628,10 +576,9 @@ final class ICloudBackupManager: ObservableObject {
 
         try fm.startDownloadingUbiquitousItem(at: url)
 
-        // Poll until downloaded (with timeout)
-        let deadline = Date().addingTimeInterval(120) // 2 min timeout
+        let deadline = Date().addingTimeInterval(120)
         while Date() < deadline {
-            try await Task.sleep(nanoseconds: 500_000_000) // 0.5s
+            try await Task.sleep(nanoseconds: 500_000_000)
             let updated = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
             if updated.ubiquitousItemDownloadingStatus == .current {
                 return

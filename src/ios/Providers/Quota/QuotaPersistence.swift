@@ -1,24 +1,13 @@
 //
 //  QuotaPersistence.swift
-//  PsycheApp
-//
-//  [T-provider-quota] The store's on-disk shape, its keyed single-flight, the
-//  manual-mapping validity rule, and display formatting. Foundation only: the
-//  standalone tests compile this with QuotaModels / QuotaRules / QuotaAdapters.
+//  Psyche
 //
 
 import Foundation
 
 // MARK: - On-disk file
 
-/// `Application Support/Quota/store.json`. Device-local only: the directory is
-/// excluded from device backup, the Psyche backup exporter never reads it, and
-/// iCloud sync has no record type for it.
-///
-/// Holds structured, secret-free data only: pools, bindings, subject
-/// bookkeeping (a masked key label, never the key), capability records,
-/// manual mappings and snapshot digests. No response bodies, headers or
-/// credentials are persisted.
+/// `Application Support/Quota/store.json`.
 struct QuotaStoreFile: Codable, Equatable {
     static let currentVersion = 1
 
@@ -41,8 +30,7 @@ struct QuotaStoreFile: Codable, Equatable {
         return try enc.encode(file)
     }
 
-    /// nil for an unreadable or future-version file. The caller then starts
-    /// empty: quota data is a cache and is re-fetched, never worth a crash.
+    /// nil for an unreadable or future-version file.
     static func decode(_ data: Data) -> QuotaStoreFile? {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
@@ -54,9 +42,7 @@ struct QuotaStoreFile: Codable, Equatable {
 
 // MARK: - Single flight
 
-/// One in-flight operation per key. Concurrent callers with the same key (two
-/// instances sharing one account, a tick racing a manual refresh) await the
-/// same task instead of each issuing a request.
+/// One in-flight operation per key.
 @MainActor
 final class QuotaSingleFlight<Key: Hashable, Value> {
     private var inFlight: [Key: Task<Value, Never>] = [:]
@@ -78,8 +64,8 @@ final class QuotaSingleFlight<Key: Hashable, Value> {
 // MARK: - Manual mapping validity
 
 enum QuotaMappingRules {
-    /// A mapping is never silently re-pointed; when something it names is
-    /// gone, it is reported invalid so the user can fix or delete it.
+    /// A mapping is never silently re-pointed; when something it names is gone, it is reported invalid so
+    /// the user can fix or delete it.
     static func validity(_ m: QuotaManualMapping,
                          instanceExists: Bool,
                          instanceModelIds: Set<String>,
@@ -100,8 +86,7 @@ enum QuotaMappingRules {
 // MARK: - Formatting
 
 enum QuotaFormat {
-    /// Amount in the pool's own unit. Currencies via the system currency style
-    /// (symbol + minor digits); nothing is converted.
+    /// Amount in the pool's own unit.
     static func amount(_ value: Decimal, unit: QuotaUnit, locale: Locale = .current) -> String {
         switch unit {
         case .currency(let code):
@@ -129,10 +114,7 @@ enum QuotaFormat {
         value.formatted(.number.notation(.compactName).locale(locale))
     }
 
-    /// "81%": whole numbers, one decimal below 10% so a small value is not
-    /// shown as 0%.
-    /// Rounded in Decimal (half up), so 4.25 is 4.3% on every device rather
-    /// than whatever the binary double happens to round to.
+    /// "81%": whole numbers, one decimal below 10% so a small value is not shown as 0%.
     static func percent(_ value: Decimal) -> String {
         var input = value
         var rounded = Decimal()
@@ -140,10 +122,7 @@ enum QuotaFormat {
         return "\(rounded.quotaString)%"
     }
 
-    /// [T-quota-percent-used] Every vendor's percent is shown as usage:
-    /// "44% used". Claude (`utilization`) and ChatGPT / Codex (`used_percent`,
-    /// codex-rs protocol.rs: "…of the window that has been consumed") both
-    /// report what is used, so one wording fits all.
+    /// Every vendor's percent is shown as usage: "44% used".
     static func percentUsedText(_ usedPercent: Decimal) -> String {
         String(format: String(localized: "%@ used"), percent(usedPercent))
     }
@@ -189,8 +168,8 @@ enum QuotaFormat {
         }
     }
 
-    /// Short headline for compact places (picker section header): unit-true,
-    /// with a meaning prefix, never a percent for a prepaid balance.
+    /// Short headline for compact places (picker section header): unit-true, with a meaning prefix, never a
+    /// percent for a prepaid balance.
     static func shortText(pool: QuotaPool, status: PoolStatus, locale: Locale = .current) -> String? {
         switch pool.kind {
         case .prepaidBalance:
@@ -214,32 +193,22 @@ enum QuotaFormat {
 
 // MARK: - Model picker hints (design §9.5, P2)
 
-/// What the model picker may say about quota. Deliberately quiet: nothing
-/// unless there is real data AND a warning, never a percent for a prepaid
-/// balance, never an "available" / green state.
+/// What the model picker may say about quota.
 enum QuotaPickerHintRules {
     enum Hint: Equatable {
-        /// The tightest constraint is a pool bound to THIS model (upstream-named
-        /// or user-mapped). `detail` is e.g. "5h 92%"; nil when no percent exists.
+        /// The tightest constraint is a pool bound to this model (upstream-named or user-mapped). `detail` is
+        /// e.g. "5h 92%"; nil when no percent exists.
         case modelSpecific(status: QuotaStatus, detail: String?, isManual: Bool)
     }
 
-    /// Provider section rows (`entryRow`): model-specific warnings only; the
-    /// shared account is already shown on the section header.
+    /// Provider section rows (`entryRow`): model-specific warnings only; the shared account is already
+    /// shown on the section header.
     static func modelRow(_ v: ModelQuotaView) -> Hint? {
         guard v.effective.isWarning, let d = v.deciding, !d.isShared else { return nil }
         return .modelSpecific(status: d.status.status, detail: detail(d.status), isManual: d.isManual)
     }
 
-    /// [T-quota-group-member-pill] Model Group member rows (picker group
-    /// rows and the Model Group settings page). These rows have no provider
-    /// header, and so no other way to reach the provider's quota. They show one
-    /// short figure after the model name, which opens the quota sheet:
-    /// - the model's OWN pool first (upstream-named or manually mapped), else
-    ///   the account's pool — the tightest of the chosen kind;
-    /// - remaining percent ("10%") when a reliable percent exists, else the
-    ///   remaining amount in its unit ("$1.12", "CN¥36.51");
-    /// - nothing without real, unexpired data.
+    /// Model Group member rows (picker group rows and the Model Group settings page).
     struct MemberPill: Equatable {
         var text: String
         var tone: QuotaTone
@@ -248,10 +217,9 @@ enum QuotaPickerHintRules {
         var isManual: Bool
         /// true = `text` is a used percent; false = a remaining amount.
         var isPercent: Bool
-        /// [T-quota-tag-level] Yellow / red tag.
+        /// Yellow / red tag.
         var level: QuotaLevel = .normal
-        /// [T-composer-hint-compact] The bare used percent behind `text` when
-        /// `isPercent`, for surfaces that drop the "used" wording.
+        /// The bare used percent behind `text` when `isPercent`, for surfaces that drop the "used" wording.
         var usedPercent: Decimal? = nil
     }
 
@@ -267,8 +235,6 @@ enum QuotaPickerHintRules {
                 return (a.status.utilization?.percent ?? -1) < (b.status.utilization?.percent ?? -1)
             }
         }
-        // [ISS-035] Same exception as the section header: an emptied money
-        // balance does not stand in for an account that still holds another.
         let known = QuotaHeadline.withoutSpentCurrencyBalances(
             v.bound.filter(usable), pool: { pools[$0.poolKey] }, status: { $0.status.status })
         guard let chosen = tightest(known.filter { !$0.isShared }) ?? tightest(known.filter(\.isShared)),
@@ -308,11 +274,8 @@ enum QuotaPickerHintRules {
 
 // MARK: - Composer placeholder quota segment  [T-quota-composer-hint]
 
-/// The short quota figure appended to the composer's context-usage line
-/// ("Context 62% used · 124k / 200k" · "Balance CN¥36.51"). It is shown only
-/// when that line is shown (same trigger, same lifetime) and follows the
-/// Model Group pill's choice exactly (`memberPill`): the model's own pool
-/// first, else its account's; nothing without real, unexpired data.
+/// The short quota figure appended to the composer's context-usage line ("Context 62% used · 124k /
+/// 200k" · "Balance CN¥36.51").
 enum QuotaComposerHintRules {
     struct Segment: Equatable {
         /// "Quota 14% used" / "Balance CN¥36.51" / "$4.20 left".
@@ -338,7 +301,6 @@ enum QuotaComposerHintRules {
             return Segment(text: "\(String(localized: "Quota")) \(used)", highlight: windows, level: pill.level)
         }
         if pill.isPercent {
-            // "%@ used" already carries the meaning; the prefix says whose.
             text = "\(String(localized: "Quota")) \(pill.text)"
         } else if pools[pill.poolKey]?.kind == .prepaidBalance {
             text = String(format: String(localized: "Balance %@"), pill.text)
@@ -348,9 +310,8 @@ enum QuotaComposerHintRules {
         return Segment(text: text, highlight: pill.text, level: pill.level)
     }
 
-    /// "5h 14% / 7d 32%": every live window of the pool that has a percent,
-    /// shortest first. nil unless there are at least two — a single window
-    /// keeps the plain "14% used" wording.
+    /// "5h 14% / 7d 32%": every live window of the pool that has a percent, shortest first. nil unless
+    /// there are at least two - a single window keeps the plain "14% used" wording.
     static func windowsFigure(_ pool: QuotaPool, now: Date,
                               freshness: QuotaFreshnessPolicy = QuotaFreshnessPolicy()) -> String? {
         let rated: [(window: QuotaWindow, percent: Decimal)] = pool.windows.compactMap { w in
@@ -370,11 +331,10 @@ enum QuotaComposerHintRules {
 
 // MARK: - Status → tone, and when a bar may be drawn (quota detail UI)
 
-/// Visual tier for a quota status. The view maps it to a colour; the rule
-/// lives here so it is tested once and every surface agrees.
+/// Visual tier for a quota status.
 enum QuotaTone: String, Equatable, Sendable {
-    /// Available, but nothing measures "how much" (a prepaid balance): neutral,
-    /// never green, so "no warning" is not read as "plenty".
+    /// Available, but nothing measures "how much" (a prepaid balance): neutral, never green, so "no
+    /// warning" is not read as "plenty".
     case normal
     /// Available AND backed by a reliable percent: the one case green is used.
     case healthy
@@ -401,8 +361,8 @@ enum QuotaToneRules {
         tone(status: s.status, freshness: s.freshness, reliablePercent: s.utilization != nil)
     }
 
-    /// The compact picker pill never goes green; it only turns orange / red
-    /// when there is something to warn about.
+    /// The compact picker pill never goes green; it only turns orange / red when there is something to warn
+    /// about.
     static func pillTone(_ s: PoolStatus) -> QuotaTone {
         let t = tone(s)
         return t == .healthy ? .normal : t
@@ -411,7 +371,6 @@ enum QuotaToneRules {
 
 enum QuotaBarRules {
     /// 0…1 fill for a progress bar, or nil when no reliable percent exists.
-    /// Over-100% (overage) draws full; the text still says the real figure.
     static func fraction(_ u: QuotaUtilization?) -> Double? {
         guard let u else { return nil }
         let d = NSDecimalNumber(decimal: u.percent / 100).doubleValue
@@ -419,8 +378,7 @@ enum QuotaBarRules {
         return min(1, max(0, d))
     }
 
-    /// Bar for a pool's own amounts (spend cap / allowance). Never for a prepaid
-    /// balance, a rate limit or an unlimited pool — those have no denominator.
+    /// Bar for a pool's own amounts (spend cap / allowance).
     static func poolFraction(_ pool: QuotaPool) -> Double? {
         guard let a = pool.amounts else { return nil }
         return fraction(a.computedUtilization(kind: pool.kind, unlimited: pool.unlimited))
@@ -434,24 +392,8 @@ enum QuotaBarRules {
 
 // MARK: - "Quota low" warning for the chat's selected model
 
-/// [T-quota-low-dot] Whether the model a chat is on is running low, which turns
-/// the nav bar's status dot from green to yellow. Only real, current data from a
-/// vendor Psyche can query counts; no data never warns.
-///
-/// Low when any pool bound to the model (its own or its account's):
-/// - has a reliable percent and less than `lowRemainingPercent` left;
-/// - is a currency spend cap / allowance with less than `lowBalanceUSD` left;
-/// - is exhausted or refused by the vendor.
-/// Prepaid balances of one account are judged TOGETHER: an account holding
-/// ¥36 and $0 (DeepSeek keeps one balance per currency) is not low. Currencies
-/// convert at the fixed rates below — an approximate threshold, never shown.
-/// [T-quota-tag-level] Three levels, shared by the nav bar dot and the picker
-/// tags so they can never disagree:
-/// - `.depleted` (red tag): nothing left — a percent at or past 100% used, a
-///   currency balance at or below 0, or the vendor refusing the account;
-/// - `.low` (yellow tag / yellow dot): under `lowRemainingPercent` left, or
-///   under `lowBalanceUSD`;
-/// - `.normal`: otherwise, and whenever there is no usable data.
+/// Whether the model a chat is on is running low, which turns the nav bar's status dot from green to
+/// yellow.
 enum QuotaLevel: Int, Comparable, Sendable {
     case normal, low, depleted
     static func < (a: QuotaLevel, b: QuotaLevel) -> Bool { a.rawValue < b.rawValue }
@@ -460,21 +402,18 @@ enum QuotaLevel: Int, Comparable, Sendable {
 enum QuotaLevelRules {
     static let lowRemainingPercent: Decimal = 10
     static let lowBalanceUSD: Decimal = 1
-    /// Units of the currency per 1 USD. Deliberately fixed (no live FX): the
-    /// rate only places a warning threshold.
+    /// Units of the currency per 1 USD.
     static let unitsPerUSD: [String: Decimal] = ["USD": 1, "CNY": Decimal(string: "7.2")!, "CNH": Decimal(string: "7.2")!]
 
     static func usd(_ amount: Decimal, currency: String) -> Decimal? {
         unitsPerUSD[currency.uppercased()].map { amount / $0 }
     }
 
-    /// Remaining share of a used percent (stored fractions are normalised: a
-    /// reported "remaining" fraction becomes its complement).
+    /// Remaining share of a used percent (stored fractions are normalised: a reported "remaining" fraction
+    /// becomes its complement).
     static func remainingPercent(usedPercent: Decimal) -> Decimal { 100 - usedPercent }
 
-    /// Over (status, pool) pairs. Prepaid currency balances of one account are
-    /// judged TOGETHER (DeepSeek keeps one balance per currency: ¥36 + $0 is
-    /// not low); every other pool on its own; the worst level wins.
+    /// Over (status, pool) pairs.
     static func level(_ items: [(status: PoolStatus, pool: QuotaPool)]) -> QuotaLevel {
         var worst = QuotaLevel.normal
         var prepaidUSD: Decimal = 0
@@ -502,8 +441,6 @@ enum QuotaLevelRules {
                     worst = max(worst, .low)
                 }
             } else if remaining <= 0 {
-                // Credits / relay quota units: only "nothing left" is judged by
-                // amount (no rate to place a $1 threshold); the rest via percent.
                 return .depleted
             }
         }
@@ -520,7 +457,7 @@ enum QuotaLevelRules {
     }
 }
 
-/// [T-quota-low-dot] The nav bar dot turns yellow at `.low` or worse.
+/// The nav bar dot turns yellow at `.low` or worse.
 enum QuotaLowRules {
     static let lowRemainingPercent = QuotaLevelRules.lowRemainingPercent
     static let lowBalanceUSD = QuotaLevelRules.lowBalanceUSD

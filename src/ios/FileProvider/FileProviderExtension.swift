@@ -3,8 +3,6 @@ import UniformTypeIdentifiers
 import os.log
 
 /// Replicated File Provider extension that exposes PsycheFileProvider/ to the system Files app.
-/// Structure: Psyche → { memory, skills, shared }
-/// Uses the modern NSFileProviderReplicatedExtension protocol (iOS 16+).
 final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
 
     let domain: NSFileProviderDomain
@@ -47,15 +45,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             let count = (try? fm.contentsOfDirectory(atPath: dir.path).count) ?? -1
             rootSummaries.append("\(sub)=\(count)")
         }
-        // [T-ios-fp-mac-bootcrash] Stamp every SUCCESSFUL launch with the app
-        // version and the executable's mtime. The pre-main SIGILL launches
-        // (TestFlight D8_ZguC2Ikr7Wl0fRI7Ubn, macOS 27 beta) can never log —
-        // dyld dies before our code runs — so the diagnosis has to come from
-        // the other side: the main app appends an "app-updated" line to this
-        // same trace file when the bundle changes, and each init line here
-        // carries the executable generation. If a .crash timestamp falls
-        // between an "app-updated" line and the next init with a NEW exec
-        // mtime, the bundle-replacement theory is confirmed from field data.
         let bundle = Bundle.main
         let ver = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -67,14 +56,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         let onMac = ProcessInfo.processInfo.isiOSAppOnMac
         FPSyncTraceLog.log("init domain=\(domain.identifier.rawValue) ver=\(ver)(\(build)) exec=\(execStamp) mac=\(onMac) providerRoot=\(root.path) resolved=\(resolvedRoot) [\(rootSummaries.joined(separator: " "))]")
 
-        // [T-ios-fp-mac-bootcrash] Liveness heartbeat for the main app's
-        // circuit breaker. Reaching this line means the appex bootstrapped —
-        // dyld bound the entry stub and our code is running, which is exactly
-        // what the pre-main SIGILL launches never achieve. The breaker in
-        // PsycheApp arms a pending marker when it registers the domain and
-        // clears it when it sees this heartbeat; registrations that never get
-        // one are what trip it. Written for the CURRENT executable generation
-        // so a new build always starts from a clean slate.
         FileProviderBootHealth.recordSuccessfulBoot(generation: execStamp)
 
         Self.recoverFakeTrashDirIfNeeded(root: root)
@@ -83,25 +64,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     }
 
     /// Delete leftover FileProvider extension log directories.
-    /// Two historical locations exist:
-    ///   1. `<providerRoot>/logs/` — original buggy location (leaked
-    ///      into iOS Files).
-    ///   2. `<App Group>/PsycheConfig/logs/` — second iteration; private
-    ///      to the app, but still grew unbounded with one log file
-    ///      written per FileProvider invocation.
-    /// Both are now dead — the extension no longer writes any file
-    /// logs (relies on `os_log` only), so we delete whatever is there.
     private static func cleanupLegacyLogsDirIfNeeded(root: URL) {
         let fm = FileManager.default
 
-        // Location 1: under providerRoot (would leak into iOS Files).
         let inProvider = root.appendingPathComponent("logs", isDirectory: true)
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: inProvider.path, isDirectory: &isDir), isDir.boolValue {
             try? fm.removeItem(at: inProvider)
         }
 
-        // Location 2: under PsycheConfig (private but still pure cruft).
         if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.imzhien.psyche") {
             let inConfig = container.appendingPathComponent("PsycheConfig/logs", isDirectory: true)
             if fm.fileExists(atPath: inConfig.path, isDirectory: &isDir), isDir.boolValue {
@@ -110,17 +81,11 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         }
     }
 
-    /// Delete a residual `mounted-folders.json` file that the main app
-    /// already migrated to `PsycheConfig/`. If both copies exist the main
-    /// app prefers the current-location one and drops the legacy one,
-    /// but if migration didn't run (e.g. extension launched first on a
-    /// cold boot) we should still not expose the stale copy to Files.
+    /// Delete a residual `mounted-folders.json` file that the main app already migrated to `PsycheConfig/`.
     private static func cleanupLegacyMountedFoldersIfNeeded(root: URL) {
         let fm = FileManager.default
         let legacy = root.appendingPathComponent("mounted-folders.json")
         guard fm.fileExists(atPath: legacy.path) else { return }
-        // Only delete if the canonical copy already exists under PsycheConfig —
-        // otherwise we'd lose the data.
         guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.imzhien.psyche") else { return }
         let canonical = container.appendingPathComponent("PsycheConfig/mounted-folders.json")
         if fm.fileExists(atPath: canonical.path) {
@@ -128,15 +93,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         }
     }
 
-    /// Clean up any leftover `NSFileProviderTrashContainerItemIdentifier`
-    /// directory under providerRoot. Historical bug: `createItem` /
-    /// `modifyItem` would happily use this literal string as a path
-    /// component when iOS Files tried to move an item to trash, creating
-    /// a real directory whose name collides with the system-reserved
-    /// identifier. The framework then gets confused and paused syncing.
-    ///
-    /// Contents are moved into `shared/_recovered_trash/` so no data is
-    /// lost, and the fake directory is removed.
+    /// Clean up any leftover `NSFileProviderTrashContainerItemIdentifier` directory under providerRoot.
     private static func recoverFakeTrashDirIfNeeded(root: URL) {
         let fm = FileManager.default
         let fakeTrash = root.appendingPathComponent("NSFileProviderTrashContainerItemIdentifier", isDirectory: true)
@@ -263,11 +220,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
 
     // MARK: - Create Item
 
-    /// Install `sourceURL` at `destURL` atomically: copy to a sibling temp
-    /// file first, then swap it in. The old remove-then-copy sequence deleted
-    /// the user's existing file before the copy even started, so a failed copy
-    /// (disk full, provider-supplied temp URL gone, extension suspended) lost
-    /// the original contents for good.
+    /// Install `sourceURL` at `destURL` atomically: copy to a sibling temp file first, then swap it in.
     private static func atomicInstall(from sourceURL: URL, to destURL: URL) throws {
         let fm = FileManager.default
         let tmpURL = destURL.deletingLastPathComponent()
@@ -291,11 +244,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                     options: NSFileProviderCreateItemOptions = [],
                     request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
-        // Block creation directly under root — only the fixed subdirs live there.
-        // Block creation under memory/ or skills/ (read-only trees).
-        // Block creation under trashContainer — we do not support a trash and
-        // must not let iOS Files materialize a directory named after the
-        // system-reserved identifier in providerRoot.
         let parentRaw = itemTemplate.parentItemIdentifier.rawValue
         if itemTemplate.parentItemIdentifier == .rootContainer
             || itemTemplate.parentItemIdentifier == .trashContainer
@@ -336,7 +284,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         let idRaw = item.itemIdentifier.rawValue
 
-        // Block rename/move of the three fixed top-level subdirectories.
         if Self.topLevelSubdirs.contains(idRaw),
            changedFields.contains(.filename) || changedFields.contains(.parentItemIdentifier) {
             completionHandler(nil, [], false,
@@ -345,7 +292,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             return Progress()
         }
 
-        // Block modifications to items under memory/ or skills/ (read-only).
         if idRaw.hasPrefix("memory/") || idRaw.hasPrefix("skills/") {
             completionHandler(nil, [], false,
                               NSError(domain: NSCocoaErrorDomain,
@@ -353,10 +299,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             return Progress()
         }
 
-        // Block moving items into the trash — we don't support a trash and
-        // must not materialize a "NSFileProviderTrashContainerItemIdentifier"
-        // directory in providerRoot. iOS Files will fall back to a hard
-        // delete when it can't use the trash.
         if changedFields.contains(.parentItemIdentifier),
            item.parentItemIdentifier == .trashContainer {
             completionHandler(nil, [], false,
@@ -424,7 +366,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             }
         }
 
-        // Derive parent identifier and signal it to re-enumerate.
         let parentPath = (identifier.rawValue as NSString).deletingLastPathComponent
         let parentID = parentPath.isEmpty
             ? NSFileProviderItemIdentifier.rootContainer

@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-bka-audio-dead-watchdog] Field kill, 2026-10-09 18:01, build 1.15 (15):
-// a sub-agent task running in the background was killed with no dialog.
-// A call took the audio (interruption began 18:00:18, route -> Receiver);
-// the route-change restart ran during the call; the call ended 18:00:27
-// (route -> Speaker) with the engine still reporting "running", then the
-// engine stopped and no `.ended` interruption ever came. For 30 s the 5 s
-// timer logged silentAudio=false / bgRemaining 27..2 s and did nothing; the
-// background-task expiry handler then re-armed on the SETTING ("keep-alive is
-// active") with 4 s left, and the app was killed. The same sequence at
-// 17:57:56 survived only because the user reopened the app with 18 s left.
-//
-//   [1] SilentAudioWatchdog / BGTaskExpiryPolicy (BackgroundKeepAliveManager)
-//   [2] BackgroundKillClassifier (CrashReporter): the heartbeat names this kill
-//   [3] the 10-09 sequence replayed over the shipping decisions
-//   [4] source guards: the three watchdog callers, the expiry handler, the
-//       continued-task retry on foreground, the heartbeat field
-//
-// Run: swift KeepAliveAudioLostTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

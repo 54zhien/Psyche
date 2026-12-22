@@ -1,15 +1,6 @@
 //
 //  BotRoutineEngine.swift
-//  Psyche - pure, injectable routine scheduler & manager (Agent/Bots)
-//
-//  No UI, no network, no real timers in the testable core. Due computation,
-//  catch-up/missed policy, retries/recovery, check gating, waits, pause/resume,
-//  remove/undo and room routing all go through injected async closures so the
-//  standalone checks can drive time directly. `BotRoutineTickDriver` is the
-//  optional real-clock wrapper for the app.
-//
-//  Adapted from OpenMausBot's routines / routine-schedules / routine-recovery /
-//  routine-execution / waits rules and OpenBot's routine-firing frame.
+//  Psyche
 //
 
 import Foundation
@@ -36,7 +27,7 @@ enum BotRoutineEngineError: Error, Equatable, Sendable, LocalizedError {
     }
 }
 
-/// Errors a fire closure / room poster can throw. Generic errors are classified by text.
+/// Errors a fire closure / room poster can throw.
 enum BotRoutineFireError: Error, Equatable, Sendable, LocalizedError {
     case busy
     case stalled
@@ -177,7 +168,6 @@ enum BotRoutinePromptComposer {
     }
 
     /// The instruction back out of a framed firing, or nil when this is not a firing.
-    /// The instruction is returned untrimmed; a blank framed instruction still counts.
     static func readFiring(_ text: String) -> String? {
         guard text.hasPrefix(firingPrefix) else { return nil }
         return String(text.dropFirst(firingPrefix.count))
@@ -303,7 +293,7 @@ struct BotRoutineDueItem: Equatable, Sendable {
     let routineId: String
     let routineName: String
     let routine: BotRoutine
-    /// For a firing item: the occurrence time. For a missed row: the first occurrence it covers.
+    /// For a firing item: the occurrence time.
     let scheduledFor: Date
     let kind: BotRoutineDueKind
     let advancedNextRunAt: Date?
@@ -466,9 +456,6 @@ actor BotRoutineEngine {
         }
         updated.createdAt = previous.createdAt
         updated.updatedAt = now
-        // A time-zone change moves the wall-clock moment a daily/weekly/cron
-        // schedule fires, so it must recompute nextRunAt just like a schedule
-        // expression change.
         let scheduleChanged = previous.schedule != updated.schedule
             || previous.timeZone != updated.timeZone
         if !updated.enabled || updated.pause != nil {
@@ -536,7 +523,7 @@ actor BotRoutineEngine {
         return routine
     }
 
-    /// Resumes a paused routine. Recomputes the next future occurrence; fails when none is left.
+    /// Resumes a paused routine.
     func resume(routineId: String, at now: Date = Date()) async throws -> BotRoutine? {
         guard var routine = await store.routine(id: routineId) else { return nil }
         if routine.pause == nil { return routine }
@@ -611,7 +598,7 @@ actor BotRoutineEngine {
 
     // MARK: Due computation
 
-    /// Pure due computation for a set of routines. Does not mutate anything.
+    /// Pure due computation for a set of routines.
     static func computeDueItems(
         routines: [BotRoutine],
         now: Date,
@@ -747,9 +734,6 @@ actor BotRoutineEngine {
             }
         }
         result.firedRuns = try await drainPendingRuns(now: now)
-        // Keep the routine database bounded: run history, ended waits and
-        // expired undo records otherwise grow without limit and every mutation
-        // re-encodes the whole file.
         try? await store.pruneRuns(keepPerRoutine: 100)
         try? await store.pruneEndedWaits(keepEnded: 100)
         try? await store.pruneUndos(now: now)
@@ -1051,8 +1035,6 @@ actor BotRoutineEngine {
         result: BotRoutineFireResult,
         now: Date
     ) async throws {
-        // A wait registered while the run was executing keeps the run paused; only its
-        // partial output is stored and the wait will resume or fail it later.
         if let current = await store.run(id: run.id), current.status == .paused, current.waitId != nil {
             var waiting = current
             waiting.output = result.output ?? current.output
@@ -1211,8 +1193,8 @@ actor BotRoutineEngine {
 
     // MARK: Recovery
 
-    /// Recovers runs left `.running` past their limit (stalled): marks them failed with the
-    /// stalled cause and schedules the routine's single automatic retry when available.
+    /// Recovers runs left `.running` past their limit (stalled): marks them failed with the stalled cause
+    /// and schedules the routine's single automatic retry when available.
     func recoverInterruptedRuns(now: Date = Date()) async throws -> [BotRoutineRun] {
         let running = await store.runs(routineId: nil, limit: 2000).filter { $0.status == .running }
         var recovered: [BotRoutineRun] = []
@@ -1392,7 +1374,7 @@ actor BotRoutineEngine {
 
 // MARK: - Real-clock driver (optional app wrapper)
 
-/// Drives `BotRoutineEngine.tick` on a real timer. Not used by the pure engine checks.
+/// Drives `BotRoutineEngine.tick` on a real timer.
 @MainActor
 final class BotRoutineTickDriver {
     private let engine: BotRoutineEngine

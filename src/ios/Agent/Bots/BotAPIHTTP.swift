@@ -1,12 +1,6 @@
 //
 //  BotAPIHTTP.swift
-//  Psyche - minimal HTTP/1.1 wire layer for the Bot API host (Agent/Bots)
-//
-//  Pure Foundation: incremental request parsing + response serialization.
-//  Kept separate from NWListener (BotAPIHost) so both can be checked on a
-//  Mac with `swiftc` without a Network.framework listener and without the
-//  rest of the app. Every response is `Connection: close` with an explicit
-//  Content-Length; no keep-alive, no chunked bodies, no pipelining.
+//  Psyche
 //
 
 import Foundation
@@ -18,8 +12,8 @@ enum BotHTTPLimits {
     static let maxRequestLineBytes = 4 * 1024
     /// Largest number of header fields accepted.
     static let maxHeaderCount = 64
-    /// Largest accepted request body (matches the router's image/text caps
-    /// with headroom; rejects oversized bodies before buffering them).
+    /// Largest accepted request body (matches the router's image/text caps with headroom; rejects oversized
+    /// bodies before buffering them).
     static let maxBodyBytes = 1024 * 1024
     /// How long a connection may take to deliver a complete request.
     static let readTimeout: TimeInterval = 15
@@ -27,13 +21,13 @@ enum BotHTTPLimits {
     static let writeTimeout: TimeInterval = 15
 }
 
-/// A parsed inbound HTTP request. `target` keeps the raw request-target
-/// (path + optional query) so `BotAPIRequest` can split it itself.
+/// A parsed inbound HTTP request. `target` keeps the raw request-target (path + optional query) so
+/// `BotAPIRequest` can split it itself.
 struct BotHTTPInboundRequest: Equatable, Sendable {
     let method: String
     let target: String
-    /// Header names are lowercased; duplicate non-Content-Length fields are
-    /// joined with ", " (HTTP list semantics).
+    /// Header names are lowercased; duplicate non-Content-Length fields are joined with ", " (HTTP list
+    /// semantics).
     let headers: [String: String]
     let body: Data
 }
@@ -56,9 +50,7 @@ private struct BotHTTPHead: Sendable {
     let bodyLength: Int
 }
 
-/// Incremental HTTP/1.1 request parser. Feed every received chunk to
-/// `append(_:)` and call `nextOutcome()` after each chunk; it buffers until
-/// the header terminator arrives and then until Content-Length bytes arrived.
+/// Incremental HTTP/1.1 request parser.
 struct BotHTTPRequestParser: Sendable {
     private(set) var buffer = Data()
 
@@ -94,8 +86,6 @@ struct BotHTTPRequestParser: Sendable {
             return .failure(status: terminalFailure.status, message: terminalFailure.message)
         }
         if completed {
-            // Defensive: the host stops after the first `.complete`; a second
-            // call means the caller ignored it.
             return .failure(status: 400, message: "Bad request")
         }
 
@@ -179,7 +169,6 @@ struct BotHTTPRequestParser: Sendable {
             }
             let name = rawName.lowercased()
             if name == "transfer-encoding" {
-                // No chunked bodies: only Content-Length framing is accepted.
                 return BotHTTPFailure(status: 400, message: "Transfer-Encoding is not supported")
             }
             if let existing = headers[name] {
@@ -260,8 +249,8 @@ struct BotHTTPRequestParser: Sendable {
     }()
 }
 
-/// Serializes a status/headers/body triple as an HTTP/1.1 response that
-/// always carries `Content-Length` and `Connection: close`.
+/// Serializes a status/headers/body triple as an HTTP/1.1 response that always carries `Content-Length`
+/// and `Connection: close`.
 enum BotHTTPResponseSerializer {
     static func reasonPhrase(for status: Int) -> String {
         switch status {
@@ -317,9 +306,7 @@ enum BotHTTPResponseSerializer {
         return output
     }
 
-    /// Serializes a JSON error object (`{"error": message}`) shaped like the
-    /// router's own error payloads. Used for transport-level failures that
-    /// never reach `BotAPIRouter`.
+    /// Serializes a JSON error object (`{"error": message}`) shaped like the router's own error payloads.
     static func errorResponse(status: Int, message: String) -> Data {
         let object: [String: Any] = ["error": message]
         let body: Data

@@ -1,23 +1,8 @@
-// Tests for [T-toolcall-delta-accumulation] — backlog item T20, iOS half.
 //
-// Four providers reported the same symptom ("the model sent full arguments,
-// the app received {}"): #61, #83, #146, #310. The SSE reducer in the OpenAI
-// Chat Completions path must
-//   * key tool calls by `index`, not by arrival position;
-//   * never let a delta chunk carrying id:"" / name:"" (DashScope, DeepSeek
-//     V4 Flash) overwrite the accumulator entry started by the first chunk;
-//   * concatenate `arguments` fragments across chunks;
-//   * ignore an empty-string finish_reason (intern-s2) so the call is not
-//     flushed before its arguments finished;
-//   * NOT silently turn a cut-off argument stream into valid JSON — an
-//     unparsable tail must surface as empty args plus a "truncated"
-//     diagnosis, so the preflight/repair layer can decide.
+//  ToolCallDeltaAccumulationTests.swift
+//  Psyche
 //
-// Port of the `tool_calls` delta handler and the finish_reason flush,
-// OpenAIAgentProvider.swift ~L359–433, plus the diagEmptyToolArgs
-// classification ~L2083.
-//
-// Standalone (`swift ToolCallDeltaAccumulationTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -126,7 +111,6 @@ do {
     checkEq("exactly one call completed", r.completions.count, 1)
     checkEq("id and name from the first chunk survive", r.completions.first, .complete(id: "call_abc", name: "shell_execute", argsJSON: #"{"command":"ls -la","tool_title":"ls"}"#, rawJSON: #"{"tool_title": "ls", "command": "ls -la"}"#))
     checkEq("only one start event (no phantom new call per delta)", r.events.filter { if case .start = $0 { return true }; return false }.count, 1)
-    // The pre-fix reducer, for contrast: `"" as? String` binds, so each delta restarted the entry.
     struct Buggy {
         var acc: [Int: (id: String, name: String, json: String)] = [:]
         mutating func consume(_ t: [String: Any]) {
@@ -140,7 +124,6 @@ do {
     b.consume(tc(0, id: "", name: "", args: "{\"tool_title\": \"ls\","))
     b.consume(tc(0, id: "", name: "", args: " \"command\": \"ls -la\"}"))
     check("PRE-FIX: id/name wiped and arguments restarted on every delta", b.acc[0]?.id == "" && b.acc[0]?.json == " \"command\": \"ls -la\"}")
-    // OpenAI style: id/name simply absent after the first chunk.
     var o = Reducer()
     o.consume(delta: ["tool_calls": [tc(0, id: "call_1", name: "file_read", args: "")]], finishReason: nil)
     o.consume(delta: ["tool_calls": [tc(0, args: "{\"path\":")]], finishReason: nil)
@@ -152,7 +135,7 @@ do {
 print("▶️  2. two parallel calls (index 0 / 1) interleaved → each complete, ordered by index")
 do {
     var r = Reducer()
-    r.consume(delta: ["tool_calls": [tc(1, id: "call_b", name: "file_read", args: "")]], finishReason: nil)   // index 1 arrives first
+    r.consume(delta: ["tool_calls": [tc(1, id: "call_b", name: "file_read", args: "")]], finishReason: nil)
     r.consume(delta: ["tool_calls": [tc(0, id: "call_a", name: "shell_execute", args: "")]], finishReason: nil)
     r.consume(delta: ["tool_calls": [tc(0, args: "{\"tool_title\":\"t\","), tc(1, args: "{\"path\":")]], finishReason: nil)
     r.consume(delta: ["tool_calls": [tc(1, args: "\"/x\"}")]], finishReason: nil)
@@ -184,7 +167,6 @@ do {
     checkEq("raw is the exact concatenation", raw, full)
     checkEq("parsed", args, #"{"command":"wc -l \/var\/psyche\/workspace\/notes.md","timeout":30,"tool_title":"count"}"#)
     check("no empty-args diagnosis", r.emptyArgsDiagnoses.isEmpty)
-    // Multi-byte content split at an arbitrary byte-safe character boundary still joins.
     var m = Reducer()
     m.consume(delta: ["tool_calls": [tc(0, id: "c", name: "file_write")]], finishReason: nil)
     for p in ["{\"path\":\"/x\",\"content\":\"中", "文内容 ✅", "\"}"] { m.consume(delta: ["tool_calls": [tc(0, args: p)]], finishReason: nil) }
@@ -217,11 +199,9 @@ do {
     check("nothing completed while finish_reason is \"\"", r.completions.isEmpty)
     r.consume(delta: [:], finishReason: "tool_calls")
     checkEq("completed once, with full args", r.completions, [.complete(id: "call_i", name: "shell_execute", argsJSON: #"{"command":"ls","tool_title":"t"}"#, rawJSON: #"{"tool_title":"t","command":"ls"}"#)])
-    // A chunk without `index` is ignored rather than guessed at.
     var n = Reducer()
     n.consume(delta: ["tool_calls": [["id": "x", "function": ["name": "f", "arguments": "{}"]]]], finishReason: "tool_calls")
     check("a delta without index is skipped", n.completions.isEmpty)
-    // An arguments delta for an index that never started is dropped, not adopted.
     var s = Reducer()
     s.consume(delta: ["tool_calls": [tc(3, args: "{\"a\":1}")]], finishReason: "tool_calls")
     check("orphan arguments (no start) are not turned into a call", s.completions.isEmpty)

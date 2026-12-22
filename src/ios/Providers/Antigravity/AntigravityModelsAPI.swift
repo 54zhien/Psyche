@@ -7,7 +7,6 @@ private let logger = AppLogger(category: "AntigravityModelsAPI")
 enum AntigravityModelsAPI {
 
     /// Fetch available models from the Antigravity Cloud Code endpoint.
-    /// Tries each base URL in fallback order.
     static func fetchModels(oauthToken: String, projectID: String, forceRefresh: Bool = false) async throws -> [LLMModel] {
         if !forceRefresh, let cached = AntigravityModelsCache.load(credential: oauthToken) {
             logger.info("Returning \(cached.count) cached Antigravity models")
@@ -26,7 +25,6 @@ enum AntigravityModelsAPI {
             }
         }
 
-        // Empty response: return last-known-good or built-in list
         if let cached = AntigravityModelsCache.load(credential: oauthToken) {
             logger.info("All endpoints failed — returning last-known-good cache (\(cached.count) models)")
             return cached
@@ -76,8 +74,6 @@ enum AntigravityModelsAPI {
 
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
 
-        // Response format: { "models": { "model-id": { "displayName": "...", "quotaInfo": {...} }, ... } }
-        // Also handle array format as fallback: { "models": [ { "name": "model-id", ... } ] }
         let models: [LLMModel]
         if let modelsDict = json["models"] as? [String: Any] {
             models = modelsDict.compactMap { (modelId, value) -> LLMModel? in

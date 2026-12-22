@@ -21,9 +21,7 @@ import Foundation
 /// test can pin the behaviour.
 enum GeminiWireFormat {
 
-    /// Placeholder used in place of an empty text so the `oneof` is always
-    /// initialised. A single space is the minimal non-empty, semantically-inert
-    /// value (mirrors the Anthropic path's "never send an empty text block").
+    /// Placeholder used in place of an empty text so the `oneof` is always initialised.
     static let nonEmptyPlaceholder = " "
 
     /// Coerce a text value so it is never the empty string. `nil`/`""` → `" "`.
@@ -37,9 +35,8 @@ enum GeminiWireFormat {
         ["text": nonEmptyText(text)]
     }
 
-    /// The `response` object for a `functionResponse` part, guaranteeing the
-    /// wrapped `result` string is never empty (an empty tool result would ship an
-    /// empty string into the response payload).
+    /// The `response` object for a `functionResponse` part, guaranteeing the wrapped `result` string is
+    /// never empty (an empty tool result would ship an empty string into the response payload).
     static func functionResponseResult(_ content: String?) -> [String: Any] {
         ["result": nonEmptyText(content)]
     }

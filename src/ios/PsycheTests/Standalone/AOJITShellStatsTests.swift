@@ -1,11 +1,7 @@
-// Tests for [T-aojit-shell-stats]: one [AOJIT] line in the app log per
-// shell_execute, from /proc/ish/jit snapshots taken before and after it.
 //
-//   [1] parsing the runtime report's totals and per-module rows (port)
-//   [2] the log line: deltas, rate, per-module breakdown, other, overlap
-//   [3] wiring (source guards)
+//  AOJITShellStatsTests.swift
+//  Psyche
 //
-// Standalone: `swift AOJITShellStatsTests.swift`.
 
 import Foundation
 
@@ -69,7 +65,6 @@ func format(before: Snap, after: Snap, seconds: Double, exitCode: Int, overlap: 
         .joined(separator: " ")
     let cmd = command.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "'")
     let shortCmd = cmd.count > 100 ? String(cmd.prefix(100)) + "…" : cmd
-    // The logger's category already prefixes "[AOJIT]".
     return "exec aot=\(after.aotOn ? "on" : "off") dur=\(String(format: "%.2f", seconds))s exit=\(exitCode) "
         + "overlap=\(overlap) blocks=+\(blocks) aot=+\(installs) (\(percent(installs, of: blocks))) moved=+\(moved)"
         + " | \(modules.isEmpty ? "-" : modules) other=+\(max(0, blocks - inModules))"
@@ -135,7 +130,6 @@ let me = (try? String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .ut
 print("\n▶️  3. wiring")
 func body(_ s: String, _ from: String, _ to: String) -> String {
     guard let a = s.range(of: from), let b = s.range(of: to, range: a.upperBound..<s.endIndex) else { return "" }
-    // The port names the coverage type Cov; the app's is AOJITRuntimeStatus.Coverage.
     return String(s[a.lowerBound..<b.upperBound]).replacingOccurrences(of: "AOJITRuntimeStatus.Coverage()", with: "Cov()")
         .replacingOccurrences(of: "Self.maxCommandChars", with: "100")
         .filter { !$0.isWhitespace }

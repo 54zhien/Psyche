@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-history-rebuild-keeps-ids] Editing a message in `agentHistory` must keep
-// its identity fields. Three sites rebuilt the message with
-// `AgentMessage(role:parts:…)`, whose defaults reset `dbMessageId` (and
-// `reasoningEcho`) to nil:
-//   - trimOldImagesFromHistory (image eviction, > 20 images in context)
-//   - retry()'s orphan tool_result cleanup
-//   - the in-loop orphan tool_result sweep
-// When the edited message was the v2 compaction anchor, the anchor lookup by
-// dbMessageId failed and effectiveAgentHistory fell back to the full history —
-// the compaction silently undone — and the offload scan restarted at index 0.
-//
-// Run: swift HistoryRebuildKeepsIdsTests.swift
 import Foundation
 
 var failures = 0
@@ -24,7 +12,6 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-// Model of the bug: a memberwise rebuild vs an in-place parts edit.
 struct Msg { var parts: [String]; var reasoningEcho: String? = nil; var dbMessageId: String? = nil }
 var anchor = Msg(parts: ["text", "image"], reasoningEcho: "enc", dbMessageId: "ANCHOR")
 let rebuilt = Msg(parts: ["text", "[image placeholder]"])

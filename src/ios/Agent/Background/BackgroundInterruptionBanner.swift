@@ -27,12 +27,6 @@ struct BackgroundInterruptionBanner: View {
                 .sheet(isPresented: $showSettings) {
                     NavigationStack { EnhancedBackgroundSettingsView() }
                 }
-                // [T-ios-scene-create-watchdog-corelocation] Subscribe only once
-                // the banner is actually on screen — the subscription exists to
-                // auto-dismiss a VISIBLE banner, so there is nothing to observe
-                // before that. This keeps BackgroundKeepAliveManager.shared off
-                // the scene-create path (it is otherwise forced by setup(), well
-                // after the scene exists).
                 .onAppear { tracker.startObservingIfNeeded() }
         }
     }
@@ -50,8 +44,6 @@ struct BackgroundInterruptionBanner: View {
                     .font(.subheadline.bold())
                     .foregroundColor(.white)
                 Text(tracker.reason == .ranSlowly
-                     // Says what to turn on, not how it works: App Review
-                     // reads user-facing text about background keep-alive.
                      ? AppLocalized("Turn on Enhanced Background for better background performance")
                      : AppLocalized("Enable enhanced background to keep tasks running"))
                     .font(.caption)

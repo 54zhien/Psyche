@@ -1,21 +1,7 @@
-// Regression test for [T-ios-backup-zip-canonical-containment] — a ZIP entry
-// must never resolve outside the extraction root, even when a component of the
-// path is a symlink.
 //
-// Standalone (`swift BackupZipContainmentTests.swift`) because the PsycheTests
-// target has a pre-existing compile break — same rationale and directory as
-// CJKPaginationThresholdTests / RestoreSymlinkContainmentTests.
+//  BackupZipContainmentTests.swift
+//  Psyche
 //
-// Both the OLD and the NEW guard are reproduced below so this test can prove
-// the fix actually changes behaviour: `oldGuard` is copied verbatim from
-// BackupZipExtractor.swift before the change, `newGuard` matches it after. A
-// test that only exercises the new code cannot show the bug was real.
-//
-// The interesting case is deliberately NOT a `../` string — the old guard
-// already rejected those. It is a path with no `..` at all whose parent
-// component happens to be a symlink pointing out of the root. That passes a
-// purely lexical check and still escapes, which is why containment has to be
-// resolved against the filesystem.
 
 import Foundation
 
@@ -35,10 +21,6 @@ func newGuard(_ name: String, destination: URL) -> URL? {
     let out = components.reduce(destination) { $0.appendingPathComponent($1) }
 
     let root = destination.standardizedFileURL.resolvingSymlinksInPath().path
-    // Resolve the deepest EXISTING ancestor: the leaf itself normally does not
-    // exist yet, and resolvingSymlinksInPath() leaves a non-existent trailing
-    // component untouched — so checking only the leaf would miss a symlinked
-    // parent, which is exactly the attack.
     var probe = out
     while !FileManager.default.fileExists(atPath: probe.path) {
         let parent = probe.deletingLastPathComponent()
@@ -69,10 +51,7 @@ defer { try? fm.removeItem(at: base) }
 let victim = outside.appendingPathComponent("victim.txt")
 try! "SECRET".write(to: victim, atomically: true, encoding: .utf8)
 
-// A symlink INSIDE the extraction root pointing OUT of it. In a real archive
-// this is what an earlier entry would have created.
 try! fm.createSymbolicLink(at: root.appendingPathComponent("esc"), withDestinationURL: outside)
-// A directory symlink that stays inside — must still be allowed.
 try! fm.createDirectory(at: root.appendingPathComponent("real"), withIntermediateDirectories: true)
 try! fm.createSymbolicLink(at: root.appendingPathComponent("inner"),
                            withDestinationURL: root.appendingPathComponent("real"))
@@ -87,13 +66,12 @@ for (label, name) in [("absolute path", "/etc/passwd"),
 }
 
 print("\nSymlinked parent — THE BUG: old allows, new rejects")
-let attack = "esc/victim.txt"          // contains no ".." and is not absolute
+let attack = "esc/victim.txt"
 check("old ALLOWS the escape (proves the bug was real)",
       oldGuard(attack, destination: root) != nil, true)
 check("new rejects the escape",
       newGuard(attack, destination: root) == nil, true)
 
-// Show it is a genuine escape, not a theoretical one.
 if let out = oldGuard(attack, destination: root) {
     let realRoot = root.resolvingSymlinksInPath().path
     let resolved = out.resolvingSymlinksInPath().path
@@ -114,9 +92,6 @@ for (label, name) in [("wrapper + nested file", "psychebak-UUID/data/messages.js
 }
 
 print("\nDarwin specifics — these are filenames, not traversal, and must be allowed")
-// On Darwin '\' is an ordinary character and fullwidth dots are not '.', so
-// these stay inside the root. Rejecting them would break legitimate archives
-// that happen to contain such names.
 for (label, name) in [("backslashes", #"a\b\c.txt"#),
                       ("fullwidth dots", "\u{FF0E}\u{FF0E}/x.txt"),
                       ("three dots", "a/.../x.txt")] {

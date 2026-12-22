@@ -3,29 +3,13 @@ import SwiftUI
 private let logger = AppLogger(category: "Rclone")
 
 /// Add a network drive as a backup destination.
-///
-/// Three steps, in the order the user asked for:
-///   1. pick a type (SMB / WebDAV / SFTP / S3 / FTP)
-///   2. enter address + credentials, and connect
-///   3. browse into a folder and confirm "Save Here"
-///
-/// Step 3 exists because a server's root is rarely where backups belong. The
-/// user drills in the same way they would in a file manager, and the folder
-/// they are standing in becomes the destination.
-///
-/// [T-connect-and-save] Step 3 is SKIPPED when adding a server to restore
-/// FROM (`picksFolder == false`). There the stored path is only where browsing
-/// begins — the user then browses for the `.psychebak` itself — so asking them
-/// to commit to a folder first answered a question that did not matter, inside
-/// a picker that looked like it was saving something. Connecting is the whole
-/// job, and the button says so.
 struct RcloneAddServerView: View {
 
     var onAdded: () -> Void
 
-    /// Whether a successful connection continues into the folder browser
-    /// (backup destination: the folder is where files get WRITTEN) or ends the
-    /// flow (restore source: the folder is only where browsing STARTS).
+    /// Whether a successful connection continues into the folder browser (backup destination: the folder is
+    /// where files get WRITTEN) or ends the flow (restore source: the folder is only where browsing
+    /// STARTS).
     var picksFolder: Bool = true
 
     @Environment(\.dismiss) private var dismiss
@@ -36,9 +20,8 @@ struct RcloneAddServerView: View {
 
     @State private var isConnecting = false
     @State private var errorText: String?
-    /// Set when a connection failed specifically because the server's TLS
-    /// certificate could not be verified — the one case where offering to
-    /// continue anyway is reasonable.
+    /// Set when a connection failed specifically because the server's TLS certificate could not be verified
+    /// - the one case where offering to continue anyway is reasonable.
     @State private var certificateRejected = false
     /// New-folder prompt for the directory browser.
     @State private var showNewFolder = false
@@ -46,23 +29,14 @@ struct RcloneAddServerView: View {
     /// User's decision to trust this server's certificate anyway.
     @State private var allowInsecureTLS = false
 
-    /// Non-nil once the connection works — this is what unlocks browsing.
+    /// Non-nil once the connection works - this is what unlocks browsing.
     @State private var connectedRemote: RcloneRemoteStore.Remote?
     @State private var currentDir = ""
-    /// [T-sftp-absolute-path] Manual path entry, so a directory the browser
-    /// cannot walk to is still reachable.
+    /// Manual path entry, so a directory the browser cannot walk to is still reachable.
     @State private var showPathEditor = false
     @State private var pathInput = ""
 
     /// How the current location reads in the header.
-    ///
-    /// [T-sftp-absolute-path] An empty `currentDir` is NOT `/` on SFTP: rclone
-    /// resolves `remote:` to the login user's HOME, so labelling it `/` told
-    /// the user they were at the filesystem root while showing them the
-    /// contents of their home directory — the exact confusion behind
-    /// "选不到根目录". `~` says what it actually is. URL-based backends
-    /// (WebDAV, S3, …) keep `/`, where an empty path really is the configured
-    /// root.
     private var displayPath: String {
         let isSFTP = RcloneBackendCatalog.usesAbsolutePaths(backend?.type ?? "")
         if currentDir.isEmpty { return isSFTP ? "~" : "/" }
@@ -92,11 +66,6 @@ struct RcloneAddServerView: View {
                     browseSection
                 }
 
-                // Connect-time errors stay inline: the user is looking at
-                // the form they just filled in, and the message belongs next
-                // to it. Errors raised while BROWSING (mkdir, listing) go to
-                // the HUD instead — see backupHUD below — because the folder
-                // list can be long enough to push an inline row off screen.
                 if let errorText, connectedRemote == nil {
                     Section {
                         Text(errorText)
@@ -114,11 +83,6 @@ struct RcloneAddServerView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { cancelAndDismiss() }
                 }
-                // The confirming action belongs in the top-right slot, where
-                // iOS puts Done/Save everywhere else. As a row at the bottom
-                // of a long directory listing it moved with the scroll and
-                // could sit off-screen entirely in a folder with many
-                // entries — the one control the screen exists to offer.
                 if connectedRemote != nil {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save Here") { saveHere() }
@@ -131,31 +95,10 @@ struct RcloneAddServerView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Cancel", role: .cancel) { newFolderName = "" }
-                // [T-backup-newfolder-create-missing] NO `.disabled()` here.
-                // Alert buttons are not regular views: SwiftUI renders an
-                // alert's actions through UIAlertController, and a disabled
-                // action is OMITTED ENTIRELY rather than greyed out. The name
-                // field starts empty, so the guard was true the moment the
-                // alert appeared and the Create button simply did not exist —
-                // the user saw a New Folder dialog offering only Cancel
-                // (reported verbatim: "只有取消", with a screenshot).
-                //
-                // The sibling dialog in BackupDestinationDetailView never had
-                // the modifier and always showed Create, which is why leaving
-                // and re-entering "fixed" it: re-entry goes through that
-                // screen, not this one.
-                //
-                // Empty input is rejected inside the action instead, where it
-                // costs nothing — createFolder() already trims and ignores a
-                // blank name.
                 Button("Create") { Task { await createFolder() } }
             } message: {
                 Text("Created inside \(displayPath).")
             }
-            // [T-sftp-absolute-path] Go-to-path. No `.disabled()` on these
-            // buttons: an alert's actions are UIAlertActions, and a disabled
-            // one is omitted entirely rather than greyed out (that is what
-            // removed the Create button in the New Folder dialog).
             .alert("Go to Path", isPresented: $showPathEditor) {
                 TextField("Path", text: $pathInput)
                     .textInputAutocapitalization(.never)
@@ -223,13 +166,6 @@ struct RcloneAddServerView: View {
 
             Section {
                 ForEach(b.fields) { f in
-                    // The field's NAME is shown above the input rather than
-                    // used as its placeholder. Using the placeholder alone
-                    // meant a row read "backups" with nothing saying that was
-                    // the Share — an example value looks like a label, and a
-                    // label looks like a value. Name on top, example inside,
-                    // one line of plain English underneath for the terms a
-                    // user has no way to guess.
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text(f.label)
@@ -263,9 +199,6 @@ struct RcloneAddServerView: View {
             } header: {
                 Text("Connection")
             } footer: {
-                // Say where the password goes. "Stored in the Keychain" is the
-                // difference between this and typing a password into a text
-                // file, and the user cannot see that from the form itself.
                 Text("Passwords are stored in the iOS Keychain on this device only — never in the backup file.")
             }
         }
@@ -276,18 +209,7 @@ struct RcloneAddServerView: View {
             Button {
                 Task { await connect() }
             } label: {
-                // Badged like every other action row in the backup screens
-                // (Test Connection, Remove Destination, Choose from Files…):
-                // a 21pt tinted circle with a white glyph, via
-                // `BackupActionIcon`. This row was the odd one out as bare
-                // text.
-                //
-                // The spinner occupies the SAME leading slot as the icon
-                // rather than being pushed in front of the label, so the row's
-                // text does not shift sideways when a connection starts.
                 Label {
-                    // [T-connect-and-save] "Connect" alone did not say what
-                    // happens next, and what happened next differed by caller.
                     Text(isConnecting ? String(localized: "Connecting…")
                          : picksFolder ? String(localized: "Connect")
                                        : String(localized: "Connect & Save"))
@@ -309,11 +231,6 @@ struct RcloneAddServerView: View {
                     .foregroundStyle(.secondary)
             }
 
-            // Shown only after the server's certificate was actually
-            // rejected. Not offered up-front on purpose — a checkbox that
-            // says "don't verify certificates" sitting next to a password
-            // field invites people to switch off a protection they never
-            // needed to.
             if certificateRejected {
                 Toggle(isOn: $allowInsecureTLS) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -350,10 +267,6 @@ struct RcloneAddServerView: View {
             } else if folderEntries.isEmpty {
                 Text("No folders here.").foregroundStyle(.secondary)
             } else {
-                // Folders only. This step picks a DESTINATION, and the files
-                // already in a backups directory — often hundreds of them —
-                // are un-tappable rows that push the folders being navigated
-                // off the screen.
                 ForEach(folderEntries) { e in
                     Button {
                         Task { await list(dir: e.path) }
@@ -370,15 +283,6 @@ struct RcloneAddServerView: View {
             }
         } header: {
             HStack(spacing: 8) {
-                // A deep path is easily wider than the screen. Truncating it
-                // hides exactly the tail the user needs — the folder they are
-                // standing in — so it scrolls instead, and the capsule makes
-                // it read as one addressable object rather than loose text.
-                // [T-sftp-absolute-path] Tapping the path opens an editor, so a
-                // location that cannot be reached by clicking through folders
-                // is still reachable: on SFTP the browser starts in the login
-                // user's HOME, and everything above it — `/srv/backup` and the
-                // like — was previously unreachable with no way to type it.
                 Button {
                     pathInput = displayPath
                     showPathEditor = true
@@ -394,7 +298,6 @@ struct RcloneAddServerView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                // Pinned so it stays reachable however long the path is.
                 Button {
                     newFolderName = ""
                     showNewFolder = true
@@ -440,10 +343,6 @@ struct RcloneAddServerView: View {
     }
 
     /// Register the remote and prove it actually connects.
-    ///
-    /// The remote is added first because rclone can only talk to something in
-    /// its config — but if the connection fails it is removed again, so a
-    /// server that never worked does not linger in the destination list.
     private func connect() async {
         guard let b = backend else { return }
         isConnecting = true
@@ -463,22 +362,14 @@ struct RcloneAddServerView: View {
                 name: name, backend: b.type, params: params,
                 secret: secretKey.flatMap { values[$0] }, path: "",
                 allowInsecureTLS: allowInsecureTLS)
-            // [T-restore-list-sync-race] Awaited, or the connection check below
-            // can read a half-written remote and reject correct credentials.
             await RcloneRemoteStore.syncToRcloneAndWait()
 
             guard let r = RcloneRemoteStore.remote(named: name) else { return }
-            // Listing the root is the cheapest honest proof that the address,
-            // credentials and protocol are all right.
             _ = try await Task.detached(priority: .userInitiated) {
                 try RcloneBridge.rpc("operations/list",
                                      ["fs": RcloneRemoteStore.fsSpec(for: r), "remote": ""])
             }.value
 
-            // [T-connect-and-save] Restore mode: the remote is already stored
-            // (the add above is what the connection test ran against), so a
-            // successful test IS the save. Leave without ever showing the
-            // folder browser.
             guard picksFolder else {
                 onAdded()
                 dismiss()
@@ -489,10 +380,6 @@ struct RcloneAddServerView: View {
             await list(dir: "")
         } catch {
             RcloneRemoteStore.remove(name: name)
-            // A certificate failure is offered a way forward instead of being
-            // a dead end: a NAS with its own certificate is ordinary, and the
-            // alternative users reach for otherwise is plain HTTP, which is
-            // strictly worse than a trusted-once TLS connection.
             certificateRejected = isCertificateError(error) && !allowInsecureTLS
             errorText = friendlyError(error)
             logger.error("[Rclone] connect failed: \(error.localizedDescription)")
@@ -512,9 +399,6 @@ struct RcloneAddServerView: View {
             let list = (out["list"] as? [[String: Any]]) ?? []
             entries = list.compactMap { e in
                 guard let name = e["Name"] as? String else { return nil }
-                // [T-sftp-absolute-path] `dir == "/"` would otherwise build
-                // `//name`. Joining on a normalised base keeps the absolute
-                // form (`/etc` → `/etc/apk`) without doubling the separator.
                 let child: String = {
                     if dir.isEmpty { return name }
                     if dir == "/" { return "/\(name)" }
@@ -531,22 +415,14 @@ struct RcloneAddServerView: View {
     }
 
     /// Create a subdirectory in the folder currently being browsed.
-    ///
-    /// Exists because the destination often does not exist yet: a user
-    /// pointing at a NAS share usually wants "…/Psyche Backups", and without
-    /// this the only way to get one was to leave the app, make the folder in
-    /// another client, and come back.
     private func createFolder() async {
         let name = newFolderName.trimmingCharacters(in: .whitespaces)
         newFolderName = ""
         guard !name.isEmpty, let r = connectedRemote else { return }
-        // A name with a separator would silently create nested folders (or
-        // escape the current directory), which is not what the field implies.
         guard !name.contains("/") else {
             errorText = AppLocalized("A folder name can't contain “/”.")
             return
         }
-        // [T-sftp-absolute-path] Same `/` + name → `//name` guard as `list`.
         let path: String = {
             if currentDir.isEmpty { return name }
             if currentDir == "/" { return "/\(name)" }
@@ -559,8 +435,6 @@ struct RcloneAddServerView: View {
                     "fs": RcloneRemoteStore.fsSpec(for: r), "remote": path,
                 ])
             }.value
-            // Land inside the new folder: creating one is nearly always the
-            // step before choosing it.
             await list(dir: path)
         } catch {
             errorText = friendlyError(error)
@@ -588,8 +462,8 @@ struct RcloneAddServerView: View {
         dismiss()
     }
 
-    /// Whether this failure was a TLS trust problem rather than a wrong
-    /// address or password — those need different remedies.
+    /// Whether this failure was a TLS trust problem rather than a wrong address or password - those need
+    /// different remedies.
     private func isCertificateError(_ error: Error) -> Bool {
         let raw = error.localizedDescription.lowercased()
         return raw.contains("certificate")
@@ -598,21 +472,11 @@ struct RcloneAddServerView: View {
             || raw.contains("tls")
     }
 
-    /// rclone's errors are written for a terminal. Surface the useful part.
-    /// [T-sftp-absolute-path] Turn what the user typed into the `remote` value
-    /// rclone expects.
-    ///
-    /// `~` and `~/x` are how the header spells "the login user's home" on
-    /// SFTP, and rclone expresses that as the EMPTY path (`remote:` already
-    /// resolves there), so they are translated rather than sent literally.
-    /// A leading `/` is preserved for SFTP — that is the whole point, it means
-    /// filesystem-absolute — and stripped for every other backend, where it
-    /// would escape the folder in the fs spec (the WebDAV bug 1dec9e650 fixed).
+    /// rclone's errors are written for a terminal.
     static func normalizedInputPath(_ raw: String, isSFTP: Bool) -> String {
         var s = raw.trimmingCharacters(in: .whitespaces)
         if s == "~" { return "" }
         if s.hasPrefix("~/") { s = String(s.dropFirst(2)) }
-        // A trailing slash is never meaningful for a directory here.
         while s.count > 1 && s.hasSuffix("/") { s = String(s.dropLast()) }
         if isSFTP {
             return s == "/" ? "/" : s

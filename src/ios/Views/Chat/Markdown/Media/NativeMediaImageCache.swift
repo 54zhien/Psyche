@@ -1,17 +1,6 @@
 //
 //  NativeMediaImageCache.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Media plumbing shared by the renderer and the image / video attachments.
-//
-//  - nativeImageExts / nativeVideoExts / nativeAudioExts: decide whether a link
-//    is rendered as an image, video or audio attachment (MarkdownNSRenderer).
-//  - NativeMediaImageCache: decoded bitmaps plus a persisted record of each
-//    image's pixel size, so ImageAttachment can reserve its final height before
-//    the bitmap loads (no row jump when it arrives).
-//  - downsampleImageData / displayTargetPixels: decode at display resolution.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -33,24 +22,11 @@ final class NativeMediaImageCache {
     static let shared = NativeMediaImageCache()
     private let cache = NSCache<NSString, UIImage>()
     /// Persistent record of image pixel sizes, keyed by canonical source URL.
-    /// Used by `ImageAttachment.attachmentBounds` to compute the correct
-    /// attachment height *before* the bitmap is loaded, so the cell self-sizes
-    /// to the final layout on the very first pass — instead of locking at the
-    /// 200pt placeholder, then losing the trailing markdown text below the
-    /// image to clipsToBounds when the late `invalidateCellSizeIfNeeded` grow
-    /// is rejected by SwiftUI's UIHostingConfiguration cache.
-    ///
-    /// Backed by UserDefaults so cold starts (the symptom case: app killed →
-    /// re-entered conversation, or message-list session re-load from disk)
-    /// already have the size on the very first attachmentBounds call.
-    /// [AttachHang preload-bounds]
     private static let defaultsKey = "PsycheImageSizes_v1"
     private var sizes: [String: CGSize]
     private let sizesLock = NSLock()
     private init() {
         cache.countLimit = 50
-        // Hydrate from UserDefaults. Stored as ["src": "wxh"] (string-encoded
-        // so the dictionary serialises cleanly through plist encoding).
         var loaded: [String: CGSize] = [:]
         if let raw = UserDefaults.standard.dictionary(forKey: Self.defaultsKey) as? [String: String] {
             for (k, v) in raw {
@@ -69,17 +45,6 @@ final class NativeMediaImageCache {
     func set(_ image: UIImage, for key: String) { cache.setObject(image, forKey: key as NSString) }
 
     // MARK: - [T-ios-failed-image-refetch-storm] Negative (failure) cache
-    //
-    // A broken HTTP(S) image URL has no per-instance retry budget across cell
-    // reuse: scrolling recycles the cell, CACHE-WIPE recreates the
-    // ImageAttachment with retriesRemaining reset, so the SAME failing URL
-    // re-fetches on every recycle. Each failed fetch fires onLoad → updateAttachment
-    // Views → re-render → re-fetch, a main-thread storm that shows up as the
-    // residual scroll-deceleration jank on image-heavy sessions (device log:
-    // 28 PsycheImage + 19 AttachHotPath events on a single 115ms landing frame,
-    // all the same FAILED url). Record failures process-wide with a short TTL
-    // so a recycled cell doesn't re-hit the network; the TTL lets a transient
-    // network error recover later (a fresh attempt after the window).
     private var failedSources: [String: CFAbsoluteTime] = [:]
     private let failedLock = NSLock()
     /// How long a failed source stays suppressed before a retry is allowed.
@@ -90,7 +55,7 @@ final class NativeMediaImageCache {
         failedLock.lock(); defer { failedLock.unlock() }
         guard let t = failedSources[src] else { return false }
         if CFAbsoluteTimeGetCurrent() - t > failureTTL {
-            failedSources.removeValue(forKey: src)  // expired — allow a fresh attempt
+            failedSources.removeValue(forKey: src)
             return false
         }
         return true
@@ -101,20 +66,18 @@ final class NativeMediaImageCache {
         failedLock.lock(); failedSources[src] = CFAbsoluteTimeGetCurrent(); failedLock.unlock()
     }
 
-    /// Clear a source's failure record (call on a successful load so a URL that
-    /// recovered isn't suppressed by a stale entry).
+    /// Clear a source's failure record (call on a successful load so a URL that recovered is not suppressed
+    /// by a stale entry).
     func clearFailure(_ src: String) {
         failedLock.lock(); failedSources.removeValue(forKey: src); failedLock.unlock()
     }
 
-    /// Lookup the recorded pixel size for a source URL (canonical form, no
-    /// fingerprint suffix). Returns nil if we've never loaded this URL.
+    /// Lookup the recorded pixel size for a source URL (canonical form, no fingerprint suffix).
     func size(forSource src: String) -> CGSize? {
         sizesLock.lock(); defer { sizesLock.unlock() }
         return sizes[src]
     }
-    /// Record a source URL → pixel-size mapping. Call once after a successful
-    /// image decode. Persists to UserDefaults so cold starts can use it.
+    /// Record a source URL → pixel-size mapping.
     func recordSize(_ size: CGSize, forSource src: String) {
         sizesLock.lock()
         if sizes[src] == size {
@@ -124,7 +87,6 @@ final class NativeMediaImageCache {
         sizes[src] = size
         let snapshot = sizes
         sizesLock.unlock()
-        // Encode and persist outside the lock (UserDefaults can be slow).
         let encoded: [String: String] = snapshot.mapValues { "\($0.width)x\($0.height)" }
         UserDefaults.standard.set(encoded, forKey: Self.defaultsKey)
     }
@@ -148,28 +110,10 @@ func downsampleImageData(_ data: Data, maxPixelSize: CGFloat = 2048) -> UIImage?
     return UIImage(cgImage: cg)
 }
 
-/// [T-ios-image-single-writer] The `maxPixelSize` for decoding a chat-transcript
-/// image at DISPLAY size, computed from the header dimensions in `data`.
-///
-/// Chat images render at ≤ `ImageAttachment.maxImageWidth` points wide, so the
-/// sharpest bitmap the screen can ever show is `maxWidth × screenScale` pixels
-/// wide. Decoding straight to that target replaces the old two-stage pipeline
-/// (decode at a generic 2048 cap, then re-decode from disk at ~2× display width
-/// from inside `attachmentBounds`) whose second stage was both a memory
-/// double-spend and the placeholder-stuck race described at that call site.
-///
-/// `CGImageSourceThumbnailMaxPixelSize` caps the LONGEST side, so a tall
-/// portrait image capped naively at the width target would come out soft: for
-/// aspect > 1 the cap is scaled up so the WIDTH still lands on the target,
-/// bounded by the old 2048 ceiling so a pathological strip image cannot blow
-/// the decode budget. Wide images cap at the width target directly — strictly
-/// less memory than the old 2048 first stage, and at 3× scale strictly sharper
-/// than the old second stage (which targeted 2× display width).
-///
-/// `screenScale` is passed in (not read from UIScreen here) so callers off the
-/// main thread stay warning-free; capture it before detaching.
+/// The `maxPixelSize` for decoding a chat-transcript image at DISPLAY size, computed from the header
+/// dimensions in `data`.
 func displayTargetPixels(for data: Data, screenScale: CGFloat) -> CGFloat {
-    let widthTargetPx = 400.0 * max(screenScale, 1)   // ImageAttachment.maxImageWidth
+    let widthTargetPx = 400.0 * max(screenScale, 1)
     let hardCap: CGFloat = 2048
     let opts = [kCGImageSourceShouldCache: false] as CFDictionary
     guard let src = CGImageSourceCreateWithData(data as CFData, opts),
@@ -177,10 +121,8 @@ func displayTargetPixels(for data: Data, screenScale: CGFloat) -> CGFloat {
           let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
           let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
           w > 0, h > 0 else {
-        // Unreadable header — fall back to the historical generic cap.
         return hardCap
     }
-    // EXIF orientations 5-8 swap displayed axes; use the displayed width.
     var dispW = w, dispH = h
     if let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value, (5...8).contains(o) {
         swap(&dispW, &dispH)

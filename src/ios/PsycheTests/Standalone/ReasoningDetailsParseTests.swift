@@ -1,23 +1,7 @@
-// Tests for [T-openrouter-reasoning-details] — GH#263: OpenRouter's structured
-// `delta.reasoning_details` array was never parsed.
 //
-// OpenAIAgentProvider.streamChatCompletions read reasoning only from STRING
-// fields (`reasoning_content`, `reasoning`, `reasoning_text`, the model's
-// interleaved field). OpenRouter also sends reasoning as
+//  ReasoningDetailsParseTests.swift
+//  Psyche
 //
-//   "reasoning_details":[{"type":"reasoning.text","text":"…"},
-//                        {"type":"reasoning.summary","summary":"…"},
-//                        {"type":"reasoning.encrypted","data":"…"}]
-//
-// and some models send ONLY that. A model that spent its budget reasoning this
-// way ended with text empty AND reasoning empty, which is the "empty response"
-// branch.
-//
-// Fix: read text/summary items into reasoningContent, count encrypted ones and
-// mark that reasoning was seen. Skip the array when the same chunk already had
-// non-empty string reasoning, since OpenRouter then sends the text twice.
-//
-// Standalone: `swift ReasoningDetailsParseTests.swift`.
 
 import Foundation
 
@@ -85,7 +69,6 @@ check("mixed items in one chunk, in order",
 
 print("\n▶️  2. no double counting")
 do {
-    // OpenRouter's usual shape: the same text in `reasoning` AND in details.
     let both = [#"{"reasoning":"Hmm. ","reasoning_details":[{"type":"reasoning.text","text":"Hmm. "}]}"#,
                 #"{"reasoning":"Ok.","reasoning_details":[{"type":"reasoning.text","text":"Ok."}]}"#]
     check("string + details for the same text counts it once", run(both).reasoning == "Hmm. Ok.")

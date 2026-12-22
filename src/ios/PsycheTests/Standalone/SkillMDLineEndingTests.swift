@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-skill-crlf] A SKILL.md written on Windows (CRLF line endings) imported as
-// "Untitled Skill"; the same file converted to LF imported fine.
-//
-// Root cause: `SkillStore.parse(skillMD:)` split on "\n", leaving a trailing
-// "\r" on every line, and compared `line.trimmingCharacters(in: .whitespaces)`
-// against "---". `CharacterSet.whitespaces` does not contain CR, so the closing
-// fence was never found and the whole file fell through to `body`.
-//
-// This compiles the SHIPPING parser (the "YAML Frontmatter Parser" section of
-// Agent/Session/SkillStore.swift, lifted verbatim) with a tiny harness, so the
-// code under test is exactly the one in the repo.
-//
-// Run: swift SkillMDLineEndingTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -37,7 +24,6 @@ guard let start = store.range(of: "    // MARK: - YAML Frontmatter Parser"),
 }
 let parser = "import Foundation\nenum SkillStore {\n" + store[start.lowerBound..<end.lowerBound] + "\n}\n"
 
-// Cases: (label, content, expected name, description, version, body).
 let main = #"""
 func show(_ s: String) -> String { s.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n") }
 func report(_ label: String, _ md: String) {

@@ -1,10 +1,6 @@
 //
 //  AlarmOffloadBridge.swift
-//  PsycheApp
-//
-//  Swift bridge for AlarmKit, called from AlarmOffload.m.
-//  AlarmKit is Swift-only; this class exposes alarm operations as
-//  NSDictionary for the ObjC handler to consume.
+//  Psyche
 //
 
 import Foundation
@@ -21,18 +17,6 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
 @objc public class AlarmOffloadBridge: NSObject {
 
     // MARK: - Label persistence
-    //
-    // AlarmKit's `Alarm` values delivered by `alarmUpdates` do not expose the
-    // alert presentation title (the label) back to us, so `listAlarms()` cannot
-    // recover the label the user/AI set at schedule time. We therefore persist
-    // an id -> label map and look it up when listing. The store is kept in sync
-    // on cancel / cancel-all so it doesn't grow unbounded. This is what makes
-    // the label visible in the Psyche AlarmListView (AlarmRowView already renders
-    // `alarm.label` when non-empty).
-    //
-    // Backed by a tiny SQLite table (AlarmLabelStore) in the same PsycheChat/
-    // folder as the other native DBs — O(1) keyed reads/writes instead of
-    // (de)serializing a whole UserDefaults dictionary on every mutate.
 
     private static func loadLabels() -> [String: String] {
         AlarmLabelStore.shared.allLabels()
@@ -47,8 +31,8 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
         AlarmLabelStore.shared.remove(id: id)
     }
 
-    /// Drop any persisted labels whose ids are no longer in [liveIds] so the
-    /// store can't leak after alarms fire/expire outside our cancel path.
+    /// Drop any persisted labels whose ids are no longer in [liveIds] so the store cannot leak after alarms
+    /// fire/expire outside our cancel path.
     private static func pruneLabels(keeping liveIds: Set<String>) {
         AlarmLabelStore.shared.prune(keeping: liveIds)
     }
@@ -143,8 +127,6 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                     configuration: config
                 )
 
-                // Persist the label so listAlarms() can surface it in the UI
-                // (AlarmKit doesn't hand the presentation title back to us).
                 saveLabel(label, forId: alarm.id.uuidString)
 
                 let result: NSDictionary = [
@@ -196,7 +178,6 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                     configuration: config
                 )
 
-                // Persist the label so listAlarms() can surface it in the UI.
                 saveLabel(label, forId: alarm.id.uuidString)
 
                 let result: NSDictionary = [
@@ -223,24 +204,17 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                 var items: [[String: Any]] = []
                 let labels = loadLabels()
 
-                // alarmUpdates is an AsyncSequence; grab the first emission
                 for await alarms in manager.alarmUpdates {
-                    // Drop persisted labels for alarms that no longer exist
-                    // (fired / expired without going through our cancel path).
                     pruneLabels(keeping: Set(alarms.map { $0.id.uuidString }))
                     for alarm in alarms {
                         var entry: [String: Any] = [
                             "id": alarm.id.uuidString,
                         ]
 
-                        // Label (persisted at schedule time — AlarmKit doesn't
-                        // expose the presentation title back to us). Non-empty
-                        // only; AlarmRowView hides the label row when empty.
                         if let label = labels[alarm.id.uuidString], !label.isEmpty {
                             entry["label"] = label
                         }
 
-                        // State
                         switch alarm.state {
                         case .countdown:
                             entry["state"] = "countdown"
@@ -252,14 +226,12 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                             entry["state"] = "\(alarm.state)"
                         }
 
-                        // Countdown duration if available
                         if let countdown = alarm.countdownDuration {
                             if let preAlert = countdown.preAlert {
                                 entry["countdown_seconds"] = Int(preAlert)
                             }
                         }
 
-                        // Schedule info
                         if let schedule = alarm.schedule {
                             switch schedule {
                             case .fixed(let date):
@@ -284,13 +256,11 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                                 entry["schedule_type"] = "unknown"
                             }
                         } else if alarm.countdownDuration != nil {
-                            // Timer-only alarm (no schedule, has countdown)
                             entry["schedule_type"] = "timer"
                         }
 
                         items.append(entry)
                     }
-                    // Only take the first snapshot
                     break
                 }
 
@@ -332,7 +302,6 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
                 let manager = AlarmManager.shared
                 var count = 0
 
-                // Get current alarms to count them
                 for await alarms in manager.alarmUpdates {
                     count = alarms.count
                     for alarm in alarms {
@@ -353,18 +322,6 @@ nonisolated struct PsycheAlarmMetadata: AlarmMetadata {}
 // MARK: - AlarmLabelStore (SQLite)
 
 /// SQLite-backed `alarm_id -> label` store for AlarmKit alarms/timers.
-///
-/// AlarmKit doesn't hand the alert presentation title back when listing, so we
-/// keep the label the user/AI set at schedule time here and re-attach it in
-/// `AlarmOffloadBridge.listAlarms()`. Replaces an earlier UserDefaults
-/// dictionary, which had to (de)serialize the whole map on every read/write.
-///
-/// Mirrors the native-SQLite style used by `ProviderConfigDB` / `ChatStore`:
-/// raw `SQLite3` (no ORM), WAL journal, `synchronous = NORMAL`, in the shared
-/// `Library/PsycheChat/` folder. The connection is opened once with FULLMUTEX
-/// (serialized threading) and reused; an `NSLock` additionally guards the
-/// multi-statement prune transaction. Callers reach it via the process-wide
-/// `shared` singleton.
 private final class AlarmLabelStore {
 
     static let shared = AlarmLabelStore()
@@ -453,7 +410,7 @@ private final class AlarmLabelStore {
         sqlite3_step(stmt)
     }
 
-    /// Delete every row whose id is not in [liveIds]. Empty set wipes the table.
+    /// Delete every row whose id is not in [liveIds].
     func prune(keeping liveIds: Set<String>) {
         lock.lock(); defer { lock.unlock() }
         guard let db else { return }
@@ -461,7 +418,6 @@ private final class AlarmLabelStore {
             exec("DELETE FROM alarm_labels")
             return
         }
-        // Parameterized NOT IN (?, ?, …) so ids are never string-interpolated.
         let placeholders = Array(repeating: "?", count: liveIds.count).joined(separator: ", ")
         let sql = "DELETE FROM alarm_labels WHERE alarm_id NOT IN (\(placeholders))"
         var stmt: OpaquePointer?
@@ -474,4 +430,4 @@ private final class AlarmLabelStore {
     }
 }
 
-#endif // canImport(AlarmKit)
+#endif

@@ -1,18 +1,11 @@
-// Shared BashismDetector conformance validator (T-bash-on-demand).
-// Runs the iOS detector algorithm (Foundation NSRegularExpression, the same
-// engine the app uses) against bashism_rules.json + bashism_test_vectors.json.
-// The Xcode PsycheTests host target can't link the iSH static libs in this
-// project, so this standalone harness is the canonical iOS-side regression
-// gate. Run: `swift src/shared/bashism/validate_detector.swift`
+//
+//  validate_detector.swift
+//  Psyche
+//
+
 import Foundation
 
-// Standalone harness: the EXACT algorithm from BashismDetector.swift, run with
-// Foundation's NSRegularExpression (same engine iOS uses), against the shared
-// rules + vectors JSON. Proves regex correctness + heredoc stripping on the
-// real engine without the app's broken test-host linkage.
 
-// Resolve the JSON dir relative to this script so it runs from anywhere:
-//   swift src/shared/bashism/validate_detector.swift
 let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 struct Rule { let name: String; let tier: String; let rx: NSRegularExpression }
 let rulesData = try! Data(contentsOf: URL(fileURLWithPath: "\(base)/bashism_rules.json"))

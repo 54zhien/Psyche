@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-oauth-reauth-mark-loop] Settings › AI Providers stuttered while
-// scrolling (a test iPhone, 2026-10-07 19:29-19:31). The log showed
-// `mark oauthNeedsReauth instanceId=37D5CC24` 153 times, ~every 0.45 s:
-//   markOAuthNeedsReauth → notifyAuthChanged → authRevision += 1
-//   → QuotaStore.credentialsChanged → quota re-check of recent instances
-//   → on-demand refresh with the already-rejected token → rejected
-//   → markOAuthNeedsReauth (same credential) → notify …
-// Each round re-rendered every provider row and invalidated the row
-// credential cache (Keychain reads on the main thread).
-//
-// The mark is now idempotent: the same credential already marked → no write,
-// no notification. A NEW credential (re-login / Keychain sync) still marks
-// and notifies once.
-//
-// Run: swift OAuthReauthMarkLoopTests.swift
 import Foundation
 
 var failures = 0

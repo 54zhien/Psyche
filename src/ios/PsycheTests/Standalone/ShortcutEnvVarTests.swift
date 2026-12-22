@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-shortcut-envvar] "Save Environment Variable to Psyche" Shortcuts action:
-// text captured by a Shortcut (e.g. an SMS) is stored as the global
-// environment variable PSYCHE_SHORTCUT_OPT_<SUFFIX>, in the same Keychain-
-// backed store as Settings → Environment Variables.
-//
-//   [1] shortcutKey(forSuffix:) — pure: name normalization / validation
-//   [2] sanitizeShortcutValue — pure: keeps CJK, emoji, quotes, newlines;
-//       drops control characters (NUL would end the C string)
-//   [3] size limit arithmetic (UTF-8 bytes, 32 KiB)
-//   [4] source guards: storage order, update-in-place, Settings edit keeps
-//       Unicode, Privacy Mode exemption, intent wiring, project + strings
-//
-// Run: swift ShortcutEnvVarTests.swift
 import Foundation
 
 var failures = 0
@@ -28,10 +15,7 @@ enum EnvVarStore {
     static let shortcutSuffixMaxLength = 64
 
     // BEGIN shortcutEnvVar
-    /// The variable name for a user-typed suffix, or nil when the suffix is
-    /// unusable. Trimmed, upper-cased, spaces / hyphens / dots become `_`, and
-    /// a prefix the user typed themselves is not doubled. What is left must be
-    /// 1…64 of A–Z, 0–9, `_`.
+    /// The variable name for a user-typed suffix, or nil when the suffix is unusable.
     nonisolated static func shortcutKey(forSuffix raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         s = String(s.map { " -.".contains($0) ? "_" : $0 })
@@ -42,12 +26,9 @@ enum EnvVarStore {
         return shortcutKeyPrefix + s
     }
 
-    /// Text captured by a Shortcut, made safe for an environment variable
-    /// without losing content: CRLF / CR become LF, and control characters
-    /// other than LF and tab are dropped (NUL would end the C string the
-    /// shell receives). Everything else — CJK, emoji, quotes, `$` — stays;
-    /// the value reaches the shell through the process environment, not as
-    /// shell text, so nothing needs escaping.
+    /// Text captured by a Shortcut, made safe for an environment variable without losing content: CRLF / CR
+    /// become LF, and control characters other than LF and tab are dropped (NUL would end the C string the
+    /// shell receives).
     nonisolated static func sanitizeShortcutValue(_ value: String) -> String {
         let unified = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         return String(unified.unicodeScalars.filter { scalar in
@@ -180,8 +161,6 @@ for k in ["Save Environment Variable to Psyche", "Name Suffix", "Save ${text} to
 }
 check("superseded bare \"Saved as / Updated\" strings are gone",
       !xc.contains("\"Saved as %@.\" : {") && !xc.contains("\"Updated %@.\" : {"))
-// This feature's zh-Hant strings match the Settings page title (環境變量).
-// Other features' older strings are out of scope here.
 check("zh-Hant for this feature uses the Settings wording 環境變量", {
     guard let data = xc.data(using: .utf8),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -189,20 +168,16 @@ check("zh-Hant for this feature uses the Settings wording 環境變量", {
     let mine = strings.keys.filter { $0.contains("Environment Variable to Psyche") || $0.contains("PSYCHE_SHORTCUT_OPT_")
         || $0.hasPrefix("Saved as %@.\n") || $0.hasPrefix("Updated %@.\n") || $0.contains("save the variable to the Keychain")
         || $0 == "What name suffix should the variable use?" }
-    // JSON text, not `description` (which escapes CJK as \\U… sequences).
     let blob = mine.compactMap { strings[$0] }
         .compactMap { try? JSONSerialization.data(withJSONObject: $0) }
         .compactMap { String(data: $0, encoding: .utf8) }.joined()
     return mine.count >= 6 && !blob.contains("變數") && blob.contains("環境變量")
 }())
 
-// [T-shortcut-envvar-howto] The completion dialog tells the user how to use
-// and where to find the variable; the result value stays the bare name.
 check("dialog explains how to read it and where to view / delete it",
       intent.contains("To use it, ask Psyche in any chat to read $\\(key).")
       && intent.contains("psyche → Settings → Environment Variables.")
       && intent.components(separatedBy: "To view, edit or delete it").count - 1 == 2)
-// [T-shortcut-envvar-summary] The action line shows the full name shape.
 check("summary puts the fixed prefix right before the suffix field",
       intent.contains(#"Summary("Save \(\.$text) to Psyche as $PSYCHE_SHORTCUT_OPT_\(\.$suffix)")"#))
 check("summary prefix matches the store's prefix", store.contains(#"shortcutKeyPrefix = "PSYCHE_SHORTCUT_OPT_""#))

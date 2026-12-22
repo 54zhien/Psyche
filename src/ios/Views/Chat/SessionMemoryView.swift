@@ -1,8 +1,6 @@
 //
 //  SessionMemoryView.swift
-//  PsycheApp
-//
-//  Shows all memory used in the current session: auto-injected + tool-recalled.
+//  Psyche
 //
 
 import SwiftUI
@@ -14,7 +12,6 @@ struct SessionMemoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                // Section 1: Auto-injected memories
                 Section {
                     ForEach(autoInjected, id: \.name) { item in
                         NavigationLink {
@@ -32,7 +29,6 @@ struct SessionMemoryView: View {
                         .settingsSectionFooter()
                 }
 
-                // Section 2: Tool-recalled memories
                 if !toolMemories.isEmpty {
                     Section {
                         ForEach(toolMemories) { item in
@@ -107,11 +103,6 @@ struct SessionMemoryView: View {
         let fm = FileManager.default
         let memDir = AIChatViewModel.psycheMemoryPersistentDir
 
-        // SOUL.md — listed first because it's the identity/personality
-        // layer that SystemPromptBuilder.identitySection() injects at
-        // the very top of every turn's system prompt. The Memory Sheet
-        // previously only surfaced GLOBAL.md + daily logs, so users had
-        // no way to confirm SOUL.md was reaching the model.
         let soulURL = memDir.appendingPathComponent("SOUL.md")
         if fm.fileExists(atPath: soulURL.path),
            let content = try? String(contentsOf: soulURL, encoding: .utf8),
@@ -128,7 +119,6 @@ struct SessionMemoryView: View {
             items.append(AutoItem(name: "SOUL.md", detail: "Empty", icon: "person", content: "(empty)", fileURL: soulURL))
         }
 
-        // GLOBAL.md
         let globalURL = memDir.appendingPathComponent("GLOBAL.md")
         if fm.fileExists(atPath: globalURL.path),
            let content = try? String(contentsOf: globalURL, encoding: .utf8),
@@ -145,7 +135,6 @@ struct SessionMemoryView: View {
             items.append(AutoItem(name: "GLOBAL.md", detail: "Empty", icon: "star", content: "(empty)", fileURL: globalURL))
         }
 
-        // Most recent 3 daily logs with content (matches system prompt injection logic)
         let dateFmt = DateFormatter()
         dateFmt.dateFormat = "yyyy-MM-dd"
         let today = Date()
@@ -223,14 +212,11 @@ struct SessionMemoryView: View {
                     }
                 }
 
-                // Build a meaningful detail preview
                 let detail: String
                 if isWrite, let written = writtenContent {
-                    // Show what was written
                     let firstLine = written.components(separatedBy: "\n").first(where: { !$0.isEmpty }) ?? ""
                     detail = String(firstLine.prefix(100))
                 } else if !isWrite {
-                    // Show keywords + result summary
                     let resultLines = block.content.components(separatedBy: "\n").filter { !$0.isEmpty }
                     if let kw = keywords, !kw.isEmpty {
                         let matchCount = resultLines.filter { $0.hasPrefix("---") || $0.hasPrefix("## ") }.count
@@ -328,12 +314,6 @@ private struct MemoryContentView: View {
         guard let url = fileURL else { return }
         do {
             try editedContent.write(to: url, atomically: true, encoding: .utf8)
-            // SOUL.md needs the same side effects SoulStore.save() does:
-            // refresh the in-memory metadata cache (so the chat header /
-            // SystemPromptBuilder pick up the new identity) and mark it
-            // dirty for iCloud sync. Without these, edits in this sheet
-            // would land on disk but the running app + peer devices
-            // would keep using the stale identity until next launch.
             if url.lastPathComponent == "SOUL.md" {
                 SoulStore.refreshCache()
                 Task { await ChatStore.shared.markDirty(recordType: "SoulV2", recordId: "soul") }
@@ -344,7 +324,6 @@ private struct MemoryContentView: View {
                 withAnimation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)) { saved = false }
             }
         } catch {
-            // stay in editing mode on failure
         }
     }
 }
@@ -470,7 +449,6 @@ private struct MemoryWriteDetailView: View {
     }
 
     /// Find entry matching `oldContent` in daily logs and replace its body with `newContent`.
-    /// Returns the filename on success, nil on failure.
     private func replaceEntryInLog(oldContent: String, newContent: String) -> String? {
         let fm = FileManager.default
         let memDir = AIChatViewModel.psycheMemoryPersistentDir
@@ -520,9 +498,8 @@ private struct MemoryWriteDetailView: View {
         return nil
     }
 
-    /// [T-ios-memory-write-revoke] Delegates to the shared revoker, which the
-    /// tool capsule's long-press menu uses too — the entry-deletion logic must
-    /// not drift between the two entry points.
+    /// Delegates to the shared revoker, which the tool capsule's long-press menu uses too - the
+    /// entry-deletion logic must not drift between the two entry points.
     private func revokeEntry() -> String {
         guard let written = item.writtenContent else {
             return AppLocalized("No written content to revoke.")

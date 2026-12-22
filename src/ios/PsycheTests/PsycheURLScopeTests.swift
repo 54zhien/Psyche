@@ -1,10 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ios-psycheurl-cross-session-isolation] Scope rules shared by the UI
-/// resolver and the `psyche://` scheme handler. Pure path math — no App Group,
-/// WebKit, or Keychain — so cross-session reads and `../` escapes are pinned
-/// independently of the device.
+/// Scope rules shared by the UI resolver and the `psyche://` scheme handler.
 final class PsycheURLScopeTests: XCTestCase {
 
     private let sessionRoot = URL(fileURLWithPath: "/tmp/psyche-base/SESSION-A", isDirectory: true)

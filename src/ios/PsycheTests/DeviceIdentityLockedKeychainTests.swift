@@ -1,56 +1,20 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ios-reboot-keychain-identity-rotation] The device identity must survive a
-/// launch that happens while the Keychain is locked.
-///
-/// WHY THIS MATTERS
-/// ----------------
-/// After a reboot iOS can relaunch the app in the background BEFORE first unlock
-/// (BGTask, CloudKit push, a location session). `DeviceIdentity`'s item is stored
-/// `AfterFirstUnlockThisDeviceOnly`, so `SecItemCopyMatching` answers
-/// `errSecInteractionNotAllowed` (-25308) in that window — NOT
-/// `errSecItemNotFound`.
-///
-/// The original code could not tell those apart: any non-success status became
-/// `nil`, `nil` meant "nothing stored", and "nothing stored" meant *mint a fresh
-/// UUID and write it*. Since the writer deletes before adding, that OVERWROTE the
-/// real identity, and because the property was a `static let` the wrong value was
-/// then frozen for the whole process.
-///
-/// `zoneName` is `"device-\(deviceId)"`, so the damage is not cosmetic: a rotated
-/// id points the sync engine at a brand-new empty CKRecordZone, orphans the real
-/// one, registers a duplicate SyncDevice, and flips every
-/// `$0.id != DeviceIdentity.deviceId` ownership test in CloudSyncEngine.
-///
-/// WHAT IS ACTUALLY TESTED
-/// -----------------------
-/// `DeviceIdentity` talks to the real Keychain through free functions and caches
-/// process-wide, so it cannot be driven into the locked state from a unit test —
-/// there is no way to make the Security framework return -25308 on demand, and
-/// the memoized value would leak between cases. What IS testable, and what
-/// actually broke, is the DECISION TABLE: which Keychain outcome may mint, which
-/// may write, and which may be cached. `Resolver` below is that table, extracted
-/// so the test drives it directly; `DeviceIdentity.deviceId` implements the same
-/// three cases in the same order.
-///
-/// A test that could only assert "a real device returns some id" would have
-/// passed against the broken code too.
+/// The device identity must survive a launch that happens while the Keychain is locked.
 final class DeviceIdentityLockedKeychainTests: XCTestCase {
 
-    /// The three answers a Keychain read can give, and the only three the caller
-    /// needs to distinguish.
+    /// The three answers a Keychain read can give, and the only three the caller needs to distinguish.
     enum Outcome: Equatable {
         case found(String)
-        /// Confirmed not present, or present but undecodable — minting is correct.
+        /// Confirmed not present, or present but undecodable - minting is correct.
         case absent
-        /// Presence unknown: the Keychain refused to answer. Never evidence of
-        /// absence, so it must never trigger a write.
+        /// Presence unknown: the Keychain refused to answer.
         case unreadable(OSStatus)
     }
 
-    /// Mirrors `DeviceIdentity`'s resolution, with the Keychain replaced by a
-    /// scriptable stub so the locked branch is reachable.
+    /// Mirrors `DeviceIdentity`'s resolution, with the Keychain replaced by a scriptable stub so the locked
+    /// branch is reachable.
     final class Resolver {
         var stored: String?
         var status: OSStatus
@@ -91,7 +55,6 @@ final class DeviceIdentityLockedKeychainTests: XCTestCase {
                 cached = minted
                 return minted
             case .unreadable:
-                // No write, no memoization — the next call re-reads.
                 return "provisional-stub"
             }
         }
@@ -120,8 +83,6 @@ final class DeviceIdentityLockedKeychainTests: XCTestCase {
         let r = Resolver(stored: "REAL-DEVICE-ID", status: errSecInteractionNotAllowed)
         XCTAssertTrue(r.deviceId.hasPrefix("provisional-"))
 
-        // Device unlocks; the very next read must produce the real id, with the
-        // Keychain still untouched.
         r.status = errSecSuccess
 
         XCTAssertEqual(r.deviceId, "REAL-DEVICE-ID")
@@ -129,8 +90,8 @@ final class DeviceIdentityLockedKeychainTests: XCTestCase {
         XCTAssertFalse(r.isProvisional)
     }
 
-    /// errSecNotAvailable and any other unexpected status get the same treatment:
-    /// none of them is evidence the item is gone.
+    /// errSecNotAvailable and any other unexpected status get the same treatment: none of them is evidence
+    /// the item is gone.
     func testOtherFailureStatusesAreTreatedAsUnreadableNotAbsent() {
         for status in [errSecNotAvailable, errSecAuthFailed, OSStatus(-99999)] {
             let r = Resolver(stored: "REAL-DEVICE-ID", status: status)
@@ -152,10 +113,7 @@ final class DeviceIdentityLockedKeychainTests: XCTestCase {
         XCTAssertEqual(r.cached, id, "and memoized, since it is now authoritative")
     }
 
-    /// [T-ios-deviceid-blank-ckrecordid-crash] A stored-but-blank value must still
-    /// regenerate. An empty recordName makes CloudKit raise an uncatchable ObjC
-    /// exception, so " \n" has to be treated as corrupt rather than stored as an
-    /// id — the earlier fix this one must not undo.
+    /// A stored-but-blank value must still regenerate.
     func testBlankStoredValueStillRegenerates() {
         for blank in ["", "   ", " \n ", "\t"] {
             let r = Resolver(stored: blank)
@@ -175,9 +133,8 @@ final class DeviceIdentityLockedKeychainTests: XCTestCase {
         XCTAssertFalse(r.isProvisional)
     }
 
-    /// The real type must agree with the table above on a healthy device: a
-    /// non-empty id that is stable across calls and not flagged provisional.
-    /// (The locked branch is unreachable here — see the note at the top.)
+    /// The real type must agree with the table above on a healthy device: a non-empty id that is stable
+    /// across calls and not flagged provisional.
     func testRealDeviceIdentityIsStableAndNonProvisionalWhenUnlocked() {
         let first = DeviceIdentity.deviceId
         XCTAssertFalse(first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

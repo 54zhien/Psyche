@@ -1,21 +1,6 @@
 //
 //  QuotaAdapters.swift
-//  PsycheApp
-//
-//  [T-provider-quota] Vendor detection, the adapter protocol / registry, and
-//  the P1 active-query adapters (DeepSeek, Moonshot, SiliconFlow, OpenRouter)
-//  plus the unsupported fallback.
-//
-//  Works on `QuotaInstanceDescriptor` instead of `ProviderInstance` so this file
-//  depends on Foundation + CryptoKit only and the standalone tests can compile it.
-//
-//  Safety rules every adapter follows:
-//  - A credential is only ever sent to the vendor's own fixed HTTPS host, the
-//    same host the instance is already configured to talk to. No adapter builds
-//    a request URL from user-supplied path components.
-//  - Response bodies are parsed into the structured model and then dropped;
-//    nothing raw is persisted or logged. Personal fields (SiliconFlow's name /
-//    email) are never read.
+//  Psyche
 //
 
 import CryptoKit
@@ -36,8 +21,8 @@ struct QuotaInstanceDescriptor: Sendable, Equatable {
     var isOAuth: Bool
     var isEnabled: Bool
     var customBaseURL: String?
-    /// [ISS-031] `ProviderInstance.isOpenCodeChannel` - the app's own OpenCode
-    /// detection, carried in so this file does not grow a second one.
+    /// [ISS-031] `ProviderInstance.isOpenCodeChannel` - the app's own OpenCode detection, carried in so
+    /// this file does not grow a second one.
     var isOpenCodeChannel: Bool = false
 
     var customHost: String? {
@@ -60,7 +45,6 @@ enum QuotaVendorDetector {
         if d.isOpenCodeChannel { return .openCode }
         if let host = d.customHost {
             if let v = vendor(forHost: host) { return v }
-            // A custom endpoint on the vendor's own public host behaves like the default.
             if host == "api.openai.com" { return d.isOAuth ? .codexSubscription : .openAIPlatform }
             if host == "api.anthropic.com" { return d.isOAuth ? .claudeSubscription : .anthropicPlatform }
             if host == "generativelanguage.googleapis.com" { return .geminiAPIKey }
@@ -85,8 +69,6 @@ enum QuotaVendorDetector {
         case "api.moonshot.cn", "api.moonshot.ai": return .moonshot
         case "api.siliconflow.cn", "api.siliconflow.com": return .siliconFlow
         case "openrouter.ai": return .openRouter
-        // [ISS-031] Kimi Code: China and overseas hosts (both in the official
-        // Kimi Code docs; both answer 401, not 404, on /coding/v1/usages).
         case "api.kimi.com", "api.kimi.ai": return .kimiCode
         case "api.minimax.io", "api.minimaxi.com": return .miniMax
         case "api.x.ai": return .xAI
@@ -106,8 +88,7 @@ struct QuotaHTTPResponse: Sendable {
 }
 
 protocol QuotaHTTPTransport: Sendable {
-    /// `headers` are extra request headers (e.g. the Claude CLI fingerprint);
-    /// never logged.
+    /// `headers` are extra request headers (e.g. the Claude CLI fingerprint); never logged.
     func get(_ url: URL, bearer: String, headers: [String: String]) async throws -> QuotaHTTPResponse
 }
 
@@ -117,8 +98,8 @@ extension QuotaHTTPTransport {
     }
 }
 
-/// Dedicated ephemeral session: 10 s timeout, no URL cache, no cookies — a
-/// balance response must never land in the shared URLCache.
+/// Dedicated ephemeral session: 10 s timeout, no URL cache, no cookies - a balance response must never
+/// land in the shared URLCache.
 final class QuotaURLSessionTransport: QuotaHTTPTransport, @unchecked Sendable {
     static let shared = QuotaURLSessionTransport()
     private let session: URLSession
@@ -148,7 +129,6 @@ final class QuotaURLSessionTransport: QuotaHTTPTransport, @unchecked Sendable {
         for (k, v) in http.allHeaderFields {
             guard let k = k as? String, let v = v as? String else { continue }
             let name = k.lowercased()
-            // Allow-list: only what the quota layer reads.
             guard name == "retry-after" || name == "date" else { continue }
             headers[name] = v
         }
@@ -187,8 +167,7 @@ enum QuotaHTTP {
         }
     }
 
-    /// `Retry-After` as delta-seconds or an HTTP-date. Capped at one day so a
-    /// broken header cannot park a subject forever.
+    /// `Retry-After` as delta-seconds or an HTTP-date.
     static func retryAfter(_ raw: String?, now: Date) -> Date? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         let cap: TimeInterval = 24 * 3600
@@ -224,14 +203,13 @@ enum QuotaHTTP {
 // MARK: - Credential-derived account key
 
 enum QuotaAccountKey {
-    /// First 16 hex chars of SHA-256(credential). Enough to tell keys apart and
-    /// to share pools between two instances holding the same key; not reversible.
+    /// First 16 hex chars of SHA-256(credential).
     static func derive(from credential: String) -> String {
         let digest = SHA256.hash(data: Data(credential.utf8))
         return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// "sk-…a1b2" — safe to persist / show.
+    /// "sk-…a1b2" - safe to persist / show.
     static func mask(_ credential: String) -> String {
         let trimmed = credential.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > 8 else { return "…" }
@@ -248,31 +226,28 @@ struct QuotaFetchContext: Sendable {
     let credential: String
     let transport: QuotaHTTPTransport
     let now: Date
-    /// Extra request headers the adapter needs (the Claude CLI fingerprint for
-    /// the subscription usage query). Supplied by the store; never logged.
+    /// Extra request headers the adapter needs (the Claude CLI fingerprint for the subscription usage
+    /// query).
     var extraHeaders: [String: String] = [:]
-    /// [T-quota-relay-probe] A relay's type detected by an earlier probe
-    /// (within a day); nil = probe now.
+    /// A relay's type detected by an earlier probe (within a day); nil = probe now.
     var relayKindHint: RelayKind?
-    /// [ISS-031] DEBUG builds only (set by QuotaStore under `#if DEBUG`): send
-    /// the request here instead of the vendor host, so a fake server can stand
-    /// in for an endpoint whose real reply has never been captured. Only the
-    /// Kimi Code adapter reads it.
+    /// [ISS-031] DEBUG builds only (set by QuotaStore under `#if DEBUG`): send the request here instead of
+    /// the vendor host, so a fake server can stand in for an endpoint whose real reply has never been
+    /// captured.
     var endpointOverride: URL? = nil
 }
 
-/// One active fetch. `isComplete == false` when part of a multi-endpoint fetch
-/// failed: the store then merges without retiring pools it did not see.
+/// One active fetch. `isComplete == false` when part of a multi-endpoint fetch failed: the store then
+/// merges without retiring pools it did not see.
 struct QuotaFetchOutcome: Sendable {
     var snapshot: UpstreamQuotaSnapshot
     var isComplete: Bool
     /// Errors of the parts that failed (for logging only).
     var partialErrors: [QuotaFetchError] = []
-    /// [T-quota-relay-probe] The relay type this fetch used (probed or hinted).
+    /// The relay type this fetch used (probed or hinted).
     var relayKind: RelayKind? = nil
-    /// [ISS-031] Field names and value types of the response, never a value -
-    /// logged once per launch for an adapter whose response shape is not yet
-    /// confirmed by a captured reply (Kimi Code).
+    /// [ISS-031] Field names and value types of the response, never a value - logged once per launch for an
+    /// adapter whose response shape is not yet confirmed by a captured reply (Kimi Code).
     var responseShape: String? = nil
 }
 
@@ -281,11 +256,8 @@ protocol ProviderQuotaAdapter: Sendable {
     var vendor: QuotaVendor { get }
     /// Static, no I/O.
     func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability
-    /// Active query → one snapshot with ALL pools of the subject. One call per
-    /// subject; multiple currencies / windows come back from the same call.
+    /// Active query → one snapshot with ALL pools of the subject.
     func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome
-    // Passive observation (headers / stream events / error bodies) is design §8.3,
-    // phase P2+; no adapter implements it yet, so the hook is not declared here.
 }
 
 enum QuotaAdapterRegistry {
@@ -308,17 +280,10 @@ enum QuotaAdapterRegistry {
         case .kimiCode:
             return KimiCodeQuotaAdapter()
         case .miniMax:
-            // [ISS-031] The endpoint is official but its response fields are
-            // not documented, and the one known field is reported misnamed
-            // (MiniMax-AI/MiniMax-M2#99): no parser until a reply confirms it.
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .providerTypeUnsupported)
         case .geminiCodeAssist, .githubCopilot:
-            // Candidate interfaces exist but no captured response has confirmed
-            // their fields (design §7.3 ❓); never ship an unverified parser.
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .providerTypeUnsupported)
         case .customRelay:
-            // [T-quota-relay-probe] The relay's own account ledger, labelled as
-            // relay-reported (never as the upstream vendor's balance).
             return RelayQuotaAdapter()
         case .unknown:
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .unknownVendor)
@@ -364,16 +329,11 @@ private func accountWideBinding(_ key: QuotaPoolKey) -> QuotaPoolBinding {
 // MARK: - DeepSeek
 
 /// `GET https://api.deepseek.com/user/balance` (documented).
-/// `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"110.00",
-///   "granted_balance":"10.00","topped_up_balance":"100.00"}]}`
-/// One prepaid pool PER currency — currencies are never converted or summed.
 struct DeepSeekQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "deepseek.balance" }
     var vendor: QuotaVendor { .deepSeek }
     static let endpoint = "api.deepseek.com/user/balance"
 
-    // An OAuth-typed instance on this host carries a manually pasted bearer
-    // token, which is the API key; the store resolves either.
     func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
 
     func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
@@ -399,7 +359,6 @@ struct DeepSeekQuotaAdapter: ProviderQuotaAdapter {
             var parts: [QuotaAmounts.Part] = []
             if let g = QuotaDecimalParser.parse(info["granted_balance"]) { parts.append(.init(role: .granted, amount: g)) }
             if let t = QuotaDecimalParser.parse(info["topped_up_balance"]) { parts.append(.init(role: .toppedUp, amount: t)) }
-            // An item without a readable total carries no amount we can show.
             guard total != nil || !parts.isEmpty else { continue }
             let key = QuotaPoolKey(subject: subjectId, family: "balance", qualifier: currency)
             pools.append(QuotaPool(
@@ -422,16 +381,13 @@ struct DeepSeekQuotaAdapter: ProviderQuotaAdapter {
 
 // MARK: - Moonshot
 
-/// `GET https://api.moonshot.cn/v1/users/me/balance` (documented; the `.ai`
-/// platform bills in USD, the `.cn` one in CNY).
-/// `{"code":0,"data":{"available_balance":49.58,"voucher_balance":46.58,"cash_balance":3.00},"status":true}`
+/// `GET https://api.moonshot.cn/v1/users/me/balance` (documented; the `.ai` platform bills in USD, the
+/// `.cn` one in CNY).
 struct MoonshotQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "moonshot.balance" }
     var vendor: QuotaVendor { .moonshot }
     static let hosts = ["api.moonshot.cn", "api.moonshot.ai"]
 
-    // An OAuth-typed instance on this host carries a manually pasted bearer
-    // token, which is the API key; the store resolves either.
     func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
 
     func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
@@ -473,16 +429,12 @@ struct MoonshotQuotaAdapter: ProviderQuotaAdapter {
 
 // MARK: - SiliconFlow
 
-/// `GET https://api.siliconflow.cn/v1/user/info` (documented). Only the three
-/// balance fields are read; id / name / email / image are never touched.
-/// `{"code":20000,"status":true,"data":{"balance":"0.88","chargeBalance":"88.00","totalBalance":"88.88",...}}`
+/// `GET https://api.siliconflow.cn/v1/user/info` (documented).
 struct SiliconFlowQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "siliconflow.userinfo" }
     var vendor: QuotaVendor { .siliconFlow }
     static let hosts = ["api.siliconflow.cn", "api.siliconflow.com"]
 
-    // An OAuth-typed instance on this host carries a manually pasted bearer
-    // token, which is the API key; the store resolves either.
     func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
 
     func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
@@ -524,11 +476,7 @@ struct SiliconFlowQuotaAdapter: ProviderQuotaAdapter {
 
 // MARK: - OpenRouter
 
-/// Two documented endpoints, fetched in parallel, failing independently:
-/// - `GET /api/v1/key` → `data.limit` (null = no cap), `usage`, `limit_remaining`, `limit_reset`
-///   → a `spendCap` pool, only when `limit` is set.
-/// - `GET /api/v1/credits` → `data.total_credits`, `total_usage`
-///   → a `prepaidBalance` pool, remaining = total_credits − total_usage.
+/// Two documented endpoints, fetched in parallel, failing independently.
 struct OpenRouterQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "openrouter.key+credits" }
     var vendor: QuotaVendor { .openRouter }
@@ -564,7 +512,6 @@ struct OpenRouterQuotaAdapter: ProviderQuotaAdapter {
         var pools: [QuotaPool] = []
         var errors: [QuotaFetchError] = []
         var offset: TimeInterval?
-        // A /key answer with limit == null is a complete answer that yields no pool.
         var keyAnswered = false, creditsAnswered = false
 
         switch key {
@@ -587,7 +534,6 @@ struct OpenRouterQuotaAdapter: ProviderQuotaAdapter {
         }
 
         guard keyAnswered || creditsAnswered else {
-            // Both failed: surface the most actionable error (auth first).
             let order: [QuotaError.Kind] = [.unauthorized, .forbidden, .rateLimited, .server, .notFound]
             throw order.lazy.compactMap { k in errors.first { $0.kind == k } }.first ?? errors[0]
         }
@@ -605,11 +551,8 @@ struct OpenRouterQuotaAdapter: ProviderQuotaAdapter {
         guard let d = obj["data"] as? [String: Any] else {
             throw QuotaFetchError(kind: .unsupportedResponse, detail: "missing data \(keyEndpoint)")
         }
-        // limit == null (or absent) → the key has no spend cap: no pool, never "100% left".
         guard let limit = QuotaDecimalParser.parse(d["limit"]) else { return nil }
         let remaining = QuotaDecimalParser.parse(d["limit_remaining"])
-        // With a periodic reset (`limit_reset` set) `usage` is lifetime spend and
-        // does not line up with the cap; only trust it for a lifetime cap.
         let periodic = (d["limit_reset"] as? String).map { !$0.isEmpty } ?? false
         let used = (periodic || remaining != nil) ? nil : QuotaDecimalParser.parse(d["usage"])
         return QuotaPool(
@@ -628,7 +571,6 @@ struct OpenRouterQuotaAdapter: ProviderQuotaAdapter {
               let usage = QuotaDecimalParser.parse(d["total_usage"]) else {
             throw QuotaFetchError(kind: .unsupportedResponse, detail: "missing data.total_credits")
         }
-        // A prepaid balance: no total/used, so no percent is ever derived from it.
         return QuotaPool(
             id: QuotaPoolKey(subject: subjectId, family: "account-credits"), subjectId: subjectId,
             kind: .prepaidBalance, unit: .currency(code: "USD"), vendorLabel: "Credits",
@@ -640,27 +582,13 @@ struct OpenRouterQuotaAdapter: ProviderQuotaAdapter {
 
 // MARK: - Claude subscription (OAuth): active usage query + passive headers
 
-/// [T-quota-claude-subscription] Claude Pro / Max usage windows, from two
-/// sources that write the SAME pools and windows:
-/// - passive: the `anthropic-ratelimit-unified-*` headers on every reply of an
-///   OAuth instance (no extra request);
-/// - active: `GET https://api.anthropic.com/api/oauth/usage`. The official CLI
-///   uses it for `/usage`; it is not publicly documented, so it is labelled
-///   `providerDashboardAPI` / `observedClient`, never "official API".
-///
-/// Pools (keys shared by both sources, so they merge per window):
-/// - `subscription`, windows `5h` and `7d`: the account's limit, bound
-///   account-wide (scope not stated upstream → assumedSubjectWide);
-/// - `model:opus` / `model:sonnet` (`7d`): a per-model-family weekly limit,
-///   bound to that family, named upstream (explicitUpstream);
-/// - `product:oauth_apps` (`7d`): the limit for third-party OAuth apps, a
-///   product pool (never bound to a model).
+/// Claude Pro / Max usage windows, from two sources that write the same pools and windows.
 struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "claude.oauth-usage" }
     var vendor: QuotaVendor { .claudeSubscription }
     static let endpoint = "api.anthropic.com/api/oauth/usage"
-    /// Also this adapter's refresh interval: an active query is skipped while
-    /// any source updated the data within it (product decision 2026-09-27).
+    /// Also this adapter's refresh interval: an active query is skipped while any source updated the data
+    /// within it (product decision 2026-09-27).
     static let freshWindow: TimeInterval = 5 * 60
 
     func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability {
@@ -688,8 +616,8 @@ struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
         var evidence: QuotaPoolBinding.Evidence
     }
 
-    /// Maps an upstream window name — API key (`five_hour`, `seven_day_opus`)
-    /// or header segment (`5h`, `7d`, `7d_opus`) — to its pool / window.
+    /// Maps an upstream window name - API key (`five_hour`, `seven_day_opus`) or header segment (`5h`,
+    /// `7d`, `7d_opus`) - to its pool / window.
     static func spec(for rawName: String) -> WindowSpec {
         let n = rawName.lowercased().replacingOccurrences(of: "-", with: "_")
         let family: String? = {
@@ -714,9 +642,7 @@ struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
                           target: .subject, evidence: .assumedSubjectWide)
     }
 
-    /// Utilization as a 0…1 fraction. The API reports percent (0–100) and the
-    /// headers a fraction (0–1). A header value above 2 is read as a percent
-    /// too, so a format change degrades to the right number, not 100×.
+    /// Utilization as a 0…1 fraction.
     static func fraction(_ value: Decimal, isPercent: Bool) -> Decimal {
         if isPercent || value > 2 { return value / 100 }
         return value
@@ -724,8 +650,8 @@ struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
 
     // MARK: Active: /api/oauth/usage
 
-    /// `{"five_hour":{"utilization":6.0,"resets_at":"2025-11-04T04:59:59.94+00:00"},
-    ///   "seven_day":{…}, "seven_day_opus":{…}|null, "seven_day_oauth_apps":null, "extra_usage":{…}}`
+    /// `{"five_hour":{"utilization":6.0,"resets_at":"2025-11-04T04:59:59.94+00:00"}, "seven_day":{…},
+    /// "seven_day_opus":{…}|null, "seven_day_oauth_apps":null, "extra_usage":{…}}`.
     static func parseUsage(_ data: Data, subjectId: QuotaSubjectID, adapterId: String = "claude.oauth-usage",
                            now: Date) throws -> UpstreamQuotaSnapshot {
         let obj = try QuotaHTTP.jsonObject(data, endpoint: endpoint)
@@ -752,8 +678,7 @@ struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
 
     static let headerPrefix = "anthropic-ratelimit-unified-"
 
-    /// nil when the response carries no unified window. `headers` keys are
-    /// matched case-insensitively.
+    /// nil when the response carries no unified window. `headers` keys are matched case-insensitively.
     static func parseHeaders(_ headers: [String: String], subjectId: QuotaSubjectID,
                              adapterId: String = "claude.oauth-usage", now: Date) -> UpstreamQuotaSnapshot? {
         var byWindow: [String: [String: String]] = [:]
@@ -805,7 +730,6 @@ struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
                     id: key, subjectId: subjectId, kind: .usageWindow, unit: .percentOnly,
                     vendorLabel: spec.poolFamily == "subscription" ? "Claude subscription" : spec.poolFamily,
                     amounts: nil, windows: [],
-                    // The overall status describes the account limit, not a family pool.
                     verdict: spec.poolFamily == "subscription" ? verdict : nil,
                     unlimited: false, provenance: provenance, observedAt: now)
                 bindings.append(QuotaPoolBinding(poolKey: key, target: spec.target, evidence: spec.evidence))
@@ -829,12 +753,8 @@ struct ClaudeSubscriptionQuotaAdapter: ProviderQuotaAdapter {
 
 // MARK: - Official usage / balance pages
 
-/// [T-quota-console-links] The vendor's own page for usage or balance, opened
-/// in the in-app browser from the quota section and sheet. It is offered even
-/// where Psyche cannot query the figure itself (API-key Claude / OpenAI, Kimi
-/// Code, Xiaomi MiMo), so the user still gets there in one tap. Fixed per
-/// vendor: never built from a user-supplied base URL, and nil for relays and
-/// unknown hosts.
+/// The vendor's own page for usage or balance, opened in the in-app browser from the quota section and
+/// sheet.
 enum QuotaConsoleLink {
     static func url(for d: QuotaInstanceDescriptor) -> URL? {
         let host = d.customHost ?? ""
@@ -848,19 +768,12 @@ enum QuotaConsoleLink {
         case .moonshot:
             raw = host.hasSuffix(".ai") ? "https://platform.moonshot.ai/console/account"
                                         : "https://platform.moonshot.cn/console/account"
-        // Kept next to the quota windows: the top-up pack balance is only
-        // shown on the site.
         case .kimiCode: raw = "https://www.kimi.com/code"
         case .openRouter: raw = "https://openrouter.ai/settings/credits"
         case .xiaomiMiMo: raw = "https://platform.xiaomimimo.com/console/plan-manage"
-        // [ISS-031] The pages the official Token Plan FAQ links from "How to
-        // check Token Plan usage": Billing > Token Plan (international) and
-        // Subscription billing > Plan usage (China).
         case .miniMax:
             raw = host == "api.minimaxi.com" ? "https://platform.minimaxi.com/console/usage"
                                              : "https://platform.minimax.io/user-center/payment/token-plan"
-        // [ISS-031] The "console" link of opencode.ai/docs/go ("You can track
-        // your current usage in the console").
         case .openCode: raw = "https://opencode.ai/auth"
         case .siliconFlow, .geminiAPIKey, .geminiCodeAssist, .antigravity, .xAI, .githubCopilot,
              .customRelay, .unknown:
@@ -873,10 +786,8 @@ enum QuotaConsoleLink {
 // MARK: - Per-vendor rate policy / capability failure
 
 extension QuotaRefreshPolicy {
-    /// A subscription (Claude / ChatGPT OAuth) refreshes on a 5-minute window
-    /// measured from the last update by EITHER source — a reply's headers or an
-    /// active query (product decision 2026-09-27); with no data yet the first
-    /// query runs at once. Every other vendor keeps the 10-minute interval.
+    /// A subscription (Claude / ChatGPT OAuth) refreshes on a 5-minute window measured from the last update
+    /// by EITHER source - a reply's headers or an active query (product decision 2026-09-27).
     static func forVendor(_ vendor: QuotaVendor) -> QuotaRefreshPolicy {
         var p = QuotaRefreshPolicy()
         switch vendor {
@@ -891,12 +802,7 @@ extension QuotaRefreshPolicy {
 enum QuotaCapabilityRules {
     static func isSubscription(_ v: QuotaVendor) -> Bool { v == .claudeSubscription || v == .codexSubscription }
 
-    /// Whether a failed query marks the endpoint unusable (24 h pause, user
-    /// re-check allowed). A 404 or an unreadable answer always does. For a
-    /// subscription, 401 / 403 do too: its chat requests work with the same
-    /// token, so the refusal is about the undocumented usage endpoint, not the
-    /// credential — and passive header updates would otherwise clear the error
-    /// and re-arm a query every 5 minutes against an endpoint that refuses.
+    /// Whether a failed query marks the endpoint unusable (24 h pause, user re-check allowed).
     static func failureDisablesEndpoint(_ kind: QuotaError.Kind, vendor: QuotaVendor) -> Bool {
         switch kind {
         case .notFound, .unsupportedResponse: return true
@@ -908,22 +814,7 @@ enum QuotaCapabilityRules {
 
 // MARK: - ChatGPT / Codex subscription (OAuth): active usage query + passive headers
 
-/// [T-quota-codex-subscription] Same shape as Claude's: two sources, one set
-/// of pools.
-/// - passive: `x-codex-primary-*` / `x-codex-secondary-*` headers on every
-///   Codex reply (used percent, window minutes, reset);
-/// - active: `GET https://chatgpt.com/backend-api/wham/usage`, which the Codex
-///   CLI uses for its status line. Undocumented → `providerDashboardAPI` /
-///   `observedClient`.
-///
-/// Pools:
-/// - `codex`: windows keyed by duration (300 min → `5h`, 10080 → `7d`,
-///   otherwise `<n>m`), account-wide; the primary pool may be shared by the
-///   credential, never assumed to be the current model's (design §1.3);
-/// - `model:<name>`: an `additional_rate_limits` entry, named upstream, bound
-///   to that model;
-/// - `credits`: the credit balance when the account has one (unit: credits,
-///   no percent).
+/// Same shape as Claude's: two sources, one set of pools.
 struct CodexSubscriptionQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "codex.wham-usage" }
     var vendor: QuotaVendor { .codexSubscription }
@@ -957,9 +848,7 @@ struct CodexSubscriptionQuotaAdapter: ProviderQuotaAdapter {
     // MARK: Active: /backend-api/wham/usage
 
     /// `{"plan_type":"plus","rate_limit":{"allowed":true,"limit_reached":false,
-    ///   "primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_after_seconds":3600,"reset_at":1735693200},
-    ///   "secondary_window":{…}},"credits":{"has_credits":true,"unlimited":false,"balance":"12.5"},
-    ///   "additional_rate_limits":[{"limit_name":"GPT-5.3-Codex-Spark","rate_limit":{"primary_window":{…}}}]}`
+    /// "primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_after_seconds":3600,"reset_at":1735693200}.
     static func parseUsage(_ data: Data, subjectId: QuotaSubjectID, adapterId: String = "codex.wham-usage",
                            now: Date) throws -> UpstreamQuotaSnapshot {
         let obj = try QuotaHTTP.jsonObject(data, endpoint: endpoint)
@@ -1040,8 +929,8 @@ struct CodexSubscriptionQuotaAdapter: ProviderQuotaAdapter {
     // MARK: Passive: x-codex-* headers
 
     /// `x-codex-primary-used-percent: 12.0`, `x-codex-primary-window-minutes: 300`,
-    /// `x-codex-primary-reset-at: <epoch>` or `x-codex-primary-reset-after-seconds: <n>`,
-    /// same for `secondary`. nil when the reply carries none.
+    /// `x-codex-primary-reset-at: <epoch>` or `x-codex-primary-reset-after-seconds: <n>`, same for
+    /// `secondary`.
     static func parseHeaders(_ headers: [String: String], subjectId: QuotaSubjectID,
                              adapterId: String = "codex.wham-usage", now: Date) -> UpstreamQuotaSnapshot? {
         var h: [String: String] = [:]
@@ -1079,30 +968,7 @@ struct CodexSubscriptionQuotaAdapter: ProviderQuotaAdapter {
 // MARK: - Kimi Code subscription (usage windows)
 
 /// [ISS-031] Kimi Code membership usage, from `GET {base}/usages` with base
-/// `https://api.kimi.com/coding/v1` (overseas `api.kimi.ai`). Source: the
-/// official MoonshotAI/kimi-cli `/usage` command (src/kimi_cli/ui/shell/usage.py,
-/// commit 9ab1286), which sends only `Authorization: Bearer <api key or OAuth
-/// token>`. Not in Kimi's public API docs -> `providerDashboardAPI` /
-/// `observedClient`, never "official API".
-///
-/// NOT verified against a real reply: the field names below are what the CLI
-/// parses, and the CLI already accepts several spellings, so parsing is lenient
-/// and `responseShape` (names + types only) is logged on the first fetch.
-///
-/// `{"usage": {limit, used | remaining, name/title, reset_at|resetAt|reset_time|resetTime
-///   | reset_in|resetIn|ttl|window},
-///   "limits": [{"detail": {...same...}, "window": {"duration": 300, "timeUnit": "MINUTE"},
-///               "name"/"title"/"scope"}]}`
-///
-/// One pool (`subscription`, account-wide) with one window per entry, like
-/// Claude's / Codex's: the worst window decides the status. A window carries
-/// the upstream counts (total = limit, used / remaining as given); its percent
-/// is computed from them. An entry without a positive limit and a used or
-/// remaining count is skipped - the CLI shows such a row as "0 used", Psyche
-/// shows nothing rather than an invented number.
-///
-/// Requests go out with Psyche's own User-Agent (the transport sets none): Kimi
-/// Code's terms forbid spoofing the client identity.
+/// `https://api.kimi.com/coding/v1` (overseas `api.kimi.ai`).
 struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "kimicode.usages" }
     var vendor: QuotaVendor { .kimiCode }
@@ -1140,7 +1006,6 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
             return n == 1 ? id : "\(id) #\(n)"
         }
 
-        // Top-level `usage`: the CLI's default label for it is "Weekly limit".
         if let usage = obj["usage"] as? [String: Any], let amounts = amounts(usage) {
             let name = label(usage)
             windows.append(QuotaWindow(id: uniqueId(name ?? "weekly"), duration: nil,
@@ -1148,7 +1013,6 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
                                        amounts: amounts, resetsAt: resetsAt(usage, now: now),
                                        observedAt: now, provenance: prov))
         }
-        // `limits[]`: each with its own window; `detail` holds the counts when present.
         for (index, element) in ((obj["limits"] as? [Any]) ?? []).enumerated() {
             guard let item = element as? [String: Any] else { continue }
             let detail = (item["detail"] as? [String: Any]) ?? item
@@ -1178,8 +1042,8 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
                                      accountAvailable: nil)
     }
 
-    /// limit + used, or limit + remaining (the CLI derives used = limit - remaining).
-    /// nil when there is no positive limit or neither count, or a count is negative.
+    /// limit + used, or limit + remaining (the CLI derives used = limit - remaining). nil when there is no
+    /// positive limit or neither count, or a count is negative.
     static func amounts(_ d: [String: Any]) -> QuotaAmounts? {
         guard let limit = QuotaDecimalParser.parse(d["limit"]), limit > 0 else { return nil }
         let used = QuotaDecimalParser.parse(d["used"])
@@ -1200,8 +1064,8 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
         return nil
     }
 
-    /// `duration` + `timeUnit` (MINUTE / HOUR / DAY; anything else = seconds,
-    /// as in the CLI), looked up in window, then item, then detail.
+    /// `duration` + `timeUnit` (MINUTE / HOUR / DAY; anything else = seconds, as in the CLI), looked up in
+    /// window, then item, then detail.
     static func durationSeconds(window: [String: Any], item: [String: Any], detail: [String: Any]) -> TimeInterval? {
         let raw = QuotaDecimalParser.parse(window["duration"]) ?? QuotaDecimalParser.parse(item["duration"])
             ?? QuotaDecimalParser.parse(detail["duration"])
@@ -1214,8 +1078,8 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
         return value
     }
 
-    /// An absolute reset (ISO 8601 - the CLI trims nanoseconds - or epoch
-    /// seconds / milliseconds), else a relative one in seconds.
+    /// An absolute reset (ISO 8601 - the CLI trims nanoseconds - or epoch seconds / milliseconds), else a
+    /// relative one in seconds.
     static func resetsAt(_ d: [String: Any], now: Date) -> Date? {
         for key in ["reset_at", "resetAt", "reset_time", "resetTime"] {
             guard let v = d[key], !(v is NSNull) else { continue }
@@ -1239,8 +1103,8 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
         return Date(timeIntervalSince1970: n > 1e12 ? n / 1000 : n)
     }
 
-    /// "2025-12-23T05:24:18.443553353Z" included: the fraction is cut to
-    /// milliseconds first, which ISO8601DateFormatter accepts.
+    /// "2025-12-23T05:24:18.443553353Z" included: the fraction is cut to milliseconds first, which
+    /// ISO8601DateFormatter accepts.
     static func parseISO(_ raw: String) -> Date? {
         var s = raw.trimmingCharacters(in: .whitespaces)
         if let dot = s.firstIndex(of: "."),
@@ -1254,10 +1118,7 @@ struct KimiCodeQuotaAdapter: ProviderQuotaAdapter {
 
 // BEGIN QuotaResponseShape
 /// [ISS-031] A response's structure with every value replaced by its type:
-/// `{"limits":[{"detail":{"limit":int,"used":int},...}]x2,"usage":{...}}`.
-/// Object keys are kept (they are the schema); strings, numbers and booleans
-/// never appear. Bounded in depth and length so a large reply cannot flood
-/// the log.
+/// `{"limits":[{"detail":{"limit":int,"used":int},...}]x2,"usage":{...}}.
 enum QuotaResponseShape {
     static func describe(_ value: Any, depth: Int = 0) -> String {
         let text = shape(value, depth: depth)
@@ -1290,8 +1151,7 @@ enum QuotaResponseShape {
 
 // MARK: - Relays (sub2api / New API / OpenAI-compatible billing)
 
-/// [T-quota-relay-probe] Which relay family answered, and so which endpoint
-/// to use next time.
+/// Which relay family answered, and so which endpoint to use next time.
 enum RelayKind: String, Codable, Sendable, CaseIterable {
     case sub2api, newAPI, openAIBilling
 
@@ -1316,28 +1176,7 @@ enum RelayKind: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// [T-quota-relay-probe] A custom relay's own balance / key quota.
-///
-/// What a relay reports is its LEDGER for this key or account — what the user
-/// pays the relay — not the upstream vendor's balance, so every pool is
-/// `relayAccountLedger` / `thirdParty` and the UI says so.
-///
-/// The type is not configured; it is detected by probing the documented
-/// endpoints in order, identified by their data structure:
-/// 1. Sub2API `GET /v1/usage` — a boolean `isValid` marks it. Modes:
-///    `quota_limited` (quota.remaining / limit / used), wallet (`balance`),
-///    subscription (`remaining`, -1 = unlimited). USD.
-/// 2. New API `GET /api/usage/token` — `data.total_granted / total_used /
-///    total_available / unlimited_quota` in the relay's quota units (shown as
-///    units: the per-dollar rate is a per-site setting, never assumed).
-/// 3. OpenAI-compatible `GET /v1/dashboard/billing/subscription` (+ `/usage`):
-///    `hard_limit_usd` (≥ 1e8 = unlimited), `total_usage` in cents (One API,
-///    older New API).
-/// CLIProxyAPI has no endpoint a client key can read (its quota API needs the
-/// management key), so it probes as "none found".
-///
-/// Requests go only to the relay the instance already sends its chats to,
-/// with the same key; the root is the base URL without its trailing `/v1`.
+/// A custom relay's own balance / key quota.
 struct RelayQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "relay.probe" }
     var vendor: QuotaVendor { .customRelay }
@@ -1369,14 +1208,10 @@ struct RelayQuotaAdapter: ProviderQuotaAdapter {
                 let snap = try await query(kind, root: root, ctx: ctx)
                 return QuotaFetchOutcome(snapshot: snap, isComplete: true, partialErrors: errors, relayKind: kind)
             } catch let e as QuotaFetchError {
-                // A known type that now refuses is reported as is (key rejected,
-                // rate limited…). While probing, move on to the next family.
                 if ctx.relayKindHint != nil { throw e }
                 errors.append(e)
             }
         }
-        // Every family refused the key → it is the key (or the relay's policy),
-        // not a missing endpoint. Anything else → no endpoint found.
         if let first = errors.first,
            errors.allSatisfy({ $0.kind == .unauthorized || $0.kind == .forbidden }) {
             throw first

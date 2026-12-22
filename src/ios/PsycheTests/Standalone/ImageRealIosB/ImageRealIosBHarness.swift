@@ -1,6 +1,8 @@
-// [T-image-seams iOS-B] Scenario runner for ImageRealIosBTests.swift. Calls the
-// tool-image functions production calls (compiled from their declarations) and
-// prints one `R key=<json>` line per measurement.
+//
+//  ImageRealIosBHarness.swift
+//  Psyche
+//
+
 import Foundation
 import UIKit
 import UniformTypeIdentifiers
@@ -86,7 +88,6 @@ final class Runner {
         R("\(key).b2.linuxPath", linuxPath.replacingOccurrences(of: #"\d{9,}"#, with: "<s>", options: .regularExpression))
         let b2 = try? Data(contentsOf: AIChatViewModel.psycheBrowserPersistentDir(for: sid).appendingPathComponent((linuxPath as NSString).lastPathComponent))
         R("\(key).b2.isOriginal", b2 == shot.data)
-        // [T-image-gate #412] Production stores the model image (`toolImageData`).
         let ref = await AIChatViewModel.saveBrowserSnapshotMedia(imageData: inference.data, sessionId: sid, linuxPath: linuxPath,
                                                                  mimeType: inference.mimeType)
         record("\(key).persisted", await fileData(ref), mime: ref.mimeType)
@@ -126,7 +127,6 @@ final class Runner {
         let heic = iosbEncode(iosbCGImage(w: 4032, h: 3024, pattern: .photo), type: .heic, quality: 0.8)
         await readImage("s5.heic", data: heic, fileName: "IMG_0002.heic")
 
-        // Same file read twice: two R1 copies; same live bytes.
         let small = iosbEncode(iosbCGImage(w: 1600, h: 1200, pattern: .photo), type: .jpeg, quality: 0.9)
         let url = IosBEnv.root.appendingPathComponent("small.jpg")
         try! small.write(to: url)

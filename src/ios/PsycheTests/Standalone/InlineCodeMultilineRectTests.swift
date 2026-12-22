@@ -1,20 +1,4 @@
 #!/usr/bin/env swift
-// [T-ios-inline-code-multiline-rect] A long inline code span wrapping across
-// many lines lost its background on the left half of lines 2-3 (session
-// "整理OpenMins群近七天反馈", list item "#81037：`Provider error: [400] …`").
-// TextKit passes fillBackgroundRectArray the first line's partial rect, ONE
-// rect covering all full middle lines, and the last line's partial rect;
-// PsycheLayoutManager assumed one line per rect.
-//
-//   [1] the shipping PsycheLayoutManager.splitRectsPerLine (BEGIN/END block),
-//       compiled standalone: the measured 3-rect case, single-line and
-//       two-line spans unchanged, rect edges kept, empty input
-//   [2] real TextKit (AppKit NSLayoutManager, same TextKit 1 engine): the
-//       rects it hands to fillBackgroundRectArray for that list item, split,
-//       each cover exactly one line fragment
-//   [3] source guards: fillBackgroundRectArray splits before its per-line pass
-//
-// Run: swift InlineCodeMultilineRectTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

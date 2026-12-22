@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-share-link-anchor-crash] Crash 2026-10-02 09:17 (iPhone 17 Pro, iOS 27.0, 1.15(1)):
-// EXC_BREAKPOINT on the main thread in SwiftUI
-//   SharingActivityPickerBridge.popoverSource(for:)
-//   <- PopoverPresentationDelegate.updateAnchor(_:presentationController:)
-//   <- SharingActivityPickerBridge.updateAnchor(deferred:)
-// right after the app went to the background with the share preview's system share
-// sheet up. The preview's ShareLink existed only while the CURRENT options had a
-// finished render; going to the background, iOS re-renders the app in the other
-// appearance for its snapshot, the preview followed that flip (dark = app appearance),
-// its key changed, the ShareLink - the share sheet's popover anchor - left the
-// hierarchy, and SwiftUI trapped re-anchoring the sheet. The log shows the flip as a
-// background "[ChatExport] start format=image ... dark=true" right before the crash.
-//
-// 1. compiles the shipping ChatShareModel block and checks ChatShareLinkTarget /
-//    ChatShareAppearance, replaying the crash sequence;
-// 2. pins the preview's wiring in ChatShareSelectionView.swift.
-//
-// Run: swift ChatShareLinkAnchorTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

@@ -1,26 +1,6 @@
 //
 //  ComposerModelPickerSheet.swift
-//  Psyche - new composer model picker (content of the pull-up glass sheet)
-//
-//  A fresh, flat monochrome picker built for the glass sheet: a compact header,
-//  an inline search field, the Thinking Intensity tier strip (when the current
-//  model reasons), Model Groups, then models grouped by provider instance.
-//
-//  Selection semantics intentionally MIRROR SessionModelPicker (the legacy
-//  sheet) exactly, because that code owns the session-binding side effects:
-//  - Provider ordering: ProviderType.allCases, then `store.instances` order;
-//    models inside a provider follow `sortedByReleaseRank`.
-//  - Search: debounced 120ms, same `ModelSearchScorer` ranking + 150-row cap
-//    and the same "Showing the %d best matches of %d" footer.
-//  - Group tap resolves through `ModelGroupRouter`; a non-text-output model
-//    (image/audio/video output) asks for confirmation with the same copy.
-//  - Binding creates the session if needed, preserves `subModelSource`, applies
-//    the group's default thinking level, posts `.sessionModelBindingChanged`,
-//    updates the chat session's model id, then collapses the sheet.
-//
-//  Unlike the legacy sheet, tapping a row never presents a system sheet; the
-//  host owns dismissal (`onDismiss` collapses the pull-up sheet) and the user
-//  cannot tap outside / tap the handle to close.
+//  Psyche
 //
 
 import SwiftUI
@@ -82,8 +62,8 @@ struct ComposerModelPickerSheet: View {
         let isGroupBind: Bool
     }
 
-    /// 120ms debounce keeps a burst of typing to one filter pass; mirrors the
-    /// legacy picker so search responsiveness feels the same.
+    /// 120ms debounce keeps a burst of typing to one filter pass; mirrors the legacy picker so search
+    /// responsiveness feels the same.
     private static let searchDebounce: Duration = .milliseconds(120)
     private static let maxSearchResults = 150
 
@@ -356,9 +336,6 @@ struct ComposerModelPickerSheet: View {
     }
 
     private func emptyState(isSearching: Bool) -> some View {
-        // Reuses the legacy picker's empty-state copy (already localized) so
-        // the new sheet and the rest of the app speak the same words. Typed as
-        // LocalizedStringKey so a ternary never resolves to verbatim Text(String).
         let title: LocalizedStringKey = isSearching ? "No results" : "No models available"
         let subtitle: LocalizedStringKey = isSearching
             ? "Try a different search term."
@@ -617,9 +594,8 @@ struct ComposerModelPickerSheet: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    /// The picker is monochrome by design: map the trait's SF Symbol down to a
-    /// neutral glyph family, keeping the modality meaning without provider
-    /// colors leaking into the glass surface.
+    /// The picker is monochrome by design: map the trait's SF Symbol down to a neutral glyph family,
+    /// keeping the modality meaning without provider colors leaking into the glass surface.
     private func monochromeSymbol(for traitSymbol: String) -> String {
         switch traitSymbol {
         case "circle.fill", "cpu": return "cpu"
@@ -679,8 +655,6 @@ struct ComposerModelPickerSheet: View {
 
         var filtered: [ProviderSection] = []
         for section in base.sections {
-            // A provider-name hit keeps the whole provider list, same as the
-            // legacy picker (self-hosted labels are often the only useful text).
             if ModelSearchScorer.score(section.instance.label, query: query) > 0 {
                 filtered.append(section)
                 continue

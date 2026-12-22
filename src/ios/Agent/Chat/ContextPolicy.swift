@@ -1,13 +1,6 @@
 import Foundation
 
 /// Determines offload / compact / exhausted thresholds based on model context window size.
-///
-/// Tiers:
-/// - **< 32K**: No auto-offload, no auto-compact. Prompt "start new / clear" when full.
-/// - **32K–64K**: Auto-offload when remaining ≤ 10K. No auto-compact (user can manually).
-///   Prompt "start new / clear" when exhausted.
-/// - **64K–128K**: Auto-offload when remaining ≤ 20K. Auto-compact when remaining ≤ 10K.
-/// - **≥ 128K**: Auto-offload when remaining ≤ 40K. Auto-compact when remaining ≤ 20K.
 struct ContextPolicy {
     /// Tokens used must exceed this to trigger auto-offload. 0 = offload disabled.
     let offloadThreshold: Int
@@ -20,21 +13,10 @@ struct ContextPolicy {
     /// Whether user-initiated manual compact is allowed.
     let manualCompactAllowed: Bool
 
-    /// [T-ctx-user-cap] A user-chosen group cap is NOT the same thing as a
-    /// model's native window, and the tier table below only makes sense for the
-    /// latter. The fixed 10K/20K/40K headroom subtractions — and the decision to
-    /// disable auto-compact entirely under 64K — exist because a genuinely small
-    /// model cannot afford a summary plus re-appended warm-up turns. When the
-    /// user caps a 1M model at 32K none of that holds: the model has room to run
-    /// the compaction call, and "I want this group to stay under 32K" is an
-    /// instruction to compact, not a reason to stop compacting. So a user cap
-    /// gets proportional thresholds and always keeps auto-compact available.
+    /// A user-chosen group cap is not the same thing as a model's native window, and the tier table below
+    /// only makes sense for the latter.
     init(contextWindow: Int, isUserCap: Bool = false) {
         if isUserCap {
-            // Proportional: compact at 85%, offload at 70%, settle back to 55%.
-            // Percentages (not fixed subtractions) keep the headroom sane across
-            // the whole 32K…1M slider ladder — at 32K a 20K subtraction would
-            // leave a threshold below the floor, and at 1M it would be noise.
             offloadThreshold = Int(Double(contextWindow) * 0.70)
             offloadTarget = Int(Double(contextWindow) * 0.55)
             compactThreshold = Int(Double(contextWindow) * 0.85)
@@ -43,28 +25,24 @@ struct ContextPolicy {
             return
         }
         if contextWindow < 32_000 {
-            // < 32K: no offload, no compact
             offloadThreshold = 0
             offloadTarget = 0
             compactThreshold = 0
             exhaustedOnly = true
             manualCompactAllowed = false
         } else if contextWindow < 64_000 {
-            // 32K–64K: offload when remaining ≤ 10K, no auto-compact
             offloadThreshold = contextWindow - 10_000
             offloadTarget = contextWindow - 15_000
             compactThreshold = 0
             exhaustedOnly = true
             manualCompactAllowed = true
         } else if contextWindow < 128_000 {
-            // 64K–128K: offload when remaining ≤ 20K, compact when remaining ≤ 10K
             offloadThreshold = contextWindow - 20_000
             offloadTarget = contextWindow - 30_000
             compactThreshold = contextWindow - 10_000
             exhaustedOnly = false
             manualCompactAllowed = true
         } else {
-            // ≥ 128K: offload when remaining ≤ 40K, compact when remaining ≤ 20K
             offloadThreshold = contextWindow - 40_000
             offloadTarget = contextWindow - 60_000
             compactThreshold = contextWindow - 20_000
@@ -79,31 +57,22 @@ struct ContextPolicy {
     enum CheckResult {
         /// Context is fine, proceed normally.
         case ok
-        /// Context is near capacity — auto-compact before sending.
+        /// Context is near capacity - auto-compact before sending.
         case needsCompact
-        /// Context is exhausted — prompt user to start new session or clear chat.
+        /// Context is exhausted - prompt user to start new session or clear chat.
         case exhausted
     }
 
     /// Evaluate current token usage against policy thresholds.
     func check(estimatedTokens: Int, contextWindow: Int) -> CheckResult {
-        // Check compact threshold first (only for tiers that support auto-compact)
         if compactThreshold > 0, estimatedTokens >= compactThreshold {
             return .needsCompact
         }
 
-        // [T-ctx-overflow-hard-stop] Already at or past the ceiling. Whatever the
-        // tier says about headroom economics is moot — the next request does not
-        // fit. Compact if this tier can (manual compaction being allowed is the
-        // signal that a summary is viable at all), otherwise report exhausted so
-        // the caller prompts instead of sending a request that cannot succeed.
-        // Without this, an exhausted-only tier answered `.ok` right up to its
-        // advisory line and then kept answering `.ok` past 100%.
         if contextWindow > 0, estimatedTokens >= contextWindow {
             return manualCompactAllowed ? .needsCompact : .exhausted
         }
 
-        // For tiers where auto-compact is disabled, check if context is exhausted
         if exhaustedOnly {
             let exhaustedThreshold = offloadThreshold > 0
                 ? offloadThreshold
@@ -123,36 +92,26 @@ struct ContextPolicy {
 
     /// What the agent loop does with its next request (see `inLoopStep`).
     enum InLoopStep: Equatable {
-        /// Under the compact line — send.
+        /// Under the compact line - send.
         case proceed
         /// Compact in place, then re-check.
         case compact
-        /// Compaction can do no more, but the request fits the window — send.
+        /// Compaction can do no more, but the request fits the window - send.
         case sendWithinWindow
-        /// Over the window only by the calibrated extrapolation — send once for the provider to decide.
+        /// Over the window only by the calibrated extrapolation - send once for the provider to decide.
         case sendUncalibratedOnce
         /// Does not fit and nothing left to try.
         case stop
     }
 
-    /// Exclusive input boundary with room for the output floor used by
-    /// dynamicMaxTokens. A zero window retains the unknown-window behavior.
+    /// Exclusive input boundary with room for the output floor used by dynamicMaxTokens.
     static func lastResortInputBoundary(window: Int, maxOutput: Int) -> Int {
         guard window > 0 else { return 0 }
         let minimumOutput = min(1024, max(1, maxOutput))
         return max(1, window - minimumOutput + 1)
     }
 
-    /// [T-ctx-measure-outbound] The in-loop guard's decision table, shared with
-    /// Android `ContextPolicy.inLoopStep`. Every branch that is not `.compact`
-    /// or `.stop` exists to keep a session from wedging: above the compact line
-    /// is still sendable, and an "over the window" that rests only on a ratio
-    /// (learned on other content, or borrowed from another model) gets one real
-    /// request, whose answer or rejection then corrects the ratio.
-    ///
-    /// `canCompact` = compaction budget left AND the last pass made progress.
-    /// `rawTokens` = the same request with no calibration applied.
-    /// A window of 0 (unknown) never stops a request.
+    /// The in-loop guard's decision table, shared with Android `ContextPolicy.inLoopStep`.
     static func inLoopStep(verdict: CheckResult, measured: Int, rawTokens: Int, window: Int,
                            canCompact: Bool, ratio: Double, uncalibratedSendUsed: Bool) -> InLoopStep {
         switch verdict {
@@ -169,52 +128,19 @@ struct ContextPolicy {
 
 // MARK: - Outbound context measurement [T-ctx-measure-outbound]
 
-/// Sizes the request that is ABOUT to be sent, so every capacity decision
-/// (compact, offload, `max_tokens`) judges the context the model will actually
-/// receive — not the size of some earlier request.
-///
-/// Why this exists: the guards used to take `max(localEstimate, lastAPIReport)`.
-/// The API report is exact but describes the PREVIOUS request, and nothing
-/// short of another successful call ever replaced it. So after a compaction
-/// (or an offload) the stale pre-compaction number kept winning the `max()`,
-/// the in-loop guard — which runs BEFORE the next call — re-compacted on it
-/// until its cap, and the turn stopped with "Context is full and could not be
-/// compacted further" having made zero API calls. Reopening the session
-/// re-seeded the same number from the message it was stamped on, so the
-/// session stayed wedged. The opposite happened after a revert: the last
-/// report came from the compacted context, and under-read the restored history.
-///
-/// The fix is to stop treating the API number as a measurement of NOW and use
-/// it for what it is good at — calibration:
-///
-///     size(now) = calibration × (estimate(outbound history) + estimate(system prompt + tools))
-///
-/// where `calibration = lastReported / estimate(that same request)`. Both sides
-/// of the ratio describe ONE request, so it stays valid across compaction,
-/// offload, revert and relaunch; whatever changes the outbound history changes
-/// `estimate(outbound history)`, and the decision follows automatically.
+/// Sizes the request that is ABOUT to be sent, so every capacity decision (compact, offload,
+/// `max_tokens`) judges the context the model will actually receive - not the size of some earlier
+/// request.
 enum ContextSizeMeter {
 
     /// Token estimate for a string, by character class.
-    ///
-    /// Fitted against cl100k_base on Chinese, Japanese, English prose, Swift,
-    /// JSON, git logs and `ls -la` output: 0.66–1.18x the real count, versus
-    /// 0.30–1.21x for the previous flat `chars / 3.5` — which read CJK text at
-    /// under a third of its real size. The residual is per-session and is
-    /// absorbed by the calibration ratio after the first response.
-    ///
-    /// Scans UTF-8 bytes rather than `unicodeScalars`: identical counts (a
-    /// non-ASCII scalar is counted once, at its lead byte) at about half the
-    /// cost — which matters because the measurement runs several times per
-    /// loop iteration on the main actor, and dev builds are Debug (~45ms per
-    /// pass over a 1M-token history via scalars, ~21ms via bytes).
     static func estimateTokens(_ text: String) -> Int {
         var letters = 0, digits = 0, asciiOther = 0, nonASCII = 0
         var copy = text
         copy.withUTF8 { bytes in
             for b in bytes {
                 if b >= 0x80 {
-                    if b & 0xC0 != 0x80 { nonASCII += 1 }   // lead byte = one scalar
+                    if b & 0xC0 != 0x80 { nonASCII += 1 }
                 } else if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) {
                     letters += 1
                 } else if b >= 48 && b <= 57 {
@@ -230,37 +156,18 @@ enum ContextSizeMeter {
     }
 
     // MARK: Wire framing [T-ctx-count-wire-framing]
-    //
-    // A message is not only its text. On the wire every tool call carries its
-    // id (twice: on the call and on the result), its arguments as a JSON
-    // string INSIDE the JSON body (so every quote and backslash is escaped
-    // again), and the keys and punctuation that frame the message.
-    //
-    // On-device run 2026-10-07 (DeepSeek, session 38D5C536, the request after
-    // the first trim: 235 messages, 130 tool calls): the provider counted
-    // 70,277; this estimator over the raw body as sent gives 71,208; the
-    // structured estimate was 60,980. The 9.3K it left out: call ids 2,660
-    // (20.5 per call), argument escaping 1,557 (12 per call), text escaping
-    // 758, framing 3,849 beyond the old 4 + 4 constants. Because that share
-    // grows with the number of messages, not with their size, the calibration
-    // ratio drifted 1.009 -> 1.194 as the run went on, and jumped at every trim
-    // (the trim removes text and leaves the framing).
-    //
-    // The constants are the estimator applied to the compact Chat Completions
-    // framing; Anthropic's tool_use / tool_result blocks are about the same
-    // size, and what differs per provider stays with the calibration ratio.
 
-    /// `{"role":"user","content":""}`
+    /// `{"role":"user","content":""}`.
     static let perMessageOverhead = 8
-    /// `"tool_calls":[{"id":"","type":"function","function":{"name":"","arguments":""}}]`
+    /// `"tool_calls":[{"id":"","type":"function","function":{"name":"","arguments":""}}]`.
     static let perToolUseOverhead = 22
     /// What a tool message adds to a plain one: `"tool_call_id":""`.
     static let perToolResultOverhead = 6
     /// `"reasoning_content":""` on an assistant turn, sent even when empty.
     static let reasoningFieldOverhead = 6
 
-    /// Extra tokens a string costs once it is a JSON string value: each quote,
-    /// backslash and control character gains a backslash.
+    /// Extra tokens a string costs once it is a JSON string value: each quote, backslash and control
+    /// character gains a backslash.
     static func wireEscapeTokens(_ text: String) -> Int {
         var escaped = 0
         var copy = text
@@ -287,7 +194,6 @@ enum ContextSizeMeter {
             }
             return total
         case .toolResult(let id, _, let content, _, let imageData, _, _, _, _):
-            // The tool's name is not repeated on the result.
             var total = estimateWireTokens(content) + estimateTokens(id) + perToolResultOverhead
             if let imageData { total += imageTokens(imageData) }
             return total
@@ -296,38 +202,17 @@ enum ContextSizeMeter {
         }
     }
 
-    /// [T-ctx-count-reasoning] Bumped whenever the estimate starts counting
-    /// something it did not before. A calibration pair is only valid against
-    /// the estimator that produced its `estimated` side: a ratio learned while
-    /// reasoning was NOT counted (3-7x on DeepSeek) multiplied onto an estimate
-    /// that now includes it reads a 22K request as 229K. Pairs stamped with an
-    /// older version are skipped on replay (see `replayCalibration`).
-    ///   1 = message parts only.   2 = plus echoed reasoning.
-    ///   3 = plus wire framing: call ids, JSON-string escaping, per-message
-    ///       and per-tool-call keys ([T-ctx-count-wire-framing]).
+    /// Bumped whenever the estimate starts counting something it did not before.
     static let estimatorVersion = 3
 
-    /// `includeReasoning`: also count each assistant turn's `reasoningContent`,
-    /// which Chat Completions (and the Anthropic compat-proxy path) send back
-    /// on EVERY past turn. Pass what the live provider's
-    /// `echoesReasoningContent` says, so the meter counts it exactly when it
-    /// is on the wire.
+    /// `includeReasoning`: also count each assistant turn's `reasoningContent`, which Chat Completions (and
+    /// the Anthropic compat-proxy path) send back on every past turn.
     static func estimateTokens(_ messages: [AgentMessage], includeReasoning: Bool = false) -> Int {
         messages.reduce(0) { $0 + estimateTokens(message: $1, includeReasoning: includeReasoning) }
     }
 
-    /// Persisted messages are cached: without it every measurement re-scans the
-    /// whole history, several times per iteration. The key carries the
-    /// message's content SHAPE as well as its id, because offload rewrites a
-    /// persisted message in place (tool result → stub, argument → notice): a
-    /// changed length or offload flag is a new key, so a shrunk message is
-    /// re-measured instead of keeping its old size. In-flight messages (no
-    /// dbMessageId yet) are always measured.
-    ///
-    /// [T-ctx-count-reasoning] The key also carries the reasoning length (a
-    /// trimmed copy with its reasoning emptied keeps the same id and parts) and
-    /// the summed length of a call's string arguments (a shortened argument
-    /// keeps the same key count).
+    /// Persisted messages are cached: without it every measurement re-scans the whole history, several
+    /// times per iteration.
     static func estimateTokens(message msg: AgentMessage, includeReasoning: Bool = false) -> Int {
         let reasoning = includeReasoning && msg.role == .assistant ? (msg.reasoningContent ?? "") : ""
         let echoesField = includeReasoning && msg.role == .assistant && msg.reasoningContent != nil
@@ -349,8 +234,7 @@ enum ContextSizeMeter {
         return tokens
     }
 
-    /// Cheap stand-in for "did an argument change": the total length of the
-    /// top-level string values. No serialization, no hashing of the payload.
+    /// Cheap stand-in for "did an argument change": the total length of the top-level string values.
     static func argumentFingerprint(_ input: [String: Any]) -> Int {
         var total = 0
         for value in input.values { if let s = value as? String { total += s.utf8.count } }
@@ -368,8 +252,8 @@ enum ContextSizeMeter {
             + estimateWireTokens(reasoning) + (echoesField ? reasoningFieldOverhead : 0)
     }
 
-    /// System prompt plus tool schemas — the part of every request that the
-    /// history-only estimate used to leave out entirely.
+    /// System prompt plus tool schemas - the part of every request that the history-only estimate used to
+    /// leave out entirely.
     static func estimateFixedTokens(systemPrompt: String, tools: [AgentToolDefinition]) -> Int {
         var total = estimateTokens(systemPrompt)
         for tool in tools {
@@ -387,27 +271,11 @@ enum ContextSizeMeter {
 
     // MARK: Calibration
 
-    /// Bounds on reported / estimated. Outside this band the report is more
-    /// likely to describe something other than the request we estimated (a
-    /// relay that bills differently, a provider that omits cached tokens) than
-    /// a real tokenizer difference, so it is clamped rather than trusted.
-    ///
-    /// The floor is deliberately tight. The estimator's worst measured
-    /// over-read is 1.18x, so a genuine ratio never drops much below 0.85; a
-    /// lower one means an under-reporting upstream, and following it down
-    /// would let an over-length request through — the old max() at least kept
-    /// the estimate as a floor. The ceiling is loose because under-reads are
-    /// real: denser tokenizers, plus content we do not measure (provider-side
-    /// framing, images a relay re-encodes).
-    ///
-    /// [T-ctx-count-reasoning] 3.0 -> 8.0. With echoed reasoning now counted a
-    /// normal ratio sits at 1.0-1.3, so the ceiling is only a backstop, and at
-    /// 3.0 it was the thing that hid a 3-7x under-read: the clamp held the
-    /// meter at 146,874 while the provider counted 341,873 on a 128K window.
+    /// Bounds on reported / estimated.
     static let calibrationRange: ClosedRange<Double> = 0.8...8.0
 
-    /// Ratio of what the provider counted to what we estimated for the SAME
-    /// request, or nil when either side is missing.
+    /// Ratio of what the provider counted to what the implementation estimated for the same request, or nil
+    /// when either side is missing.
     static func calibrationRatio(reported: Int, estimated: Int) -> Double? {
         guard reported > 0, estimated > 0 else { return nil }
         let raw = Double(reported) / Double(estimated)
@@ -418,13 +286,8 @@ enum ContextSizeMeter {
         Int((Double(estimated) * ratio).rounded(.up))
     }
 
-    /// Applied when the current model has no calibration of its own and we are
-    /// borrowing another model's ratio. Tokenizers differ by roughly 10–30%
-    /// (e.g. a session run on one vendor, then switched to one whose tokenizer
-    /// is denser): judging the new model by the old ratio under-reads it, and a
-    /// session sitting near the old model's limit can then be sent over the new
-    /// one's. Leaning high for that one request costs, at worst, an early
-    /// compaction; its first response replaces the borrowed ratio.
+    /// Applied when the current model has no calibration of its own and the implementation are borrowing
+    /// another model's ratio.
     static let uncalibratedModelMargin = 1.2
 
     /// Where `ratio(for:known:lastLearned:)` got its answer, for logs.
@@ -435,29 +298,18 @@ enum ContextSizeMeter {
 
     // MARK: Smoothing [T-ctx-ratio-smoothing]
 
-    /// Share of the gap closed per sample when a new sample says the ratio
-    /// should come DOWN. Recent samples then weigh 0.3, 0.21, 0.147, …
+    /// Share of the gap closed per sample when a new sample says the ratio should come DOWN.
     static let calibrationFallRate = 0.3
 
-    /// Fold one sample into a model's ratio — an asymmetric weighted average.
-    ///
-    /// The two directions of error are not equally dangerous. A ratio that is
-    /// too LOW under-reads the context and can send a request over the window
-    /// (a rejection); one that is too high only compacts a little early. So a
-    /// sample that says "higher" applies at once — the safety property the
-    /// unsmoothed ratio had — while one that says "lower" moves the ratio only
-    /// part of the way. A single anomalous low report (a relay that under-counts
-    /// once) then barely moves it, where before it replaced it outright; a real
-    /// drop (the conversation's content changed) settles within 3–4 responses.
+    /// Fold one sample into a model's ratio - an asymmetric weighted average.
     static func smoothed(previous: Double?, sample: Double) -> Double {
         guard let previous else { return sample }
         if sample >= previous { return sample }
         return previous + calibrationFallRate * (sample - previous)
     }
 
-    /// The ratio to judge `modelId` by: its own if it has one; otherwise the
-    /// most recently learned ratio (any model) with the margin above; otherwise
-    /// 1.0 for a session that has never reported usage.
+    /// The ratio to judge `modelId` by: its own if it has one; otherwise the most recently learned ratio
+    /// (any model) with the margin above; otherwise 1.0 for a session that has never reported usage.
     static func ratio(for modelId: String?, known: [String: Double], lastLearned: Double?) -> Double {
         if let modelId, let own = known[modelId] { return own }
         guard let lastLearned else { return 1.0 }
@@ -466,24 +318,17 @@ enum ContextSizeMeter {
 
     // MARK: Provider rejections
 
-    /// Phrases providers use to refuse an over-length request. Matches Android's
-    /// ContextOverflowGuard, plus the wording in Psyche#133.
+    /// Phrases providers use to refuse an over-length request.
     static let overflowMarkers = [
         "maximum context length", "context length exceeded", "context_length_exceeded",
         "reduce the length of the messages", "too many tokens", "prompt is too long",
         "request too large", "exceeds the maximum", "input is too long",
         "exceeds the context window", "input exceeds the context",
-        // Anthropic: "input length and `max_tokens` exceed context limit: A + B > W"
         "exceed context limit",
         "上下文长度", "超出最大长度", "内容过长",
     ]
 
-    /// Whether an error text is a context-length rejection. The status must be
-    /// 400/413 when one is present in the text (`[400] …`): other statuses with
-    /// similar words (a 429 "too many tokens per minute") are rate limits.
-    ///
-    /// A group-exhausted error lists one reason per member ("A: [429] … B: [400]
-    /// prompt is too long"), so it counts when ANY stated status is 400/413.
+    /// Whether an error text is a context-length rejection.
     private static let statusCodeRegex = try? NSRegularExpression(pattern: #"\[(\d{3})\]"#)
     private static let tokenRegex = try? NSRegularExpression(pattern: #"\d{4,}"#)
 
@@ -494,12 +339,6 @@ enum ContextSizeMeter {
             .compactMap { Range($0.range(at: 1), in: lower).flatMap { Int(lower[$0]) } } ?? []
         if !codes.isEmpty && !codes.contains(where: { $0 == 400 || $0 == 413 }) { return false }
         let hits = overflowMarkers.filter { lower.contains($0) }
-        // [T-ctx-byte-413-not-overflow] Anthropic's 413 "Request exceeds the
-        // maximum allowed number of bytes" is a payload-SIZE limit (images,
-        // attachments), not a token count. Matched by the generic markers
-        // alone it raised the calibration ratio toward 3x on a request far
-        // under the window and made the session compact early for many
-        // turns. With byte wording, only a token-specific marker counts.
         if lower.contains("bytes") {
             return hits.contains { !Self.byteAmbiguousMarkers.contains($0) }
         }
@@ -509,10 +348,7 @@ enum ContextSizeMeter {
     /// Markers that a byte-size rejection also matches.
     static let byteAmbiguousMarkers: Set<String> = ["exceeds the maximum", "request too large"]
 
-    /// The token count the provider says the rejected request had, when its
-    /// message states one. Rejections name two numbers — the limit and the
-    /// request — and the request is the larger, since it overflowed. Numbers
-    /// under 1000 are status codes and the like, not token counts.
+    /// The token count the provider says the rejected request had, when its message states one.
     static func requestedTokens(inOverflowMessage text: String) -> Int? {
         let cleaned = text.replacingOccurrences(of: #"(?<=\d),(?=\d{3})"#, with: "", options: .regularExpression)
         let range = NSRange(cleaned.startIndex..., in: cleaned)
@@ -522,15 +358,10 @@ enum ContextSizeMeter {
         return values.filter { $0 >= 1000 }.max()
     }
 
-    /// Ratio after a rejection: the provider's stated count ÷ our estimate of
-    /// the same request when it gave one; otherwise just enough to put that
-    /// request at the window. Never lower than the current ratio — a rejection
-    /// only ever says we under-read.
+    /// Ratio after a rejection: the provider's stated count ÷ our estimate of the same request when it gave
+    /// one; otherwise just enough to put that request at the window.
     static func ratioAfterOverflow(current: Double, estimated: Int, requested: Int?, window: Int) -> Double {
         guard estimated > 0 else { return current }
-        // A stated count is only trusted when it is plausible for this window:
-        // a request id or byte size in the same message would otherwise read as
-        // a huge "token count" and pin the ratio at its ceiling.
         let plausible = requested.flatMap { r -> Int? in
             guard window > 0 else { return r }
             return (Double(r) >= Double(window) * 0.9 && Double(r) <= Double(window) * 4) ? r : nil
@@ -542,10 +373,7 @@ enum ContextSizeMeter {
 
     // MARK: Session calibration: replay and reload
 
-    /// One persisted (report, estimate) pair — an assistant turn's usage.
-    ///
-    /// `estimatorVersion` is the version of the estimator that produced
-    /// `estimated`; nil on rows written before the field existed (= version 1).
+    /// One persisted (report, estimate) pair - an assistant turn's usage.
     struct CalibrationSample: Equatable {
         let reported: Int, estimated: Int, fixedTokens: Int, modelId: String?
         var estimatorVersion: Int? = nil
@@ -561,11 +389,9 @@ enum ContextSizeMeter {
         var fixedTokens = 0
         var samples = 0
 
-        /// Reloading the SAME session keeps what was learned in memory: a ratio
-        /// raised by a rejection exists nowhere else (a rejected request stamps
-        /// no pair), and in-memory values are never older than the transcript's.
-        /// So they win, key by key; the transcript fills in models memory has
-        /// not seen.
+        /// Reloading the same session keeps what was learned in memory: a ratio raised by a rejection exists
+        /// nowhere else (a rejected request stamps no pair), and in-memory values are never older than the
+        /// transcript's.
         func carryingOver(_ learned: CalibrationState) -> CalibrationState {
             var merged = self
             merged.ratios.merge(learned.ratios) { _, inMemory in inMemory }
@@ -575,17 +401,11 @@ enum ContextSizeMeter {
         }
     }
 
-    /// [T-ctx-ratio-smoothing] Rebuild calibration from persisted samples in
-    /// conversation order, through the same `smoothed` rule the live path uses,
-    /// so a reload reproduces the ratio the session had in memory rather than
-    /// jumping to the newest raw sample. A sample with no model id (older rows)
-    /// informs only `lastLearned`.
+    /// Rebuild calibration from persisted samples in conversation order, through the same `smoothed` rule
+    /// the live path uses.
     static func replayCalibration(_ samples: [CalibrationSample]) -> CalibrationState {
         var state = CalibrationState()
         for s in samples {
-            // [T-ctx-count-reasoning] A pair from an older estimator would
-            // replay its (too high) ratio onto an estimate that already
-            // contains what the ratio was compensating for.
             guard s.isCurrent else { continue }
             guard let sample = calibrationRatio(reported: s.reported, estimated: s.estimated) else { continue }
             state.samples += 1
@@ -601,11 +421,7 @@ enum ContextSizeMeter {
         return state
     }
 
-    /// [T-ctx-warmup-fit] How many leading warm-up messages to drop so that
-    /// warm-up + `restTokens` is under `budget`. Drops whole turns: after each
-    /// cut it keeps dropping until the slice starts on a user-TEXT message
-    /// (`startsTurn`), so a tool call is never separated from its result.
-    /// 0 when it already fits; `sizes.count` when nothing does.
+    /// How many leading warm-up messages to drop so that warm-up + `restTokens` is under `budget`.
     static func warmUpDrop(sizes: [Int], startsTurn: [Bool], restTokens: Int, budget: Int) -> Int {
         precondition(sizes.count == startsTurn.count)
         var total = sizes.reduce(0, +)
@@ -619,9 +435,8 @@ enum ContextSizeMeter {
 
     // MARK: Images
 
-    /// `countImageTokens` decodes the image to read its dimensions, and the
-    /// measurement runs several times per loop iteration, so results are
-    /// cached by a cheap content fingerprint.
+    /// `countImageTokens` decodes the image to read its dimensions, and the measurement runs several times
+    /// per loop iteration, so results are cached by a cheap content fingerprint.
     private static let imageTokenCache = NSCache<NSString, NSNumber>()
 
     static func imageTokens(_ data: Data) -> Int {
@@ -635,31 +450,8 @@ enum ContextSizeMeter {
 
 // MARK: - Trim ladder [T-ctx-trim-ladder]
 
-/// Brings an outbound history down to a safe watermark by trimming in order of
-/// cost, re-measuring every candidate and taking the least that fits.
-///
-/// Why: a long agent run on a thinking model replays every past turn's
-/// reasoning. Android field run 2026-10-07: the request reached 341,873 prompt
-/// tokens on a 128K window. Compaction kept triggering and freed nothing,
-/// because the slice it keeps (the last 3 user turns) WAS the whole task - one
-/// "continue" driving dozens of tool rounds - and nothing trimmed inside it.
-///
-/// Levels, cheapest first (each takes an oldest-first prefix of iterations):
-///  - L1    reasoning of older assistant turns emptied (the field stays:
-///          DeepSeek / MiMo require its presence).
-///  - L2L3  large tool results and large tool arguments moved to disk and
-///          replaced by the existing offload stub / pruned-argument notice.
-///  - SK    "skeleton": the call stays, its result becomes one line.
-///  - L4    oldest iterations collapsed into an index appended to the request.
-///
-/// The outcome is a `State` of cut-off keys, not a trimmed list: re-applying
-/// the same State to a history that only grew gives byte-identical output for
-/// the old part, so the provider's prefix cache keeps hitting until the next
-/// re-plan (Android: 84-93% cache hits between re-plans).
-///
-/// Pure apart from `Offloader`, which the caller backs with real disk writes.
-/// Works on a copy: the stored history is never modified.
-/// Port of Android `ContextTrimPlanner` (2e13ae7b6, aa38023a9).
+/// Brings an outbound history down to a safe watermark by trimming in order of cost, re-measuring every
+/// candidate and taking the least that fits.
 enum ContextTrimPlanner {
 
     // MARK: Watermarks
@@ -674,16 +466,11 @@ enum ContextTrimPlanner {
 
     static let triggerShare = 0.90
     static let targetShare = 0.50
-    /// Ceiling of the ratio applied to the fixed share (system prompt + tool
-    /// schemas). That share is plain text, where the estimator is within
-    /// 0.66-1.18x; a ratio learned on history must not inflate it into an
-    /// "unusable" window.
+    /// Ceiling of the ratio applied to the fixed share (system prompt + tool schemas).
     static let fixedRatioMax = 1.5
 
-    /// Watermarks from the space history can really use: the window minus the
-    /// output reserve minus the fixed share. A share of the raw window does not
-    /// work for small windows - with a ~21K prompt, half of a 32K window is
-    /// below the fixed cost itself. nil when the window is unknown.
+    /// Watermarks from the space history can really use: the window minus the output reserve minus the
+    /// fixed share.
     static func watermarks(window: Int, fixed: Int, maxOutput: Int) -> Watermarks? {
         guard window > 0 else { return nil }
         let reserve = min(max(maxOutput, 1), max(4096, Int(Double(window) * 0.15)))
@@ -699,45 +486,22 @@ enum ContextTrimPlanner {
                           trigger: trigger, target: target, mode: mode)
     }
 
-    /// [T-ctx-trim-trigger-margin] Where a re-plan starts: the tier's explicit
-    /// compaction line when it has one, but never above the watermark trigger
-    /// (fixed + 0.9 x usable), which itself sits below the hard line.
-    ///
-    /// The compaction line alone leaves no room on some tiers. A capped group
-    /// compacts at 85% of its window and the output reserve is 15%, so the
-    /// line IS the hard watermark: on-device run 2026-10-07 (128K cap), trigger
-    /// = hard = 108,800 and the request peaked at 108,646, 154 tokens short.
-    /// On a 1M window the line (window - 20K) is even above hard.
+    /// Where a re-plan starts: the tier's explicit compaction line when it has one, but never above the
+    /// watermark trigger (fixed + 0.9 x usable), which itself sits below the hard line.
     static func trigger(policyLine: Int?, watermarks wm: Watermarks) -> Int {
         guard let policyLine, policyLine > 0 else { return wm.trigger }
         return min(policyLine, wm.trigger)
     }
 
-    /// [T-ctx-trim-plan-window] Whether a frozen plan made for `planWindow`
-    /// still belongs to the window the next request is judged by. A plan is
-    /// sized for one window: its target is half of THAT window's usable space.
-    /// Keeping it after the window changed applies the wrong amount of trim.
-    ///
-    /// On-device 2026-10-07 (session 38D5C536): a plan made under a 128K cap
-    /// (reasoning emptied on 343 of 345 iterations, 342 shortened, 179
-    /// collapsed) stayed in force after the session moved to a group with the
-    /// model's own 1M window. Nothing re-planned, because the request was far
-    /// below the new trigger, so 560 steps went out as 81K of a 1M window.
+    /// Whether a frozen plan made for `planWindow` still belongs to the window the next request is judged
+    /// by.
     static func planFitsWindow(planWindow: Int?, window: Int) -> Bool {
         planWindow == window
     }
 
-    /// [T-ctx-trim-escalate] Whether a re-plan that was not allowed to
-    /// collapse recovered so little that the next level - a model summary, or
-    /// collapse-first - is due now: it ended above the midpoint between target
-    /// and trigger, i.e. it won back less than half of the room.
-    ///
-    /// With the trigger below the compaction line, a plan that can no longer
-    /// reach the target keeps the request just under that line, so the
-    /// compaction check never fires and the loop re-plans every few requests
-    /// for less and less. On-device run 2026-10-07 (session 38D5C536): a
-    /// re-plan at 100,967 came back to only 83,919 against a target of 63,279,
-    /// with 189 of 192 iterations already shortened.
+    /// Whether a re-plan that was not allowed to collapse recovered so little that the next level - a model
+    /// summary, or collapse-first - is due now: it ended above the midpoint between target and trigger,
+    /// i.e.
     static func shouldEscalate(after: Int, target: Int, trigger: Int) -> Bool {
         after > target && after > (target + trigger) / 2
     }
@@ -747,25 +511,13 @@ enum ContextTrimPlanner {
     /// Size assumed for a model summary when a compaction is simulated.
     static let simulatedSummaryTokens = 3_000
 
-    /// Whether a model summary would free less than half of what the request
-    /// must lose to reach the target - in which case its model call is not
-    /// worth paying before the ladder has tried collapsing.
-    ///
-    /// Inside one long user turn the turn itself IS the slice a compaction
-    /// keeps, so the summary replaces almost nothing. Android replay
-    /// 2026-10-07: two in-loop compactions cost a model call each and took
-    /// the history only 244K -> 226K; the collapse that followed did the work.
+    /// Whether a model summary would free less than half of what the request must lose to reach the target
+    /// - in which case its model call is not worth paying before the ladder has tried collapsing.
     static func summaryFreesLittle(gain: Int, measured: Int, target: Int) -> Bool {
         gain < (measured - target) / 2
     }
 
-    /// Where collapse was last allowed. Once it has been (after a compaction,
-    /// when one failed, collapse-first, or a tight window) later re-plans for
-    /// the same session and compaction marker keep allowing it. Without that,
-    /// the next plain in-loop re-plan - which does not allow collapse while a
-    /// compaction is still available - rebuilt the plan without it and the
-    /// collapsed iterations came back: Android replay, 72K -> 92K, crossing the
-    /// trigger again sooner and changing the request prefix (cache misses).
+    /// Where collapse was last allowed.
     struct CollapseUnlock: Equatable {
         let sessionId: String?
         let markerId: String?
@@ -775,8 +527,7 @@ enum ContextTrimPlanner {
         }
     }
 
-    /// Whether this re-plan may collapse, given what was asked, the window
-    /// mode and an earlier unlock.
+    /// Whether this re-plan may collapse, given what was asked, the window mode and an earlier unlock.
     static func collapseAllowed(requested: Bool, tight: Bool, unlock: CollapseUnlock?,
                                 sessionId: String?, markerId: String?) -> Bool {
         requested || tight || (unlock?.holds(sessionId: sessionId, markerId: markerId) ?? false)
@@ -787,26 +538,19 @@ enum ContextTrimPlanner {
         ContextSizeMeter.calibrated(fixedEstimate, ratio: min(ratio, fixedRatioMax))
     }
 
-    /// [T-ctx-trim-no-wedge] Stop as "context full" only when the trimmed
-    /// request is over the hard line by BOTH the calibrated size and the raw
-    /// estimate. When only the ratio says "over", the request must still go
-    /// out once so the provider's count can correct the ratio; stopping there
-    /// would never send, never recalibrate, and stop every later turn too
-    /// (Android regression c736c9737).
+    /// Stop as "context full" only when the trimmed request is over the hard line by BOTH the calibrated
+    /// size and the raw estimate.
     static func isOverHard(calibrated: Int, raw: Int, hard: Int) -> Bool {
         calibrated > hard && raw > hard
     }
 
     // MARK: Plan state
 
-    /// Prefix of a cut-off that INCLUDES the named iteration. Used when a level
-    /// covers every iteration that existed at plan time: iterations added later
-    /// must stay untouched until the next re-plan, which "all" would not give.
+    /// Prefix of a cut-off that INCLUDES the named iteration.
     static let through = "<="
 
-    /// Each field names where that level stops: the key of the first iteration
-    /// NOT affected, or `through` + the key of the last one affected.
-    /// nil = level off.
+    /// Each field names where that level stops: the key of the first iteration not affected, or `through` +
+    /// the key of the last one affected. nil = level off.
     struct State: Equatable, CustomStringConvertible {
         var reasoningBefore: String? = nil
         var shrinkBefore: String? = nil
@@ -822,10 +566,8 @@ enum ContextTrimPlanner {
         }
     }
 
-    /// `reasoningFloor`: newest iterations whose reasoning L1 never empties (1
-    /// normally - the reasoning behind the step in flight; 0 on a tight window).
-    /// `keepRecentIterations`: newest iterations L2/L3, skeleton and collapse
-    /// never touch (3 normally, 1 tight).
+    /// `reasoningFloor`: newest iterations whose reasoning L1 never empties (1 normally - the reasoning
+    /// behind the step in flight; 0 on a tight window).
     struct Options: Equatable {
         var stripReasoning: Bool
         var reasoningFloor = 1
@@ -850,10 +592,7 @@ enum ContextTrimPlanner {
 
     // MARK: Iterations
 
-    /// One iteration: an assistant message plus the user-role messages that
-    /// carry ITS tool results. `pinned` when a carrier also holds something
-    /// else (the `<context-summary>`, a queued user text): it can be shortened
-    /// but never removed.
+    /// One iteration: an assistant message plus the user-role messages that carry ITS tool results.
     struct Iteration: Equatable {
         let key: String
         let assistantIdx: Int
@@ -937,7 +676,6 @@ enum ContextTrimPlanner {
         for (idx, m) in messages.enumerated() {
             guard let n = iterOf[idx] else {
                 out.append(m)
-                // The index lands on the last plain user message before the collapsed range.
                 if m.role == .user, collapsed.isEmpty { indexHostAt = out.count - 1 }
                 continue
             }
@@ -965,8 +703,6 @@ enum ContextTrimPlanner {
         }
         let skeleton = n < skB, shrink = n < shB
         guard skeleton || shrink else { return msg }
-        // Levels stack: a skeleton is built on the shrunk part, so it is never
-        // larger than what shrink alone produced.
         msg.parts = msg.parts.map { part in
             switch part {
             case .toolUse:
@@ -996,9 +732,6 @@ enum ContextTrimPlanner {
 
     private static func shrinkResult(_ part: AgentContentPart, offloader: Offloader) -> AgentContentPart {
         guard case .toolResult(let id, let name, let content, let isError, let img, let mime, let url, let imgPath, let readback) = part else { return part }
-        // A read-back of an offloaded file is already on disk under the path
-        // the model asked for; writing it again is how GH#343 looped. The
-        // skeleton level shortens it without a second copy.
         guard content.count > shrinkChars, !isStub(content), !readback else { return part }
         let text: String
         if let path = offloader(content, id, name), !path.isEmpty {
@@ -1019,7 +752,6 @@ enum ContextTrimPlanner {
                         pageURL: url, imageLinuxPath: nil, isOffloadReadback: readback)
         }
         if content.count <= skeletonChars + 100, img == nil { return part }
-        // An offload stub is already as small as a skeleton; rewriting it would only grow it.
         if isStub(content) { return img == nil ? part : noImage(content) }
         let path = readback ? nil : offloader(content, id, name)
         let first = content.split(separator: "\n", omittingEmptySubsequences: true)
@@ -1033,8 +765,7 @@ enum ContextTrimPlanner {
         return noImage(text)
     }
 
-    /// The notice for an argument shortened without a disk copy. Detected by
-    /// `AIChatViewModel.isOffloadedStub`, so the write tools refuse to reuse it.
+    /// The notice for an argument shortened without a disk copy.
     static func shortenedArgumentNotice(_ value: String) -> String {
         "\(AIChatViewModel.offloadedStubEnvelope)\n\(AIChatViewModel.offloadedStubNoticeTag) Argument shortened for context "
             + "(\(value.count) chars). NOT the real value - never reuse it. Starts with: «\(value.prefix(120))»\n</system-reminder>"
@@ -1047,8 +778,6 @@ enum ContextTrimPlanner {
         for key in input.keys.sorted() {
             guard let v = input[key] as? String, v.count > limit, !isStub(v) else { continue }
             let notice = shortenedArgumentNotice(v)
-            // The notice is ~330 chars: on a short value it would GROW the
-            // request (Android field: 25 of 71 shortened shell commands).
             guard notice.count < v.count else { continue }
             var replacement = notice
             if limit >= shrinkChars, let path = offloader(v, id, "args-\(name)"), !path.isEmpty {
@@ -1108,13 +837,7 @@ enum ContextTrimPlanner {
 
     // MARK: Plan
 
-    /// Cheapest level first. Each level affects the SMALLEST oldest-first
-    /// prefix of iterations that reaches `target` (binary search, re-measuring
-    /// every candidate); only a level that cannot reach it alone runs at full
-    /// extent and hands over to the next one. A restore pass then shrinks the
-    /// earlier, full-extent levels back as far as the result still fits, so as
-    /// much context as possible survives. `measure` returns measured tokens for
-    /// a history (fixed share included).
+    /// Cheapest level first.
     static func plan(_ messages: [AgentMessage], target: Int, options: Options,
                      measure: ([AgentMessage]) -> Int, offloader: Offloader) -> Result {
         let its = iterations(messages)
@@ -1162,7 +885,6 @@ enum ContextTrimPlanner {
             last = li
             var full = extent; full[li] = maxExtent[li]
             let fullSize = eval(full).1
-            // A level with nothing to take here (no reasoning, no large output) is skipped, not logged.
             if fullSize >= size { continue }
             if fullSize > target {
                 extent[li] = maxExtent[li]
@@ -1176,9 +898,6 @@ enum ContextTrimPlanner {
             size = m
             break
         }
-        // Restore: the level that closed the gap may have freed more than the
-        // earlier ones needed to give up. Most informative first: skeleton,
-        // then offload, then reasoning.
         if size <= target, last > 0 {
             for li in (0..<last).reversed() where extent[li] != 0 {
                 let was = extent[li]

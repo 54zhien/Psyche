@@ -1,15 +1,12 @@
-// [T-send-longpress-return-mode] Long-pressing the chat Send button opens a
-// single-choice menu for the Return key (send / new line) — also from the
-// grey, not-yet-sendable button — and the switch takes effect in the open
-// composer at once.
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift SendButtonReturnModeMenuTests.swift`
+//  SendButtonReturnModeMenuTests.swift
+//  Psyche
+//
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -21,9 +18,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

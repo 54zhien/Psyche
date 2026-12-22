@@ -1,15 +1,6 @@
 //
 //  BotAPIHost.swift
-//  Psyche - on-device HTTP/1.1 host for the Bot API (Agent/Bots)
-//
-//  A small TCP listener built on Network.framework. It owns sockets, framing
-//  and timeouts only: every parsed request is handed to `handler` (the app
-//  wires `BotAPIRouter.handle` there) and the returned `BotAPIResponse` is
-//  serialized back with `Content-Length` + `Connection: close`.
-//
-//  Decoupled from BotStore / BotAPIService / SwiftUI so lifecycle can be
-//  driven from anywhere. Thread-safe; all socket callbacks run on a private
-//  serial queue and never touch UI state directly.
+//  Psyche
 //
 
 import Foundation
@@ -26,17 +17,14 @@ final class BotAPIHost: @unchecked Sendable {
     typealias Handler = @Sendable (BotAPIRequest) -> BotAPIResponse
     typealias StatusHandler = @Sendable (Status) -> Void
 
-    /// Default port when nothing else is configured. Matches the service's
-    /// `BotAPIService.defaultPort`; kept here so the host has no app deps.
+    /// Default port when nothing else is configured.
     static let defaultPort: UInt16 = 8787
     /// Total listener start attempts (first try + retries) before giving up.
     static let maxStartAttempts = 3
 
     private let queue = DispatchQueue(label: "com.psyche.botapi.host", qos: .userInitiated)
-    /// Requests are handled off the socket queue so one long-running send
-    /// (or a synchronous wait for a Bot reply) cannot stall other connections
-    /// such as `GET .../messages` polls. `BotAPIRouter.handle` is stateless and
-    /// the store/dispatcher are internally locked, so concurrent handling is safe.
+    /// Requests are handled off the socket queue so one long-running send (or a synchronous wait for a Bot
+    /// reply) cannot stall other connections such as `GET .../messages` polls.
     private let requestQueue = DispatchQueue(
         label: "com.psyche.botapi.requests",
         qos: .userInitiated,
@@ -63,9 +51,7 @@ final class BotAPIHost: @unchecked Sendable {
 
     // MARK: - Public control
 
-    /// Starts (or re-targets) the listener. Any previous listener and its
-    /// in-flight connections are torn down first. Non-throwing: bind errors
-    /// are reported through `Status` and retried a bounded number of times.
+    /// Starts (or re-targets) the listener.
     func start(port: UInt16, handler: @escaping Handler) {
         stateLock.lock()
         generation &+= 1
@@ -201,8 +187,6 @@ final class BotAPIHost: @unchecked Sendable {
             AppLogger(category: "BotAPI").info("Bot API server listening on port \(boundPort)")
 
         case .waiting(let error):
-            // Covers "address already in use": NWListener parks in .waiting
-            // instead of failing. Treat it as a failed attempt, cancel and retry.
             AppLogger(category: "BotAPI").warning("Bot API listener waiting: \(error.localizedDescription)")
             handleListenFailure(generation: generation, message: error.localizedDescription, failedListener: listener)
 
@@ -230,7 +214,6 @@ final class BotAPIHost: @unchecked Sendable {
             return
         }
         if let failedListener, let current = listener, current !== failedListener {
-            // A stale callback from a listener we already replaced.
             stateLock.unlock()
             failedListener.cancel()
             return
@@ -341,7 +324,6 @@ final class BotAPIHost: @unchecked Sendable {
 // MARK: - Connection
 
 /// One accepted TCP connection speaking a single HTTP/1.1 request/response.
-/// All methods are called on the host's serial queue.
 private final class BotTCPConnection: @unchecked Sendable {
     private let connection: NWConnection
     private let queue: DispatchQueue
@@ -427,7 +409,6 @@ private final class BotTCPConnection: @unchecked Sendable {
 
             if isComplete {
                 if self.parser.buffer.isEmpty {
-                    // Peer opened and closed without sending anything.
                     self.close()
                 } else {
                     self.sendErrorAndClose(status: 400, message: "Incomplete request")
@@ -458,10 +439,6 @@ private final class BotTCPConnection: @unchecked Sendable {
             headers: request.headers,
             body: request.body
         )
-        // The router may block for seconds waiting on a Bot turn (send) or
-        // run on the same serial queue as socket I/O; run it on the concurrent
-        // request queue instead, then hand the response back to the socket
-        // queue so all connection state stays confined to one queue.
         requestQueue.async { [weak self] in
             let response = handler(apiRequest)
             self?.queue.async {

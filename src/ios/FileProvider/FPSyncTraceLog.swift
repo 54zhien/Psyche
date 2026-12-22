@@ -1,19 +1,9 @@
 import Foundation
 import os.log
 
-/// Small, capped trace log written from the FileProvider extension into the
-/// App Group container so the main app and the user can read FP-side traces
-/// via `debug.readFile path:"AppGroup/PsycheConfig/fp-sync-trace.log"`.
-///
-/// Why this exists: NSLog/AppLogger output from the extension does NOT reach
-/// the main app's LoggingManager (separate process, separate stderr pipe).
-/// `os_log` is only retrievable via Mac Console / sysdiagnose. To make the
-/// FP extension's view of the world inspectable from the debug RPC, we
-/// append one line per significant enumerator/item event into a small file
-/// the main app can read.
-///
-/// Rotation: when the file exceeds `maxBytes`, drop the oldest half. No
-/// background timer — checks happen lazily on append.
+/// Small, capped trace log written from the FileProvider extension into the App Group container so the
+/// main app and the user can read FP-side traces via `debug.readFile
+/// path:"AppGroup/PsycheConfig/fp-sync-trace.log"`.
 enum FPSyncTraceLog {
     private static let logFileName = "fp-sync-trace.log"
     private static let maxBytes: Int = 256 * 1024
@@ -36,9 +26,7 @@ enum FPSyncTraceLog {
         return f
     }()
 
-    /// Append one line to the trace file. Cheap to call from any thread.
-    /// Also mirrors to `os_log` so Mac Console / sysdiagnose users see it
-    /// without having to read the file.
+    /// Append one line to the trace file.
     static func log(_ message: String) {
         os_log("[FPSyncTrace] %{public}@", log: osLog, type: .info, message)
         queue.async { writeLine(message) }
@@ -56,7 +44,6 @@ enum FPSyncTraceLog {
             return
         }
 
-        // Rotate if oversized — keep the second half so context survives.
         if let attrs = try? fm.attributesOfItem(atPath: url.path),
            let size = attrs[.size] as? UInt64,
            size > maxBytes {
@@ -73,7 +60,6 @@ enum FPSyncTraceLog {
             try? handle.seekToEnd()
             try? handle.write(contentsOf: data)
         } else {
-            // Fallback if open-for-writing fails: rewrite from scratch.
             let prev = (try? Data(contentsOf: url)) ?? Data()
             try? (prev + data).write(to: url)
         }

@@ -1,16 +1,12 @@
-// Tests for [T-tool-title-reminder] — a model that skips `tool_title` gets a
-// short soft <system-reminder> appended to the result of a titled tool, on the
-// 1st, 11th, 21st… missing-title call. The counting lives in ToolLoopDetector
-// (its lock, warning buckets and reset lifecycle); the note is model-facing
-// only and never shown on the card.
 //
-// Compiles the REAL ToolTitleReminder and the REAL ToolLoopDetector.swift and
-// runs them, then checks the wiring.
-// Standalone: `swift ToolTitleReminderTests.swift` from this directory.
+//  ToolTitleReminderTests.swift
+//  Psyche
+//
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -27,9 +23,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

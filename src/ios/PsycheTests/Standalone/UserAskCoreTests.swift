@@ -1,11 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask] Tests for the shipping user_ask core (Agent/Chat/UserAskCore.swift,
-// compiled standalone): request parsing/validation, the §19.8 timeout table,
-// the state machine (first come first served, consume-once per toolCallId,
-// interaction resets the countdown), result encoding, and the notification
-// category plan + whole-set registry.
-//
-// Run: swift UserAskCoreTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -418,8 +411,6 @@ check("confirm risk defaults to medium", r["confirmRiskDefaultsMedium"] == "medi
 check("multi_select needs options", r["multiOnlyWithOptions"] == "false")
 
 print("\n2. §20.4 timeout - the app takes no action")
-// [T-user-ask-prompt-consolidated] The note states what happened; what to do
-// on a timeout is in the tool description (said once).
 let noteFor5 = "No answer within 5 min. Nothing was applied or approved."
 check("options with default → timeout + that option's label as `default` (unconfirmed)",
       r["to.optDefault1"] == #"{"results":[{"default":"B","i":0,"note":"\#(noteFor5)","status":"timeout"}]}"#)

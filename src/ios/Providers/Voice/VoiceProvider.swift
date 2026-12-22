@@ -1,15 +1,6 @@
 import Foundation
 
 // MARK: - VoiceProvider base class
-//
-// Implements the OpenAI-compatible /v1/audio/transcriptions (ASR) and
-// /v1/audio/speech (TTS) endpoints. Vendor subclasses override the hook
-// methods below to adapt to non-OpenAI request/response shapes.
-//
-// The two entry points `transcribe`/`synthesize` are intentionally NOT final:
-// vendors whose response envelope differs (MiniMax/Doubao wrap audio in base64
-// JSON) override them wholesale. Vendors that only differ in request shape or
-// endpoint path override the narrower `build*`/`parse*` hooks instead.
 
 class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
 
@@ -19,8 +10,8 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
 
     private let logger = AppLogger(category: "VoiceProvider")
 
-    /// Dedicated session: TTS responses can be large and slow, so use a
-    /// generous request timeout instead of URLSession.shared's default.
+    /// Dedicated session: TTS responses can be large and slow, so use a generous request timeout instead of
+    /// URLSession.shared's default.
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 120
@@ -37,8 +28,6 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
     // MARK: - Entry points
 
     func transcribe(_ request: VoiceInputRequest) async throws -> VoiceInputResponse {
-        // Chat-based ASR: for multimodal models (audio+text input like GPT Audio
-        // Mini) that use chat completions instead of the Whisper transcription API.
         if let model = request.resolvedModel, usesChatBasedASR(model: model) {
             logger.info("Using chat-based ASR for \(model.displayName)")
             return try await transcribeChatBased(request)
@@ -77,7 +66,7 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
 
     // MARK: - Request construction (override to customize format)
 
-    /// Build the ASR request. Default: OpenAI multipart/form-data.
+    /// Build the ASR request.
     func buildVoiceInputRequest(_ request: VoiceInputRequest) throws -> URLRequest {
         let urlStr = composedURLString(path: voiceInputEndpointPath())
         guard let url = URL(string: urlStr) else {
@@ -94,7 +83,7 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
         return urlRequest
     }
 
-    /// Build the TTS request. Default: OpenAI JSON body.
+    /// Build the TTS request.
     func buildVoiceOutputRequest(_ request: VoiceOutputRequest) throws -> URLRequest {
         let urlStr = composedURLString(path: voiceOutputEndpointPath())
         guard let url = URL(string: urlStr) else {
@@ -116,7 +105,7 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
         return urlRequest
     }
 
-    /// Parse the ASR response. Default: OpenAI JSON, falling back to plain text.
+    /// Parse the ASR response.
     func parseVoiceInputResponse(_ data: Data,
                                  request: VoiceInputRequest) throws -> VoiceInputResponse {
         struct OpenAIASRResponse: Decodable {
@@ -129,14 +118,13 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
                                       language: resp.language,
                                       duration: resp.duration)
         }
-        // Some compatible endpoints return raw text.
         if let text = String(data: data, encoding: .utf8), !text.isEmpty {
             return VoiceInputResponse(text: text, language: nil, duration: nil)
         }
         throw VoiceProviderError.parseError("Empty or undecodable ASR response")
     }
 
-    /// Inject auth header. Default: Bearer token.
+    /// Inject auth header.
     func applyVoiceAuth(_ request: inout URLRequest) {
         guard let key = apiKey, !key.isEmpty else { return }
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -150,8 +138,8 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
         return base
     }
 
-    /// Reduce a language tag (e.g. "zh-CN", "zh-Hans-CN", "en") to its ISO-639-1
-    /// two-letter primary code ("zh", "en"), which is what Whisper expects.
+    /// Reduce a language tag (e.g. "zh-CN", "zh-Hans-CN", "en") to its ISO-639-1 two-letter primary code
+    /// ("zh", "en"), which is what Whisper expects.
     static func iso639_1(from tag: String) -> String? {
         let trimmed = tag.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
@@ -160,15 +148,10 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
         return primary?.lowercased()
     }
 
-    /// Join the base URL with an endpoint path, avoiding a duplicated version
-    /// segment. Many OpenAI-compatible bases already include `/v1` (e.g. Groq's
-    /// `https://api.groq.com/openai/v1`), and our default paths start with
-    /// `/v1/...` — naive concatenation yields `.../v1/v1/...` → HTTP 404.
+    /// Join the base URL with an endpoint path, avoiding a duplicated version segment.
     func composedURLString(path: String) -> String {
         let base = effectiveBaseURL()
         var p = path
-        // If the base already ends in a version segment that the path repeats,
-        // drop the leading duplicate from the path.
         for version in ["/v1", "/v2", "/v3"] {
             if base.hasSuffix(version), p.hasPrefix(version + "/") {
                 p = String(p.dropFirst(version.count))
@@ -178,10 +161,8 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
         return base + p
     }
 
-    /// Whether an error response means the credential itself was rejected,
-    /// which surfaces as "check the API key". Default: any 401/403. Vendors
-    /// whose 401 also covers other failures override this so those keep
-    /// their own message ([T-openrouter-voice-catalog]).
+    /// Whether an error response means the credential itself was rejected, which surfaces as "check the API
+    /// key".
     func isAuthFailure(status: Int, body: Data?) -> Bool {
         status == 401 || status == 403
     }
@@ -204,40 +185,16 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
 
     // MARK: - Chat-based ASR (for audio+text multimodal models like GPT Audio Mini)
 
-    /// Whether this model transcribes via the chat completions API instead of
-    /// the Whisper-style /v1/audio/transcriptions endpoint.
-    ///
-    /// DEFAULT IS THE TRANSCRIPTIONS ENDPOINT — audio-capable CHAT models are a
-    /// small, enumerable family (OpenAI gpt-4o-audio-preview / gpt-audio,
-    /// Qwen audio/omni), and they're the only ones that OpenAI(-compatible)
-    /// servers accept exclusively via chat completions. Dedicated ASR models
-    /// are an OPEN set (whisper variants, SenseVoice, Paraformer, arbitrary
-    /// local names on Speaches/LocalAI/Groq), so they must be the fallback,
-    /// not the exception.
-    ///
-    /// The previous modality-based test (input has audio AND text → chat)
-    /// misrouted any third-party ASR entry whose modality was hand-edited to
-    /// include text input: the request went to /v1/chat/completions, which
-    /// pure ASR servers (e.g. Speaches) don't serve → 404. User report:
-    /// Speaches + deepdml/faster-whisper-large-v3-turbo-ct2. Model NAME is the
-    /// reliable signal here — modality bits can't distinguish a hand-annotated
-    /// Whisper from a true audio chat model.
-    /// Matching is deliberately BROAD and version-agnostic (family stem +
-    /// "audio", not exact ids), so gpt-4o-audio-preview, gpt-audio-mini,
-    /// gpt-5-audio, qwen2.5-audio-instruct … all hit without maintaining a
-    /// version list. "audio" alone is NOT enough — third-party ASR ids can
-    /// carry it incidentally (e.g. FunAudioLLM/SenseVoiceSmall), so it must
-    /// co-occur with a chat-family stem.
+    /// Whether this model transcribes via the chat completions API instead of the Whisper-style
+    /// /v1/audio/transcriptions endpoint.
     func usesChatBasedASR(model: LLMModel) -> Bool {
         let id = model.id.lowercased()
-        if id.contains("omni") { return true }                     // qwen*-omni, *-omni-*
+        if id.contains("omni") { return true }
         guard id.contains("audio") else { return false }
-        return id.contains("gpt") || id.contains("qwen")           // gpt*audio*, qwen*audio*
+        return id.contains("gpt") || id.contains("qwen")
     }
 
-    /// Transcribe audio via the chat completions API. The system prompt forces
-    /// the model to output ONLY the verbatim transcription — no commentary,
-    /// no markdown, no thinking — so it behaves like a dedicated ASR engine.
+    /// Transcribe audio via the chat completions API.
     func transcribeChatBased(_ request: VoiceInputRequest) async throws -> VoiceInputResponse {
         let urlStr = composedURLString(path: "/v1/chat/completions")
         guard let url = URL(string: urlStr) else {
@@ -296,7 +253,6 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
     func buildMultipartBody(_ request: VoiceInputRequest, boundary: String) -> Data {
         var body = Data()
 
-        // file field (16 kHz WAV from the VAD)
         body.appendMultipart(boundary: boundary,
                              name: "file", filename: "voice.wav",
                              contentType: "audio/wav",
@@ -304,18 +260,11 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
         // model field
         body.appendMultipartField(boundary: boundary, name: "model",
                                   value: request.model ?? defaultVoiceInputModel())
-        // language field (optional). Whisper/OpenAI-compatible APIs expect an
-        // ISO-639-1 TWO-LETTER code (e.g. "zh", "en") and reject region-qualified
-        // ids like "zh-CN" / "zh-HK" with HTTP 400 "unsupported language". Our
-        // language picker stores full locale ids (to distinguish Mandarin from
-        // Cantonese for the on-device recognizer), so strip to the primary code.
         if let lang = request.language, let primary = Self.iso639_1(from: lang) {
             body.appendMultipartField(boundary: boundary, name: "language", value: primary)
         }
-        // response_format field
         body.appendMultipartField(boundary: boundary, name: "response_format",
                                   value: request.responseFormat.rawValue)
-        // prompt field (optional)
         if let prompt = request.prompt {
             body.appendMultipartField(boundary: boundary, name: "prompt", value: prompt)
         }

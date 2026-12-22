@@ -3,25 +3,8 @@ import os.log
 
 private let logger = AppLogger(category: "SyncDirtyScanner")
 
-/// Periodically scans Skill files for changes that weren't caught by
-/// event-driven markDirty calls (e.g. disk-discovered skills).
-/// Runs every 60 seconds when iCloud sync is enabled.
-///
-/// [T-ios-sync-dirty-scanner-skills-race] `scan()` reads and writes the shared
-/// `knownModDates: [String: Date]` across several `await` suspension points
-/// (MainActor.run hops, ChatStore.markDirty). Nothing prevented two `scan()`
-/// runs from overlapping — start()'s immediate Task racing the first timer
-/// tick, or a slow scan overrun by the next 180s tick — and two scans
-/// interleaving their dict mutations across those suspensions corrupted the
-/// Dictionary's CoW buffer. The corruption surfaced as
-/// `-[NSIndirectTaggedPointerString objectForKey:]` on a garbage tagged pointer
-/// inside `Dictionary._Variant.lookup` (a crash that looks like "a String was
-/// used as a Dictionary"). Fix: a lock-guarded `isScanning` reentrancy flag
-/// admits exactly one in-flight scan, so `knownModDates` always has a single
-/// accessor and is never mutated concurrently. The flag lock brackets the
-/// scan's start/end, publishing one scan's dict writes to the next. The heavy
-/// FS enumeration deliberately stays OFF the main thread (the scan still runs
-/// on a background Task) — only the flag transition is serialized.
+/// Periodically scans Skill files for changes that weren't caught by event-driven markDirty calls (e.g.
+/// disk-discovered skills).
 @available(iOS 17.0, *)
 final class SyncDirtyScanner {
     static let shared = SyncDirtyScanner()
@@ -30,16 +13,12 @@ final class SyncDirtyScanner {
     private let interval: TimeInterval = 180
     private var timer: Timer?
 
-    /// Guards against overlapping scans: a scan that runs longer than the timer
-    /// interval (slow disk / many skills) would otherwise be re-entered by the
-    /// next tick while still suspended at an `await`. Mutated only under
-    /// `scanLock`, so the check-and-set is atomic across concurrent Tasks.
+    /// Guards against overlapping scans: a scan that runs longer than the timer interval (slow disk / many
+    /// skills) would otherwise be re-entered by the next tick while still suspended at an `await`.
     private var isScanning = false
     private let scanLock = NSLock()
 
     /// Last-known modification dates keyed by relative identifier (e.g. "skill:mySkill").
-    /// Only ever touched by the single in-flight scan (enforced by `isScanning`),
-    /// so no per-access lock is needed.
     private var knownModDates: [String: Date] = [:]
 
     private var skillsDir: URL {
@@ -52,7 +31,6 @@ final class SyncDirtyScanner {
     func start() {
         guard timer == nil else { return }
         logger.info("[SyncDirtyScanner] Starting (interval: \(self.interval)s)")
-        // Run an initial scan immediately
         Task { await scan() }
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -83,15 +61,6 @@ final class SyncDirtyScanner {
     }
 
     private func scan() async {
-        // [T-ios-sync-dirty-scanner-skills-race] Atomic check-and-set of the
-        // reentrancy flag: if another scan is already in flight, skip this tick.
-        // This admits exactly one in-flight scan, so the (non-overlapping) scan
-        // is the sole accessor of `knownModDates` — no concurrent mutation, no
-        // CoW-buffer corruption. The lock guards ONLY the flag (held for
-        // microseconds), never the scan body, so the FS work stays off-main.
-        // [T-swift6-async-lock] The lock is only ever taken inside these two
-        // synchronous helpers: NSLock is not async-safe, so it must never be
-        // acquired directly across a suspension in `scan()`.
         guard claimScanSlot() else {
             logger.info("[SyncDirtyScanner] scan already in flight — skipping this tick")
             return
@@ -106,14 +75,13 @@ final class SyncDirtyScanner {
     // MARK: - Skills
 
     /// Return the max file modification date for a given skill ID.
-    /// Used by CloudSyncEngine to detect filesystem changes not reflected in the DB.
     static func maxModDate(inSkill skillId: String) -> Date {
         let dir = AIChatViewModel.psycheSkillsPersistentDir.appendingPathComponent(skillId)
         return SyncDirtyScanner.shared.maxModDate(in: dir)
     }
 
-    /// Compute the max modification date across all files in a skill directory,
-    /// excluding build artifacts, caches, and VCS directories.
+    /// Compute the max modification date across all files in a skill directory, excluding build artifacts,
+    /// caches, and VCS directories.
     private func maxModDate(in dir: URL) -> Date {
         var maxDate = Date.distantPast
         guard let enumerator = fm.enumerator(
@@ -151,23 +119,12 @@ final class SyncDirtyScanner {
             let skillFile = entry.appendingPathComponent("SKILL.md")
             guard fm.fileExists(atPath: skillFile.path) else { continue }
 
-            // [T-ios-shell-created-skill-not-syncing] Backstop for skills that
-            // appear on disk after launch (e.g. shell-created mid-session): if
-            // this dir has no matching in-memory skill, ingest it via the shared
-            // reconcile (registers DB row + markDirty for upload) BEFORE the
-            // baseline logic below. Without this, the first-scan branch would
-            // record a mod-date baseline and never markDirty, so the orphan
-            // would stay silent until an unrelated edit. No-op once it's a
-            // known skill, so existing DB-row skills keep their baseline-only
-            // first-scan behavior (no re-upload-all-on-restart regression).
             let alreadyKnown = await MainActor.run { SkillStore.shared.skills.contains { $0.id == skillId } }
             if !alreadyKnown {
                 await MainActor.run { _ = SkillStore.shared.reconcileOrphanSkill(id: skillId) }
             }
 
             let key = "skill:\(skillId)"
-            // Check max mod date across ALL files (not just SKILL.md) so bundled
-            // script/reference changes are detected.
             let modDate = maxModDate(in: entry)
             guard modDate > .distantPast else { continue }
 
@@ -178,14 +135,10 @@ final class SyncDirtyScanner {
                     knownModDates[key] = modDate
                 }
             } else {
-                // First scan: record baseline only, do NOT markDirty.
-                // SkillStore already calls markDirty when files are written.
-                // Marking dirty here would cause all skills to re-upload on every app restart.
                 knownModDates[key] = modDate
             }
         }
 
-        // Clean up tracking for deleted skills (no sync — deletions are local-only)
         let trackedKeys = knownModDates.keys.filter { $0.hasPrefix("skill:") }
         for key in trackedKeys {
             let skillId = String(key.dropFirst("skill:".count))
@@ -197,8 +150,8 @@ final class SyncDirtyScanner {
 
     // MARK: - Config Files
 
-    /// Scan provider-config.json and env-vars.json for changes not caught by event-driven markDirty
-    /// (e.g. file modified by backup restore or share extension).
+    /// Scan provider-config.json and env-vars.json for changes not caught by event-driven markDirty (e.g.
+    /// file modified by backup restore or share extension).
     private func scanConfigFiles() async {
         let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
         let files: [(path: String, recordType: String, recordId: String)] = [
@@ -218,20 +171,10 @@ final class SyncDirtyScanner {
                     knownModDates[key] = modDate
                 }
             } else {
-                // First scan: record baseline only
                 knownModDates[key] = modDate
             }
         }
 
-        // [T-mcp-per-server-sync] mcp-servers/servers.json lives in the
-        // PsycheConfig persistent dir (bind-mounted at /var/psyche/mcp-servers),
-        // and is also written by the in-guest psyche-mcp-cli — so an mtime scan
-        // is the only way to catch CLI edits. The mtime is only the cheap
-        // trigger: the actual dirty marking is per-server, done by
-        // MCPStore.scanExternalChanges() against its persisted semantic
-        // fingerprints (so an inbound sync apply — which also moves the
-        // mtime — never echoes back, and CLI edits made while the app was
-        // closed are still caught on the first scan after launch).
         let mcpURL = MCPStore.syncFileURL
         if fm.fileExists(atPath: mcpURL.path),
            let attrs = try? mcpURL.resourceValues(forKeys: [.contentModificationDateKey]),
@@ -243,9 +186,6 @@ final class SyncDirtyScanner {
                 if !isFirstScan {
                     logger.info("[SyncDirtyScanner] servers.json mtime moved — running per-server fingerprint scan")
                 }
-                // First scan also runs the fingerprint scan: fingerprints are
-                // persisted, so this is a no-op unless the file changed while
-                // the app was closed.
                 await MainActor.run { MCPStore.shared.scanExternalChanges() }
             }
         }
@@ -272,13 +212,6 @@ final class SyncDirtyScanner {
                                 .contentModificationDate) ?? Date.distantPast
             let cacheKey = "memory:\(name)"
 
-            // [T-icloud-local-edit-clobber] Mirror the skills/config scans:
-            // first scan records a baseline WITHOUT marking dirty (in-app
-            // memory writes already markDirty event-driven; re-marking every
-            // file on each launch re-pushed the whole memory set every time).
-            // Only a mtime moving FORWARD marks dirty — an inbound apply
-            // backdates its mtime to the record's updatedAt, which must not
-            // count as a fresh local edit.
             if name == "GLOBAL.md" {
                 if let known = knownModDates[cacheKey] {
                     if modDate > known {
@@ -287,14 +220,12 @@ final class SyncDirtyScanner {
                                                          recordId: "memory-global")
                         logger.info("[SyncDirtyScanner] GLOBAL.md changed, marked dirty")
                     } else if modDate != known {
-                        // Backdated by an inbound apply — track, don't push.
                         knownModDates[cacheKey] = modDate
                     }
                 } else {
                     knownModDates[cacheKey] = modDate
                 }
             } else {
-                // Daily log: check 30-day cutoff
                 let stem = (name as NSString).deletingPathExtension
                 if let fileDate = fmt.date(from: stem), fileDate >= cutoff {
                     if let known = knownModDates[cacheKey] {

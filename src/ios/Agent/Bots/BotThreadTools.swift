@@ -1,6 +1,6 @@
 //
 //  BotThreadTools.swift
-//  Psyche - Bot self-history search tool (`read_own_chat`) (Agent/Bots)
+//  Psyche
 //
 
 import Foundation

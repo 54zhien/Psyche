@@ -1,12 +1,6 @@
 //
 //  BotTemplates.swift
-//  Psyche - starter Bot templates (Agent/Bots)
-//
-//  Adapted from OpenBot's shared/bot-templates.ts and shared/bot-templates/*.ts
-//  (MIT License), with prompt instructions modified for Psyche's capabilities:
-//  iSH shell, built-in browser, per-Bot memory, sub-agents, skills and Bot
-//  threads. Foundation-only on purpose: this file must typecheck standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotTemplates.swift`.
+//  Psyche
 //
 
 import Foundation

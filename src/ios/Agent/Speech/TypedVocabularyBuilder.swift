@@ -3,17 +3,6 @@ import Foundation
 private let logger = AppLogger(category: "VoiceCorrection")
 
 /// Builds `typed_vocabulary` from what the user has actually typed (design §3.3, §12.3).
-///
-/// Why typed messages and not the draft box: a sent message is an *implicit confirmation*
-/// that the text is what the user meant. Drafts get rewritten and abandoned; harvesting
-/// them would learn words the user rejected.
-///
-/// This exists to solve cold start. `confusion_dictionary` only knows what the user has
-/// already corrected by hand — useless on day one. But their typed history already
-/// contains the proper nouns an ASR will mangle ("CppJieba", a colleague's name, a project
-/// codename), and those are exactly the terms worth feeding the corrector.
-///
-/// Runs OFF the interaction path (§12.3): background QoS, throttled, incremental.
 actor TypedVocabularyBuilder {
 
     static let shared = TypedVocabularyBuilder()
@@ -21,14 +10,13 @@ actor TypedVocabularyBuilder {
     private static let cursorKey = "vocab_last_built_at"
     private static let lastBuildKey = "vocab_last_build_time"
 
-    /// Don't rebuild on every message — batch up (§12.3-2).
+    /// Don't rebuild on every message - batch up (§12.3-2).
     private let minNewMessages = 20
     private let minInterval: TimeInterval = 3600
 
     private var isBuilding = false
 
-    /// Throttled entry point: call freely (e.g. after each send); it decides whether to
-    /// actually run.
+    /// Throttled entry point: call freely (e.g. after each send); it decides whether to actually run.
     func buildIfNeeded(force: Bool = false) async {
         guard !isBuilding else { return }
         guard let db = VoiceCorrectionDB.shared else { return }
@@ -41,12 +29,8 @@ actor TypedVocabularyBuilder {
         await build(force: force)
     }
 
-    /// Full incremental build. Only messages newer than the stored cursor are scanned, so
-    /// this stays O(new) rather than O(all history) (§12.3-1).
+    /// Full incremental build.
     func build(force: Bool = false) async {
-        // [T-voice-correction-collection-consent] typed_vocabulary is derived
-        // from the user's own messages — same opt-in gate as the other
-        // learning tables (applies to debug-RPC forced builds too).
         guard VoiceCorrectionCollectionConsent.collectionEnabled else {
             logger.info("[VocabBuild] skipped — collection consent off")
             return
@@ -106,16 +90,8 @@ actor TypedVocabularyBuilder {
     }
 
     /// User messages newer than `since`, with attachment markup stripped.
-    ///
-    /// Only `.text` parts are harvested. A message's other parts (mediaRef, toolUse) are
-    /// metadata, not something the user typed — harvesting them would fill the vocabulary
-    /// with filenames and tool identifiers. The `<user-attached-files>` strip mirrors
-    /// `AIChatViewModel.fallbackTitle`'s rule, which the design (§6) says to reuse rather
-    /// than reinvent.
     static func fetchUserMessages(since: Double) async -> [SourceMessage] {
         var result: [SourceMessage] = []
-        // [T-child-session-leak] A child session's "user" messages are the
-        // delegating model's brief, not text the person typed — skip them.
         let sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
         for session in sessions {
             let raws = await ChatStore.shared.loadMessages(sessionId: session.id)

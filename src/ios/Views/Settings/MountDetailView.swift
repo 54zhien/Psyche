@@ -1,16 +1,6 @@
 //
 //  MountDetailView.swift
-//  PsycheApp
-//
-//  Unified detail page for both "Shared Folders" (shared/skills/memory) and
-//  "Mount External Folders" (user-picked external directories). Provides:
-//   - Header card with display name, source, linux path, status
-//   - Editable name field (external mounts only)
-//   - Allow-writes toggle (external mounts, when OS-writable)
-//   - Files-visibility toggle (shared folders only)
-//   - "Browse Files" button (both)
-//   - "Unmount" destructive button (external mounts only)
-//   - Top-right Save button enabled only when changes are pending
+//  Psyche
 //
 
 import SwiftUI
@@ -22,11 +12,10 @@ enum MountDetailKind {
     case external
 }
 
-/// Immutable input to the detail view — describes the mount being edited.
+/// Immutable input to the detail view - describes the mount being edited.
 struct MountDetailContext: Equatable {
     let kind: MountDetailKind
 
-    // Display
     let linuxPath: String
     let sourceDisplayName: String?
     /// The resolved host URL for the "Browse Files" action.
@@ -34,19 +23,16 @@ struct MountDetailContext: Equatable {
     /// Shown in a subtitle line; optional.
     let subtitle: String?
 
-    // Editable defaults
     let initialName: String
-    /// Whether the name can be edited. Shared folders disable this.
+    /// Whether the name can be edited.
     let canRename: Bool
 
-    // External-mount-only state
     let externalMountId: UUID?
-    /// OS-level writability. If false, the allow-writes toggle is disabled + off.
+    /// OS-level writability.
     let isOSWritable: Bool
     /// Current user-intent allow-writes flag.
     let initialUserAllowWrite: Bool
 
-    // Shared-folders-only state
     /// For shared folders: the UserDefaults key / subdir name.
     let sharedFolderName: String?
     let initialVisibleInFiles: Bool
@@ -292,7 +278,6 @@ struct MountDetailView: View {
         case .shared:
             if visibilityChanged, let name = context.sharedFolderName {
                 SharedFolderVisibility.setVisible(name, to: visibleInFiles)
-                // Ask the FileProvider to re-enumerate so iOS Files reflects the change.
                 signalFileProviderRoot()
             }
         }

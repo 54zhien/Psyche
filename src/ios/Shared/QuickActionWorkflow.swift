@@ -1,35 +1,6 @@
 //
 //  QuickActionWorkflow.swift
-//  PsycheApp
-//
-//  Explicit, checkpoint-driven state machine for Home Screen Quick
-//  Actions (Chat with Voice / Chat with Camera). Replaces the previous
-//  delay-based ("hop a few runloops and hope") routing, which raced
-//  with the transient draft AIChatView SwiftUI mounts during
-//  NavigationStack push of a new session.
-//
-//  State machine:
-//
-//    Idle
-//      ↓ AppDelegate.windowScene(performActionFor:)
-//      ↓ QuickActionRouter.handle() → workflow.start(.openCamera)
-//    PendingDispatch (action chosen; new chat not yet opened)
-//      ↓ ContentView.handleNewChatRequest() calls openSession(newId)
-//      ↓ then workflow.attachTargetSession(newId)
-//    WaitingForChatMount (targetSessionId known; waiting for the
-//                         AIChatView whose vm.sessionId matches)
-//      ↓ AIChatView.onAppear / onChange(vm.sessionId): sees match +
-//        isChatViewVisible=true, calls workflow.markChatReady(receiver:)
-//      ↓ workflow invokes receiver.handle(action)
-//    ChatReady → receiver flips showCamera = true
-//      ↓ fullScreenCover content.onAppear calls markCoverPresented()
-//    CoverPresenting → terminal-success
-//
-//  Fallback: after `markChatReady` we arm a 250ms timer; if the
-//  workflow is still `chatReady` (i.e. cover never confirmed it
-//  appeared — receiver's @State got torn down), the action is
-//  re-delivered to the currently-registered receiver. Capped at 2
-//  retries to avoid runaway loops; after that we log + reset to Idle.
+//  Psyche
 //
 
 import Foundation
@@ -43,13 +14,7 @@ final class QuickActionWorkflow: ObservableObject {
 
     enum State: Equatable {
         case idle
-        /// Router accepted the shortcut. ContentView must dismiss
-        /// whatever session is currently on top (pop the nav stack
-        /// / clear `selectedSessionId`) and then call `markHome()`.
-        /// We don't proceed to creating a new session until the host
-        /// is observably back at the session list — otherwise the
-        /// fresh draft view mounts on top of a still-unwinding old
-        /// one and SwiftUI tears the new view back down mid-flight.
+        /// Router accepted the shortcut.
         case ensuringHome(ChatLaunchAction)
         case pendingDispatch(ChatLaunchAction)
         case waitingForChatMount(ChatLaunchAction, targetSessionId: String)
@@ -61,19 +26,10 @@ final class QuickActionWorkflow: ObservableObject {
         didSet { lastTransitionAt = Date() }
     }
 
-    /// When `state` last changed. Lets takeover paths distinguish a LIVE
-    /// workflow (milliseconds–seconds old, still advancing) from STALE
-    /// residue — e.g. `waitingForChatMount` stranded because the user
-    /// backgrounded the app before the draft view ever mounted. Stale
-    /// residue must not keep steering navigation when a newer explicit
-    /// intent (an incoming share) arrives. [T-share-vs-shortcut-state]
+    /// When `state` last changed.
     private(set) var lastTransitionAt = Date()
 
-    /// Reset to idle ONLY when the workflow has been sitting in a non-idle
-    /// state for longer than `seconds`. A fresh, genuinely in-flight
-    /// workflow (cold quick-action launch racing a persisted share record)
-    /// is left alone — its own checkpoints/timeouts still own it. Returns
-    /// whether a reset happened.
+    /// Reset to idle only when the workflow has been sitting in a non-idle state for longer than `seconds`.
     @discardableResult
     func resetIfStale(olderThan seconds: TimeInterval, reason: String) -> Bool {
         if case .idle = state { return false }
@@ -97,11 +53,7 @@ final class QuickActionWorkflow: ObservableObject {
 
     // MARK: - Public lifecycle
 
-    /// Step 1 — Router received a shortcut tap. Always enters
-    /// `ensuringHome` first so the host has a chance to pop any
-    /// existing chat off the navigation stack BEFORE we ask it to
-    /// open a new session. If we're already at home, ContentView's
-    /// observer flips us to `pendingDispatch` on the same runloop.
+    /// Step 1 - Router received a shortcut tap.
     func start(_ action: ChatLaunchAction) {
         if case .idle = state {
             logger.info("start action=\(String(describing: action)) (clean)")
@@ -113,18 +65,14 @@ final class QuickActionWorkflow: ObservableObject {
         scheduleEnsureHomeTimeout(action: action)
     }
 
-    /// Step 1b — ContentView confirmed (or is at) the home / session
-    /// list. Workflow advances to `pendingDispatch` and ContentView
-    /// then opens the new session + calls `attachTargetSession`.
+    /// Step 1b - ContentView confirmed (or is at) the home / session list.
     func markHome() {
         guard case .ensuringHome(let action) = state else { return }
         logger.info("markHome action=\(String(describing: action)) — advancing to pendingDispatch")
         state = .pendingDispatch(action)
     }
 
-    /// Step 2 — ContentView has decided which session id will carry
-    /// the action. Called from `handleNewChatRequest` right after
-    /// `openSession(newId)`. Idempotent for the same id.
+    /// Step 2 - ContentView has decided which session id will carry the action.
     func attachTargetSession(_ id: String) {
         guard case .pendingDispatch(let action) = state else {
             logger.info("attachTargetSession id=\(id) ignored (state=\(stateLabel))")
@@ -134,11 +82,8 @@ final class QuickActionWorkflow: ObservableObject {
         state = .waitingForChatMount(action, targetSessionId: id)
     }
 
-    /// Step 3 — AIChatView's `.onChange(of: state)` (or its mount
-    /// observer) calls this once it confirms `vm.sessionId == target`
-    /// AND the view is visible. Workflow advances to `chatReady` so
-    /// the view's observer picks up the action and flips the cover's
-    /// presentation binding. Also arms the retry timer.
+    /// Step 3 - AIChatView's `.onChange(of: state)` (or its mount observer) calls this once it confirms
+    /// `vm.sessionId == target` AND the view is visible.
     func markChatReady(sessionId: String) {
         guard case .waitingForChatMount(let action, let targetId) = state else { return }
         guard sessionId == targetId else {
@@ -150,8 +95,7 @@ final class QuickActionWorkflow: ObservableObject {
         scheduleRetryIfNeeded(action: action, targetId: targetId)
     }
 
-    /// Step 4 — fullScreenCover (or analogous overlay) content
-    /// successfully appeared. Terminal-success checkpoint.
+    /// Step 4 - fullScreenCover (or analogous overlay) content successfully appeared.
     func markCoverPresented() {
         guard case .chatReady(let action, let sid) = state else {
             logger.info("markCoverPresented ignored (state=\(stateLabel))")
@@ -168,8 +112,8 @@ final class QuickActionWorkflow: ObservableObject {
         }
     }
 
-    /// Manual abort (e.g. user backgrounds the app before cover shows,
-    /// or the `newChat` shortcut fires which has no follow-up action).
+    /// Manual abort (e.g. user backgrounds the app before cover shows, or the `newChat` shortcut fires
+    /// which has no follow-up action).
     func reset(reason: String) {
         logger.info("reset reason=\(reason) prevState=\(stateLabel)")
         state = .idle
@@ -178,10 +122,8 @@ final class QuickActionWorkflow: ObservableObject {
 
     // MARK: - Timers
 
-    /// If ContentView never calls `markHome()` (e.g. the navigation
-    /// state is wedged), force-advance after a grace period so the
-    /// workflow doesn't strand the user. This is a safety net, not
-    /// the happy path — log loudly when it fires.
+    /// If ContentView never calls `markHome()` (e.g. the navigation state is wedged), force-advance after a
+    /// grace period so the workflow does not strand the user.
     private func scheduleEnsureHomeTimeout(action: ChatLaunchAction) {
         ensureHomeToken &+= 1
         let token = ensureHomeToken
@@ -199,9 +141,6 @@ final class QuickActionWorkflow: ObservableObject {
     private func scheduleRetryIfNeeded(action: ChatLaunchAction, targetId: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + retryInterval) { [weak self] in
             guard let self else { return }
-            // Still stuck in chatReady → cover never appeared, so the
-            // current receiver either lost the @State flip during a
-            // view-tree rebuild or never observed the transition.
             guard case .chatReady(let curAction, let curTarget) = self.state,
                   curAction == action, curTarget == targetId else { return }
             guard self.retryCount < self.maxRetries else {
@@ -210,10 +149,6 @@ final class QuickActionWorkflow: ObservableObject {
                 return
             }
             self.retryCount += 1
-            // Demote back to waitingForChatMount; the surviving view's
-            // observer will re-trigger markChatReady → chatReady, which
-            // publishes a fresh state change and re-flips the cover
-            // binding.
             logger.info("retry #\(self.retryCount) — demoting to waitingForChatMount")
             self.state = .waitingForChatMount(action, targetSessionId: targetId)
         }
@@ -240,16 +175,7 @@ final class QuickActionWorkflow: ObservableObject {
 
 // MARK: - SwiftUI integration
 
-/// Attached to each AIChatView to observe workflow state without
-/// inflating the view's body expression (Swift type-checker / runtime
-/// metadata resolution can stack-overflow on already-large bodies when
-/// extra `.onReceive`/`.onChange` modifiers are added inline).
-///
-/// The modifier:
-///   - Re-checks workflow state whenever sessionId / visibility changes.
-///   - Subscribes to `$state` and forwards `waitingForChatMount` matches
-///     (so this view can call markChatReady) and `chatReady` deliveries
-///     (so it can flip its cover @State).
+/// Attached to each AIChatView to observe workflow state without inflating the view's body expression.
 struct QuickActionObserverModifier: ViewModifier {
     let sessionId: String?
     let isVisible: Bool
@@ -284,20 +210,8 @@ struct QuickActionObserverModifier: ViewModifier {
 }
 
 extension View {
-    /// Returns `AnyView` rather than a structural `ModifiedContent<Self, …>`
-    /// so the modifier's three nested modifiers (onReceive + two onChange)
-    /// don't deepen the caller's generic chain. Applied to AIChatView.body,
-    /// which is already sitting at SwiftUI's runtime-type-decode limit;
-    /// adding this modifier in T-quick-action-workflow tipped that chain
-    /// past the threshold and caused SIGSEGV in
-    /// __swift_instantiateConcreteTypeFromMangledNameV2 on cold launch via
-    /// the share / quick-action path. AnyView here is a paired defense
-    /// alongside the inline AnyView wrap in AIChatView's fullScreenCover
-    /// content closure — together they keep the body's mangled type short
-    /// enough to decode without blowing the stack. Same class of crash as
-    /// the 2026-04-17 `inputBar.getter` blow-up; remove both AnyViews
-    /// once the chat body is structurally split into separate View
-    /// structs (v1.10 follow-up).
+    /// Returns `AnyView` rather than a structural `ModifiedContent<Self, …>` so the modifier's three nested
+    /// modifiers (onReceive + two onChange) do not deepen the caller's generic chain.
     func observingQuickActions(modifier: QuickActionObserverModifier) -> some View {
         AnyView(self.modifier(modifier))
     }

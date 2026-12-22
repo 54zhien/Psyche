@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-injected-tweak-selector-guard] Tests for Shared/InjectedTweakSelectorGuard.m.
-//
-// Builds the SHIPPING .m into two macOS test binaries with clang:
-//   A) linked against a dummy "libsubstitute_guardtest.dylib" - the guard must
-//      detect hooking code and install itself;
-//   B) without it - the guard must stay off, so an unrecognized selector still
-//      raises (our own bugs keep crashing and get fixed).
-// Checked in A: an unrecognized selector returns nil instead of raising; real
-// methods, a class that forwards through -forwardInvocation:, and
-// respondsToSelector: are untouched; one [TweakGuard] line per selector.
-//
-// Run: swift InjectedTweakSelectorGuardTests.swift
 import Foundation
 
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

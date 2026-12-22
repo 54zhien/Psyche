@@ -1,6 +1,6 @@
 //
 //  BotRoomChatView.swift
-//  Psyche - Multi-Bot Group Room Chat & Settings UI
+//  Psyche
 //
 
 import Combine
@@ -11,10 +11,8 @@ import UIKit
 
 private let roomPsycheViolet = Color(red: 0.45, green: 0.34, blue: 0.96)
 
-/// Holds the post-recognition send callback for the room's deferred voice
-/// send, mirroring `ComposerActionChannel` in the main chat: the closure kept
-/// by `VoiceInputViewModel.finishCaptureForSend` retains only this relay rather
-/// than a whole `BotRoomChatView` value.
+/// Holds the post-recognition send callback for the room's deferred voice send, mirroring
+/// `ComposerActionChannel` in the main chat.
 @MainActor
 private final class RoomSendRelay {
     var submitAfterVoice: (() -> Void)?
@@ -31,10 +29,8 @@ struct BotRoomChatView: View {
     @ObservedObject private var botRoomStore = BotRoomStore.shared
     @ObservedObject private var botStore = BotStore.shared
     @ObservedObject private var orchestrator = BotRoomOrchestrator.shared
-    /// Tracks the software keyboard so the capsule only switches to its
-    /// keyboard-raised bottom inset when a keyboard is actually on screen
-    /// (hardware-keyboard focus and interactive dismissal keep the resting
-    /// concentric inset instead of floating the composer upward).
+    /// Tracks the software keyboard so the capsule only switches to its keyboard-raised bottom inset when a
+    /// keyboard is actually on screen.
     @StateObject private var keyboard = PsycheKeyboardObserver()
     @StateObject private var composerAttachmentPanel = ComposerAttachmentPanel()
     @StateObject private var draftAttachments = RoomDraftAttachmentStore()
@@ -53,9 +49,7 @@ struct BotRoomChatView: View {
     @State private var isSubmittingDraft = false
     @State private var draftPreviewTarget: AttachmentPreviewTarget?
     @State private var sendRelay = RoomSendRelay()
-    /// Measured height of the room's bottom chrome (banners + composer). Used as
-    /// the transparent bottom scroll inset so the list clears the composer that
-    /// now lives in the pull-up sheet host overlay.
+    /// Measured height of the room's bottom chrome (banners + composer).
     @State private var roomBottomOverlayHeight: CGFloat = 0
     @FocusState private var isComposerFocused: Bool
 
@@ -152,8 +146,8 @@ struct BotRoomChatView: View {
         !draftAttachments.attachments.isEmpty
     }
 
-    /// True while voice input is still listening/capturing audio that has to
-    /// become draft text, or while recognition is already destined for send.
+    /// True while voice input is still listening/capturing audio that has to become draft text, or while
+    /// recognition is already destined for send.
     private var voiceOwesText: Bool {
         voiceInputActive && (voiceVM.hasUntranscribedAudio || voiceVM.isFinishingForSend)
     }
@@ -172,8 +166,8 @@ struct BotRoomChatView: View {
         return !trimmedDraft.isEmpty || hasDraftAttachments
     }
 
-    /// The stop-round control only wins while there is nothing to send; a
-    /// ready draft attachment (even with empty text) flips the ellipse to Send.
+    /// The stop-round control only wins while there is nothing to send; a ready draft attachment (even with
+    /// empty text) flips the ellipse to Send.
     private var showsRoomStopControl: Bool {
         isRoundActive && trimmedDraft.isEmpty && !draftAttachments.hasReadyAttachments
             && !voiceOwesText && !isSubmittingDraft
@@ -210,14 +204,7 @@ struct BotRoomChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
-            // The composer lives in the pull-up host overlay below the list. A
-            // transparent inset only reserves its height for scroll indicators
-            // and scroll-to-bottom: hosting the composer inside the inset would
-            // clip the expanded sheet to the inset's bounds and drop hit-testing.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // While the attachment panel reserves keyboard space the
-                // composer is lifted by that reservation (see the host padding
-                // below), so the list also clears the reserved band.
                 Color.clear
                     .frame(height: roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation)
                     .allowsHitTesting(false)
@@ -233,14 +220,8 @@ struct BotRoomChatView: View {
             }
         }
 
-        // Groups have no shared model, so the pull-up sheet lists each member's
-        // own default model read-only. The keyboard collapses as soon as a pull
-        // begins; the sheet needs the full height behind the composer.
         ComposerPullUpSheetHost(
             configuration: .roomMemberModels,
-            // The attachment keyboard sheet owns the space under the composer
-            // while it is open; hide the handle instead of letting a model
-            // drag unfold behind that panel.
             isHandleVisible: room != nil && composerAttachmentPanel.keyboardReservation == 0,
             onPullBegan: {
                 isComposerFocused = false
@@ -259,12 +240,6 @@ struct BotRoomChatView: View {
         .padding(.bottom, composerAttachmentPanel.keyboardReservation)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        // Same opt-out as AIChatView: while the attachment panel reserves
-        // keyboard space (the keyboard is dismissing under it) or voice mode
-        // owns the bottom, the whole layout — list, host and composer — stays
-        // anchored to the screen bottom. Leaving keyboard avoidance active here
-        // lifted the host by the keyboard height ON TOP of its reservation
-        // padding, so the composer bounced up and back down during the handoff.
         .ignoresSafeArea(
             .keyboard,
             edges: (voiceInputActive || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []
@@ -356,7 +331,6 @@ struct BotRoomChatView: View {
         }
         .onReceive(speechManager.$recognizedText) { text in
             guard speechManager.state == .recording || !text.isEmpty else { return }
-            // Append only the new delta so existing typed text is preserved.
             let newLength = text.count
             if newLength > lastRecognizedLength {
                 let delta = String(text.dropFirst(lastRecognizedLength))
@@ -531,10 +505,6 @@ struct BotRoomChatView: View {
     }
 
     /// Pending tool-approval cards for member bots' room sessions.
-    /// Room turns run in `room-<roomId>-<botId>` sessions, and an `.ask` tool
-    /// call suspends inside `BotApprovalCenter` until someone approves or
-    /// denies it. Without this host the room shows "… is replying…" forever
-    /// with no visible way to answer the request.
     private var roomApprovalBanners: some View {
         ForEach(room?.memberBotIds ?? [], id: \.self) { botId in
             BotApprovalBannerHost(sessionId: "room-\(roomId)-\(botId)")
@@ -630,11 +600,8 @@ struct BotRoomChatView: View {
         return String(format: AppLocalized("Chat with %@"), resolved)
     }
 
-    /// Room composer on the shared single-capsule geometry: `[+ | field | mic |
-    /// send]` in text mode and a stacked inline voice panel above `[+ | mic |
-    /// send]` in voice mode. Reuses the main chat's 76pt resting capsule,
-    /// concentric inset, surface material, floating attachment panel, MicButton
-    /// voice controls and send ellipse.
+    /// Room composer on the shared single-capsule geometry: `[+ | field | mic | send]` in text mode and a
+    /// stacked inline voice panel above `[+ | mic | send]` in voice mode.
     private var composerBar: some View {
         let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
         let raised = keyboard.isVisible
@@ -661,9 +628,6 @@ struct BotRoomChatView: View {
             isComposerFocused = true
         }
         .modifier(ComposerSurface())
-        // Measure the actual capsule (before the width cap and outer padding)
-        // so the pull-up handle and glass sheet stay glued to it through
-        // keyboard, voice, edit and attachment-grid changes.
         .composerPullUpSheetAnchor()
         .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
         .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
@@ -742,9 +706,7 @@ struct BotRoomChatView: View {
         }
     }
 
-    /// Bare `+` opening the floating attachment panel. Rooms offer camera,
-    /// photos and files; the main chat's slash-command list is chat-only, so
-    /// the panel hides its Command row here.
+    /// Bare `+` opening the floating attachment panel.
     private var attachmentGlyphButton: some View {
         let menuExpanded = composerAttachmentPanel.keyboardGlyphExpanded
         let focus = composerFocusBinding
@@ -789,8 +751,6 @@ struct BotRoomChatView: View {
                     reduceMotion: UIAccessibility.isReduceMotionEnabled
                 )
                 if voiceInputActive {
-                    // Keep the transcript: the composer mirrors it into
-                    // `draftText`, so clearing here would drop the dictated text.
                     voiceVM.reset(clearTranscript: false)
                     withAnimation(animation) { voiceInputActive = false }
                 } else {
@@ -869,8 +829,8 @@ struct BotRoomChatView: View {
         submitDraft(afterVoice: false)
     }
 
-    /// Second half of a deferred voice send: recognition has finished, so copy
-    /// its transcript into the draft explicitly and submit once.
+    /// Second half of a deferred voice send: recognition has finished, so copy its transcript into the
+    /// draft explicitly and submit once.
     private func submitAfterVoice() {
         guard voiceInputActive else { return }
         let transcript = voiceVM.transcript
@@ -917,11 +877,6 @@ struct BotRoomChatView: View {
                 )
                 return
             }
-            // `sendHumanMessage` persists the human message and then awaits the
-            // whole multi-bot round, so launch it in its own task instead of
-            // holding `isSubmittingDraft` for the entire round. Capture only
-            // the orchestrator, not this view, so the round never retains the
-            // composer's state objects.
             let orchestrator = self.orchestrator
             Task { @MainActor in
                 _ = await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved)

@@ -2,44 +2,12 @@
 //  SelectableMarkdownView+FirstSeed.swift
 //  Psyche
 //
-//  [T-scroll-first-build-once] Exact height of a finished text block before
-//  it is ever displayed, so its row is not measured through SwiftUI.
-//
-//  Measured on device (2026-10-03, iPhone 17 Pro): a row SelfSizingCell
-//  measures before its first display builds its text view twice. The text
-//  view made for the measure is dismantled by the first display update and a
-//  new coordinator + text view renders and sizes everything again - 40-65 ms
-//  for a 1-2.5k-char reply, the 50-90 ms drops while flinging through long
-//  chats. On-device A/B showed it is SwiftUI's own behaviour for a hosting
-//  view measured before display (any measure: Auto Layout fitting or
-//  sizeThatFits; and a row that skips the measure is built once, while adding
-//  one measure to it makes it rebuild too). Nothing in our view tree or
-//  configuration flow causes it.
-//
-//  So the fix is to not measure: compute the height the representable will
-//  report, exactly as `sizeThatFits` computes it for a finished block, and
-//  hand it to the cell as a seed - the path that skips the hosting measure.
-//  A seed is the cell's hard height, so this must be EXACT, never an
-//  estimate ([T-ios-user-msg-truncate-seed-starve]):
-//  - finished blocks only (cachedAttributedString or cachedContent present);
-//  - the same attributed string updateUIView would assign (prebuilt when it
-//    has no table, otherwise rendered by the message's shared renderer);
-//  - attachments limited to tables and thematic breaks, whose heights are a
-//    pure function of width (a break is a fixed 1 pt line; most long replies
-//    use `---` between sections). Images, video, audio, math and code blocks
-//    load or lay out asynchronously, so those blocks keep the measured path;
-//  - measured in a scratch text view configured like the coordinator's
-//    measureTextView (insets 4/4, no line-fragment padding), rounded the way
-//    sizeThatFits rounds each path.
-//  If it ever disagrees with the display, the text view's own
-//  invalidateCellSizeIfNeeded corrects the row as it does for any change.
-//
 
 import UIKit
 
 extension SelectableMarkdownView {
-    /// Height the representable will report at `width`, or nil when it cannot
-    /// be known exactly before display.
+    /// Height the representable will report at `width`, or nil when it cannot be known exactly before
+    /// display.
     @MainActor
     static func firstDisplayHeight(markdown: String,
                                    cachedContent: MarkdownContent?,
@@ -80,8 +48,6 @@ extension SelectableMarkdownView {
         textView.attributedText = attributed
         defer { textView.attributedText = NSAttributedString() }
         let height = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        // sizeThatFits ceils the attachment-free path and returns any path
-        // with an attachment as measured.
         return hasAttachment ? height : ceil(height)
     }
 

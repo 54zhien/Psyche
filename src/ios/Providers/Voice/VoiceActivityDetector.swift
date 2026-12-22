@@ -3,12 +3,6 @@ import AVFoundation
 import RealTimeCutVADLibrary
 
 // MARK: - Voice Activity Detection
-//
-// Captures microphone audio through AVAudioEngine and feeds it to
-// RealTimeCutVADLibrary (Silero VAD v5 + WebRTC APM). The library emits:
-//   - voiceStarted               -> someone began speaking
-//   - voiceEnded(withWavData:)   -> utterance finished; 16 kHz WAV ready
-//   - voiceDidContinue(...)      -> live denoised PCM float (drives waveform)
 
 // MARK: - Delegate
 
@@ -21,14 +15,13 @@ enum SegmentEndReason {
 protocol VoiceActivityDelegate: AnyObject {
     /// VAD detected the onset of speech.
     func voiceActivityDidStart()
-    /// A speech segment ended; `audioData` is a complete 16 kHz WAV.
-    /// `reason` distinguishes silence-triggered ends (mic should stop)
-    /// from max-length forced flushes (mic should keep recording).
+    /// A speech segment ended; `audioData` is a complete 16 kHz WAV. `reason` distinguishes
+    /// silence-triggered ends (mic should stop) from max-length forced flushes (mic should keep recording).
     func voiceActivityDidEnd(audioData: Data, reason: SegmentEndReason)
     /// Live PCM float during speech (optional; for waveform / preview).
     func voiceActivityDidUpdate(pcmData: Data)
-    /// Capture was interrupted (call/Siri/route) and could NOT be auto-resumed —
-    /// the detector has fully stopped; the UI should return to idle.
+    /// Capture was interrupted (call/Siri/route) and could not be auto-resumed - the detector has fully
+    /// stopped; the UI should return to idle.
     func voiceActivityInterrupted()
 }
 
@@ -46,125 +39,68 @@ final class VoiceActivityDetector: NSObject {
 
     private(set) var isRunning = false
 
-    /// [T-voice-interrupt-cannot-restart] Whether audio is ACTUALLY being
-    /// captured right now, as opposed to `isRunning`, which stays true across an
-    /// interruption so the capture can be resumed.
-    ///
-    /// Callers deciding "should this tap start or stop?" must use this: a
-    /// capture interrupted by a call whose `.ended` never arrived is `isRunning`
-    /// but not capturing, and treating it as live made the mic button act as a
-    /// stop for a recording that no longer existed.
+    /// Whether audio is actually being captured right now, as opposed to `isRunning`, which stays true
+    /// across an interruption so the capture can be resumed.
     var isCapturing: Bool { isRunning && audioEngine.isRunning }
     private(set) var isSpeaking = false
 
     private let logger = AppLogger(category: "VAD")
-    /// [T-voice-mic-stale-engine] `var`, not `let`: the engine has to be
-    /// REPLACEABLE.
-    ///
-    /// `AVAudioEngine.inputNode` binds to the hardware input the first time it
-    /// is touched, and that binding is cached on the engine for its whole life.
-    /// When the app is backgrounded the session is deactivated (and the
-    /// keep-alive track re-activates it as `.playback`, which has no input), so
-    /// the cached binding goes stale. `stop()` + `removeTap` do NOT re-derive
-    /// it, so every later `inputFormat(forBus: 0)` on this engine keeps
-    /// answering 0ch / 0Hz even though the session is back on `.record` and
-    /// activated — which is exactly what `start()` then reports as
-    /// "Microphone input unavailable".
-    ///
-    /// Only a fresh AVAudioEngine re-binds. That is why the bug looked
-    /// session-scoped: `VoiceInputPanel` owns the detector, so leaving and
-    /// re-entering a chat built a new panel → new engine → working mic, while
-    /// staying put reused the poisoned one forever.
+    /// `var`, not `let`: the engine has to be REPLACEABLE.
     private var audioEngine = AVAudioEngine()
     private let vadQueue = DispatchQueue(label: "com.psyche.app.vad", qos: .userInteractive)
     private var vad: VADWrapper?
 
     // MARK: - Adaptive gain (noise-aware AGC)
-    /// Smoothed gain carried frame-to-frame so it doesn't jump on transients.
+    /// Smoothed gain carried frame-to-frame so it does not jump on transients.
     private var smoothedGain: Float = 1.0
-    /// Tracked background-noise floor (slow-moving RMS estimate). Frames whose RMS
-    /// sits near this floor are treated as noise/silence and NOT amplified — that
-    /// stops the old `0.5/peak` AGC from boosting room noise up into the VAD's
-    /// speech range and causing false speech-start triggers.
+    /// Tracked background-noise floor (slow-moving RMS estimate).
     private var noiseFloorRMS: Float = 0.003
-    /// RMS must exceed `noiseFloorRMS * gateRatio` for a frame to be considered
-    /// (possible) speech and eligible for gain. Below it → gain held at 1.
-    /// 3.0 → 2.5 (2026-07-18, quiet-speech cutoff fix): soft speech sitting
-    /// just under 3× floor never got AGC gain, which kept Silero probabilities
-    /// at the start threshold and delayed/blocked segment starts.
+    /// RMS must exceed `noiseFloorRMS * gateRatio` for a frame to be considered (possible) speech and
+    /// eligible for gain.
     private static let gateRatio: Float = 2.5
     /// Target RMS the AGC aims speech frames toward; gain clamped to [1, maxGain].
     private static let agcTargetRMS: Float = 0.12
     private static let maxGain: Float = 6.0
 
-    /// Rolling capture of the raw mic samples since the current segment began,
-    /// used to (a) flush the in-progress audio to recognition when the user
-    /// pauses manually, and (b) auto-emit a segment once it reaches the 60s cap.
-    /// The VAD library has no flush API, so we keep our own copy. Guarded by
-    /// `captureLock` since it's touched from both the audio tap and the main queue.
+    /// Rolling capture of the raw mic samples since the current segment began, used to (a) flush the
+    /// in-progress audio to recognition when the user pauses manually, and (b) auto-emit a segment once it
+    /// reaches the 60s cap.
     private var captureSamples: [Float] = []
     private var captureSampleRate: Double = 48000
     private let captureLock = NSLock()
-    /// Max single-segment length (seconds). 60s for System ASR (Apple's
-    /// SFSpeechRecognizer limit per request). Cloud providers (Doubao, MiMo,
-    /// etc.) support much longer audio — set to a very large value so segments
-    /// accumulate freely until silence or the 5-minute total cap.
+    /// Max single-segment length (seconds). 60s for System ASR (Apple's SFSpeechRecognizer limit per
+    /// request).
     var maxSegmentSeconds: Double = 60
 
-    /// Max seconds of already-heard audio back-filled into a segment when the
-    /// VAD confirms speech start. Start confirmation is inherently late —
-    /// ≥10 frames (~0.32 s) for clear speech and OVER A SECOND for quiet
-    /// speech whose per-frame probability hovers at the threshold — and any
-    /// audio older than the back-fill window is lost to the segment. The old
-    /// fixed 0.3 s pre-roll only covered the best case; device forensics
-    /// (debug.voiceInputs) showed every capture starting mid-syllable with
-    /// 0 ms of leading silence. Back-fill is bounded by this cap AND by how
-    /// much audio arrived since the previous segment ended, so it can never
-    /// swallow the prior segment's tail.
+    /// Max seconds of already-heard audio back-filled into a segment when the VAD confirms speech start.
     private static let startBackfillSeconds: Double = 1.5
-    /// Samples appended to `rawAudioBuffer` while NOT inside a speech segment
-    /// since the last segment ended — the safe back-fill horizon.
+    /// Samples appended to `rawAudioBuffer` while not inside a speech segment since the last segment ended
+    /// - the safe back-fill horizon.
     private var samplesSinceSegmentEnd: Int = 0
     /// Fallback buffer: ALL audio samples since start(), regardless of VAD state.
-    /// Used when user taps stop but VAD never detected speech — we still have the audio.
-    /// Capped at 5 minutes worth of samples.
     private var rawAudioBuffer: [Float] = []
     private var rawAudioStartTime: TimeInterval = 0
     /// Timestamp (seconds since boot) when the current segment's speech started.
     private var segmentStartTime: TimeInterval = 0
 
     #if DEBUG
-    /// [T-debug-full-session-capture] Every sample seen between start() and
-    /// stop(), with NO VAD trimming and no 5-minute rolling eviction — the
-    /// un-cut reference recording you compare the ASR payloads against to judge
-    /// whether the VAD's cut points are right. DEBUG only, so Release pays no
-    /// memory for it. Guarded by `captureLock` like the other buffers.
+    /// Every sample seen between start() and stop(), with NO VAD trimming and no 5-minute rolling eviction
+    /// - the un-cut reference recording you compare the ASR payloads against to judge whether the VAD's cut
+    /// points are right.
     private var fullSessionSamples: [Float] = []
-    /// Hard ceiling so a forgotten-open mic can't grow this without bound.
-    /// 10 minutes @ 48 kHz ≈ 28.8M floats ≈ 115 MB; past it we stop appending
-    /// (rather than evicting) so the recording's true START is always preserved
-    /// — the start is exactly what this buffer exists to verify.
+    /// Hard ceiling so a forgotten-open mic cannot grow this without bound.
     private static let fullSessionMaxSeconds: Double = 600
     private var fullSessionTruncated = false
-    /// Identifies one start()→stop() recording. Stamped onto every segment
-    /// captured during the session so `debug.voiceInputs` can map the ASR
-    /// payloads back to this session's un-cut audio.
+    /// Identifies one start()→stop() recording.
     private(set) var currentSessionId: String?
     #endif
 
     struct Configuration {
         /// Frames to confirm speech start (default 10 ≈ 0.32 s).
         var voiceStartFrameCount: Int32 = 10
-        /// Frames to confirm speech end (~32 ms/frame). 156 ≈ 5 s of trailing
-        /// silence: the VAD closes a segment after a ~5 s pause. On segment
-        /// delivery the panel auto-stops (equivalent to a manual tap-to-stop).
+        /// Frames to confirm speech end (~32 ms/frame). 156 ≈ 5 s of trailing silence: the VAD closes a segment
+        /// after a ~5 s pause.
         var voiceEndFrameCount: Int32 = 156
-        // Speech-start was too strict on device: at 0.7 probability + 0.8 true
-        // ratio the VAD logged speechDetected=false across hundreds of frames
-        // while the user was actually speaking, so no segment was ever emitted
-        // and nothing got transcribed. Relax start detection to the library's
-        // gentler defaults (0.5 prob / 0.5 ratio) so normal speech reliably
-        // trips; keep end detection conservative so we don't cut words off.
         var startProbability: Float = 0.5
         var endProbability: Float = 0.5
         var voiceStartTrueRatio: Float = 0.5
@@ -174,9 +110,8 @@ final class VoiceActivityDetector: NSObject {
 
     private let configuration: Configuration
 
-    /// Whether an AVAudioSession interruption (call/Siri/other app) stopped us and
-    /// we should auto-resume when it ends. Distinguishes a system interruption from
-    /// a deliberate user stop (which clears observers, so no resume fires).
+    /// Whether an AVAudioSession interruption (call/Siri/other app) stopped us and the implementation
+    /// should auto-resume when it ends.
     private var interruptedWhileRunning = false
     private var observersRegistered = false
 
@@ -189,62 +124,16 @@ final class VoiceActivityDetector: NSObject {
 
     // MARK: - Control
 
-    /// Begin listening. Caller must hold microphone permission first.
+    /// Begin listening.
     func start() throws {
-        // [T-voice-interrupt-cannot-restart] `isRunning` alone is NOT proof that
-        // capture is live, so this must not be a bare `guard !isRunning`.
-        //
-        // An interruption (FaceTime, a phone call, Siri) deliberately leaves
-        // `isRunning == true` with the engine torn down, because that is what
-        // lets `.ended` resume the same capture. But `.ended` is not guaranteed
-        // to arrive: iOS does not deliver it to a suspended app, and answering
-        // a FaceTime call backgrounds us — so the detector could sit wedged as
-        // "running" with no engine forever. Every later tap then hit the old
-        // `guard !isRunning else { return }` and returned SILENTLY: no capture,
-        // no throw, no error for the panel to show. That is the reported
-        // "after a call interrupts it, voice input never works again", and the
-        // silence is why it looked like a dead button rather than a failure.
-        //
-        // The same wedge is reachable without backgrounding at all, via the
-        // spurious-interruption branch in `handleInterruption`: if `.began`
-        // arrives while `audioEngine.isRunning` is still true we ignore it, and
-        // if the system then stops the engine we never get a second `.began`.
-        //
-        // So: trust the ENGINE, not the flag. If we believe we are running but
-        // the engine is not, the previous capture is dead — reclaim it and
-        // start fresh rather than refusing.
         if isRunning {
-            guard !audioEngine.isRunning else { return }   // genuinely capturing
+            guard !audioEngine.isRunning else { return }
             VoiceLog.log("start(): stale isRunning with a stopped engine (missed interruption end?) — reclaiming")
             logger.warning("start() found stale running state — tearing down before restart")
             tearDown()
         }
         try configureSession()
 
-        // [T-voice-vad-start-leak] configureSession() has now taken two pieces
-        // of global state — it bumped BackgroundKeepAliveManager's
-        // silentAudioSuspendCount and declared the `.capture` intent on
-        // AudioSessionCoordinator. Every later step can throw, and the callers'
-        // catch blocks only reset UI state, so any failure past this point used
-        // to leave both permanently claimed.
-        //
-        // Observed with the mic held by another app (issue #283 logs): six
-        // consecutive `suspendSilentAudioForMedia: count 2→…→8`, all
-        // caller=VAD.capture, against a single resume — every failed retry
-        // leaked one more suspend. If the user gave up before a retry
-        // succeeded, the count never returned to 0, so the background
-        // keep-alive track could not resume, and a stuck `.capture` intent
-        // outranked later intents such as reply TTS.
-        //
-        // A `defer` keyed on `isRunning` covers EVERY exit — the throws below,
-        // the ObjC-exception branch, and any future step added before the end
-        // of this function — instead of relying on each new branch to remember
-        // to clean up. `tearDown()` is safe here even though setup is only
-        // half-done: `audioEngine.stop()` on a stopped engine is a no-op,
-        // `removeTap` is wrapped in noff_try_objc, `vad` is optional, and both
-        // rollback calls are idempotent (`end()` no-ops when the intent is not
-        // held; `resumeSilentAudioForMedia` clamps at 0). On the success path
-        // `isRunning` is true and the defer does nothing.
         var startedCleanly = false
         defer {
             if !startedCleanly {
@@ -254,9 +143,6 @@ final class VoiceActivityDetector: NSObject {
         }
 
         try setupEngineAndVAD()
-        // `audioEngine.start()` can throw an Objective-C NSException (not a Swift
-        // Error) when the engine/route is in a bad state — Swift `try` can't
-        // catch it and it crashes via SIGABRT. Wrap in noff_try_objc.
         var engineError: Error?
         let started = noff_try_objc {
             do { try self.audioEngine.start() } catch { engineError = error }
@@ -267,9 +153,6 @@ final class VoiceActivityDetector: NSObject {
         }
         guard started else {
             VoiceLog.log("audioEngine start threw ObjC exception")
-            // Rollback handled by the defer above — calling tearDown() here too
-            // would run it twice (harmless, both halves are idempotent, but it
-            // double-logs and obscures which path actually cleaned up).
             throw VoiceProviderError.parseError("Audio engine failed to start")
         }
         VoiceLog.log("audioEngine started OK; isRunning=true")
@@ -286,7 +169,7 @@ final class VoiceActivityDetector: NSObject {
         VoiceInputCapture.shared.beginSession(id: sessionId)
         #endif
         isRunning = true
-        startedCleanly = true   // [T-voice-vad-start-leak] disarm the rollback
+        startedCleanly = true
         interruptedWhileRunning = false
         registerSessionObservers()
         logger.info("VAD started")
@@ -319,16 +202,6 @@ final class VoiceActivityDetector: NSObject {
         switch type {
         case .began:
             if isRunning {
-                // [T-voice-interrupt-cannot-restart] Arm the resume FIRST, even
-                // when the engine still looks alive. iOS posts `.began` before
-                // it has necessarily stopped our engine, so the old code read
-                // "engine still running" as "spurious", returned, and left
-                // `interruptedWhileRunning == false`. The matching `.ended` then
-                // had nothing to resume, and no second `.began` ever came — the
-                // detector stayed "running" with a dead engine and every later
-                // tap no-oped. Arming is safe: `.ended` only resumes when the
-                // engine is actually down, and `attemptResume` rebuilds from
-                // scratch either way.
                 interruptedWhileRunning = true
                 if audioEngine.isRunning {
                     VoiceLog.log("audio interruption BEGAN — engine still running; armed resume and keeping capture for now")
@@ -345,9 +218,6 @@ final class VoiceActivityDetector: NSObject {
             VoiceLog.log("audio interruption ENDED (shouldResume=\(shouldResume), wasRunning=\(interruptedWhileRunning))")
             if interruptedWhileRunning {
                 interruptedWhileRunning = false
-                // The engine can still be alive here — `.began` now arms the
-                // resume even when the engine survived, so an interruption that
-                // never actually stopped us needs no rebuild.
                 if isRunning, audioEngine.isRunning {
                     VoiceLog.log("audio interruption ENDED — engine never stopped, nothing to rebuild")
                 } else {
@@ -360,8 +230,6 @@ final class VoiceActivityDetector: NSObject {
     }
 
     @objc private func handleRouteChange(_ note: Notification) {
-        // A route change (e.g. AirPods unplugged) can stop the engine. If we think
-        // we're running but the engine actually stopped, rebuild it.
         guard isRunning, !audioEngine.isRunning else { return }
         VoiceLog.log("route change while running but engine stopped — resuming")
         attemptResume()
@@ -369,19 +237,8 @@ final class VoiceActivityDetector: NSObject {
 
     /// Rebuild the engine/tap/VAD after an interruption, preserving isRunning.
     private func attemptResume() {
-        // Tear any partial state, then re-run the start internals.
         tearDownEngineOnly()
         do {
-            // [T-voice-interrupt-cannot-restart] Release the session claims this
-            // capture already holds before taking them again. `configureSession`
-            // bumps BackgroundKeepAliveManager's suspend count and begins the
-            // `.capture` intent; `tearDownEngineOnly` deliberately keeps both
-            // (it is the resume path), so each interrupt→resume cycle used to
-            // add one more unbalanced suspend — the same leak
-            // [T-voice-vad-start-leak] fixed for the start path. Repeated
-            // call/Siri interruptions during one recording could therefore pin
-            // the count above zero for the rest of the app's life, keeping the
-            // background keep-alive track from ever resuming.
             releaseSessionClaims()
             try configureSession()
             try setupEngineAndVAD()
@@ -402,22 +259,16 @@ final class VoiceActivityDetector: NSObject {
         }
     }
 
-    /// Tear down ONLY the engine/tap/VAD (keeps observers + isRunning semantics for
-    /// resume). Used on interruption-began and before a resume rebuild.
-    /// Preserves captureSamples and isSpeaking so segment continuity survives
-    /// across interrupt→resume cycles (the new VAD will re-detect speech and
-    /// voiceStarted() will append to existing samples rather than resetting).
+    /// Tear down only the engine/tap/VAD (keeps observers + isRunning semantics for resume).
     private func tearDownEngineOnly() {
         audioEngine.stop()
         _ = noff_try_objc { self.audioEngine.inputNode.removeTap(onBus: 0) }
         vad?.delegate = nil
         vad = nil
-        // Don't clear rawAudioBuffer here — it may be needed for fallback flush
-        // Don't reset isSpeaking or captureSamples — preserve segment continuity
     }
 
-    /// Could not recover — fully stop and notify the delegate so the UI can reflect
-    /// that capture ended (button returns to idle instead of a frozen "Listening").
+    /// Could not recover - fully stop and notify the delegate so the UI can reflect that capture ended
+    /// (button returns to idle instead of a frozen "Listening").
     private func fullStopFromInterruption() {
         tearDown()
         #if DEBUG
@@ -438,12 +289,8 @@ final class VoiceActivityDetector: NSObject {
     }
 
     #if DEBUG
-    /// [T-debug-full-session-capture] Encode the whole start()→stop() recording
-    /// and hand it to `VoiceInputCapture`, which back-fills it onto every ASR
-    /// payload captured under this session id. Called after `tearDown()` so the
-    /// tap is already detached and the buffer is final. Encoding runs off the
-    /// caller's thread — a 10-minute buffer is ~29M samples and the WAV pass is
-    /// far too slow to sit on the stop path.
+    /// Encode the whole start()→stop() recording and hand it to `VoiceInputCapture`, which back-fills it
+    /// onto every ASR payload captured under this session id.
     private func publishFullSessionRecording() {
         guard let sessionId = currentSessionId else { return }
         currentSessionId = nil
@@ -467,15 +314,12 @@ final class VoiceActivityDetector: NSObject {
     }
     #endif
 
-    /// Flush any in-progress speech to recognition NOW (e.g. the user tapped
-    /// pause). Builds a WAV from the captured samples and delivers it through the
-    /// same delegate path as a natural VAD segment end. No-op if nothing captured.
+    /// Flush any in-progress speech to recognition now (e.g. the user tapped pause).
     func flush() {
         flushCapturedSegment(reason: .manualFlush)
     }
 
     /// Fallback flush: use the raw audio buffer when VAD never detected speech.
-    /// Returns true if fallback audio was delivered, false if nothing to deliver.
     @discardableResult
     func flushRawFallback() -> Bool {
         captureLock.lock()
@@ -499,13 +343,13 @@ final class VoiceActivityDetector: NSObject {
         return true
     }
 
-    /// How long the mic has been running since start()
+    /// How long the mic has been running since start().
     var runningDuration: TimeInterval {
         guard isRunning else { return 0 }
         return ProcessInfo.processInfo.systemUptime - rawAudioStartTime
     }
 
-    /// Whether the raw fallback buffer has meaningful audio (> 0.5s)
+    /// Whether the raw fallback buffer has meaningful audio (> 0.5s).
     var hasRawFallbackAudio: Bool {
         captureLock.lock()
         let count = rawAudioBuffer.count
@@ -515,26 +359,12 @@ final class VoiceActivityDetector: NSObject {
     }
 
     private func flushCapturedSegment(reason: SegmentEndReason) {
-        // A manual flush (user tapped pause) is NOT routed through the VAD
-        // library, so `voiceEnded()` never fires and `isSpeaking` stays true —
-        // the audio tap then keeps appending frames into `captureSamples` the
-        // instant this method releases `captureLock`, leaving ~0.1s of
-        // post-flush audio behind. That residue made the NEXT recording's
-        // `voiceStarted()` take the `alreadyHasSamples` (resume) branch and skip
-        // the 1.5s start back-fill, clipping the opening syllables. Close the
-        // speech state here so the tap stops contributing.
-        // `.maxLengthReached` deliberately does NOT clear it: that flush cuts a
-        // 60s chunk out of an utterance that is still in progress, and the tap
-        // must keep filling the next chunk (the library won't re-fire
-        // `voiceStarted()` until the next silence→speech transition).
-        // `.silenceDetected` never reaches here — `voiceEnded()` flushes inline
-        // and clears `isSpeaking` itself.
         if reason == .manualFlush { isSpeaking = false }
         captureLock.lock()
         let samples = captureSamples
         let rate = captureSampleRate
         captureSamples.removeAll(keepingCapacity: true)
-        samplesSinceSegmentEnd = 0   // next back-fill horizon starts here
+        samplesSinceSegmentEnd = 0
         captureLock.unlock()
         guard samples.count > Int(rate * 0.2) else { return }
         guard let wav = Self.wavData(fromFloatSamples: samples, sampleRate: rate) else { return }
@@ -555,7 +385,7 @@ final class VoiceActivityDetector: NSObject {
         let pcmData = pcm16.withUnsafeBytes { Data($0) }
         let dataSize = UInt32(pcmData.count)
         let sr = UInt32(sampleRate)
-        let byteRate = UInt32(sampleRate) * 2          // mono, 2 bytes/sample
+        let byteRate = UInt32(sampleRate) * 2
         let blockAlign: UInt16 = 2
 
         var wav = Data()
@@ -565,20 +395,20 @@ final class VoiceActivityDetector: NSObject {
         appendLE32(36 + dataSize)
         wav.append("WAVE".data(using: .ascii)!)
         wav.append("fmt ".data(using: .ascii)!)
-        appendLE32(16)            // subchunk1 size
-        appendLE16(1)             // PCM
-        appendLE16(1)             // mono
+        appendLE32(16)
+        appendLE16(1)
+        appendLE16(1)
         appendLE32(sr)
         appendLE32(byteRate)
         appendLE16(blockAlign)
-        appendLE16(16)            // bits/sample
+        appendLE16(16)
         wav.append("data".data(using: .ascii)!)
         appendLE32(dataSize)
         wav.append(pcmData)
         return wav
     }
 
-    /// Tear the engine/tap/VAD down. Safe to call whether or not we're running.
+    /// Tear the engine/tap/VAD down.
     private func tearDown() {
         unregisterSessionObservers()
         interruptedWhileRunning = false
@@ -588,14 +418,6 @@ final class VoiceActivityDetector: NSObject {
         vad = nil
         isRunning = false
         isSpeaking = false
-        // Belt-and-braces: drop any segment residue so the NEXT start() begins
-        // from a clean slate. Even with the manual-flush fix above, an in-flight
-        // tap callback can land between the flush and the engine actually
-        // stopping; whatever it appended belongs to the finished recording, not
-        // the next one. Leaving it behind is what made `voiceStarted()` mistake a
-        // brand-new recording for an interruption resume and skip the back-fill.
-        // (`tearDownEngineOnly()` intentionally does NOT do this — interruption
-        // resume relies on the samples surviving.)
         captureLock.lock()
         captureSamples.removeAll(keepingCapacity: true)
         samplesSinceSegmentEnd = 0
@@ -603,14 +425,8 @@ final class VoiceActivityDetector: NSObject {
         releaseSessionClaims()
     }
 
-    /// Drop the audio-session claims `configureSession()` took: the coordinator
-    /// drops `.capture` and either re-applies a lower-priority intent's profile
-    /// (e.g. reply TTS) or deactivates the session, letting other audio resume;
-    /// and the keep-alive suspend count is given back.
-    ///
-    /// Both calls are idempotent (`end` no-ops when the intent is not held,
-    /// `resumeSilentAudioForMedia` clamps at 0), which is what lets the resume
-    /// path call this before re-claiming without risking a negative count.
+    /// Drop the audio-session claims `configureSession()` took: the coordinator drops `.capture` and either
+    /// re-applies a lower-priority intent's profile.
     private func releaseSessionClaims() {
         MainActor.assumeIsolated {
             AudioSessionCoordinator.shared.end(.capture)
@@ -622,18 +438,6 @@ final class VoiceActivityDetector: NSObject {
     // MARK: - Setup
 
     private func configureSession() throws {
-        // The shared AVAudioSession is owned by AudioSessionCoordinator. Declaring
-        // the `.capture` intent makes it apply `.record/.measurement` + activate;
-        // we no longer call setCategory/setActive directly (that caused last-wins
-        // races with TTS / keep-alive). All call sites run on the main actor.
-        //
-        // [T-voice-input-double-tap] MUST be beginAndWait, not begin: the profile
-        // switch is applied on a background queue, and `setupEngineAndVAD` reads
-        // `inputNode.inputFormat` immediately after. Reading it while the session
-        // still carries TTS's `.playback` profile yields 0 channels / 0 Hz and the
-        // start throws "Microphone input unavailable" — the first mic tap then
-        // stopped the speech but never began recording, and only the second tap
-        // (by which time the queue had drained) worked.
         let t0 = CFAbsoluteTimeGetCurrent()
         var applied = false
         MainActor.assumeIsolated {
@@ -645,27 +449,12 @@ final class VoiceActivityDetector: NSObject {
     }
 
     private func setupEngineAndVAD() throws {
-        // Reset adaptive-gain state for a fresh capture so the noise floor is
-        // re-estimated from this environment.
         smoothedGain = 1.0
         noiseFloorRMS = 0.003
         var inputNode = audioEngine.inputNode
-        // Use the node's INPUT bus format for the tap. Using outputFormat(forBus:)
-        // can disagree with the tap-able bus format when the hardware route runs
-        // at a non-48k rate (e.g. 24 kHz after a Bluetooth / TTS route change),
-        // and installTap then throws "Failed to create tap due to format
-        // mismatch". The input-bus format is what installTap actually accepts.
         var inputFormat = inputNode.inputFormat(forBus: 0)
         VoiceLog.log("installTap: format=\(inputFormat.channelCount)ch \(Int(inputFormat.sampleRate))Hz")
 
-        // [T-voice-mic-stale-engine] A 0-channel format here does NOT prove the
-        // mic is unavailable — far more often this engine's cached input
-        // binding went stale across a background trip (see `audioEngine`). The
-        // session is already `.record` and activated at this point, so rebuild
-        // the engine once and re-read before believing the failure. A fresh
-        // engine re-binds to the current route; if the mic is genuinely taken
-        // (a call, another app), the retry reads 0ch too and we fall through to
-        // the same error as before, so this cannot mask a real preemption.
         if inputFormat.channelCount == 0 || inputFormat.sampleRate == 0 {
             VoiceLog.log("[VoiceInputDebug] input format invalid — rebuilding AVAudioEngine and retrying")
             audioEngine.stop()
@@ -678,15 +467,7 @@ final class VoiceActivityDetector: NSObject {
 
         let sampleRate = inputFormat.sampleRate
         captureSampleRate = sampleRate
-        // A 0-channel format means the input node isn't ready (session not
-        // active / route mid-change). Installing a tap with it crashes.
         guard inputFormat.channelCount > 0, sampleRate > 0 else {
-            // [T-voice-mic-preempted] A 0-channel format has two very different
-            // causes. If the session never activated, another app owns the mic
-            // (FaceTime, a call) — that is the common case and it deserves an
-            // actionable message. If activation SUCCEEDED and we still got 0
-            // channels, the cause is unknown (route mid-change, hardware), so
-            // keep the generic error rather than blaming another app.
             if let applyError = AudioSessionCoordinator.lastApplyError {
                 VoiceLog.log("ERROR: microphone unavailable — audio session activation failed: \(applyError.localizedDescription)")
                 throw VoiceProviderError.audioSessionPreempted
@@ -711,17 +492,12 @@ final class VoiceActivityDetector: NSObject {
         wrapper.delegate = self
         self.vad = wrapper
 
-        // 512-frame buffer (~10 ms @ 48 kHz) matches the VAD frame size.
-        // installTap can also throw an ObjC NSException — wrap it.
         let installed = noff_try_objc {
             inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { [weak self] buffer, _ in
                 self?.processAudioBuffer(buffer)
             }
         }
         if !installed {
-            // Fallback: let CoreAudio pick the node's native format (nil) — this
-            // sidesteps a residual "format mismatch" when the explicit format and
-            // the bus disagree mid route-change.
             VoiceLog.log("installTap explicit format failed; retrying with nil (native) format")
             let retried = noff_try_objc {
                 inputNode.installTap(onBus: 0, bufferSize: 512, format: nil) { [weak self] buffer, _ in
@@ -742,7 +518,7 @@ final class VoiceActivityDetector: NSObject {
         case 24000: return .SAMPLERATE_24
         case 16000: return .SAMPLERATE_16
         case 8000:  return .SAMPLERATE_8
-        default:    return .SAMPLERATE_48  // engine input is typically 48 kHz
+        default:    return .SAMPLERATE_48
         }
     }
 
@@ -756,20 +532,9 @@ final class VoiceActivityDetector: NSObject {
             let elapsed = ProcessInfo.processInfo.systemUptime - rawAudioStartTime
             VoiceLog.log("VAD frame \(tapFrameCounter) t=\(String(format: "%.1f", elapsed))s speechDetected=\(isSpeaking) rawBuf=\(rawAudioBuffer.count)")
         }
-        // Copy the mono channel off the audio thread before hopping queues —
-        // the tap buffer is only valid for the duration of the callback.
         let mono = channelData[0]
         let raw = UnsafeBufferPointer(start: mono, count: Int(frameCount))
 
-        // Noise-aware AGC. The old "gain = 0.5/peak" boosted EVERYTHING — including
-        // room noise during silence — up to 6×, which pushed background noise into
-        // the VAD's speech band and caused false triggers. Instead:
-        //  1) Measure the frame RMS (energy), not a single peak (transient-robust).
-        //  2) A noise GATE: if RMS is near the tracked noise floor, it's noise/
-        //     silence → gain held at 1 (don't amplify noise), and we slowly adapt
-        //     the noise-floor estimate toward it.
-        //  3) Only frames clearly above the floor (likely speech) get AGC gain,
-        //     smoothed across frames so it never jumps on a transient.
         var sumSq: Float = 0
         for s in raw { sumSq += s * s }
         let rms = (raw.count > 0) ? sqrt(sumSq / Float(raw.count)) : 0
@@ -777,17 +542,6 @@ final class VoiceActivityDetector: NSObject {
         let gateThreshold = noiseFloorRMS * Self.gateRatio
         let targetGain: Float
         if rms < gateThreshold {
-            // Noise / silence: don't amplify. Adapt the floor toward this level
-            // — but ASYMMETRICALLY and never during a detected segment. The old
-            // symmetric 0.05 rate (~0.2 s time constant at ~93 fps) let QUIET
-            // SPEECH itself drag the floor upward: soft speech lands under the
-            // gate, gets classified as noise, raises the floor, raises the
-            // gate, and each further frame is even less likely to be amplified
-            // — a runaway that starved the VAD of exactly the low-volume
-            // speech users complained about. Downward stays fast (real silence
-            // should re-arm sensitivity quickly); upward is 10× slower; the
-            // ceiling drops 0.05 → 0.02 (0.05 RMS ≈ normal speech level — a
-            // floor that high gates almost everything).
             targetGain = 1.0
             if !isSpeaking {
                 let rate: Float = rms < noiseFloorRMS ? 0.05 : 0.005
@@ -795,25 +549,19 @@ final class VoiceActivityDetector: NSObject {
                 noiseFloorRMS = max(0.0005, min(0.02, noiseFloorRMS))
             }
         } else {
-            // Likely speech: aim RMS toward the target, clamp to [1, maxGain].
             targetGain = min(Self.maxGain, max(1.0, Self.agcTargetRMS / max(rms, 0.0001)))
         }
-        // Smooth gain across frames to avoid pumping/jitter.
         smoothedGain += (targetGain - smoothedGain) * 0.3
 
         var samples = [Float](repeating: 0, count: raw.count)
         if smoothedGain > 1.01 {
             for i in 0..<raw.count {
-                samples[i] = tanhf(raw[i] * smoothedGain)  // soft-clip
+                samples[i] = tanhf(raw[i] * smoothedGain)
             }
         } else {
             for i in 0..<raw.count { samples[i] = raw[i] }
         }
 
-        // Drive the waveform from the (boosted) tap so it's live the moment the
-        // mic is on — the library's voiceDidContinue only fires DURING a detected
-        // speech segment, so relying on it leaves the waveform flat until VAD
-        // trips speech-start.
         let waveformData = samples.withUnsafeBytes { Data($0) }
         DispatchQueue.main.async { [weak self] in
             self?.delegate?.voiceActivityDidUpdate(pcmData: waveformData)
@@ -821,8 +569,6 @@ final class VoiceActivityDetector: NSObject {
 
         captureLock.lock()
         #if DEBUG
-        // [T-debug-full-session-capture] Un-cut reference copy: no VAD gating,
-        // no rolling eviction, so the recording's real start survives.
         if !fullSessionTruncated {
             if Double(fullSessionSamples.count) / captureSampleRate >= Self.fullSessionMaxSeconds {
                 fullSessionTruncated = true
@@ -831,10 +577,7 @@ final class VoiceActivityDetector: NSObject {
             }
         }
         #endif
-        // Fallback: always accumulate raw audio (capped at 5 min = 300s)
         rawAudioBuffer.append(contentsOf: samples)
-        // Track how much of it arrived outside a speech segment — this bounds
-        // the start back-fill so it never reaches into the previous segment.
         if !isSpeaking {
             samplesSinceSegmentEnd += samples.count
         }
@@ -842,7 +585,6 @@ final class VoiceActivityDetector: NSObject {
         if rawAudioBuffer.count > rawCap {
             rawAudioBuffer.removeFirst(rawAudioBuffer.count - rawCap)
         }
-        // While speech is active, accumulate the segment.
         var total = 0
         if isSpeaking {
             captureSamples.append(contentsOf: samples)
@@ -871,17 +613,12 @@ extension VoiceActivityDetector: VADDelegate {
         captureLock.lock()
         let alreadyHasSamples = !captureSamples.isEmpty
         if alreadyHasSamples {
-            // Resuming mid-speech after an interruption — keep accumulated samples
             let existingCount = captureSamples.count
             captureLock.unlock()
             let existingSec = Double(existingCount) / captureSampleRate
             VoiceLog.log(String(format: "VAD speech start (resume) | ts=%.3f | preserving %.3fs (%d samples)", now, existingSec, existingCount))
         } else {
             segmentStartTime = now
-            // Fresh start — back-fill from the raw buffer to recover the audio
-            // that played out while start detection was still confirming.
-            // Bounded by the back-fill cap AND by what arrived since the last
-            // segment ended (so we never re-consume the previous segment).
             let cap = Int(captureSampleRate * Self.startBackfillSeconds)
             let backfill = min(min(cap, samplesSinceSegmentEnd), rawAudioBuffer.count)
             captureSamples = backfill > 0 ? Array(rawAudioBuffer.suffix(backfill)) : []
@@ -902,11 +639,9 @@ extension VoiceActivityDetector: VADDelegate {
         let samples = captureSamples
         let rate = captureSampleRate
         captureSamples.removeAll(keepingCapacity: true)
-        samplesSinceSegmentEnd = 0   // next back-fill horizon starts here
+        samplesSinceSegmentEnd = 0
         captureLock.unlock()
 
-        // Build the segment WAV from our own capture (pre-roll + speech) rather
-        // than the library's wavData, so the 0.3s lead-in is included.
         let collectedSec = Double(samples.count) / rate
         let wav = Self.wavData(fromFloatSamples: samples, sampleRate: rate) ?? (wavData ?? Data())
         VoiceLog.log(String(format:

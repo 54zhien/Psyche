@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [ISS-031] Kimi Code subscription usage (GET {base}/usages, from the official
-// MoonshotAI/kimi-cli `/usage` command), plus the MiniMax / OpenCode console
-// links.
-//
-//   A. QuotaModels / QuotaRules / QuotaAdapters / QuotaPersistence compiled as
-//      shipped, driven with the response shapes the CLI's parser accepts (NOT
-//      captured replies - the real response is unverified):
-//      used+limit, remaining+limit, usage only, limits only, MINUTE / HOUR /
-//      DAY / unit-less windows, the reset spellings, missing / negative / junk
-//      fields, {} and non-JSON, 401 / 404; no invented numbers; the request
-//      goes to the fixed host with the credential only as the bearer and no
-//      borrowed client identity; the logged shape carries no values.
-//   B. Vendor routing and console links: Kimi Code on both hosts, MiniMax
-//      (console only), OpenCode (console only), other vendors unchanged.
-//   C. Store wiring (source): OAuth token source, instance-keyed subject,
-//      once-per-launch shape log, OpenCode flag from the app's own detection.
-//
-// Standalone: `swift KimiCodeQuotaTests.swift` (needs swiftc).
 
 import Foundation
 

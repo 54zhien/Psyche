@@ -1,18 +1,6 @@
 //
 //  AppDelegate.swift
-//  PsycheApp
-//
-//  Minimal UIApplicationDelegate stub mounted via
-//  `@UIApplicationDelegateAdaptor` so we can receive
-//  `UIApplicationShortcutItem` events. SwiftUI's `App` lifecycle does
-//  not surface Home-Screen Quick Actions on its own — only the
-//  legacy UIKit delegate path delivers them reliably across cold
-//  launch (via launchOptions) AND warm tap (via
-//  `application(_:performActionFor:completionHandler:)`).
-//
-//  Everything else (URL handling, scene phase, etc.) continues to
-//  flow through the SwiftUI App lifecycle — this class only forwards
-//  shortcut events to `QuickActionRouter`.
+//  Psyche
 //
 
 import CoreLocation
@@ -30,17 +18,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             CLBackgroundActivitySession().invalidate()
         }
 
-        // [T-env-diagnostic-line] Name the runtime environment once per cold
-        // launch, so any log a user sends carries it without being asked.
-        //
-        // "Designed for iPad" (an unmodified iOS binary on Apple Silicon) and
-        // Mac Catalyst (UIKit bridged onto AppKit) are indistinguishable in a
-        // screenshot but share almost no rendering path, and an SDK release
-        // note that explains a symptom on one does not apply to the other —
-        // a macOS 27 nav-bar report already cost a round trip to establish
-        // which was in play. `isiOSAppOnMac` is the authoritative
-        // discriminator; the compile-time flag is logged beside it because it
-        // says how the binary was BUILT, which is the other half of the answer.
         do {
             let osv = ProcessInfo.processInfo.operatingSystemVersion
             #if targetEnvironment(macCatalyst)
@@ -55,44 +32,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 + "built=\(built) model=\(UIDevice.current.model)")
         }
 
-        // [T-notification-tap-vs-launch-session] The UNUserNotificationCenter
-        // delegate must be in place BEFORE didFinishLaunching returns, or iOS
-        // never delivers a cold-launch notification tap to didReceive — the
-        // app then falls through to the Launch Session preference and opens
-        // the wrong (new) session. The .onAppear registration in PsycheApp
-        // remains as an idempotent backstop.
         ShortcutNotificationDelegate.shared.register()
-        // [T-user-ask] Register the answer categories and lifecycle observers
-        // before any notification response can arrive, then resume any ask
-        // left behind by a killed process (§12.4).
         Task { @MainActor in
             _ = UserAskCenter.shared
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             await UserAskCenter.shared.recoverAll()
         }
 
-        // Refresh the dynamic shortcut list every cold launch. The
-        // items themselves are stable, but their localized titles
-        // depend on the current `String(localized:)` resolution which
-        // can change when the user switches in-app language.
         Task { @MainActor in
             QuickActionRouter.registerShortcutItems()
         }
         logger.info("didFinishLaunching (scene-based; shortcut routing happens in SceneDelegate)")
-        // In a scene-based SwiftUI app, `launchOptions[.shortcutItem]`
-        // is NOT populated for cold-launch shortcuts — the item is
-        // delivered to `scene(_:willConnectTo:options:)` via
-        // `UISceneConnectionOptions.shortcutItem` instead. Warm-tap
-        // shortcuts are likewise delivered to
-        // `windowScene(_:performActionFor:completionHandler:)` rather
-        // than the UIApplication delegate. See SceneDelegate below.
         return true
     }
 
-    /// Tell UIKit to instantiate our `SceneDelegate` for every window
-    /// scene. SwiftUI still owns the actual UIWindow + root hosting
-    /// controller; this SceneDelegate only handles shortcut routing
-    /// (and could add other scene-scoped hooks later).
+    /// Tell UIKit to instantiate our `SceneDelegate` for every window scene.
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,
@@ -103,58 +57,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return config
     }
 
-    /// [T-app-will-terminate-misplaced] UIKit delivers `applicationWillTerminate`
-    /// ONLY to the UIApplicationDelegate — never to a UIWindowSceneDelegate. This
-    /// method used to live on `SceneDelegate`, where it was dead code, so a clean
-    /// foreground exit never removed the launch marker or retracted the background
-    /// location session / Live Activity.
-    ///
-    /// It stays here rather than as a `willTerminateNotification` observer because
-    /// the delegate callback carries the same main-thread guarantee UIKit gives
-    /// `UIApplicationDelegate` methods (this class is `@MainActor` through that
-    /// conformance), needs no object lifetime management, and keeps the call site
-    /// next to `configurationForConnecting`.
-    ///
-    /// Not a substitute for the launch-marker fallback: iOS does NOT call this when
-    /// the user swipes a suspended app out of the app switcher (or on a force-kill),
-    /// so `CrashReporter`'s marker / heartbeat and the cold-start
-    /// `retractOrphanedLocationSession` paths remain the backstop for those exits.
+    /// UIKit delivers `applicationWillTerminate` only to the UIApplicationDelegate - never to a
+    /// UIWindowSceneDelegate.
     func applicationWillTerminate(_ application: UIApplication) {
         Self.performTerminationCleanup()
     }
 
-    /// [T-app-will-terminate-misplaced] The one clean-exit cleanup sequence, kept
-    /// separate from the delegate method so a test can pin both calls without a
-    /// live UIApplication. Runs on the main thread: UIKit's termination callback
-    /// is main-thread, and `AppDelegate` is main-actor-isolated by its
-    /// `UIApplicationDelegate` conformance.
+    /// The one clean-exit cleanup sequence, kept separate from the delegate method so a test can pin both
+    /// calls without a live UIApplication.
     @MainActor
     static func performTerminationCleanup() {
         CrashReporter.shared.onWillTerminate()
-        // [T-ios-bgactivitysession-leak] Retract the background location session
-        // + Live Activity on a clean exit so the system location indicator
-        // doesn't stay pinned to the Dynamic Island after the app is gone.
         BackgroundKeepAliveManager.shared.prepareForTermination()
     }
 }
 
-/// Receives Home Screen Quick Action events in a scene-based SwiftUI
-/// app. Mounted via `AppDelegate.configurationForConnecting`.
-///
-/// Two delivery paths:
-///   - Cold launch: `scene(_:willConnectTo:options:)` carries the
-///     tapped item in `connectionOptions.shortcutItem`.
-///   - Warm tap:    `windowScene(_:performActionFor:completionHandler:)`
-///     is invoked while the scene is already attached.
-///
-/// Both paths forward to `QuickActionRouter.shared.handle`, which
-/// bumps `newChatTrigger` (subscribed by ContentView via @ObservedObject)
-/// and also posts `.newChatRequested` as a redundancy.
+/// Receives Home Screen Quick Action events in a scene-based SwiftUI app.
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
 
-    /// Required by UIWindowSceneDelegate. SwiftUI manages the actual
-    /// window contents — we just record a reference for potential
-    /// later use and consume the cold-launch shortcut item.
+    /// Required by UIWindowSceneDelegate.
     var window: UIWindow?
 
     func scene(
@@ -164,24 +85,12 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     ) {
         if let item = connectionOptions.shortcutItem {
             logger.info("scene willConnectTo: cold-launch shortcut type=\(item.type)")
-            // Bump synchronously on the main actor. ContentView's
-            // `.onAppear` belt-and-braces will route any unconsumed
-            // trigger as soon as it mounts.
             Task { @MainActor in
                 _ = QuickActionRouter.shared.handle(item)
             }
         } else {
             logger.info("scene willConnectTo (no shortcut)")
         }
-        // [T-ios-ipad-airdrop-provider-json-no-import] Cold-launch URL
-        // delivery. When the app is NOT already running and the user AirDrops
-        // (or "Open in Psyche") a file, the file:// URL arrives here in
-        // `connectionOptions.urlContexts` — NOT via SwiftUI `.onOpenURL`.
-        // Providing this custom UIWindowSceneDelegate suppresses SwiftUI's
-        // automatic URL-context bridging, so without forwarding these the
-        // Provider-JSON import prompt never appears (the iPad-AirDrop symptom;
-        // iPhone happened to still bridge in some launch paths). Route through
-        // the SAME pipeline `.onOpenURL` uses.
         if !connectionOptions.urlContexts.isEmpty {
             Self.handleURLContexts(connectionOptions.urlContexts, phase: "willConnectTo")
         }
@@ -199,32 +108,18 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    // [T-ios-ipad-airdrop-provider-json-no-import] Warm URL delivery. When the
-    // app is ALREADY running, AirDrop / "Open in Psyche" delivers the file URL
-    // here. A custom scene delegate must implement this or the URL is dropped
-    // (SwiftUI's `.onOpenURL` no longer auto-receives it). Same pipeline as the
-    // cold-launch path above and as PsycheApp's `.onOpenURL`.
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         Self.handleURLContexts(URLContexts, phase: "openURLContexts")
     }
 
-    /// Route each opened URL through the shared import pipeline, mirroring
-    /// PsycheApp's `.onOpenURL`: a local file goes to `ExternalFileImporter`
-    /// (which detects Provider-export JSON and prompts import-vs-attach), and
-    /// anything else falls through to `DeepLinkRouter`. Uses
-    /// `ShareCoordinator.shared` — the exact instance PsycheApp injects into the
-    /// environment — so `raisePendingShare()` drives the same SwiftUI flow.
+    /// Route each opened URL through the shared import pipeline, mirroring PsycheApp's `.onOpenURL`.
     private static func handleURLContexts(_ contexts: Set<UIOpenURLContext>, phase: String) {
         for context in contexts {
             let url = context.url
             logger.info("[Share] scene \(phase) URL: \(url.absoluteString)")
             Task { @MainActor in
                 let coordinator = ShareCoordinator.shared
-                // A .psychebak must reach the restore flow, not the attachment
-                // pipeline — canIngest() accepts any file URL, so this has to
-                // be checked first.
                 if BackupOpenRouter.handle(url) {
-                    // handled
                 } else if ExternalFileImporter.canIngest(url) {
                     ExternalFileImporter.ingest(url, into: coordinator)
                 } else {

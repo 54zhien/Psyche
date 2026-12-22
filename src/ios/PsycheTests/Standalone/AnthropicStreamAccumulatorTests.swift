@@ -1,23 +1,8 @@
-// Tests for [T-anthropic-stream-accumulator] — backlog item T22 (issue #241).
 //
-// Report: with an Anthropic-compatible `/v1/messages` streaming provider,
-// "every new assistant message contains the full text of the previous
-// assistant message, followed by the current response" — AAA → AAA+BBB →
-// AAA+BBB+CCC — and the concatenation was persisted.
+//  AnthropicStreamAccumulatorTests.swift
+//  Psyche
 //
-// The invariant that prevents it: NOTHING that accumulates streamed text
-// outlives one stream. In the shipping code
-//   * AnthropicAgentProvider keeps its per-stream state (`thinkingContent`,
-//     the tool-JSON chunk ring, current block ids) as locals of the Task
-//     created inside `streamAgentMessage` — the class has no stored text
-//     accumulator at all;
-//   * the view model's `StreamResult` (which owns `assistantText`) is a
-//     fresh `var result = StreamResult()` per `processStreamEvents` call,
-//     i.e. per agent-loop iteration, per fallback attempt.
-// This script models both layers, shows the failure a shared accumulator
-// would produce, and greps the sources for the locals.
-//
-// Standalone (`swift AnthropicStreamAccumulatorTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -38,13 +23,12 @@ func source(_ rel: String) -> String {
 enum SSE { case messageStart, blockStart(type: String), textDelta(String), thinkingDelta(String), blockStop, messageDelta(stop: String), messageStop }
 enum Event: Equatable { case blockStartText, textDelta(String), thinkingDelta(String), reasoningContent(String), done(String) }
 
-/// AnthropicAgentProvider.streamAgentMessage: all accumulation state is
-/// declared inside the per-call Task. The class itself holds none.
+/// AnthropicAgentProvider.streamAgentMessage: all accumulation state is declared inside the per-call
+/// Task.
 final class Provider {
     var streamsOpened = 0
     func streamAgentMessage(_ sse: [SSE]) -> [Event] {
         streamsOpened += 1
-        // Locals — born and die with this stream.
         var isThinkingBlock = false
         var thinkingContent = ""
         var out: [Event] = []
@@ -66,8 +50,8 @@ final class Provider {
     }
 }
 
-/// The pre-fix shape the report describes: a text buffer that lives on the
-/// provider and is only ever appended to.
+/// The pre-fix shape the report describes: a text buffer that lives on the provider and is only ever
+/// appended to.
 final class LeakyProvider {
     var textBuffer = ""
     func streamAgentMessage(_ sse: [SSE]) -> [Event] {
@@ -80,8 +64,8 @@ final class LeakyProvider {
     }
 }
 
-/// AIChatViewModel+SSEStream.processStreamEvents: `var result = StreamResult()`
-/// at the top of every call.
+/// AIChatViewModel+SSEStream.processStreamEvents: `var result = StreamResult()` at the top of every
+/// call.
 struct StreamResult { var assistantText = ""; var thinkingText = ""; var reasoningContent: String? = nil; var stop: String? = nil }
 func processStreamEvents(_ events: [Event]) -> StreamResult {
     var result = StreamResult()
@@ -117,7 +101,6 @@ do {
     checkEq("turn 2 reasoning does not include turn 1's", r2.reasoningContent, "t2")
     check("turn 3 (no thinking block) has no stale reasoning", r3.reasoningContent == nil)
     checkEq("thinking text does not accumulate across turns either", r3.thinkingText, "")
-    // What the report saw.
     let leaky = LeakyProvider()
     _ = leaky.streamAgentMessage(turn("AAA"))
     let leaked = leaky.streamAgentMessage(turn("BBB")).compactMap { if case .textDelta(let t) = $0 { return t }; return nil }.last
@@ -127,15 +110,12 @@ do {
 print("▶️  2. a mid-turn fallback that re-opens a stream on the SAME provider starts clean")
 do {
     let p = Provider()
-    // Attempt 1 dies after some deltas (network drop): the consumer discards
-    // its partial StreamResult and the fallback re-issues the request.
     let partial: [SSE] = [.messageStart, .blockStart(type: "text"), .textDelta("AA"), .textDelta("A")]
     let attempt1 = processStreamEvents(p.streamAgentMessage(partial))
     checkEq("attempt 1 saw the partial text", attempt1.assistantText, "AAA")
     let attempt2 = processStreamEvents(p.streamAgentMessage(turn("BBB")))
     checkEq("attempt 2 on the same provider instance is only BBB", attempt2.assistantText, "BBB")
     checkEq("two streams were opened on one instance", p.streamsOpened, 2)
-    // Tool loop: iteration N+1 of one send also gets a fresh StreamResult.
     let it1 = processStreamEvents(p.streamAgentMessage(turn("plan", stop: "tool_use")))
     let it2 = processStreamEvents(p.streamAgentMessage(turn("answer")))
     check("iteration text does not carry over", it1.assistantText == "plan" && it2.assistantText == "answer")
@@ -146,7 +126,6 @@ do {
     let anth = source("Providers/Anthropic/AnthropicAgentProvider.swift")
     let sse = source("Agent/Chat/AIChatViewModel+SSEStream.swift")
     if anth.isEmpty || sse.isEmpty { print("  ⏭  sources not readable") } else {
-        // The provider's stored properties: none of them is a text/thinking buffer.
         let stored = anth.components(separatedBy: "\n").filter { line in
             let t = line.trimmingCharacters(in: .whitespaces)
             return line.hasPrefix("    ") && !line.hasPrefix("     ") && (t.hasPrefix("var ") || t.hasPrefix("private var ") || t.hasPrefix("let ") || t.hasPrefix("private let "))

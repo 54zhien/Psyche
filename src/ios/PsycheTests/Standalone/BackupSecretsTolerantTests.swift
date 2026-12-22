@@ -1,11 +1,8 @@
-// Tests for [T-backup-secrets-tolerant] — a backup's secrets.json from an
-// Android phone omits empty sections (kotlinx does not encode default values),
-// e.g. no `mcpOAuth` key when the phone has no MCP OAuth tokens. iOS must read
-// it anyway; before, the whole file failed to decode and no credential or
-// environment-variable value was restored. Compiles the REAL BackupSecrets out
-// of Agent/Backup/BackupSecrets.swift.
 //
-// Standalone: `swift BackupSecretsTolerantTests.swift` from this directory.
+//  BackupSecretsTolerantTests.swift
+//  Psyche
+//
+
 import Foundation
 
 var failures = 0

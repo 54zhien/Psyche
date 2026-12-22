@@ -1,14 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// `psyche-config subagents` — the rules that make the CLI honest about what the
-/// built-in sub agent allows. [T-sub-agents-cli]
-///
-/// The collection's writers go through `ProviderConfigStore.shared`, which is a
-/// live singleton backed by the real config file, so these cover the pure parts:
-/// the path-alias mapping that makes the built-in addressable at all, and the
-/// permission split the field factories encode. The end-to-end add / edit /
-/// reorder / delete lifecycle was exercised on device against the real CLI.
+/// `psyche-config subagents` - the rules that make the CLI honest about what the built-in sub agent
+/// allows.
 @MainActor
 final class SubAgentsCollectionTests: XCTestCase {
 
@@ -16,10 +10,8 @@ final class SubAgentsCollectionTests: XCTestCase {
 
     // MARK: - Path alias
 
-    /// The built-in's id contains a dot (`builtin.general`) and
-    /// `ConfigRegistry.resolveField` splits paths with `maxSplits: 2`, so the
-    /// raw id would parse as id=`builtin`, leaf=`general.…` and resolve to
-    /// nothing — leaving the one agent that MUST stay editable unreachable.
+    /// The built-in's id contains a dot (`builtin.general`) and `ConfigRegistry.resolveField` splits paths
+    /// with `maxSplits.
     func testBuiltInIdContainsADotWhichIsWhyTheAliasExists() {
         XCTAssertTrue(SubAgentDefinition.builtInId.contains("."),
                       "if this ever stops being true the alias can go away")
@@ -34,7 +26,7 @@ final class SubAgentsCollectionTests: XCTestCase {
         XCTAssertEqual(segments, ["subagents", "general", "instructions"])
     }
 
-    /// The raw id does NOT, which is the bug the alias fixes.
+    /// The raw id does not, which is the bug the alias fixes.
     func testRawBuiltInPathWouldMisSplit() {
         let path = "subagents.\(SubAgentDefinition.builtInId).instructions"
         let segments = path.split(separator: ".", maxSplits: 2,
@@ -43,8 +35,8 @@ final class SubAgentsCollectionTests: XCTestCase {
                        "id=builtin, leaf=general.instructions — resolves to nothing")
     }
 
-    /// Every field the collection exposes for the built-in is addressable under
-    /// the alias, so `get`/`set` can reach all of them.
+    /// Every field the collection exposes for the built-in is addressable under the alias, so `get`/`set`
+    /// can reach all of them.
     func testBuiltInFieldsArePublishedUnderTheAlias() {
         let fields = collection.fields(for: SubAgentsCollection.builtInAlias)
         XCTAssertFalse(fields.isEmpty, "the built-in must be reachable by alias")
@@ -57,8 +49,8 @@ final class SubAgentsCollectionTests: XCTestCase {
         XCTAssertEqual(leaves, ["name", "description", "instructions", "model_group", "built_in"])
     }
 
-    /// `childIds()` reports the alias, not the raw id — otherwise `list`
-    /// would print a path that cannot be used.
+    /// `childIds()` reports the alias, not the raw id - otherwise `list` would print a path that cannot be
+    /// used.
     func testChildIdsReportTheAliasForTheBuiltIn() {
         let ids = collection.childIds()
         XCTAssertTrue(ids.contains(SubAgentsCollection.builtInAlias))
@@ -67,9 +59,9 @@ final class SubAgentsCollectionTests: XCTestCase {
 
     // MARK: - Built-in permissions
 
-    /// Name and description are read-only for the built-in: the model matches
-    /// on the name and reads the description, and `SubAgentRoster.normalize`
-    /// restores both on every load, so accepting a write would be a lie.
+    /// Name and description are read-only for the built-in: the model matches on the name and reads the
+    /// description, and `SubAgentRoster.normalize` restores both on every load, so accepting a write would
+    /// be a lie.
     func testBuiltInNameAndDescriptionRefuseWrites() {
         let fields = collection.fields(for: SubAgentsCollection.builtInAlias)
         for leaf in ["name", "description"] {
@@ -80,24 +72,15 @@ final class SubAgentsCollectionTests: XCTestCase {
                 guard case ConfigError.permissionDenied(let reason) = err else {
                     return XCTFail("\(leaf): expected permissionDenied, got \(err)")
                 }
-                // The message has to say what to do instead, not just "no".
                 XCTAssertTrue(reason.contains("instructions") || reason.contains("model"),
                               "the refusal should point at what IS writable: \(reason)")
             }
-            // [T-subagent-config-honesty] Checking only the throw is what let
-            // the bug survive: ClosureField defaults to `.readwrite`, so
-            // `topic-help` advertised these paths as writable while every write
-            // was refused. An agent that reads the metadata, tries, and is
-            // denied concludes the app is broken rather than that it hit a rule.
             XCTAssertEqual(f.access, .readonly,
                            "\(leaf) refuses every write, so it must not be advertised writable")
         }
     }
 
-    /// The mirror of the above: the same two fields on a CUSTOM agent stay
-    /// writable. Without this, "make the metadata honest" could be satisfied by
-    /// marking name/description read-only everywhere, which would silently take
-    /// away the rename the user actually has.
+    /// The mirror of the above: the same two fields on a CUSTOM agent stay writable.
     func testCustomAgentNameAndDescriptionAreAdvertisedWritable() throws {
         let id = try collection.add(.object([
             "name": .string("t-honesty-\(UUID().uuidString.prefix(8))"),
@@ -105,8 +88,6 @@ final class SubAgentsCollectionTests: XCTestCase {
         ]))
         defer { try? collection.remove(id: id) }
 
-        // Only the built-in is aliased, so a custom agent's path segment is
-        // just its id (`pathSegment` itself is private to the collection).
         let fields = collection.fields(for: id)
         XCTAssertFalse(fields.isEmpty, "the new agent should publish fields")
         for leaf in ["name", "description"] {
@@ -118,9 +99,8 @@ final class SubAgentsCollectionTests: XCTestCase {
         }
     }
 
-    /// Instructions and model stay writable for the built-in — those are the
-    /// user's to set, and the built-in's instructions are the standing
-    /// instructions for every unnamed delegation.
+    /// Instructions and model stay writable for the built-in - those are the user's to set, and the
+    /// built-in's instructions are the standing instructions for every unnamed delegation.
     func testBuiltInInstructionsAndModelAreWritable() {
         let fields = collection.fields(for: SubAgentsCollection.builtInAlias)
         for leaf in ["instructions", "model_group"] {
@@ -144,7 +124,6 @@ final class SubAgentsCollectionTests: XCTestCase {
                 return XCTFail("expected permissionDenied, got \(err)")
             }
         }
-        // Also by its raw id, in case a caller types that.
         XCTAssertThrowsError(try collection.remove(id: SubAgentDefinition.builtInId))
     }
 
@@ -187,8 +166,8 @@ final class SubAgentsCollectionTests: XCTestCase {
         ])))
     }
 
-    /// An unknown group must fail loudly rather than storing a dangling id that
-    /// would silently fall back to the parent's model at run time.
+    /// An unknown group must fail loudly rather than storing a dangling id that would silently fall back to
+    /// the parent's model at run time.
     func testAddRejectsAnUnknownModelGroup() {
         XCTAssertThrowsError(try collection.add(.object([
             "name": .string("Fine"),
@@ -204,9 +183,8 @@ final class SubAgentsCollectionTests: XCTestCase {
 
     // MARK: - Order field
 
-    /// Order is what the model sees, so a partial list (which would silently
-    /// move the omitted agents) and one containing the built-in (which is
-    /// always first) are both rejected.
+    /// Order is what the model sees, so a partial list (which would silently move the omitted agents) and
+    /// one containing the built-in (which is always first) are both rejected.
     func testOrderFieldRejectsNonPermutations() {
         let f = SubAgentsCollection.orderField()
         XCTAssertThrowsError(try f.write(.array([.string("not-a-real-id")])))

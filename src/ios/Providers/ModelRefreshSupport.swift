@@ -8,8 +8,7 @@ import os.log
 
 enum ModelRefreshError: LocalizedError {
     case noCredential
-    /// `vendorError`: [T-ios-model-refresh-visible] why the provider's own
-    /// list could not be used, for the Refresh row.
+    /// `vendorError`: why the provider's own list could not be used, for the Refresh row.
     case modelsDevNoMatch(warnings: [String], vendorError: String? = nil)
 
     var errorDescription: String? {
@@ -24,8 +23,7 @@ enum ModelRefreshError: LocalizedError {
 }
 
 // BEGIN ModelRefreshOutcome
-/// [T-ios-model-refresh-visible] Where a refreshed model list came from.
-/// Mirrors Android `ModelRefreshOutcome.Source`.
+/// Where a refreshed model list came from.
 enum ModelRefreshSource: String {
     /// The provider's own /models answer.
     case vendor
@@ -54,20 +52,17 @@ struct ModelListDiff: Equatable {
     var added = 0
     /// Entries deleted now: unlisted for longer than the grace window.
     var removed = 0
-    /// Entries the provider no longer lists, kept (marked "Not listed by
-    /// provider") until the grace window runs out.
+    /// Entries the provider no longer lists, kept (marked "Not listed by provider") until the grace window
+    /// runs out.
     var unlisted = 0
 }
 
-/// The result of one model-list refresh, for the Refresh row, the log and
-/// the `provider.models.refresh` debug RPC.
+/// The result of one model-list refresh, for the Refresh row, the log and the `provider.models.refresh`
+/// debug RPC.
 struct ModelRefreshOutcome: Equatable {
     let source: ModelRefreshSource
     let diff: ModelListDiff
-    /// "HTTP <code>: <provider message>", "the response is not a model list:
-    /// …", "the provider listed no models", "could not read the model list:
-    /// …", "no API key is set for this provider"; nil when the provider's own
-    /// list was used.
+    /// "HTTP <code>: <provider message>", "the response is not a model list.
     let vendorError: String?
 
     var logLine: String {
@@ -78,12 +73,9 @@ struct ModelRefreshOutcome: Equatable {
 
 /// Which list replaces the provider's own when that one failed or was empty.
 enum ModelRefreshFallback {
-    /// - vendorThrew: the /models call failed (as opposed to answering with
-    ///   an empty list).
-    /// - isThirdParty: a custom base URL that is not an official host.
+    /// vendorThrew: the /models call failed (as opposed to answering with an empty list). - isThirdParty: a
+    /// custom base URL that is not an official host.
     static func decide(vendorThrew: Bool, isThirdParty: Bool, catalogCount: Int, builtInCount: Int) -> ModelRefreshSource {
-        // An unreachable relay keeps what it had: its models are its own, and
-        // neither the catalog nor the built-in GPT list describes them.
         if vendorThrew && isThirdParty { return .kept }
         if catalogCount > 0 { return .modelsDev }
         if !isThirdParty && builtInCount > 0 { return .builtIn }

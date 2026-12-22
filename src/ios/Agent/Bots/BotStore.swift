@@ -1,23 +1,13 @@
 //
 //  BotStore.swift
-//  Psyche - bot roster manager (Agent/Bots)
-//
-//  The app-level owner of the Bot list. ChatStore remains the SQLite authority
-//  for rows; BotStore mirrors them into an ObservableObject, bootstraps the
-//  default Main Bot on first run, and owns the filesystem/soul setup that must
-//  happen alongside a profile write.
-//
-//  `BotModels.swift` stays Foundation-only, so the `ThinkingLevel` bridge lives
-//  here, next to the manager that consumes it.
+//  Psyche
 //
 
 import Combine
 import Foundation
 
 extension BotProfile {
-    /// Typed view of `thinkingLevelOverrideRaw`. The raw string is what gets
-    /// persisted; `ThinkingLevel` lives in Providers/LLMTypes and must not leak
-    /// into BotModels.
+    /// Typed view of `thinkingLevelOverrideRaw`.
     var thinkingLevelOverride: ThinkingLevel? {
         get { thinkingLevelOverrideRaw.flatMap(ThinkingLevel.init(rawValue:)) }
         set { thinkingLevelOverrideRaw = newValue?.rawValue }
@@ -25,8 +15,8 @@ extension BotProfile {
 }
 
 extension Notification.Name {
-    /// Posted after `bots` has been refreshed from ChatStore (bootstrap,
-    /// reload, create, update, pin, delete).
+    /// Posted after `bots` has been refreshed from ChatStore (bootstrap, reload, create, update, pin,
+    /// delete).
     static let botsDidChange = Notification.Name("PsycheBotsDidChange")
 }
 
@@ -36,20 +26,18 @@ private let botLog = AppLogger(category: "Bots")
 final class BotStore: ObservableObject {
     static let shared = BotStore()
 
-    /// Main Bot first, then pinned, then most recently updated — the order
-    /// ChatStore.listBots() returns.
+    /// Main Bot first, then pinned, then most recently updated - the order ChatStore.listBots() returns.
     @Published private(set) var bots: [BotProfile] = []
 
-    /// True once the first list load (and possible default-Main creation) has
-    /// completed. Callers use this to distinguish "no bots" from "not loaded".
+    /// True once the first list load (and possible default-Main creation) has completed.
     @Published private(set) var hasBootstrapped: Bool = false
 
-    /// Surfaced on Home when a SQLite Bot read/write fails so persistence
-    /// regressions are never silently masked by in-memory state.
+    /// Surfaced on Home when a SQLite Bot read/write fails so persistence regressions are never silently
+    /// masked by in-memory state.
     @Published private(set) var lastPersistenceError: String? = nil
 
-    /// Re-entrancy guard: bootstrap awaits ChatStore, so a second caller can
-    /// arrive while the first is suspended.
+    /// Re-entrancy guard: bootstrap awaits ChatStore, so a second caller can arrive while the first is
+    /// suspended.
     private var isBootstrapping = false
 
     private init() {}
@@ -61,8 +49,6 @@ final class BotStore: ObservableObject {
     // MARK: - Bootstrap / reload
 
     /// Load the roster, seeding the permanent Main Bot on a fresh install.
-    /// The legacy global SOUL.md is read only — it is copied into the Main
-    /// Bot's own SOUL.md and never modified.
     func bootstrapIfNeeded() async {
         guard !hasBootstrapped, !isBootstrapping else { return }
         isBootstrapping = true
@@ -102,8 +88,6 @@ final class BotStore: ObservableObject {
                 botLog.error("[BotStore] bootstrapIfNeeded: upsertBot failed for Main Bot")
             }
 
-            // Seed Part 1 and a single non-duplicating intro assistant message
-            // on first-time Main Bot creation (mirrors OpenMausBot default-bot.ts).
             let mainSession = await ChatStore.shared.ensureActiveSession(
                 forBot: mainBot.id,
                 defaultModelId: resolvedDefaultModelId(for: mainBot),
@@ -154,8 +138,7 @@ final class BotStore: ObservableObject {
         NotificationCenter.default.post(name: .botsDidChange, object: self)
     }
 
-    /// Re-read the roster after any mutation, including one made by another
-    /// surface (sidebar, CLI, sync).
+    /// Re-read the roster after any mutation, including one made by another surface (sidebar, CLI, sync).
     func reload() async {
         let fetched = await ChatStore.shared.listBots()
         if fetched.isEmpty && !bots.isEmpty {
@@ -171,8 +154,8 @@ final class BotStore: ObservableObject {
         NotificationCenter.default.post(name: .botsDidChange, object: self)
     }
 
-    /// Re-run bootstrap if the in-memory roster is empty (e.g., DB reopened or
-    /// recovered after a protected-data / unlock race).
+    /// Re-run bootstrap if the in-memory roster is empty (e.g., DB reopened or recovered after a
+    /// protected-data / unlock race).
     func rebootstrapIfEmpty() async {
         guard bots.isEmpty else { return }
         hasBootstrapped = false
@@ -256,8 +239,7 @@ final class BotStore: ObservableObject {
         return bot
     }
 
-    /// Persist a profile edit, optionally alongside a personality file. The
-    /// session already open for this Bot keeps its filesystem binding in sync.
+    /// Persist a profile edit, optionally alongside a personality file.
     func updateBot(_ bot: BotProfile, soulFile: SoulFile? = nil) async {
         var updated = bot
         updated.updatedAt = Date()
@@ -286,9 +268,7 @@ final class BotStore: ObservableObject {
         await reload()
     }
 
-    /// Delete a Bot and (by default) its segment sessions. The Main Bot is
-    /// permanent; ChatStore enforces the same rule, this guard avoids the
-    /// filesystem/VM work for a request that cannot succeed.
+    /// Delete a Bot and (by default) its segment sessions.
     func deleteBot(id: String, deleteSessions: Bool = true) async {
         guard id != BotProfile.defaultMainId, bot(id: id)?.isMain != true else { return }
 
@@ -310,13 +290,8 @@ final class BotStore: ObservableObject {
 
     // MARK: - Model resolution
 
-    /// The model id a new Bot session should be created with:
-    /// explicit per-Bot override → first usable member of the Bot's group →
-    /// first agent-loop entry → "unknown".
-    ///
-    /// Group membership is `ModelGroup.memberEntryIds`; an entry counts as
-    /// usable only when it exists, is visible, and its provider instance is
-    /// enabled with a credential — the same rule ModelGroupRouter applies.
+    /// The model id a new Bot session should be created with: explicit per-Bot override → first usable
+    /// member of the Bot's group → first agent-loop entry → "unknown".
     func resolvedDefaultModelId(for bot: BotProfile) -> String {
         if let override = bot.modelIdOverride?.trimmingCharacters(in: .whitespacesAndNewlines),
            !override.isEmpty {
@@ -391,7 +366,6 @@ final class BotStore: ObservableObject {
             botId: profile.id,
             isPrivate: profile.isPrivate
         )
-        // Pick up the activeSessionId ChatStore just wrote.
         await reload()
         return session
     }
@@ -420,8 +394,8 @@ final class BotStore: ObservableObject {
 
     // MARK: - Thread listing
 
-    /// Main-thread parts belonging to `botId` (legacy side threads are hidden
-    /// by `ChatStore.listBotSegments`).
+    /// Main-thread parts belonging to `botId` (legacy side threads are hidden by
+    /// `ChatStore.listBotSegments`).
     func listThreads(for botId: String, includeArchived: Bool = true) async -> [ChatSession] {
         await ChatStore.shared.listBotThreads(botId: botId, includeArchived: includeArchived)
     }

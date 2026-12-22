@@ -1,35 +1,31 @@
 //
 //  TerminalKeyboardAccessory.swift
-//  PsycheApp
-//
-//  Quick command bar with terminal control buttons
+//  Psyche
 //
 
 import SwiftUI
 
-/// Quick command bar displayed above the keyboard
+/// Quick command bar displayed above the keyboard.
 struct TerminalKeyboardAccessory: View {
-    /// Send raw bytes to the terminal
+    /// Send raw bytes to the terminal.
     var onInput: (Data) -> Void
 
-    /// Sticky Ctrl modifier
+    /// Sticky Ctrl modifier.
     @Binding var ctrlActive: Bool
 
-    /// Show file browser
+    /// Show file browser.
     var onShowFileBrowser: () -> Void
 
-    /// Show rootfs management
+    /// Show rootfs management.
     var onShowRootfsManagement: () -> Void
 
-    /// Whether the input view is first responder (controls keyboard input)
+    /// Whether the input view is first responder (controls keyboard input).
     @Binding var keyboardActive: Bool
 
-    /// Whether the software keyboard is currently visible
+    /// Whether the software keyboard is currently visible.
     var softwareKeyboardVisible: Bool = false
 
     /// Paste the system pasteboard contents into the terminal.
-    /// Provided by the host so the same rendering-safe path is reused
-    /// (clears selection before feeding bytes to the emulator).
     var onPaste: () -> Void = {}
 
     var body: some View {
@@ -46,62 +42,40 @@ struct TerminalKeyboardAccessory: View {
     @ViewBuilder
     private var quickCommandRow: some View {
         HStack(spacing: 8) {
-                // Keyboard toggle — shows/hides the software keyboard.
-                // The label reflects actual software keyboard visibility.
-                // When keyboard is hidden but input view is first responder
-                // (external keyboard scenario), tapping Show re-focuses to
-                // bring up the software keyboard.
                 QuickCommandButton(
                     label: softwareKeyboardVisible ? AppLocalized("Hide") : AppLocalized("Show"),
                     icon: softwareKeyboardVisible ? "keyboard.chevron.compact.down" : "keyboard"
                 ) {
                     if softwareKeyboardVisible {
-                        // Hide: resign first responder to dismiss keyboard
                         keyboardActive = false
                     } else if keyboardActive {
-                        // Keyboard hidden but already first responder (e.g.
-                        // external keyboard or user swiped keyboard away):
-                        // toggle off then on to force re-becomeFirstResponder
                         keyboardActive = false
                         DispatchQueue.main.async { keyboardActive = true }
                     } else {
-                        // Not active: become first responder to show keyboard
                         keyboardActive = true
                     }
                 }
 
-                // Paste — reuses the same path the long-press edit menu uses
-                // (clears any lingering selection before feeding pasteboard
-                // bytes into the emulator, so rendering is not gated).
                 QuickCommandButton(label: AppLocalized("Paste"), icon: "doc.on.clipboard") {
                     onPaste()
                 }
 
-                // Escape
                 QuickCommandButton(label: "Esc", icon: "escape") {
                     onInput(Data([0x1B]))
                 }
 
-                // Tab
                 QuickCommandButton(label: "Tab", icon: "arrow.right.to.line") {
                     onInput(Data([0x09]))
                 }
 
-                // Enter — the iPad software keyboard's Return inserts a newline
-                // (multi-line input) inside the terminal, so it can't send a
-                // real carriage return to run a command line / trigger an
-                // in-CLI prompt. This writes CR (0x0D) on the same raw-input
-                // path as the other keys. [T-ios-shell-toolbar-enter-key]
                 QuickCommandButton(label: "\u{23CE}", icon: "return") {
                     onInput(Data([0x0D]))
                 }
 
-                // Ctrl (sticky modifier)
                 QuickCommandButton(label: "Ctrl", icon: "control", isActive: ctrlActive) {
                     ctrlActive.toggle()
                 }
 
-                // Arrow keys
                 QuickCommandButton(label: "\u{2191}", icon: "chevron.up") {
                     sendArrow(.up)
                 }
@@ -115,23 +89,20 @@ struct TerminalKeyboardAccessory: View {
                     sendArrow(.right)
                 }
 
-                // Common control keys
                 QuickCommandButton(label: "C-c", icon: "xmark.circle") {
-                    onInput(Data([0x03])) // Ctrl+C
+                    onInput(Data([0x03]))
                 }
                 QuickCommandButton(label: "C-d", icon: "eject") {
-                    onInput(Data([0x04])) // Ctrl+D
+                    onInput(Data([0x04]))
                 }
                 QuickCommandButton(label: "C-z", icon: "pause.circle") {
-                    onInput(Data([0x1A])) // Ctrl+Z
+                    onInput(Data([0x1A]))
                 }
 
-                // Files
                 QuickCommandButton(label: "Files", icon: "folder") {
                     onShowFileBrowser()
                 }
 
-                // Rootfs
                 QuickCommandButton(label: "Rootfs", icon: "gear") {
                     onShowRootfsManagement()
                 }
@@ -139,7 +110,6 @@ struct TerminalKeyboardAccessory: View {
     }
 
     private func sendArrow(_ direction: ArrowDirection) {
-        // Always send normal mode sequences from the accessory bar
         let code: UInt8
         switch direction {
         case .up:    code = 0x41

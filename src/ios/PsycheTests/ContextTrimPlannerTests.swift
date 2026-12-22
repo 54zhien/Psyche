@@ -1,12 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ctx-trim-ladder] Watermarks and the trim ladder: every level, the stop
-/// rule, freezing, collapse, small windows and the long single-turn agent run.
-/// Mirrors Android `ContextTrimPlannerTest`.
-///
-/// Sizes use CJK characters (1 token each in ContextSizeMeter) so the numbers
-/// in the assertions can be reasoned about.
+/// Watermarks and the trim ladder: every level, the stop rule, freezing, collapse, small windows and
+/// the long single-turn agent run.
 final class ContextTrimPlannerTests: XCTestCase {
 
     private typealias P = ContextTrimPlanner
@@ -144,7 +140,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     func testFixedShareRatioIsCappedAtOnePointFive() {
         XCTAssertEqual(P.calibratedFixed(20_000, ratio: 1.2), 24_000)
         XCTAssertEqual(P.calibratedFixed(20_000, ratio: 5.0), 30_000, "a history ratio must not inflate plain text")
-        // With the cap a 5x ratio leaves a 128K window usable; without it, it would not be.
         XCTAssertEqual(P.watermarks(window: 128_000, fixed: P.calibratedFixed(20_000, ratio: 5.0), maxOutput: 16_384)!.mode, .normal)
         XCTAssertEqual(P.watermarks(window: 128_000, fixed: 100_000, maxOutput: 16_384)!.mode, .tight)
     }
@@ -152,7 +147,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     // MARK: - Trigger margin
 
     func testTheTriggerKeepsAMarginBelowHardOnACappedGroup() {
-        // The on-device case: 128K cap, compaction line 85% = hard = 108,800.
         let wm = P.watermarks(window: 128_000, fixed: 19_570, maxOutput: 128_000)!
         XCTAssertEqual(wm.hard, 108_800)
         let line = ContextPolicy(contextWindow: 128_000, isUserCap: true).compactThreshold
@@ -172,8 +166,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     }
 
     func testALowerCompactionLineStillWins() {
-        // 64K native window: the line is window - 10K = 54,000; the watermark trigger is lower still here,
-        // so pick a fixed share small enough that the line is the smaller one.
         let wm = P.watermarks(window: 200_000, fixed: 10_000, maxOutput: 8_000)!
         XCTAssertEqual(P.trigger(policyLine: 120_000, watermarks: wm), 120_000)
         XCTAssertEqual(P.trigger(policyLine: nil, watermarks: wm), wm.trigger, "no line: the watermark trigger")
@@ -242,7 +234,6 @@ final class ContextTrimPlannerTests: XCTestCase {
 
     func testL1EmptiesReasoningOneIterationAtATimeOldestFirst() {
         let history = run(10, reasoning: 5_000)
-        // Room for exactly 4 of the 10 reasonings (plus a little slack).
         let target = measure(history) - 6 * 5_000 + 100
         let r = P.plan(history, target: target, options: opts(), measure: measure, offloader: off())
         XCTAssertTrue(r.reachedTarget)
@@ -251,7 +242,6 @@ final class ContextTrimPlannerTests: XCTestCase {
         XCTAssertEqual(reasoningOf(r.messages).first!, "", "field kept, value empty")
         XCTAssertEqual(results(r.messages), results(history), "tool parts untouched by L1")
         XCTAssertNil(r.state.shrinkBefore)
-        // Minimal: one fewer emptied would not fit.
         let its = P.iterations(history)
         let fewer = P.apply(history, state: P.State(reasoningBefore: its[5].key), offloader: off())!
         XCTAssertGreaterThan(measure(fewer), target)
@@ -279,7 +269,6 @@ final class ContextTrimPlannerTests: XCTestCase {
 
     func testOffloadGoesOneIterationAtATime() {
         let history = run(10, result: 3_000)
-        // Each offload frees ~2.9K: two are not enough, three are.
         let target = measure(history) - 6_600
         let r = P.plan(history, target: target, options: opts(), measure: measure, offloader: off())
         XCTAssertTrue(r.reachedTarget)
@@ -332,8 +321,8 @@ final class ContextTrimPlannerTests: XCTestCase {
         XCTAssertTrue(first.contains("chars omitted from context"))
     }
 
-    /// iOS only: a read-back of an offloaded file is already on disk; writing
-    /// it again is how GH#343 looped.
+    /// iOS only: a read-back of an offloaded file is already on disk; writing it again is how GH#343
+    /// looped.
     func testAReadBackIsNeverOffloadedAgain() {
         let history = [user("读回来", "u0")] + iteration(0, result: 3_000, readback: true)
             + (1...4).flatMap { iteration($0) }
@@ -392,7 +381,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     }
 
     func testNoLevelEverGrowsTheRequest() {
-        // Awkward sizes around every threshold.
         let sizes = [150, 250, 301, 340, 420, 1_999, 2_001, 2_300]
         let history = [user("混合", "u0")] + sizes.enumerated().flatMap { i, n in
             iteration(i, reasoning: 10, result: n, arg: String(repeating: "y", count: n))
@@ -411,8 +399,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     // MARK: - Restore
 
     func testALaterLevelThatFreesEnoughGivesBackWhatAnEarlierLevelTook() {
-        // Reasoning small, results large: L1 at full extent is not enough,
-        // L2/L3 closes the gap, and then most reasoning comes back.
         let history = run(10, reasoning: 300, result: 3_000)
         let target = measure(history) - 5 * 2_800
         let r = P.plan(history, target: target, options: opts(), measure: measure, offloader: off())
@@ -540,8 +526,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     // MARK: - Whole ladder
 
     func testLevelsRunCheapestFirst() {
-        // Every level has something to take: reasoning (L1), 3K arguments (L3),
-        // 1.5K results only a skeleton shortens (SK), iterations to collapse (L4).
         let history = [user("请把计划表写完", "u0")]
             + (0..<10).flatMap { iteration($0, reasoning: 4_000, result: 1_500, arg: String(repeating: "正", count: 3_000)) }
         let floor = P.plan(history, target: 0, options: opts(collapse: false), measure: measure, offloader: off()).after
@@ -570,7 +554,6 @@ final class ContextTrimPlannerTests: XCTestCase {
     }
 
     func testOneUserTurnDriving200ToolIterationsComesDownToTheTarget() {
-        // Field shape: ~15K reasoning and ~3K output per iteration, one "continue".
         let history = run(200, reasoning: 15_000, result: 3_000)
         let target = 66_000
         XCTAssertGreaterThan(measure(history), 3_000_000, "starts far over the window")
@@ -582,12 +565,10 @@ final class ContextTrimPlannerTests: XCTestCase {
                        "newest three iterations intact")
         XCTAssertEqual(r.messages.last { $0.role == .assistant }?.reasoningContent, cjk(15_000),
                        "the newest step keeps its reasoning")
-        // Every older reasoning emptied, then just enough old outputs offloaded - no collapse.
         XCTAssertEqual(levels(r.steps), ["L1", "L2L3"])
         XCTAssertEqual(labels(r.steps)[0], "L1(n=199/200)")
         XCTAssertNil(r.state.collapseBefore)
         XCTAssertNil(r.state.skeletonBefore)
-        // Minimal: offloading one iteration fewer would not fit.
         let its = P.iterations(history)
         let cutAt = its.firstIndex { $0.key == r.state.shrinkBefore }!
         var fewer = r.state

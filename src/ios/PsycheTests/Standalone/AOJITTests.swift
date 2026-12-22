@@ -1,20 +1,7 @@
-// [T-ios-aojit] AOJIT: AOT images of the ARM64 JIT linked into the app,
-// switched from Rootfs Management (off by default).
 //
-//   [1] build-id probe: reads NT_GNU_BUILD_ID from a guest file's PT_NOTE
-//       (the port below is checked verbatim against AOJITSettingsView.swift).
-//   [2] runtime report parsing (jit_describe / /proc/ish/jit format).
-//   [3] the in-app catalog matches deps/aot/README.md: one image per module
-//       with its family pattern ([T-aojit-family]); the probe takes the
-//       recorded build-id first, then the family.
-//   [3b] a Fix (apk add) only runs after the confirmation dialog.
-//   [3c] plan B: a core package with no matching image can be restored to
-//        the bundled build, behind a warning, with the bundled r8 packages.
-//   [3e] the screen explains full / partial (family) / no image.
-//   [4] wiring: default off, applied before the first guest process, AOT-only
-//       libish, the archive force-loaded in both configurations.
+//  AOJITTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift AOJITTests.swift`
 
 import Foundation
 
@@ -50,14 +37,14 @@ func buildId(inELF d: Data) -> String? {
         let phoff = u64(0x20), phentsize = u16(0x36), phnum = u16(0x38)
         for i in 0..<phnum {
             let ph = phoff + i * phentsize
-            guard u32(ph) == 4 else { continue }  // PT_NOTE
+            guard u32(ph) == 4 else { continue }
             var off = u64(ph + 8)
             let end = off + u64(ph + 32)
             while off + 12 <= min(end, b.count) {
                 let namesz = u32(off), descsz = u32(off + 4), type = u32(off + 8)
                 let desc = off + 12 + ((namesz + 3) & ~3)
                 if type == 3, namesz == 4, desc + descsz <= b.count,
-                   b[off + 12] == 0x47, b[off + 13] == 0x4e, b[off + 14] == 0x55 {  // "GNU"
+                   b[off + 12] == 0x47, b[off + 13] == 0x4e, b[off + 14] == 0x55 {
                     return b[desc..<(desc + descsz)].map { String(format: "%02x", $0) }.joined()
                 }
                 off = desc + ((descsz + 3) & ~3)
@@ -84,7 +71,7 @@ check("port is verbatim", !prodBody.isEmpty && prodBody.hasPrefix(String(portBod
 func makeELF(id: [UInt8], leadingNote: Bool = false, gnu: Bool = true) -> Data {
     var notes = [UInt8]()
     func le32(_ v: Int) -> [UInt8] { (0..<4).map { UInt8((v >> (8 * $0)) & 0xff) } }
-    if leadingNote {  // an unrelated note (type 1, name "Go\0\0") before the build-id
+    if leadingNote {
         notes += le32(4) + le32(4) + le32(1) + Array("Go\0\0".utf8) + [1, 2, 3, 4]
     }
     notes += le32(4) + le32(id.count) + le32(3) + Array((gnu ? "GNU\0" : "XYZ\0").utf8) + id
@@ -94,7 +81,7 @@ func makeELF(id: [UInt8], leadingNote: Bool = false, gnu: Bool = true) -> Data {
     func put16(_ o: Int, _ v: Int) { b[o] = UInt8(v & 0xff); b[o + 1] = UInt8(v >> 8) }
     put64(0x20, 64); put16(0x36, 56); put16(0x38, 1)
     let ph = 64
-    b[ph] = 4  // PT_NOTE
+    b[ph] = 4
     put64(ph + 8, 120); put64(ph + 32, notes.count)
     return Data(b + notes)
 }
@@ -105,7 +92,6 @@ check("skips an unrelated note before it", buildId(inELF: makeELF(id: id, leadin
 check("a non-GNU note is not a build-id", buildId(inELF: makeELF(id: id, gnu: false)) == nil)
 check("not an ELF → nil", buildId(inELF: Data("#!/bin/sh\necho hi\n".utf8)) == nil)
 check("truncated file → nil, no crash", buildId(inELF: makeELF(id: id).prefix(80)) == nil)
-// Real files from the bundled rootfs when present (gitignored build input).
 let rootfs = repo.appendingPathComponent("deps/resources/alpine-rootfs/data")
 for (path, want) in [("lib/ld-musl-aarch64.so.1", "384940f9110e809da953d6fbabcb31d297c217b5"),
                      ("bin/busybox", "2f8b429ec88eacccb94c8bb23ec060ab4a028ee8")] {
@@ -189,9 +175,6 @@ check("source: percent matches the port", view.contains("if part < whole { p = m
 // MARK: - [3] catalog vs README
 
 print("\n▶️  3. in-app catalog matches deps/aot/README.md (one image per module)")
-// [T-aojit-family] One image per module. `module` is the real file recorded
-// (README, image header, runtime report); `row` is the catalog row's module
-// when it is a soname link to that file; `family` is the image's pattern.
 let images: [(file: String, module: String, bid: String, pkg: String, row: String?, family: String)] = [
     ("aot_musl_1.2.5-r8.S", "/lib/ld-musl-aarch64.so.1", "384940f9110e809da953d6fbabcb31d297c217b5", "musl-1.2.5-r8", nil, "ld-musl-aarch64.so.1*"),
     ("aot_busybox_1.37.0-r8.S", "/bin/busybox", "2f8b429ec88eacccb94c8bb23ec060ab4a028ee8", "busybox-1.37.0-r8", nil, "busybox"),
@@ -206,7 +189,6 @@ let images: [(file: String, module: String, bid: String, pkg: String, row: Strin
     ("aot_libjpeg_3.0.4-r0.S", "/usr/lib/libjpeg.so.8.3.2", "18c1b17b04d907c6774bf76263b9fa42e9408db8", "libjpeg-turbo-3.0.4-r0", "/usr/lib/libjpeg.so.8", "libjpeg.so.8*"),
     ("aot_numpy_2.1.3-r0.S", "/usr/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-aarch64-linux-musl.so", "04b4971c8e52a43f5c0608f64d7b13207b8c1c3e", "py3-numpy-2.1.3-r0", nil, "_multiarray_umath.cpython-312-aarch64-linux-musl.so"),
     ("aot_pcre2_10.43-r0.S", "/usr/lib/libpcre2-8.so.0.12.0", "2a7cfd13f571d133069bf15c8e869ba13d2a4c5f", "pcre2-10.43-r0", "/usr/lib/libpcre2-8.so.0", "libpcre2-8.so.0*"),
-    // [T-aojit-batch2]
     ("aot_ssh_9.9_p2-r0.S", "/usr/bin/ssh", "df1649582b7a74dc596ffcb440391796995dd202", "openssh-client-default-9.9_p2-r0", nil, "ssh"),
     ("aot_scp_9.9_p2-r0.S", "/usr/bin/scp", "cbc5234e3d96db92e8acd726e6743ec76b66e03d", "openssh-client-common-9.9_p2-r0", nil, "scp"),
     ("aot_py_json_3.12.15-r0.S", "/usr/lib/python3.12/lib-dynload/_json.cpython-312-aarch64-linux-musl.so", "a1d82af66c4470aa6cac49ca772927a2995ed297", "python3-3.12.15-r0", nil, "_json.cpython-312-aarch64-linux-musl.so"),
@@ -221,7 +203,6 @@ let images: [(file: String, module: String, bid: String, pkg: String, row: Strin
     ("aot_py_select_3.12.15-r0.S", "/usr/lib/python3.12/lib-dynload/select.cpython-312-aarch64-linux-musl.so", "109bd4dae0f995d654c1e0b4346eba111c6aa8c1", "python3-3.12.15-r0", nil, "select.cpython-312-aarch64-linux-musl.so"),
 ]
 for i in images {
-    // "musl-1.2.5-r8" in the README, "musl 1.2.5-r8" in the app.
     let shown = i.pkg.replacingOccurrences(of: "-", with: " ", range: i.pkg.range(of: #"-(?=\d)"#, options: .regularExpression))
     let tail = i.row == nil ? ")" : ", path: \"\(i.module)\")"
     let buildLine = "build: AOJITBuild(file: \"\(i.file)\", buildId: \"\(i.bid)\", package: \"\(shown)\"" + tail
@@ -254,30 +235,24 @@ check("README: one image per module, family matching, the ish commit and abi",
       && readme.contains("Not carried any more (family matching serves them)"))
 check("README: maintenance now = full speed back, not silent breakage",
       readme.contains("Package upgrades no longer switch an image off"))
-// The bundled rootfs really ships the core builds chosen.
 let bundledZ = repo.appendingPathComponent("deps/resources/alpine-rootfs/data/usr/lib/libz.so.1.3.1")
 if let d = try? Data(contentsOf: bundledZ) {
     check("bundled rootfs zlib has the zlib image's build-id", buildId(inELF: d.prefix(64 * 1024)) == "0b23d104a896ab2e7e3a8144b70175fb3ce8cbd9")
 } else {
     print("  ⚠️  bundled libz.so.1.3.1 not present (deps/resources not built) — skipped")
 }
-// Images present locally (gitignored build input): the header gen.py wrote
-// must name the module, build-id, family and a symbol unique to the file.
 let aotDir = repo.appendingPathComponent("deps/aot")
 var symbols = Set<String>()
 for i in images {
     guard let h = try? FileHandle(forReadingFrom: aotDir.appendingPathComponent(i.file)) else {
         print("  ⚠️  deps/aot/\(i.file) not present — skipped"); continue
     }
-    // The module header is at the end of the file.
     let size = (try? h.seekToEnd()) ?? 0
     try? h.seek(toOffset: size > 8192 ? size - 8192 : 0)
     let tail = String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
     try? h.close()
     let bidBytes = stride(from: 0, to: 40, by: 2).map { i.bid.dropFirst($0).prefix(2) }.map { String(Int($0, radix: 16)!) }
     let sym = tail.range(of: #"_ish_aot_module_\w+"#, options: .regularExpression).map { String(tail[$0]) }
-    // [T-aojit-compact] Compact-table layout. abi 1f3bb5a0 = 524006816
-    // (JIT_CODE_VERSION 8, deps/ish 75da01ca); was 97963b7f = 2543205247.
     check("\(i.file): header names \(i.module), its build-id, family \(i.family) and abi 1f3bb5a0",
           tail.contains(".asciz \"\(i.module)\"") && tail.contains(".byte " + bidBytes.joined(separator: ", "))
           && tail.contains("Lfamily:\n    .asciz \"\(i.family)\"") && tail.contains(", 524006816\n"))
@@ -286,7 +261,6 @@ for i in images {
 let stale = ((try? FileManager.default.contentsOfDirectory(atPath: aotDir.path)) ?? []).filter { $0.hasSuffix(".S") && !images.map(\.file).contains($0) }
 check("no stale images left in deps/aot (found: \(stale))", stale.isEmpty)
 
-// Port of AOJITModuleProbe.match: build-id first, then the family pattern.
 enum St: Equatable { case matched, family(String), mismatch }
 func match(_ found: String?, file: String, bid: String, family: String) -> St {
     if let found, found == bid { return .matched }
@@ -336,7 +310,6 @@ check("restore runs only from the warning's destructive button",
 check("the warning says what the package does and to back up first",
       view.contains("coreRole: \"musl is the C library that almost every installed program is linked against.\"")
       && sectionSrc.contains("Back up files you cannot lose before continuing."))
-// The bundled packages must be exactly the builds the r8 images were recorded from.
 let restoreDir = ios.appendingPathComponent("AOJITRestore")
 for (apk, inside, bid) in [("musl-1.2.5-r8.apk", "lib/ld-musl-aarch64.so.1", "384940f9110e809da953d6fbabcb31d297c217b5"),
                            ("busybox-1.37.0-r8.apk", "bin/busybox", "2f8b429ec88eacccb94c8bb23ec060ab4a028ee8")] {
@@ -401,7 +374,6 @@ check("an absolute link is taken as is", Probe.linkTarget(Data("/opt/lib/libz.so
 check("an ELF is not a link", Probe.linkTarget(makeELF(id: id), from: "/usr/lib/libz.so.1") == nil)
 check("text with a newline (a script) is not a link", Probe.linkTarget(Data("#!/bin/sh\necho\n".utf8), from: "/bin/x") == nil)
 check("a large file is not a link", Probe.linkTarget(Data(repeating: 0x61, count: 2048), from: "/x") == nil)
-// The real bundled rootfs: libz.so.1 is a fakefs link to the 1.3.1-r2 file.
 let zlink = rootfs.appendingPathComponent("usr/lib/libz.so.1")
 if let d = try? Data(contentsOf: zlink), let target = Probe.linkTarget(d, from: "/usr/lib/libz.so.1") {
     let real = (try? Data(contentsOf: rootfs.appendingPathComponent(String(target.dropFirst()))))?.prefix(64 * 1024)
@@ -454,7 +426,6 @@ for gone in ["Supported: %@", "Using the image for %@", "Version mismatch", "AOT
 // MARK: - [4] wiring
 
 print("\n▶️  4. wiring")
-// [T-aojit-default-on] Default on: an absent key reads YES, a stored value wins.
 check("default on: absent key reads true",
       kernel.contains("if ([defaults objectForKey:AOJITEnabledDefaultsKey] == nil) return YES;\n    return [defaults boolForKey:AOJITEnabledDefaultsKey];"))
 check("no registerDefaults that could mask the absent-key check", !kernel.contains("registerDefaults:@{AOJITEnabledDefaultsKey"))

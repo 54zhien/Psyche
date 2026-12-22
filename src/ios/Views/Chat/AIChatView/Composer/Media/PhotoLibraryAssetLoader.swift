@@ -1,11 +1,6 @@
 //
 //  PhotoLibraryAssetLoader.swift
-//  Psyche - Photos framework asset loading for composer attachments
-//
-//  Loads raw image bytes and exported video files for `PHAsset`s selected in
-//  the custom photo-library sheet. All work is asynchronous and off the main
-//  actor; iCloud-backed assets are downloaded on demand because every request
-//  opts into `isNetworkAccessAllowed`.
+//  Psyche
 //
 
 import AVFoundation
@@ -13,9 +8,7 @@ import Foundation
 import Photos
 import UniformTypeIdentifiers
 
-/// Resumes a checked continuation at most once. Photos / AVFoundation may call
-/// result handlers more than once (degraded then final, cancellation after
-/// progress), so the gate drops stale callbacks instead of trapping.
+/// Resumes a checked continuation at most once.
 final class LoaderContinuationGate<T> {
     private let lock = NSLock()
     private var finished = false
@@ -47,8 +40,8 @@ struct PhotoLibraryImagePayload {
 enum PhotoLibraryAssetLoader {
     private static let exportDirectoryName = "PsychePhotoExports"
 
-    /// Loads the original image bytes (orientation metadata included) plus a
-    /// filename extension inferred from the asset UTI when available.
+    /// Loads the original image bytes (orientation metadata included) plus a filename extension inferred
+    /// from the asset UTI when available.
     static func loadImagePayload(for asset: PHAsset) async -> PhotoLibraryImagePayload? {
         guard asset.mediaType == .image else { return nil }
         let options = PHImageRequestOptions()
@@ -80,10 +73,8 @@ enum PhotoLibraryAssetLoader {
         }
     }
 
-    /// Exports the asset's video resource to a fresh file in the app's
-    /// temporary directory (streamed by `PHAssetResourceManager`, with iCloud
-    /// downloads allowed). Returns nil on failure. Callers own the returned
-    /// temporary file and should remove it once the video has been persisted.
+    /// Exports the asset's video resource to a fresh file in the app's temporary directory (streamed by
+    /// `PHAssetResourceManager`, with iCloud downloads allowed).
     static func exportVideo(for asset: PHAsset) async -> URL? {
         guard asset.mediaType == .video else { return nil }
         let resources = PHAssetResource.assetResources(for: asset)

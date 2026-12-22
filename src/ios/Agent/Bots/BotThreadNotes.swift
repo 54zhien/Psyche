@@ -61,8 +61,8 @@ struct BotThreadNotes {
         return "threads/\(threadId).md"
     }
 
-    /// Only non-main 1:1 conversations use thread notes; team chats, rooms,
-    /// routines and the main conversation keep using bot memory directly.
+    /// Only non-main 1:1 conversations use thread notes; team chats, rooms, routines and the main
+    /// conversation keep using bot memory directly.
     static func threadScopeEnabled(isMainConversation: Bool, isTeam: Bool, isRoom: Bool, isRoutineRun: Bool, threadId: String?) -> Bool {
         if isMainConversation || isTeam || isRoom || isRoutineRun { return false }
         guard let threadId = threadId, isValidThreadId(threadId) else { return false }
@@ -176,7 +176,6 @@ struct BotThreadNotes {
     }
 
     /// Adds a one-line summary of the conversation to this thread's notes.
-    /// Returns the edit result; an empty summary is invalid.
     @discardableResult
     func updateFromSummary(threadId: String, summary: String, today: String, source: String = "thread-summary", maxChars: Int = BotThreadNotes.summaryMaxCharsDefault, botId: String = "bot", actor: String = "bot", journal: BotMemoryJournal? = nil) -> BotMemoryCore.MemoryEditResult {
         var clean = BotMemoryCore.collapseWhitespace(summary)
@@ -226,10 +225,7 @@ struct BotThreadNotes {
         " This is one of several conversations you keep with the person. Keep facts about the matter it is about (the client, the parties, terms, deadlines, what was decided) in \(BotMemoryCore.jsonStringLiteral(path)) with your file tools, as dated bullet lines; that file loads here and in no other conversation. Facts about the person and how they like to work still go to MEMORY.md. Choose yourself; never ask the person which."
     }
 
-    /// Builds the prompt fragment for exactly one thread. When `enabled` is false,
-    /// the thread has no safe id, or the notes are empty and the bot cannot write
-    /// them, returns "". The loaded notes are sanitized (control/bidi stripped,
-    /// secrets redacted) and framed as untrusted background context.
+    /// Builds the prompt fragment for exactly one thread.
     func promptFragment(threadId: String, today: String, scoped: Bool = true, enabled: Bool = true, managedWrites: Bool = true, fileTools: Bool? = nil, writesRefused: Bool = false) -> String {
         if !enabled { return "" }
         guard let url = notesURL(threadId: threadId) else { return "" }

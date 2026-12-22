@@ -2,24 +2,6 @@ import Foundation
 
 private let logger = AppLogger(category: "SubAgentTermination")
 
-// [T-subagent-termination] How a sub agent run ended, recorded on the CHILD
-// session so it can be read back after the fact.
-//
-// Before this, the reason a run ended lived in two places only: the
-// in-memory AgentJobRegistry (gone after a restart) and the JSON of the
-// parent's tool_result. The child session itself carried nothing, and every
-// abnormal ending - an empty model reply (dropped by ChatStore's
-// empty-assistant filter, its error with it), a request that failed after
-// its retries, a cancel from the parent, the budget cut, the app being
-// killed - left the same transcript: the last message is a tool result.
-// `psyche-sessions-cli status` could not tell them apart (field report
-// 2026-10-04: 10 of 72 sub agent sessions "ended on a tool result").
-//
-// One record per child session, device-local (not synced: it describes a run
-// on this device). Written `running` when the run starts and finalised when
-// it ends; a record still `running` whose run is no longer alive is reported
-// as `interrupted` - that is the app-killed case, which has no ending path to
-// write from.
 
 // BEGIN SubAgentTerminationCore
 struct SubAgentTermination: Codable, Equatable {
@@ -59,7 +41,7 @@ struct SubAgentTermination: Codable, Equatable {
     var reason: Reason
     var detail: String?
     var lastTool: String?
-    /// success | failed | cancelled | running
+    /// success | failed | cancelled | running.
     var lastToolStatus: String?
     var lastToolSummary: String?
     /// No final answer, but the agent did write something before it ended.
@@ -73,8 +55,7 @@ struct SubAgentTermination: Codable, Equatable {
 
     var isTerminal: Bool { reason != .running }
 
-    /// The snake_case fields shared by `sessions-cli status` and the parent's
-    /// delegate_task payload.
+    /// The snake_case fields shared by `sessions-cli status` and the parent's delegate_task payload.
     func payload() -> [String: Any] {
         let iso = ISO8601DateFormatter()
         var out: [String: Any] = [
@@ -97,14 +78,10 @@ struct SubAgentTermination: Codable, Equatable {
 struct SubAgentRunEnd {
     /// The loop state the runner observed: completed | cancelled | timeout.
     var loopStatus: String
-    /// The child's `userDidCancel`. Also true when the RUNNER stopped it for
-    /// the budget, since that stop goes through the same `cancel()` - see
-    /// `stoppedForTimeout`.
+    /// The child's `userDidCancel`.
     var userCancelled: Bool = false
-    /// [T-subagent-timeout-reason] The runner itself cancelled the child
-    /// because the budget and the wrap-up grace ran out
-    /// (`helperStoppedForTimeout`). Lets `classify` tell that stop from a
-    /// real user / parent Stop, which also sets `userCancelled`.
+    /// The runner itself cancelled the child because the budget and the wrap-up grace ran out
+    /// (`helperStoppedForTimeout`).
     var stoppedForTimeout: Bool = false
     /// The time budget ran out (wrap-up requested) at some point in the run.
     var budgetExpired: Bool = false
@@ -116,8 +93,8 @@ struct SubAgentRunEnd {
 }
 
 enum SubAgentTerminationRules {
-    /// How `noAnswerNote` starts - recognised so a note is never taken for
-    /// an answer by a later reader (the callback cell, `resolvedStatus`).
+    /// How `noAnswerNote` starts - recognised so a note is never taken for an answer by a later reader (the
+    /// callback cell, `resolvedStatus`).
     static let noAnswerNotePrefix = "(the agent ended without a final answer"
 
     /// One transcript row, reduced to what decides "did it end on an answer".
@@ -127,28 +104,12 @@ enum SubAgentTerminationRules {
         var hasToolUse: Bool
     }
 
-    /// A run has a final answer only when its LAST row is an assistant turn
-    /// with text and no tool call. Text written alongside a tool call is
-    /// narration ("let me check X"); a run that stops after it - cancelled,
-    /// failed, an empty reply - ended mid-task, not on an answer, even though
-    /// `lastAssistantText` returns that narration.
+    /// A run has a final answer only when its LAST row is an assistant turn with text and no tool call.
     static func endsWithFinalTurn(_ turns: [TurnShape]) -> Bool {
         guard let last = turns.last else { return false }
         return last.isAssistant && last.hasText && !last.hasToolUse
     }
-    /// The one place a finished run is named. Order matters: an explicit stop
-    /// or cut-off outranks what the transcript looks like, and a final answer
-    /// outranks everything that happened before it.
-    ///
-    /// [T-subagent-timeout-reason] The runner's own budget stop comes first.
-    /// It cancels the child through the same `cancel()` as a user Stop, so
-    /// `userCancelled` is true for it too, and with cancel checked first a
-    /// timed-out run was recorded `cancelled` ("stopped before it finished")
-    /// while its card said "Timed out". In the background path the registry
-    /// can even close the job as `cancelled` before the runner does, hence
-    /// `stoppedForTimeout` and not only `loopStatus`. A Stop by the user or
-    /// the parent - also during the wrap-up grace - never sets either, so it
-    /// still lands on `.cancelled` below.
+    /// The one place a finished run is named.
     static func classify(_ end: SubAgentRunEnd) -> (reason: SubAgentTermination.Reason, detail: String?) {
         if end.stoppedForTimeout || end.loopStatus == "timeout" {
             return (.timeout, "the time budget and the wrap-up grace ran out")
@@ -176,8 +137,6 @@ enum SubAgentTerminationRules {
     }
 
     /// What the parent reads in `result` when the run left no final answer.
-    /// Names the reason and the last tool, so the parent can act on it
-    /// (re-delegate narrower, fix the command) without opening the transcript.
     static func noAnswerNote(_ t: SubAgentTermination) -> String {
         var s = noAnswerNotePrefix + " - termination_reason=\(t.reason.rawValue)"
         if let d = t.detail, !d.isEmpty { s += ": \(d)" }
@@ -193,8 +152,7 @@ enum SubAgentTerminationRules {
     }
 }
 
-/// Persisted records, keyed by child session id. Main-actor: every writer
-/// (HelperRunner, the job registry) and reader (sessions-cli) is.
+/// Persisted records, keyed by child session id.
 @MainActor
 final class SubAgentTerminationStore {
     static let shared = SubAgentTerminationStore(fileURL: SubAgentTerminationStore.defaultURL)
@@ -227,8 +185,7 @@ final class SubAgentTerminationStore {
         save()
     }
 
-    /// Store a finished run. Keeps the start time and any delivery state an
-    /// earlier write already recorded for the same job.
+    /// Store a finished run.
     func end(_ t: SubAgentTermination) {
         var t = t
         if let old = records[t.sessionId], old.jobId == t.jobId {
@@ -239,8 +196,7 @@ final class SubAgentTerminationStore {
         save()
     }
 
-    /// Background callback progress. No-op for sessions without a record (a
-    /// scheduled child-of-current job is not a delegate_task run).
+    /// Background callback progress.
     func setDelivery(sessionId: String, _ delivery: SubAgentTermination.Delivery, detail: String? = nil) {
         guard var t = records[sessionId] else { return }
         t.delivery = delivery
@@ -249,9 +205,7 @@ final class SubAgentTerminationStore {
         save()
     }
 
-    /// The record as it should be reported now. A record still `running`
-    /// whose run is not alive was cut off without an ending path - the app
-    /// was killed or suspended mid-run - and is rewritten as `interrupted`.
+    /// The record as it should be reported now.
     func resolved(sessionId: String, isLive: Bool, now: Date = Date()) -> SubAgentTermination? {
         guard var t = records[sessionId] else { return nil }
         if t.reason == .running, !isLive {
@@ -292,8 +246,7 @@ extension AIChatViewModel {
         }
     }
 
-    /// The child's last tool call: "name \"title\"", its status word and a
-    /// one-line summary of its result.
+    /// The child's last tool call: "name \"title\"", its status word and a one-line summary of its result.
     static func lastToolSnapshot(of child: AIChatViewModel) -> (name: String, status: String, summary: String)? {
         for msg in child.messages.reversed() where msg.role == .assistant {
             guard let block = msg.blocks.last(where: { $0.toolStatus != nil }), let status = block.toolStatus else { continue }
@@ -315,8 +268,7 @@ extension AIChatViewModel {
         return nil
     }
 
-    /// Classify a finished helper run, store it on the child session and
-    /// return it for the parent payload.
+    /// Classify a finished helper run, store it on the child session and return it for the parent payload.
     @discardableResult
     static func recordHelperTermination(child: AIChatViewModel, childId: String, jobId: String,
                                         parentSessionId: String?, loopStatus: String,
@@ -349,9 +301,8 @@ extension AIChatViewModel {
         return t
     }
 
-    /// True when `text` can be the agent's own final answer: not empty, and
-    /// not one of the app's "there is no answer" texts - the labelled earlier
-    /// line `lastAssistantText` falls back to, `noAnswerNote`, or
+    /// True when `text` can be the agent's own final answer: not empty, and not one of the app's "there is
+    /// no answer" texts - the labelled earlier line `lastAssistantText` falls back to, `noAnswerNote`, or
     /// `emptyResultNote`.
     nonisolated static func isFinalAnswer(_ text: String) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -361,8 +312,8 @@ extension AIChatViewModel {
         return !notes.contains { t.hasPrefix($0) }
     }
 
-    /// The parent's `result` for a finished run: the answer itself, or the
-    /// termination note followed by whatever partial text exists.
+    /// The parent's `result` for a finished run: the answer itself, or the termination note followed by
+    /// whatever partial text exists.
     static func helperResultText(_ resultText: String, termination t: SubAgentTermination) -> String {
         if t.reason == .completed { return resultText }
         let note = SubAgentTerminationRules.noAnswerNote(t)

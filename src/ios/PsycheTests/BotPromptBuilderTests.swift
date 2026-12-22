@@ -1,9 +1,6 @@
 //
 //  BotPromptBuilderTests.swift
-//  PsycheTests - WP-6A BotPromptBuilder & SystemPromptBuilder tests
-//
-//  1:1 port of the core test cases from OpenMausBot/server/system-prompt.test.ts
-//  plus backward-compatibility checks for SystemPromptBuilder.identitySection.
+//  Psyche
 //
 
 import XCTest

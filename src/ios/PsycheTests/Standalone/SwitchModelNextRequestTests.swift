@@ -1,27 +1,13 @@
-// Tests for [T-ios-switch-model-next-request] — switching model while a turn is
-// running must NOT interrupt it; the new model applies from the next request.
 //
-// Reported: picking another model mid-task interrupted the tool call and the
-// reasoning already in flight. Expected: a silent switch that takes effect on
-// the next request.
+//  SwitchModelNextRequestTests.swift
+//  Psyche
 //
-// Cause: `cancelWorkBoundToPreviousModel` (T-ios-switch-model-ghost-retry)
-// cancelled `currentTask` whenever one existed. That seam was written for a
-// failing turn whose retry ladder kept calling the abandoned model; applied
-// unconditionally it also killed healthy turns mid-stream / mid-tool.
-//
-// Fix: cancel only while the retry ladder is live; otherwise set
-// `pendingModelSwitch`, and let the agent loop swap provider / entry / model /
-// model prompt fragments at the top of its next iteration — i.e. right before
-// its next LLM request.
-//
-// Standalone (`swift SwitchModelNextRequestTests.swift`) like its neighbours.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -105,7 +91,7 @@ struct Loop {
     var providerFor: String
     var pendingModelSwitch = false
     var appliedAtIteration: Int? = nil
-    var boundEntry: String       // what resolveCurrentEntry() returns
+    var boundEntry: String
 
     mutating func iterate(_ i: Int) {
         if pendingModelSwitch {
@@ -121,10 +107,10 @@ struct Loop {
 
 print("\n▶️  the switch lands on the NEXT request, not mid-request and not next turn")
 var loop = Loop(activeEntryId: "old", providerFor: "old", boundEntry: "old")
-loop.iterate(1)                                   // request 1 on old model
+loop.iterate(1)
 check("request 1 used the old model", loop.providerFor == "old")
-loop.boundEntry = "new"; loop.pendingModelSwitch = true   // user switches during tool run
-loop.iterate(2)                                   // request 2 (after tool result)
+loop.boundEntry = "new"; loop.pendingModelSwitch = true
+loop.iterate(2)
 check("request 2 uses the new model", loop.providerFor == "new")
 check("applied at iteration 2", loop.appliedAtIteration == 2)
 check("flag consumed", loop.pendingModelSwitch == false)
@@ -190,8 +176,6 @@ if vm.isEmpty { print("  ⚠️  AIChatViewModel.swift not found — skipped") }
     check("loop head consumes the flag", vm.contains("if pendingModelSwitch {\n                pendingModelSwitch = false\n                if let newEntry = resolveCurrentEntry()"))
     check("activeModel is mutable so the next request gets the new limits",
           vm.contains("var activeModel = ProviderConfigStore.shared.entry(for: entry.id)?.model ?? selectedModel"))
-    // The reset must precede the turn's resolve + `await makeAgentProvider`,
-    // or a switch landing during that await is cleared and lost.
     let resetAt = vm.range(of: "model.\n        pendingModelSwitch = false\n\n        // Resolve provider from ProviderConfigStore")
     check("flag reset at turn start, BEFORE the entry is resolved", resetAt != nil)
     check("fragment helper exists", vm.contains("static func modelPromptFragments(_ model: LLMModel) -> String"))

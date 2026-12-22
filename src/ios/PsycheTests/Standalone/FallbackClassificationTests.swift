@@ -1,20 +1,7 @@
-// [T31] Fallback classification and error-chain fidelity (iOS half).
 //
-// Issues: Psyche#229 (fallback sticks to the backup model with no
-// cooldown / return to primary), #368 (upstream 400 "reasoning_text must be
-// passed back" shown only as "retries exhausted"), #34 (a disabled provider
-// still selectable through a model group). Android counterparts: f1f07a4e8
-// (5xx must trigger fallback), ac5e6e6d0 (status carried structurally).
-// The existing iOS Fallback503BudgetTests is XCTest (cannot run here) and
-// covers the 5xx short budget only — no cooldown, no error chain.
+//  FallbackClassificationTests.swift
+//  Psyche
 //
-// Standalone (`swift FallbackClassificationTests.swift`): the app cannot link
-// for a simulator (deps/libs/libish_emu.a is device-only arm64). LLMError,
-// OpenAIProvider.mapHTTPError, the retry-budget rule, groupExhaustedError and
-// ModelGroupRouter's availability filter are ported verbatim (file:line
-// cited); the group-fallback catch classification is reduced to a decision
-// function; section [5] re-reads the shipping sources so the ports cannot
-// drift.
 
 import Foundation
 
@@ -129,8 +116,8 @@ enum FallbackDecision: Equatable {
     case fallbackNow(reason: String)
     /// `.limited`: same-model retry ladder first, then fall back with "Retries exhausted".
     case retryThenFallback(delays: [Int])
-    /// `.limited` with a non-retryable, non-fallbackable error: streamWithAutoRetry
-    /// throws on the first attempt and the outer catch still advances.
+    /// `.limited` with a non-retryable, non-fallbackable error: streamWithAutoRetry throws on the first
+    /// attempt and the outer catch still advances.
     case fallbackAfterImmediateFailure
 }
 
@@ -142,8 +129,8 @@ func classify(_ error: LLMError, strategy: FallbackStrategy, hasFallbackTarget: 
 }
 
 /// What the loop does after a successful stream on a different entry
-/// (AIChatViewModel+Fallback.swift:344-360): the session binding is rewritten
-/// to the entry that answered, and stays there.
+/// (AIChatViewModel+Fallback.swift:344-360): the session binding is rewritten to the entry that
+/// answered, and stays there.
 struct Binding: Equatable { var resolvedEntryId: String }
 func afterSuccess(on entryId: String, activeEntryId: inout String?, binding: inout Binding) {
     if entryId != activeEntryId {
@@ -213,7 +200,6 @@ do {
     for code in [500, 502, 504, 529] {
         check("HTTP \(code) also takes the short budget", mapHTTPError(statusCode: code, body: "x").isServerCapacityTransient)
     }
-    // Structural, never a substring match on the body.
     let statusless = LLMError.transientError(message: "Server returned an empty response after 5030 tokens")
     check("a body mentioning 5030 is not a status", statusless.httpStatusCode == nil && !statusless.isServerCapacityTransient)
     checkEq("a status-less transient keeps the full ladder",
@@ -222,7 +208,6 @@ do {
           LLMError.networkError(underlying: Underlying(text: "offline")).isRetryable
           && !LLMError.networkError(underlying: Underlying(text: "offline")).isFallbackable)
 
-    // 429 / 401 / 400 classification (the #229 decision table).
     checkEq("429 → immediate fallback", classify(mapHTTPError(statusCode: 429, body: ""), strategy: .limited, hasFallbackTarget: true), .fallbackNow(reason: "Rate limited"))
     check("401 maps to invalidAPIKey", { if case .invalidAPIKey = mapHTTPError(statusCode: 401, body: "nope") { return true }; return false }())
     check("400 maps to providerError (fallbackable on iOS)", mapHTTPError(statusCode: 400, body: "bad").isFallbackable)
@@ -239,11 +224,9 @@ do {
     afterSuccess(on: "deepseek", activeEntryId: &activeEntryId, binding: &binding)
     checkEq("the answering entry becomes active", activeEntryId, "deepseek")
     checkEq("…and the session binding is rewritten to it", binding.resolvedEntryId, "deepseek")
-    // The next request resolves from the binding: it starts on DeepSeek, not Sol.
     let nextRequestEntry = binding.resolvedEntryId
     knownGap("next request returns to the primary once a cooldown expires (#229 R4-R6) — iOS has no cooldown; the binding stays on the backup",
              nextRequestEntry == "sol")
-    // What IS pinned: a success on the same entry does not churn the binding.
     var same: String? = "sol"; var b2 = Binding(resolvedEntryId: "sol")
     afterSuccess(on: "sol", activeEntryId: &same, binding: &b2)
     checkEq("success on the active entry leaves the binding alone", b2.resolvedEntryId, "sol")
@@ -260,7 +243,6 @@ do {
     check("…and it is fallbackable (advances immediately)", classify(e, strategy: .limited, hasFallbackTarget: true) == .fallbackNow(reason: e.fallbackReason))
     check("the trail reason names the upstream cause (first 60 chars)", e.fallbackReason.contains("reasoning_text"))
 
-    // Both entries fail; the last error is the same 400.
     let trail: Trail = [("GPT-6", "official", e.fallbackReason), ("GPT-6", "relay", e.fallbackReason)]
     let final = groupExhaustedError(fallbackTrail: trail, finalError: e)
     let msg = (final as? LocalizedError)?.errorDescription ?? ""
@@ -268,8 +250,6 @@ do {
     check("…and lists each failed member", msg.contains("⚠️ GPT-6 (official)") && msg.contains("⚠️ GPT-6 (relay)"))
     check("nothing in the chain reduces it to a bare 'retries exhausted'", !msg.lowercased().contains("retries exhausted") || msg.contains("reasoning_text"))
 
-    // The #368 shape: the relay turned the 400 into 503 → transient → retried, then
-    // "Retries exhausted" is the trail reason — but the last error's text still lands.
     let relay503 = mapHTTPError(statusCode: 503, body: "No available providers (last upstream: reasoning_text must be passed back)")
     let t2: Trail = [("GPT-6", "relay", "Retries exhausted")]
     let m2 = (groupExhaustedError(fallbackTrail: t2, finalError: relay503) as? LocalizedError)?.errorDescription ?? ""
@@ -300,7 +280,6 @@ do {
             unavailableMembers(group: group, store: store).map { "\($0.model):\($0.reason)" },
             ["Coding Plan:Disabled", "Hidden one:Hidden", "No key:Not logged in"])
 
-    // Re-enable → it is first again (the #34 workflow: disable while quota is out, re-enable later).
     var s2 = store; s2.instances["plan"]!.isEnabled = true
     checkEq("re-enabled provider is selected first again", resolve(group: group, store: s2), "a")
     checkEq("…and fallback from it reaches the PAYG member", nextFallback(group: group, currentEntryId: "a", store: s2), "b")

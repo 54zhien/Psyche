@@ -1,10 +1,6 @@
 //
 //  BotRoomOrchestrator.swift
-//  Psyche - Multi-Bot Group Room Turn Execution Engine (Agent/Bots)
-//
-//  Coordinates sequential multi-Bot turns inside group rooms using
-//  BotRoomEngine, BotRoomMemberLock, BotRoomContextTracker, and
-//  BotRuntimeRegistry. Strictly excludes Private Bots.
+//  Psyche
 //
 
 import Combine
@@ -25,18 +21,12 @@ final class BotRoomOrchestrator: ObservableObject {
     let planStore = BotRoomPlanStore.shared
 
     private var runningRounds: [String: Task<Void, Never>] = [:]
-    /// Generation token of the round task that currently owns each room's
-    /// orchestration state. A superseded round's cleanup checks this so it can
-    /// never clear `runningRounds` / `activeSpeakerByRoom` / the member lock
-    /// that a newer round has already claimed.
+    /// Generation token of the round task that currently owns each room's orchestration state.
     private var roundGenerations: [String: UUID] = [:]
-    /// Token of the turn that currently owns `activeSpeakerByRoom` / the member
-    /// lock for a room; the turn's `defer` releases them only if it still owns
-    /// the token.
+    /// Token of the turn that currently owns `activeSpeakerByRoom` / the member lock for a room; the turn's
+    /// `defer` releases them only if it still owns the token.
     private var activeTurnTokens: [String: UUID] = [:]
-    /// Mention-triggered responder batches queued while a round is already
-    /// running in the room. They drain inside that round's task, so Stop and a
-    /// new human message always reach them.
+    /// Mention-triggered responder batches queued while a round is already running in the room.
     private var pendingMentionBatches: [String: [MentionResponderBatch]] = [:]
 
     private struct MentionResponderBatch {
@@ -98,8 +88,6 @@ final class BotRoomOrchestrator: ObservableObject {
         )
         await BotRoomStore.shared.appendMessage(humanMessage)
 
-        // A person's line reopens a thread closed by a bot and cancels any
-        // pending close requested during the previous turn.
         pendingThreadCloses.cancel(threadId: roomId)
         if var latest = await resolveRoom(roomId) {
             var reopened = false
@@ -161,8 +149,6 @@ final class BotRoomOrchestrator: ObservableObject {
             defaultResponder: room.defaultResponder,
             history: priorMessages.map { $0.asHistoryEntry() }
         )
-        // A steer addressee narrows an unnamed human line to that member and
-        // is consumed once the line has been aimed.
         if let steerId = room.steerAddressee,
            let steerMember = memberRoster.first(where: { $0.id == steerId && !$0.isPrivate && !$0.isHidden }),
            !heldIds.contains(steerId) {
@@ -176,8 +162,6 @@ final class BotRoomOrchestrator: ObservableObject {
                 room = cleared
             }
         }
-        // An attachment-only post still needs an audience even when the room's
-        // default responder is `none`: fall back to the auto lead pick.
         if responders.isEmpty,
            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            !attachments.isEmpty {
@@ -205,7 +189,6 @@ final class BotRoomOrchestrator: ObservableObject {
             )
         }
 
-        // Supersede any in-flight round in this room so speakers always execute one at a time.
         stopRound(roomId: roomId)
 
         let accumulator = RoundAccumulator()
@@ -306,8 +289,6 @@ final class BotRoomOrchestrator: ObservableObject {
         }
 
         let now = Date().timeIntervalSince1970
-        // A bot's reply reopens a closed thread, matching upstream
-        // room-thread-close semantics.
         if room.threadClosed {
             room.threadClosed = false
             room.threadClosedAt = nil
@@ -380,8 +361,6 @@ final class BotRoomOrchestrator: ObservableObject {
     // MARK: - Stop & Cancellation
 
     func stopRound(roomId: String) {
-        // Drop the generation first so the cancelled round's cleanup becomes a
-        // no-op against whatever this stop (or the next round) leaves behind.
         roundGenerations.removeValue(forKey: roomId)
         runningRounds[roomId]?.cancel()
         runningRounds.removeValue(forKey: roomId)
@@ -474,8 +453,6 @@ final class BotRoomOrchestrator: ObservableObject {
         guard !bot.isPrivate else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
-        // A thread closed by a bot stays silent until a person or another bot
-        // reopens it.
         guard !room.threadClosed else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
@@ -496,9 +473,6 @@ final class BotRoomOrchestrator: ObservableObject {
         await recordActivity(roomId: room.id, botId: bot.id, activity: .working)
         defer {
             releaseTurnLevel()
-            // A stopped turn can unwind after a newer turn has already claimed
-            // the room's speaker slot and member lock — only the current owner
-            // releases them.
             if activeTurnTokens[room.id] == turnToken {
                 activeTurnTokens.removeValue(forKey: room.id)
                 memberLock.release(botId: bot.id, threadId: room.id)
@@ -535,8 +509,6 @@ final class BotRoomOrchestrator: ObservableObject {
             modelId: modelId
         )
 
-        // Stage every attachment referenced by the transcript into this Bot's
-        // `/var/psyche/attachments` directory so file/terminal tools can read it.
         let transcriptMessages = recentMessages.isEmpty ? [fallbackTrigger] : recentMessages
         let stagedAttachmentPaths = await BotRoomAttachmentStaging.stage(
             transcriptMessages.flatMap(\.attachments),
@@ -628,7 +600,6 @@ final class BotRoomOrchestrator: ObservableObject {
                     timeoutFlag.mark()
                     runtime.cancel(sessionId: roomSession.id)
                 } catch {
-                    // Cancelled because the turn finished first.
                 }
             }
         }
@@ -726,7 +697,6 @@ final class BotRoomOrchestrator: ObservableObject {
         )
         await BotRoomStore.shared.appendMessage(botMessage)
 
-        // A thread close requested by a bot takes effect at the end of its turn.
         if let close = pendingThreadCloses.take(threadId: room.id) {
             _ = await BotRoomStore.shared.closeRoomThread(
                 roomId: room.id,
@@ -740,11 +710,6 @@ final class BotRoomOrchestrator: ObservableObject {
     // MARK: - Mention-Triggered Responders
 
     /// Queues a responder batch for bots mentioned by a `post_to_room` post.
-    /// When a round is already running in the room (including the bot turn
-    /// that made the post), the batch is drained by that round's task after
-    /// its steps finish, so it stays serialized with the room's speakers and
-    /// is cancelled by `stopRound`. With no active round, a dedicated round
-    /// task owns the batch.
     private func enqueueMentionBatch(
         roomId: String,
         targetBotIds: [String],
@@ -817,8 +782,8 @@ final class BotRoomOrchestrator: ObservableObject {
         }
     }
 
-    /// Releases the room's round state only if `generation` still owns it —
-    /// a superseded round must not clobber the round that replaced it.
+    /// Releases the room's round state only if `generation` still owns it - a superseded round must not
+    /// clobber the round that replaced it.
     private func finishRound(roomId: String, generation: UUID) {
         guard roundGenerations[roomId] == generation else { return }
         roundGenerations.removeValue(forKey: roomId)

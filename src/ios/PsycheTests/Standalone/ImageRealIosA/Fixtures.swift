@@ -1,11 +1,8 @@
-// [T-image-real-seams] iOS-A fixtures: images drawn in code at run time
-// (nothing checked in) and a byte prober. Same generators and seeds as the
-// previous round's ImagePipelineRepro harness, so S3/S4/S6 inputs are the
-// same pixels; kept in this directory so the two harnesses can change
-// independently.
 //
-// Guarded so the PsycheTests target (which picks up every .swift under
-// PsycheTests/) compiles this to nothing; the driver passes -D IMAGE_REAL_IOS_A.
+//  Fixtures.swift
+//  Psyche
+//
+
 #if IMAGE_REAL_IOS_A
 import Foundation
 import UIKit
@@ -15,8 +12,8 @@ import CryptoKit
 
 enum Pattern { case photo, noise, flat }
 
-/// RGBA bitmap with deterministic content: `photo` a gradient with mild
-/// texture, `noise` incompressible pixels, `flat` a solid colour.
+/// RGBA bitmap with deterministic content: `photo` a gradient with mild texture, `noise` incompressible
+/// pixels, `flat` a solid colour.
 func makeCGImage(w: Int, h: Int, pattern: Pattern, alpha: Bool = false) -> CGImage {
     let cs = CGColorSpaceCreateDeviceRGB()
     let info = alpha ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
@@ -41,7 +38,6 @@ func makeCGImage(w: Int, h: Int, pattern: Pattern, alpha: Bool = false) -> CGIma
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
     }
     if alpha {
-        // Transparent bands at the top and bottom edges.
         ctx.setBlendMode(.clear)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h / 8))
         ctx.fill(CGRect(x: 0, y: h - h / 8, width: w, height: h / 8))

@@ -1,10 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Persistent personality/identity file living alongside GLOBAL.md and the
-/// daily memory logs. Two-part format: YAML frontmatter (delimited by `---`)
-/// followed by a Markdown body. The body is injected as Layer 1 of the
-/// system prompt; the `name` field drives the chat bubble header.
+/// Persistent personality/identity file living alongside GLOBAL.md and the daily memory logs.
 struct SoulMetadata: Equatable {
     var name: String
     var style: String
@@ -13,17 +10,13 @@ struct SoulMetadata: Equatable {
 
     static let `default` = SoulMetadata(
         name: "Psyche",
-        // Default style is also empty so the user fills it in themselves
-        // (UI shows a placeholder hint). Avoids shipping an opinionated
-        // baseline that users have to first delete before authoring their
-        // own.
         style: "",
         lang: "auto"
     )
 }
 
-/// Result of parsing a SOUL.md file. `body` is the Markdown body with
-/// frontmatter stripped (trimmed of leading newlines).
+/// Result of parsing a SOUL.md file. `body` is the Markdown body with frontmatter stripped (trimmed of
+/// leading newlines).
 struct SoulFile: Equatable {
     var metadata: SoulMetadata
     var body: String
@@ -31,19 +24,13 @@ struct SoulFile: Equatable {
 
 enum SoulMDParser {
 
-    /// Parse a SOUL.md file content into metadata + body. When the file has
-    /// no frontmatter, the entire text is treated as body and metadata
-    /// falls back to default. Designed to be lossless enough that
-    /// `serialize(parse(s)) == s` for files this app writes itself.
+    /// Parse a SOUL.md file content into metadata + body.
     static func parse(_ source: String) -> SoulFile {
         let trimmedLeading = source.drop(while: { $0 == "\n" || $0 == "\r" })
-        // Frontmatter must start with "---" on its own line and end with
-        // another "---" on its own line. Otherwise return as plain body.
         guard trimmedLeading.hasPrefix("---") else {
             return SoulFile(metadata: .default, body: source)
         }
         let lines = String(trimmedLeading).components(separatedBy: "\n")
-        // First line is the opening "---". Find the matching closing "---".
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
               let closeIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
         else {
@@ -58,7 +45,6 @@ enum SoulMDParser {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            // Strip optional surrounding double quotes; otherwise take raw.
             if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
                 value = String(value.dropFirst().dropLast())
             }
@@ -72,11 +58,7 @@ enum SoulMDParser {
         return SoulFile(metadata: meta, body: String(body))
     }
 
-    /// Serialize back to SOUL.md text. Emits name / style / lang, followed by
-    /// an empty line and the body.
-    ///
-    /// Unknown legacy keys (such as an old `emoji:` or `icon:` line) are
-    /// ignored on parse and dropped on the next save.
+    /// Serialize back to SOUL.md text.
     static func serialize(_ file: SoulFile) -> String {
         var out = "---\n"
         out += "name: \"\(escape(file.metadata.name))\"\n"
@@ -94,14 +76,7 @@ enum SoulMDParser {
     }
 }
 
-/// Result of a SOUL.md body length check. The hard limit depends on what
-/// language the body is written in — Chinese / Japanese / Korean text is
-/// information-dense per character so the cap is in grapheme clusters,
-/// while English / other Latin-alphabet text is capped by word count.
-///
-/// Mirrors `SoulStore.isOverLimit(_:)`. The associated value carries the
-/// observed token count and the matching cap so callers can surface a
-/// precise "your body is N / max M" message.
+/// Result of a SOUL.md body length check.
 enum SoulBodyLimitCheck: Equatable {
     case ok
     case overLimit(count: Int, cap: Int)
@@ -112,16 +87,15 @@ enum SoulBodyLimitCheck: Equatable {
     }
 }
 
-/// Filesystem helpers for SOUL.md. The file lives in the same memory
-/// directory as GLOBAL.md and daily logs.
+/// Filesystem helpers for SOUL.md.
 enum SoulStore {
 
     static var fileURL: URL {
         AIChatViewModel.psycheMemoryPersistentDir.appendingPathComponent("SOUL.md")
     }
 
-    /// Per-Bot SOUL.md address. `nil` (or an invalid id) keeps the legacy
-    /// global file, so every existing call site is unchanged.
+    /// Per-Bot SOUL.md address. `nil` (or an invalid id) keeps the legacy global file, so every existing
+    /// call site is unchanged.
     static func fileURL(for botId: String?) -> URL {
         guard let botId, BotDirectoryLayout.isValidBotId(botId) else {
             return AIChatViewModel.psycheMemoryPersistentDir.appendingPathComponent("SOUL.md")
@@ -130,29 +104,15 @@ enum SoulStore {
     }
 
     // MARK: - Body length rules (unified token count)
-    //
-    // The personality body has a single hard cap of 2000 tokens, applied
-    // at every write surface (Settings UI Save button, psyche-config writer,
-    // and the prompt-build-time fallback in `SystemPromptBuilder`).
-    //
-    // Counting rules — see `tokenCount(_:)`:
-    //   - Each CJK glyph or CJK punctuation mark = 1 token
-    //   - Each whitespace-delimited Latin / Cyrillic / etc. run = 1 token
-    //   - Mixed text adds both kinds together
-    //
-    // So "hello AB CD" with two CJK glyphs counts as 1 (hello) + 4 (A B C D) = 5.
 
     static let bodyTokenLimit = 2000
 
-    /// Count tokens in [body] under the unified rule. Empty / whitespace
-    /// returns 0. CJK glyphs/punctuation count one-per-character; non-CJK
-    /// text counts one-per-whitespace-delimited-word.
+    /// Count tokens in [body] under the unified rule.
     static func tokenCount(_ body: String) -> Int {
         var count = 0
         var inWord = false
         for scalar in body.unicodeScalars {
             if isCJKScalar(scalar) || isCJKPunctuationScalar(scalar) {
-                // Close any open Latin word, then count the CJK glyph itself.
                 if inWord { count += 1; inWord = false }
                 count += 1
             } else if CharacterSet.whitespacesAndNewlines.contains(scalar) {
@@ -165,8 +125,7 @@ enum SoulStore {
         return count
     }
 
-    /// Classify [body] under the unified 2000-token rule. Empty /
-    /// whitespace-only bodies always return `.ok`.
+    /// Classify [body] under the unified 2000-token rule.
     static func isOverLimit(_ body: String) -> SoulBodyLimitCheck {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .ok }
@@ -176,61 +135,33 @@ enum SoulStore {
             : .ok
     }
 
-    /// CJK punctuation that the user perceives as a character — full-width
-    /// comma, period, brackets, etc. Counted alongside CJK glyphs so a
-    /// 100-glyph Chinese paragraph with 10 commas reports as 110, matching
-    /// what a user counts visually.
+    /// CJK punctuation that the user perceives as a character - full-width comma, period, brackets, etc.
     private static func isCJKPunctuationScalar(_ s: Unicode.Scalar) -> Bool {
         let v = s.value
-        // CJK Symbols and Punctuation: 、。「」『』〈〉《》…
         if (0x3000...0x303F).contains(v) { return true }
-        // Halfwidth and Fullwidth Forms: ,.!?:;()… (full-width)
         if (0xFF00...0xFFEF).contains(v) { return true }
         return false
     }
 
-    /// True if [scalar] belongs to any of the CJK Unified Ideograph or
-    /// Kana / Hangul ranges. Covers Chinese (Simplified + Traditional),
-    /// Japanese (Hiragana + Katakana + Kanji shared with CJK Unified),
-    /// and Korean (Hangul Syllables + Jamo). Wider than just U+4E00–U+9FFF
-    /// so CJK-Ext-A/B/C/… and Hangul also count toward the ratio.
+    /// True if [scalar] belongs to any of the CJK Unified Ideograph or Kana / Hangul ranges.
     private static func isCJKScalar(_ s: Unicode.Scalar) -> Bool {
         let v = s.value
-        // CJK Unified Ideographs + Ext A
         if (0x4E00...0x9FFF).contains(v) { return true }
         if (0x3400...0x4DBF).contains(v) { return true }
-        // CJK Unified Ideographs Ext B, C/D/E/F, G/H
         if (0x20000...0x2A6DF).contains(v) { return true }
         if (0x2A700...0x2EBEF).contains(v) { return true }
         if (0x30000...0x323AF).contains(v) { return true }
-        // Hiragana, Katakana, Katakana Phonetic Extensions
         if (0x3040...0x309F).contains(v) { return true }
         if (0x30A0...0x30FF).contains(v) { return true }
         if (0x31F0...0x31FF).contains(v) { return true }
-        // Hangul Syllables, Jamo, Compatibility Jamo
         if (0xAC00...0xD7AF).contains(v) { return true }
         if (0x1100...0x11FF).contains(v) { return true }
         if (0x3130...0x318F).contains(v) { return true }
         return false
     }
 
-    /// The verbatim default file content used both for auto-create on first
-    /// run and for the "Restore Default" button in Settings.
-    ///
-    /// IMPORTANT: the body contains ONLY personality / character / voice
-    /// guidance. It must NOT contain the "You are <name>, …" identity
-    /// sentence — that boilerplate is owned by `SystemPromptBuilder` and
-    /// stitched in around the body at prompt-build time. Mixing identity
-    /// boilerplate into the body would:
-    ///   (a) expose internal prompt structure to users in the Settings
-    ///       Personality editor, and
-    ///   (b) double-up "You are X" lines whenever the template-rendered
-    ///       prompt also produces one.
-    ///
-    /// Defaults intentionally ship with NO personality body so the
-    /// agent runs with vanilla behaviour out of the box and users decide
-    /// what voice / tone to add themselves. Only the frontmatter (name /
-    /// style / lang) is seeded.
+    /// The verbatim default file content used both for auto-create on first run and for the "Restore
+    /// Default" button in Settings.
     static let defaultContent: String = """
     ---
     name: "Psyche"
@@ -241,21 +172,16 @@ enum SoulStore {
     """
 
     /// Create SOUL.md with default content if it does not already exist.
-    /// Safe to call on every launch — never overwrites existing content.
     static func ensureExists() {
         let url = fileURL
         let fm = FileManager.default
         guard !fm.fileExists(atPath: url.path) else { return }
-        // Parent dir is created earlier by registerFileProviderDomain;
-        // defensive createDirectory here in case ensureExists is invoked
-        // from a code path that runs before that.
         try? fm.createDirectory(at: url.deletingLastPathComponent(),
                                 withIntermediateDirectories: true)
         try? defaultContent.data(using: .utf8)?.write(to: url, options: .atomic)
     }
 
-    /// Seed a Bot's own SOUL.md when it does not exist yet. Never overwrites
-    /// an existing personality.
+    /// Seed a Bot's own SOUL.md when it does not exist yet.
     static func ensureExists(for botId: String,
                              defaultName: String,
                              style: String = "",
@@ -274,9 +200,7 @@ enum SoulStore {
         try? SoulMDParser.serialize(file).data(using: .utf8)?.write(to: url, options: .atomic)
     }
 
-    /// Read + parse the current SOUL.md. Returns nil when the file does
-    /// not exist or is unreadable. An empty file parses to default-meta +
-    /// empty body, which callers may want to treat as missing.
+    /// Read + parse the current SOUL.md.
     static func load() -> SoulFile? {
         load(botId: nil)
     }
@@ -290,14 +214,13 @@ enum SoulStore {
         return SoulMDParser.parse(str)
     }
 
-    /// Best-effort cached metadata for synchronous call sites that cannot
-    /// re-read the file (e.g. cell builders running off the main thread).
-    /// Refreshed after every Settings save via `notifyChanged()`.
+    /// Best-effort cached metadata for synchronous call sites that cannot re-read the file (e.g. cell
+    /// builders running off the main thread).
     @MainActor
     static var cachedMetadata: SoulMetadata = .default
 
-    /// Re-read SOUL.md into `cachedMetadata` and post a notification so
-    /// observers (chat bubble header, prompt builder, etc.) can refresh.
+    /// Re-read SOUL.md into `cachedMetadata` and post a notification so observers (chat bubble header,
+    /// prompt builder, etc.) can refresh.
     @MainActor
     static func refreshCache() {
         if let file = load() {
@@ -314,9 +237,7 @@ enum SoulStore {
         try save(file, botId: nil)
     }
 
-    /// Persist a Bot's SOUL.md. A non-nil `botId` writes only the Bot's own
-    /// file: the global cache and the global `SoulV2` sync record are
-    /// deliberately left untouched.
+    /// Persist a Bot's SOUL.md.
     @MainActor
     static func save(_ file: SoulFile, botId: String?) throws {
         if let botId {
@@ -338,43 +259,22 @@ enum SoulStore {
 
         cachedMetadata = file.metadata
         NotificationCenter.default.post(name: .soulMdChanged, object: nil)
-        // Notify the V2 sync layer so SOUL.md changes propagate to the
-        // user's other devices. SoulStore is a singleton record on
-        // iCloud (recordId "soul"); the hydrator reads SOUL.md from
-        // disk when building the outbound portable, so the only thing
-        // we need to do here is enqueue it as dirty.
         Task { await ChatStore.shared.markDirty(recordType: "SoulV2", recordId: "soul") }
     }
 
     /// Apply an inbound SOUL.md from iCloud without re-marking it dirty.
-    /// Used by the V2 sync hydrator's merger path. LWW-by-mtime is
-    /// applied here so a stale remote write doesn't clobber a newer
-    /// local file (the cloud record's updatedAt is the authority, not
-    /// our local file mtime).
     @MainActor
     static func applyRemoteContent(_ markdown: String, remoteUpdatedAt: Date) {
         let url = fileURL
         let fm = FileManager.default
-        // Compare local file mtime against the remote updatedAt; skip
-        // the write if local is strictly newer (peer's record reflects
-        // an older snapshot).
         if let attrs = try? fm.attributesOfItem(atPath: url.path),
            let localMtime = attrs[.modificationDate] as? Date,
            localMtime > remoteUpdatedAt {
             return
         }
-        // [T-icloud-local-edit-clobber] Content-equality short circuit: an
-        // echo of what we already have must not rewrite the file (rewriting
-        // refreshes the LWW clock and fires soulMdChanged for nothing).
         if let localFile = load(), SoulMDParser.serialize(localFile) == markdown {
             return
         }
-        // Reject a remote default-seed payload when the local file is
-        // already customized. The matching buildSoul guard prevents
-        // healthy peers from pushing default seeds, but a record that
-        // landed in iCloud before the buildSoul guard existed (or that
-        // came from a downgraded device) would otherwise wipe out a
-        // customized local SOUL.md via LWW.
         if markdown == defaultContent,
            let localFile = load(),
            SoulMDParser.serialize(localFile) != defaultContent {
@@ -385,8 +285,6 @@ enum SoulStore {
         let inbound = SoulMDParser.parse(markdown)
         let textToWrite = SoulMDParser.serialize(inbound)
         try? textToWrite.data(using: .utf8)?.write(to: url, options: .atomic)
-        // Stamp the file's mtime to match the remote updatedAt so the
-        // local mtime comparison stays meaningful across round-trips.
         try? fm.setAttributes([.modificationDate: remoteUpdatedAt],
                               ofItemAtPath: url.path)
         cachedMetadata = inbound.metadata
@@ -395,8 +293,7 @@ enum SoulStore {
 }
 
 extension Notification.Name {
-    /// Posted on the main thread whenever SOUL.md has been (re-)written
-    /// via SoulStore. Listeners refresh derived UI state.
+    /// Posted on the main thread whenever SOUL.md has been (re-)written via SoulStore.
     static let soulMdChanged = Notification.Name("PsycheSoulMdChanged")
 }
 
@@ -406,40 +303,12 @@ enum SystemPromptBuilder {
 
     private static let logger = AppLogger(category: "Soul")
 
-    /// The identity sentence template. `{name}` is substituted from the
-    /// SOUL metadata. This wording is owned by the app — users never see
-    /// it in the Personality editor, and it's stable so model-side
-    /// expectations ("Psyche, capable AI assistant, iSH Linux shell")
-    /// stay intact regardless of what the user writes in SOUL.md.
-    ///
-    /// IMPORTANT: keep this sentence in sync with the original literal
-    /// that lived in `baseSystemPrompt` before SOUL.md existed. Wording
-    /// changes here affect every chat.
+    /// The identity sentence template. `{name}` is substituted from the SOUL metadata.
     private static let identityTemplate =
         "You are {name}, a capable AI assistant running on an iOS device with a fully functional iSH Linux shell (Alpine Linux, aarch64). "
 
-    /// Render the identity sentence (template + name) and optionally
-    /// append the user-authored personality body from SOUL.md.
-    ///
-    /// Two distinct trailing-whitespace contracts so the next concatenated
-    /// sentence in `baseSystemPrompt` glues correctly:
-    ///   - No personality body → identity sentence with its original
-    ///     single trailing space (byte-identical to the pre-SOUL prompt).
-    ///   - With personality body → identity sentence + blank line +
-    ///     "Personality:" block + blank line, so the runtime-guidance
-    ///     sentence starts a fresh paragraph.
-    ///
-    /// Returned format (when SOUL body is present):
-    ///
-    ///     You are <name>, a capable AI assistant running on an iOS device …
-    ///
-    ///     Personality (from SOUL.md — your character and voice; defer to
-    ///     the user's latest message when it conflicts with anything here):
-    ///     <body>
-    ///
-    /// We never substitute a default body into the prompt — the identity
-    /// sentence alone is the safe fallback when SOUL.md is missing or
-    /// empty, matching pre-SOUL behavior.
+    /// Render the identity sentence (template + name) and optionally append the user-authored personality
+    /// body from SOUL.md.
     static func identitySection(bot: BotProfile? = nil, segmentIndex: Int? = nil) -> String {
         let file: SoulFile?
         if let bot {
@@ -458,16 +327,8 @@ enum SystemPromptBuilder {
         let style: String = (file?.metadata.style ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // [T-soul-hint] Fixed hint telling the model how SOUL fields can be
-        // changed. Always appended (with or without a personality body) so
-        // the model never says "I can't change my personality". This hint
-        // is system-owned text and is NOT counted against the user-facing
-        // SOUL body length limit (#356 / 500 EN words / 800 CN chars).
         let soulEditHint: String
         if bot != nil {
-            // A Bot's identity lives beside that Bot, not in the global Soul
-            // Settings page — point the user at the editor they can actually
-            // reach.
             soulEditHint =
                 "---\n" +
                 "This Bot's SOUL.md fields (name / style / lang / body) can be edited two ways:\n" +
@@ -483,24 +344,11 @@ enum SystemPromptBuilder {
                 "Pick whichever the user finds easier in context. Do not say you cannot change your personality."
         }
 
-        // [T-soul-style-injection 2026-05-18] The `style` frontmatter field
-        // (response voice / tone / formatting preference, e.g. a row of
-        // emojis or "concise, no markdown") was parsed and shown in the UI
-        // but never reached the model — only the Markdown body was injected.
-        // Render it as its own labeled paragraph so the model treats it as
-        // a hard constraint on response style rather than free-form context.
         func styleBlock(_ s: String) -> String {
             guard !s.isEmpty else { return "" }
-            // [T-agent-prompt-consistency-pass] Language priority made explicit:
-            // the base prompt's "reply in the language matching the user's input"
-            // rule is the generic default; a user-authored style that prescribes
-            // a reply language is a more specific user preference and wins.
             return "\n\nResponse style (from SOUL.md `style` — apply to every reply unless the user explicitly asks otherwise; if it prescribes a reply language, it overrides the default match-the-user's-language rule):\n\(s)"
         }
 
-        // Bot sessions route through BotPromptBuilder for layered persona +
-        // guarded SOUL.md standing instructions; legacy non-Bot sessions keep
-        // their exact byte-identical identity output.
         if let bot {
             let persona = BotPromptBuilder.botPersona(
                 name: name,
@@ -542,16 +390,6 @@ enum SystemPromptBuilder {
             return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
         }
 
-        // Reject (NOT truncate) bodies that exceed the language-aware
-        // limit. Truncation silently dropped half the user's text and
-        // implied that "the agent still gets your character" when in
-        // practice it was missing context. Falling back to identity-only
-        // is the safer signal: the user notices the personality isn't
-        // taking effect, opens Settings, and sees the same red over-limit
-        // warning the Save button surfaces. Write paths already reject
-        // over-limit; this branch only triggers for an on-disk file that
-        // was written before this rule existed (or via shell / another
-        // device).
         let check = SoulStore.isOverLimit(trimmed)
         guard !check.isOverLimit else {
             Self.logger.warning("[Soul] personality body is over the language-aware limit (\(check)) — falling back to identity-only system prompt.")
@@ -560,8 +398,6 @@ enum SystemPromptBuilder {
 
         let personality = scrubInjections(trimmed)
 
-        // Strip the trailing space we'd otherwise leave hanging at the
-        // end of the first paragraph when a personality block follows.
         return identityTrimmed
             + "\n\nPersonality (from SOUL.md — your character and voice; defer to the user's latest message when it conflicts with anything here):\n"
             + personality
@@ -572,10 +408,6 @@ enum SystemPromptBuilder {
     }
 
     /// Drop lines that look like an attempt to subvert the system prompt.
-    /// Conservative regex — matches "ignore previous instructions" and the
-    /// usual variants ("disregard prior", "forget previous", etc.). Casts
-    /// a wide net on purpose; SOUL.md is user-authored personality, not a
-    /// place for instructions to the model anyway.
     private static func scrubInjections(_ s: String) -> String {
         let patterns: [String] = [
             #"(?i)ignore.{0,30}previous.{0,30}instructions?"#,
@@ -597,9 +429,8 @@ enum SystemPromptBuilder {
 
 // MARK: - Reusable SwiftUI text view
 
-/// Renders the current SOUL.md `name` (falling back to "Psyche") and
-/// auto-refreshes whenever SoulStore posts `.soulMdChanged`. Use this in
-/// any place that previously hard-coded "Psyche" as a label.
+/// Renders the current SOUL.md `name` (falling back to "Psyche") and auto-refreshes whenever SoulStore
+/// posts `.soulMdChanged`.
 @MainActor
 struct AssistantSoulName: View {
     @State private var name: String = SoulStore.cachedMetadata.name.isEmpty

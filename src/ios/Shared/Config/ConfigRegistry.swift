@@ -1,25 +1,6 @@
 import Foundation
 
 /// Single source of truth for every configurable setting in the app.
-///
-/// Add a new setting in four steps:
-///   1. Pick a dot-path id (`appearance.theme`, `browser.uaProfile`, …).
-///   2. Construct a `ConfigField` (or `ConfigCollection` for dynamic
-///      children) and register it in `ConfigRegistry+Builtins.swift`.
-///   3. Say how it reads to a person: pass `readable:` (a `ConfigReadable`
-///      — bool / enum labels / number unit / id → name …) and add its label
-///      keys to Localizable.xcstrings. [T-config-readable] This is required:
-///      the field does not compile without it, `.generic(reason:)` is the
-///      only (logged) opt-out, and ConfigReadableKeysTests fails on a label
-///      key with no zh-Hans / zh-Hant translation.
-///   4. Done — the offload bridge, confirmation sheet, audit log,
-///      revert flow, and `--help` output all derive from this registry.
-///
-/// Threading: the registry is `@MainActor` because every reader/writer
-/// closure may touch UI-bound state. Registration happens once at app
-/// launch; mutation after that is rare (only for collections whose
-/// child set changes at runtime — those work via `childIds()` not
-/// re-registration).
 @MainActor
 final class ConfigRegistry {
     static let shared = ConfigRegistry()
@@ -28,9 +9,7 @@ final class ConfigRegistry {
     private var collections: [String: ConfigCollection] = [:]
     private var didRegisterBuiltins = false
 
-    /// Idempotent. Called from `PsycheApp.onAppear`. Splitting initial
-    /// load from the singleton init avoids touching managers (whose
-    /// own init may have side effects) before the app is ready.
+    /// Idempotent.
     func registerBuiltinsIfNeeded() {
         guard !didRegisterBuiltins else { return }
         didRegisterBuiltins = true
@@ -46,37 +25,15 @@ final class ConfigRegistry {
         collections[collection.basePath] = collection
     }
 
-    /// Look up a field by path. Handles both flat fields and collection
-    /// children (`<base>.<id>.<leaf>`). Returns nil for unknown paths.
+    /// Look up a field by path.
     func resolveField(path: String) -> ConfigField? {
         if let f = fields[path] { return f }
         guard let (base, id, leaf) = Self.splitCollectionPath(path),
               let coll = collections[base] else { return nil }
-        // [T-config-path-dotted-id] Psyche#390. Match by LEAF, not by the
-        // whole path. The collection builds its canonical path from its own
-        // spelling of the id (an alias such as subagents' `general`, or the
-        // pre-#390 `~d`-escaped model id), which the caller's spelling need not
-        // equal — whole-path comparison would turn a correctly split path back
-        // into `unknown_path`. Leaves are unique within one child.
         return coll.fields(for: id).first { Self.leaf(of: $0.path) == leaf }
     }
 
-    /// [T-config-path-dotted-id] Psyche#390. Split a collection child path
-    /// into (base, id, leaf): the topic runs to the FIRST dot, the field starts
-    /// after the LAST dot, and everything in between is the entry id — dots and
-    /// slashes included.
-    ///
-    /// Before this, the path was split with `maxSplits: 2` into exactly three
-    /// parts, so an id was cut at its first dot: `models.<uuid>/mimo-v2.6-pro
-    /// .contextWindow` became id `<uuid>/mimo-v2`, leaf `6-pro.contextWindow`,
-    /// and every model id with a dot (most of them: glm-5.1, gpt-4.1, …)
-    /// answered `unknown_path`. The earlier workaround escaped dots as `~d`,
-    /// which no caller could guess; `get models` prints the raw id.
-    ///
-    /// Relies on leaves being a single segment, which every collection honours
-    /// (guarded by ConfigPathSplitTests). nil when any part would be empty or
-    /// there are fewer than two dots (`topic.entry` names an entry, not a
-    /// field). Empty segments are NOT collapsed, so `models..x` stays invalid.
+    /// Psyche#390.
     nonisolated static func splitCollectionPath(_ path: String) -> (base: String, id: String, leaf: String)? {
         guard let first = path.firstIndex(of: "."),
               let last = path.lastIndex(of: "."),
@@ -94,10 +51,7 @@ final class ConfigRegistry {
         return String(path[path.index(after: last)...])
     }
 
-    /// [T-config-path-dotted-id] Psyche#390. The `reason` for an
-    /// `unknown_path` answer, saying which part was wrong and how to find the
-    /// right one. The error code stays `unknown_path`; only the text changes.
-    /// Keep the wording in step with Android `ConfigRegistry.explainUnknownPath`.
+    /// Psyche#390.
     func explainUnknownPath(_ path: String) -> String {
         let base = path.firstIndex(of: ".").map { String(path[..<$0]) } ?? path
         let topicKnown = collections[base] != nil
@@ -113,7 +67,6 @@ final class ConfigRegistry {
         func leaves(_ id: String) -> [String] {
             coll.fields(for: id).filter { $0.access != .hidden }.map { Self.leaf(of: $0.path) }
         }
-        // The whole remainder is an entry id (dots allowed): no field given.
         let entryLeaves = leaves(rest)
         if !entryLeaves.isEmpty {
             return "'\(path)' names an entry, not a field. Append a field, e.g. \(base).\(rest).\(entryLeaves[0]). Fields: \(entryLeaves.joined(separator: ", "))."
@@ -136,9 +89,7 @@ final class ConfigRegistry {
         collections[basePath]
     }
 
-    /// [T-config-readable] Every registered field, hidden ones included, plus
-    /// one representative child's fields per collection. Used by the launch-
-    /// time readable-template validation only.
+    /// Every registered field, hidden ones included, plus one representative child's fields per collection.
     func allFieldsForValidation() -> [ConfigField] {
         var out = Array(fields.values)
         for c in collections.values {
@@ -151,8 +102,8 @@ final class ConfigRegistry {
         collections.values.sorted { $0.basePath < $1.basePath }
     }
 
-    /// All registered top-level field paths (excluding hidden), used by
-    /// `psyche-config list-all` and the `--help` topic enumerator.
+    /// All registered top-level field paths (excluding hidden), used by `psyche-config list-all` and the
+    /// `--help` topic enumerator.
     func allVisibleFieldPaths() -> [String] {
         fields.values
             .filter { $0.access != .hidden }
@@ -160,8 +111,7 @@ final class ConfigRegistry {
             .sorted()
     }
 
-    /// Topic names = unique first segments of every visible path /
-    /// collection base path. Order: alphabetical.
+    /// Topic names = unique first segments of every visible path / collection base path.
     func topics() -> [String] {
         var set = Set<String>()
         for f in fields.values where f.access != .hidden {
@@ -175,13 +125,8 @@ final class ConfigRegistry {
         return set.sorted()
     }
 
-    /// All visible fields whose path equals `<topic>` (the bare topic
-    /// name — e.g. an aggregate `providers` read-only summary) or starts
-    /// with `<topic>.`. When `topic` matches a registered collection, a
-    /// representative child's fields (using the first child id) are also
-    /// included so `topic-help <collection>` surfaces the per-child
-    /// schema instead of an empty list. Used by the per-topic `--help`
-    /// output.
+    /// All visible fields whose path equals `<topic>` (the bare topic name - e.g. an aggregate `providers`
+    /// read-only summary) or starts with `<topic>.
     func fields(forTopic topic: String) -> [ConfigField] {
         var out: [ConfigField] = fields.values.filter {
             $0.access != .hidden

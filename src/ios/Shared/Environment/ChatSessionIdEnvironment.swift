@@ -1,10 +1,6 @@
 //
 //  ChatSessionIdEnvironment.swift
-//  PsycheApp
-//
-//  SwiftUI environment key used to propagate the current chat sessionId
-//  down to nested tool sheets, media previews, and URL handlers that
-//  need it but don't otherwise receive it through init parameters.
+//  Psyche
 //
 
 import SwiftUI

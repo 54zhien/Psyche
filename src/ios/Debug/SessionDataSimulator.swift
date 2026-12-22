@@ -2,12 +2,12 @@
 import Foundation
 import Combine
 
-/// Replays session data (from "Copy Session Data" JSON) into an AIChatViewModel,
-/// simulating streaming character-by-character for testing the message list.
+/// Replays session data (from "Copy Session Data" JSON) into an AIChatViewModel, simulating streaming
+/// character-by-character for testing the message list.
 @MainActor
 final class SessionDataSimulator: ObservableObject {
 
-    /// Playback state
+    /// Playback state.
     enum State: Equatable {
         case idle
         case playing
@@ -18,17 +18,17 @@ final class SessionDataSimulator: ObservableObject {
     @Published var state: State = .idle
     @Published var progress: String = ""
 
-    /// Characters per tick during text streaming simulation
+    /// Characters per tick during text streaming simulation.
     @Published var charsPerTick: Int = 20
-    /// Tick interval in seconds
+    /// Tick interval in seconds.
     @Published var tickInterval: TimeInterval = 0.03
 
-    /// The view model being driven
+    /// The view model being driven.
     let vm: AIChatViewModel
 
-    /// Parsed messages from session JSON
+    /// Parsed messages from session JSON.
     private var parsedMessages: [ParsedMessage] = []
-    /// Current position in replay
+    /// Current position in replay.
     private var currentMessageIndex: Int = 0
     private var currentBlockIndex: Int = 0
     private var currentCharIndex: Int = 0
@@ -54,7 +54,7 @@ final class SessionDataSimulator: ObservableObject {
 
     // MARK: - Load Session Data
 
-    /// Parse "Copy Session Data" JSON format into internal representation
+    /// Parse "Copy Session Data" JSON format into internal representation.
     func loadSessionData(_ json: String) {
         guard let data = json.data(using: .utf8),
               let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -88,14 +88,12 @@ final class SessionDataSimulator: ObservableObject {
                     let block = parseToolUseBlock(name: name, input: input)
                     blocks.append(block)
                 case "tool_result":
-                    // Tool results are shown inline with the tool_use block, skip
                     break
                 default:
                     break
                 }
             }
 
-            // Parse usage if present
             var usage: TokenUsage?
             if let usageDict = entry["usage"] as? [String: Any] {
                 var u = TokenUsage()
@@ -107,7 +105,6 @@ final class SessionDataSimulator: ObservableObject {
             }
 
             if role == .user && blocks.isEmpty {
-                // User messages: combine all text parts into content
                 let content = parts.compactMap { ($0["type"] as? String == "text") ? $0["text"] as? String : nil }.joined(separator: "\n")
                 blocks = [ParsedBlock(kind: .text, content: content, toolStatus: nil)]
             }
@@ -149,23 +146,23 @@ final class SessionDataSimulator: ObservableObject {
 
     /// Available test scenarios, selectable via UITEST_SCENARIO env var.
     enum Scenario: String {
-        /// Default: mixed content with all block kinds (10 messages)
+        /// Default: mixed content with all block kinds (10 messages).
         case mixed
-        /// Many short messages for fast-scroll stress testing (30 messages)
+        /// Many short messages for fast-scroll stress testing (30 messages).
         case manyMessages
-        /// Long single response with deeply nested markdown
+        /// Long single response with deeply nested markdown.
         case longContent
-        /// Tool-heavy session with all tool types and failures
+        /// Tool-heavy session with all tool types and failures.
         case toolHeavy
-        /// Streaming-focused: many small text blocks for streaming tests
+        /// Streaming-focused: many small text blocks for streaming tests.
         case streaming
-        /// Rich travel planning session with many tables, code blocks, emoji, CJK text
+        /// Rich travel planning session with many tables, code blocks, emoji, CJK text.
         case travelPlanning
-        /// Health/sleep analysis session loaded from JSON test data
+        /// Health/sleep analysis session loaded from JSON test data.
         case healthData
     }
 
-    /// Load a built-in sample for the given scenario
+    /// Load a built-in sample for the given scenario.
     func loadBuiltinSample(scenario: Scenario = .mixed) {
         switch scenario {
         case .mixed:
@@ -182,7 +179,7 @@ final class SessionDataSimulator: ObservableObject {
             parsedMessages = Self.travelPlanningScenario()
         case .healthData:
             loadJSONScenario(named: "test-data-health")
-            return  // loadJSONScenario sets parsedMessages and progress internally
+            return
         }
         progress = "Loaded \(parsedMessages.count) messages (\(scenario.rawValue))"
         state = .idle
@@ -205,10 +202,8 @@ final class SessionDataSimulator: ObservableObject {
 
     private static func mixedScenario() -> [ParsedMessage] {
         [
-            // 1. User asks about project
             msg(.user, "Can you help me understand the project structure and fix the build error?"),
 
-            // 2. Assistant explores with shell + file read + table + code
             ParsedMessage(role: .assistant, blocks: [
                 tb("I'll explore the project structure and then look at the build error.\n\nFirst, let me examine the directory layout:"),
                 ParsedBlock(kind: .shellTool(command: "find . -name '*.swift' | head -20"), content: "find . -name '*.swift' | head -20", toolStatus: .success),
@@ -244,10 +239,8 @@ final class SessionDataSimulator: ObservableObject {
                 tb("The build error should now be resolved."),
             ], usage: nil),
 
-            // 3. User asks for more
             msg(.user, "Great, can you also add error handling and write a new test file?"),
 
-            // 4. Assistant with file write + browser + memory tools
             ParsedMessage(role: .assistant, blocks: [
                 tb("Sure! Let me check the existing test patterns first."),
                 ParsedBlock(kind: .browserTool(action: "navigate"), content: "https://developer.apple.com/documentation/xctest", toolStatus: .success),
@@ -290,10 +283,8 @@ final class SessionDataSimulator: ObservableObject {
                 """),
             ], usage: nil),
 
-            // 5. User asks about performance
             msg(.user, "How does the scroll performance look? Any concerns with large message lists?"),
 
-            // 6. Assistant with long analysis (scroll test target)
             ParsedMessage(role: .assistant, blocks: [
                 tb("""
                 Great question! Let me analyze the scroll performance characteristics:
@@ -347,10 +338,8 @@ final class SessionDataSimulator: ObservableObject {
                 """),
             ], usage: nil),
 
-            // 7. User asks to run tests
             msg(.user, "Run the tests and show me the results"),
 
-            // 8. Assistant with shell commands and results
             ParsedMessage(role: .assistant, blocks: [
                 tb("I'll run the test suite:"),
                 ParsedBlock(kind: .shellTool(command: "xcodebuild test -scheme Psyche -destination 'platform=iOS Simulator,name=iPhone 15'"), content: "xcodebuild test ...", toolStatus: .success),
@@ -373,10 +362,8 @@ final class SessionDataSimulator: ObservableObject {
                 """),
             ], usage: nil),
 
-            // 9. User wraps up
             msg(.user, "Perfect, thanks for all the help!"),
 
-            // 10. Short closing response
             ParsedMessage(role: .assistant, blocks: [
                 tb("You're welcome! The V3 message list is looking solid with proper error handling, comprehensive tests, and good scroll performance. Let me know if you need anything else."),
             ], usage: nil),
@@ -736,7 +723,6 @@ final class SessionDataSimulator: ObservableObject {
         [
             msg(.user, "Refactor the authentication module — it needs a complete rewrite"),
 
-            // Turn 1: Exploration with multiple tool calls
             ParsedMessage(role: .assistant, blocks: [
                 tb("I'll start by understanding the current auth module:"),
                 ParsedBlock(kind: .shellTool(command: "find src/ios/Auth -name '*.swift' | sort"), content: "find src/ios/Auth", toolStatus: .success),
@@ -752,7 +738,6 @@ final class SessionDataSimulator: ObservableObject {
 
             msg(.user, "Go ahead with the rewrite"),
 
-            // Turn 2: Heavy editing with some failures
             ParsedMessage(role: .assistant, blocks: [
                 tb("Starting the rewrite. First, I'll create the new token storage:"),
                 ParsedBlock(kind: .fileWriteTool(path: "src/ios/Auth/SecureTokenStore.swift"), content: "{}", toolStatus: .success),
@@ -786,7 +771,6 @@ final class SessionDataSimulator: ObservableObject {
 
             msg(.user, "What about the old files? Can we clean them up?"),
 
-            // Turn 3: More tools + info block
             ParsedMessage(role: .assistant, blocks: [
                 ParsedBlock(kind: .info, content: "Analyzing deprecated files in src/ios/Auth/", toolStatus: nil),
                 ParsedBlock(kind: .shellTool(command: "git log --oneline -5 src/ios/Auth/"), content: "git log", toolStatus: .success),
@@ -804,13 +788,11 @@ final class SessionDataSimulator: ObservableObject {
     private static func streamingScenario() -> [ParsedMessage] {
         var messages: [ParsedMessage] = []
 
-        // 5 rounds of conversation with progressively longer responses
         for round in 1...5 {
             messages.append(msg(.user, "Continue with step \(round) of the implementation"))
 
-            // Each assistant response has multiple text blocks interspersed with tool calls
             var blocks: [ParsedBlock] = []
-            let paragraphs = round + 2 // 3 to 7 text blocks per response
+            let paragraphs = round + 2
 
             for p in 1...paragraphs {
                 blocks.append(tb("""
@@ -824,7 +806,6 @@ final class SessionDataSimulator: ObservableObject {
                 - **Error handling**: Wrap async operations in do-catch with specific error types
                 """))
 
-                // Insert a tool call between some text blocks
                 if p % 2 == 0 && p < paragraphs {
                     blocks.append(ParsedBlock(
                         kind: .shellTool(command: "swift build 2>&1 | tail -5"),
@@ -843,11 +824,9 @@ final class SessionDataSimulator: ObservableObject {
     // MARK: - Scenario: Travel Planning (rich tables, CJK, emoji)
 
     private static func travelPlanningScenario() -> [ParsedMessage] {
-        // Load from bundled JSON file (Copy Session Data format)
         guard let url = Bundle.main.url(forResource: "travel-planning-session", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            // Fallback if file not bundled
             return [msg(.user, "Travel planning test data not found")]
         }
 
@@ -870,7 +849,6 @@ final class SessionDataSimulator: ObservableObject {
                 }
             }
 
-            // Parse usage
             var usage: TokenUsage?
             if let usageDict = entry["usage"] as? [String: Any] {
                 var u = TokenUsage()
@@ -902,7 +880,7 @@ final class SessionDataSimulator: ObservableObject {
 
     // MARK: - Playback Controls
 
-    /// Load all messages instantly (no streaming simulation)
+    /// Load all messages instantly (no streaming simulation).
     func loadAllInstantly() {
         vm.messages.removeAll()
         for parsed in parsedMessages {
@@ -914,7 +892,7 @@ final class SessionDataSimulator: ObservableObject {
         progress = "Loaded \(parsedMessages.count) messages instantly"
     }
 
-    /// Start streaming simulation
+    /// Start streaming simulation.
     func play() {
         guard state != .playing else { return }
         if state == .idle || state == .finished {
@@ -928,7 +906,7 @@ final class SessionDataSimulator: ObservableObject {
         startTimer()
     }
 
-    /// Pause streaming
+    /// Pause streaming.
     func pause() {
         guard state == .playing else { return }
         state = .paused
@@ -936,7 +914,7 @@ final class SessionDataSimulator: ObservableObject {
         timer = nil
     }
 
-    /// Reset to beginning
+    /// Reset to beginning.
     func reset() {
         timer?.invalidate()
         timer = nil
@@ -969,7 +947,6 @@ final class SessionDataSimulator: ObservableObject {
 
         let parsed = parsedMessages[currentMessageIndex]
 
-        // User messages appear instantly
         if parsed.role == .user {
             let msg = buildChatMessage(from: parsed, fullyLoaded: true)
             vm.messages.append(msg)
@@ -981,10 +958,8 @@ final class SessionDataSimulator: ObservableObject {
             return
         }
 
-        // Assistant messages stream block-by-block, text char-by-char
         let blocks = parsed.blocks
         guard currentBlockIndex < blocks.count else {
-            // Finished this assistant message
             if let lastMsg = vm.messages.last, lastMsg.role == .assistant {
                 lastMsg.usage = parsed.usage
             }
@@ -993,7 +968,6 @@ final class SessionDataSimulator: ObservableObject {
             currentCharIndex = 0
             progress = "Message \(currentMessageIndex)/\(parsedMessages.count)"
 
-            // If next message is also an assistant, we need a new ChatMessage
             if currentMessageIndex < parsedMessages.count {
                 return
             }
@@ -1001,7 +975,6 @@ final class SessionDataSimulator: ObservableObject {
             return
         }
 
-        // Ensure assistant ChatMessage exists
         if currentBlockIndex == 0 && currentCharIndex == 0 {
             let msg = ChatMessage(role: .assistant, content: "")
             vm.messages.append(msg)
@@ -1011,16 +984,12 @@ final class SessionDataSimulator: ObservableObject {
 
         let parsedBlock = blocks[currentBlockIndex]
 
-        // Tool blocks appear instantly
         if case .text = parsedBlock.kind {
-            // Text block: stream character by character
             if currentCharIndex == 0 {
-                // Create the block
                 let block = AssistantBlock(kind: .text, content: "")
                 currentMsg.blocks.append(block)
             }
 
-            // Add characters
             let fullContent = parsedBlock.content
             let endIndex = min(currentCharIndex + charsPerTick, fullContent.count)
             let content = String(fullContent.prefix(endIndex))
@@ -1032,12 +1001,10 @@ final class SessionDataSimulator: ObservableObject {
 
             currentCharIndex = endIndex
             if currentCharIndex >= fullContent.count {
-                // Block finished
                 currentBlockIndex += 1
                 currentCharIndex = 0
             }
         } else {
-            // Tool block: appear instantly
             let block = AssistantBlock(kind: parsedBlock.kind, content: parsedBlock.content, toolStatus: parsedBlock.toolStatus)
             currentMsg.blocks.append(block)
             vm.scrollToBottomSignal.send()

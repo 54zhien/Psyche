@@ -1,17 +1,7 @@
-// Tests for [T-ios-listsessions-perf] Phase 4 — the sidebar refresh cooldown is
-// measured from when the previous refresh FINISHED, not from when its trigger
-// arrived.
 //
-// The bug this pins down: `.throttle(for: .seconds(1))` on the .sessionDidUpdate
-// publisher looked like a rate limit but was not one. A refresh took 4.4 s
-// median / 9.1 s p90 in the profiled trace, so it always outlived its own
-// throttle window; the trailing `sessionRefreshPending` flag then re-queued a
-// run the instant the previous one returned. 63 rebuilds ran back to back with
-// a median idle gap of 2.8 s, holding the ChatStore actor busy 55% of wall time.
+//  SessionRefreshCooldownTests.swift
+//  Psyche
 //
-// Standalone (`swift SessionRefreshCooldownTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
@@ -54,10 +44,6 @@ let t0 = Date(timeIntervalSince1970: 1_000_000)
 checkEq("first ever event runs immediately",
         SessionRefreshScheduler.decide(now: t0, lastFinishedAt: nil), .runNow)
 
-// THE case that matters: the trailing pending re-run re-enters the instant
-// `lastFinishedAt` was stamped, so elapsed is ~0. It must take the FULL
-// cooldown — an earlier draft returned .runNow here and silently reopened the
-// back-to-back loop this change exists to close.
 checkEq("zero elapsed (the trailing re-run) defers the full cooldown",
         SessionRefreshScheduler.decide(now: t0, lastFinishedAt: t0), .defer(3.0))
 
@@ -65,8 +51,6 @@ checkEq("0.5 s after → defer 2.5 s",
         SessionRefreshScheduler.decide(now: t0.addingTimeInterval(0.5), lastFinishedAt: t0),
         .defer(2.5))
 
-// Float tolerance: Date arithmetic at this magnitude loses the last few bits,
-// so compare the delay rather than the case payload exactly.
 if case .defer(let d) = SessionRefreshScheduler.decide(
     now: t0.addingTimeInterval(2.999), lastFinishedAt: t0) {
     check("2.999 s after → still defers, by ~1 ms", abs(d - 0.001) < 0.01)
@@ -98,33 +82,24 @@ for ms in stride(from: 1, to: 3000, by: 7) {
 print("  ✅ all 429 sub-cooldown elapsed values yield a delay in (0, 3]")
 
 // MARK: - 2. Simulation: the old behaviour vs the new one
-//
-// Replays the trace's shape — a long agent task emitting .sessionDidUpdate
-// every ~1 s while each refresh takes 4.4 s — and counts how many rebuilds each
-// policy performs over the same wall-clock window.
 
 struct Sim {
     let refreshDuration: TimeInterval
     let notificationEvery: TimeInterval
     let window: TimeInterval
 
-    /// Old: 1 s throttle on arrival + a trailing pending flag that re-queues
-    /// the moment the run returns. The throttle never bites because the run is
-    /// longer than its window.
+    /// Old: 1 s throttle on arrival + a trailing pending flag that re-queues the moment the run returns.
     func legacyRuns() -> Int {
         var clock: TimeInterval = 0
         var runs = 0
         while clock < window {
             runs += 1
             clock += refreshDuration
-            // A notification always arrived during the run, so pending is set
-            // and the next run starts with no gap at all.
         }
         return runs
     }
 
-    /// New: after each run finishes, wait out the cooldown before the pending
-    /// re-run is allowed to start.
+    /// New: after each run finishes, wait out the cooldown before the pending re-run is allowed to start.
     func cooldownRuns(_ cooldown: TimeInterval) -> Int {
         var clock: TimeInterval = 0
         var runs = 0
@@ -164,8 +139,6 @@ check("but the sidebar still refreshes regularly (>= 35 times in 300 s)", now3 >
 print("\n▶️  responsiveness guarantees")
 check("cold start is immediate",
       SessionRefreshScheduler.decide(now: t0, lastFinishedAt: nil) == .runNow)
-// After an idle period (user reading, no agent running) the next event is also
-// immediate — the cooldown only ever applies to back-to-back churn.
 check("event after 60 s idle is immediate",
       SessionRefreshScheduler.decide(
         now: t0.addingTimeInterval(60), lastFinishedAt: t0) == .runNow)

@@ -5,8 +5,8 @@ private let logger = AppLogger(category: "AIChatVM")
 
 // MARK: - Speech Finished Delegate
 
-/// Restarts silent audio keep-alive after TTS finishes speaking,
-/// so the background audio session stays active between utterances.
+/// Restarts silent audio keep-alive after TTS finishes speaking, so the background audio session stays
+/// active between utterances.
 final class SpeechFinishedDelegate: NSObject, AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
@@ -20,46 +20,30 @@ final class SpeechFinishedDelegate: NSObject, AVSpeechSynthesizerDelegate {
 
 // MARK: - Psyche URL Capture Broker
 
-/// Shared broker for URLs captured from shell tool stdout via the OSC
-/// PsycheOpenURL marker (emitted by /usr/local/bin/psyche-open). Both
-/// `AIChatView` and `ToolLiveSheet` observe `pendingURL`; ToolLiveSheet
-/// wins when presented (it's topmost), otherwise AIChatView wins. Whoever
-/// handles it calls `consume()` which nils out `pendingURL` so the other
-/// observer doesn't fire a second sheet.
+/// Shared broker for URLs captured from shell tool stdout via the OSC PsycheOpenURL marker (emitted by
+/// /usr/local/bin/psyche-open).
 @MainActor
 final class PsycheOpenURLBroker: ObservableObject {
     static let shared = PsycheOpenURLBroker()
     @Published var pendingURL: URL?
-    /// True while `ToolLiveSheet` is on-screen. When set, `AIChatView`
-    /// skips auto-presenting *web* URLs so ToolLiveSheet can show the
-    /// preview nested on top of itself instead. `psyche://` resource
-    /// previews are still dispatched by AIChatView because ToolLiveSheet
-    /// cannot host image/markdown/QuickLook sheets.
+    /// True while `ToolLiveSheet` is on-screen.
     @Published var toolSheetVisible: Bool = false
-    /// True while the full-screen interactive iSH terminal
-    /// (`ISHTerminalView` under `.fullScreenCover`) is on-screen. AIChatView
-    /// skips auto-presenting web URLs when this is set so its own
-    /// `.sheet(item: $safariURL)` doesn't fight the fullScreenCover (which
-    /// would dismiss the terminal before presenting). The terminal has its
-    /// own `.sheet(item: $linkPreviewURL)` which takes responsibility.
+    /// True while the full-screen interactive iSH terminal (`ISHTerminalView` under `.fullScreenCover`) is
+    /// on-screen.
     @Published var terminalVisible: Bool = false
     private init() {}
 
     func offer(_ url: URL) { pendingURL = url }
     func consume() { pendingURL = nil }
 
-    /// Schemes that `psyche-open` may emit and that the host knows how to
-    /// route. `http`/`https`/`about` → WKWebView preview, `psyche` → built-in
-    /// file preview via `handlePsycheURLTap`.
+    /// Schemes that `psyche-open` may emit and that the host knows how to route. `http`/`https`/`about` →
+    /// WKWebView preview, `psyche` → built-in file preview via `handlePsycheURLTap`.
     nonisolated static func isSupportedScheme(_ scheme: String?) -> Bool {
         guard let s = scheme?.lowercased() else { return false }
         return s == "http" || s == "https" || s == "about" || s == "psyche"
     }
 
-    /// True for schemes that render as an in-chat WKWebView (safariURL /
-    /// ToolLiveSheet.linkPreviewURL). `psyche://` resources render as
-    /// full-screen file previews instead and must be dispatched by
-    /// AIChatView even when a tool sheet is on top.
+    /// True for schemes that render as an in-chat WKWebView (safariURL / ToolLiveSheet.linkPreviewURL).
     nonisolated static func isWebScheme(_ scheme: String?) -> Bool {
         guard let s = scheme?.lowercased() else { return false }
         return s == "http" || s == "https" || s == "about"
@@ -68,18 +52,10 @@ final class PsycheOpenURLBroker: ObservableObject {
 
 // MARK: - Psyche URL Marker Parser
 
-/// Recognises the OSC 1337 `PsycheOpenURL` escape sequence emitted by the
-/// rootfs shim at `/usr/local/bin/psyche-open` (see default_mount). The shim
-/// replaces `xdg-open`, `sensible-browser`, etc. Whenever an in-sandbox
-/// command tries to open a URL, it prints:
-///
-///     ESC ] 1337 ; PsycheOpenURL = <url> BEL
-///
-/// which this parser strips from the displayed shell output and returns
-/// as a list of URLs to present in the in-app WKWebView preview.
+/// Recognises the OSC 1337 `PsycheOpenURL` escape sequence emitted by the rootfs shim at
+/// `/usr/local/bin/psyche-open` (see default_mount).
 enum PsycheURLMarker {
-    /// ESC ] 1337 ; PsycheOpenURL = ... BEL
-    /// Also accepts ST (ESC \) as terminator for robustness.
+    /// ESC ] 1337 ; PsycheOpenURL = ...
     static let pattern = "\u{1B}\\]1337;PsycheOpenURL=([^\u{07}\u{1B}]*)(?:\u{07}|\u{1B}\\\\)"
 
     /// Returns (cleaned text with markers removed, captured URL strings).

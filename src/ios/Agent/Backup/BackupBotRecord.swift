@@ -1,14 +1,6 @@
 //
 //  BackupBotRecord.swift
-//  Psyche - wire record for the `bots` backup category (Agent/Backup)
-//
-//  The package is a versioned cross-platform format, so a Bot is written as its
-//  own record rather than by encoding `BotProfile` directly: the on-disk shape
-//  must not drift with an internal model, and §2.2 says a reader ignores unknown
-//  fields and defaults missing ones. Every field that is not structurally
-//  required therefore decodes with `decodeIfPresent`.
-//
-//  Foundation-only (plus BotModels) so it typechecks standalone via swiftc.
+//  Psyche
 //
 
 import Foundation
@@ -51,7 +43,6 @@ struct BackupBotRecord: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        // Only the identity is required: a record with no id cannot be placed.
         id = try c.decode(String.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
         accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex)
@@ -72,10 +63,6 @@ struct BackupBotRecord: Codable, Equatable {
     }
 
     /// The profile to persist locally.
-    ///
-    /// `isMain` is only honoured for the stable Main Bot id: the Main Bot is
-    /// permanent and unique, so a package must not be able to mint a second
-    /// one (or demote the real one) by carrying a different flag.
     func makeProfile() -> BotProfile {
         BotProfile(
             id: id,

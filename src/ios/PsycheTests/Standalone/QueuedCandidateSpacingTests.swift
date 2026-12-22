@@ -1,29 +1,4 @@
 #!/usr/bin/env swift
-// [T-queued-candidate-spacing] With "<name> is thinking…" on screen, a prompt
-// sent as a queued candidate (dashed bubble with a withdraw button) made the
-// rows close up: the "is thinking…" row sat directly under the last tool row
-// with no gap, and when that row was not drawn the candidate bubble itself
-// touched the tool row.
-//
-// Root cause: the list decided "this is the message in progress" by
-// `messages.last`. A queued candidate is appended to `messages` at once, so
-// from that moment the reply still being written was not "last" any more:
-//   - its footer was seeded as a quiet footer (hug = no gap above it);
-//   - it left the streaming ranges (the second rule that keeps that gap),
-//     unless a tool happened to be running;
-//   - the next bridge refresh switched its "active" flag off.
-// And an EMPTY hugging footer added no gap after itself either, so whatever
-// followed it touched the reply.
-//
-// Fix: one rule for "the message in progress" - the last message that is not
-// a queued candidate (LiveTail) - used by the bridge, the footer seed and the
-// streaming ranges; and an empty hugging footer hands on the gap the row above
-// withheld for it (MessageRowGap).
-//
-// [1] runs the two shipping rules against a model of the list's layout pass.
-// [2] pins the wiring in the shipping sources.
-//
-// Run: swift QueuedCandidateSpacingTests.swift
 import Foundation
 
 var failures = 0
@@ -42,8 +17,8 @@ func source(_ rel: String) -> String {
 func code(_ src: String) -> String {
     src.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
 }
-/// The body of the function / block that starts with `header`, up to the next
-/// line that starts a sibling declaration at the same indentation.
+/// The body of the function / block that starts with `header`, up to the next line that starts a
+/// sibling declaration at the same indentation.
 func block(_ src: String, _ header: String) -> String {
     guard let r = src.range(of: header) else { return "" }
     let indent = String(header.prefix { $0 == " " })
@@ -295,8 +270,6 @@ check("live message ids start from the live tail, not messages.last",
 check("the streaming ranges are built from those ids",
       snapshot.contains("let streamingIds = Array(Self.liveAssistantMessageIds(messages: messages,"))
 
-// [T-interrupt-banner-gap] The policy moved to `isFooterProminent`
-// (+FooterHeight), shared by the snapshot seed and updateBridge.
 let footerHeight = source(V3 + "Coordinator/MessageListV3Coordinator+FooterHeight.swift")
 check("the footer seed calls the live tail's typing row prominent (no hug, full gap)",
       footerHeight.contains("let isLiveTail = Self.liveTailMessage(in: messages)?.id == footerMsgId\n            let isActive = isLiveTail && vm.isProcessing\n                && (footerMsg?.shouldShowTypingIndicator ?? false)")

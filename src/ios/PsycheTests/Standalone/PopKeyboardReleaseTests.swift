@@ -1,23 +1,12 @@
-// [T-pop-keyboard-flash-home] iOS 16: leaving a chat with the keyboard up
-// flashed a keyboard fragment in the middle of the home list after the pop.
 //
-// The keyboard was only released in onDisappear, which fires after the
-// navigation transition finishes, so its dismiss animation played over the
-// home screen. A child view controller now releases it from viewWillDisappear,
-// when the pop starts. onDisappear keeps its own release as the backstop.
-// Round 2 (device log, iOS 16.1): ending editing alone was undone mid-pop —
-// `inputFocused` stayed true and the composer's focus sync re-called
-// becomeFirstResponder. The hook now clears the focus state too, and the focus
-// sync refuses to re-focus while the page is being popped / dismissed.
-// Round 3: timing now matches iMessage (see the timing model below).
+//  PopKeyboardReleaseTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift PopKeyboardReleaseTests.swift`
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -41,8 +30,6 @@ let chat = chatViewSource()
 let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].compactMap { try? String(contentsOf: root.appendingPathComponent("Views/Chat/" + $0), encoding: .utf8) }.joined(separator: "\n")
 check("source found", !chat.isEmpty)
 
-// Round 3 (screen recording vs iMessage): iMessage keeps the keyboard still
-// while the back swipe drags and dismisses it only once the pop commits.
 print("\n▶️  timing model")
 enum Pop { case button, swipe(committed: Bool) }
 func releases(_ p: Pop) -> (atStart: Bool, atLift: Bool) {
@@ -72,27 +59,17 @@ check("onDisappear keeps its own release as the backstop",
       chat.contains("chat onDisappear — released a lingering first responder"))
 
 check("hook clears the focus state through the channel (no view capture)",
-      // [T-pop-keyboard-late-autofocus] The hook now also latches the page as
-      // leaving (PageLeaveLatch) before releasing focus.
       chat.contains(".background(ViewWillDisappearHook(action: { [composerActions, composerAttachmentPanel, pageLeaveLatch] in\n            pageLeaveLatch.markLeaving()\n            composerAttachmentPanel.cancel()\n            _ = composerActions.send(.releaseFocus)"))
 check("channel handles releaseFocus", chat.contains("case .releaseFocus: inputFocused = false; return true"))
 check("focus sync skips re-focus while the page is leaving",
       bar.contains("if w.isMovingFromParent || w.isBeingDismissed { return (true, w.transitionCoordinator) }")
       && bar.contains("skipping becomeFirstResponder — page is leaving"))
 
-// Round 4 (device log 21:52:40): UIKit resigns the text view when a back
-// swipe STARTS; isMovingFromParent is still false during the drag, so the
-// focus sync re-focused → keyboard down/up on every swipe.
-// Round 6 (lldb): the controller-chain test returned false mid-swipe on
-// iOS 16.1, so the refocus still went through; the check is view-based now.
 check("focus sync skips the page the transition is leaving (view-based)",
       bar.contains("for tc in [w.transitionCoordinator, w.navigationController?.transitionCoordinator].compactMap({ $0 }) {")
       && bar.contains("view.isDescendant(of: from)"))
 check("refocus decision is logged", bar.contains("[updateUIView] refocus check leaving="))
 
-// Round 7 (device log 22:49:20): at the resign leaving=true, but 100 ms later
-// the binding was true again and a fresh leaving check in the async refocus
-// said false. The decision is latched at resign time instead.
 print("\n▶️  latched hold model")
 final class Hold {
     var hold = false, focused = true, restored = false
@@ -103,7 +80,7 @@ final class Hold {
 do {
     let h = Hold()
     h.externalResign(leaving: true)
-    h.asyncRefocus(leavingNow: false)      // the case the device hit
+    h.asyncRefocus(leavingNow: false)
     check("hold blocks the refocus even when the late check says 'not leaving'", !h.focused)
     h.transitionEnded(cancelled: true)
     check("a cancelled swipe restores focus and drops the hold", h.focused && h.restored && !h.hold)
@@ -120,9 +97,6 @@ check("a cancelled swipe gets its focus back",
       bar.contains("guard context.isCancelled, let tv, let coordinator,")
       && bar.contains("tv.window != nil, !tv.isFirstResponder else { return }"))
 
-// Round 5 (lldb, iOS 16.1): SwiftUI's hosting controller resigns the text view
-// from viewWillDisappear at swipe start, and the LEVEL-triggered focus sync
-// (`closure #1 in updateUIView` → becomeFirstResponder ×2) forced it back.
 print("\n▶️  edge-triggered focus sync model")
 final class Sync {
     var binding = true, focused = true, last: Bool? = true, becomeCalls = 0
@@ -134,8 +108,8 @@ final class Sync {
 }
 do {
     let s = Sync()
-    s.focused = false          // SwiftUI resigns at swipe start
-    s.update()                 // binding still true, unchanged → no fight
+    s.focused = false
+    s.update()
     check("resign by someone else is not reverted by the next update", !s.focused && s.becomeCalls == 0)
     let t = Sync(); t.externalResign(); t.update()
     check("external resign is written back to the binding", !t.binding && !t.focused)

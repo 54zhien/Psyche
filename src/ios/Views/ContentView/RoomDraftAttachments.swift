@@ -1,14 +1,6 @@
 //
 //  RoomDraftAttachments.swift
-//  Psyche - Draft attachments for the group-room composer
-//
-//  The room composer stages picked files in `Caches/RoomDraftAttachments`
-//  while the user is composing, mirroring the main chat's composer cache. At
-//  send time `RoomDraftAttachmentImporter.persist` copies the ready drafts into
-//  `BotRoomAttachmentStorage` (Application Support, one folder per room) so
-//  they survive cache purges and can be handed to member Bots. Unsent drafts
-//  and the cache copies are removed when the message is sent or the room is
-//  left.
+//  Psyche
 //
 
 import Foundation
@@ -19,9 +11,7 @@ import UniformTypeIdentifiers
 
 // MARK: - Importer
 
-/// Stateless file work for room attachments. Async methods run off the main
-/// actor (`nonisolated` async), so none of the image decoding or file copying
-/// blocks the UI.
+/// Stateless file work for room attachments.
 enum RoomDraftAttachmentImporter {
     private static let draftDirectoryName = "RoomDraftAttachments"
 
@@ -39,8 +29,7 @@ enum RoomDraftAttachmentImporter {
 
     // MARK: Draft Cache Cleanup
 
-    /// Removes one draft cache file. Ignores anything outside the draft
-    /// directory (loading placeholders use `/dev/null` as their dummy URL).
+    /// Removes one draft cache file.
     static func removeDraftFile(at url: URL) {
         let directory = draftDirectoryURL.standardizedFileURL.path
         let path = url.standardizedFileURL.path
@@ -56,9 +45,7 @@ enum RoomDraftAttachmentImporter {
 
     // MARK: Photo Library
 
-    /// Loads one selected `PHAsset` into the room draft cache. The returned
-    /// attachment keeps `id` so the composer can replace its loading
-    /// placeholder in place; failures come back as `.failed` with the same id.
+    /// Loads one selected `PHAsset` into the room draft cache.
     static func loadPhotoLibraryAsset(_ asset: PHAsset, id: UUID) async -> InputAttachment {
         let originalName = PHAssetResource.assetResources(for: asset).first?.originalFilename
         let originalDate = asset.creationDate
@@ -111,8 +98,7 @@ enum RoomDraftAttachmentImporter {
 
     // MARK: Camera / Files
 
-    /// Writes JPEG bytes from the camera sheet into the draft cache. Runs off
-    /// the main actor so encoding/writing never stalls the live preview.
+    /// Writes JPEG bytes from the camera sheet into the draft cache.
     static func storeImageData(
         _ data: Data,
         fileExtension: String? = nil,
@@ -131,8 +117,7 @@ enum RoomDraftAttachmentImporter {
         )
     }
 
-    /// Copies a document picked in Files into the draft cache. Starts and
-    /// stops its own security-scoped access; returns nil on any copy failure.
+    /// Copies a document picked in Files into the draft cache.
     static func importFile(from url: URL) async -> InputAttachment? {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -172,9 +157,7 @@ enum RoomDraftAttachmentImporter {
 
     // MARK: Persistence
 
-    /// Copies ready draft files into `BotRoomAttachmentStorage` for `roomId`,
-    /// preserving attachment order. Failed/missing drafts are skipped. Metadata
-    /// (pixel size for images, duration for videos) is read off the main actor.
+    /// Copies ready draft files into `BotRoomAttachmentStorage` for `roomId`, preserving attachment order.
     static func persist(
         _ attachments: [InputAttachment],
         roomId: String
@@ -402,9 +385,7 @@ enum RoomDraftAttachmentImporter {
         return BotRoomAttachmentStorage.mimeType(forFileName: fileName)
     }
 
-    /// Reads the pixel dimensions from an image file without decoding its
-    /// pixels. EXIF orientations 5–8 rotate by 90°, so width/height are swapped
-    /// to report the displayed size.
+    /// Reads the pixel dimensions from an image file without decoding its pixels.
     private static func imagePixelSize(at url: URL) -> (width: Int, height: Int)? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary),
@@ -424,11 +405,7 @@ enum RoomDraftAttachmentImporter {
 
 // MARK: - Draft Store
 
-/// Main-actor owner of the room composer's in-progress attachments. Mirrors
-/// the placeholder lifecycle of the main chat: photo-library picks append
-/// `.loading` chips in selection order and resolve each in place (`.ready` or
-/// `.failed`) as its bytes arrive. `BotRoomChatView` observes the published
-/// list for the chips and send gating.
+/// Main-actor owner of the room composer's in-progress attachments.
 @MainActor
 final class RoomDraftAttachmentStore: ObservableObject {
     @Published private(set) var attachments: [InputAttachment] = []
@@ -445,9 +422,8 @@ final class RoomDraftAttachmentStore: ObservableObject {
         attachments.filter { $0.loadState == .ready }
     }
 
-    /// Appends loading placeholders for `assets` immediately, then loads them
-    /// concurrently off the main actor and replaces each placeholder in place
-    /// so the selection order is preserved.
+    /// Appends loading placeholders for `assets` immediately, then loads them concurrently off the main
+    /// actor and replaces each placeholder in place so the selection order is preserved.
     func importPhotoLibraryAssets(_ assets: [PHAsset]) {
         guard !assets.isEmpty else { return }
         struct PhotoImportEntry {
@@ -482,8 +458,6 @@ final class RoomDraftAttachmentStore: ObservableObject {
                     if let index = self.attachments.firstIndex(where: { $0.id == id }) {
                         self.attachments[index] = resolved
                     } else {
-                        // The chip was removed (or the draft cleared) while the
-                        // asset was still loading — discard the late result.
                         RoomDraftAttachmentImporter.removeDraftFile(at: resolved.cacheURL)
                     }
                 }
@@ -491,9 +465,7 @@ final class RoomDraftAttachmentStore: ObservableObject {
         }
     }
 
-    /// Copies Files-app documents into the draft cache one at a time,
-    /// preserving picker order. The copies and security-scoped access run off
-    /// the main actor; only the `attachments` append hops back here.
+    /// Copies Files-app documents into the draft cache one at a time, preserving picker order.
     func importFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         Task { @MainActor [weak self] in
@@ -518,8 +490,8 @@ final class RoomDraftAttachmentStore: ObservableObject {
         }
     }
 
-    /// Downsample/encode the camera capture on the main actor (must match the
-    /// main chat's JPEG path) and append it as a ready draft once written.
+    /// Downsample/encode the camera capture on the main actor (must match the main chat's JPEG path) and
+    /// append it as a ready draft once written.
     func addCameraPhoto(_ image: UIImage, originalDate: Date = Date()) {
         guard let data = AIChatViewModel.downsampledCameraJPEG(image) else {
             PsycheToast.show(
@@ -559,16 +531,15 @@ final class RoomDraftAttachmentStore: ObservableObject {
         RoomDraftAttachmentImporter.removeDraftFile(at: attachment.cacheURL)
     }
 
-    /// Empties the draft list for sending without deleting its cache files —
-    /// the caller persists them first, then calls `removeDraftFiles`.
+    /// Empties the draft list for sending without deleting its cache files - the caller persists them
+    /// first, then calls `removeDraftFiles`.
     func takeAllForSend() -> [InputAttachment] {
         let all = attachments
         attachments.removeAll()
         return all
     }
 
-    /// Discards unsent drafts and deletes their cache files (leaving the room
-    /// or tearing down the view).
+    /// Discards unsent drafts and deletes their cache files (leaving the room or tearing down the view).
     func cleanup() {
         let all = attachments
         attachments.removeAll()

@@ -1,17 +1,6 @@
 import Foundation
 
 /// Persistence encoding for `ThinkingWireFormat` / `ThinkingRule`.
-///
-/// [T-thinking-rules-phase2] Written by hand rather than synthesised, deliberately.
-/// Synthesised enum Codable keys off the CASE DECLARATION ORDER, so reordering cases —
-/// an ordinary-looking refactor — silently reinterprets every persisted row as a
-/// different format. This encoding is keyed by an explicit stable `kind` string, so
-/// cases can be added or reordered freely and old rows keep their meaning.
-///
-/// Unknown `kind` values decode to nil rather than throwing: a rule written by a NEWER
-/// build must not make an older build fail to read the whole table. The caller drops
-/// such rows (and logs), matching how `ProviderType.decoded` degrades an unknown
-/// provider type to `.unsupported` instead of losing the instance.
 extension ThinkingWireFormat {
 
     private enum Kind: String {
@@ -63,7 +52,7 @@ extension ThinkingWireFormat {
         }
     }
 
-    /// Inverse of `persistedJSON`. Returns nil for an unrecognised or malformed payload.
+    /// Inverse of `persistedJSON`.
     static func fromPersistedJSON(_ obj: [String: Any]) -> ThinkingWireFormat? {
         guard let raw = obj["kind"] as? String, let kind = Kind(rawValue: raw) else { return nil }
         switch kind {
@@ -96,8 +85,8 @@ extension ThinkingWireFormat {
         }
     }
 
-    /// Short human-readable summary, used as the rule row's subtitle in the UI so a user
-    /// can tell rules apart without opening each one.
+    /// Short human-readable summary, used as the rule row's subtitle in the UI so a user can tell rules
+    /// apart without opening each one.
     var displaySummary: String {
         switch self {
         case .omitEverything:

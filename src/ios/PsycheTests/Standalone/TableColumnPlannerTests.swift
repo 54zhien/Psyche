@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-table-width-by-content] Markdown table column widths follow content.
-//
-// User-decided design (replaces T-table-two-plus-peek, whose equal per-column
-// cap made a column with 3× the text as narrow as its neighbour): each column
-// gets a hard minimum (floor 80 / longest Latin word), a comfortable width
-// (35% of the viewport, or its content if shorter) and its natural one-line
-// width. Fits on one line → spread in proportion to content; comfortable
-// widths fit → CSS auto-layout split filling the viewport; otherwise scroll
-// with each column ≤ 70% of the viewport and the next column peeking in.
-// Invariant: a column with more text is never narrower. Cells are top-aligned;
-// widths only grow while a table streams.
-//
-// Compiles the real `TableColumnPlanner` block out of the markdown module
-// (Views/Chat/Markdown/Attachments/Table/TableLayoutPlanning.swift)
-// (between `// BEGIN TableColumnPlanner` and `// END TableColumnPlanner`) with a
-// harness, so the shipping code is what's tested.
-//
-// Run: swift TableColumnPlannerTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -50,9 +32,6 @@ guard let planner = between(view, "// BEGIN TableColumnPlanner", "// END TableCo
     print("❌ planner block not found"); exit(1)
 }
 
-// Column measurements mirror computeLayout: natural = text + 16 padding (2 × cellPaddingH 8) + 12,
-// minUnbreakable = longest Latin word + 16 + 4. The planner itself is padding-agnostic. Values are realistic for the
-// 17pt system font (≈17pt per CJK glyph, ≈8.5pt per Latin char).
 let harness = """
 import Foundation
 import CoreGraphics
@@ -254,14 +233,10 @@ check("streaming floor applied only to persisted, streamed layouts",
 check("streamed tables bypass the shared layout cache both ways",
       view.contains("if !hasStreamingUpdates, let shared = Self.sharedLayoutCache[sharedKey]")
       && view.contains("if !hasStreamingUpdates { Self.storeSharedLayout(layout, key: sharedKey) }"))
-// [T-table-layout-true-width] The 25% HangFix reuse is gone; cross-width reuse
-// now goes through TableLayoutReuse (see TableLayoutWidthTests), which keeps
-// this guarantee.
 check("layout reuse never makes a fitting table overflow",
       view.contains("return !(fitItsWidth && layoutTableWidth > width + 0.5)")
       && view.contains("TableLayoutReuse.canReuse(layoutWidth: cached.width, layoutTableWidth: cached.tableWidth, for: width)"))
 check("cells are top-aligned (no centering left)", !view.contains("(rowHeight - textSize.height) / 2") && !view.contains("(rowHeight - ts.height) / 2"))
-// [T-table-stream-row-height] The streaming row re-measures its own height.
 check("update() re-measures rows whose text changed at the cached widths",
       view.contains("where rowIdx >= cachedCellChars.count || cachedCellChars[rowIdx] != current[rowIdx] {")
       && view.contains("let h = measuredRowHeight(rowIdx: rowIdx, row: row, columnWidths: cached.columnWidths)"))

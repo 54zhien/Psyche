@@ -141,13 +141,11 @@ enum BotAPITriggerDispatcherChecks {
             expect(completed?.createdAt == created?.createdAt, "completed update preserves createdAt")
             expect(store.record(botId: "bot-a", threadId: "thread-1")?.state == .completed(reply: "line one\nline two"), "completed lookup matches")
 
-            // Empty reply is valid (turn produced no visible text).
             _ = store.setState(botId: "bot-a", threadId: "thread-2", state: .completed(reply: ""))
             expect(store.record(botId: "bot-a", threadId: "thread-2")?.state == .completed(reply: ""), "empty completed reply decodes")
 
             expect(fm.fileExists(atPath: roundtripFile.path), "mutations write threads.json")
 
-            // On-disk shape: status strings + reply + timestamps.
             if let object = decodeObject(at: roundtripFile),
                let records = object["records"] as? [[String: Any]] {
                 expect(object["version"] as? Int == 1, "file carries schema version 1")
@@ -162,7 +160,6 @@ enum BotAPITriggerDispatcherChecks {
                 expect(false, "threads.json is valid JSON with a records array")
             }
 
-            // Reload with a fresh instance: persisted state must be identical.
             let beforeReload = store.allRecords()
             let reloaded = makeStore(roundtripFile, clock: clock)
             let afterReload = reloaded.allRecords()
@@ -171,7 +168,6 @@ enum BotAPITriggerDispatcherChecks {
             expect(reloaded.record(botId: "bot-a", threadId: "thread-2")?.state == .completed(reply: ""), "reloaded empty reply matches")
             expect(reloaded.record(botId: "bot-b", threadId: "thread-1") == nil, "records are scoped by botId")
 
-            // Remove is scoped + persisted.
             expect(reloaded.remove(botId: "bot-a", threadId: "thread-1") == true, "remove reports removal")
             expect(reloaded.remove(botId: "bot-a", threadId: "thread-1") == false, "second remove is a no-op")
             expect(reloaded.record(botId: "bot-a", threadId: "thread-1") == nil, "removed record is gone")
@@ -220,8 +216,6 @@ enum BotAPITriggerDispatcherChecks {
             expect(false, "corrupt original file still exists after load")
         }
 
-        // A later mutation recovers by atomically replacing the corrupt file,
-        // while the backup remains available.
         _ = corruptStore.setState(botId: "bot", threadId: "t", state: .working)
         let recovered = makeStore(corruptFile, clock: corruptClock)
         expect(recovered.record(botId: "bot", threadId: "t")?.state == .working, "mutation after corrupt load writes a readable file")
@@ -284,7 +278,6 @@ enum BotAPITriggerDispatcherChecks {
         expect(ttlStore.record(botId: "bot", threadId: "working") == nil, "working record expires after 1h")
         expect(ttlStore.record(botId: "bot", threadId: "approval") == nil, "needsApproval record expires after 1h")
         expect(ttlStore.record(botId: "bot", threadId: "completed")?.state == .completed(reply: "done"), "completed record survives while active records expire")
-        // Query-time pruning is persisted: a fresh store sees only the completed record.
         let ttlReloaded = makeStore(ttlFile, clock: ttlClock)
         expect(ttlReloaded.allRecords().count == 1, "expired active records are pruned on disk")
         expect(ttlReloaded.allRecords().first?.threadId == "completed", "only completed record remains after active TTL")
@@ -294,7 +287,6 @@ enum BotAPITriggerDispatcherChecks {
         expect(ttlReloaded.allRecords().isEmpty, "all records eventually expire")
         expect(makeStore(ttlFile, clock: ttlClock).allRecords().isEmpty, "expiry persisted on disk")
 
-        // Stay-active touch extends TTL from the latest update.
         let touchDir = makeDirectory("touch")
         let touchFile = touchDir.appendingPathComponent("threads.json")
         let touchClock = ThreadStoreTestClock(Date(timeIntervalSince1970: 2_100_000_000))
@@ -307,7 +299,6 @@ enum BotAPITriggerDispatcherChecks {
         touchClock.advance(1801)
         expect(touchStore.record(botId: "bot", threadId: "t") == nil, "record expires 1h after last update")
 
-        // pruneExpired reports removals and keeps live records.
         let pruneDir = makeDirectory("prune")
         let pruneFile = pruneDir.appendingPathComponent("threads.json")
         let pruneClock = ThreadStoreTestClock(Date(timeIntervalSince1970: 2_200_000_000))
@@ -346,7 +337,6 @@ enum BotAPITriggerDispatcherChecks {
         expect(capStore.record(botId: "bot", threadId: "t001") != nil, "second-oldest record survives first eviction")
         expect(capStore.record(botId: "bot", threadId: "t100")?.state == .working, "new record is retained")
 
-        // Touching t001 makes it newest, so t002 becomes the next eviction.
         capClock.advance(1)
         _ = capStore.setState(botId: "bot", threadId: "t001", state: .completed(reply: "updated"))
         capClock.advance(1)
@@ -378,7 +368,6 @@ enum BotAPITriggerDispatcherChecks {
         _ = orderStore.setState(botId: "bot", threadId: "newest", state: .working, at: base.addingTimeInterval(30))
         let ordered = orderStore.allRecords().map(\.threadId)
         expect(ordered == ["newest", "middle", "oldest"], "explicit `at` timestamps order records newest first")
-        // All three are still within the active TTL relative to the clock (base).
         expect(orderStore.record(botId: "bot", threadId: "newest")?.updatedAt == base.addingTimeInterval(30), "explicit `at` timestamp is persisted")
 
         if failures > 0 {

@@ -1,19 +1,13 @@
 //
 //  BotRoomModels.swift
-//  Psyche - Multi-Bot Group Room Domain Models & Validation (Agent/Bots)
-//
-//  Foundation-only on purpose: this file must typecheck on its own via
-//  `xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift src/ios/Agent/Bots/BotRoomEngine.swift src/ios/Agent/Bots/BotRoomModels.swift ...`,
-//  so it may not reference UIKit / SwiftUI / SQLite3 / Providers anywhere.
+//  Psyche
 //
 
 import Foundation
 
 // MARK: - Room Context Preferences (advanced settings)
 
-/// Persisted per-room context/compaction preferences. Mirrors the upstream
-/// `context.roomCompactAt` (default 0.9) and `context.roomSessions` settings
-/// while remaining self-contained so `BotRoomModels.swift` stays standalone.
+/// Persisted per-room context/compaction preferences.
 struct BotRoomContextPreferences: Codable, Equatable, Sendable {
     static let defaultCompactAt: Double = 0.9
     static let maxCompactAt: Double = 10_000_000
@@ -205,9 +199,8 @@ struct BotRoomThreadClose: Codable, Equatable, Sendable {
     }
 }
 
-/// Thread-safe per-(thread, bot) turn-level override tracker adapted from
-/// upstream `room-turn-level.ts`. The level is an opaque approval-mode label
-/// because Psyche's runtime seam does not yet carry a typed approval mode.
+/// Thread-safe per-(thread, bot) turn-level override tracker adapted from upstream
+/// `room-turn-level.ts`.
 final class BotRoomTurnLevelTracker: @unchecked Sendable {
     private struct Entry {
         let level: String
@@ -221,8 +214,8 @@ final class BotRoomTurnLevelTracker: @unchecked Sendable {
         "\(threadId)\u{0}\(botId)"
     }
 
-    /// Registers a level for the current turn and returns a release closure
-    /// that clears it only if no newer turn replaced it.
+    /// Registers a level for the current turn and returns a release closure that clears it only if no newer
+    /// turn replaced it.
     func dispatched(threadId: String, botId: String, level: String) -> () -> Void {
         let token = UUID()
         let entry = Entry(level: level, token: token)
@@ -292,8 +285,8 @@ enum BotRoomTurnTimeout {
         return value
     }
 
-    /// Mirrors upstream `parseConversationTurnTimeout`: null clears the
-    /// override, a whole number inside 1...1440 sets it, anything else errors.
+    /// Mirrors upstream `parseConversationTurnTimeout`: null clears the override, a whole number inside
+    /// 1...1440 sets it, anything else errors.
     static func parseConversationTurnTimeout(_ value: Any?) -> ParseResult {
         if value == nil || value is NSNull {
             return .ok(nil)
@@ -329,8 +322,7 @@ enum BotRoomTurnTimeout {
         return .failure(parseErrorMessage)
     }
 
-    /// Effective room turn timeout: a valid per-room override wins, otherwise
-    /// the global/group setting.
+    /// Effective room turn timeout: a valid per-room override wins, otherwise the global/group setting.
     static func effectiveRoomTurnTimeoutMinutes(global: Int?, override: Int?) -> Int? {
         if let override, isValidMinutes(override) {
             return override
@@ -351,9 +343,7 @@ enum BotRoomTurnTimeout {
     }
 }
 
-/// Pure, clock-injectable deadline math adapted from upstream
-/// `room-turn-timeout.ts`. Callers drive it with wall-clock timestamps so it
-/// remains testable without timers.
+/// Pure, clock-injectable deadline math adapted from upstream `room-turn-timeout.ts`.
 struct BotRoomTurnDeadlineModel: Equatable, Sendable {
     let limitMs: Int
     var progressAt: TimeInterval
@@ -420,13 +410,11 @@ struct BotRoomTurnDeadlineModel: Equatable, Sendable {
         lookedAt = time
     }
 
-    /// Discounts time the app was suspended (a look gap larger than the
-    /// suspended-look budget) and reports whether the deadline has fired.
+    /// Discounts time the app was suspended (a look gap larger than the suspended-look budget) and reports
+    /// whether the deadline has fired.
     mutating func look(at time: TimeInterval) -> Bool {
         let gap = time - lookedAt
         let maxDiscounted = Double(BotRoomTurnTimeout.clockLookMs * BotRoomTurnTimeout.suspendedLooks) / 1000.0
-        // A gap longer than the suspended-look budget (or a backwards clock
-        // correction) is time the turn was not actually idle; discount it.
         if gap < 0 || gap > maxDiscounted {
             progressAt = min(time, progressAt + gap)
             if waiting, let held = heldAt {
@@ -454,8 +442,8 @@ struct BotRoomTurnDeadlineModel: Equatable, Sendable {
     }
 }
 
-/// Thread-safe registry of active room turn stall handlers adapted from
-/// upstream `RoomTurnStallRegistry`.
+/// Thread-safe registry of active room turn stall handlers adapted from upstream
+/// `RoomTurnStallRegistry`.
 final class BotRoomTurnStallRegistry: @unchecked Sendable {
     private let lock = NSLock()
     private var handlers: [String: (String) -> Void] = [:]
@@ -506,7 +494,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
     var createdAt: Date
     var updatedAt: Date
 
-    // Advanced settings (backward-compatible; decoded with defaults for old data).
     var contextSettings: BotRoomContextPreferences
     var goal: String
     var planSummary: String
@@ -674,8 +661,7 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
         )
     }
 
-    /// Pinned room working directory, falling back to the member default only
-    /// when a local turn has one. Mirrors upstream `groupTurnCwd`.
+    /// Pinned room working directory, falling back to the member default only when a local turn has one.
     func groupTurnCwd(memberDefault: String?) -> String? {
         let pinned = workingDirectory ?? folder
         return BotRoomCwdPolicy.groupTurnCwd(memberDefault: memberDefault, pinRoomCwd: pinned)
@@ -717,7 +703,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// Persisted extension payload stored in `bot_rooms.room_settings_json`.
-/// Keeps old databases readable: a missing/NULL column decodes to defaults.
 struct BotRoomSettingsPayload: Codable, Equatable, Sendable {
     var contextSettings: BotRoomContextPreferences
     var goal: String
@@ -856,8 +841,8 @@ enum BotRoomFeedSincePolicy {
 }
 
 enum BotRoomCwdPolicy {
-    /// Mirrors upstream `groupTurnCwd`: an undefined member default means the
-    /// engine runs off-host and never takes the room's host folder.
+    /// Mirrors upstream `groupTurnCwd`: an undefined member default means the engine runs off-host and
+    /// never takes the room's host folder.
     static func groupTurnCwd(memberDefault: String?, pinRoomCwd: String?) -> String? {
         guard let memberDefault else { return nil }
         return pinRoomCwd ?? memberDefault
@@ -893,8 +878,8 @@ enum BotRoomFolderPolicy {
 
 // MARK: - Pending Thread Close
 
-/// Tracks a room thread close requested by a bot during its turn so it takes
-/// effect at turn end (adapted from upstream `room-thread-close.ts`).
+/// Tracks a room thread close requested by a bot during its turn so it takes effect at turn end
+/// (adapted from upstream `room-thread-close.ts`).
 final class BotRoomPendingThreadClose: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [String: BotRoomThreadClose] = [:]
@@ -945,9 +930,7 @@ extension BotRoomEngine {
         }
     }
 
-    /// Whether a queued room line is meant for the bot speaking now. A line
-    /// that names bots is for them; an unnamed line is not for a member doing
-    /// work another bot handed it, unless that member leads the room.
+    /// Whether a queued room line is meant for the bot speaking now.
     static func steerMeantForSpeaker(
         speakerId: String,
         mentioned: [String],
@@ -1010,9 +993,7 @@ enum BotRoomAttachmentKind: String, Codable, Equatable, Sendable {
     case file
 }
 
-/// Metadata for a file attached to a room message. The bytes themselves live
-/// in `BotRoomAttachmentStorage` (Application Support), never in SQLite or
-/// JSON; `relativePath` is relative to the storage root.
+/// Metadata for a file attached to a room message.
 struct BotRoomAttachment: Codable, Equatable, Identifiable, Sendable {
     let id: String
     var kind: BotRoomAttachmentKind
@@ -1047,8 +1028,7 @@ struct BotRoomAttachment: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// Persistent on-device store for room message attachments. Foundation-only so
-/// `BotRoomModels.swift` keeps typechecking standalone.
+/// Persistent on-device store for room message attachments.
 enum BotRoomAttachmentStorage {
     static let rootDirectoryName = "PsycheRoomAttachments"
 
@@ -1067,17 +1047,14 @@ enum BotRoomAttachmentStorage {
         fileURL(relativePath: attachment.relativePath)
     }
 
-    /// Resolves `relativePath` under `rootURL`, discarding `.` / `..` segments
-    /// so a corrupted row can never point outside the attachment store.
+    /// Resolves `relativePath` under `rootURL`, discarding `.
     static func fileURL(relativePath: String) -> URL {
         let parts = relativePath.split(separator: "/").map(String.init)
             .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
         return parts.reduce(rootURL) { $0.appendingPathComponent($1, isDirectory: false) }
     }
 
-    /// Copies `sourceURL` into the room's persistent directory and returns its
-    /// metadata. Throws if the copy fails; the caller keeps ownership of the
-    /// source file and should remove any temporary copy afterwards.
+    /// Copies `sourceURL` into the room's persistent directory and returns its metadata.
     static func persist(
         sourceURL: URL,
         roomId: String,
@@ -1244,8 +1221,8 @@ struct BotRoomMessage: Codable, Equatable, Identifiable, Sendable {
         case mentionedBotIds, passIndex, createdAt, attachments
     }
 
-    /// Hand-rolled decode so rows/JSON written before attachments existed
-    /// (missing key) still decode with an empty attachment list.
+    /// Hand-rolled decode so rows/JSON written before attachments existed (missing key) still decode with
+    /// an empty attachment list.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
@@ -1276,10 +1253,7 @@ struct BotRoomMessage: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension BotRoomMessage {
-    /// Builds the transcript entry handed to `BotRoomEngine`. `attachments`
-    /// become plain metadata entries; `attachmentPathResolver` lets the caller
-    /// substitute a bot-readable path (the room's staged `/var/psyche/attachments/…`
-    /// path) for the store's host path.
+    /// Builds the transcript entry handed to `BotRoomEngine`.
     func asTranscriptMessage(
         attachmentPathResolver: ((BotRoomAttachment) -> String)? = nil
     ) -> BotRoomTranscriptMessage {
@@ -1316,8 +1290,8 @@ extension BotRoomMessage {
 enum BotRoomValidator {
     static let maxRoomNameLength = 80
 
-    /// Deduplicates `ids` preserving order, rejects `isPrivate` and `isHidden`
-    /// members, and flags unknown IDs.
+    /// Deduplicates `ids` preserving order, rejects `isPrivate` and `isHidden` members, and flags unknown
+    /// IDs.
     static func validateMemberBotIds(
         _ ids: [String],
         roster: [BotRosterMember]

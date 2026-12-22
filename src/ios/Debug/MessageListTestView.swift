@@ -6,24 +6,20 @@ import CoreGraphics
 // MARK: - VisualDiffEngine
 
 /// Computes visual difference between two CGImage frames.
-/// Used for jitter detection: smooth scrolling produces predictable, small diffs;
-/// jitter produces sudden large diffs that break the expected linear pattern.
 enum VisualDiffEngine {
 
     /// Result of comparing two frames.
     struct FrameDiff {
-        /// Fraction of pixels that changed beyond the noise threshold (0.0–1.0).
+        /// Fraction of pixels that changed beyond the noise threshold (0.0 - 1.0).
         let changedRatio: CGFloat
-        /// Mean absolute pixel intensity difference across all pixels (0.0–255.0).
+        /// Mean absolute pixel intensity difference across all pixels (0.0 - 255.0).
         let meanDelta: CGFloat
-        /// Peak regional difference — the max diff in any 32×32 tile.
+        /// Peak regional difference - the max diff in any 32×32 tile.
         let peakRegionDelta: CGFloat
     }
 
     /// Compare two RGBA images of the same size.
-    /// Downscales to `maxDim` on the longest side for performance.
     static func diff(_ a: CGImage, _ b: CGImage, maxDim: Int = 200) -> FrameDiff? {
-        // Downscale both to a common small size for fast comparison.
         let w = min(a.width, b.width, maxDim)
         let h = min(a.height, b.height, maxDim)
         guard w > 0, h > 0 else { return nil }
@@ -44,9 +40,8 @@ enum VisualDiffEngine {
         let count = scaleW * scaleH
         var totalDelta: Int = 0
         var changedPixels: Int = 0
-        let noiseThreshold: UInt8 = 8  // ignore sub-pixel rendering noise
+        let noiseThreshold: UInt8 = 8
 
-        // Per-pixel comparison
         for i in 0..<count {
             let d = abs(Int(bufA[i]) - Int(bufB[i]))
             totalDelta += d
@@ -56,7 +51,6 @@ enum VisualDiffEngine {
         let meanDelta = CGFloat(totalDelta) / CGFloat(count)
         let changedRatio = CGFloat(changedPixels) / CGFloat(count)
 
-        // Peak regional diff: divide into tiles, find the max average diff tile
         let tileSize = 16
         var peakTileDelta: CGFloat = 0
         let tilesX = max(1, scaleW / tileSize)
@@ -106,8 +100,8 @@ enum VisualDiffEngine {
 struct VisualJitterReport {
     /// Number of frames captured.
     let frameCount: Int
-    /// Number of frame transitions where the visual diff was abnormally large
-    /// compared to the rolling baseline — indicating a sudden visible area change.
+    /// Number of frame transitions where the visual diff was abnormally large compared to the rolling
+    /// baseline - indicating a sudden visible area change.
     let spikes: Int
     /// The peak diff ratio seen across all frame pairs.
     let peakDiffRatio: CGFloat
@@ -119,7 +113,6 @@ struct VisualJitterReport {
     let spikeDetails: [(frame: Int, diffRatio: CGFloat, regionDelta: CGFloat)]
 
     /// Composite score: 0 = silky smooth, higher = more jitter.
-    /// Only spikes contribute — high diff ratio during fast scroll is normal.
     var score: CGFloat {
         guard frameCount >= 3 else { return 0 }
         return CGFloat(spikes) * 15.0
@@ -130,8 +123,8 @@ struct VisualJitterReport {
 
 // MARK: - JitterMonitor
 
-/// Real-time visual jitter monitor that captures screenshots of the collection view
-/// and computes frame-to-frame visual diffs to detect any sudden visible area change.
+/// Real-time visual jitter monitor that captures screenshots of the collection view and computes
+/// frame-to-frame visual diffs to detect any sudden visible area change.
 @MainActor
 final class JitterMonitor: ObservableObject {
     /// Current test case number.
@@ -176,7 +169,7 @@ final class JitterMonitor: ObservableObject {
     private var isScrolling = false
     private var idleTimer: Timer?
 
-    /// Capture interval — ~15fps for balance of detection vs CPU cost.
+    /// Capture interval - ~15fps for balance of detection vs CPU cost.
     private let captureInterval: TimeInterval = 0.066
 
     func attach(to vm: AIChatViewModel, captureView: UIView) {
@@ -199,7 +192,6 @@ final class JitterMonitor: ObservableObject {
         lastOffsetY = y
         if abs(delta) < 0.5 { return }
 
-        // Transition from idle → scrolling = start capturing frames
         if !isScrolling {
             isScrolling = true
             actionNumber += 1
@@ -210,7 +202,6 @@ final class JitterMonitor: ObservableObject {
         let dir = delta > 0 ? 1 : -1
         actionDesc = dir > 0 ? "Scrolling Down ↓" : "Scrolling Up ↑"
 
-        // Reset idle timer — fires 0.6s after last scroll event
         idleTimer?.invalidate()
         idleTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
             Task { @MainActor in
@@ -246,7 +237,6 @@ final class JitterMonitor: ObservableObject {
     private func captureFrame() {
         guard let view = captureView else { return }
 
-        // Render the view to a CGImage
         let renderer = UIGraphicsImageRenderer(bounds: view.bounds)
         let uiImage = renderer.image { ctx in
             view.drawHierarchy(in: view.bounds, afterScreenUpdates: false)
@@ -260,21 +250,16 @@ final class JitterMonitor: ObservableObject {
 
         guard let prev = lastFrame else { return }
 
-        // Compute visual diff
         guard let diff = VisualDiffEngine.diff(prev, currentFrame) else { return }
 
         liveDiffRatio = diff.changedRatio
         actionDiffs.append((diffRatio: diff.changedRatio, regionDelta: diff.peakRegionDelta))
 
-        // Detect spikes via diff velocity: a sudden increase in diff that breaks
-        // the local trend. During normal scrolling, diff changes gradually.
-        // Jitter = diff jumps UP sharply when it should be stable or decreasing.
         if actionDiffs.count >= 3 {
             let i = actionDiffs.count - 1
             let prevDiff = actionDiffs[i - 1].diffRatio
             let velocity = diff.changedRatio - prevDiff
 
-            // Compute median absolute velocity from recent history
             let windowSize = 6
             let start = max(0, i - windowSize)
             if i - start >= 2 {
@@ -286,14 +271,12 @@ final class JitterMonitor: ObservableObject {
                 let medianV = sorted[sorted.count / 2]
                 let threshold = max(medianV * 4.0, 0.03)
 
-                // Only flag positive velocity (diff went UP) with significant diff
                 if velocity > threshold && diff.changedRatio > 0.01 {
                     liveSpikes += 1
                     actionSpikeDetails.append((frame: frameIndex, diffRatio: diff.changedRatio, regionDelta: diff.peakRegionDelta))
                 }
             }
 
-            // Stutter detection: diff drops to near-zero then jumps back up
             if actionDiffs.count >= 3 {
                 let prevPrev = actionDiffs[i - 2].diffRatio
                 if prevPrev > 0.02 && prevDiff < 0.005 && diff.changedRatio > 0.02 {
@@ -346,8 +329,7 @@ final class JitterMonitor: ObservableObject {
 
 // MARK: - FPS Monitor
 
-/// CADisplayLink-based FPS counter. Measures actual render frame rate during scroll.
-/// Exposes live FPS, min/avg/max stats, and drop counts for UITest reporting.
+/// CADisplayLink-based FPS counter.
 @MainActor
 final class FPSMonitor: ObservableObject {
     @Published var currentFPS: Int = 0
@@ -407,7 +389,6 @@ final class FPSMonitor: ObservableObject {
         frameCount += 1
         let elapsed = link.timestamp - windowStart
 
-        // Sample every 0.5 seconds
         if elapsed >= 0.5 {
             let fps = Int(Double(frameCount) / elapsed)
             currentFPS = fps
@@ -435,7 +416,6 @@ final class FPSMonitor: ObservableObject {
 // MARK: - MessageListTestView
 
 /// Debug view for testing CollectionViewMessageListV3 with simulated data.
-/// Accessible from the Debug menu in ContentView.
 struct MessageListTestView: View {
     @StateObject private var simulator = SessionDataSimulator()
     @StateObject private var jitterMonitor = JitterMonitor()
@@ -450,7 +430,6 @@ struct MessageListTestView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Message list (V3) with jitter overlay
             ZStack(alignment: .topTrailing) {
                 CollectionViewMessageListV3(
                     vm: simulator.vm,
@@ -468,8 +447,6 @@ struct MessageListTestView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("messageListCollectionView")
                 .onAppear {
-                    // Find the UICollectionView after it's added to the hierarchy
-                    // and attach the jitter monitor's capture view.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         if let cv = findCollectionView() {
                             jitterMonitor.attach(to: simulator.vm, captureView: cv)
@@ -477,13 +454,11 @@ struct MessageListTestView: View {
                     }
                 }
 
-                // Jitter monitoring overlay
                 jitterOverlay
             }
 
             Divider()
 
-            // Controls panel
             controlsPanel
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -495,13 +470,11 @@ struct MessageListTestView: View {
             pasteSheet
         }
         .onAppear {
-            // Read initial case from env
             if let caseStr = ProcessInfo.processInfo.environment["UITEST_CASE"],
                let caseNum = Int(caseStr) {
                 jitterMonitor.caseNumber = caseNum
             }
 
-            // Auto-load and auto-play for UITest mode
             if isUITestMode {
                 let mode = ProcessInfo.processInfo.environment["UITEST_MODE"] ?? "instant"
                 let scenarioName = ProcessInfo.processInfo.environment["UITEST_SCENARIO"] ?? "mixed"
@@ -520,7 +493,6 @@ struct MessageListTestView: View {
         .onAppear { fpsMonitor.start() }
         .onDisappear { fpsMonitor.stop() }
         .overlay(alignment: .bottomLeading) {
-            // Hidden element for UITest to read FPS data
             Text("FPS:\(fpsMonitor.avgFPS)/\(fpsMonitor.minFPS)/\(fpsMonitor.maxFPS)/\(fpsMonitor.dropCount)")
                 .font(.system(size: 1))
                 .foregroundStyle(.clear)
@@ -598,7 +570,6 @@ struct MessageListTestView: View {
                     .font(.system(.caption, design: .monospaced).weight(.heavy))
                     .foregroundStyle(jitterMonitor.actionPassed ? .green : .red)
             }
-            // FPS monitor
             HStack(spacing: 6) {
                 Text("FPS:")
                     .font(.system(.caption, design: .monospaced))
@@ -626,7 +597,6 @@ struct MessageListTestView: View {
 
     private var controlsPanel: some View {
         VStack(spacing: 10) {
-            // Status
             HStack {
                 Circle()
                     .fill(statusColor)
@@ -644,7 +614,6 @@ struct MessageListTestView: View {
                     .accessibilityIdentifier("simulatorState")
             }
 
-            // Speed controls
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Speed: \(simulator.charsPerTick) ch/tick")
@@ -662,9 +631,7 @@ struct MessageListTestView: View {
                 }
             }
 
-            // Action buttons
             HStack(spacing: 10) {
-                // Load data
                 Menu {
                     Menu {
                         ForEach([
@@ -701,7 +668,6 @@ struct MessageListTestView: View {
                         .background(Color.blue.opacity(0.15)).clipShape(Capsule())
                 }
 
-                // Playback controls
                 if simulator.state == .playing {
                     Button { simulator.pause() } label: {
                         PsycheIconView(systemName: "pause.fill")
@@ -738,7 +704,6 @@ struct MessageListTestView: View {
 
                 Spacer()
 
-                // Force scroll
                 Button {
                     simulator.vm.forceScrollToBottom.send()
                 } label: {

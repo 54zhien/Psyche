@@ -1,11 +1,6 @@
 //
 //  SessionEditSheet.swift
-//  Psyche - home screen (session list, navigation, settings entry)
-//
-//  Edit a session's title and category; SpinningRing is shared with the rows
-//  and section headers.
-//
-//  Map of the ContentView files: ContentView/ContentView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -170,8 +165,8 @@ struct SessionEditSheet: View {
     }
 }
 
-/// A self-contained spinning arc that uses TimelineView to avoid
-/// stacking animations on repeated onAppear calls.
+/// A self-contained spinning arc that uses TimelineView to avoid stacking animations on repeated
+/// onAppear calls.
 struct SpinningRing: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -1,12 +1,5 @@
 import Foundation
 
-// Shared, Foundation-only memory primitives adapted from OpenMausBot's server memory
-// modules (memory-entries.ts, memory-tidy.ts, memory-organize.ts, memory-capture.ts,
-// memory-forget.ts, memory-topics.ts, shared/redact.ts) plus the on-disk memory journal.
-//
-// Everything here is deterministic/injectable: no global clocks, no app types, no
-// fatalError/force unwraps on untrusted input. The same file is compiled into the
-// standalone BotMemoryUpkeepChecks executable.
 
 enum BotMemoryCore {
     static let maxLines = 200
@@ -158,8 +151,8 @@ enum BotMemoryCore {
         return result
     }
 
-    /// Strip control characters, bidi overrides and zero-width formatters that could hide
-    /// text or break prompt framing. Newlines/tabs are optionally collapsed to spaces.
+    /// Strip control characters, bidi overrides and zero-width formatters that could hide text or break
+    /// prompt framing.
     static func sanitizeText(_ text: String, keepNewlines: Bool = false) -> String {
         var scalars = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {
@@ -1582,7 +1575,6 @@ final class BotMemoryJournal {
             let data = try encoder.encode(entries)
             try data.write(to: fileURL, options: [.atomic])
         } catch {
-            // Journal persistence is best effort; memory files remain authoritative.
         }
     }
 
@@ -1717,7 +1709,6 @@ final class BotMemoryJournal {
         if entries.count > maxEntries {
             entries.removeFirst(entries.count - maxEntries)
         }
-        // Trim oldest entries if the serialized journal would exceed maxBytes.
         while entries.count > 1, let data = try? JSONEncoder().encode(entries), data.count > maxBytes {
             entries.removeFirst()
         }

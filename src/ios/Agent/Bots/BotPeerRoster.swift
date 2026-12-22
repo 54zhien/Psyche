@@ -1,15 +1,6 @@
 //
 //  BotPeerRoster.swift
-//  Psyche - Bot peer roster, visibility, and Chief-of-Staff authority (Agent/Bots)
-//
-//  1:1 strict port of OpenMausBot/server/chief-level.ts +
-//  server/chief-of-staff.ts + server/peer-roster.ts adapted for Psyche iOS's
-//  local single-owner multi-Bot model (`isMain` = Chief of Staff,
-//  `isPrivate` = isolated audience).
-//
-//  Foundation-only on purpose: this file must typecheck on its own via
-//  `xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift ...`, so it may not
-//  reference UIKit / SwiftUI / SQLite3 / Providers (LLMTypes) anywhere.
+//  Psyche
 //
 
 import Foundation
@@ -108,7 +99,6 @@ enum BotPeerRoster {
     static let chiefRosterMax = 40
     static let livePeerRosterMax = 12
 
-    // Fenced: somebody else's words in a trusted prompt. The close marker must stay the block's last line.
     static let rosterOpen = "[TEAM ROSTER]"
     static let rosterClose = "[/TEAM ROSTER]"
     static let liveRosterOpen = "[LIVE TEAMMATES]"
@@ -137,8 +127,8 @@ enum BotPeerRoster {
         from.id == target.id || canManage(from: from, target: target)
     }
 
-    /// A thread one teammate opened on another: a Chief may fold it only when it manages both.
-    /// 1:1 port of `OpenMausBot/server/chief-of-staff.ts:8-16`.
+    /// A thread one teammate opened on another: a Chief may fold it only when it manages both. 1:1 port of
+    /// `OpenMausBot/server/chief-of-staff.ts:8-16`.
     static func chiefTidies(
         from: BotRosterMember,
         openedByBot: Bool,
@@ -224,7 +214,8 @@ enum BotPeerRoster {
         return String(flat.prefix(max - 1)) + "…"
     }
 
-    /// Strips bidi controls, zero-width scalars, and `[` / `]` brackets so a name cannot break prompt fences.
+    /// Strips bidi controls, zero-width scalars, and `[` / `]` brackets so a name cannot break prompt
+    /// fences.
     static func peerName(_ value: String) -> String {
         var sanitized = ""
         sanitized.reserveCapacity(value.count)

@@ -1,26 +1,8 @@
-// Tests for [T-truncated-args-visibility #119] / [T-offload-readback-loop]
-// — backlog item T17, iOS half.
 //
-// Pins e8665bd4a (refuse truncated writes, surface repaired args).
-// Issues #374 (CONTEXT OFFLOADED placeholder written to disk), #343
-// (re-offload loop), #119 (half file on disk), #223.
+//  OffloadWriteIntegrityTests.swift
+//  Psyche
 //
-// Invariants:
-//   * a file_write / file_edit whose argument stream was cut and "repaired"
-//     by the truncation strategy is REFUSED — nothing reaches disk, the model
-//     is told the call did not run; read/shell tools still run repaired but
-//     get a <system-reminder> naming the repair;
-//   * only the `truncation+` strategy gates this; type coercion and fuzzy
-//     field-name repairs are not data-loss signals;
-//   * content fetched back from /var/psyche/offloads is never offloaded again;
-//   * the byte count reported for a write is the byte count written.
-//
-// Ports:
-//   repairToolArgs strategies 1–3  — AIChatViewModel+ToolPreflight.swift ~L51
-//   the refusal gate                — AIChatViewModel+ConcurrentTools.swift ~L210
-//   the readback scanner            — AIChatViewModel+Offloading.swift ~L470
-//
-// Standalone (`swift OffloadWriteIntegrityTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -48,7 +30,6 @@ func repairToolArgs(name: String, args: [String: Any], rawTail: String?, tools: 
     guard let toolDef = tools.first(where: { $0.name == name }) else { return RepairOutcome(args: args, repairs: []) }
     var working = args
     var repairs: [String] = []
-    // Strategy 1: truncation repair.
     if working.isEmpty, let tail = rawTail?.trimmingCharacters(in: .whitespacesAndNewlines), !tail.isEmpty {
         let suffixes: [String] = ["", "\"", "\"}", "\"]}", "}", "}}", "]}", "]}}", "]", "]]"]
         for suffix in suffixes {
@@ -60,7 +41,6 @@ func repairToolArgs(name: String, args: [String: Any], rawTail: String?, tools: 
             break
         }
     }
-    // Strategy 2: type coercion on required fields.
     for field in toolDef.required {
         guard let raw = working[field] else { continue }
         if raw is String { continue }
@@ -71,7 +51,6 @@ func repairToolArgs(name: String, args: [String: Any], rawTail: String?, tools: 
             repairs.append("coerce:\(field)")
         }
     }
-    // Strategy 3: fuzzy field-name match (distance ≤ 1).
     func lev(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
         var d = Array(0...b.count)
@@ -103,9 +82,8 @@ enum Exec: Equatable {
     case ran(args: [String: String], reminderAppended: Bool, uiStatus: String)
 }
 
-/// One tool call through preflight-repair → gate → execution, with the
-/// executor stubbed to "success". `parsedArgs` is what the strict parser got
-/// (empty on a cut stream), `raw` is the joined delta ring.
+/// One tool call through preflight-repair → gate → execution, with the executor stubbed to "success".
+/// `parsedArgs` is what the strict parser got (empty on a cut stream), `raw` is the joined delta ring.
 func executeToolCall(name: String, parsedArgs: [String: Any], raw: String, tools: [ToolDef]) -> Exec {
     let toolDef = tools.first { $0.name == name }
     let needsRepair: Bool = {
@@ -164,7 +142,6 @@ let bigContent = String(repeating: "line of a large file\n", count: 400)
 
 print("▶️  1. a truncated file_write is refused — nothing written")
 do {
-    // The stream died inside `content`; the strict parser yielded {}.
     let raw = "{\"path\": \"/var/psyche/workspace/app.py\", \"content\": \"import os\\nimport sys\\n"
     let r = executeToolCall(name: "file_write", parsedArgs: [:], raw: raw, tools: tools)
     guard case .refused(let msg, let ui) = r else { check("refused", false); exit(1) }
@@ -174,10 +151,8 @@ do {
     check("…names the target path", msg.contains("to /var/psyche/workspace/app.py"))
     check("…and says the file is unchanged", msg.contains("Nothing was written to disk"))
     checkEq("UI shows a blocked status", ui, "failed: Blocked: arguments were truncated in transit")
-    // Same for file_edit.
     let rawEdit = "{\"path\": \"/x\", \"old_string\": \"a\", \"new_string\": \"partial"
     check("file_edit is refused too", { if case .refused = executeToolCall(name: "file_edit", parsedArgs: [:], raw: rawEdit, tools: tools) { return true }; return false }())
-    // The pre-fix outcome, for contrast: the repair "succeeds" and the half content is a valid write.
     let repaired = repairToolArgs(name: "file_write", args: [:], rawTail: raw, tools: tools)
     check("PRE-FIX: the repaired args look perfectly writable", (repaired.args["content"] as? String) == "import os\nimport sys\n" && repaired.repairs == ["truncation+\"}"])
 }
@@ -196,29 +171,23 @@ do {
 
 print("▶️  3. only the truncation strategy gates; shape repairs still write")
 do {
-    // Type coercion: content arrived complete, just as a number.
     let r = executeToolCall(name: "file_write", parsedArgs: ["path": "/x", "content": 42], raw: "{\"path\":\"/x\",\"content\":42}", tools: tools)
     guard case .ran(let args, let reminder, let ui) = r else { check("coerced write ran", false); exit(1) }
     checkEq("coerced to a string", args["content"], "42")
     check("no reminder, clean success", !reminder && ui == "success")
-    // Fuzzy field name: `contnt` → `content`, value intact.
     let r2 = executeToolCall(name: "file_write", parsedArgs: ["path": "/x", "contnt": "full body"], raw: "", tools: tools)
     guard case .ran(let args2, false, "success") = r2 else { check("fuzzy write ran", false); exit(1) }
     checkEq("fuzzy-renamed content is the FULL value", args2["content"], "full body")
-    // A complete call never enters the repair pass at all.
     let r3 = executeToolCall(name: "file_write", parsedArgs: ["path": "/x", "content": bigContent], raw: "", tools: tools)
     check("complete args → runs untouched", { if case .ran(let a, false, "success") = r3 { return a["content"] == bigContent }; return false }())
-    // A literal `{}` (no delta ever carried content) parses with the empty
-    // suffix and is tagged `truncation+noop`; for a write that is still a
-    // refusal — there is no content to write, and nothing must reach disk.
     let r4 = executeToolCall(name: "file_write", parsedArgs: [:], raw: "{}", tools: tools)
     check("a literal {} file_write is refused with the noop tag", { if case .refused(let m, _) = r4 { return m.contains("truncation+noop") }; return false }())
 }
 
 print("▶️  4. reported bytes equal bytes written")
 do {
-    /// executeFileWrite's write step: the count logged/reported is
-    /// `contentData.count`, and contentData is what hits disk.
+    /// executeFileWrite's write step: the count logged/reported is `contentData.count`, and contentData is
+    /// what hits disk.
     func write(_ content: String, to url: URL) -> (reported: Int, onDisk: Int) {
         let data = content.data(using: .utf8)!
         try! data.write(to: url)
@@ -233,8 +202,6 @@ do {
     checkEq("multi-byte content: reported == on disk", r.reported, r.onDisk)
     checkEq("…and equals utf8 count, not character count", r.reported, cjk.utf8.count)
     check("character count would have been wrong", cjk.count != cjk.utf8.count)
-    // A truncated write that slipped through WOULD report a smaller count than
-    // the model intended — which is why the count alone is not a safety net.
     let half = String(cjk.prefix(cjk.count / 2))
     check("a half write reports fewer bytes than the full content", write(half, to: dir.appendingPathComponent("b.txt")).reported < cjk.utf8.count)
 }
@@ -246,7 +213,6 @@ do {
                  Part(content: "[/var/psyche/offloads/tools/a.txt | …]\n" + bigContent, isOffloadReadback: true),
                  Part(content: bigContent)]
     checkEq("stub and read-back are both inert; only genuine content is a candidate", offloadCandidates(parts), [2])
-    // Loop model: reading the newest stub back each lap must not grow the store.
     var store = 0; var hist = [Part(content: bigContent)]
     for _ in 0..<5 {
         let c = offloadCandidates(hist); store += c.count
@@ -258,19 +224,10 @@ do {
 
 print("▶️  6. the placeholder itself must never become file content (#374)")
 do {
-    // Offloading rewrites a file_write's `input["content"]` IN HISTORY to the
-    // stub. If that tool_use is ever executed from the rewritten input (a
-    // retry, a resumed/continued pending call, the model copying its own
-    // earlier call), the stub lands on disk over the real file and reports a
-    // success whose byte count matches the stub. Refused now, exactly like the
-    // truncated-write path.
     let stubPrefix = "[CONTEXT OFFLOADED]"
     let noticeTag = "[Psyche System Notice]"
     let envelope = "<system-reminder>"
-    // LEGACY format — still in every session persisted before the format change
-    // and in history synced from a peer on an older build.
     let stub = "\(stubPrefix) Content (~4406 tokens, 15220 bytes) saved to: /var/psyche/offloads/tools/file_write_c1.txt\nUse file_read tool to retrieve if needed."
-    // CURRENT format — verbatim port of `offloadedStubNotice`.
     let notice = """
     \(envelope)
     \(noticeTag) The original content (~4406 tokens, 15220 bytes) of this tool argument \
@@ -281,30 +238,25 @@ do {
     original content, call file_read on the offloaded path first.
     </system-reminder>
     """
-    /// Verbatim port of `AIChatViewModel.isOffloadedStub`
-    /// (+Offloading.swift). BOTH formats must be recognised.
+    /// Verbatim port of `AIChatViewModel.isOffloadedStub` (+Offloading.swift).
     func isOffloadedStub(_ value: String) -> Bool {
         let t = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasPrefix(stubPrefix) { return true }
         return t.hasPrefix(envelope) && t.contains(noticeTag)
     }
-    /// Port of the gate (+ConcurrentTools.swift, after the truncation refusal)
-    /// and of `offloadPlaceholderRefusal` (+FileTools.swift). Returns the
-    /// offending field name on a refusal, nil when the write may proceed.
+    /// Port of the gate (+ConcurrentTools.swift, after the truncation refusal) and of
+    /// `offloadPlaceholderRefusal` (+FileTools.swift).
     func offloadRefusal(name: String, args: [String: Any]) -> String? {
         guard writeTools.contains(name) else { return nil }
         let payloadKeys = name == "file_write" ? ["content"] : ["new_string"]
         return payloadKeys.first { isOffloadedStub((args[$0] as? String) ?? "") }
     }
-    // Both formats refuse, and neither branch may be dropped.
     checkEq("a write whose content is the CURRENT notice is refused",
             offloadRefusal(name: "file_write", args: ["path": "/x", "content": notice]), "content")
     checkEq("…and a file_edit whose replacement is the CURRENT notice",
             offloadRefusal(name: "file_edit", args: ["path": "/x", "old_string": "a", "new_string": notice]), "new_string")
     checkEq("a newline-prefixed CURRENT notice is still caught",
             offloadRefusal(name: "file_write", args: ["path": "/x", "content": "\n  " + notice]), "content")
-    // A bare <system-reminder> is legitimately emitted by other subsystems (the
-    // persona reminder). It is NOT an offload stub and must not be refused.
     check("a bare <system-reminder> without the notice tag is NOT refused",
           offloadRefusal(name: "file_write", args: ["path": "/x", "content": "\(envelope)\nremember the user prefers metric.\n</system-reminder>"]) == nil)
     check("the notice tag alone, without the envelope, is NOT refused",
@@ -313,14 +265,10 @@ do {
             offloadRefusal(name: "file_write", args: ["path": "/x", "content": stub]), "content")
     checkEq("…and a file_edit whose replacement text is the stub",
             offloadRefusal(name: "file_edit", args: ["path": "/x", "old_string": "a", "new_string": stub]), "new_string")
-    // Leading whitespace must not smuggle it past the prefix test.
     checkEq("a newline-prefixed stub is still caught",
             offloadRefusal(name: "file_write", args: ["path": "/x", "content": "\n  " + stub]), "content")
-    // A stub in file_edit's SEARCH text is not a data-loss write — it just will
-    // not match, which the edit tool already reports. Not this gate's business.
     check("a stub in file_edit's old_string is NOT refused here",
           offloadRefusal(name: "file_edit", args: ["path": "/x", "old_string": stub, "new_string": "real"]) == nil)
-    // Genuine content, including content that merely MENTIONS the marker, writes.
     check("real content writes", offloadRefusal(name: "file_write", args: ["path": "/x", "content": bigContent]) == nil)
     check("content that only mentions the marker mid-body writes",
           offloadRefusal(name: "file_write", args: ["path": "/x", "content": "notes about \(stubPrefix) handling"]) == nil)
@@ -330,16 +278,11 @@ do {
     let ct = source("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
     let off = source("Agent/Chat/AIChatViewModel+Offloading.swift")
     if ft.isEmpty || ct.isEmpty || off.isEmpty { print("  ⏭  sources not readable") } else {
-        // The prefix is a single shared constant, so the stub writer and the
-        // refusal gate cannot drift apart.
         check("the legacy marker is one constant, not three literals",
               off.contains("static let offloadedStubPrefix = \"[CONTEXT OFFLOADED]\""))
         check("the current format's tag and envelope are constants too",
               off.contains("static let offloadedStubNoticeTag = \"[Psyche System Notice]\"")
               && off.contains("static let offloadedStubEnvelope = \"<system-reminder>\""))
-        // The shared predicate is the single detection point, and it must keep
-        // BOTH branches — dropping the legacy one silently unprotects every
-        // history persisted before the format change.
         check("detection is one shared predicate",
               off.contains("static func isOffloadedStub(_ value: String) -> Bool"))
         check("…that accepts the legacy marker",
@@ -387,20 +330,12 @@ do {
         check("…and carry a reminder to the model", ct.contains("The argument stream for this call was truncated in "))
         check("read-back parts are skipped before the prefix test", offl.contains("if isReadback {") && offl.contains("skippedOffloadReadback += 1"))
         check("file_write/file_edit inputs are still offload candidates (the #374 precondition)", offl.contains("guard name == \"file_write\" || name == \"file_edit\" else { continue }"))
-        // [T-offload-toolinput-guards] The two guards the .toolResult branch has
-        // always had. Asserted on the source because the scanner reads live
-        // history, which a standalone script cannot construct.
         check("…but an already-pruned argument is skipped, by flag and by text",
               offl.contains("if isOffloadedArgument {")
-              // [T-offload-scan-cache] the argument is read once into `argument`.
               && offl.contains("if let content = argument, Self.isOffloadedStub(content) {"))
         check("…and an unanswered tool call's argument is never pruned",
               offl.contains("guard answeredToolUseIds.contains(id) else {")
               && offl.contains("skippedUnanswered += 1"))
-        // [T-offload-scan-cache] From the scan start (the compaction anchor) to
-        // the END — past the candidate range's protected tail, where a
-        // candidate call's result often sits. Nothing before the anchor is a
-        // candidate any more, so nothing earlier can answer one.
         check("answered ids are collected up to the end of history, not just the candidate range",
               offl.contains("for msg in agentHistory[scanStart...] {") && offl.contains("answeredToolUseIds.insert(id)"))
     }

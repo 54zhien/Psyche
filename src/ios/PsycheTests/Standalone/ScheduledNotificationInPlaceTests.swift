@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-sched-notif-in-place] A scheduled task in a conversation posted a new
-// "task finished" notification on every background run (identifier
-// "bg-task-<session>-<timestamp>"), so a loop filled Notification Center with
-// identical entries. A run opened by a scheduled firing now uses one identifier
-// per (conversation, scheduled task), which iOS replaces in place.
-//
-// 1. compiles the shipping BackgroundTaskNotificationID block together with the
-//    real AgentCallback.swift (HelperModelIdentity / AppLocalized stubbed) and
-//    checks the identifier and the firing recognition;
-// 2. pins the wiring: the VM reads the job id from the turn-opening message,
-//    the notification uses it, and only a new entry bumps the badge.
-//
-// Run: swift ScheduledNotificationInPlaceTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

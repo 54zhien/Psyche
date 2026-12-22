@@ -1,12 +1,6 @@
 //
 //  BotContextRebuild.swift
-//  Psyche - Bot UTF-8 byte-budget & replay selection engine (Agent/Bots)
-//
-//  1:1 port of OpenMausBot/server/context-rebuild.ts (lines 1-267).
-//
-//  Foundation-only on purpose: this file must compile standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotContextRebuild.swift ...` without UIKit,
-//  SwiftUI, SQLite3, or LLMTypes.
+//  Psyche
 //
 
 import Foundation
@@ -157,10 +151,8 @@ enum BotContextRebuild {
         return head + notice + String(decoding: bytes[start...], as: UTF8.self)
     }
 
-    /// Where the replay starts: the earliest of a fixed set of cut points, counted from
-    /// the conversation's start, that leaves the rest within `bytes` and `messages`.
-    /// Cut points sit half the bounds apart so a growing conversation keeps the same
-    /// prefix for provider prompt cache hits until half its replay has to go at once.
+    /// Where the replay starts: the earliest of a fixed set of cut points, counted from the conversation's
+    /// start, that leaves the rest within `bytes` and `messages`.
     static func stableCut(_ entries: [BotReplayEntry], bytes: Int, messages: Int) -> Int? {
         if bytes <= 16 { return nil }
         let sizes = entries.map { $0.text.utf8.count + 16 }
@@ -213,8 +205,6 @@ enum BotContextRebuild {
             history.firstIndex(where: { $0.id == record.id })
         } ?? -1
 
-        // Both anchors must still belong to this branch in order: a stale record must never
-        // hide a rewritten or other fork.
         let applies = compaction != nil && cut > foldedThrough && foldedThrough >= 0 && recordAt >= cut
 
         var representedIds = applies ? history[0..<cut].map(\.id) : []
@@ -292,9 +282,7 @@ enum BotContextRebuild {
         )
     }
 
-    /// Never costs a message. Only calls strictly inside the window: one after the last
-    /// message would read as run before the request it answers. Returns nil when no tool
-    /// lines are inserted.
+    /// Never costs a message.
     private static func withToolLines(
         history: [BotReplayEntry],
         kept: [BotReplayEntry],

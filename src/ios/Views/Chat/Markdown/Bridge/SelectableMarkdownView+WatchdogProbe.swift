@@ -1,14 +1,6 @@
 //
 //  SelectableMarkdownView+WatchdogProbe.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Bridge - SelectableMarkdownView, DEBUG-only watchdog probe.
-//
-//  Adds up the main-thread time spent in sizeThatFits / updateUIView within one
-//  run-loop iteration and logs an alarm past 2 s - early warning before the
-//  system watchdog kills the app. Compiled out of Release.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -22,12 +14,8 @@ extension SelectableMarkdownView {
     #if DEBUG
     // MARK: WatchdogProbe — runloop-window cumulative tracking
 
-    /// Tracks how much wall-clock time TextKit measurement has consumed on
-    /// the main thread within a *single runloop iteration*. FRONTBOARD's
-    /// 0x8BADF00D watchdog measures elapsed real time per scene-update
-    /// cycle; when a single iteration burns >2s of STF/updateUIView, we are
-    /// already a quarter of the way to termination. Reset by an idle observer
-    /// installed lazily on the main runloop.
+    /// Tracks how much wall-clock time TextKit measurement has consumed on the main thread within a *single
+    /// runloop iteration*.
     private static var stfWindowTotalMs: Double = 0
     private static var stfWindowCallCount: Int = 0
     private static var updWindowTotalMs: Double = 0
@@ -64,10 +52,6 @@ extension SelectableMarkdownView {
     private static func installWindowObserverIfNeeded() {
         guard !observerInstalled else { return }
         observerInstalled = true
-        // beforeWaiting fires once the runloop is about to sleep — natural
-        // boundary for "this hop is done". We reset and, if the hop was
-        // expensive, emit a summary so the log captures it even if no alarm
-        // fired (cumulative under 2s but still notable).
         let observer = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault,
             CFRunLoopActivity.beforeWaiting.rawValue,

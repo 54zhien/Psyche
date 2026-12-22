@@ -1,13 +1,7 @@
-// [T-picker-search-relevance] Ranking rules for the model picker's search
-// (GH#272), and the debounce contract behind GH#271.
 //
-// Standalone (`swift ModelSearchScorerTests.swift`) because the PsycheTests
-// target cannot link on this machine — `deps/libs/libish_emu.a` is built for
-// iOS, not iOS-simulator. Same rationale as InLoopCompactOrderTests.swift.
+//  ModelSearchScorerTests.swift
+//  Psyche
 //
-// The scorer is reproduced verbatim from
-// src/ios/Views/Providers/ModelSearchScorer.swift. It has no dependencies, so
-// the copy is exact rather than a model of it.
 
 import Foundation
 
@@ -97,7 +91,6 @@ do {
     check("substring > subsequence", substr > subseq)
     check("subsequence still matches (nothing stops being findable)", subseq > 0)
 
-    // The reported symptom: a loose subsequence hit outranking the real model.
     check("GH#272: claude-3-5-sonnet outranks a loose subsequence hit", prefix > subseq)
 }
 
@@ -105,8 +98,6 @@ do {
 
 print("\nBonuses stay inside their tier")
 do {
-    // A very short substring match must still lose to the longest possible
-    // token-prefix match.
     let shortSubstring = ModelSearchScorer.score("xclaudex", query: "claude")
     let longTokenPrefix = ModelSearchScorer.score(
         "vendor/some-extremely-long-model-name-claude-with-suffix", query: "claude")
@@ -128,12 +119,10 @@ do {
 
 print("\nToken boundaries in model ids")
 do {
-    // Ids are hyphen/slash separated far more than space separated.
     check("hyphen boundary", ModelSearchScorer.score("claude-3-5-sonnet", query: "sonnet") >= 800)
     check("slash boundary", ModelSearchScorer.score("anthropic/claude-3", query: "claude") >= 800)
     check("dot boundary", ModelSearchScorer.score("gpt-4.turbo", query: "turbo") >= 800)
     check("underscore boundary", ModelSearchScorer.score("qwen_2_5_coder", query: "coder") >= 800)
-    // Mid-token is a substring, not a token prefix.
     let mid = ModelSearchScorer.score("xxsonnetxx", query: "sonnet")
     check("mid-token is substring tier", mid >= 700 && mid < 800)
 }
@@ -142,7 +131,6 @@ do {
 
 print("\nbestScore across fields")
 do {
-    // Display name matches loosely, id matches exactly -> exact wins.
     let s = ModelSearchScorer.bestScore(
         of: ["Claude Sonnet (latest)", "claude"], query: "claude")
     checkEq("exact id beats loose display name", s, 1000)
@@ -165,11 +153,11 @@ do {
 print("\nRealistic ranking for \"claude\"")
 do {
     let candidates = [
-        "cool-lightweight-audio-decoder",   // subsequence only
+        "cool-lightweight-audio-decoder",
         "anthropic/claude-3-opus",          // token prefix
-        "claude-3-5-sonnet-20241022",       // prefix
-        "claude",                           // exact
-        "myclaudemodel",                    // substring
+        "claude-3-5-sonnet-20241022",
+        "claude",
+        "myclaudemodel",
     ]
     let ranked = candidates
         .map { ($0, ModelSearchScorer.score($0, query: "claude")) }
@@ -188,13 +176,10 @@ do {
 
 print("\nDebounce contract")
 do {
-    // The rule the picker implements: only the LAST keystroke inside the
-    // window survives, because each new one cancels the pending task.
-    // Modelled here as the coalescing it is.
     struct Debouncer {
         var pending: String?
         var committed: [String] = []
-        mutating func type(_ s: String) { pending = s }          // cancels previous
+        mutating func type(_ s: String) { pending = s }
         mutating func fire() { if let p = pending { committed.append(p); pending = nil } }
     }
     var d = Debouncer()

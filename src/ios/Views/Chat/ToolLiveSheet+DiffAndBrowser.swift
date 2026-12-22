@@ -38,17 +38,14 @@ extension ToolLiveSheet {
         let hasEditData = editStrings != nil || (block.streamingFileContent != nil && !(block.streamingFileContent?.isEmpty ?? true))
         let toolResult = isStreaming ? nil : block.content
 
-        // Compute size label for title bar (just byte size, not the result message)
         let sizeLabel: String = {
             if isStreaming { return "streaming…" }
             let totalBytes = oldText.utf8.count + newText.utf8.count
             return Self.formatBytes(totalBytes)
         }()
 
-        // Parse replacement count from tool result (e.g. "Edited /root/test.txt (1 replacement, 234 bytes)")
         let resultDetail: String? = {
             guard let result = toolResult, !result.isEmpty else { return nil }
-            // Extract parenthesized detail like "(1 replacement, 234 bytes)"
             if let range = result.range(of: #"\(([^)]+)\)"#, options: .regularExpression) {
                 return String(result[range])
             }
@@ -58,13 +55,11 @@ extension ToolLiveSheet {
         return Group {
             if hasEditData {
                 GeometryReader { geo in
-                    let cardWidth = geo.size.width - 24 // 12pt horizontal padding each side
+                    let cardWidth = geo.size.width - 24
                     let cardMinHeight = cardWidth * 3.0 / 4.0
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            // Diff card
                             VStack(spacing: 0) {
-                            // Title bar — filename + byte size only
                             HStack(spacing: 6) {
                                 PsycheIconView(systemName: "square.and.pencil")
                                     .font(.system(size: 12))
@@ -84,14 +79,7 @@ extension ToolLiveSheet {
 
                             Divider()
 
-                            // Diff body — lines are flush against each other
-                            // and against the title divider so the red/green
-                            // bands read as a continuous ribbon. `spacing: 0`
-                            // on the outer VStack drops the SwiftUI default
-                            // line spacing; the per-line backgrounds own all
-                            // the visible padding.
                             VStack(alignment: .leading, spacing: 0) {
-                                // Removed lines (red)
                                 if !oldText.isEmpty {
                                     let oldChunks = Self.chunkedDiffLines(oldText, prefix: "- ")
                                     LazyRevealChunks(chunks: oldChunks, resetKey: block.id) { text in
@@ -104,7 +92,6 @@ extension ToolLiveSheet {
                                             .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.3, green: 0.08, blue: 0.08, alpha: 1) : UIColor(red: 1, green: 0.9, blue: 0.9, alpha: 1) }))
                                     }
                                 }
-                                // Added lines (green)
                                 if !newText.isEmpty {
                                     let newChunks = Self.chunkedDiffLines(newText, prefix: "+ ")
                                     LazyRevealChunks(chunks: newChunks, resetKey: block.id) { text in
@@ -120,19 +107,10 @@ extension ToolLiveSheet {
                             }
                             .textSelection(.enabled)
 
-                            // Result info section (inside the card, separated by divider).
-                            // Spacer pushes the footer to the bottom of the card when
-                            // the diff body is shorter than cardMinHeight. Keep both the
-                            // Spacer and the Divider inside `if !isStreaming` so the
-                            // streaming layout (no footer) is unchanged.
                             if !isStreaming {
                                 Spacer(minLength: 0)
                                 Divider()
 
-                                // Status-aware footer: success → "Edited <path> (1 replacement, …)";
-                                // failed → "Failed to edit <path>" + full error message from
-                                // toolResult (e.g. "old_string not found … First 20 lines: …");
-                                // cancelled → "Cancelled".
                                 let (label, labelColor): (String, Color) = {
                                     switch block.toolStatus {
                                     case .failed:    return (AppLocalized("Failed to edit"), .red)
@@ -158,11 +136,6 @@ extension ToolLiveSheet {
                                         Spacer()
                                     }
                                     if isFailure, let errText = toolResult, !errText.isEmpty {
-                                        // Show the model-visible error text so the user
-                                        // sees the same explanation the agent is acting on.
-                                        // Trim leading "Error: " prefix to avoid the redundant
-                                        // "Failed to edit … Error: …" stacking, and cap at 6
-                                        // lines to keep the card height bounded.
                                         Text(Self.trimmedErrorMessage(errText))
                                             .font(.system(size: 12, design: .monospaced))
                                             .foregroundStyle(Color(UIColor.secondaryLabel))
@@ -214,22 +187,11 @@ extension ToolLiveSheet {
 
     // MARK: - Browser Helper Methods
 
-    /// Resolves the browser URL for the current block. Checks (in order):
-    /// 1. `browserURL` on the block (set at runtime or restored from persisted `pageURL`)
-    /// 2. `url` field in persisted `toolInputArgs` (for navigate/new_tab/fetch)
-    /// 3. Inherited from the nearest preceding browser block that has a URL
-    ///
-    /// Returns an empty string for any block that is not a browser tool —
-    /// otherwise other tool kinds (e.g. `readImageTool`) that reuse
-    /// `browserResultContent` for their image+text rendering would pick up
-    /// an unrelated URL from a previous browser step and display it above
-    /// the read-image result.
+    /// Resolves the browser URL for the current block.
     var resolvedBrowserURL: String {
         guard case .browserTool = block.kind else { return "" }
         if let url = block.browserURL, !url.isEmpty { return url }
-        // Try extracting url from this block's args
         if let url = extractURLFromArgs(block) { return url }
-        // Inherit from preceding browser block
         let idx = min(currentIdx, toolBlocks.count - 1)
         if idx > 0 {
             for i in stride(from: idx - 1, through: 0, by: -1) {
@@ -263,7 +225,6 @@ extension ToolLiveSheet {
     /// Code card showing the JS script content for execute_js actions.
     func jsScriptCard(_ script: String) -> some View {
         VStack(spacing: 0) {
-            // Title bar
             HStack(spacing: 6) {
                 PsycheIconView(systemName: "chevron.left.forwardslash.chevron.right")
                     .font(.system(size: 11))
@@ -283,8 +244,6 @@ extension ToolLiveSheet {
 
             Divider()
 
-            // Script content — chunked + windowed; execute_js scripts are
-            // usually small but nothing bounds them.
             VStack(alignment: .leading, spacing: 0) {
                 LazyRevealChunks(chunks: Self.chunkedLines(script), resetKey: block.id) { t in
                     Text(t)
@@ -313,7 +272,6 @@ extension ToolLiveSheet {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(spacing: 0) {
-                    // Title bar
                     HStack(spacing: 6) {
                         PsycheIconView(systemName: "brain.head.profile")
                             .font(.system(size: 12))
@@ -332,9 +290,6 @@ extension ToolLiveSheet {
 
                     Divider()
 
-                    // Memory content body. Streaming keeps the full live tail
-                    // (liveChunkedLines already caps at 500 lines); completed
-                    // views get the reveal window.
                     VStack(alignment: .leading, spacing: 0) {
                         if isStreaming {
                             ForEach(Self.liveChunkedLines(memoryContent.isEmpty ? " " : memoryContent), id: \.id) { chunk in
@@ -367,12 +322,7 @@ extension ToolLiveSheet {
         }
     }
 
-    /// [T-readimage-fail-visible] read_image without an image to show: still
-    /// reading, or failed. Same framed card as `fileEditorContent` (title
-    /// bar, divider, monospaced body, rounded 0.5pt border, path footer) - it
-    /// used to fall through to the generic text view, a bare line of tinted
-    /// text with no container, and on a failure that line was the stale
-    /// "Reading image …" progress text rather than the reason.
+    /// read_image without an image to show: still reading, or failed.
     func readImageResultContent(_ text: String) -> some View {
         let path: String = {
             if case .readImageTool(let p) = block.kind { return p }
@@ -388,7 +338,6 @@ extension ToolLiveSheet {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(spacing: 0) {
-                    // Title bar
                     HStack(spacing: 6) {
                         PsycheIconView(systemName: failed ? "exclamationmark.triangle.fill" : "photo", size: 12)
                             .foregroundStyle(failed ? Color.red : Color(UIColor.secondaryLabel))
@@ -466,9 +415,7 @@ extension ToolLiveSheet {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // Editor card
                 VStack(spacing: 0) {
-                    // Title bar
                     HStack(spacing: 6) {
                         PsycheIconView(systemName: isRead ? "doc.text" : "doc.text.fill", size: 12)
                             .foregroundStyle(Color(UIColor.secondaryLabel))
@@ -486,9 +433,6 @@ extension ToolLiveSheet {
 
                     Divider()
 
-                    // File content — chunked rendering. Streaming keeps the
-                    // live tail (already capped at 500 lines); completed
-                    // views get the reveal window.
                     VStack(alignment: .leading, spacing: 0) {
                         if isStreaming {
                             ForEach(chunks, id: \.id) { chunk in
@@ -517,7 +461,6 @@ extension ToolLiveSheet {
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
-                // File info tips — shown for completed file_write / file_read
                 let footerPath: String? = {
                     if isStreaming { return nil }
                     if case .fileWriteTool(let p) = block.kind { return p }
@@ -564,10 +507,8 @@ extension ToolLiveSheet {
         return String(format: "%.1f MB", Double(bytes) / (1024.0 * 1024.0))
     }
 
-    /// Strip the `Error: ` prefix that the file_edit handler injects so the
-    /// footer doesn't read "Failed to edit … Error: …". Trims trailing
-    /// whitespace too. Preserves the trailing "First 20 lines:" body so the
-    /// user has the same context the model sees.
+    /// Strip the `Error: ` prefix that the file_edit handler injects so the footer does not read "Failed to
+    /// edit … Error: …".
     private static func trimmedErrorMessage(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("Error: ") { s.removeFirst("Error: ".count) }
@@ -584,10 +525,7 @@ extension ToolLiveSheet {
         }
     }
 
-    /// [T-ios-tool-result-lazy-render] Initial number of chunks to reveal for a
-    /// given chunk list: min(lazyRenderInitialChunks, count), further clamped so
-    /// the revealed text stays under `lazyRenderInitialByteCap` — covers the case
-    /// of a few very long lines that fit in < 5 chunks but exceed 10KB.
+    /// Initial number of chunks to reveal for a given chunk list.
     static func initialRevealCount(_ chunks: [(id: Int, text: String)]) -> Int {
         guard !chunks.isEmpty else { return 0 }
         var count = 0
@@ -601,8 +539,6 @@ extension ToolLiveSheet {
     }
 
     /// "Load more" / "Load all" footer shown under a partially-revealed result.
-    /// Tapping bumps `revealedChunkCount`; the bottom sentinel also auto-bumps
-    /// when it scrolls into view so reaching the end keeps loading without a tap.
     @ViewBuilder
     private func loadMoreFooter(totalChunks: Int) -> some View {
         if revealedChunkCount < totalChunks {
@@ -624,8 +560,6 @@ extension ToolLiveSheet {
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
-            // Auto-load when this footer scrolls into view so the user can just
-            // keep scrolling to reveal more without tapping.
             .onAppear {
                 revealedChunkCount = min(revealedChunkCount + Self.lazyRenderBatchChunks, totalChunks)
             }
@@ -665,18 +599,11 @@ extension ToolLiveSheet {
 
     var textContent: some View {
         GeometryReader { geo in
-            let cardWidth = geo.size.width - 24 // 12pt horizontal padding each side
+            let cardWidth = geo.size.width - 24
             let cardMinHeight = cardWidth * 3.0 / 4.0
             ScrollViewReader { proxy in
             ScrollView {
                 if case .shellTool(let cmd) = block.kind {
-                    // Shell: command header + chunked output (cap at 500 lines while streaming)
-                    // [T-ios-toollivesheet-dup-command] Strip the `$ cmd\n`
-                    // prefix before chunking. `block.content` already opens with
-                    // it, and the header below renders it again — so during
-                    // streaming the command appeared twice, once as the header
-                    // and once as the first output line. `snapshotTextContent`
-                    // already stripped it; this path did not.
                     let cmdPrefix = "$ \(cmd)\n"
                     let displayContent = block.content.hasPrefix(cmdPrefix)
                         ? String(block.content.dropFirst(cmdPrefix.count))
@@ -684,8 +611,6 @@ extension ToolLiveSheet {
                     let allChunks = isLive
                         ? Self.liveChunkedLines(displayContent.isEmpty ? " " : displayContent)
                         : Self.chunkedLines(displayContent.isEmpty ? " " : displayContent)
-                    // [T-ios-tool-result-lazy-render] In the detail (non-live)
-                    // view reveal only an initial window and grow on scroll.
                     let chunks = isLive ? allChunks : Array(allChunks.prefix(max(revealedChunkCount, 1)))
                     VStack(alignment: .leading, spacing: 0) {
                         Text("$ \(cmd)")
@@ -734,7 +659,6 @@ extension ToolLiveSheet {
                     .padding(.top, 12)
                     .padding(.bottom, 16)
                 } else {
-                    // Non-shell: header + chunked content card
                     VStack(alignment: .leading, spacing: 0) {
                         if !contentHeader.isEmpty {
                             Text(contentHeader)
@@ -749,8 +673,6 @@ extension ToolLiveSheet {
                         let allChunks = isLive
                             ? Self.liveChunkedLines(block.content.isEmpty ? " " : block.content)
                             : Self.chunkedLines(block.content.isEmpty ? " " : block.content)
-                        // [T-ios-tool-result-lazy-render] Reveal an initial
-                        // window in the detail view; grow on scroll / tap.
                         let chunks = isLive ? allChunks : Array(allChunks.prefix(max(revealedChunkCount, 1)))
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(chunks, id: \.id) { chunk in
@@ -781,8 +703,6 @@ extension ToolLiveSheet {
                     proxy.scrollTo("end", anchor: .bottom)
                 }
             }
-            // [T-ios-tool-result-lazy-render] Switching to another tool block
-            // (next/prev) re-collapses the lazy window to its initial batch.
             .onChange(of: block.id) { _ in
                 guard !isLive else { return }
                 let chunks = Self.chunkedLines(block.content.isEmpty ? " " : block.content)
@@ -805,7 +725,6 @@ extension ToolLiveSheet {
             if let img = browserSnapshot ?? block.imageFilePath.flatMap({ UIImage(contentsOfFile: $0) }) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        // Action + URL capsules
                         if !action.isEmpty || !url.isEmpty {
                             HStack(spacing: 8) {
                                 if !action.isEmpty {
@@ -825,16 +744,10 @@ extension ToolLiveSheet {
                             .padding(.top, 12)
                         }
 
-                        // JS script card for execute_js
                         if let script {
                             jsScriptCard(script)
                         }
 
-                        // Live screenshot — shadowed card. Use scaledToFit +
-                        // frame(maxWidth:.infinity) instead of a GeometryReader-
-                        // computed explicit frame: the latter could over-propose
-                        // the image size during sheet animation on Mac Catalyst /
-                        // iPad and let the right edge clip outside the viewport.
                         Image(uiImage: img)
                             .resizable()
                             .scaledToFit()
@@ -854,7 +767,6 @@ extension ToolLiveSheet {
                 }
             } else {
                 VStack(spacing: 0) {
-                    // Action + URL capsules pinned to top
                     if !action.isEmpty || !url.isEmpty {
                         HStack(spacing: 8) {
                             if !action.isEmpty {
@@ -874,7 +786,6 @@ extension ToolLiveSheet {
                         .padding(.top, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    // JS script card for execute_js (no screenshot yet)
                     if let script {
                         jsScriptCard(script)
                             .padding(.top, 12)

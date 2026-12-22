@@ -1,19 +1,7 @@
-// Tests for [T-copilot-models-refresh-window] (M01) — the automatic model-list
-// refresh gate is a 6-hour ROLLING window, re-checked on foreground resume,
-// not "once per calendar day".
 //
-// Pins fe625d5fd. Field case 2026-09-19: the Mac refreshed at 09:55, GitHub
-// enabled gpt-6-astra for the account during the day, and the app made zero
-// further /models calls until a manual refresh at 22:20 — the old
-// `Calendar.isDateInToday` gate would not ask again before midnight.
+//  ModelsRefreshWindowTests.swift
+//  Psyche
 //
-// The gate arithmetic (the part that was wrong) is reproduced verbatim from
-// ProviderConfigStore.refreshAllModelsIfNeeded; the OLD gate is kept alongside
-// as a witness. Section [5] greps the shipping source for the window constant,
-// the rolling comparison, the absence of the day-boundary check, and BOTH call
-// sites (cold launch + scenePhase → .active).
-//
-// Standalone (`swift ModelsRefreshWindowTests.swift`) like its neighbours.
 
 import Foundation
 
@@ -41,8 +29,8 @@ func oldShouldSkip(lastRefresh: Date?, now: Date, calendar: Calendar) -> Bool {
     return calendar.isDate(lastRefresh, inSameDayAs: now)
 }
 
-/// Minimal model of the store: the gate, the enabled-instance guard and the
-/// "stamp the date BEFORE firing" ordering.
+/// Minimal model of the store: the gate, the enabled-instance guard and the "stamp the date BEFORE
+/// firing" ordering.
 struct Harness {
     var lastRefresh: Date? = nil
     var enabledInstances = 1
@@ -68,7 +56,6 @@ do {
     var h = Harness()
     h.refreshAllModelsIfNeeded(now: at(9, 55))
     checkEq("cold launch fires", h.fired.count, 1)
-    // Old gate: same calendar day → skip. New gate: 12h25m > 6h → fire.
     check("OLD gate would have skipped at 22:20", oldShouldSkip(lastRefresh: at(9, 55), now: at(22, 20), calendar: cal))
     h.refreshAllModelsIfNeeded(now: at(22, 20))
     checkEq("NEW gate fires again the same day", h.fired.count, 2)
@@ -94,9 +81,6 @@ do {
 
 print("\n[4] Foreground-resume trigger — same gate, many calls, bounded fetches")
 do {
-    // The app is opened 30 times during a 24h day (every 48 min). A rolling
-    // 6h window allows at most 4 fetches per provider per day (the commit's
-    // stated cost bound); the old gate would have allowed exactly 1.
     var h = Harness()
     var old = 0
     var oldLast: Date? = nil
@@ -108,7 +92,6 @@ do {
     }
     checkEq("rolling window: 4 fetches in a day of continuous resumes", h.fired.count, 4)
     checkEq("old day gate: only 1", old, 1)
-    // Every fire is at least 6h after the previous one.
     let gaps = zip(h.fired, h.fired.dropFirst()).map { $1.timeIntervalSince($0) }
     check("no two fires closer than 6h", gaps.allSatisfy { $0 >= modelsRefreshWindow })
 }
@@ -134,8 +117,6 @@ do {
 
 print("\n[4d] Clock skew — a last-refresh date in the FUTURE still skips (negative interval < window)")
 do {
-    // Not a behaviour we want forever, but it is what ships: a future date is
-    // treated like a very recent one. Pinned so a change is deliberate.
     check("future date → skip", shouldSkip(lastRefresh: at(12), now: at(11)))
 }
 
@@ -153,11 +134,8 @@ if store.isEmpty || app.isEmpty {
     check("window constant is 6h", store.contains("static let modelsRefreshWindow: TimeInterval = 6 * 60 * 60"))
     check("gate compares a rolling interval against the window",
           store.contains("if let lastRefresh, Date().timeIntervalSince(lastRefresh) < Self.modelsRefreshWindow {"))
-    // The old gate must be gone from this function.
     if let r = store.range(of: "func refreshAllModelsIfNeeded()") {
         let body = String(store[r.lowerBound...].prefix(2600))
-        // The word survives in a comment that records the old behaviour; the
-        // CALL must not.
         check("no calendar-day check in the gate", body.contains("calendar.isDateInToday("), false)
         check("date is stamped before the fetches are kicked off",
               body.contains("UserDefaults.standard.set(Date(), forKey: key)")

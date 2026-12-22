@@ -1,20 +1,8 @@
-// Tests for Psyche#286: apple-reminders date-only dues and the native URL.
 //
-// [T-reminders-date-only] `--due 2026-02-25` always stored Hour|Minute of the
-// parsed midnight in dueDateComponents, so EventKit saw "due at 00:00". The
-// Reminders app showed "12:00 AM", and an update could re-point an alarm to
-// midnight. A date-only due now stores Year|Month|Day only (all-day), and
-// output reports `is_all_day` with due as "yyyy-MM-dd".
+//  RemindersDateOnlyUrlTests.swift
+//  Psyche
 //
-// [T-reminders-url] EKReminder.URL was never wired, so links went into
-// --notes. create/update take --url (validated: absolute, with a scheme),
-// update takes --clear-url, and list/create/update report `url`. On device the
-// value round-trips through EventKit, but the system Reminders app does not
-// display it, and the help says so.
-//
-// Ports the pure pieces (component units, output formatting, URL
-// validation, the update alarm rule) and pins them to CalendarOffload.m /
-// RemindersOffload.m. Run: swift RemindersDateOnlyUrlTests.swift
+
 import Foundation
 
 var failures = 0
@@ -42,7 +30,7 @@ func dueComponents(_ due: Date, dateOnly: Bool, cal: Calendar) -> DateComponents
     return cal.dateComponents(units, from: due)
 }
 
-/// reminder_put_due: (due, is_all_day)
+/// reminder_put_due: (due, is_all_day).
 func putDue(_ c: DateComponents, cal: Calendar) -> (String, Bool) {
     let allDay = c.hour == nil
     if allDay, let y = c.year, let m = c.month, let d = c.day {
@@ -88,7 +76,6 @@ do {
     check("all-day → due 'yyyy-MM-dd', is_all_day true", due == "2026-02-25" && allDay)
     let (tdue, tAllDay) = putDue(cal.dateComponents([.year, .month, .day, .hour, .minute], from: evening), cal: cal)
     check("timed → ISO 8601 with time, is_all_day false", tdue.contains("T18:00") && !tAllDay)
-    // Built from components, so no zone can push it to the 24th/26th.
     var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "America/Los_Angeles")!
     check("all-day formatting ignores the time zone",
           putDue(DateComponents(year: 2026, month: 2, day: 25), cal: utc).0 == "2026-02-25")
@@ -124,7 +111,6 @@ func body(_ start: String) -> String {
           let b = cal0.range(of: "\n}\n", range: a.upperBound..<cal0.endIndex) else { return "" }
     return String(cal0[a.lowerBound..<b.upperBound])
 }
-// [T-issue282-list-id] list serializes through reminder_to_dict (shared with read).
 let listFn = body("int calendar_cmd_reminders(").contains("reminder_to_dict(r)")
     ? body("static NSMutableDictionary *reminder_to_dict(") : body("int calendar_cmd_reminders(")
 let createFn = body("int calendar_cmd_remind(")

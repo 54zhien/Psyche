@@ -1,30 +1,7 @@
-// [T-token-attribution-snapshot] The sync clobber regression.
 //
-// Standalone (`swift UsageAttributionClobberTests.swift`) because the
-// PsycheTests target has a pre-existing compile break — same rationale and
-// directory as BackupZipContainmentTests / RestoreSymlinkContainmentTests.
+//  UsageAttributionClobberTests.swift
+//  Psyche
 //
-// ## The bug this locks down
-//
-// Two devices, one newer than the other. The newer one records which model
-// actually produced each message in four new columns. The older one knows
-// nothing about them, so when it re-sends that same message — an ordinary echo,
-// or an edit — its payload has no such fields and the hydrator passes nil.
-//
-// If the receiving UPDATE binds those nils directly, `model_id = ?` writes NULL
-// and the newer device's correct attribution is destroyed. Conflict resolution
-// is last-write-wins on updated_at, so the older device can legitimately win.
-// The symptom would be attribution vanishing at random on multi-device setups —
-// essentially undiagnosable from a bug report.
-//
-// The fix is `COALESCE(?, model_id)`: absent means "no opinion", so the local
-// value stands. That is only correct for SNAPSHOT columns — parts_json must
-// still be overwritten, because for content an incoming value really is newer
-// truth. Both halves are asserted below.
-//
-// Both the broken and the fixed UPDATE are reproduced verbatim so this proves
-// the fix CHANGES behaviour; a test that only exercises the new statement
-// cannot show the bug was real.
 
 import Foundation
 import SQLite3
@@ -33,7 +10,7 @@ let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 // MARK: - The two statements, before and after
 
-/// Pre-fix: a plain assignment. Binding NULL erases the local snapshot.
+/// Pre-fix: a plain assignment.
 let brokenSQL = "UPDATE messages SET parts_json = ?, model_id = ? WHERE id = ?"
 /// Post-fix: absent means "no opinion", so the local value survives.
 let fixedSQL = "UPDATE messages SET parts_json = ?, model_id = COALESCE(?, model_id) WHERE id = ?"
@@ -78,7 +55,6 @@ func makeDB() -> OpaquePointer {
             provider_instance_id TEXT
         )
     """, nil, nil, nil)
-    // A message this device recorded WITH full attribution.
     sqlite3_exec(db, """
         INSERT INTO messages VALUES
         ('m1', '[{"text":"local"}]', 'deepseek-v4-pro', 'DeepSeek V4 Pro', 'openAI', 'inst-1')
@@ -94,8 +70,8 @@ func column(_ db: OpaquePointer, _ col: String) -> String? {
     return sqlite3_column_text(stmt, 0).map { String(cString: $0) }
 }
 
-/// Simulate an inbound merge. `modelId == nil` models a sender on an older
-/// build, which knows nothing of these fields.
+/// Simulate an inbound merge. `modelId == nil` models a sender on an older build, which knows nothing
+/// of these fields.
 func merge(_ db: OpaquePointer, sql: String, partsJson: String, modelId: String?) {
     var stmt: OpaquePointer?
     defer { sqlite3_finalize(stmt) }

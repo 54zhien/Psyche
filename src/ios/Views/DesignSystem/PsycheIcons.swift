@@ -8,9 +8,6 @@ enum PsycheIconWeight {
 }
 
 /// Self-drawn vector SVG icon catalog compiled into `Assets.xcassets/PsycheIcons/`.
-/// Every icon provides dedicated Regular (`1.65pt`) and Bold (`2.25pt` with geometric
-/// decompression) template SVG representations (`preserves-vector-representation: true`)
-/// so icons scale crisply at any size and adapt to Dynamic Type Bold Text & Light/Dark tinting.
 enum PsycheIcon: String, CaseIterable {
     case drawer = "psyche_drawer"
     case home = "psyche_home"
@@ -712,10 +709,8 @@ enum PsycheIcon: String, CaseIterable {
     /// Maps an existing SF Symbol (or legacy icon asset name) to its matching self-drawn vector SVG asset.
     static func fromSystemName(_ systemName: String) -> PsycheIcon? {
         switch systemName {
-        // Legacy named images
         case "ThinkingIcon": return .thinking
         case "TerminalCircle": return .terminalCircle
-        // Core nav & containers
         case "house": return .home
         case "house.fill": return .homeFilled
         case "square.grid.2x2": return .more
@@ -769,7 +764,6 @@ enum PsycheIcon: String, CaseIterable {
         case "mic.fill": return .micFilled
         case "mic.slash", "mic.slash.fill": return .micSlashFilled
         case "mic.and.signal.meter", "mic.and.signal.meter.fill": return .micAndSignalMeter
-        // Arrows, chevrons, sync & navigation
         case "arrow.up": return .arrowUp
         case "arrow.down": return .arrowDown
         case "arrow.right": return .arrowRight
@@ -812,7 +806,6 @@ enum PsycheIcon: String, CaseIterable {
         case "chevron.down": return .chevronDown
         case "chevron.up": return .chevronUp
         case "chevron.up.chevron.down": return .chevronUpDown
-        // Media, audio & playback
         case "stop": return .stop
         case "stop.fill": return .stopFilled
         case "stop.circle": return .stopCircle
@@ -840,7 +833,6 @@ enum PsycheIcon: String, CaseIterable {
         case "waveform": return .waveform
         case "waveform.slash": return .waveformSlash
         case "waveform.and.mic", "waveform.badge.mic": return .dictation
-        // Actions, selection & editing
         case "ellipsis": return .ellipsis
         case "ellipsis.circle": return .ellipsisCircle
         case "doc.on.doc", "doc.on.clipboard", "document.on.clipboard": return .copy
@@ -884,7 +876,6 @@ enum PsycheIcon: String, CaseIterable {
         case "link": return .link
         case "paperclip": return .paperclip
         case "paperplane": return .paperplane
-        // Security & status
         case "lock": return .lock
         case "lock.fill": return .lockFilled
         case "lock.slash": return .lockSlash
@@ -906,7 +897,6 @@ enum PsycheIcon: String, CaseIterable {
         case "xmark.octagon.fill": return .xmarkOctagonFilled
         case "xmark.bin": return .xmarkBin
         case "questionmark.circle": return .questionCircle
-        // Cloud, storage, network & devices
         case "icloud", "cloud": return .cloud
         case "icloud.fill": return .cloudFilled
         case "exclamationmark.icloud": return .cloudAlert
@@ -942,7 +932,6 @@ enum PsycheIcon: String, CaseIterable {
         case "control": return .controlKey
         case "eject": return .ejectKey
         case "command": return .command
-        // Documents, chat & formatting
         case "doc.text", "doc", "doc.plaintext": return .doc
         case "doc.text.fill", "doc.fill": return .docFilled
         case "doc.badge.arrow.up", "arrow.up.doc": return .docUpload
@@ -977,7 +966,6 @@ enum PsycheIcon: String, CaseIterable {
         case "archivebox.fill": return .archiveBoxFilled
         case "shippingbox": return .shippingBox
         case "shippingbox.fill": return .shippingBoxFilled
-        // Media capture & creative
         case "camera": return .camera
         case "camera.fill": return .cameraFilled
         case "photo": return .photo
@@ -988,7 +976,6 @@ enum PsycheIcon: String, CaseIterable {
         case "video.badge.plus": return .videoGenerate
         case "mountain.2": return .mountains
         case "cube": return .cube
-        // Power, weather, time, people & categories
         case "bolt", "bolt.horizontal": return .bolt
         case "bolt.fill", "bolt.horizontal.fill": return .boltFilled
         case "bolt.horizontal.circle": return .boltCircle
@@ -1106,8 +1093,8 @@ struct PsycheInlineIcon: View {
     }
 }
 
-/// Renders a native SF Symbol icon at an exact square point size,
-/// automatically adapting to Dynamic Type Bold Text when active.
+/// Renders a native SF Symbol icon at an exact square point size, automatically adapting to Dynamic
+/// Type Bold Text when active.
 struct PsycheIconView: View {
     private let icon: PsycheIcon?
     private let fallbackSystemName: String?
@@ -1144,8 +1131,8 @@ struct PsycheIconView: View {
     }
 }
 
-/// Drop-in replacement for `SwiftUI.Label(..., systemImage:)` using native SF Symbols
-/// with automatic Regular / Bold compensation inside menus, buttons, and toolbars.
+/// Drop-in replacement for `SwiftUI.Label(..., systemImage:)` using native SF Symbols with automatic
+/// Regular / Bold compensation inside menus, buttons, and toolbars.
 struct PsycheLabel<Title: View>: View {
     private let icon: PsycheIcon?
     private let fallbackSystemName: String?
@@ -1218,8 +1205,8 @@ struct PsycheLabel<Title: View>: View {
     }
 }
 
-/// Colorful file-type vector icons (`Assets.xcassets/PsycheIcons/psyche_file_*.imageset`)
-/// matching the attachment & file-browser icon taxonomy.
+/// Colorful file-type vector icons (`Assets.xcassets/PsycheIcons/psyche_file_*.imageset`) matching the
+/// attachment & file-browser icon taxonomy.
 enum PsycheFileTypeIcon: String, CaseIterable {
     case folder = "psyche_mc_files"
     case pdf = "psyche_file_pdf"

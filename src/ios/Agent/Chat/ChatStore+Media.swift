@@ -1,11 +1,6 @@
 //
 //  ChatStore+Media.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, media files: save / load / delete a session's media and resolve
-//  media file URLs.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -20,17 +15,11 @@ extension ChatStore {
     // MARK: - Media File Management
 
     /// Save media data to disk, return a MediaRef.
-    /// Files are saved to `Library/PsycheChat/psyche/<sessionId>/<subdir>/<fileId>.<ext>`.
     func saveMedia(
         data: Data, mimeType: String, sessionId: String,
         originalFileName: String? = nil, subdir: String = "attachments",
         linuxPath: String? = nil, fileId: String? = nil
     ) -> MediaRef {
-        // [T-paste-live-bubble-card] `fileId` lets send() pre-plan the storage
-        // uuid synchronously so the bubble can be BORN with a card whose path
-        // is already final — the row-birth doctrine (see the inputAttachments
-        // seeding comment in send()): post-insert attachment mutations are a
-        // race, not a render path.
         let fileId = fileId ?? UUID().uuidString
         let ext = Self.fileExtension(for: mimeType)
 
@@ -54,7 +43,6 @@ extension ChatStore {
             linuxPath: linuxPath
         )
 
-        // Mark file dirty for iCloud sync via SessionFile record type
         markDirty(recordType: "SessionFile", recordId: "\(sessionId):\(subdir)/\(fileId).\(ext)")
 
         return ref
@@ -75,8 +63,6 @@ extension ChatStore {
     func deleteSessionMedia(_ sessionId: String) {
         let fm = FileManager.default
 
-        // [T-paste-mediaref] "pasted" holds pasted-text refs; it must be here
-        // or those files outlive the session that owns them.
         for subdir in ["browser", "attachments", "images", PastePlaceholder.mediaSubdir] {
             let dirURL = psycheBaseURL.appendingPathComponent("\(sessionId)/\(subdir)")
             if fm.fileExists(atPath: dirURL.path) {

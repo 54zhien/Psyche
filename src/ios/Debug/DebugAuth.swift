@@ -4,16 +4,6 @@ import Foundation
 import UIKit
 
 /// Token + encrypted-envelope authentication for the debug server (protocol v1).
-///
-/// Wire spec, rationale, and cross-language test vectors live in
-/// `.claude/skills/debug-server/SKILL.md`. Summary:
-///  - `/pair` grants a 32-byte token K after on-device user approval.
-///    Mode B ("plain": true) returns K in the clear and is accepted only from
-///    127.0.0.1 (USB/iproxy). Mode A wraps K via ephemeral X25519 for LAN use.
-///  - `/rpc` carries an encrypted envelope: HMAC-SHA256-CTR stream cipher +
-///    encrypt-then-MAC, per-request random nonce, ±120s timestamp window,
-///    nonce replay LRU. Responses are encrypted with a separate direction key.
-///  - Token expiry is idle-based: 30 days since last successful use.
 final class DebugAuthenticator: @unchecked Sendable {
 
     static let shared = DebugAuthenticator()
@@ -27,8 +17,8 @@ final class DebugAuthenticator: @unchecked Sendable {
     }
 
     private struct TokenRecord: Codable {
-        let tokId: String       // first 4 bytes of SHA256(K), hex
-        let keyHex: String      // 64 hex chars = 32-byte K
+        let tokId: String
+        let keyHex: String
         let clientName: String
         let grantedAt: Date
         var lastUsed: Date
@@ -54,7 +44,7 @@ final class DebugAuthenticator: @unchecked Sendable {
 
     // MARK: - Config
 
-    /// Master switch. Default ON; flip off only for legacy-client migration.
+    /// Master switch.
     var authRequired: Bool {
         UserDefaults.standard.object(forKey: "debug.auth.required") as? Bool ?? true
     }
@@ -80,7 +70,7 @@ final class DebugAuthenticator: @unchecked Sendable {
         logger.info("loaded \(records.count) debug token(s)")
     }
 
-    /// Callers must NOT hold `lock`.
+    /// Callers must not hold `lock`.
     private func persistTokens() {
         lock.lock()
         let records = Array(tokens.values)
@@ -128,11 +118,10 @@ final class DebugAuthenticator: @unchecked Sendable {
         (obj["v"] as? Int) == 1 && obj["tok"] is String && obj["ct"] is String
     }
 
-    /// Verifies + decrypts a request envelope. Returns the plaintext JSON-RPC
-    /// body and a sealer that encrypts the response under the same nonce.
+    /// Verifies + decrypts a request envelope.
     func openEnvelope(_ obj: [String: Any]) throws -> (plaintext: String, sealResponse: (String) -> String) {
         guard let tokId = obj["tok"] as? String,
-              let ts = obj["ts"] as? Int, ts >= 0,   // negative would trap in UInt64(ts)
+              let ts = obj["ts"] as? Int, ts >= 0,
               let nonceHex = obj["nonce"] as? String,
               let ctB64 = obj["ct"] as? String,
               let tagHex = obj["tag"] as? String,
@@ -171,7 +160,6 @@ final class DebugAuthenticator: @unchecked Sendable {
             throw AuthFailure(code: "bad_tag", message: "MAC verification failed")
         }
 
-        // Replay check AFTER the MAC: only authentic requests consume LRU slots.
         lock.lock()
         if nonceSet.contains(nonceHex) {
             lock.unlock()
@@ -213,7 +201,7 @@ final class DebugAuthenticator: @unchecked Sendable {
 
     // MARK: - Pairing
 
-    /// Handles POST /pair. Blocks (async) on the on-device approval alert.
+    /// Handles POST /pair.
     func handlePair(body: [String: Any], isLoopback: Bool) async -> (status: String, json: String) {
         guard let clientName = body["client_name"] as? String, !clientName.isEmpty else {
             return ("400 Bad Request", Self.authErrorJSON("bad_request", "client_name is required"))
@@ -270,8 +258,6 @@ final class DebugAuthenticator: @unchecked Sendable {
         persistTokens()
         logger.info("paired client=\(clientName) tok=\(tokId) mode=\(isPlain ? "plain" : "x25519")")
 
-        // `expires` is informational only: "expiry if never used". Actual
-        // expiry slides forward on every authenticated request (idle-based).
         let expires = Int(now.timeIntervalSince1970 + Self.idleTTL)
 
         if let clientPub {
@@ -310,7 +296,6 @@ final class DebugAuthenticator: @unchecked Sendable {
             return true
         }
         #if targetEnvironment(simulator)
-        // Simulator builds auto-approve so automated tests can pair headlessly.
         logger.info("pair auto-approved (simulator) client=\(clientName)")
         return true
         #else
@@ -335,7 +320,6 @@ final class DebugAuthenticator: @unchecked Sendable {
             if let fingerprint {
                 detail += "\n\nKey fingerprint: \(fingerprint)\nVerify it matches the client's printout."
             }
-            // Approval dialog is developer-facing (DEBUG builds only) — not localized.
             let alert = UIAlertController(title: "Debug Pairing Request", message: detail, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Deny", style: .cancel) { _ in
                 if resumed.tryResume() { continuation.resume(returning: false) }

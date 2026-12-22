@@ -1,42 +1,12 @@
-// [T30] Blocks produced while nobody is observing the list (app backgrounded,
-// foreground-resume in progress, in-loop compaction, loop ending on another
-// session) must all reach the collection view through the same deferred-
-// snapshot funnel.
 //
-// Pins:
-//   e0526fd90  stream-end while still suspended leaves the snapshot pending;
-//              onStreamingUIUpdatesResumed flushes it (chokepoint
-//              clearStreamingUIUpdatesSuspended)
-//   b5088f72c  the resume flush must NOT be gated on isProcessing == false
-//   fba9228c3  [BlocksLost] diagnostics on the deferral / replay path
-//   c11545f51  cells are configured against the snapshot's own generation
-//   017bc8494  didBecomeActive replay gated on the ACTIVE session (keeps the
-//              flag otherwise); the deferral flag is set inside the
-//              transition window too
-//   512fb88aa  compactBefore restores isProcessing to its entry value, so an
-//              in-loop compaction no longer fires a false loop-end
+//  UnobservedSnapshotFlushTests.swift
+//  Psyche
 //
-// The backlog item wanted the funnel extracted into a pure function first.
-// Production code is NOT refactored here: the decisions at each trigger site
-// are ported verbatim into a small model (VM side: AIChatViewModel.swift
-// isProcessing didSet ~L860-935, clearStreamingUIUpdatesSuspended L1538,
-// consumeDeferredSnapshotIfNeeded L1561, didBecomeActive observer L330-360,
-// setStreamingUIUpdatesSuspended L7420; coordinator side:
-// Agent/MessageList/CollectionViewMessageListV3/ (split; line numbers below are
-// pre-split): bind4b block-count sink ~L2520 (+Bindings),
-// stream-end terminal rescue ~L2497, onStreamingUIUpdatesResumed hook ~L1952,
-// flushPendingSnapshotIfNeeded L2536; compaction: +Compaction.swift L740-761),
-// and section [3] greps the shipping sources so every known trigger site
-// still calls into the funnel.
-//
-// Standalone (`swift UnobservedSnapshotFlushTests.swift`): the app cannot
-// link for a simulator (deps/libs/libish_emu.a is device-only arm64).
 
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -47,9 +17,9 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -83,24 +53,24 @@ final class Message {
 /// The coordinator half (CollectionViewMessageListV3 Coordinator).
 final class Coordinator {
     private(set) var hasPendingSnapshot = false
-    private(set) var snapshotItems = 0                // block items in the applied snapshot
-    private(set) var snapshotGeneration: [UUID] = []   // c11545f51: the messages the snapshot was built from
+    private(set) var snapshotItems = 0
+    private(set) var snapshotGeneration: [UUID] = []
     private(set) var flushCallers: [String] = []
     weak var vm: VM?
 
-    /// applySnapshot(messages:caller:)
+    /// applySnapshot(messages:caller:).
     func applySnapshot(messages: [Message], caller: String) {
         snapshotGeneration = messages.map(\.id)
         snapshotItems = messages.reduce(0) { $0 + $1.blocks.count }
     }
-    /// flushPendingSnapshotIfNeeded(caller:) — L2536
+    /// flushPendingSnapshotIfNeeded(caller:) - L2536.
     func flushPendingSnapshotIfNeeded(caller: String) {
         guard hasPendingSnapshot else { return }
         hasPendingSnapshot = false
         flushCallers.append(caller)
         if let msgs = vm?.messages { applySnapshot(messages: msgs, caller: "flushPending(\(caller))") }
     }
-    /// bind4b — lastMessageBlockCountSub sink (~L2520)
+    /// bind4b - lastMessageBlockCountSub sink (~L2520).
     func blockCountChanged() {
         guard let vm else { return }
         if vm.streamingUIUpdatesSuspended {
@@ -109,14 +79,13 @@ final class Coordinator {
         }
         applySnapshot(messages: vm.messages, caller: "bind4b-blockCount")
     }
-    /// STREAM-END terminal rescue (~L2497)
+    /// STREAM-END terminal rescue (~L2497).
     func streamEnded() {
         if hasPendingSnapshot, vm?.streamingUIUpdatesSuspended != true {
             flushPendingSnapshotIfNeeded(caller: "stream-end")
         }
-        // else: left pending (still suspended) — content in DB, UI frozen until suspend-resume
     }
-    /// vm.onStreamingUIUpdatesResumed hook (~L1952) — post-b5088f72c: no isProcessing gate.
+    /// vm.onStreamingUIUpdatesResumed hook (~L1952) - post-b5088f72c: no isProcessing gate.
     func onResumed() {
         guard hasPendingSnapshot else { return }
         flushPendingSnapshotIfNeeded(caller: "suspend-resume")
@@ -126,7 +95,7 @@ final class Coordinator {
         guard hasPendingSnapshot, vm?.isProcessing == false else { return }
         flushPendingSnapshotIfNeeded(caller: "suspend-resume")
     }
-    /// retrySnapshotReloadSignal sink (~L1974)
+    /// retrySnapshotReloadSignal sink (~L1974).
     func retrySnapshotReload() {
         guard let vm else { return }
         applySnapshot(messages: vm.messages, caller: "retrySnapshotReload")
@@ -138,7 +107,7 @@ final class VM {
     static var activeSessionId: String? = nil
     let sessionId: String
     var messages: [Message] = []
-    var agentHistoryParts = 0                          // what the DB / model-facing history holds
+    var agentHistoryParts = 0
     private(set) var streamingUIUpdatesSuspended = false
     var transitionSuspended = false
     var appActive = true
@@ -147,8 +116,8 @@ final class VM {
     var onStreamingUIUpdatesResumed: (() -> Void)?
     var retrySnapshotReloadSignalCount = 0
     var postedDetachedLoopEnd = false
-    var subscriber: Coordinator?                      // nil = no CollectionView bound to this VM
-    var lateLoopEndFired = 0                           // false loop-ends fired mid-loop (512fb88aa)
+    var subscriber: Coordinator?
+    var lateLoopEndFired = 0
 
     init(sessionId: String) { self.sessionId = sessionId }
 
@@ -166,14 +135,14 @@ final class VM {
            Self.activeSessionId == sessionId {
             sendRetrySnapshotReload()
         } else {
-            needsSnapshotReloadOnResume = true        // 017bc8494 defect 3: set in every deferral case
+            needsSnapshotReloadOnResume = true
         }
         if Self.activeSessionId != sessionId {
-            postedDetachedLoopEnd = true               // .sessionAgentLoopDidEnd
+            postedDetachedLoopEnd = true
         }
     }
 
-    /// clearStreamingUIUpdatesSuspended() — L1538, the single chokepoint.
+    /// clearStreamingUIUpdatesSuspended() - L1538, the single chokepoint.
     private func clearStreamingUIUpdatesSuspended() {
         guard streamingUIUpdatesSuspended else { return }
         streamingUIUpdatesSuspended = false
@@ -183,23 +152,23 @@ final class VM {
             sendRetrySnapshotReload()
         }
     }
-    /// setStreamingUIUpdatesSuspended(_:) — L7420 (background / sheet)
+    /// setStreamingUIUpdatesSuspended(_:) - L7420 (background / sheet).
     func setStreamingUIUpdatesSuspended(_ suspended: Bool) {
         guard streamingUIUpdatesSuspended != suspended else { return }
         if suspended { streamingUIUpdatesSuspended = true } else { clearStreamingUIUpdatesSuspended() }
     }
-    /// setSuspendedForTransition(_:) — L7435 (session-switch animation window)
+    /// setSuspendedForTransition(_:) - L7435 (session-switch animation window).
     func setSuspendedForTransition(_ suspended: Bool) {
         guard transitionSuspended != suspended else { return }
         transitionSuspended = suspended
         if suspended { streamingUIUpdatesSuspended = true } else { clearStreamingUIUpdatesSuspended() }
     }
-    /// didBecomeActive observer — L330-360, post-017bc8494 (gated on the active session).
+    /// didBecomeActive observer - L330-360, post-017bc8494 (gated on the active session).
     func didBecomeActive() {
         appActive = true
         let gatePassed = Self.activeSessionId == sessionId
         guard needsSnapshotReloadOnResume else { return }
-        guard gatePassed else { return }               // keep the flag for consumeDeferredSnapshotIfNeeded
+        guard gatePassed else { return }
         needsSnapshotReloadOnResume = false
         sendRetrySnapshotReload()
     }
@@ -208,16 +177,15 @@ final class VM {
         appActive = true
         guard needsSnapshotReloadOnResume else { return }
         needsSnapshotReloadOnResume = false
-        sendRetrySnapshotReload()                      // fires into the void when no subscriber
+        sendRetrySnapshotReload()
     }
-    /// consumeDeferredSnapshotIfNeeded() — L1561 (onAppear re-use of a cached VM)
+    /// consumeDeferredSnapshotIfNeeded() - L1561 (onAppear re-use of a cached VM).
     func consumeDeferredSnapshotIfNeeded() {
         guard needsSnapshotReloadOnResume else { return }
         needsSnapshotReloadOnResume = false
         sendRetrySnapshotReload()
     }
 
-    // The agent loop, reduced to "a block landed".
     func appendBlock(_ content: String) {
         agentHistoryParts += 1
         guard let last = messages.last else { return }
@@ -229,11 +197,10 @@ final class VM {
     func compactBefore(fixed: Bool) {
         let wasProcessingOnEntry = isProcessing
         isProcessing = true
-        // … compaction work …
         if fixed {
-            isProcessing = wasProcessingOnEntry        // 512fb88aa
+            isProcessing = wasProcessingOnEntry
         } else {
-            isProcessing = false                       // PRE-FIX: `defer { isProcessing = false }`
+            isProcessing = false
         }
     }
 }
@@ -260,12 +227,11 @@ do {
     checkEq("foreground streaming applies live", c.snapshotItems, 1)
 
     vm.appActive = false
-    vm.setStreamingUIUpdatesSuspended(true)             // suspendAllStreamingUI on .inactive
+    vm.setStreamingUIUpdatesSuspended(true)
     vm.appendBlock("shell_execute"); vm.appendBlock("read_file"); vm.appendBlock("browser_use")
     checkEq("while suspended the snapshot is frozen", c.snapshotItems, 1)
     check("…and the deferral is recorded", c.hasPendingSnapshot)
 
-    // Foreground: the loop is STILL processing (b5088f72c).
     vm.appActive = true
     vm.setStreamingUIUpdatesSuspended(false)
     checkEq("foreground flush applies the deferred snapshot", c.snapshotItems, 4)
@@ -273,7 +239,6 @@ do {
     check("nothing left pending", !c.hasPendingSnapshot)
     checkEq("snapshot matches agentHistory", c.snapshotItems, vm.agentHistoryParts)
 
-    // PRE-FIX: the hook was gated on isProcessing == false → frozen for minutes.
     let pre = VM(sessionId: "S1"); let pc = bind(pre)
     pre.onStreamingUIUpdatesResumed = { [weak pc] in pc?.onResumed_preFix() }
     newRun(pre)
@@ -282,7 +247,6 @@ do {
     pre.setStreamingUIUpdatesSuspended(false)
     check("PRE-b5088f72c: the resume flush was skipped while the loop ran", pc.hasPendingSnapshot && pc.snapshotItems == 0)
 
-    // Subsequent blocks after the resume render live again.
     vm.appendBlock("final text")
     checkEq("blocks after the resume apply live", c.snapshotItems, 5)
 }
@@ -292,17 +256,16 @@ do {
     VM.activeSessionId = "S1"
     let vm = VM(sessionId: "S1"); let c = bind(vm)
     newRun(vm)
-    vm.setStreamingUIUpdatesSuspended(true)             // e.g. a tool sheet is presented
+    vm.setStreamingUIUpdatesSuspended(true)
     vm.appendBlock("t1"); vm.appendBlock("t2")
-    c.streamEnded()                                      // terminal rescue runs while STILL suspended
+    c.streamEnded()
     check("stream-end leaves the snapshot pending", c.hasPendingSnapshot && c.snapshotItems == 0)
-    vm.isProcessing = false                              // loop end while suspended → deferred flag
+    vm.isProcessing = false
     check("loop end while suspended sets needsSnapshotReloadOnResume", vm.needsSnapshotReloadOnResume)
-    vm.setStreamingUIUpdatesSuspended(false)             // sheet dismissed
+    vm.setStreamingUIUpdatesSuspended(false)
     checkEq("resume flushes the pending snapshot", c.snapshotItems, 2)
     check("…and the deferred loop-end replay also fired", vm.retrySnapshotReloadSignalCount == 1 && !vm.needsSnapshotReloadOnResume)
 
-    // Stream-end while NOT suspended flushes directly.
     let vm2 = VM(sessionId: "S1"); let c2 = bind(vm2)
     newRun(vm2)
     vm2.setStreamingUIUpdatesSuspended(true); vm2.appendBlock("x"); vm2.setStreamingUIUpdatesSuspended(true)
@@ -327,20 +290,16 @@ do {
     checkEq("blocks after the compaction still reach the list", c.snapshotItems, 3)
     checkEq("snapshot matches agentHistory", c.snapshotItems, vm.agentHistoryParts)
 
-    // PRE-FIX: `defer { isProcessing = false }` fired the loop-end didSet mid-loop.
     let pre = VM(sessionId: "S1"); _ = bind(pre)
     newRun(pre)
     pre.appendBlock("round 1")
     pre.compactBefore(fixed: false)
     check("PRE-512fb88aa: the compaction flipped isProcessing off mid-loop", !pre.isProcessing)
     check("PRE-512fb88aa: …and fired the loop-end replay early", pre.retrySnapshotReloadSignalCount == 1)
-    // From there sync-driven reloads are no longer deferred; the real loop end
-    // is a false→false no-op, so nothing replays the final blocks.
     let before = pre.retrySnapshotReloadSignalCount
     pre.isProcessing = false
     checkEq("PRE-FIX: the real loop end is a no-op (false→false)", pre.retrySnapshotReloadSignalCount, before)
 
-    // An idle compaction (not mid-loop) still behaves exactly as before.
     let idle = VM(sessionId: "S1"); _ = bind(idle)
     idle.compactBefore(fixed: true)
     check("an idle compaction ends with isProcessing false", !idle.isProcessing)
@@ -350,16 +309,15 @@ do {
 
 print("\n[3] Loop ends while another session is on screen → final snapshot equals agentHistory on return")
 do {
-    VM.activeSessionId = "S2"                            // the user is looking at S2
+    VM.activeSessionId = "S2"
     let vm = VM(sessionId: "S1")
-    vm.subscriber = nil                                  // no CollectionView bound to S1
+    vm.subscriber = nil
     vm.messages.append(Message()); vm.isProcessing = true
     vm.appendBlock("a"); vm.appendBlock("b"); vm.appendBlock("c")
     vm.isProcessing = false                              // detached loop end
     check("loop end without a subscriber defers the replay", vm.needsSnapshotReloadOnResume)
     check("…and posts the detached loop-end notification", vm.postedDetachedLoopEnd)
 
-    // 017bc8494 defect 2: a foreground-return while still on S2 must KEEP the flag.
     vm.appActive = false
     vm.didBecomeActive()
     check("didBecomeActive on a non-active session keeps the flag", vm.needsSnapshotReloadOnResume)
@@ -370,20 +328,18 @@ do {
     pre.didBecomeActive_preFix()
     check("PRE-017bc8494: the flag was consumed with no subscriber (lost)", !pre.needsSnapshotReloadOnResume && pre.retrySnapshotReloadSignalCount == 1)
 
-    // Switch back: onAppear re-uses the cached VM and consumes the deferred flag.
     VM.activeSessionId = "S1"
-    let c = bind(vm)                                     // the view binds (applies the bind-time snapshot)
+    let c = bind(vm)
     vm.consumeDeferredSnapshotIfNeeded()
     checkEq("the final snapshot equals agentHistory", c.snapshotItems, vm.agentHistoryParts)
     check("the flag is consumed exactly once", !vm.needsSnapshotReloadOnResume && vm.retrySnapshotReloadSignalCount == 1)
     vm.consumeDeferredSnapshotIfNeeded()
     checkEq("a second consume is a no-op", vm.retrySnapshotReloadSignalCount, 1)
 
-    // Loop end inside the session-switch transition window (defect 3).
     VM.activeSessionId = "S3"
     let t = VM(sessionId: "S3"); let tc = bind(t)
     newRun(t)
-    t.setSuspendedForTransition(true)                    // 0.4 s switch animation
+    t.setSuspendedForTransition(true)
     t.appendBlock("x"); t.appendBlock("y")
     t.isProcessing = false
     check("loop end inside the transition window sets the flag", t.needsSnapshotReloadOnResume)
@@ -391,7 +347,6 @@ do {
     checkEq("leaving the window flushes + replays", tc.snapshotItems, 2)
     check("flag consumed", !t.needsSnapshotReloadOnResume)
 
-    // Backgrounded (not suspended, e.g. keep-alive streaming) loop end → didBecomeActive replays.
     VM.activeSessionId = "S4"
     let b = VM(sessionId: "S4"); let bc = bind(b)
     newRun(b)
@@ -419,7 +374,6 @@ if vmSrc.isEmpty || cv3.isEmpty || comp.isEmpty {
     print("  ⏭  a source is not readable"); failures += 1
 } else {
     func count(_ needle: String, in s: String) -> Int { s.components(separatedBy: needle).count - 1 }
-    // VM side
     check("loop-end didSet gates on transition / suspended / active app / active session",
           vmSrc.contains("if !inTransitionWindow,\n                   !streamingUIUpdatesSuspended,\n                   UIApplication.shared.applicationState == .active,\n                   let sid = sessionId, Self.activeSessionId == sid {\n                    retrySnapshotReloadSignal.send()"))
     check("…and sets the deferral flag in every other case",
@@ -440,7 +394,6 @@ if vmSrc.isEmpty || cv3.isEmpty || comp.isEmpty {
           vmSrc.contains("func consumeDeferredSnapshotIfNeeded() {") && vmSrc.contains("guard needsSnapshotReloadOnResume else { return }"))
     check("the detached-loop-end observer reloads the on-screen VM",
           vmSrc.contains("await self.reloadMessagesFromDB(reason: \"detachedVMLoopEnd\")"))
-    // Coordinator side
     check("block-count sink defers while suspended",
           cv3.contains("if self.vm?.streamingUIUpdatesSuspended == true {") && cv3.contains("self.hasPendingSnapshot = true\n                        return"))
     check("stream-end terminal rescue flushes when not suspended",
@@ -460,7 +413,6 @@ if vmSrc.isEmpty || cv3.isEmpty || comp.isEmpty {
         check("flush caller \"\(caller)\" still exists", cv3.contains("flushPendingSnapshotIfNeeded(caller: \"\(caller)\")"))
     }
     check("cells are configured against the snapshot's generation (c11545f51)", cv3.contains("snapshotMessages"))
-    // Compaction
     check("compactBefore restores isProcessing to its entry value (512fb88aa)",
           comp.contains("let wasProcessingOnEntry = isProcessing") && comp.contains("isProcessing = wasProcessingOnEntry"))
     check("…and no longer forces it false",

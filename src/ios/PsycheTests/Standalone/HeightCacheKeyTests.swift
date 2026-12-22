@@ -1,29 +1,12 @@
-// Tests for [T-ios-listsessions-perf] Phase 5c items 1+2 — the message-list
-// height cache is keyed by CONTENT and kept in a capacity-bounded LRU that
-// survives session change.
 //
-// Before: `[ObjectIdentifier: CGFloat]` keyed on the identity of the
-// NSAttributedString, cleared outright on session change and on font change.
-// Every re-render of unchanged text — a streaming block finalizing, a re-parse
-// after compaction, a session reload — minted a new attributed string object
-// and therefore missed, so a page of long assistant blocks was re-measured from
-// cold through the near-O(n^2) `sizeThatFits` path. That is the applySnapshot →
-// measureAttributedStringHeight → NSLayoutManager _fillLayoutHole stack behind
-// the four 0.42-0.73 s main-thread hangs in the CPU Profiler trace.
+//  HeightCacheKeyTests.swift
+//  Psyche
 //
-// The danger this file guards is the opposite one: a cache that returns a
-// height for the WRONG content is worse than the hang (see the stale-height-gap
-// family). So the key must separate anything that can change a measurement.
-//
-// Standalone (`swift HeightCacheKeyTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -57,12 +40,6 @@ struct HeightCacheKey: Hashable {
     init(content: String, width: CGFloat, fontSize: CGFloat) {
         self.contentLength = content.count
         self.contentHash = content.hashValue
-        // 0.01 pt precision, NOT Int truncation. A wrap decision can turn on
-        // a fraction of a point (@3x widths are thirds; the font-scale steps
-        // land on .49/.51), and two widths that merely round to the same
-        // integer must MISS rather than share a height. A distinct key only
-        // costs one re-measure; a shared key can seed a wrong height, which is
-        // the stale-height-gap failure again.
         self.width = Int((width * 100).rounded())
         self.fontSize = Int((fontSize * 100).rounded())
     }
@@ -123,9 +100,6 @@ check("different content", HeightCacheKey(content: body + "!", width: 358, fontS
 check("different width (rotation)", HeightCacheKey(content: body, width: 744, fontSize: 16) != base)
 check("different font size (Dynamic Type)", HeightCacheKey(content: body, width: 358, fontSize: 20) != base)
 
-// The markdown-source-vs-rendered-text distinction. These render to the SAME
-// plain text of the same length, but carry different attribute runs and so
-// measure to different heights — keying on the rendered string would collide.
 print("\n▶️  markdown source, not rendered text")
 let markupPairs: [(String, String, String)] = [
     ("bold", "**answer**", "answer"),
@@ -157,9 +131,6 @@ check("358 and 359 do not",
         != HeightCacheKey(content: body, width: 359, fontSize: 16))
 
 print("\n▶️  length is carried alongside the hash")
-// Two bodies of different length can never share a key even in the (absurdly
-// unlikely) event their hashes collide — the same belt-and-braces the existing
-// userBubbleHeightCache key uses.
 let k1 = HeightCacheKey(content: "short", width: 358, fontSize: 16)
 let k2 = HeightCacheKey(content: String(repeating: "x", count: 5000), width: 358, fontSize: 16)
 check("different lengths → different keys", k1 != k2)
@@ -190,10 +161,10 @@ var lru2 = HeightLRU(capacity: 3)
 lru2[key(1)] = 1
 lru2[key(2)] = 2
 lru2[key(3)] = 3
-lru2[key(1)] = 111              // overwrite, not insert
+lru2[key(1)] = 111
 checkEq("count unchanged by an overwrite", lru2.count, 3)
 checkEq("value updated", lru2[key(1)], 111)
-lru2[key(4)] = 4                // evicts the oldest INSERT, which is still 1
+lru2[key(4)] = 4
 checkEq("overwrite did not refresh insertion order", lru2[key(1)], nil)
 checkEq("key(2) survived", lru2[key(2)], 2)
 
@@ -203,8 +174,6 @@ for i in 1...4 { lru3[key(i)] = CGFloat(i) }
 lru3[key(2)] = nil
 checkEq("explicit removal drops it", lru3[key(2)], nil)
 checkEq("count reflects it", lru3.count, 3)
-// And the freed slot is genuinely reusable — the order array must have dropped
-// the key too, or the next insert would evict the wrong entry.
 lru3[key(5)] = 5
 lru3[key(6)] = 6
 checkEq("after removal + 2 inserts, still capped", lru3.count, 4)
@@ -246,16 +215,12 @@ func height(_ content: String, width: CGFloat, font: CGFloat, cache: inout Heigh
 let page = (0..<40).map { "assistant block \($0) " + String(repeating: "word ", count: 200) }
 for b in page { _ = height(b, width: 358, font: 16, cache: &sim) }
 checkEq("first visit measures the page", measures, 40)
-// Switch away and back — the old code cleared here.
 for b in page { _ = height(b, width: 358, font: 16, cache: &sim) }
 checkEq("revisit measures nothing", measures, 40)
-// Re-render with identical text (stream finalize / compaction re-parse): the
-// identity-keyed cache missed every one of these.
 for b in page { _ = height(b, width: 358, font: 16, cache: &sim) }
 checkEq("re-render of unchanged text measures nothing", measures, 40)
 print("  📊 identity-keyed: 120 measures across the same 3 passes | content-keyed: 40")
 
-// Rotation and a font change must MISS, not serve a stale height.
 for b in page { _ = height(b, width: 744, font: 16, cache: &sim) }
 checkEq("rotation re-measures", measures, 80)
 for b in page { _ = height(b, width: 744, font: 20, cache: &sim) }
@@ -270,28 +235,20 @@ guard !src.isEmpty else {
     print("  ❌ could not read \(listPath)"); failures += 1; exit(1)
 }
 
-// Item 3 of the proposal was explicitly NOT approved.
 check("the 8000-char watchdog is unchanged", src.contains("attrStr.length <= 8000"))
 check("the sizeThatFits path is still there", src.contains("measureTextView.sizeThatFits"))
 check("the bare-NSLayoutManager fallback is still there", src.contains("lm.ensureLayout(for: container)"))
-// The precalc pass itself must still seed heights.
 check("the precalc seed is still called", src.contains("layout.setPrecalcHeight(height + 4, at: i)"))
 
-// The cache must be content-keyed now, and NOT identity-keyed.
 check("the cache is the content-keyed LRU", src.contains("HeightLRU(capacity: 300)"))
 check("no ObjectIdentifier key remains for it", !src.contains("ObjectIdentifier(attrStr)"))
-// Font size must be in the key, or a Dynamic Type change would collide now
-// that the cache survives reconfigureAllCells.
 check("the key carries the renderer's 16.5 base size",
       src.contains("fontSize: FontSettings.shared.scaledMessage(16.5)"))
-// And it must be keyed on the markdown source.
 check("the key is built from block.content", src.contains("content: block.content"))
 
-// Memory-pressure release, since it now outlives session change.
 check("a memory warning drops it",
       src.contains("didReceiveMemoryWarningNotification"))
 
-// The DEBUG counter the on-device pass will read.
 check("the HeightCache logger exists", src.contains("AppLogger(category: \"HeightCache\")"))
 check("it reports a hit rate", src.contains("hitRate="))
 

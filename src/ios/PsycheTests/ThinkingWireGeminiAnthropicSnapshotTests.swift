@@ -1,37 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// GOLDEN SNAPSHOT for the Gemini and Anthropic thinking shapes — the Phase 2 §1
-/// counterpart to `ThinkingWireGoldenSnapshotTests` (which covers the OpenAI family).
-///
-/// WHY: Phase 1 deliberately left these two providers out of `ThinkingRuleResolver`
-/// (their logic lived in `GeminiProvider`'s private thinkingConfig builders and
-/// `AnthropicAgentProvider`'s budget/effort helpers). Phase 2 §1 migrates them in. The
-/// acceptance criterion is the same as Phase 1's: byte-for-byte identical behaviour.
-/// This file is generated against the PRE-migration implementations and committed
-/// before the migration, so it is an oracle rather than a rubber stamp.
-///
-/// HOW TO USE
-///   1. Committed BEFORE the migration, generated from the OLD code.
-///   2. After the migration it must still pass unchanged. A diff is a behaviour change —
-///      either an unintended regression, or an intended fix that must be called out in
-///      the commit message and updated deliberately.
-///   3. Do NOT regenerate expectations to turn a red test green without first explaining,
-///      in words, why the wire format legitimately changed.
-///
-/// COVERAGE — every case the Phase 2 spec names:
-///   • Gemini 2.5 Pro    — cannot disable, floor 128 (df8a823d)
-///   • Gemini 2.5 Flash  — budget 0 disables
-///   • Gemini 2.5 Flash Lite — no thinking support at all
-///   • Gemini 3.x        — `thinkingLevel` string instead of a numeric budget
-///   • Gemini specialized (-tts/-image/-embedding/-vision) — no thinking config at ANY
-///     level, including ids that also match a family pattern (Psyche#226). The
-///     enabled-level rows for these models changed in that fix: they used to receive a
-///     `thinkingBudget`, which Gemini rejects with 400 for TTS models.
-///   • Gemini unknown id — conservative fallback table, floor 128 when enabled
-///   • Anthropic 4.6+    — adaptive `effort`, and an explicit disable at OFF
-///   • Anthropic ≤4.5    — `budget_tokens`, strictly below max_tokens
-///   • Anthropic dotted ids (claude-opus-4.8) — must resolve like the hyphenated form
+/// GOLDEN SNAPSHOT for the Gemini and Anthropic thinking shapes - the Phase 2 §1 counterpart to
+/// `ThinkingWireGoldenSnapshotTests` (which covers the OpenAI family).
 final class ThinkingWireGeminiAnthropicSnapshotTests: XCTestCase {
 
     private func canonical(_ value: Any) -> String {
@@ -52,11 +23,6 @@ final class ThinkingWireGeminiAnthropicSnapshotTests: XCTestCase {
         "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite",
         "gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-flash-latest",
         "gemini-2.5-pro-exp-0827", "gemini-2.0-tts", "gemini-2.5-embedding",
-        // [Psyche#226] Specialized ids that ALSO match a family pattern — the exact
-        // shape the old ordering got wrong. `gemini-3.1-flash-tts-preview` contains
-        // "gemini-3", `gemini-2.5-pro-preview-tts` contains "2.5-pro", so both were
-        // answered by the family branch and shipped a thinking parameter the API rejects.
-        // The plain `gemini-2.0-tts` above never caught this: it matches no family.
         "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts",
         "gemini-2.5-pro-preview-tts", "gemini-3-pro-image-preview",
         "unknown-gemini-model",
@@ -69,9 +35,8 @@ final class ThinkingWireGeminiAnthropicSnapshotTests: XCTestCase {
 
     private let levels: [ThinkingLevel] = [.off, .low, .medium, .high, .xhigh, .max, .ultra]
 
-    /// Renders the same matrix the baseline was generated from, through whatever the
-    /// current production path is. After the migration this goes through
-    /// `ThinkingRuleResolver`; before it, through the provider-local helpers.
+    /// Renders the same matrix the baseline was generated from, through whatever the current production
+    /// path is.
     private func render() -> String {
         var out: [String] = []
         for m in geminiModels {
@@ -111,11 +76,8 @@ final class ThinkingWireGeminiAnthropicSnapshotTests: XCTestCase {
 
     // MARK: - [T-gemini37-flash-minimal-400] 3.7+ Flash rejects "minimal"
 
-    /// gemini-3.7-flash answers 400 INVALID_ARGUMENT ("Thinking level MINIMAL
-    /// is not supported for this model.") — thinking-off must floor at "low",
-    /// like Pro. Version-threshold rule: every dotted 3.<minor≥7> Flash id
-    /// floors; unversioned and 3.0–3.6 Flash keep "minimal" exactly as the
-    /// golden snapshot above pins.
+    /// gemini-3.7-flash answers 400 INVALID_ARGUMENT ("Thinking level MINIMAL is not supported for this
+    /// model.") - thinking-off must floor at "low", like Pro.
     func testGemini37FlashOffFloorsToLowInsteadOfMinimal() {
         for id in ["gemini-3.7-flash", "gemini-3.7-flash-preview", "gemini-3.9-flash"] {
             let cfg = ThinkingRuleResolver.geminiThinkingConfig(modelId: id, level: .off)
@@ -143,16 +105,13 @@ final class ThinkingWireGeminiAnthropicSnapshotTests: XCTestCase {
     }
 
     func testGemini37FlashSpecializedSuffixStillSendsNothing() {
-        // The -tts/-image/-embedding/-vision precedence (Psyche#226) must
-        // keep outranking the new version rule.
         let cfg = ThinkingRuleResolver.geminiThinkingConfig(modelId: "gemini-3.7-flash-tts", level: .off)
         XCTAssertTrue(cfg.isEmpty)
     }
 
     /// Generated from the PRE-migration implementations
     /// (GeminiProvider.minimalThinkingConfig/elevatedThinkingConfig,
-    /// AnthropicAgentProvider.thinkingBudget/thinkingEffort +
-    /// AnthropicProvider.modelUsesAdaptiveThinking).
+    /// AnthropicAgentProvider.thinkingBudget/thinkingEffort + AnthropicProvider.modelUsesAdaptiveThinking).
     static let expected = #"""
 gemini/gemini-2.5-pro/off -> {thinkingBudget:128}
 gemini/gemini-2.5-pro/low -> {includeThoughts:true,thinkingBudget:2048}

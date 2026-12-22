@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-deferred-delivery] A deferred user_ask card showed "2/2 answered"
-// while the model never got the choice: it saw the `deferred` tool result and
-// then the user typing "I already chose", and had to ask again.
-//
-// The answer reaches the model two ways, and both could fail:
-//   - the answer MESSAGE: deliverDeferred → submitProgrammaticPrompt → send().
-//     Near the context threshold with auto-compact off (the default), send()
-//     parked the text behind the "Context Near Capacity" alert; Cancel (or a
-//     later loadSession, if the alert was never seen) dropped it, and the ask
-//     was already consumed, so nothing retried. A running compaction rejected
-//     it outright.
-//   - the TOOL RESULT: rewritten in the database only. Mid-run there is no
-//     reload, so the transcript in memory kept `deferred`.
-//
-// 1. compiles the shipping replaceUserAskResultInMemory against minimal stubs
-//    and checks it rewrites exactly the matching tool result, in place;
-// 2. pins the delivery wiring (patch when busy, wait out a compaction, skip the
-//    alert) and the in-loop guard that makes skipping the alert safe.
-//
-// Run: swift UserAskDeferredDeliveryTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -64,7 +44,6 @@ guard let fn = slice(userAsk, from: "    @discardableResult\n    func replaceUse
     print("❌ sources not found"); exit(1)
 }
 
-// Stubs: the real enum cases (copied from AgentProvider.swift), the minimal vm.
 let stubs = """
 import Foundation
 enum AgentContentPart {

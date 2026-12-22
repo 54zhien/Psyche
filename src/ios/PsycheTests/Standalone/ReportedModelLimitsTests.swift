@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [Psyche#438] A custom OpenAI-compatible gateway reports
-// `"context_length": 1000000` on /v1/models, but iOS read no context field on
-// that path: the window came only from models.dev matched by id, so a relay id
-// like `cn:deepseek-v4-pro` matched nothing and fell back to the 128K guess,
-// and a bare id could be overwritten by another provider's larger window.
-//
-//   [1] the shipping ModelListParsing block (OpenAIModelsAPI.swift):
-//       reportedLimits() reads the fields gateways send
-//   [2] source guards: performFetch stamps the limits + flag, applyDevData
-//       only fills what a flagged model left nil, ModelEntry carries the flag,
-//       LLMModel's field is Optional (old saves still decode)
-//
-// Run: swift ReportedModelLimitsTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

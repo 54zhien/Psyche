@@ -12,39 +12,30 @@ extension AIChatViewModel {
     // MARK: - Request-level image budget
 
     // BEGIN RequestImageBudget
-    /// One image part scoped for budget planning. Mirrors Android's
-    /// ImageBudget.BudgetImage so the cross-platform algorithm is
-    /// identical. linuxPath optional — missing means "no offload mirror
-    /// yet; spill if dropped".
+    /// One image part scoped for budget planning.
     private struct BudgetImage {
         let data: Data
         let linuxPath: String?
         let mimeType: String
     }
 
-    /// Result of [planRequestBudget]. `droppedIds` are POSITIONS in the image
-    /// list the planner was given (chronological: message index, then part
-    /// index), so each image has its own id even when two are identical.
-    /// [T-budget-position-ids] They used to be ObjectIdentifier(data as
-    /// AnyObject) hashes: that boxes the Data in a fresh, short-lived bridge
-    /// object on every call, the freed address is reused, and every image got
-    /// the same id - the plan dropped "1" image, the rewrite then matched all
-    /// of them, and every placeholder named the last path resolved.
+    /// Result of [planRequestBudget]. `droppedIds` are POSITIONS in the image list the planner was given
+    /// (chronological: message index, then part index), so each image has its own id even when two are
+    /// identical.
     struct RequestBudgetPlan {
         let droppedIds: Set<Int>
         let droppedPaths: [Int: String?]
-        /// [T-image-budget-base64] Both are BASE64 byte counts (wire size),
-        /// matching the unit the budget is expressed in. Log/diagnostic only.
+        /// Both are BASE64 byte counts (wire size), matching the unit the budget is expressed in.
         let keptBytes: Int
         let elidedBytes: Int
         let droppedCount: Int
         let totalCount: Int
-        /// [T-image-gate] What the gate stage did to this request's images.
+        /// What the gate stage did to this request's images.
         var gate = RequestGateReport()
         var mutated: Bool { droppedCount > 0 }
     }
 
-    /// [T-image-gate] Counts from gating one request's images (log only).
+    /// Counts from gating one request's images (log only).
     struct RequestGateReport {
         var total = 0
         /// Re-encoded to JPEG / PNG within the limits (size, format, orientation).
@@ -56,20 +47,9 @@ extension AIChatViewModel {
         var changed: Bool { converted + relabelled + failed > 0 }
     }
 
-    /// [T-image-gate] Every image of a request through ModelImageGate, before
-    /// the byte budget: Responses, Chat Completions, Gemini, Antigravity and
-    /// Anthropic all get the same model image (Anthropic's own >2000 px
-    /// downscale stays, and finds nothing left to do). Compliant images keep
-    /// their original bytes (only a wrong MIME label is corrected); the rest
-    /// are converted; an image that cannot be made valid becomes a visible
-    /// placeholder instead of bytes the provider would reject or drop.
-    ///
-    /// This is also what heals history stored before #412 was fixed: a
-    /// full-size original read back after a restart is converted here on the
-    /// next request, the same way the live turn converts it.
+    /// Every image of a request through ModelImageGate, before the byte budget.
     static func gatedRequestImages(_ messages: [AgentMessage], maxImageBytes: Int? = nil)
         -> (messages: [AgentMessage], report: RequestGateReport) {
-        // Default: the raw equivalent of the per-image wire cap (kPerImageMaxBytes).
         let maxImageBytes = maxImageBytes ?? Self.rawBytesForBase64Budget(Self.kPerImageMaxBytes)
         var out = messages
         var report = RequestGateReport()
@@ -141,20 +121,10 @@ extension AIChatViewModel {
         var droppedPaths: [Int: String?] = [:]
         var kept = 0
         var elided = 0
-        // Walk latest → eldest so most-recent images win the budget.
         var position = images.count
         for img in images.reversed() {
             position -= 1
             let id = position
-            // [T-image-budget-base64] Measure what this image costs ON THE
-            // WIRE: images are base64 inlined into the request body, so the
-            // budget has to count encoded bytes or it under-counts every image
-            // by a third — the gap that pushed real requests past a gateway's
-            // 32 MB body limit while this planner believed it was at 25 MB.
-            //
-            // Cap-clamp to kPerImageMaxBytes (also base64 bytes) — matches
-            // what compressedImageDataUnderBudget would produce, since its
-            // caller targets the raw equivalent of that same ceiling.
             let effective = min(estimatedBase64Length(img.data.count), kPerImageMaxBytes)
             if kept + effective <= maxBytes {
                 kept += effective
@@ -167,8 +137,7 @@ extension AIChatViewModel {
         return RequestBudgetPlan(droppedIds: dropped, droppedPaths: droppedPaths, keptBytes: kept, elidedBytes: elided, droppedCount: dropped.count, totalCount: images.count)
     }
 
-    /// Construct the text placeholder a provider emits in place of an
-    /// elided image. Same shape as Android's `ImageBudget.elidedImagePlaceholder`.
+    /// Construct the text placeholder a provider emits in place of an elided image.
     static func elidedImagePlaceholder(linuxPath: String?) -> String {
         if let p = linuxPath {
             return "[image elided to fit 25MB request budget. Original at \(p) — re-fetch with `read_image \(p)` if you need to see it.]"
@@ -176,11 +145,8 @@ extension AIChatViewModel {
         return "[image elided to fit 25MB request budget. Original bytes no longer addressable; ask the user to re-attach if needed.]"
     }
 
-    /// Lazily persist `data` under a session's `attachments/spillover/<sha1>.<ext>`
-    /// directory and return the iSH-visible `/var/psyche/attachments/spillover/...`
-    /// path. Idempotent — same bytes hash to the same path. Returns nil
-    /// if the write fails; the caller falls back to the no-path
-    /// placeholder variant.
+    /// Lazily persist `data` under a session's `attachments/spillover/<sha1>.<ext>` directory and return
+    /// the iSH-visible `/var/psyche/attachments/spillover/...` path.
     private static func ensureSpillover(_ data: Data, mimeType: String, sessionId: String,
                                         base: URL = psychePersistentBase) -> String? {
         guard !data.isEmpty else { return nil }
@@ -193,8 +159,6 @@ extension AIChatViewModel {
         case "image/heic", "image/heif": ext = "heic"
         default: ext = "bin"
         }
-        // SHA-1 hex digest via CryptoKit.Insecure (SHA-1 is fine here —
-        // we're keying a cache by content, not signing anything).
         let digest = Insecure.SHA1.hash(data: data)
         let sha = digest.map { String(format: "%02x", $0) }.joined()
         let attachmentsRoot = base
@@ -217,15 +181,9 @@ extension AIChatViewModel {
         return "/var/psyche/attachments/spillover/\(sha).\(ext)"
     }
 
-    /// Apply the request-level image budget to a fully-resolved agent
-    /// history before passing it to a provider. Images that don't fit
-    /// under `kRequestImageMaxBytes` (oldest first) are replaced with
-    /// text placeholders that point the model back to the linuxPath
-    /// where the bytes are still readable via `read_image`. Returns the
-    /// budgeted history; same instance when nothing was elided.
+    /// Apply the request-level image budget to a fully-resolved agent history before passing it to a
+    /// provider.
     func applyRequestImageBudget(_ messages: [AgentMessage]) -> [AgentMessage] {
-        // [T-image-real-seams] Planning and the rewrite live in
-        // `budgetedRequestImages(_:sessionId:)`; this adds the log.
         guard let budgeted = Self.budgetedRequestImages(messages, sessionId: sessionId) else { return messages }
         let plan = budgeted.plan
         let mutated = budgeted.messages
@@ -236,32 +194,18 @@ extension AIChatViewModel {
         }
         guard plan.mutated else { return mutated }
 
-        // [T-silence-auto-notices] Log only. This used to raise the
-        // "Older N image(s) elided from request to fit 25MB budget" top strip;
-        // once a conversation's history images pass 25MB it fired on EVERY
-        // request (each tool round, retry and model switch) for the rest of the
-        // conversation, with nothing for the user to decide. The model still
-        // gets the "[image elided…]" placeholder (with the read_image path), so
-        // nothing is lost - the user just isn't told each time.
         logger.info("[ImageBudget] request-level (silent): dropped=\(plan.droppedCount)/\(plan.totalCount) keptBytes=\(plan.keptBytes) elidedBytes=\(plan.elidedBytes) (base64 wire bytes, budget=\(Self.kRequestImageMaxBytes))")
 
         return mutated
     }
 
-    /// The request image stage as a pure rewrite: every image through the
-    /// gate (`gatedRequestImages`), then the byte budget. nil when the gate
-    /// changed nothing and every image fits (the history is then sent as is),
-    /// else the rewritten history and the plan (its `gate` says what the gate
-    /// did). Images without a linuxPath are spilled under `sessionId`
-    /// ("unknown" when nil).
+    /// The request image stage as a pure rewrite: every image through the gate (`gatedRequestImages`), then
+    /// the byte budget.
     static func budgetedRequestImages(_ messages: [AgentMessage], sessionId: String?,
                                       spilloverBase: URL = psychePersistentBase,
                                       maxBytes: Int = kRequestImageMaxBytes) -> (messages: [AgentMessage], plan: RequestBudgetPlan)? {
         let gated = Self.gatedRequestImages(messages)
         let messages = gated.messages
-        // Collect every image part in chronological order so the planner
-        // can reverse-walk and protect the most recent images.
-        // `position` is the image's index in `refs`, the id the planner uses.
         struct Ref { let position: Int; let msgIdx: Int; let partIdx: Int; let image: BudgetImage }
         var refs: [Ref] = []
         for (mi, msg) in messages.enumerated() {
@@ -281,7 +225,6 @@ extension AIChatViewModel {
         plan.gate = gated.report
         guard plan.mutated else { return gated.report.changed ? (messages, plan) : nil }
 
-        // Resolve linuxPath for dropped images, spilling if needed.
         var resolved: [Int: String?] = [:]
         let sid = sessionId ?? "unknown"
         for ref in refs {
@@ -295,7 +238,6 @@ extension AIChatViewModel {
             }
         }
 
-        // Build new messages with dropped image parts replaced.
         var mutated = messages
         let grouped = Dictionary(grouping: refs, by: { $0.msgIdx })
         for (mi, group) in grouped {
@@ -314,7 +256,6 @@ extension AIChatViewModel {
                     newParts[ref.partIdx] = .toolResult(
                         id: id, name: name, content: newContent,
                         isError: isError, imageData: nil, imageMimeType: nil,
-                        // [T-offload-readback-loop] Carry the flag across the rebuild.
                         pageURL: pageURL, imageLinuxPath: imgLinuxPath,
                         isOffloadReadback: isReadback
                     )
@@ -342,17 +283,15 @@ extension AIChatViewModel {
         )
     }
 
-    /// `applyRequestImageBudget(effectiveAgentHistory())` - what AgentLoop
-    /// sends - through the builder, with this view model's state.
+    /// `applyRequestImageBudget(effectiveAgentHistory())` - what AgentLoop sends - through the builder,
+    /// with this view model's state.
     func buildRequestContext() -> RequestContextBuilder.Output {
         let output = RequestContextBuilder.build(requestContextInput())
         if output.warmUpDrop != warmUpDropByMarker { warmUpDropByMarker = output.warmUpDrop }
         return output
     }
 
-    /// Single-shot resize + JPEG encode at the given edge/quality. Always
-    /// re-encodes (does NOT short-circuit when the input is already small)
-    /// so the caller's ladder can compare candidates at consistent settings.
+    /// Single-shot resize + JPEG encode at the given edge/quality.
     static func jpegEncode(_ data: Data, maxLongEdge: CGFloat, quality: CGFloat) -> Data? {
         guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
         let pixelW = CGFloat(cgImage.width)
@@ -376,10 +315,7 @@ extension AIChatViewModel {
         return resized.jpegData(compressionQuality: quality)
     }
 
-    /// Rewrite known provider error messages into friendlier guidance. The
-    /// raw Anthropic 413 text is `"Downloaded image content cannot exceed
-    /// 30MB"` — we keep the agent-visible record (`raw`) for diagnosis but
-    /// surface a localized hint to the user. T-imgsize-13b7d81c.
+    /// Rewrite known provider error messages into friendlier guidance.
     static func friendlyErrorMessage(_ raw: String) -> String {
         let lower = raw.lowercased()
         if lower.contains("image content cannot exceed")
@@ -387,13 +323,6 @@ extension AIChatViewModel {
             || (lower.contains("413") && lower.contains("image")) {
             return AppLocalized("Image too large for the provider. The pre-send compressor already shrank it as far as it could; try removing one or more attachments and resending.") + "\n\n" + raw
         }
-        // [T-file-write-large-content-timeout] GH#223. A request that dies with
-        // a timeout / TLS drop while the model is emitting a big file_write
-        // argument surfaces only as "Network error: request timed out", which
-        // reads as a connectivity fault and sends users off checking their
-        // proxy. The real cause is usually the sheer length of the generated
-        // argument, so point at that too — without claiming it as the only
-        // cause, since a genuinely bad network produces the same string.
         if lower.contains("timed out") || lower.contains("timeout")
             || lower.contains("request timed out") || lower.contains("secure connection")
             || lower.contains("ssl") || lower.contains("tls") {
@@ -414,10 +343,7 @@ extension AIChatViewModel {
             .appendingPathComponent("browser", isDirectory: true)
     }
 
-    /// Resolved base directory for App Group storage. Uses the real App Group
-    /// container when the binary is entitled for `SharedContainerStore.appGroupID`,
-    /// and falls back to an app-sandbox persistent directory when sideloaded or
-    /// re-signed without that App Group entitlement (preventing a launch crash).
+    /// Resolved base directory for App Group storage.
     nonisolated static var resolvedAppGroupContainerURL: URL {
         let fm = FileManager.default
         if let container = fm.containerURL(
@@ -433,16 +359,12 @@ extension AIChatViewModel {
     }
 
     /// App Group container root for FileProvider-visible directories.
-    /// Everything under this path is exposed to iOS Files via the replicated
-    /// FileProvider extension. Keep ONLY user-facing subdirs (shared, skills,
-    /// memory) here — anything else leaks into "On My iPhone → Psyche".
     nonisolated static var psycheAppGroupRoot: URL {
         resolvedAppGroupContainerURL.appendingPathComponent("PsycheFileProvider", isDirectory: true)
     }
 
-    /// App Group subdirectory for private metadata that must NOT be exposed
-    /// to iOS Files (mounted-folders.json, FileProvider extension logs, etc).
-    /// Sibling of `psycheAppGroupRoot` inside the same App Group container.
+    /// App Group subdirectory for private metadata that must not be exposed to iOS Files
+    /// (mounted-folders.json, FileProvider extension logs, etc).
     nonisolated static var psycheConfigRoot: URL {
         let url = resolvedAppGroupContainerURL.appendingPathComponent("PsycheConfig", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -450,51 +372,26 @@ extension AIChatViewModel {
     }
 
     /// Persistent storage directory for memory (shared across all sessions).
-    /// Stored in the App Group container so the FileProvider extension can access it.
     nonisolated static var psycheMemoryPersistentDir: URL {
         psycheAppGroupRoot.appendingPathComponent("memory", isDirectory: true)
     }
 
     /// Persistent storage directory for skills (shared across all sessions).
-    /// Stored in the App Group container so the FileProvider extension can access it.
     nonisolated static var psycheSkillsPersistentDir: URL {
         psycheAppGroupRoot.appendingPathComponent("skills", isDirectory: true)
     }
 
     /// Persistent storage directory for shared files (shared across all sessions).
-    /// Stored in the App Group container so the FileProvider extension can access it.
     nonisolated static var psycheSharedPersistentDir: URL {
         psycheAppGroupRoot.appendingPathComponent("shared", isDirectory: true)
     }
 
-    /// Persistent storage directory for MCP server configs (servers.json,
-    /// daemon log). Deliberately under PsycheConfig, NOT psycheAppGroupRoot:
-    /// servers.json carries credentials (Authorization headers, API keys) and
-    /// must never surface in iOS Files via the FileProvider extension.
+    /// Persistent storage directory for MCP server configs (servers.json, daemon log).
     nonisolated static var psycheMcpServersPersistentDir: URL {
         psycheConfigRoot.appendingPathComponent("mcp-servers", isDirectory: true)
     }
 
     /// Resolve a `psyche://` URL to a host filesystem URL.
-    /// Shared resolution logic used by Markdown link handlers and the browser's WKURLSchemeHandler.
-    ///
-    /// [T-psycheurl-wrong-active-session] `sessionId` scopes the per-session
-    /// hosts (attachments/workspace/…) to the session that OWNS the reference.
-    /// Callers running inside an agent loop MUST pass their own session id —
-    /// the `activeSessionId` fallback tracks the session whose UI is
-    /// frontmost, which is the wrong scope whenever another session is
-    /// processing concurrently in the background.
-    ///
-    /// [T-ios-psycheurl-cross-session-isolation] Scope is now explicit:
-    ///  - `allowActiveSessionFallback`: use `activeSessionId` when `sessionId`
-    ///    is nil (UI-triggered links). Web-content callers pass `false`.
-    ///  - `allowGlobalDirs`: permit `psyche://skills|memory|shared/...`.
-    ///  - `allowCrossSessionFallback`: the old "scan every session directory"
-    ///    behavior. Off by default; a scheme handler must NEVER turn it on.
-    /// Every candidate is checked with `PsycheURLScope`, which standardizes and
-    /// resolves symlinks before the containment test and hands back the
-    /// resolved URL — that is what rejects `../` traversal and links that
-    /// point out of the scoped root.
     nonisolated static func resolvePsycheURL(
         _ url: URL,
         sessionId: String? = nil,
@@ -506,18 +403,11 @@ extension AIChatViewModel {
     ) -> URL? {
         guard url.scheme == "psyche", let host = url.host,
               PsycheURLScope.isSafeHostSegment(host) else { return nil }
-        // Tolerate double-encoded links (%25E6…) alongside the correct
-        // single-encoded form. [T-fix-double-encoding]
         let subPaths = PsycheURLPathDecoding.subPathCandidates(for: url)
         let fm = FileManager.default
 
-        // Primary: resolve via the owning session (explicit), else frontmost.
         let scopedSessionId: String? = sessionId ?? (allowActiveSessionFallback ? activeSessionId : nil)
 
-        // A Bot session resolves workspace/memory/browser (and a Private
-        // Bot's shared) inside its own subtree before any legacy fallback.
-        // An explicit `botId` wins so a caller that already knows the Bot can
-        // resolve without a registered session binding.
         let binding: BotFsBinding? = {
             if let botId, BotDirectoryLayout.isValidBotId(botId) {
                 return BotFsBinding(botId: botId, isPrivate: isPrivateBot)
@@ -533,7 +423,6 @@ extension AIChatViewModel {
                 if let found = PsycheURLScope.firstExisting(host: host, subPaths: subPaths, under: botRoot) {
                     return found
                 }
-                // A Private Bot has no path into the global memory tree.
                 if binding.isPrivate && host == "memory" { return nil }
             }
             if binding.isPrivate && host == "shared" {
@@ -546,7 +435,6 @@ extension AIChatViewModel {
                         return found
                     }
                 }
-                // Never fall through to the global `shared` directory.
                 return nil
             }
         }
@@ -557,7 +445,6 @@ extension AIChatViewModel {
             }
         }
 
-        // Global directories (skills, memory, shared)
         if allowGlobalDirs, PsycheURLScope.globalHosts.contains(host) {
             let globalDirs: [(String, URL)] = [
                 ("skills", psycheSkillsPersistentDir),
@@ -567,9 +454,6 @@ extension AIChatViewModel {
             for (subdir, dir) in globalDirs where host == subdir {
                 for subPath in subPaths {
                     let candidate = dir.appendingPathComponent(subPath)
-                    // [T-psycheurl-symlink-scope] Containment is judged on the
-                    // symlink-resolved path, and the resolved URL is returned
-                    // so the read follows exactly what was checked.
                     if let found = PsycheURLScope.resolvedExisting(candidate, under: dir, fileManager: fm) {
                         return found
                     }
@@ -577,8 +461,6 @@ extension AIChatViewModel {
             }
         }
 
-        // Legacy cross-session scan. Only reachable from an explicit opt-in;
-        // never enable it for web content.
         if allowCrossSessionFallback,
            let sessions = try? fm.contentsOfDirectory(atPath: psychePersistentBase.path) {
             for sid in sessions where PsycheURLScope.isSafeHostSegment(sid) {
@@ -596,12 +478,10 @@ extension AIChatViewModel {
     }
 
     /// Save large tool output to persistent storage.
-    /// With bind mounts, writing to persistent storage is automatically visible to iSH.
     func offloadToolOutput(_ output: String, toolName: String, toolId: String) -> OffloadResult {
         let fm = FileManager.default
         let sid = sessionId ?? "unknown"
 
-        // Write to persistent storage (bind-mounted, so iSH sees it automatically)
         let persistDir = Self.psycheOffloadsPersistentDir(for: sid)
         try? fm.createDirectory(at: persistDir, withIntermediateDirectories: true)
 
@@ -619,19 +499,7 @@ extension AIChatViewModel {
 
 // MARK: - [T-ctx-builder] Request context: history -> what the provider is sent
 
-/// The single entry for building a model request's message list: compaction
-/// slice + summary injection, legacy bridge rows dropped, orphan tool parts
-/// repaired (stage 1, what `effectiveAgentHistory()` returns), then the 25 MB
-/// request image budget (stage 2, what `applyRequestImageBudget` returns).
-/// The provider serializer is the next step and is not part of it.
-///
-/// Every input is explicit: no ChatStore.shared, UserDefaults, clock or view
-/// model state is read here. The view model builds an `Input` from its own
-/// state (`requestContextInput()`). Stage 1 runs the same two statics as
-/// effectiveAgentHistory() (`effectiveHistory` + `effectiveHistoryFilters`),
-/// stage 2 the same `budgetedRequestImages` as applyRequestImageBudget, with
-/// the spillover root and budget taken from the Input instead of their
-/// defaults. Logs are unchanged. No behaviour change.
+/// The single entry for building a model request's message list.
 @MainActor
 enum RequestContextBuilder {
     struct Input {
@@ -657,14 +525,13 @@ enum RequestContextBuilder {
         let messages: [AgentMessage]
         /// Stage 1 result, before the image budget.
         let effectiveHistory: [AgentMessage]
-        /// The image-stage plan, nil when the images went out unchanged (no
-        /// gate change, nothing elided).
+        /// The image-stage plan, nil when the images went out unchanged (no gate change, nothing elided).
         let budgetPlan: AIChatViewModel.RequestBudgetPlan?
         /// The warm-up trim cache after this build.
         let warmUpDrop: [String: Int]
     }
 
-    /// Stage 1 — what effectiveAgentHistory() returns.
+    /// Stage 1 - what effectiveAgentHistory() returns.
     static func effectiveHistory(_ input: Input, warmUpDrop: inout [String: Int]) -> [AgentMessage] {
         let sliced = AIChatViewModel.effectiveHistory(input.history, marker: input.compaction,
                                                       warmUpDrop: &warmUpDrop, helpers: input.helpers)
@@ -672,8 +539,7 @@ enum RequestContextBuilder {
                                                        markerId: input.compaction?.id)
     }
 
-    /// Stage 2 — applyRequestImageBudget(_:) with the Input's spillover root
-    /// and budget. Returns the same array when nothing is elided.
+    /// Stage 2 - applyRequestImageBudget(_:) with the Input's spillover root and budget.
     static func budgeted(_ messages: [AgentMessage], _ input: Input) -> (messages: [AgentMessage], plan: AIChatViewModel.RequestBudgetPlan?) {
         guard let budgeted = AIChatViewModel.budgetedRequestImages(messages, sessionId: input.sessionId,
                                                                    spilloverBase: input.spilloverBase,
@@ -682,13 +548,6 @@ enum RequestContextBuilder {
         let mutated = budgeted.messages
         guard plan.mutated else { return (mutated, plan) }
 
-        // [T-silence-auto-notices] Log only. This used to raise the
-        // "Older N image(s) elided from request to fit 25MB budget" top strip;
-        // once a conversation's history images pass 25MB it fired on EVERY
-        // request (each tool round, retry and model switch) for the rest of the
-        // conversation, with nothing for the user to decide. The model still
-        // gets the "[image elided…]" placeholder (with the read_image path), so
-        // nothing is lost - the user just isn't told each time.
         logger.info("[ImageBudget] request-level (silent): dropped=\(plan.droppedCount)/\(plan.totalCount) keptBytes=\(plan.keptBytes) elidedBytes=\(plan.elidedBytes) (base64 wire bytes, budget=\(AIChatViewModel.kRequestImageMaxBytes))")
 
         return (mutated, plan)
@@ -706,24 +565,8 @@ enum RequestContextBuilder {
 // MARK: - [T-image-gate] One image rule for every model request
 
 // BEGIN ModelImageGate
-/// [T-image-gate] The one rule every image follows before a model sees it:
-/// JPEG or PNG only, long edge <= 2000 px, within the per-image byte cap,
-/// pixels upright, MIME taken from the bytes. Used by the request stage
-/// (AIChatViewModel.budgetedRequestImages - every provider, every request,
-/// including history rebuilt after a restart), by the tool paths
-/// (browser_use / read_image / takeover) and therefore by what they store.
-///
-/// An image that already follows the rule is passed through as its ORIGINAL
-/// bytes, never re-encoded: history images are part of every request, and
-/// re-encoding them would change bytes the provider has cached (JPEG
-/// re-encoding is not idempotent - jpegEncode(jpegEncode(x)) != jpegEncode(x)).
-/// Converted output always follows the rule itself, so gate(gate(x)) ==
-/// gate(x).
-///
-/// Decoding is sampled (CGImageSourceCreateThumbnailAtIndex with a max pixel
-/// size), never a full-size UIImage decode, so a 60-megapixel PNG does not
-/// need a 240 MB bitmap. Results are cached by content (sha256 + gate version),
-/// so one image is processed once however many requests carry it.
+/// The one rule every image follows before a model sees it: JPEG or PNG only, long edge <= 2000 px,
+/// within the per-image byte cap, pixels upright, MIME taken from the bytes.
 enum ModelImageGate {
     /// Bump when the output for a given input changes (cache key).
     static let version = 1
@@ -754,8 +597,8 @@ enum ModelImageGate {
 
     // MARK: - Entry point
 
-    /// The model-ready form of `data`. `maxBytes` is the raw byte cap for one
-    /// image (callers pass the raw equivalent of kPerImageMaxBytes).
+    /// The model-ready form of `data`. `maxBytes` is the raw byte cap for one image (callers pass the raw
+    /// equivalent of kPerImageMaxBytes).
     static func prepare(_ data: Data, maxBytes: Int) -> Result {
         let key = "v\(version)|\(maxBytes)|\(sha256Hex(data))" as NSString
         if let hit = cache.object(forKey: key) {
@@ -775,8 +618,8 @@ enum ModelImageGate {
         return result
     }
 
-    /// Text sent instead of an image the gate could not turn into a valid
-    /// one, so the model knows an image was there and where to find it.
+    /// Text sent instead of an image the gate could not turn into a valid one, so the model knows an image
+    /// was there and where to find it.
     static func failurePlaceholder(reason: String, linuxPath: String?) -> String {
         if let p = linuxPath {
             return "[image not sent: \(reason). Original at \(p) — re-fetch with `read_image \(p)` if you need to see it.]"
@@ -817,9 +660,7 @@ enum ModelImageGate {
 
     // MARK: - Implementation
 
-    /// A cached verdict. For an original the bytes are NOT kept (the caller
-    /// holds them, and the cache must not keep history images alive); only
-    /// converted output is stored, and costed by its size.
+    /// A cached verdict.
     private final class ResultBox: NSObject {
         let stored: Result
         init(_ r: Result) {
@@ -863,7 +704,6 @@ enum ModelImageGate {
               CGImageSourceGetCount(src) > 0 else {
             return failed("the bytes are not a readable image")
         }
-        // HEIC may keep its main picture at another index; GIF: the first frame.
         let index = format == .gif ? 0 : CGImageSourceGetPrimaryImageIndex(src)
         guard let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
@@ -881,15 +721,12 @@ enum ModelImageGate {
         if max(w, h) > maxLongEdge { reasons.append("\(w)x\(h) over \(maxLongEdge) px") }
         if data.count > maxBytes { reasons.append("\(data.count) bytes over \(maxBytes)") }
         if orientation != 1 { reasons.append("EXIF orientation \(orientation)") }
-        // ImageIO reads the header of a cut-off file and reports it complete,
-        // so check the container's end marker before trusting the bytes as is.
         if (format == .jpeg || format == .png) && !hasEndMarker(data, format) { reasons.append("no \(format.rawValue) end marker") }
         if reasons.isEmpty {
             return Result(kind: .original, data: data, mimeType: format == .png ? "image/png" : "image/jpeg",
                           reason: "", width: w, height: h)
         }
 
-        // Keep transparency as PNG when the source can carry it; else JPEG.
         let keepAlpha = hasAlpha && format != .jpeg
         let full = min(maxLongEdge, max(w, h))
         let ladder: [(edge: Int, quality: CGFloat)] = [
@@ -918,13 +755,6 @@ enum ModelImageGate {
     }
 
     /// Sampled decode to at most `maxPixelSize` on the long edge, upright.
-    ///
-    /// JPEG / HEIC: ImageIO's thumbnail path subsamples while decoding.
-    /// PNG / TIFF: the thumbnail path still decodes the full bitmap first
-    /// (~113 MB peak for a 60 MP PNG), so an un-rotated one is decoded with
-    /// kCGImageSourceSubsampleFactor (the largest power of two that keeps at
-    /// least 90% of the target edge; ~29 MB for the same PNG) and scaled down
-    /// only if it is still over the target.
     private static func decode(_ src: CGImageSource, index: Int, format: Format, width w: Int, height h: Int,
                                orientation: Int, maxPixelSize edge: Int) -> CGImage? {
         if orientation == 1, format == .png || format == .tiff {
@@ -949,8 +779,8 @@ enum ModelImageGate {
         return ctx.makeImage()
     }
 
-    /// JPEG: an EOI marker (FF D9) in the last 4 KB (trailers after it are
-    /// legal); PNG: the IEND chunk in the last 12 bytes.
+    /// JPEG: an EOI marker (FF D9) in the last 4 KB (trailers after it are legal); PNG: the IEND chunk in
+    /// the last 12 bytes.
     private static func hasEndMarker(_ data: Data, _ format: Format) -> Bool {
         switch format {
         case .jpeg:
@@ -963,8 +793,8 @@ enum ModelImageGate {
         }
     }
 
-    /// ImageIO's thumbnail path: decodes straight to at most `maxPixelSize`
-    /// on the long edge, applying the EXIF orientation.
+    /// ImageIO's thumbnail path: decodes straight to at most `maxPixelSize` on the long edge, applying the
+    /// EXIF orientation.
     private static func thumbnail(_ src: CGImageSource, index: Int, maxPixelSize: Int) -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -986,8 +816,8 @@ enum ModelImageGate {
         return out as Data
     }
 
-    /// JPEG has no alpha: composite transparent pixels onto white (what a
-    /// viewer shows) instead of letting the encoder turn them black.
+    /// JPEG has no alpha: composite transparent pixels onto white (what a viewer shows) instead of letting
+    /// the encoder turn them black.
     private static func flattenedOnWhite(_ image: CGImage) -> CGImage? {
         guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),

@@ -5,18 +5,17 @@ import SwiftUI
 struct AlarmItem: Identifiable {
     let id: String
     let label: String
-    let scheduleType: String  // "fixed", "relative", "timer"
+    let scheduleType: String
     let fireDate: Date?
-    let relativeTime: String? // "HH:mm" for relative
+    let relativeTime: String?
     let countdownSeconds: Int?
     let state: String
-    let repeatDays: [String]? // e.g. ["Mon", "Tue", ...]
+    let repeatDays: [String]?
 
     init(dict: [String: Any]) {
         self.id = dict["id"] as? String ?? UUID().uuidString
         self.label = dict["label"] as? String ?? ""
         let rawType = dict["schedule_type"] as? String
-        // Infer type from available fields if schedule_type is missing
         if let rawType {
             self.scheduleType = rawType
         } else if dict["countdown_seconds"] != nil {
@@ -92,7 +91,6 @@ struct AlarmItem: Identifiable {
             } else if days.count == 1 {
                 return days[0]
             } else {
-                // Show abbreviated: Mon, Wed, Fri
                 let ordered = allDays.filter { days.contains($0) }
                 return ordered.joined(separator: ", ")
             }
@@ -170,7 +168,6 @@ class AlarmListViewModel: ObservableObject {
         let now = Date()
         let startOfThisWeek = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
 
-        // Partition into alarms with a date and those without
         var dated: [AlarmItem] = []
         var undated: [AlarmItem] = []
         for alarm in alarms {
@@ -181,10 +178,8 @@ class AlarmListViewModel: ObservableObject {
             }
         }
 
-        // Sort dated alarms by fire date
         dated.sort { ($0.fireDate ?? .distantFuture) < ($1.fireDate ?? .distantFuture) }
 
-        // Group by week
         var weekBuckets: [Date: [AlarmItem]] = [:]
         for alarm in dated {
             guard let date = alarm.fireDate,
@@ -192,14 +187,12 @@ class AlarmListViewModel: ObservableObject {
             weekBuckets[weekStart, default: []].append(alarm)
         }
 
-        // Build sorted sections
         let sortedWeeks = weekBuckets.keys.sorted()
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "M/d"
 
         var sections: [(title: String, alarms: [AlarmItem])] = []
 
-        // Repeating / timer alarms first
         if !undated.isEmpty {
             sections.append((title: "Repeating & Timers", alarms: undated))
         }

@@ -1,14 +1,5 @@
 import Foundation
 
-// Bot memory upkeep: injectable workspace store, capture/dream planners, pressure
-// estimate and a deterministic upkeep scheduler adapted from OpenMausBot's
-// memory-upkeep.ts, memory-capture.ts, memory-dream.ts and memory-pressure.ts.
-//
-// Foundation-only and deterministic: every file operation is rooted at an
-// injected bot memory directory (`bots/<botId>/memory` in the app), and every
-// "now"/today value is passed in. No LLM is called directly: calls that need a
-// model take an injected closure and degrade safely (never trap) when it returns
-// nil.
 
 // MARK: - Pressure
 
@@ -119,8 +110,7 @@ struct BotMemoryUpkeepPlanner {
         self.policy = policy
     }
 
-    /// Deterministic task order: tidy, organize, capture, dream. Callers run the
-    /// model-backed steps in that order; each uses the injected closures below.
+    /// Deterministic task order: tidy, organize, capture, dream.
     func plan(
         now: Date,
         calendar: Calendar = Calendar(identifier: .gregorian),
@@ -670,8 +660,8 @@ enum BotMemoryDream {
     private static let numberRE = try? NSRegularExpression(pattern: #"\d+(?:[.,]\d+)?"#, options: [])
     private static let numberWordRE = try? NSRegularExpression(pattern: #"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b"#, options: [.caseInsensitive])
 
-    /// A conversation counts for dreaming when the person themself wrote in it
-    /// (not another bot, not a room peer, not a peer ask).
+    /// A conversation counts for dreaming when the person themself wrote in it (not another bot, not a room
+    /// peer, not a peer ask).
     static func isOwnerWritten(_ conversation: BotMemoryDreamConversation) -> Bool {
         for message in conversation.messages {
             let role = message.role.lowercased()
@@ -816,9 +806,8 @@ enum BotMemoryDream {
         return out
     }
 
-    /// Drops learned facts whose evidence quote is missing, not found verbatim in
-    /// one message, was asked/hypothesized rather than stated, or whose numbers do
-    /// not appear in the conversations.
+    /// Drops learned facts whose evidence quote is missing, not found verbatim in one message, was
+    /// asked/hypothesized rather than stated, or whose numbers do not appear in the conversations.
     static func verifyDreamFacts(_ result: BotMemoryDreamResult, conversations: [BotMemoryDreamConversation]) -> (learned: [BotMemoryCore.Candidate], dropped: Int) {
         let messages = conversations.flatMap { $0.messages }
         let foldedMessages = messages.map { BotMemoryCore.foldForMatch($0.text) }
@@ -891,8 +880,8 @@ struct BotMemoryDreamApplyResult: Equatable {
 }
 
 extension BotMemoryWorkspaceStore {
-    /// Applies a dream outcome: supersedes outdated BOT_MEMORY.md entries, files
-    /// verified learned facts (memory/topics) and writes aboutUser facts to About me.
+    /// Applies a dream outcome: supersedes outdated BOT_MEMORY.md entries, files verified learned facts
+    /// (memory/topics) and writes aboutUser facts to About me.
     func applyDream(_ outcome: BotMemoryDreamOutcome, today: String, source: String = "dream", aboutMe: BotAboutMe? = nil, bot: BotAboutMeBot? = nil, botId: String = "bot", actor: String = "bot", journal: BotMemoryJournal? = nil) -> BotMemoryDreamApplyResult {
         let emptyFiled = BotMemoryFileCandidatesResult(added: [], topics: [], kept: 0)
         guard let result = outcome.result else {

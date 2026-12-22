@@ -1,78 +1,44 @@
 import Foundation
 
 /// On-the-wire types for the `.psychebak` backup package.
-///
-/// Spec: `docs/backup-restore-design.md` §2 / §2.1. Everything in this file is
-/// the FORMAT, deliberately kept free of any read-side dependency so the
-/// importer (a later stage) can link the same declarations.
-///
-/// Two rules from §2.2 that shape every type here:
-///   - Unknown fields are ignored, missing fields get defaults. So every
-///     decodable field that isn't structurally required is `Optional` or has a
-///     default; there are no "must exist" assertions anywhere in this file.
-///   - Records carry `t` (type) and `v` (record version) so a reader can
-///     dispatch by type and migrate per record.
 enum BackupFormat {
-    /// Format major version. A reader that doesn't recognise it must refuse the
-    /// package and tell the user to update (§2.2 rule 1) — never attempt a
-    /// best-effort parse.
+    /// Format major version.
     static let current = "psychebak/1"
 
     /// File extension registered to the app for "open to import".
     static let fileExtension = "psychebak"
 
-    /// Cap for a single JSONL shard (§2). Beyond this the writer rolls over to
-    /// `messages-0002.jsonl` etc. Exists so the importer never has to hold one
-    /// giant file in memory — the app already has a jetsam history from
-    /// whole-file reads on large payloads.
+    /// Cap for a single JSONL shard (§2).
     static let maxShardBytes = 64 * 1024 * 1024
 }
 
 // MARK: - Categories
 
-/// User-facing backup categories (§3). The raw value is the manifest key and
-/// the on-disk directory name, so renaming one is a format change.
+/// User-facing backup categories (§3).
 enum BackupCategory: String, Codable, CaseIterable, Sendable {
     case chats
     case sharedFiles = "shared_files"
     case skills
     case memory
-    /// First-class Bots: each profile (`data/bots.jsonl`) plus its whole
-    /// `bots/<id>/` directory (SOUL.md, workspace, memory, browser,
-    /// private_shared). A Bot's conversation segments travel with `.chats`;
-    /// they only rejoin their Bot when this category is restored too.
+    /// First-class Bots: each profile (`data/bots.jsonl`) plus its whole `bots/<id>/` directory (SOUL.md,
+    /// workspace, memory, browser, private_shared).
     case bots
     case providers
     case mcpServers = "mcp_servers"
     case voiceCorrections = "voice_corrections"
     /// Shell environment variables (`Library/PsycheChat/env-vars.json`).
-    ///
-    /// Their VALUES were already collected into secrets.json, but the metadata
-    /// file — id, key, createdAt, note — never was. Restoring therefore wrote
-    /// values into the Keychain with no entry pointing at them: invisible in
-    /// the UI and absent from `allAsDict()`, so the agent could not use them
-    /// either. iCloud sync covered this all along, which is why it went
-    /// unnoticed by anyone who had sync switched on.
     case environmentVariables = "environment_variables"
 
     /// Default checkbox state on the backup screen (§3 table).
     var defaultsOn: Bool { true }
 
     /// Categories a NEW backup may include.
-    ///
-    /// [2026-08-15] Voice Corrections is excluded: the feature isn't mature
-    /// enough to back up yet. Deliberately a filter on the export side rather
-    /// than deleting the case — the enum value is part of the wire format, and
-    /// packages already exist that contain a `voice_corrections` section.
-    /// Removing it outright would make those sections undecodable and silently
-    /// drop data the user already backed up. So: not written into new
-    /// packages, still restored from old ones.
     static var backupable: [BackupCategory] {
         allCases.filter { $0 != .voiceCorrections }
     }
 
-    /// Categories that stream file trees through the blob store, i.e. the ones
-    /// the §3.4 size cap applies to.
+    /// Categories that stream file trees through the blob store, i.e. the ones the §3.4 size cap applies
+    /// to.
     var carriesFileTree: Bool {
         switch self {
         case .chats, .sharedFiles, .skills, .bots: return true
@@ -83,9 +49,7 @@ enum BackupCategory: String, Codable, CaseIterable, Sendable {
 }
 
 extension BackupCategory {
-    /// [T-restore-progress-localized] The category's name as the user sees it.
-    /// Shared by the restore screen's rows and the importer's progress line,
-    /// which used to print the raw wire value ("shared_files") in English.
+    /// The category's name as the user sees it.
     var localizedName: String {
         switch self {
         case .chats: return AppLocalized("Chats")
@@ -103,38 +67,29 @@ extension BackupCategory {
 
 // MARK: - Manifest
 
-/// `manifest.json` — ALWAYS plaintext, even in an encrypted package (§2.1), so
-/// the user can see what a package holds before being asked for a passphrase.
+/// `manifest.json` - always plaintext, even in an encrypted package (§2.1), so the user can see what a
+/// package holds before being asked for a passphrase.
 struct BackupManifest: Codable {
     var format: String = BackupFormat.current
     var createdAt: Date
-    /// Data cut-off for this package (review S7 / snapshot task): nothing
-    /// modified after this instant is included. Optional so a package written
-    /// by an older build still decodes — nil simply means "not recorded".
+    /// Data cut-off for this package (review S7 / snapshot task): nothing modified after this instant is
+    /// included.
     var snapshotAt: Date?
     var app: AppInfo
-    /// Display-only. Deliberately NOT the deviceId — that identifier is on the
-    /// never-backup list (§3.1) because restoring it makes two devices fight
-    /// over one CloudKit zone.
+    /// Display-only.
     var deviceName: String
     var backupId: String
     var categories: [String: CategoryStat]
     var limits: Limits
     /// Absent on unencrypted packages (stage 1 always omits it).
     var encryption: Encryption?
-    /// Path → SHA-256 of the bytes as stored in the package. On an encrypted
-    /// package that is the CIPHERTEXT hash, so integrity can be checked before
-    /// the passphrase is known (§5.3).
+    /// Path → SHA-256 of the bytes as stored in the package.
     var integrity: [String: String]
     var manifestMac: String?
 
-    /// [review S2] snake_case on the wire, matching the design doc's §2.1
-    /// contract — that document is what the Android implementation will be
-    /// written against, and §5.4 explicitly forbids inventing a second format.
-    /// The shipped code was emitting camelCase, which would have made every
-    /// package mutually unreadable across platforms. Changed now because the
-    /// field names are sealed by `manifest_mac`: once a real user holds a
-    /// package, renaming a key invalidates its MAC.
+    /// [review S2] snake_case on the wire, matching the design doc's §2.1 contract - that document is what
+    /// the Android implementation will be written against, and §5.4 explicitly forbids inventing a second
+    /// format.
     enum CodingKeys: String, CodingKey {
         case format
         case createdAt = "created_at"
@@ -150,13 +105,6 @@ struct BackupManifest: Codable {
     }
 
     /// [review S1] Hand-written so the tolerance §2.2 rule 2 promises is real.
-    ///
-    /// Swift's SYNTHESIZED Decodable ignores struct default values and throws
-    /// `keyNotFound` for any missing non-optional key — verified. The previous
-    /// code therefore rejected an entire package if a writer omitted, say,
-    /// `limits.skipped_files`, while this file's own comment claimed missing
-    /// fields got defaults. Only `format` is genuinely required; everything
-    /// else falls back so an older or newer same-major writer still imports.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try c.decodeIfPresent(String.self, forKey: .format) ?? BackupFormat.current
@@ -210,22 +158,14 @@ struct BackupManifest: Codable {
         var entries: Int
         var bytes: Int64
         var encrypted: Bool
-        /// Chats only: split the single `entries` number so the UI can say
-        /// "342 messages + 1204 files" (§2.1).
+        /// Chats only: split the single `entries` number so the UI can say "342 messages + 1204 files" (§2.1).
         var messages: Int?
         var files: Int?
-        /// Providers only: user-authored thinking rules travelling in the same
-        /// category, counted SEPARATELY rather than folded into `entries`.
-        ///
-        /// [T-backup-category-counts] `entries` is the count in the unit the
-        /// user thinks in — provider instances here — so adding rules to it
-        /// made "8 providers + 1 rule" render as "9 providers". Optional so a
-        /// package written before this field existed still decodes; the UI
-        /// simply omits the detail. Matches Android's `thinking_rules`
-        /// (acab8c732), and a reader that does not know the key ignores it.
+        /// Providers only: user-authored thinking rules travelling in the same category, counted SEPARATELY
+        /// rather than folded into `entries`.
         var thinkingRules: Int?
-        /// Providers only: false marks a "shared copy" with credentials
-        /// stripped, so the importer can warn up front (§3.3).
+        /// Providers only: false marks a "shared copy" with credentials stripped, so the importer can warn up
+        /// front (§3.3).
         var includesCredentials: Bool?
 
         enum CodingKeys: String, CodingKey {
@@ -258,11 +198,8 @@ struct BackupManifest: Codable {
         }
     }
 
-    /// §3.4. `maxFileBytes == nil` means unlimited, which is the DEFAULT —
-    /// unlike iCloud, which ships a finite cap. Rationale in the design doc:
-    /// this is a user-initiated migration package, so silently dropping files
-    /// would create exactly the "thought it was backed up, it wasn't" gap a
-    /// backup must never have.
+    /// §3.4. `maxFileBytes == nil` means unlimited, which is the DEFAULT - unlike iCloud, which ships a
+    /// finite cap.
     struct Limits: Codable {
         var maxFileBytes: Int64?
         var skippedFiles: Int
@@ -313,9 +250,6 @@ struct BackupManifest: Codable {
             }
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
-                // `alg` and `salt` genuinely have no safe default — a wrong
-                // guess would derive the wrong key and surface as "wrong
-                // passphrase", so these stay required.
                 alg = try c.decode(String.self, forKey: .alg)
                 salt = try c.decode(String.self, forKey: .salt)
                 mKib = try c.decodeIfPresent(Int.self, forKey: .mKib)
@@ -329,30 +263,17 @@ struct BackupManifest: Codable {
 
 // MARK: - File index
 
-/// One line of `files.index.jsonl` — the directory-tree index (§2).
-///
-/// This exists ALONGSIDE `blobs.index.jsonl` rather than being folded into it:
-/// blobs.index is a content map (sha256 → where it came from) and structurally
-/// cannot express an empty directory, a path that was skipped, or the tree
-/// shape itself. Those are exactly what a restore needs to rebuild `<sid>/`.
+/// One line of `files.index.jsonl` - the directory-tree index (§2).
 struct BackupFileIndexEntry: Codable {
-    // Kept camelCase-free on the wire: these are already single lowercase
-    // words except `isDirectory`, mapped below.
     /// Package-relative logical path, e.g. `chats/<sid>/offloads/out.zip`.
     var path: String
-    /// Original byte size — recorded even for skipped entries so the restore
-    /// UI can say how big the missing file was.
+    /// Original byte size - recorded even for skipped entries so the restore UI can say how big the missing
+    /// file was.
     var size: Int64
     /// nil for directories and for size-skipped tombstones.
     var sha256: String?
     var category: String
-    /// Why the content is absent from the package. Present ONLY on tombstones;
-    /// a normal entry omits it entirely.
-    ///
-    /// - `"size"` — §3.4's cap excluded it.
-    /// - `"not_downloaded"` — an iCloud/FileProvider placeholder that could not
-    ///   be materialised (review S9).
-    /// - `"unreadable"` — the file could not be read at all.
+    /// Why the content is absent from the package.
     var skipped: String?
     var isDirectory: Bool?
 
@@ -361,9 +282,7 @@ struct BackupFileIndexEntry: Codable {
               skipped: nil, isDirectory: nil)
     }
 
-    /// A file the size cap excluded. Carries no sha256 (the bytes aren't in the
-    /// package) but keeps the path and true size so the gap stays visible —
-    /// the whole point of §3.4's "tombstone, don't silently drop".
+    /// A file the size cap excluded.
     static func sizeSkipped(path: String, size: Int64, category: BackupCategory) -> Self {
         .init(path: path, size: size, sha256: nil, category: category.rawValue,
               skipped: "size", isDirectory: nil)
@@ -395,12 +314,11 @@ struct BackupFileIndexEntry: Codable {
     }
 }
 
-/// One line of `blobs.index.jsonl` — content-addressed payload map (§2).
+/// One line of `blobs.index.jsonl` - content-addressed payload map (§2).
 struct BackupBlobIndexEntry: Codable {
     var sha256: String
     var size: Int64
-    /// First logical path this content was seen at. Later duplicates reuse the
-    /// same blob and only add a `files.index` line, so the bytes are stored once.
+    /// First logical path this content was seen at.
     var path: String
     var sessionId: String?
     var mime: String?
@@ -408,8 +326,8 @@ struct BackupBlobIndexEntry: Codable {
 
 // MARK: - JSONL records
 
-/// Envelope for every `data/*.jsonl` line (§2.2 rule 3): `t` dispatches, `v`
-/// allows per-record migration on the way in.
+/// Envelope for every `data/*.jsonl` line (§2.2 rule 3): `t` dispatches, `v` allows per-record
+/// migration on the way in.
 struct BackupRecordEnvelope<Payload: Codable>: Codable {
     var t: String
     var v: Int
@@ -422,43 +340,14 @@ struct BackupRecordEnvelope<Payload: Codable>: Codable {
     }
 }
 
-/// [T-backup-thinking-rules] One user-authored thinking rule, as carried in
-/// `data/thinking_rules.jsonl`.
-///
-/// Field-for-field the same shape as `SyncedProviderThinkingRuleV3`
-/// (Agent/Sync/V2/SyncedTypes.swift) on purpose: that record already crosses
-/// devices through iCloud and its layout is proven, so mirroring it keeps one
-/// definition of what a portable rule is instead of inventing a second.
-///
-/// `wireFormatJson` is carried OPAQUELY — it is the serialized
-/// `ThinkingWireFormat` (including `extraBodyToggle` custom request-body
-/// params), and the DDL deliberately stores it as one JSON column so a new
-/// wire-format case needs no migration. The backup must not try to interpret
-/// it either.
-///
-/// Built-in rules are never written here: they ship with the app, and
-/// restoring an old definition onto a newer build would resurrect or duplicate
-/// a rule the app already defines. The exporter reads
-/// `allCustomThinkingRuleIds()`, whose SQL is `WHERE is_builtin = 0`.
-/// [T-subagent-own-store] One sub agent definition, as carried in
-/// `data/sub_agents.jsonl`.
-///
-/// Same approach as BackupThinkingRuleRecord below: field-for-field the shape
-/// of the sync record (`SyncedSubAgentV3`), so there is one definition of what
-/// a portable sub agent is rather than two that can drift.
-///
-/// The BUILT-IN is never written here. It ships with the app and its name and
-/// description are canonical (the delegating model matches on them), so
-/// restoring an old package's copy onto a newer build could resurrect stale
-/// canonical text — the same reasoning that keeps built-in thinking rules out.
+/// One user-authored thinking rule, as carried in `data/thinking_rules.jsonl`.
 struct BackupSubAgentRecord: Codable {
     var id: String
     var name: String
     var subAgentDescription: String
     var instructions: String
     var modelGroupId: String?
-    /// [T-subagent-thinking-override] ThinkingLevel raw value, nil = not set.
-    /// Optional so a package written before the field existed still decodes.
+    /// ThinkingLevel raw value, nil = not set.
     var thinkingLevelOverride: String?
     var sortOrder: Int
     var updatedAt: Date

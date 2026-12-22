@@ -1,12 +1,6 @@
 //
 //  PrintHelper.swift
-//  PsycheApp
-//
-//  Shared wrappers around UIPrintInteractionController so every preview
-//  surface (web/HTML, image gallery, text + markdown file previews)
-//  presents the iOS system print dialog the same way. Centralizing this
-//  keeps the print-info setup (job name, output type) consistent and
-//  avoids duplicating the boilerplate at each call site.
+//  Psyche
 //
 
 import UIKit
@@ -36,8 +30,8 @@ enum PrintHelper {
         }
     }
 
-    /// Shared presentation path. `configure` attaches whatever content the
-    /// caller wants printed (formatter or printingItem) to the controller.
+    /// Shared presentation path. `configure` attaches whatever content the caller wants printed (formatter
+    /// or printingItem) to the controller.
     private static func present(jobName: String,
                                 outputType: UIPrintInfo.OutputType,
                                 configure: (UIPrintInteractionController) -> Void) {

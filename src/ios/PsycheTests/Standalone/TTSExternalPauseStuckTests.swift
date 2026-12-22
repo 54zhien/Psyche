@@ -1,19 +1,13 @@
-// [T-tts-external-pause-stuck] Read-aloud spun forever and never spoke.
 //
-// A route change while another app played over Bluetooth latched an
-// external-audio pause (secondaryAudioShouldBeSilencedHint = true). The matching
-// clear never came, so VoiceOutputPlayer.isPaused stayed true: every later
-// read-aloud synthesized its whole queue and pumpPlayback held all of it, while
-// the UI still showed "reading". Explicit read-aloud / resume now clears the
-// latch, and an external pause is mirrored as "paused" in the UI.
+//  TTSExternalPauseStuckTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift TTSExternalPauseStuckTests.swift`
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -99,7 +93,7 @@ final class Model {
 print("\n▶️  1. latched external pause vs explicit read-aloud")
 do {
     let old = Model()
-    old.externalPause()                       // 19:37 route change, never cleared
+    old.externalPause()
     old.readReplyFromStart([1, 2, 3], fixed: false)
     check("before: nothing plays (the reported bug)", old.played.isEmpty)
     check("before: UI claims not paused → spins", old.reading && !old.uiPaused)

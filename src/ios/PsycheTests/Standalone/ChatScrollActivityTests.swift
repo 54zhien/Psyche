@@ -1,23 +1,8 @@
 #!/usr/bin/env swift
-// [T-scroll-sync-defer] Dropped frames while flicking a chat.
-//
-// On device (2026-10-03, iPhone 17 Pro, 2602 sessions) every 50-90 ms dropped
-// frame during a run of flicks lined up with an inbound iCloud batch: the batch
-// posted cloudSyncDidFetchChanges, the home list (still mounted under the chat)
-// re-fetched and re-diffed ~2000 rows, and the open chat ran its reload check -
-// all on the main thread, mid-deceleration.
-//
-// 1. compiles the shipping ChatScrollActivity with an injected clock and checks
-//    run-now / hold / coalesce / drain-after-quiet behaviour;
-// 2. pins the wiring: the chat list reports user-driven movement, and the home
-//    refresh, its cooldown timer and the chat's sync reload all go through it.
-//
-// Run: swift ChatScrollActivityTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -138,8 +123,6 @@ check("chat sync reload goes through the gate",
 check("deferred chat reload re-checks session and in-flight send",
       vmSrc.contains("guard let self, self.sessionId == sid, Self.activeSessionId == sid else { return }\n                if self.isProcessing {\n                    self.pendingSyncReloadOnIdle = true"))
 
-// [T-scroll-sync-pause] The inbound apply itself (main thread, 25 records a
-// chunk) waits for the chat list to stop moving, within a budget.
 check("each inbound chunk waits while the chat list moves",
       syncSrc.contains("while i < allRecords.count {\n                scrollWaitBudget = await Self.waitWhileChatScrolls(budget: scrollWaitBudget)"))
 check("deletions wait too",

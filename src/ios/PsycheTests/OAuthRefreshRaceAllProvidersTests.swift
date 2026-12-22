@@ -1,22 +1,10 @@
 import XCTest
 @testable import Psyche
 
-/// [T-oauth-refresh-race] Regression coverage for the shared refresh-race guard
-/// applied to xAI, Codex, Gemini, and Antigravity (mirroring the Claude fix).
-///
-/// All four providers route refresh failures through
-/// `OAuthRefreshCoordinator.resolveAfterRefreshFailure`, so these tests exercise
-/// that generic engine with a lightweight conforming token plus each provider's
-/// actual fatal-error classifier (`isRefreshTokenInvalid`), including the
-/// provider-specific rotation signals (`refresh_token_reused` for xAI/Codex).
-///
-/// Each provider covers three scenarios per the spec:
-///   ① concurrent race — stale fatal error must KEEP a token another caller just rotated
-///   ② genuine invalid — the stored token really is dead → mark for re-login + throw (never delete)
-///   ③ transient/network — never mark a still-valid token
+/// Regression coverage for the shared refresh-race guard applied to xAI, Codex, Gemini, and Antigravity
+/// (mirroring the Claude fix).
 final class OAuthRefreshRaceAllProvidersTests: XCTestCase {
 
-    // Lightweight stand-in conforming to the shared protocol.
     private struct FakeToken: RefreshableOAuthToken {
         let accessToken: String
         let refreshToken: String?
@@ -36,8 +24,6 @@ final class OAuthRefreshRaceAllProvidersTests: XCTestCase {
     }
 
     // MARK: - Provider fatal-error classifiers (delegate to the SHARED structured
-    // classifier with each provider's real fatal-code set, matching production
-    // after the P2 change — no more substring matching).
 
     private let googleFatal: Set<String> = ["invalid_grant", "invalid_token", "invalid_request", "unauthorized_client"]
     private let rotatingFatal: Set<String> = ["invalid_grant", "invalid_token", "invalid_request", "unauthorized_client", "refresh_token_reused"]
@@ -46,8 +32,8 @@ final class OAuthRefreshRaceAllProvidersTests: XCTestCase {
         { OAuthRefreshErrorClassifier.isTokenInvalid($0, fatalErrorCodes: codes) }
     }
 
-    /// Build a fatal rotation error the way the throw sites now do (with the
-    /// structured HTTP-status marker).
+    /// Build a fatal rotation error the way the throw sites now do (with the structured HTTP-status
+    /// marker).
     private func rotationError(status: Int, body: String) -> LLMError {
         .providerError(message: "Token refresh failed: " + OAuthRefreshErrorClassifier.makeErrorMessage(status: status, body: body))
     }
@@ -77,7 +63,7 @@ final class OAuthRefreshRaceAllProvidersTests: XCTestCase {
     func testStaleRotationError_keepsNewToken_allProviders() throws {
         for p in providers {
             let store = FakeStore()
-            store.stored = tok("NEW_ACCESS", "NEW_REFRESH") // winner already rotated + wrote
+            store.stored = tok("NEW_ACCESS", "NEW_REFRESH")
 
             let result = try OAuthRefreshCoordinator.resolveAfterRefreshFailure(
                 providerName: p.name,
@@ -151,7 +137,7 @@ final class OAuthRefreshRaceAllProvidersTests: XCTestCase {
     func testTransientFailure_expiredToken_throws_allProviders() {
         for p in providers {
             let store = FakeStore()
-            store.stored = tok("ACCESS", "REFRESH", -5) // expired
+            store.stored = tok("ACCESS", "REFRESH", -5)
 
             XCTAssertThrowsError(
                 try OAuthRefreshCoordinator.resolveAfterRefreshFailure(
@@ -170,16 +156,11 @@ final class OAuthRefreshRaceAllProvidersTests: XCTestCase {
     }
 
     // MARK: - Provider-specific: xAI/Codex refresh_token_reused is fatal;
-    // Gemini/Antigravity do NOT treat a bare "reused" string as fatal.
 
     func testRotationSignalClassification() {
-        // A bare, non-JSON reuse string with a non-fatal (200) status.
         let reused = LLMError.providerError(message: "Token refresh failed: " +
             OAuthRefreshErrorClassifier.makeErrorMessage(status: 200, body: "refresh_token_reused"))
         XCTAssertTrue(fatal(rotatingFatal)(reused), "xAI/Codex must treat refresh_token_reused as fatal")
-        // Gemini/Antigravity don't list reuse; a bare reuse string (no 4xx /
-        // invalid_grant) is NOT fatal for them — token kept (correct: Google
-        // returns invalid_grant on real revocation, which IS in their list).
         XCTAssertFalse(fatal(googleFatal)(reused), "Gemini/Antigravity do not list reuse")
     }
 }

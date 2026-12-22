@@ -1,22 +1,6 @@
 //
 //  BotAPIService.swift
-//  Psyche - app-side wiring for the Bot API / webhook server (Agent/Bots)
-//
-//  Owns the process-wide pieces:
-//    * persistent `BotWebhookStore` under ApplicationSupport/Psyche/bots/api
-//    * `BotAPITriggerDispatcher` (Bot runtime bridge + thread state)
-//    * `BotAPIRouter` (the only request entry point; the host never
-//      re-implements routing/auth)
-//    * `BotAPIHost` (NWListener) with lifecycle driven by settings/foreground
-//
-//  Coordinator wiring (BotAppServices is owned elsewhere):
-//    1. `BotAppServices.start()`: `BotAPIService.shared.start()`
-//    2. `BotAppServices.appDidEnterBackground()`:
-//       `BotAPIService.shared.applicationDidEnterBackground()`
-//    3. `BotAppServices.appWillEnterForeground()`:
-//       `BotAPIService.shared.applicationWillEnterForeground()`
-//  `start()`/`applicationWillEnterForeground()` are no-ops unless the user
-//  enabled the server (UserDefaults keys in `BotAPIConfiguration`).
+//  Psyche
 //
 
 import Combine
@@ -30,8 +14,7 @@ enum BotAPIConfiguration {
     static let defaultPort: UInt16 = BotAPIHost.defaultPort
     static let minimumPort: UInt16 = 1024
     static let maximumPort: UInt16 = 65535
-    /// BotAPIRouter's route prefix: POST/GET `<prefix>/<botId>/messages`,
-    /// GET `<prefix>/<botId>/status`.
+    /// BotAPIRouter's route prefix: POST/GET `<prefix>/<botId>/messages`, GET `<prefix>/<botId>/status`.
     static let routePrefix = "/hooks/api/bots"
 
     static func isValidPort(_ port: UInt16) -> Bool {
@@ -43,8 +26,7 @@ enum BotAPIConfiguration {
 final class BotAPIService: ObservableObject {
     static let shared = BotAPIService()
 
-    /// Shared on-disk store (endpoints + attempts). UI and router use the same
-    /// instance; `BotWebhookStore` is internally locked.
+    /// Shared on-disk store (endpoints + attempts).
     let store: BotWebhookStore
     let dispatcher: BotAPITriggerDispatcher
     let host: BotAPIHost
@@ -75,9 +57,6 @@ final class BotAPIService: ObservableObject {
 
         let dispatcher = BotAPITriggerDispatcher()
         self.dispatcher = dispatcher
-        // requiresSignature stays at BotAPIRouter's default (false) so the
-        // router semantics match the standalone webhook API checks; every
-        // request still must present a valid endpoint key.
         self.router = BotAPIRouter(
             store: store,
             dispatcher: { dispatch in
@@ -134,8 +113,7 @@ final class BotAPIService: ObservableObject {
 
     // MARK: - Coordinator lifecycle hooks
 
-    /// Call from `BotAppServices.start()`. Starts listening only when the
-    /// user enabled the server.
+    /// Call from `BotAppServices.start()`.
     func start() {
         guard isEnabled, isForeground else {
             host.stop()
@@ -183,9 +161,7 @@ final class BotAPIService: ObservableObject {
         }
     }
 
-    /// Validates and persists `botAPI.port`. Restarts the listener on the new
-    /// port when the server is enabled and the app is foreground. Returns
-    /// false when the port is outside the allowed range.
+    /// Validates and persists `botAPI.port`.
     @discardableResult
     func setPort(_ newPort: UInt16) -> Bool {
         guard BotAPIConfiguration.isValidPort(newPort) else { return false }
@@ -205,8 +181,7 @@ final class BotAPIService: ObservableObject {
         boundPort ?? Int(port)
     }
 
-    /// Base URL for clients. Uses the first local IPv4 address (Wi-Fi /
-    /// hotspot) when one exists, otherwise loopback.
+    /// Base URL for clients.
     func baseURL(host hostOverride: String? = nil) -> String {
         let displayHost = hostOverride ?? Self.localIPv4Addresses().first ?? "127.0.0.1"
         return "http://\(displayHost):\(displayedPort)"
@@ -337,8 +312,7 @@ private final class BotApprovalBridgeState<T: Sendable>: @unchecked Sendable {
         return true
     }
 
-    /// Mark the bridge as timed out; returns a value that landed right at the
-    /// deadline, if any.
+    /// Mark the bridge as timed out; returns a value that landed right at the deadline, if any.
     func cancel() -> T? {
         lock.lock()
         defer { lock.unlock() }
@@ -361,12 +335,6 @@ private final class BotApprovalBridgeState<T: Sendable>: @unchecked Sendable {
 
 private enum BotApprovalMainActorBridge {
     /// Run `work` on the main actor and wait up to `timeout` for its result.
-    /// The Bot API host invokes the router from its background request queue,
-    /// so waiting on the semaphore never blocks the main actor itself. When
-    /// the caller is already on the main thread (tests, previews),
-    /// `assumeIsolated` runs the work directly instead of deadlocking. On
-    /// timeout the queued task is abandoned before it starts and `nil` is
-    /// returned, so the HTTP request can never hang forever.
     static func run<T: Sendable>(
         timeout: DispatchTimeInterval = .seconds(2),
         _ work: @escaping @Sendable @MainActor () -> T

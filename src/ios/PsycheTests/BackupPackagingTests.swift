@@ -2,12 +2,6 @@ import XCTest
 @testable import Psyche
 
 /// Packaging-side tests: the §3.4 size cap and the hand-rolled ZIP reader.
-///
-/// The size cap is a boundary the design states precisely — a file *equal* to
-/// the cap is kept, only a file *over* it is skipped (`>`, not `>=`). One
-/// character decides whether a user's exactly-4MiB file silently vanishes from
-/// their backup, and no device test would notice, because nobody happens to
-/// have a file exactly on the line.
 final class BackupPackagingTests: XCTestCase {
 
     private var dir: URL!
@@ -36,8 +30,7 @@ final class BackupPackagingTests: XCTestCase {
 
     // MARK: - §3.4 size cap boundary
 
-    /// **The boundary.** Exactly at the cap is KEPT; one byte over is skipped.
-    /// A `>=` here would drop the equal case.
+    /// **The boundary.
     func testFileExactlyAtTheCapIsKept() throws {
         let s = store(cap: 1000)
         let outcome = try s.addFile(at: try file("exact", bytes: 1000),
@@ -60,8 +53,6 @@ final class BackupPackagingTests: XCTestCase {
         XCTAssertEqual(size, 1001)
         XCTAssertEqual(s.skippedFiles, 1)
         XCTAssertEqual(s.skippedBytes, 1001)
-        // The path is recorded so the completion screen can tell the user which
-        // files are missing — the whole point of the tombstone (§3.4).
         XCTAssertEqual(s.skippedPaths.first?.path, "shared/over")
     }
 
@@ -74,8 +65,8 @@ final class BackupPackagingTests: XCTestCase {
         XCTAssertEqual(s.skippedFiles, 0)
     }
 
-    /// The same boundary on the in-memory path, which has its own copy of the
-    /// comparison and could drift from the on-disk one.
+    /// The same boundary on the in-memory path, which has its own copy of the comparison and could drift
+    /// from the on-disk one.
     func testAddDataHonoursTheSameBoundary() throws {
         let s = store(cap: 100)
         guard case .stored = try s.addData(Data(repeating: 1, count: 100),
@@ -89,9 +80,8 @@ final class BackupPackagingTests: XCTestCase {
         XCTAssertEqual(s.skippedFiles, 1)
     }
 
-    /// nil = unlimited is the §3.4 DEFAULT, and it matters: a silent cap would
-    /// create exactly the "thought it was backed up, it wasn't" gap a backup
-    /// must never have.
+    /// nil = unlimited is the §3.4 DEFAULT, and it matters: a silent cap would create exactly the "thought
+    /// it was backed up, it wasn't" gap a backup must never have.
     func testNilCapMeansUnlimited() throws {
         let s = store(cap: nil)
         guard case .stored = try s.addFile(at: try file("big", bytes: 300_000),
@@ -102,8 +92,8 @@ final class BackupPackagingTests: XCTestCase {
         XCTAssertNil(s.maxFileBytesForManifest)
     }
 
-    /// A zero cap is degenerate but must behave consistently with `>`: an empty
-    /// file is 0 bytes, which is not > 0, so it is kept.
+    /// A zero cap is degenerate but must behave consistently with `>`: an empty file is 0 bytes, which is
+    /// not > 0, so it is kept.
     func testZeroCapKeepsEmptyFilesAndSkipsEverythingElse() throws {
         let s = store(cap: 0)
         guard case .stored = try s.addFile(at: try file("empty", bytes: 0),
@@ -126,20 +116,19 @@ final class BackupPackagingTests: XCTestCase {
         XCTAssertEqual(s.skippedPaths.map(\.path), ["shared/a", "shared/b"])
     }
 
-    /// The configured cap is reported even when nothing was skipped, so a
-    /// reader can tell "unlimited" apart from "capped, nothing exceeded it".
+    /// The configured cap is reported even when nothing was skipped, so a reader can tell "unlimited" apart
+    /// from "capped, nothing exceeded it".
     func testConfiguredCapIsReportedForTheManifest() {
         XCTAssertEqual(store(cap: 4096).maxFileBytesForManifest, 4096)
     }
 
     // MARK: - Content addressing
 
-    /// Identical content must be stored once. Dedup is what keeps a package
-    /// with many copies of one attachment from multiplying its size.
+    /// Identical content must be stored once.
     func testIdenticalContentIsDeduplicated() throws {
         let s = store(cap: nil)
         let a = try file("dup-a", bytes: 2048)
-        let b = try file("dup-b", bytes: 2048)   // same bytes, different name
+        let b = try file("dup-b", bytes: 2048)
 
         guard case .stored(let hash1, _) = try s.addFile(at: a, logicalPath: "shared/a") else {
             return XCTFail("first copy must be stored")
@@ -148,7 +137,6 @@ final class BackupPackagingTests: XCTestCase {
             return XCTFail("second identical copy must be reported as a duplicate")
         }
         XCTAssertEqual(hash1, hash2)
-        // Only the first copy contributes bytes.
         XCTAssertEqual(s.totalBytesStored, 2048)
     }
 
@@ -163,9 +151,7 @@ final class BackupPackagingTests: XCTestCase {
 
     // MARK: - ZIP central directory
 
-    /// Build a real ZIP with the system zipper, then read it back with our own
-    /// parser. Testing against a hand-built byte blob would only prove the
-    /// parser agrees with the test's idea of a ZIP.
+    /// Build a real ZIP with the system zipper, then read it back with our own parser.
     private func makeZip(files: [String: Data]) throws -> URL {
         let src = dir.appendingPathComponent("zipsrc-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
@@ -222,8 +208,6 @@ final class BackupPackagingTests: XCTestCase {
         try BackupZipExtractor.extract(zip, to: out)
 
         for (name, expected) in payloads {
-            // The system zipper may nest everything under a top folder; find
-            // the file by suffix rather than assuming the layout.
             let found = FileManager.default
                 .enumerator(at: out, includingPropertiesForKeys: nil)?
                 .compactMap { $0 as? URL }
@@ -234,8 +218,8 @@ final class BackupPackagingTests: XCTestCase {
         }
     }
 
-    /// An empty file inside the archive is a real case (a category with no
-    /// rows writes an empty .jsonl) and a classic off-by-one for a ZIP reader.
+    /// An empty file inside the archive is a real case (a category with no rows writes an empty .jsonl) and
+    /// a classic off-by-one for a ZIP reader.
     func testEmptyMemberRoundTrips() throws {
         let zip = try makeZip(files: ["data/empty.jsonl": Data(),
                                       "data/nonempty.jsonl": Data("x".utf8)])

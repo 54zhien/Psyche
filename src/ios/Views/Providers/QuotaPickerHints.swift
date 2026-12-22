@@ -1,54 +1,24 @@
 //
 //  QuotaPickerHints.swift
-//  PsycheApp
-//
-//  [T-provider-quota P2] Lightweight quota hints for UnifiedModelPicker
-//  (design §9.5). The rules, from QuotaPickerHintRules:
-//  - No trailing control is added, and the active / default badges and the
-//    provider "Edit" link keep their places.
-//  - Section header: the account's short text ("Balance ¥110.00"). This is
-//    the only place a shared pool appears, as the account's, never as a
-//    model's own.
-//  - Model row: only when a pool bound to THIS model (upstream-named or
-//    user-mapped) is the tightest constraint and is low / exhausted / rate
-//    limited. It is a small icon + a short text at the start of the second
-//    line; a manual mapping says so.
-//  - No data, stale-expired data or a healthy state shows nothing (no green).
-//
-//  Each view observes QuotaStore itself, so a quota update redraws the hint
-//  and not the whole picker.
+//  Psyche
 //
 
 import SwiftUI
 
-// [T-quota-pill-align] Centre a quota capsule on the CAPITALS of the text
-// beside it, not on that text's frame. A text frame reserves descender space,
-// so its centre sits below the letters' visual middle, and a capsule taller
-// than the capitals then pokes out above them (device screenshot 2026-09-27
-// 22:59: capsule 8 px above "OpenAI"'s cap top, 6 px below its baseline).
 extension VerticalAlignment {
     private enum QuotaCapCenter: AlignmentID {
         static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
     }
     /// Label side: `.alignmentGuide(.quotaCapCenter) { $0.quotaCapCenter }`.
-    /// Capsule side: its default (frame centre).
     static let quotaCapCenter = VerticalAlignment(QuotaCapCenter.self)
 }
 
 extension ViewDimensions {
-    /// Middle of the capital letters of a single-line text: baseline minus half
-    /// the cap height. SF's cap height is 0.74 of its ascent (0.705 / 0.952 em),
-    /// so this is 0.63 × the first baseline. CJK glyphs centre within 1 px of it.
+    /// Middle of the capital letters of a single-line text: baseline minus half the cap height.
     var quotaCapCenter: CGFloat { self[.firstTextBaseline] * 0.63 }
 }
 
 /// After the provider name in a picker section header.
-///
-/// [T-quota-badge-ui] A gray capsule ("Balance CN¥36.51 ›") in the same style
-/// as the picker's other small tags (the Active badge's type and padding,
-/// the modality badges' tertiarySystemFill). The chevron says it opens more:
-/// a tap calls `onTap`, and the picker presents QuotaDetailSheet. The pill
-/// stays gray; only its text turns orange / red for a warning, never green.
 struct QuotaSectionHeaderBadge: View {
     let instanceId: String
     var onTap: (() -> Void)? = nil
@@ -98,12 +68,8 @@ struct QuotaSectionHeaderBadge: View {
     }
 }
 
-/// [T-quota-group-member-pill] After the model name on a Model Group member
-/// row (picker group rows, Model Group settings page): the model's own quota
-/// if it has one, else its account's, as "10% ›" (remaining) or "$1.12 ›".
-/// Group rows have no provider header, so this is their only way to the
-/// provider's quota sheet; `onTap` opens it. Smaller than the header pill so
-/// the name keeps its room; gray capsule, orange / red text only for a warning.
+/// After the model name on a Model Group member row (picker group rows, Model Group settings page): the
+/// model's own quota if it has one, else its account's, as "10% ›" (remaining) or "$1.12 ›".
 struct ModelQuotaMemberPill: View {
     let instanceId: String
     let modelId: String
@@ -128,19 +94,11 @@ struct ModelQuotaMemberPill: View {
                     }
                     .font(.system(size: 9, weight: .medium).monospacedDigit())
                     .foregroundStyle(QuotaTagStyle.foreground(pill.level, normal: pill.tone.color))
-                    // [T-quota-member-pill-padding] 2 pt top/bottom, 5 pt sides: the
-                    // same proportions as the picker's Active badge beside it (≈15 pt
-                    // tall). With no vertical padding (T-quota-pill-align) the 9 pt
-                    // text sat in an 11 pt capsule that read as squashed. Still
-                    // within the model name's line height, so the row keeps its
-                    // height (31 pt rendered before and after).
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(QuotaTagStyle.background(pill.level), in: Capsule())
                     .contentShape(Capsule())
                 }
-                // Borderless: inside a List row only the capsule takes the tap,
-                // the row keeps its own selection / tap gesture.
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .accessibilityLabel(Text(Self.spoken(pill)))
@@ -151,7 +109,6 @@ struct ModelQuotaMemberPill: View {
     }
 
     static func spoken(_ p: QuotaPickerHintRules.MemberPill) -> String {
-        // The text already says "used" ([T-quota-percent-used]).
         var value = p.text
         switch p.level {
         case .normal: break
@@ -206,10 +163,8 @@ extension ModelQuotaHintView {
     }
 }
 
-/// [T-quota-tag-level] Picker quota tags: gray normally, a yellow tag when
-/// under 10% / $1 is left, a red tag at 0 or below (QuotaLevelRules). Filled
-/// backgrounds with contrasting text so the state reads at a glance, in light
-/// and dark mode alike.
+/// Picker quota tags: gray normally, a yellow tag when under 10% / $1 is left, a red tag at 0 or below
+/// (QuotaLevelRules).
 enum QuotaTagStyle {
     static func background(_ level: QuotaLevel) -> Color {
         switch level {
@@ -229,8 +184,8 @@ enum QuotaTagStyle {
 }
 
 enum QuotaHintStyle {
-    /// Same mapping as every other quota surface (QuotaToneRules); hints only
-    /// ever show warnings, so this is orange or red in practice.
+    /// Same mapping as every other quota surface (QuotaToneRules); hints only ever show warnings, so this
+    /// is orange or red in practice.
     static func color(_ s: QuotaStatus) -> Color {
         QuotaToneRules.tone(status: s, freshness: .fresh, reliablePercent: false).color
     }
@@ -251,10 +206,8 @@ enum QuotaHintStyle {
 
 // MARK: - Attention  [T-quota-attention-refresh]
 
-/// Marks an instance as WATCHED for as long as this view is on screen (and
-/// keyed by the id, so a changed id re-targets). Coming on screen refreshes it
-/// if due; while watched it refreshes on the normal interval instead of the
-/// unattended hour. A List row scrolled out of view ends its watch.
+/// Marks an instance as WATCHED for as long as this view is on screen (and keyed by the id, so a
+/// changed id re-targets).
 struct QuotaWatchModifier: ViewModifier {
     let instanceId: String?
     let reason: String
@@ -264,7 +217,6 @@ struct QuotaWatchModifier: ViewModifier {
             guard let instanceId else { return }
             let quota = QuotaStore.shared
             quota.beginWatching(instanceId: instanceId, reason: reason)
-            // Held until the view disappears or the id changes (task cancelled).
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_600_000_000_000)
             }
@@ -281,12 +233,7 @@ extension View {
 
 // MARK: - Chat nav bar status dot  [T-quota-low-dot]
 
-/// The dot before the model name in the chat's nav bar:
-/// - orange: no provider signed in (unchanged);
-/// - yellow: signed in, but the current model's queryable quota is low —
-///   under 10% left, or under $1 (or ≈¥7.2) of balance (QuotaLowRules);
-/// - green: otherwise, including when there is no quota data at all.
-/// Observes QuotaStore itself so a quota update redraws only the dot.
+/// The dot before the model name in the chat's nav bar.
 struct ModelQuotaStatusDot: View {
     let isAuthed: Bool
     let instanceId: String?
@@ -297,7 +244,6 @@ struct ModelQuotaStatusDot: View {
         Circle()
             .fill(color)
             .frame(width: 6, height: 6)
-            // Keyed by instance: switching the chat's model re-targets the watch.
             .quotaWatch(instanceId: instanceId, reason: "chatNavBar")
     }
 
@@ -308,8 +254,6 @@ struct ModelQuotaStatusDot: View {
 
     @MainActor
     static func isLow(instanceId: String?, modelId: String?, quota: QuotaStore? = nil) -> Bool {
-        // [T-swift6-default-arg] Default arguments are evaluated in the
-        // caller's isolation; `.shared` is main-actor isolated.
         let quota = quota ?? .shared
         guard let instanceId, let modelId else { return false }
         return QuotaLowRules.isLow(quota.modelView(instanceId: instanceId, modelId: modelId), pools: quota.pools)

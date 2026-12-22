@@ -1,27 +1,4 @@
 #!/usr/bin/env swift
-// [T-browser-ua-per-tab] ISS-033: "the browser is set to desktop but the
-// session is still mobile".
-//
-// Root cause: Browser Settings edits the home screen's own BrowserTabPool and
-// writes UserDefaults; every chat owns another pool that read UserDefaults
-// once, in init. A chat already in memory kept opening tabs with the profile
-// it had read when it was created, until the app was relaunched.
-//
-// Behaviour now:
-//   1. a tab that is already open never changes when the global setting does;
-//   2. every tab created later - in any chat, old or new, including window.open
-//      popups and the replacement for a dead tab - reads the setting as it is;
-//   3. set_user_agent switches its target tab only and persists nothing;
-//   4. Browser Settings / psyche-config set the global default (UserDefaults);
-//   5. the browser panel's title icon is the selected tab's own profile;
-//   6. a missing / unknown user_agent is an error, not a silent "mobile".
-//
-// [1] RUNS the shipping code: the functions below are lifted from the app
-// sources as text, compiled with a recording stand-in for BrowserUseManager and
-// an in-memory stand-in for UserDefaults, and driven through the scenarios.
-// [2] pins the wiring that cannot be lifted (executeInner, the SwiftUI views).
-//
-// Run: swift BrowserUserAgentPerTabTests.swift
 import Foundation
 
 var failures = 0

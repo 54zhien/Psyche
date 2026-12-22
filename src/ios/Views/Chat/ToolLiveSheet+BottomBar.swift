@@ -10,7 +10,6 @@ extension ToolLiveSheet {
         VStack(spacing: 0) {
             Divider()
 
-            // Tool info row
             HStack(spacing: 8) {
                 statusIcon
                 VStack(alignment: .leading, spacing: 1) {
@@ -25,12 +24,6 @@ extension ToolLiveSheet {
                         .truncationMode(.tail)
                 }
                 Spacer()
-                // [T-step-timestamp v3-fix aa8b1128] Trailing column in the
-                // detail-view bottom bar: duration on top, the step's
-                // HH:mm:ss start time on a smaller / lighter line right
-                // beneath it. This is where the user goes to inspect a
-                // single step, so the timestamp lives here instead of on
-                // every pill in the message list.
                 let dur = block.toolDuration ?? currentSnapshot?.snapshot.duration
                 if dur != nil || block.toolStartTime != nil {
                     VStack(alignment: .trailing, spacing: 1) {
@@ -50,7 +43,6 @@ extension ToolLiveSheet {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
-            // Navigation row: |< ... Live ... >|
             HStack {
                 Button {
                     if currentIdx > 0 { withAnimation { currentIdx -= 1 } }

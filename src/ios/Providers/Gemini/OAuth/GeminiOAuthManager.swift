@@ -17,9 +17,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
     private let tokenURL = "https://oauth2.googleapis.com/token"
     private let userInfoURL = "https://www.googleapis.com/oauth2/v1/userinfo"
     private let clientID = "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com"
-    // Placeholder. Google OAuth requires a client secret alongside the
-    // client id; supply your own from Google Cloud Console to use this
-    // sign-in. API-key providers are unaffected.
     private let clientSecret = "GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxxxxx"
     private let callbackPort: UInt16 = 8085
     private var redirectURI: String { "http://localhost:\(callbackPort)/oauth2callback" }
@@ -41,7 +38,7 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
     private var callbackServer: OAuthCallbackServer?
     private weak var safariVC: SFSafariViewController?
 
-    /// [T-oauth-refresh-race] Instance-level single-flight for token refresh.
+    /// Instance-level single-flight for token refresh.
     private let refreshSingleFlight = OAuthRefreshSingleFlight<GeminiTokenStorage>()
 
     private override init() {
@@ -69,7 +66,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
 
     func login(instanceId: String) async throws {
         logger.info("=== Gemini OAuth login started (instance: \(instanceId)) ===")
-        // Defensive cleanup: stop any leftover server from a previous failed attempt
         callbackServer?.stop()
         callbackServer = nil
         isAuthenticating = true
@@ -84,13 +80,11 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         let state = generateState()
         let pkce = generatePKCE()
 
-        // 1. Start local HTTP server
         let server = OAuthCallbackServer(port: callbackPort, callbackPath: "/oauth2callback")
         self.callbackServer = server
         try server.start()
         logger.info("Callback server started on port \(self.callbackPort)")
 
-        // 2. Build authorization URL with PKCE (S256)
         var components = URLComponents(string: authURL)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -106,29 +100,23 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         let authorizationURL = components.url!
         logger.info("Authorization URL: \(authorizationURL.absoluteString)")
 
-        // 3. Open in-app Safari
         presentSafariViewController(url: authorizationURL)
 
-        // 4. Wait for callback
         let result = try await server.waitForCallback(timeout: 300)
         logger.info("Callback received — code length: \(result.code.count)")
 
-        // 5. Validate state
         guard result.state == state else {
             logger.error("State mismatch!")
             throw LLMError.providerError(message: "OAuth state mismatch")
         }
 
-        // 6. Exchange code for token (with PKCE verifier)
         let token = try await exchangeCode(result.code, codeVerifier: pkce.verifier)
         ProviderKeychainHelper.saveOAuthToken(token, instanceId: instanceId)
 
-        // 7. Fetch user email
         if let email = try? await fetchUserEmail(token: token.accessToken) {
             ProviderKeychainHelper.saveOAuthString(email, instanceId: instanceId, account: "oauth-email")
         }
 
-        // 8. Discover GCP project for Cloud Code Assist
         if let projectID = try? await discoverCloudCodeProject(token: token.accessToken) {
             ProviderKeychainHelper.saveOAuthString(projectID, instanceId: instanceId, account: "oauth-gcp-project")
             logger.info("Discovered GCP project: \(projectID)")
@@ -164,8 +152,7 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         return token
     }
 
-    /// [T-oauth-refresh-race-classify] Structured classification via the shared
-    /// classifier — replaces the old body-substring match.
+    /// Structured classification via the shared classifier - replaces the old body-substring match.
     private func isRefreshTokenInvalid(_ error: LLMError) -> Bool {
         OAuthRefreshErrorClassifier.isTokenInvalid(
             error,
@@ -173,9 +160,8 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         )
     }
 
-    /// [T-oauth-refresh-race] Refresh under instance-level single-flight, with a
-    /// compare-before-delete backstop on failure so a stale concurrent refresh
-    /// never wipes a token another caller just rotated. Mirrors ClaudeOAuthManager.
+    /// Refresh under instance-level single-flight, with a compare-before-delete backstop on failure so a
+    /// stale concurrent refresh never wipes a token another caller just rotated.
     private func refreshTokenGuarded(instanceId: String, existingStorage: GeminiTokenStorage) async throws -> GeminiTokenStorage {
         let staleRefreshToken = existingStorage.refreshToken!
         do {
@@ -284,7 +270,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         ]
 
         var storage = try await postTokenRequest(body: body, context: "Token refresh")
-        // Google doesn't always return a new refresh token on refresh
         if storage.refreshToken == nil {
             storage = GeminiTokenStorage(
                 accessToken: storage.accessToken,
@@ -321,8 +306,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
             #else
             logger.error("\(context) FAILED — status \(statusCode)")
             #endif
-            // [T-oauth-refresh-race-classify] Embed the real HTTP status for
-            // structured classification (not body substring matching).
             throw LLMError.providerError(message: "\(context) failed: " + OAuthRefreshErrorClassifier.makeErrorMessage(status: statusCode, body: responseBody))
         }
 
@@ -366,17 +349,14 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
 
     /// Discover Cloud Code project via loadCodeAssist → onboardUser → Cloud Resource Manager fallback.
     private func discoverCloudCodeProject(token: String) async throws -> String? {
-        // Step 1: loadCodeAssist
         if let projectID = try? await loadCodeAssist(token: token) {
             return projectID
         }
 
-        // Step 2: onboardUser (creates project if needed, polls for completion)
         if let projectID = try? await onboardUser(token: token) {
             return projectID
         }
 
-        // Step 3: Fallback to Cloud Resource Manager
         return try? await fetchGCPProjectFallback(token: token)
     }
 
@@ -420,7 +400,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         }
 
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        // Antigravity returns cloudaicompanionProject
         if let project = json?["cloudaicompanionProject"] as? String {
             return project
         }
@@ -440,7 +419,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
         request.httpMethod = "POST"
         applySetupHeaders(&request, token: token)
 
-        // Match Gemini CLI: FREE tier onboarding with metadata
         let onboardBody: [String: Any] = [
             "tierId": "FREE",
             "metadata": setupClientMetadata,
@@ -465,12 +443,10 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
 
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
 
-        // If it returned an operation, poll it
         if let operationName = json?["name"] as? String, operationName.contains("operations/") {
             return try await pollOperation(name: operationName, token: token)
         }
 
-        // Direct response — Gemini CLI checks response.cloudaicompanionProject.id
         if let companion = json?["response"] as? [String: Any],
            let project = companion["cloudaicompanionProject"] as? [String: Any],
            let id = project["id"] as? String {
@@ -488,7 +464,7 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
     /// Poll a long-running operation (max 24 attempts, 5s interval).
     private func pollOperation(name: String, token: String) async throws -> String? {
         let maxAttempts = 24
-        let interval: UInt64 = 5_000_000_000 // 5 seconds in nanoseconds
+        let interval: UInt64 = 5_000_000_000
 
         for attempt in 1...maxAttempts {
             try await Task.sleep(nanoseconds: interval)
@@ -509,7 +485,6 @@ final class GeminiOAuthManager: NSObject, ObservableObject {
 
             if done {
                 if let result = json?["response"] as? [String: Any] {
-                    // Gemini CLI: response.cloudaicompanionProject.id
                     if let companion = result["cloudaicompanionProject"] as? [String: Any],
                        let id = companion["id"] as? String {
                         return id

@@ -5,70 +5,18 @@ import Darwin.Mach
 private let logger = AppLogger(category: "BrowserResourceMonitor")
 
 /// Resource sampling for the browser-use tool path.
-///
-/// Motivation: a `browser_use` action issued while the app is backgrounded was
-/// observed hanging for ~287 minutes without returning. The suspicion is that
-/// iOS suspends the out-of-process WebContent that WKWebView drives, so the
-/// action's continuation never resumes — as opposed to an in-app deadlock. We
-/// don't have enough signal to tell those apart, so this samples the resource
-/// picture around every action.
-///
-/// Deliberately NOT reusing `SystemResourceMonitor` (AIChatView/Support/): that is
-/// a `@Published` UI ticker on a 2s main-run-loop `Timer` scoped to a visible
-/// sheet, samples *system-wide* CPU via `host_statistics`, and stops when its
-/// view disappears — precisely the moment we most need data (backgrounded, no
-/// UI). `CrashReporter`'s samplers are `private` and snapshot-only. So this is a
-/// separate, log-only, background-safe sampler; nothing here feeds SwiftUI.
-///
-/// ## What we can and cannot see (read this before adding a memory field)
-///
-/// **We cannot measure WKWebView's memory from inside the app.** Not "we haven't
-/// found the API" — it is closed off by design, and assuming otherwise will make
-/// you misread these logs:
-///
-/// - Rendering runs in a separate process (`com.apple.WebKit.WebContent`). Its
-///   footprint is **not** counted in our `task_info`, and our app will not even
-///   reliably get a memory warning when WebContent is under pressure.
-/// - Reading another process's footprint needs `task_for_pid()` (barred by the
-///   sandbox) or `proc_pid_rusage()` (won't cross to WebContent). And we can't
-///   get its pid anyway: the public WebKit headers expose no process identifier.
-///   `_webProcessIdentifier` is SPI — an App Store review risk, so not an option.
-/// - Instruments/Activity Monitor *can* see it only because they are external
-///   debuggers outside our sandbox. That capability does not exist at runtime.
-///
-/// So WebContent dies on its OWN jetsam budget (empirically ~300-450MB for a web
-/// page, no fixed limit — it varies with device RAM and system load), and iOS
-/// kills just that child process while our app survives untouched.
-///
-/// The practical consequence for the fields below: `appAvailableMemoryMB` is
-/// **our** headroom and says nothing about WebContent. WebContent can climb to
-/// its ceiling and get killed while that number does not move at all. It is kept
-/// as an app-side baseline ONLY — never read it as "the browser had plenty of
-/// memory". The one trustworthy signal that WebContent died is
-/// `webViewWebContentProcessDidTerminate`, with `probeWebContentLiveness` as a
-/// fallback for when that callback doesn't fire (it often doesn't if the process
-/// dies mid-render).
 @MainActor
 final class BrowserResourceMonitor {
     static let shared = BrowserResourceMonitor()
 
-    /// Sampling cadence while at least one browser action is in flight. Low
-    /// frequency on purpose: this can run for minutes in the background, where
-    /// both CPU and log volume are budgeted.
+    /// Sampling cadence while at least one browser action is in flight.
     private static let sampleInterval: TimeInterval = 8.0
 
-    /// An action still un-returned after this long, while backgrounded, is the
-    /// pathology we're hunting. Emits a one-shot loud snapshot.
+    /// An action still un-returned after this long, while backgrounded, is the pathology the
+    /// implementation're hunting.
     private static let stuckThreshold: TimeInterval = 30.0
 
     /// Evidence that the WebContent process backing a tab is still alive.
-    ///
-    /// Needed because `webViewWebContentProcessDidTerminate` is documented as
-    /// unreliable: it frequently does NOT fire when the process dies before the
-    /// page finishes rendering — which is exactly our suspected scenario. When a
-    /// WebContent process is killed, its `WKWebView` is left blank: `title` goes
-    /// empty and `url` goes nil. So if an action is stuck AND the view has gone
-    /// blank, that is strong (if indirect) evidence the process died silently.
     struct WebContentLiveness {
         let hasURL: Bool
         let hasTitle: Bool
@@ -76,8 +24,8 @@ final class BrowserResourceMonitor {
         var looksBlank: Bool { !hasURL && !hasTitle }
     }
 
-    /// Injected by `BrowserTabPool` so this stays out of the browser layer:
-    /// given a tab id, report whether its WKWebView still looks alive.
+    /// Injected by `BrowserTabPool` so this stays out of the browser layer: given a tab id, report whether
+    /// its WKWebView still looks alive.
     var livenessProbe: ((Int) -> WebContentLiveness?)?
 
     /// One in-flight browser action.
@@ -103,38 +51,24 @@ final class BrowserResourceMonitor {
 
     // MARK: - Snapshot
 
-    /// One sample of everything we can legally see.
+    /// One sample of everything the implementation can legally see.
     struct Snapshot {
         /// `active` / `inactive` / `background`.
         let appState: String
-        /// Our own process footprint (MB). Does NOT include WebContent, which
-        /// is a separate process — this is a baseline to contrast against, not
-        /// a measure of the browser.
+        /// Our own process footprint (MB).
         let appMemoryMB: Int
-        /// `os_proc_available_memory()` (MB): how much more *this* process may
-        /// allocate before jetsam.
-        ///
-        /// NOT a system-wide or browser-wide figure. WebContent is jetsammed on
-        /// its own separate budget, so it can grow to its ceiling and be killed
-        /// while this number sits perfectly still. Do not read a healthy value
-        /// here as "the browser wasn't short on memory" — it cannot tell you that.
+        /// `os_proc_available_memory()` (MB): how much more *this* process may allocate before jetsam.
         let appAvailableMemoryMB: Int
         /// Our process's CPU, summed across live threads (%). 100 = one core.
         let appCPUPercent: Double
-        /// Genuinely system-wide (unlike the memory fields above), but it is a
-        /// *thermal* signal only. Severe thermal pressure makes the system
-        /// throttle and shed processes, so it is context for a hang — it is not
-        /// a memory reading and must not be used as a stand-in for one.
+        /// Genuinely system-wide (unlike the memory fields above), but it is a *thermal* signal only.
         let thermalState: String
         let lowPowerMode: Bool
-        /// Only meaningful while backgrounded; `nil` in the foreground, where
-        /// UIKit reports a sentinel (`.greatestFiniteMagnitude`).
+        /// Only meaningful while backgrounded; `nil` in the foreground, where UIKit reports a sentinel
+        /// (`.greatestFiniteMagnitude`).
         let backgroundTimeRemaining: TimeInterval?
 
         var logLine: String {
-            // `app_avail_mem`, not `sys_avail_mem`: it is OUR jetsam headroom and
-            // excludes WebContent entirely. Named to stop a future reader
-            // concluding "memory was fine" from a browser hang. See the type doc.
             var parts: [String] = [
                 "app_state=\(appState)",
                 "app_mem=\(appMemoryMB)MB",
@@ -150,9 +84,7 @@ final class BrowserResourceMonitor {
         }
     }
 
-    /// Sample now. Cheap enough (three Mach calls) to run inline on the main
-    /// actor; callers are already `@MainActor` and this avoids the hop that
-    /// reading `UIApplication.shared.applicationState` would otherwise require.
+    /// Sample now.
     func snapshot() -> Snapshot {
         let state = UIApplication.shared.applicationState
         let stateName: String
@@ -172,8 +104,6 @@ final class BrowserResourceMonitor {
         @unknown default: thermal = "unknown"
         }
 
-        // UIKit returns a huge sentinel when we're not actually in a background
-        // task; reporting "1.79e+308s left" would be noise.
         let rawRemaining = UIApplication.shared.backgroundTimeRemaining
         let remaining: TimeInterval? =
             (state == .background && rawRemaining < 24 * 60 * 60) ? rawRemaining : nil
@@ -191,8 +121,7 @@ final class BrowserResourceMonitor {
 
     // MARK: - Action tracking
 
-    /// Call immediately before dispatching a browser action. Returns a handle to
-    /// pass to `actionDidFinish`.
+    /// Call immediately before dispatching a browser action.
     @discardableResult
     func actionWillStart(action: String, url: String?, tabId: Int?) -> UUID {
         let id = UUID()
@@ -214,9 +143,6 @@ final class BrowserResourceMonitor {
         logger.info("[BrowserToolDiag] start action=\(action)\(tab)\(target) \(snap.logLine)")
 
         if isBackground {
-            // The exact condition under investigation: iOS may suspend the
-            // WebContent process, and the action's continuation then never
-            // resumes.
             logger.warning(
                 "[BrowserToolDiag] backgrounded-dispatch action=\(action)\(tab) — "
                 + "browser action issued while app is in background; WebContent may be "
@@ -235,7 +161,7 @@ final class BrowserResourceMonitor {
         return id
     }
 
-    /// Call when the action returns — success, failure, or throw.
+    /// Call when the action returns - success, failure, or throw.
     func actionDidFinish(_ id: UUID, success: Bool, error: String? = nil) {
         guard let entry = inflight.removeValue(forKey: id) else { return }
         entry.stuckTask?.cancel()
@@ -245,8 +171,6 @@ final class BrowserResourceMonitor {
         let tab = entry.tabId.map { " tab=\($0)" } ?? ""
         let outcome = success ? "ok" : "fail"
         let errPart = error.map { " error=\($0)" } ?? ""
-        // A backgrounded action that eventually returns is still worth flagging:
-        // it tells us the suspension is recoverable rather than terminal.
         let bgPart = entry.startedInBackground ? " started_in_background=true" : ""
 
         logger.info(
@@ -254,9 +178,6 @@ final class BrowserResourceMonitor {
             + "elapsed=\(elapsedMs)ms\(bgPart)\(errPart) \(snap.logLine)"
         )
 
-        // Anything that was declared stuck and then came back tells us how long
-        // the suspension actually lasted — the number we can't get from the
-        // 287-minute report.
         if entry.stuckReported {
             logger.warning(
                 "[BrowserToolDiag] stuck-recovered action=\(entry.action)\(tab) "
@@ -285,10 +206,6 @@ final class BrowserResourceMonitor {
             + "still_running — \(snap.logLine)"
         )
 
-        // We cannot read WebContent's memory, and its death callback is known to
-        // miss when it dies mid-render. So on a stuck action, ask whether the
-        // WKWebView has gone blank — the only in-app evidence available that the
-        // process died underneath us without telling anyone.
         guard let tabId = entry.tabId, let live = livenessProbe?(tabId) else { return }
         if live.looksBlank {
             logger.error(
@@ -299,9 +216,6 @@ final class BrowserResourceMonitor {
                 + "the system; this action will never return on its own. \(snap.logLine)"
             )
         } else {
-            // Live view + stuck action ⇒ NOT a dead WebContent. Points instead at
-            // a suspended/throttled process or a stranded continuation. Recording
-            // the negative is what lets us tell those apart later.
             logger.warning(
                 "[BrowserToolDiag] webcontent-alive tab=\(tabId) action=\(entry.action) "
                 + "elapsed=\(elapsed)s has_url=\(live.hasURL) has_title=\(live.hasTitle) "
@@ -326,7 +240,7 @@ final class BrowserResourceMonitor {
         }
     }
 
-    /// Returns false when there's nothing left to watch, ending the loop.
+    /// Returns false when there is nothing left to watch, ending the loop.
     private func emitPeriodicSample() -> Bool {
         guard !inflight.isEmpty else {
             samplingTask = nil
@@ -358,10 +272,8 @@ final class BrowserResourceMonitor {
 
     // MARK: - Lifecycle / pressure correlation
 
-    /// Foreground↔background transitions and memory warnings are logged with the
-    /// same tag so a single grep can line them up against action start/end times
-    /// — the whole point is correlating "went to background" with "stopped
-    /// returning".
+    /// Foreground↔background transitions and memory warnings are logged with the same tag so a single grep
+    /// can line them up against action start/end times.
     private func observeLifecycle() {
         let center = NotificationCenter.default
         let transitions: [(Notification.Name, String)] = [
@@ -394,8 +306,6 @@ final class BrowserResourceMonitor {
         let snap = snapshot()
         let count = inflight.count
         let line = "[BrowserToolDiag] lifecycle=\(transition) inflight_browser_actions=\(count) \(snap.logLine)"
-        // Crossing into the background WITH work in flight is the setup for the
-        // hang, so make that one findable at WARN.
         if count > 0, transition == "didEnterBackground" {
             logger.warning(line + " — browser actions in flight while backgrounding")
         } else {
@@ -410,9 +320,8 @@ final class BrowserResourceMonitor {
         )
     }
 
-    /// Called from `webViewWebContentProcessDidTerminate` — the single
-    /// unambiguous "the system killed the browser" signal. Everything else here
-    /// is inference; this is proof.
+    /// Called from `webViewWebContentProcessDidTerminate` - the single unambiguous "the system killed the
+    /// browser" signal.
     func webContentProcessDidTerminate(tabId: Int?, url: String?) {
         let snap = snapshot()
         let tab = tabId.map { " tab=\($0)" } ?? ""
@@ -427,8 +336,7 @@ final class BrowserResourceMonitor {
 
     // MARK: - Mach sampling
 
-    /// Resident footprint of *this* process (MB). `phys_footprint` is what
-    /// jetsam actually judges us on. Excludes WebContent by construction.
+    /// Resident footprint of *this* process (MB). `phys_footprint` is what jetsam actually judges us on.
     private static func appMemoryMB() -> Int {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
@@ -442,35 +350,11 @@ final class BrowserResourceMonitor {
     }
 
     /// Remaining allocation budget before *this* process is jetsammed (MB).
-    /// Scoped to us; WebContent has its own independent budget we cannot read.
     private static func appAvailableMemoryMB() -> Int {
         Int(os_proc_available_memory()) / (1024 * 1024)
     }
 
-    /// Sum of per-thread CPU for this process (%). 100.0 == one saturated core.
-    /// Unlike `SystemResourceMonitor`'s `host_statistics`, this is scoped to us,
-    /// so a pegged WebContent will NOT show up here — a low number alongside a
-    /// stuck action is itself evidence that we're blocked on another process
-    /// rather than spinning.
-    /// [T-perf-cpu-probe] Shared, nonisolated CPU reading, CACHED.
-    ///
-    /// `appCPUPercent()` below is `private` and this type is `@MainActor`, but
-    /// sub agents and tool calls run off the main actor and need the same
-    /// number. Rather than duplicate the thread walk, expose it — one
-    /// implementation, one definition of the metric, so `[SubAgentPerf]` and
-    /// `[ToolCallPerf]` lines are directly comparable with the `app_cpu` field
-    /// this monitor already emits.
-    ///
-    /// The cache is not an optimisation, it is a correctness requirement for
-    /// the callers. `appCPUPercent()` walks every thread with `task_threads` +
-    /// per-thread `thread_info` — both MIG RPCs, and `task_threads` returns a
-    /// send right per thread. Calling that twice per tool call, with several
-    /// sub agents running, is precisely the MIG-in-a-hot-path pattern that
-    /// caused the PORT_SPACE kills this diagnostic exists to investigate.
-    ///
-    /// 2s TTL: short enough that a before/after pair around anything slower
-    /// than that still shows real movement, long enough that a burst of quick
-    /// tool calls shares one reading instead of issuing dozens of walks.
+    /// Sum of per-thread CPU for this process (%).
     nonisolated private static let cpuCacheTTL: TimeInterval = 2.0
     nonisolated(unsafe) private static var cpuCacheValue: Double = -1
     nonisolated(unsafe) private static var cpuCacheStamp: TimeInterval = 0
@@ -518,8 +402,6 @@ final class BrowserResourceMonitor {
                 }
             }
             guard kr == KERN_SUCCESS else { continue }
-            // Idle threads report a stale cpu_usage; excluding them keeps the
-            // number comparable across samples.
             if info.flags & TH_FLAGS_IDLE == 0 {
                 total += Double(info.cpu_usage) / Double(TH_USAGE_SCALE) * 100.0
             }

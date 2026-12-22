@@ -1,38 +1,21 @@
 //
 //  ChatSearchEngine.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  [T-in-chat-search] The pure half of "Search in Chat": what a search unit
-//  is, how a query matches its text, and how the current result moves.
-//  Foundation only, no app types, so PsycheTests/Standalone/ChatSearchEngineTests
-//  compiles this file as-is.
-//
-//  A match is identified by (unit key, ordinal) - "the Nth occurrence of the
-//  query in this piece of visible text" - never by a character range. The
-//  search runs over a text snapshot taken off the view models, and the cell
-//  that draws the highlight finds the Nth occurrence again in the text it
-//  actually displays. Both sides call `ChatSearchMatcher.ranges`, so as long
-//  as the two texts agree on the occurrences, the ordinals agree too.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import Foundation
 
 // BEGIN chat-search-engine
 
-/// Which visible piece of a message a search unit is. One message can show
-/// several separately drawn texts (a user bubble and its file tiles, a sub
-/// agent card's title and status line), and each is its own unit so the
-/// highlighter can find the occurrence inside the Text that draws it.
+/// Which visible piece of a message a search unit is.
 enum ChatSearchField: Hashable {
-    /// The main text: user bubble, assistant text block, tool capsule line,
-    /// compact divider, system info row.
+    /// The main text: user bubble, assistant text block, tool capsule line, compact divider, system info
+    /// row.
     case body
     /// A user file tile's name, by index into the message's attachments.
     case attachmentName(Int)
-    /// A card's headline: agent callback title, sub agent card title, the
-    /// "switched model" line of an info block.
+    /// A card's headline: agent callback title, sub agent card title, the "switched model" line of an info
+    /// block.
     case title
     /// A card's second line: sub agent activity or status.
     case activity
@@ -58,8 +41,8 @@ struct ChatSearchUnit {
     let text: String
 }
 
-/// One occurrence of the query: the `ordinal`-th (0-based) non-overlapping
-/// occurrence inside the unit's text.
+/// One occurrence of the query: the `ordinal`-th (0-based) non-overlapping occurrence inside the unit's
+/// text.
 struct ChatSearchMatch: Hashable {
     let key: ChatSearchUnitKey
     let ordinal: Int
@@ -69,23 +52,18 @@ enum ChatSearchMatcher {
     /// Case and diacritic insensitive: "cafe" finds "Café".
     static let compareOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
 
-    /// The query as searched: surrounding whitespace dropped, inner spaces
-    /// kept. The whole string is ONE substring - "apple pie" does not find
-    /// "apple" alone (unlike the home screen's keyword OR search).
+    /// The query as searched: surrounding whitespace dropped, inner spaces kept.
     static func normalizedQuery(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Non-overlapping occurrences of `query` in `text`, first to last, at
-    /// most `limit`. Empty for an empty query.
+    /// Non-overlapping occurrences of `query` in `text`, first to last, at most `limit`.
     static func ranges(of query: String, in text: String, limit: Int = .max) -> [Range<String.Index>] {
         guard !query.isEmpty, !text.isEmpty, limit > 0 else { return [] }
         var out: [Range<String.Index>] = []
         var from = text.startIndex
         while from < text.endIndex,
               let r = text.range(of: query, options: compareOptions, range: from..<text.endIndex) {
-            // A match never has zero length for a non-empty query, but guard
-            // against an infinite loop on any surprising normalisation.
             guard !r.isEmpty else { break }
             out.append(r)
             if out.count >= limit { break }
@@ -122,8 +100,7 @@ enum ChatSearchEngine {
     /// Matches kept for the whole chat; the count then reads "2000+".
     static let totalLimit = 2000
 
-    /// Searches `units` (already in display order). Returns nil when
-    /// `isCancelled` turns true part-way, so a stale run never publishes.
+    /// Searches `units` (already in display order).
     static func search(units: [ChatSearchUnit], query rawQuery: String,
                        perUnitLimit: Int = perUnitLimit, totalLimit: Int = totalLimit,
                        isCancelled: () -> Bool = { false }) -> ChatSearchResult? {
@@ -136,7 +113,6 @@ enum ChatSearchEngine {
             if i % 64 == 0, isCancelled() { return nil }
             let remaining = totalLimit - matches.count
             guard remaining > 0 else {
-                // Only report truncation when something was actually dropped.
                 if ChatSearchMatcher.count(of: query, in: unit.text, limit: 1) > 0 {
                     truncated = true
                     break
@@ -156,16 +132,15 @@ enum ChatSearchEngine {
     }
 }
 
-/// Moving through the results. Index 0 is the earliest match; "next" goes
-/// toward newer messages, "previous" toward older ones, both wrapping.
+/// Moving through the results.
 enum ChatSearchNavigation {
     /// Where a fresh search lands: the newest match (chat reads bottom-up).
     static func initialIndex(count: Int) -> Int? {
         count > 0 ? count - 1 : nil
     }
 
-    /// One step from `index`. `wrapped` is true when the step went past an
-    /// end and came round to the other one.
+    /// One step from `index`. `wrapped` is true when the step went past an end and came round to the other
+    /// one.
     static func step(from index: Int?, count: Int, forward: Bool) -> (index: Int, wrapped: Bool)? {
         guard count > 0 else { return nil }
         guard let index, index >= 0, index < count else {
@@ -177,9 +152,8 @@ enum ChatSearchNavigation {
         return index > 0 ? (index - 1, false) : (count - 1, count > 1)
     }
 
-    /// The current match after the results were recomputed (new content
-    /// streamed in): the same match if it still exists, otherwise the old
-    /// index clamped to the new count.
+    /// The current match after the results were recomputed (new content streamed in): the same match if it
+    /// still exists, otherwise the old index clamped to the new count.
     static func relocate(previous: ChatSearchMatch?, previousIndex: Int?,
                          in matches: [ChatSearchMatch]) -> Int? {
         guard !matches.isEmpty else { return nil }

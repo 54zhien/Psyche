@@ -1,16 +1,12 @@
-// Tests for [T-envvar-disable] — environment variables can be switched off
-// without being deleted, the state syncs between devices, and builds that
-// predate the feature can never overwrite or erase it.
 //
-// Compiles the REAL EnvVarEntry / EnvVarStateBook / EnvVarBackupEntry out of
-// Shared/EnvVarStore.swift and runs them (including simulated older-build
-// writes), then checks the wiring in source.
+//  EnvVarDisableTests.swift
+//  Psyche
 //
-// Standalone: `swift EnvVarDisableTests.swift` from this directory.
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -235,7 +231,6 @@ check("value/note edits keep the state; only setEnabled changes it",
       && !body(storeSrc, "func saveFromShortcut(").contains("setEnabled"))
 
 print("▶️  references, psyche-config, backup, UI")
-// Round 2 decision: a disabled variable's $$NAME resolves to "" with a warning.
 let resolveBody = body(providers, "static func resolveSecret(_ raw: String) throws -> String {")
 check("$$NAME of a disabled variable resolves to an empty value with a warning (no error)",
       ordered(resolveBody, ["guard EnvVarStore.isKeyEnabledSync(name) else {", "AppLogger(category: \"EnvVarRef\").warning(",
@@ -261,14 +256,12 @@ check("backup import: reads enabled, leaves an existing variable alone, disables
 check("list: greyed + Disabled tag + Duplicate tag",
       view.contains(".opacity(isEnabled ? 1 : 0.6)") && view.contains("AppLocalized(\"Disabled (environment variable)\")")
       && view.contains("AppLocalized(\"Duplicate name\")"))
-// Round 2 decision: the left-swipe buttons hold Delete and, beside it, Disable/Enable.
 check("swiping left shows Delete and Disable/Enable (no leading swipe)",
       ordered(view, [".swipeActions(edge: .trailing, allowsFullSwipe: true) {",
                      "Button(role: .destructive) {", "store.delete(id: entry.id)",
                      "store.setEnabled(id: entry.id, !isEnabled)",
                      "isEnabled ? AppLocalized(\"Disable\") : AppLocalized(\"Enable\")"])
       && !view.contains(".swipeActions(edge: .leading"))
-// Round 2 decision: no "restart terminals / MCP" hint anywhere.
 check("no restart hint in the editor or the catalog",
       !view.contains("restart them to apply a change")
       && !read("Localizable.xcstrings").contains("restart them to apply a change"))
@@ -282,7 +275,6 @@ check("MCP form warns under headers and env when a value references a disabled v
       mcp.contains("disabledReferenceWarning(in: [url] + headers.map(\\.value))")
       && mcp.contains("disabledReferenceWarning(in: env.map(\\.value))")
       && mcp.contains("refers to a disabled environment variable and resolves to an empty value."))
-// The reference scanner, compiled from source.
 if let rs = mcp.range(of: "enum MCPEnvReferences {"),
    let re = mcp.range(of: "// END MCPEnvReferences", range: rs.upperBound..<mcp.endIndex) {
     let h = "import Foundation\n" + String(mcp[rs.lowerBound..<re.lowerBound]) + #"""
@@ -310,16 +302,13 @@ check("one value writer, never overwriting (shared by the Providers credential p
                               "EnvVarStore.saveValueSync(value, forKey: e.name)"]))
 
 print("▶️  product decisions")
-// (1) restore never overwrites an existing same-name variable's state
 check("restore onto an existing same-name variable skips it before any state write",
       ordered(importer, ["guard !existing.contains(entry.key) else {", "report.skipped += 1", "continue",
                          "store.add(key: entry.key"]))
-// (2) disabled rows stay visible and fully editable
 check("disabled rows are listed (no filter) and tapping still opens the editor",
       !view.contains("filter { store.isEnabled") && !view.contains(".filter { isEnabled")
       && view.contains(".onTapGesture {\n            editingEntry = entry")
       && !view.contains(".disabled(!isEnabled)"))
-// (3) zh-Hans tag wording 已禁用, own key so other screens keep 已停用
 let catalog = read("Localizable.xcstrings")
 func zhHans(_ key: String) -> String? {
     guard let d = try? JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any],

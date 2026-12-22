@@ -1,28 +1,6 @@
 //
 //  BotPromptGuidance.swift
-//  Psyche - Bot prompt guidance kit ported from OpenBot (Agent/Bots)
-//
-//  Adapted from OpenBot's shared/bot-prompt/*.ts: run-mode.ts, asking.ts
-//  (with asking-rule.ts NO_STAND_IN_CLAUSE), answer-format.ts, grounding.ts,
-//  sources.ts, dates-and-state.ts, context-gathering.ts, subagents.ts,
-//  today.ts and format.ts. OpenBot shared/bot-prompt/* is MIT licensed; that
-//  notice applies to the prose adapted below.
-//
-//  Modifications for Psyche iOS:
-//  - Swift static API, Foundation only. Compiles standalone beside
-//    BotPromptBuilder.swift (no UIKit, SwiftUI, LLMTypes or runtime types).
-//  - Tool names and app context adapted to Psyche's real tools: shell_execute,
-//    file_read / file_write / file_edit, browser_use, read_image, memory_get /
-//    memory_write, subagent_task, read_own_chat, read_guide, user_ask, psyche-open, psyche-scheduled, and the shared
-//    /var/psyche/ directory.
-//  - OpenBot features Psyche does not have are omitted or rephrased around
-//    what Psyche has: drawn UI components and render tools, artifacts,
-//    document / personal-memory / email / calendar apps, delegate task threads,
-//    check-in runs, server approval cards, update_my_settings, and handoff to
-//    another app's agent.
-//  - Gating helpers added: RunMode (attended / routine), user_ask availability,
-//    read_guide availability, subagent_task availability, and GPT family
-//    detection for the GPT wording variants.
+//  Psyche
 //
 
 import Foundation
@@ -31,8 +9,6 @@ enum BotPromptGuidance {
     // MARK: - Run mode
 
     /// Who is watching a run, which decides how it may ask and how it ends.
-    /// OpenBot has a third mode (`check-in`); Psyche only schedules routine
-    /// runs (`sessionSource == "scheduled"`), so a person's turn is `attended`.
     enum RunMode: String, Equatable, Sendable {
         case attended
         case routine
@@ -40,8 +16,8 @@ enum BotPromptGuidance {
 
     // MARK: - Layout helpers (format.ts)
 
-    /// Joins lines into paragraphs: `""` marks a paragraph break, lines within
-    /// a paragraph are joined with a space, paragraphs with a blank line.
+    /// Joins lines into paragraphs: `""` marks a paragraph break, lines within a paragraph are joined with
+    /// a space, paragraphs with a blank line.
     static func asParagraphs(_ lines: [String]) -> String {
         var paragraphs: [String] = [""]
         for line in lines {
@@ -87,7 +63,7 @@ enum BotPromptGuidance {
         ])
     }
 
-    /// What an unattended run is told about itself. Empty for a person's own turn.
+    /// What an unattended run is told about itself.
     static func runModeGuidance(_ mode: RunMode) -> String {
         switch mode {
         case .attended: return ""
@@ -137,9 +113,8 @@ enum BotPromptGuidance {
         return lines
     }
 
-    /// Asking guidance for a Bot run. `canAsk` is whether `user_ask` is in
-    /// this turn's tool list; `runMode == .routine` replaces the ask framing
-    /// because nobody can answer during a scheduled firing.
+    /// Asking guidance for a Bot run. `canAsk` is whether `user_ask` is in this turn's tool list; `runMode
+    /// == .routine` replaces the ask framing because nobody can answer during a scheduled firing.
     static func askingGuidance(canAsk: Bool, runMode: RunMode = .attended) -> String {
         var lines: [String] = []
         if runMode == .routine {
@@ -188,8 +163,8 @@ enum BotPromptGuidance {
         "details you need from the person: ask for each item plainly (dates, amounts, a reason), or with user_ask when it fits",
     ]
 
-    /// OpenBot draws a component for these shapes by default; Psyche has no
-    /// drawing tools, so the same shapes are given in Markdown text.
+    /// OpenBot draws a component for these shapes by default; Psyche has no drawing tools, so the same
+    /// shapes are given in Markdown text.
     static func answerFormatGuidance() -> String {
         let opening = asParagraphs([
             "Answer in the shape the answer needs, in text. Keep plain text for what is only words: a",
@@ -210,10 +185,7 @@ enum BotPromptGuidance {
 
     static let ANSWER_FORMAT_GUIDANCE: String = BotPromptGuidance.answerFormatGuidance()
 
-    /// Adapted from OpenBot's `textAnswersGuidance(tools)`. OpenBot can save
-    /// "answer in text from now on" into the person's own instructions through
-    /// its `update_my_settings` tool; Psyche exposes no settings tool to Bots,
-    /// so this returns nothing unless a future settings tool name is supplied.
+    /// Adapted from OpenBot's `textAnswersGuidance(tools)`.
     static func textAnswersGuidance(settingsToolName: String? = nil) -> [String] {
         guard let tool = settingsToolName?.trimmingCharacters(in: .whitespacesAndNewlines),
               !tool.isEmpty else {
@@ -231,9 +203,7 @@ enum BotPromptGuidance {
 
     // MARK: - Guides (read_guide)
 
-    /// Short pointer to `read_guide` topics. Psyche's tool description already
-    /// lists the topics; this line tells a Bot when the guides apply, matching
-    /// how OpenBot's prompt makes its guides discoverable.
+    /// Short pointer to `read_guide` topics.
     static func guidesGuidance(readGuideAvailable: Bool) -> String {
         guard readGuideAvailable else { return "" }
         return asParagraphs([
@@ -260,10 +230,7 @@ enum BotPromptGuidance {
         ]
     }
 
-    /// The GPT wording of the same rule (from OpenBot's context-gathering.ts):
-    /// open what decides the answer, use a value a command already returned for
-    /// an item, and open again only when the request turns on something the
-    /// value does not hold.
+    /// The GPT wording of the same rule (from OpenBot's context-gathering.ts).
     private static func gptDecideFromContentLines() -> [String] {
         [
             "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
@@ -319,10 +286,7 @@ enum BotPromptGuidance {
         ]
     }
 
-    /// Where an answer came from, said out loud. `gpt` picks the GPT wording,
-    /// whose how-much-to-look-up scale lives only in `<context_gathering>`.
-    /// `canLookUp` reflects whether browser or shell tools are available in
-    /// this run, for the figures paragraph.
+    /// Where an answer came from, said out loud.
     static func provenanceGuidance(gpt: Bool = false, canLookUp: Bool = true) -> String {
         var lines: [String] = [
             "Say where an answer came from. Cite what you read with your tools, with a link to it when it",
@@ -400,8 +364,8 @@ enum BotPromptGuidance {
 
     static let CONTEXT_GATHERING_GUIDANCE: String = BotPromptGuidance.contextGatheringGuidance()
 
-    /// OpenAI's `<context_gathering>` block, given only to GPT-family runs
-    /// (`gathersOnce`), as upstream does.
+    /// OpenAI's `<context_gathering>` block, given only to GPT-family runs (`gathersOnce`), as upstream
+    /// does.
     static func contextGatheringGuidance() -> String {
         asParagraphs([
             "Get enough context fast, then act. Start broad: one search with a few telling words, or several",
@@ -420,10 +384,7 @@ enum BotPromptGuidance {
 
     // MARK: - Subagents (subagents.ts, adapted to subagent_task)
 
-    /// How a Bot shares work with `subagent_task`, for a run that holds the
-    /// tool. Adapted from OpenBot's ORCHESTRATION_GUIDANCE to Psyche's actual
-    /// subagent contract (background jobs by default, result posted back as a
-    /// new message, steer/cancel/resume).
+    /// How a Bot shares work with `subagent_task`, for a run that holds the tool.
     private static func orchestrationGuidance() -> String {
         asParagraphs([
             "When you hold subagent_task, you can give a self-contained part of your work to a subagent: a",
@@ -468,8 +429,8 @@ enum BotPromptGuidance {
 
     static let ORCHESTRATION_GUIDANCE: String = BotPromptGuidance.orchestrationGuidance()
 
-    /// The `<subagents>` section, or empty when the run does not hold
-    /// `subagent_task` (helpers and runs with sub-agents disabled).
+    /// The `<subagents>` section, or empty when the run does not hold `subagent_task` (helpers and runs
+    /// with sub-agents disabled).
     static func subagentsGuidance(canDelegate: Bool) -> String {
         guard canDelegate else { return "" }
         return promptSection("subagents", orchestrationGuidance()).first ?? ""
@@ -495,8 +456,6 @@ enum BotPromptGuidance {
     }
 
     /// Day, ISO date, hour span and UTC offset `now` falls on in `timeZone`.
-    /// The hour is a span ("between 16:00 and 17:00") so nobody reads it as
-    /// the minute. Deterministic for tests.
     private static func clockIn(_ now: Date, timeZone: TimeZone) -> Clock {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -521,10 +480,7 @@ enum BotPromptGuidance {
         )
     }
 
-    /// What day and time it is, and where. Built deterministically from `now`
-    /// and `timeZone` (pass `nil` for the UTC fallback when the person's time
-    /// zone is not known). Upstream places this on the user's message rather
-    /// than the system prompt so the prompt stays cacheable.
+    /// What day and time it is, and where.
     static func todayGuidance(now: Date, timeZone: TimeZone? = .current) -> String {
         if let timeZone {
             let local = clockIn(now, timeZone: timeZone)
@@ -548,10 +504,8 @@ enum BotPromptGuidance {
 
     // MARK: - GPT family detection (context-gathering.ts, model-call-policy)
 
-    /// Whether a run on this model is told the GPT wording, mirroring
-    /// OpenBot's `familyOf(model) === "gpt"` (see shared/model-call-policy.json:
-    /// `(^|[./:])(gpt-|o[0-9]+(-|$)|codex-)`). Reads the provider too so GPT on
-    /// OpenAI's API, a ChatGPT plan or a router is detected the same.
+    /// Whether a run on this model is told the GPT wording, mirroring OpenBot's `familyOf(model) === "gpt"`
+    /// (see shared/model-call-policy.json: `(^|[./:])(gpt-|o[0-9]+(-|$)|codex-)`).
     static func isGPTFamily(modelID: String?, provider: String? = nil) -> Bool {
         let providerText = (provider ?? "").lowercased()
         if providerText.contains("openai") || providerText.contains("chatgpt") || providerText.contains("codex") {

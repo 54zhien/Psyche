@@ -1,14 +1,4 @@
 #!/usr/bin/env swift
-// [T-log-redaction] Tests for Shared/LogRedaction.swift and its call sites.
-//
-// Compiles the SHIPPING LogRedaction.swift with swiftc and checks:
-//   [1] secrets are reduced to their length; credential headers are recognised
-//   [2] a body becomes "N bytes, head: …" - at most bodyHeadChars characters,
-//       one line, sk-/Bearer tokens scrubbed, multi-byte text not split
-//   [3] source guards: no request-body pretty dump and no token prefix left in
-//       the provider log lines that used to print them
-//
-// Run: swift LogRedactionTests.swift
 import Foundation
 
 let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

@@ -1,18 +1,6 @@
 //
 //  AlwaysOnOverlay.swift
-//  PsycheApp
-//
-//  [T-always-on] The black screen of Always On mode. AlwaysOnController
-//  decides when; this draws it: a pure-black window above the whole app
-//  (sheets and full-screen covers included) with the Soul avatar, the current
-//  step's tool_title and the run time, drifting every 15 s so nothing stays on
-//  the same pixels of an OLED panel. Any touch closes it.
-//
-//  Its own UIWindow at .alert + 1, because a layer in the app's root ZStack
-//  sits under presented sheets. The window never becomes key, so the first
-//  responder and the keyboard state underneath are left alone; the host
-//  controller hides the status bar and the home indicator, whose fixed white
-//  shapes would otherwise be the brightest static pixels on screen.
+//  Psyche
 //
 
 import SwiftUI
@@ -56,20 +44,18 @@ final class AlwaysOnWindowPresenter {
                 .compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive })
         else { return }
-        // Q3: the keyboard lives above every app window and cannot be covered;
-        // put it away first. The text stays, only the cursor position is lost.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let w = AlwaysOnWindow(windowScene: scene)
         w.windowLevel = .alert + 1
         w.backgroundColor = .black
         w.overrideUserInterfaceStyle = .dark
         let host = AlwaysOnHostingController(rootView: AlwaysOnOverlayView {
-            AlwaysOnController.shared.userActivity()   // hides the overlay, restarts the idle timer
+            AlwaysOnController.shared.userActivity()
         })
         host.view.backgroundColor = .black
         w.rootViewController = host
         w.alpha = 0
-        w.isHidden = false          // visible, but never makeKey
+        w.isHidden = false
         host.setNeedsStatusBarAppearanceUpdate()
         host.setNeedsUpdateOfHomeIndicatorAutoHidden()
         window = w
@@ -77,7 +63,6 @@ final class AlwaysOnWindowPresenter {
     }
 
     private func hide() {
-        // Immediate: a tap should reveal the app at once.
         window?.isHidden = true
         window = nil
     }
@@ -89,11 +74,10 @@ enum AlwaysOnDrift {
     static let radiusFraction: CGFloat = 0.15
     /// Each move covers at least this share of the radius.
     static let minStepFraction: CGFloat = 0.4
-    static let interval = 15   // ticks (seconds)
+    static let interval = 15
 
-    /// A new offset inside a circle of radius R around the centre (uniform over
-    /// the disc: r = R·√u), at least 0.4·R from `current`, and clamped so the
-    /// content stays inside `bounds`.
+    /// A new offset inside a circle of radius R around the centre (uniform over the disc: r = R·√u), at
+    /// least 0.4·R from `current`, and clamped so the content stays inside `bounds`.
     static func next(from current: CGSize, bounds: CGSize, content: CGSize,
                      random: () -> CGFloat = { CGFloat.random(in: 0...1) }) -> CGSize {
         let R = min(bounds.width, bounds.height) * radiusFraction
@@ -106,15 +90,12 @@ enum AlwaysOnDrift {
         func farEnough(_ p: CGSize) -> Bool {
             hypot(p.width - current.width, p.height - current.height) >= minStepFraction * R
         }
-        // Judge the distance after clamping: near a narrow edge the clamp can
-        // pull a candidate back next to where the content already is.
         for _ in 0..<8 {
             let theta = random() * 2 * .pi
             let r = R * random().squareRoot()
             let candidate = clamp(CGSize(width: r * cos(theta), height: r * sin(theta)))
             if farEnough(candidate) { return candidate }
         }
-        // No luck: the point R away on the opposite side of the centre.
         let len = hypot(current.width, current.height)
         let dir = len > 0.001 ? CGSize(width: -current.width / len, height: -current.height / len) : CGSize(width: 1, height: 0)
         return clamp(CGSize(width: dir.width * R, height: dir.height * R))
@@ -157,7 +138,6 @@ struct AlwaysOnOverlayView: View {
         }
         .ignoresSafeArea()
         .contentShape(Rectangle())
-        // Any touch, tap or drag, closes it at touch-down.
         .gesture(DragGesture(minimumDistance: 0).onChanged { _ in onTouch() })
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             soul = SoulStore.cachedMetadata
@@ -177,12 +157,6 @@ struct AlwaysOnOverlayView: View {
                 BotAvatarView(name: soul.name.isEmpty ? "Psyche" : soul.name, size: 56)
                     .opacity(0.8)
             }
-            // [T-always-on-step-icon] What kind of step this is, in front of its
-            // title — like the Live Activity / Dynamic Island status row, and
-            // with the same tool → SF Symbol table (sfSymbol(forTool:)), so the
-            // two never disagree. Dimmer than the title; redrawn with the 1 Hz
-            // snapshot, no animation of its own. First-baseline aligned so a
-            // two-line title keeps the icon on its first line.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 PsycheIconView(systemName: stepIcon, size: 17, fallbackWeight: .medium)
                     .foregroundStyle(dim.opacity(0.4))
@@ -203,24 +177,22 @@ struct AlwaysOnOverlayView: View {
         .padding(24)
     }
 
-    /// The step being run: the model's tool_title; while the model is writing
-    /// text the tracker reports tool "text" with a machine status, so say so.
+    /// The step being run: the model's tool_title; while the model is writing text the tracker reports tool
+    /// "text" with a machine status, so say so.
     private var title: String {
         let s = controller.snapshot
         if s.toolName == "text" { return AppLocalized("Replying…") }
-        // [T-bka-continued-card-status] The tracker now reports thinking too.
         if s.toolName == "thinking" { return AppLocalized("Thinking deeply…") }
         let t = s.toolTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? AppLocalized("Working…") : t
     }
 
-    /// SF Symbol for the running step — the Live Activity's table. Before the
-    /// first tool (toolName "") that table's generic fallback.
+    /// SF Symbol for the running step - the Live Activity's table.
     private var stepIcon: String {
         AgentLiveActivityManager.sfSymbol(forTool: controller.snapshot.toolName)
     }
 
-    /// mm:ss, or h:mm:ss past an hour. Re-evaluated on every tick.
+    /// mm:ss, or h:mm:ss past an hour.
     static func elapsed(_ since: Date, now: Date = Date()) -> String {
         let total = max(0, Int(now.timeIntervalSince(since)))
         let h = total / 3600, m = (total % 3600) / 60, sec = total % 60

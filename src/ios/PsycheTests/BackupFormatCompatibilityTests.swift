@@ -3,34 +3,18 @@ import XCTest
 
 /// Regression tests for `.psychebak` format acceptance and manifest tolerance
 /// (docs/backup-restore-design.md §2.2; review findings S1 and S3).
-///
-/// Both behaviours are the kind that fail silently: S3 accepted a package
-/// written by a completely different product, and S1 rejected a whole valid
-/// package because one optional counter was absent. Neither shows up in a
-/// device smoke test, because the packages this app writes itself are always
-/// well-formed — you only see it when someone else's writer, or a future
-/// version, produces the file.
 final class BackupFormatCompatibilityTests: XCTestCase {
 
     // MARK: - §2.2 rule 1 / rule 2 — version acceptance (review S3)
 
-    /// The exact cases named in the review. The pre-fix implementation took
-    /// everything after the "/" as the "major", which both accepted foreign
-    /// formats and refused same-major minor bumps.
+    /// The exact cases named in the review.
     func testFormatAcceptanceMatrix() {
-        // Accepted: same prefix, same major.
         XCTAssertTrue(BackupImporter.isFormatSupported("psychebak/1"))
-        // Same major with a minor component — §2.2 rule 2 requires this to
-        // import. The pre-fix code REFUSED it (Int("1.1") == nil).
         XCTAssertTrue(BackupImporter.isFormatSupported("psychebak/1.1"))
         XCTAssertTrue(BackupImporter.isFormatSupported("psychebak/1.0.3"))
 
-        // Refused: a different product that happens to use the same shape.
-        // The pre-fix code ACCEPTED this — there was no prefix check at all.
         XCTAssertFalse(BackupImporter.isFormatSupported("otherformat/1"))
-        // Refused: no prefix whatsoever. Also accepted pre-fix.
         XCTAssertFalse(BackupImporter.isFormatSupported("1"))
-        // Refused: a future major. Rule 1 is a hard refusal.
         XCTAssertFalse(BackupImporter.isFormatSupported("psychebak/2"))
         XCTAssertFalse(BackupImporter.isFormatSupported("psychebak/2.0"))
     }
@@ -41,12 +25,10 @@ final class BackupFormatCompatibilityTests: XCTestCase {
         XCTAssertFalse(BackupImporter.isFormatSupported("psychebak/"))
         XCTAssertFalse(BackupImporter.isFormatSupported("psychebak/x"))
         XCTAssertFalse(BackupImporter.isFormatSupported("/1"))
-        // Case matters: the prefix is compared literally.
         XCTAssertFalse(BackupImporter.isFormatSupported("PsycheBak/1"))
     }
 
     /// Whatever this build writes must be something this build accepts.
-    /// Catches a future bump of `BackupFormat.current` that forgets the reader.
     func testCurrentFormatIsSelfCompatible() {
         XCTAssertTrue(BackupImporter.isFormatSupported(BackupFormat.current))
     }
@@ -60,8 +42,6 @@ final class BackupFormatCompatibilityTests: XCTestCase {
     }
 
     /// The floor of the tolerance promise: an empty object must still decode.
-    /// Swift's synthesized `Decodable` ignores struct default values and throws
-    /// `keyNotFound`, so this only passes because of the hand-written init.
     func testEmptyObjectDecodesToDefaults() throws {
         let m = try decode("{}")
         XCTAssertEqual(m.format, BackupFormat.current)
@@ -74,7 +54,6 @@ final class BackupFormatCompatibilityTests: XCTestCase {
         XCTAssertNil(m.encryption)
         XCTAssertTrue(m.integrity.isEmpty)
         XCTAssertNil(m.manifestMac)
-        // A default backupId must still be usable, not empty.
         XCTAssertFalse(m.backupId.isEmpty)
     }
 
@@ -88,8 +67,8 @@ final class BackupFormatCompatibilityTests: XCTestCase {
         XCTAssertEqual(m.format, "psychebak/1")
     }
 
-    /// §2.2 rule 2 turned into a test case directly: drop each optional key in
-    /// turn from a complete manifest and assert the result still decodes.
+    /// §2.2 rule 2 turned into a test case directly: drop each optional key in turn from a complete
+    /// manifest and assert the result still decodes.
     func testEveryOptionalFieldMayBeAbsent() throws {
         let full: [String: Any] = [
             "format": "psychebak/1",
@@ -102,8 +81,6 @@ final class BackupFormatCompatibilityTests: XCTestCase {
             "integrity": ["manifest.json": "deadbeef"],
             "manifest_mac": "bWFj",
         ]
-        // `format` is the one key with real meaning when absent (it defaults to
-        // current), but it must still decode — so every key is exercised.
         for key in full.keys {
             var reduced = full
             reduced.removeValue(forKey: key)
@@ -115,8 +92,8 @@ final class BackupFormatCompatibilityTests: XCTestCase {
         }
     }
 
-    /// Nested optional counters get the same treatment — S1's concrete trigger
-    /// was a missing `limits.skipped_files`.
+    /// Nested optional counters get the same treatment - S1's concrete trigger was a missing
+    /// `limits.skipped_files`.
     func testNestedOptionalCountersMayBeAbsent() throws {
         let m = try decode("""
         {"format":"psychebak/1","limits":{},
@@ -133,9 +110,7 @@ final class BackupFormatCompatibilityTests: XCTestCase {
         XCTAssertEqual(m.app.version, "?")
     }
 
-    /// Snake_case keys are part of the wire format. A rename to camelCase would
-    /// silently produce defaults instead of failing, which is exactly the class
-    /// of bug this file exists to stop.
+    /// Snake_case keys are part of the wire format.
     func testSnakeCaseKeysAreTheWireFormat() throws {
         let m = try decode("""
         {"format":"psychebak/1","device_name":"A","backup_id":"B",
@@ -154,10 +129,7 @@ final class BackupFormatCompatibilityTests: XCTestCase {
 
     // MARK: - The deliberate exception: kdf.alg / kdf.salt stay required
 
-    /// Tolerance stops at the KDF. Defaulting either field would derive the
-    /// wrong key and surface to the user as "wrong passphrase" — sending them
-    /// to look for a password problem that doesn't exist. Assert the constraint
-    /// is actually enforced rather than merely documented.
+    /// Tolerance stops at the KDF.
     func testKDFAlgAndSaltAreRequired() {
         let base = """
         {"format":"psychebak/1","encryption":{"scheme":"psychebak-enc/1",
@@ -169,21 +141,17 @@ final class BackupFormatCompatibilityTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
 
-        // Both present -> decodes.
         XCTAssertNoThrow(try decoder.decode(
             BackupManifest.self,
             from: manifest("\"alg\":\"pbkdf2-hmac-sha256\",\"salt\":\"c2FsdA==\"")))
 
-        // `salt` missing -> must throw.
         XCTAssertThrowsError(try decoder.decode(
             BackupManifest.self,
             from: manifest("\"alg\":\"pbkdf2-hmac-sha256\"")))
 
-        // `alg` missing -> must throw.
         XCTAssertThrowsError(try decoder.decode(
             BackupManifest.self, from: manifest("\"salt\":\"c2FsdA==\"")))
 
-        // Both missing -> must throw.
         XCTAssertThrowsError(try decoder.decode(
             BackupManifest.self, from: manifest("")))
     }
@@ -205,8 +173,7 @@ final class BackupFormatCompatibilityTests: XCTestCase {
 
     // MARK: - Round-trip
 
-    /// Encode then decode: the keys written must be the keys read. Catches a
-    /// CodingKeys change on one side only.
+    /// Encode then decode: the keys written must be the keys read.
     func testManifestRoundTripsThroughItsOwnEncoder() throws {
         let original = BackupManifest(
             createdAt: Date(timeIntervalSince1970: 1_760_000_000),

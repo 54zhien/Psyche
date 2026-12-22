@@ -1,12 +1,6 @@
 //
 //  BotAppServices.swift
-//  Psyche - App-level services wiring OpenBot-parity engines into the host
-//
-//  Owns the routine engine (with a real LocalSwiftBotRuntime-backed fire
-//  closure), the findings store, the memory-upkeep service, and lifecycle
-//  ticks for handoff/routines/memory upkeep.
-//  Kept in Agent/Bots so the synchronized Xcode group picks it up without a
-//  project file edit.
+//  Psyche
 //
 
 import Foundation

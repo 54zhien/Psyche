@@ -1,9 +1,6 @@
 //
 //  ChatStore+Handoffs.swift
-//  Psyche - Bot-to-Bot handoff ledger persistence (Agent/Bots)
-//
-//  SQLite CRUD & queries for `bot_handoffs` (extension on `ChatStore`
-//  living inside the synchronized `Agent/Bots/` group).
+//  Psyche
 //
 
 import Foundation

@@ -1,23 +1,7 @@
-// Tests for [T-envvar-redactor-main-thread-keychain] (commit 271633fb9) —
-// EnvVarRedactor now caches the env-var values it masks, and every write path
-// that can change the set of secrets must drop that cache. A missed
-// invalidation is silent and security-relevant: the new secret is then NOT
-// masked in tool output until some unrelated edit happens to clear the cache.
 //
-// What this pins:
-//   1. The cache is dropped by every write path the commit named
-//      (saveEntries, saveValue success, deleteValue).
-//   2. The paths the commit did NOT name: `reloadFromDisk()` is how the iCloud
-//      whole-file merger (CloudSyncEngine.mergeEnvVars, still reachable from
-//      the EnvVarV2 hydrator for older peers) publishes a rewritten
-//      env-vars.json. When the value for a new key is already in the Keychain
-//      (iCloud Keychain delivered it first), importEnvVarSecrets skips
-//      saveValue — so nothing invalidates and the new key stays unmasked.
-//   3. The cache fill is not atomic with invalidation: the load runs outside
-//      the lock and its result is stored unconditionally, so an invalidate
-//      that lands while a load is in flight is overwritten by the stale load.
+//  EnvVarRedactorCacheInvalidationTests.swift
+//  Psyche
 //
-// Standalone: `swift EnvVarRedactorCacheInvalidationTests.swift`.
 
 import Foundation
 
@@ -76,8 +60,6 @@ check("mergeEnvVars writes the file and reloads the store (precondition)",
 let importer = body(of: "static func importEnvVarSecrets(", in: cloud)
 check("importEnvVarSecrets skips saveValue when the Keychain already has the key (precondition)",
       importer.contains("if EnvVarStore.loadValueSync(forKey: key) == nil"))
-// With both preconditions true, the only thing that can drop the cache for a
-// key whose value was already in the Keychain is reloadFromDisk() itself.
 let reload = body(of: "func reloadFromDisk()", in: store)
 check("reloadFromDisk() invalidates the redactor cache (BUG if this fails: a key added by an iCloud merge is never masked)",
       reload.contains("EnvVarRedactor.invalidateCache()"))
@@ -86,36 +68,32 @@ check("reloadFromDisk() invalidates the redactor cache (BUG if this fails: a key
 
 print("\n▶️  3. an invalidate during an in-flight load must not be lost")
 
-/// Faithful model of EnvVarRedactor.loadAllValues(): check under lock, load
-/// OUTSIDE the lock, then store the result under lock unconditionally.
+/// Faithful model of EnvVarRedactor.loadAllValues(): check under lock, load OUTSIDE the lock, then
+/// store the result under lock unconditionally.
 final class ShippedCache {
     var cached: [String]?
     var backing: [String]
     init(_ b: [String]) { backing = b }
     func invalidate() { cached = nil }
-    /// Split into the two halves the real code runs on either side of the
-    /// unlocked load, so the test can interleave an invalidate between them.
+    /// Split into the two halves the real code runs on either side of the unlocked load, so the test can
+    /// interleave an invalidate between them.
     func beginLoad() -> [String]? { cached }
     func load() -> [String] { backing }
     func finish(_ loaded: [String]) { cached = loaded }
 }
 
 let c = ShippedCache(["OLD_SECRET_VALUE"])
-// Thread T1 (tool result): cache miss, starts loading.
 _ = c.beginLoad()
-let snapshot = c.load()                 // reads ["OLD_SECRET_VALUE"]
-// Thread T2 (user adds a secret): value written, cache invalidated.
+let snapshot = c.load()
 c.backing.append("NEW_SECRET_VALUE")
 c.invalidate()
-// T1 stores its (now stale) result.
 c.finish(snapshot)
-// Next tool result: served from cache.
 let served = c.beginLoad() ?? c.load()
 check("the shipped fill order loses the invalidation (demonstrates the race)",
       !served.contains("NEW_SECRET_VALUE"))
 
-/// Proposed fix: a generation counter bumped by invalidate; a load only
-/// publishes its result if no invalidate happened since it started.
+/// Proposed fix: a generation counter bumped by invalidate; a load only publishes its result if no
+/// invalidate happened since it started.
 final class GenerationCache {
     var cached: [String]?
     var generation = 0

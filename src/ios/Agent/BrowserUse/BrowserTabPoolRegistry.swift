@@ -1,6 +1,6 @@
 //
 //  BrowserTabPoolRegistry.swift
-//  PsycheApp (split from BrowserTabPool.swift)
+//  Psyche
 //
 
 import Foundation
@@ -11,21 +11,11 @@ import os.log
 private let registryLogger = AppLogger(category: "BrowserTabPoolRegistry")
 
 /// Process-wide cap on live `WKWebView` tabs across all `BrowserTabPool`s.
-///
-/// Each tab keeps an out-of-process WebContent (~30-80 MB resident) plus
-/// shared JS heap; under multi-session concurrency the per-pool `maxTabs=3`
-/// cap doesn't bound total footprint, so heavy use trips iOS VM exhaustion
-/// (`mach_vm_allocate_kernel failed` / `pmap_enter resource shortage`) which
-/// surfaces as null-deref crashes inside WebCore. The registry coordinates
-/// across pools so creating a tab in one session can reclaim an idle tab in
-/// another.
 @MainActor
 final class BrowserTabPoolRegistry {
     static let shared = BrowserTabPoolRegistry()
 
-    /// Hard cap on live tabs across the whole process. Roughly 3 concurrent
-    /// sessions × ~2-3 active tabs each. Tunable here if profiling says
-    /// otherwise.
+    /// Hard cap on live tabs across the whole process.
     static let globalTabCap = 8
 
     private struct WeakPool {
@@ -61,13 +51,7 @@ final class BrowserTabPoolRegistry {
         return pools.values.reduce(0) { $0 + ($1.pool?.tabs.count ?? 0) }
     }
 
-    /// Try to make room for one more tab in `requester`. Prefers an idle
-    /// (non-`inUse`) sibling tab; if none exist, preempts the oldest
-    /// `inUse` sibling tab — the agent driving that tab will see a single
-    /// "tab was reclaimed, please retry" error on its next action and the
-    /// tab's URL is saved for restoration. The caller itself is excluded
-    /// from eviction. Returns false only when there are zero candidate
-    /// tabs in OTHER pools (e.g. only one pool exists and it's at cap).
+    /// Try to make room for one more tab in `requester`.
     @discardableResult
     func requestSlot(for requester: BrowserTabPool) -> Bool {
         compactPools()
@@ -75,10 +59,7 @@ final class BrowserTabPoolRegistry {
 
         let requesterId = ObjectIdentifier(requester)
 
-        // Pass 1: prefer the oldest non-inUse tab in any sibling pool.
         var idleVictim: (pool: BrowserTabPool, tabId: Int, idle: TimeInterval)? = nil
-        // Pass 2 (fallback): oldest inUse tab in any sibling pool. Tracked
-        // in the same loop so we don't re-scan.
         var busyVictim: (pool: BrowserTabPool, tabId: Int, idle: TimeInterval)? = nil
         let now = Date()
         for (id, weak) in pools where id != requesterId {
@@ -110,9 +91,7 @@ final class BrowserTabPoolRegistry {
         return false
     }
 
-    /// On memory warning, evict every non-inUse tab across all pools. Tabs
-    /// the agent is actively driving stay alive so in-flight actions don't
-    /// fail mid-step.
+    /// On memory warning, evict every non-inUse tab across all pools.
     private func handleMemoryWarning() {
         compactPools()
         var evicted = 0
@@ -161,18 +140,8 @@ final class BrowserTabPoolRegistry {
         pools = pools.filter { $0.value.pool != nil }
     }
 
-    /// [BrowserToolDiag] Teach BrowserResourceMonitor how to tell whether a tab's
-    /// WebContent process is still alive, without it having to reach into the
-    /// browser layer. Installed on the registry (a single instance spanning every
-    /// pool) rather than per-pool, since a per-pool closure would just overwrite
-    /// its predecessor on the shared monitor.
-    ///
-    /// A killed WebContent leaves its WKWebView blank — url nil, title empty — so
-    /// a blank view under a still-pending action is our only in-app evidence that
-    /// the process died silently (its termination callback is documented as
-    /// unreliable when it dies mid-render). We read the live WKWebView, not the
-    /// manager's cached `currentURL`, because that cache keeps the last known
-    /// value and would mask the very blanking we're testing for.
+    /// [BrowserToolDiag] Teach BrowserResourceMonitor how to tell whether a tab's WebContent process is
+    /// still alive, without it having to reach into the browser layer.
     private func installLivenessProbe() {
         BrowserResourceMonitor.shared.livenessProbe = { [weak self] tabId in
             guard let self else { return nil }

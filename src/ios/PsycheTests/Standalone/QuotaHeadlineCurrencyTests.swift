@@ -1,32 +1,7 @@
-// [ISS-035] One-line quota choice for multi-currency prepaid balances.
 //
-// User report (iOS, 2026-09-29): a DeepSeek account registered with a foreign
-// email holds a CNY balance and a USD balance. The model picker's DeepSeek
-// header read "Balance US$0.00" in red, while the detail sheet showed
-// CN¥7.62 available next to US$0.00 exhausted - the account looked empty.
+//  QuotaHeadlineCurrencyTests.swift
+//  Psyche
 //
-// Root cause: QuotaHeadline.pick (picker section header) and the member pill's
-// `tightest` (Model Group rows, composer quota page) both take the worst
-// status first, so an exhausted currency pool always beat a funded one. The
-// account-level dot (QuotaLevelRules.level) already judges money balances
-// together, so one screen disagreed with itself.
-//
-// What this checks, compiled from the shipped sources:
-//   A. QuotaHeadline.pick over every case in the task:
-//      - USD 0 + CNY 7.62 → CNY (the reported case, from a real
-//        /user/balance reply), and the mirror USD funded + CNY 0 → USD;
-//      - both exhausted → still exhausted (nothing hidden);
-//      - both funded → unchanged choice (stable key order, no FX);
-//      - USD low + CNY available → unchanged (low is not dropped);
-//      - an exhausted usage window still headlines; a funded one beats the
-//        dropped USD pool by the usual window-first rule;
-//      - non-currency prepaid (credits) at 0 keeps "worst first";
-//      - a vendor-rejected account (verdict .rejected) is never hidden.
-//   B. The surfaces that read it: section header text, member pill, composer
-//      segment, and that the account-level dot is unchanged.
-//
-// Standalone: `swift QuotaHeadlineCurrencyTests.swift` (needs swiftc), or
-// scripts/ios-unit-tests.sh --no-xctest --standalone 'QuotaHeadline*'.
 
 import Foundation
 
@@ -43,7 +18,6 @@ func source(_ rel: String) -> String {
         if let s = try? String(contentsOfFile: p, encoding: .utf8) { return s }
         dir = dir.deletingLastPathComponent()
     }
-    // Run from the script's own directory as a fallback.
     let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(rel).path
     if let s = try? String(contentsOfFile: here, encoding: .utf8) { return s }
@@ -207,7 +181,6 @@ do {
     check("harness setup: \(error)", false)
 }
 
-// Both one-line surfaces go through the same rule.
 let rules = source("Providers/Quota/QuotaRules.swift")
 let persistence = source("Providers/Quota/QuotaPersistence.swift")
 check("QuotaHeadline.pick applies withoutSpentCurrencyBalances",

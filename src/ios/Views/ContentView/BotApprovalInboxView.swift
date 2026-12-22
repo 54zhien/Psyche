@@ -1,6 +1,6 @@
 //
 //  BotApprovalInboxView.swift
-//  Psyche - pending Bot tool approvals inbox (per Bot or all Bots)
+//  Psyche
 //
 
 import SwiftUI

@@ -86,8 +86,6 @@ print("\n3. Why it collided, and that both sides agree on \"growing\"")
 check("configureCell's seed exclusion uses the same live-message rule",
       config.contains("liveAssistantIds(in: messages, isProcessing: vm.isProcessing).contains($0)")
       && config.contains("let ids = Self.liveAssistantMessageIds(messages: messages, isProcessing: isProcessing)"))
-// [T-queued-candidate-spacing] "Last" is the live tail: the last message that
-// is not a queued candidate bubble (see QueuedCandidateSpacingTests).
 check("the live set is the last assistant turn plus turns with a running tool",
       estimation.contains("let tail = liveTailMessage(in: messages)\n            if let tail, tail.role == .assistant {")
       && estimation.contains("case .running, .streaming: return true"))

@@ -14,11 +14,6 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
     // MARK: - OAuth Config
 
     private let authURL = "https://claude.ai/oauth/authorize"
-    // [T-oauth-cloudflare-403 issue #360] `claude.ai`, not the legacy
-    // `console.anthropic.com`. The console host is the endpoint the CLI moved
-    // off; requests to it are fronted by a Cloudflare policy that answers a
-    // client failing the bot check with 403 + an HTML "Just a moment…" challenge
-    // rather than JSON, so token exchange and silent refresh both dead-ended.
     private let tokenURL = "https://claude.ai/v1/oauth/token"
     private let clientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
     private let callbackPort: UInt16 = 54545
@@ -36,16 +31,7 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
     private var callbackServer: OAuthCallbackServer?
     private weak var safariVC: SFSafariViewController?
 
-    /// [T-oauth-refresh-race] Single-flight dedup: at most one in-flight refresh
-    /// per provider instance. Anthropic rotates the refresh token on every
-    /// refresh, so two concurrent refreshes (e.g. parallel tool calls in one
-    /// turn) would fire with the SAME refresh token — the first rotates it and
-    /// writes new credentials, the second then hits `invalid_grant` on the now-
-    /// stale token and (pre-fix) deleted the freshly-written token, logging the
-    /// user out ~45 min after login. Concurrent callers await/reuse the same
-    /// Task here instead. Keyed by instanceId; entry cleared when the task
-    /// settles. Safe without a lock: @MainActor serializes the check-and-insert
-    /// (both happen before the first `await`).
+    /// Single-flight dedup: at most one in-flight refresh per provider instance.
     private var inFlightRefreshes: [String: Task<ClaudeTokenStorage, Error>] = [:]
 
     private override init() {
@@ -72,7 +58,6 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
 
     func login(instanceId: String) async throws {
         logger.info("=== OAuth login started (instance: \(instanceId)) ===")
-        // Defensive cleanup: stop any leftover server from a previous failed attempt
         callbackServer?.stop()
         callbackServer = nil
         isAuthenticating = true
@@ -89,13 +74,11 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         logger.info("PKCE generated — verifier length: \(verifier.count), challenge: \(challenge.prefix(16))...")
         logger.info("State: \(state.prefix(16))...")
 
-        // 1. Start local HTTP server
         let server = OAuthCallbackServer(port: callbackPort)
         self.callbackServer = server
         try server.start()
         logger.info("Callback server started on port \(self.callbackPort)")
 
-        // 2. Build authorization URL
         var components = URLComponents(string: authURL)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -109,26 +92,21 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         let authorizationURL = components.url!
         logger.info("Authorization URL: \(authorizationURL.absoluteString)")
 
-        // 3. Open in-app Safari
         presentSafariViewController(url: authorizationURL)
         logger.info("Opened in-app Safari for authorization")
 
-        // 4. Wait for callback (5 min timeout)
         logger.info("Waiting for callback...")
         let result = try await server.waitForCallback(timeout: 300)
         logger.info("Callback received — code length: \(result.code.count), state match: \(result.state == state)")
 
-        // 5. Validate state
         guard result.state == state else {
             logger.error("State mismatch! expected=\(state.prefix(16))... got=\(result.state?.prefix(16) ?? "nil")")
             throw LLMError.providerError(message: "OAuth state mismatch")
         }
 
-        // 6. Exchange code for token
         logger.info("Exchanging code for token...")
         let token = try await exchangeCode(result.code, verifier: verifier, state: state)
         #if DEBUG
-        // [T-log-redaction] Length only - never a token prefix.
         logger.info("Token exchange successful — access_token \(LogRedaction.secret(token.accessToken))")
         #else
         logger.info("Token exchange successful")
@@ -170,35 +148,19 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         return token
     }
 
-    /// [T-oauth-refresh-race] Runs the refresh under instance-level single-flight
-    /// and applies compare-before-delete on `invalid_grant`. Extracted so the
-    /// concurrency + delete-guard logic is unit-testable with an injected
-    /// `perform` (no real network / no URLSession.shared dependency).
-    ///
-    /// - `staleRefreshToken`: the refresh token this caller observed as current.
-    /// - `existingStorage`: the caller's already-loaded storage (used to decide
-    ///   whether a still-valid access token can survive a transient failure).
-    /// - `perform`: does the actual token-endpoint round trip for a refresh token.
-    ///
-    /// Returns the storage to use going forward (freshly rotated, or — when a
-    /// concurrent winner already rotated — whatever is now persisted).
+    /// Runs the refresh under instance-level single-flight and applies compare-before-delete on
+    /// `invalid_grant`.
     func refreshSingleFlight(
         instanceId: String,
         staleRefreshToken: String,
         existingStorage: ClaudeTokenStorage,
         perform: @escaping (String) async throws -> ClaudeTokenStorage
     ) async throws -> ClaudeTokenStorage {
-        // Join an existing in-flight refresh for this instance if one is running,
-        // so N concurrent callers only ever fire ONE network refresh. The
-        // check-and-insert below is atomic on the MainActor (no await between).
         if let existing = inFlightRefreshes[instanceId] {
             logger.info("Joining in-flight refresh (instance: \(instanceId))")
             do {
                 return try await existing.value
             } catch {
-                // The winner failed; fall through to re-evaluate from current
-                // persisted state (it may still have written a usable token, or
-                // the failure may be genuinely fatal — handled uniformly below).
                 return try Self.resolveAfterRefreshFailure(
                     instanceId: instanceId,
                     staleRefreshToken: staleRefreshToken,
@@ -231,11 +193,8 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         }
     }
 
-    /// [T-oauth-refresh-race] Thin wrapper over the pure
-    /// `ClaudeOAuthRefreshCoordinator.resolveAfterRefreshFailure` (compare-before-
-    /// delete). Wires the real keychain I/O and this manager's logger; the
-    /// decision logic itself lives in the UIKit-free coordinator so it's unit-
-    /// tested directly.
+    /// Thin wrapper over the pure `ClaudeOAuthRefreshCoordinator.resolveAfterRefreshFailure`
+    /// (compare-before- delete).
     private static func resolveAfterRefreshFailure(
         instanceId: String,
         staleRefreshToken: String,
@@ -254,11 +213,8 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         )
     }
 
-    /// Returns true when the refresh error indicates the refresh token itself
-    /// is invalid (revoked, expired, already used) vs a transient network issue.
-    /// [T-oauth-refresh-race-classify] Structured classification (HTTP status +
-    /// parsed JSON `error` code) via the shared classifier — replaces the old
-    /// substring match that could misread a body number/word as a fatal signal.
+    /// Returns true when the refresh error indicates the refresh token itself is invalid (revoked, expired,
+    /// already used) vs a transient network issue.
     private func isRefreshTokenInvalid(_ error: LLMError) -> Bool {
         OAuthRefreshErrorClassifier.isTokenInvalid(
             error,
@@ -336,8 +292,6 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         ]
 
         var storage = try await postTokenRequest(body: body, context: "Token refresh")
-        // Anthropic may not return a new refresh token on every refresh;
-        // preserve the existing one so subsequent refreshes keep working.
         if storage.refreshToken == nil {
             storage = ClaudeTokenStorage(
                 accessToken: storage.accessToken,
@@ -353,16 +307,6 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
         var request = URLRequest(url: URL(string: tokenURL)!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // [T-oauth-cloudflare-403 issue #360] The token path sent NO mimicry
-        // headers, while the chat path has sent them since the OAuth transport
-        // was written. Cloudflare Bot Management decides from exactly this set
-        // whether the caller looks like the official CLI, so on a network it
-        // scores as suspicious the asymmetry read to the user as "chat works but
-        // I can't log in" — a 403 challenge page where JSON was expected.
-        //
-        // Shared with the chat path (OAuthHTTPClient.swift) rather than copied,
-        // so the two cannot drift apart again. `anthropic-beta` is deliberately
-        // absent: it negotiates message-API features and has no meaning here.
         ClaudeCLIMimicry.apply(to: &request)
 
         let jsonData = try JSONSerialization.data(withJSONObject: body)
@@ -370,9 +314,6 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
 
         logger.info("\(context) POST \(self.tokenURL)")
         logger.info("\(context) Content-Type: application/json")
-        // [T-oauth-no-secret-in-log] Keys only. The full body (refresh_token /
-        // authorization code) used to be logged in Debug builds - into log
-        // files that are exported and readable through the debug server.
         logger.info("\(context) Body keys: \(body.keys.sorted().joined(separator: ", "))")
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -391,9 +332,6 @@ final class ClaudeOAuthManager: NSObject, ObservableObject {
             #else
             logger.error("\(context) FAILED — status \(statusCode)")
             #endif
-            // [T-oauth-refresh-race-classify] Embed the real HTTP status so
-            // isRefreshTokenInvalid classifies structurally, not by scraping
-            // digits/substrings out of the body.
             throw LLMError.providerError(message: "\(context) failed: " + OAuthRefreshErrorClassifier.makeErrorMessage(status: statusCode, body: responseBody))
         }
 
@@ -448,17 +386,13 @@ final class OAuthCallbackServer: @unchecked Sendable {
     private let port: UInt16
     private let callbackPath: String
     /// Lowercased hosts allowed to trigger a CORS preflight (OPTIONS) reply.
-    /// Empty set → OPTIONS requests are answered with 404 (legacy behavior).
     private let optionsCORSAllowedHosts: Set<String>
     private var listenSocket: Int32 = -1
     private var continuation: CheckedContinuation<OAuthCallbackResult, Error>?
     private let queue = DispatchQueue(label: "oauth.callback.server")
     private var stopped = false
-    /// [T-oauth-callback-double-resume] The waiter is resumed at most once.
-    /// `finish` is the only place it happens; `finished` + `pendingResult`
-    /// (a result that arrived before anyone waited) live under `stateLock`.
-    /// A lock, not `queue`: the accept loop occupies `queue` while it blocks
-    /// in accept(), so waitForCallback cannot sync onto it.
+    /// The waiter is resumed at most once. `finish` is the only place it happens; `finished` +
+    /// `pendingResult` (a result that arrived before anyone waited) live under `stateLock`.
     private let stateLock = NSLock()
     private var finished = false
     private var pendingResult: Result<OAuthCallbackResult, Error>?
@@ -515,7 +449,6 @@ final class OAuthCallbackServer: @unchecked Sendable {
         try await withCheckedThrowingContinuation { cont in
             stateLock.lock()
             if let pending = pendingResult {
-                // The callback (or a stop) landed before we started waiting.
                 pendingResult = nil
                 stateLock.unlock()
                 cont.resume(with: pending)
@@ -529,13 +462,6 @@ final class OAuthCallbackServer: @unchecked Sendable {
             self.continuation = cont
             stateLock.unlock()
 
-            // Note: this runs on `queue`, which the accept loop holds while it
-            // blocks in accept(), so in practice it fires once the loop exits
-            // (a callback, or stop() closing the socket). It used to resume
-            // the captured `cont` whenever `stopped` was false — and an error
-            // callback resumed the waiter WITHOUT setting `stopped`, so the
-            // overdue timeout resumed it a second time when stop() freed the
-            // queue: SIGTRAP "continuation misuse" (1.15 build 3, MCP sign-in).
             queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 guard let self,
                       self.finish(.failure(LLMError.providerError(message: "OAuth callback timeout"))) else { return }
@@ -544,9 +470,7 @@ final class OAuthCallbackServer: @unchecked Sendable {
         }
     }
 
-    /// [T-oauth-callback-double-resume] Deliver the flow's outcome exactly
-    /// once; every later call is a no-op and returns false. Safe from any
-    /// thread. With no waiter yet, the result is kept for waitForCallback.
+    /// Deliver the flow's outcome exactly once; every later call is a no-op and returns false.
     @discardableResult
     private func finish(_ result: Result<OAuthCallbackResult, Error>) -> Bool {
         stateLock.lock()
@@ -565,13 +489,6 @@ final class OAuthCallbackServer: @unchecked Sendable {
     }
 
     func stop() {
-        // Close the listen socket OUTSIDE queue.sync. acceptLoop runs on
-        // `queue` and blocks inside accept() until a connection arrives —
-        // taking queue.sync from the outside while accept() is blocked
-        // would deadlock the caller. Closing listenSocket here makes
-        // accept() return -1 immediately, the loop's `!stopped &&
-        // listenSocket >= 0` predicate fails, and the queue becomes free
-        // for stop()'s critical section to run.
         let fdToClose = listenSocket
         listenSocket = -1
         if fdToClose >= 0 {
@@ -579,27 +496,7 @@ final class OAuthCallbackServer: @unchecked Sendable {
             logger.info("[Server] Stopped (listen socket closed)")
         }
 
-        // Now serialize against handleCallback / waitForCallback's timeout,
-        // both of which run on `queue`. Without this, the
-        // SFSafariViewControllerDelegate path can race the in-flight
-        // handleCallback: Safari dismisses itself the instant it follows
-        // the redirect to http://127.0.0.1/.../callback, didFinish fires
-        // on the main thread before the accept loop's handleCallback has
-        // had a chance to set `stopped` and clear `continuation`, and
-        // stop()'s wasStopped check sees stopped=false / continuation=set
-        // so we throw "OAuth callback cancelled" even though the callback
-        // actually succeeded. Running the rest of stop() inside queue.sync
-        // forces it to wait until any in-flight handleCallback has
-        // finished before reading the state
-        // (T-oauth-status-premature-and-redirect).
         queue.sync {
-            // Resume any in-flight `waitForCallback` so the caller's defer
-            // runs immediately (e.g. resetting `isAuthenticating`) instead of
-            // hanging until the 5-minute timeout fires. Without this, a user
-            // who dismisses Safari mid-flow leaves the manager in a stuck
-            // "login in progress" state and the re-entrancy guard blocks
-            // every subsequent button tap (T-xai-oauth-stop-resume).
-            // No-op when a callback or the timeout already finished the flow.
             finish(.failure(LLMError.providerError(message: "OAuth callback cancelled")))
         }
     }
@@ -653,9 +550,7 @@ final class OAuthCallbackServer: @unchecked Sendable {
         }
     }
 
-    /// CORS preflight reply. Some OAuth providers (e.g. xAI auth.x.ai) probe the
-    /// redirect_uri before navigating to it. We accept it only when the Origin
-    /// belongs to an explicitly trusted host list passed at server init time.
+    /// CORS preflight reply.
     private func handleOptionsPreflight(fd: Int32, headerLines: ArraySlice<Substring>) {
         var origin: String?
         for line in headerLines {

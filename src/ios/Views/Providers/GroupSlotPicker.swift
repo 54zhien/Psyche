@@ -1,22 +1,13 @@
 import SwiftUI
 
 // MARK: - GroupSlotPicker
-//
-// A single "slot → model group" selector used for Default Primary / Default Sub
-// / Voice Input / Voice Output. Shows the current group via a Menu listing all
-// groups + None, plus a "Create new group from models…" action that opens the
-// unified model picker in multi-select mode, builds a ModelGroup from the chosen
-// entries, and assigns it to this slot.
 
 struct GroupSlotPicker: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     let label: LocalizedStringKey
     @Binding var selection: String?
     var voiceDirection: VoiceDirection? = nil
-    /// [T-ios-vision-group #182] Vision slot: filter the create-group picker to
-    /// image-capable models. Orthogonal to `voiceDirection` (never both set) —
-    /// kept as a separate flag rather than a third VoiceDirection case so the
-    /// voice resolver's exhaustive switches stay untouched.
+    /// image-capable models.
     var isVision: Bool = false
 
     @State private var showCreate = false
@@ -28,21 +19,6 @@ struct GroupSlotPicker: View {
 
     var body: some View {
         Menu {
-            // [T-ios-groupslot-ipad-submenu] The group list is emitted as plain
-            // Buttons, NOT as a nested `Picker`.
-            //
-            // A `Picker` inside a `Menu` is rendered by the idiom, not by us:
-            // on iPhone UIKit inlines its options into the parent menu, but on
-            // iPad and Mac it becomes a SUBMENU whose title comes from the
-            // Picker's own label. This one passed `EmptyView()` as that label
-            // (it is never meant to be seen -- the row's own label is drawn in
-            // the `Menu`'s label below), so the submenu was titled with nothing:
-            // an unnamed row that has to be opened before the groups appear.
-            //
-            // Buttons carry no such label requirement and are inlined
-            // identically on every idiom, so the list looks the same
-            // everywhere. The checkmark that `Picker` drew for the current
-            // value is reproduced explicitly.
             Button {
                 selection = nil
             } label: {

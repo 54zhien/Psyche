@@ -1,12 +1,4 @@
 #!/usr/bin/env swift
-// [T-shell-stop-owner] Stopping one agent must kill only the shell commands it
-// issued. Parent and sub agents share a workspace key (`fsSessionId`), and the
-// stop swept every pid under that key. Field-reproduced on iPhone 11
-// (2026-09-26): stopping sub agent B1 signalled 2 pids — B1's and sibling B2's
-// `sleep 90` (exit 15 after 19.7 s); B2 then reported "done" on a task it
-// never finished, and the parent relayed it as completed.
-//
-// Run: swift ShellStopOwnerTests.swift
 import Foundation
 
 var failures = 0
@@ -32,8 +24,6 @@ func targets(_ snap: [String: [OwnedPid]], sessionId: String?, ownerId: String?)
     }
     return out.sorted()
 }
-// Parent P runs one command; its sub agents B1 and B2 each run one; an MCP
-// helper was filed with no owner under P's workspace.
 let snap: [String: [OwnedPid]] = [
     "P": [OwnedPid(pid: 40, ownerId: "P"), OwnedPid(pid: 49, ownerId: "B1"),
           OwnedPid(pid: 52, ownerId: "B2"), OwnedPid(pid: 60, ownerId: nil)],

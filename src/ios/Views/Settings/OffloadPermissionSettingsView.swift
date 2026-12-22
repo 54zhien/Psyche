@@ -88,12 +88,6 @@ struct OffloadPermissionSettingsView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Set All Bypass") {
                     manager.setAllBypass()
-                    // The psyche-config master switch is a separate
-                    // store from OffloadPermissionManager (different
-                    // subsystem) so its own setAllBypass doesn't touch
-                    // it. Flip it on here so "Set All Bypass" really
-                    // does enable everything the user can see on this
-                    // screen.
                     configGate.enabled = true
                 }
             }

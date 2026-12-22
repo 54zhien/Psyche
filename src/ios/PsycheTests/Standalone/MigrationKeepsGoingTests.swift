@@ -1,27 +1,4 @@
 #!/usr/bin/env swift
-// [T-icloud-migration-keeps-going] The v1 -> v2 history migration keeps
-// pushing until it is done instead of suspending after one 30-minute window.
-//
-// Field report 2026-09-30 (TestFlight 1.15): "this migration keeps pausing" -
-// screenshot: in_progress, 483 / 59,570, "Paused - repsyche to continue",
-// no way to continue. Phase 3 waited ONE 30-minute window and threw
-// deferredUntilNextLaunch whenever the queue was not empty, however much that
-// window pushed; nothing advanced the migration again until a cold launch.
-// (Repro against the shipping loop: 2,400 pushed in the window, still
-// suspended with 57,170 left.)
-//
-//   [1] The shipping drain (BEGIN/END MigrationDrainLoop in MigrationEngine.swift),
-//       compiled and driven by a virtual clock through the user's scenario and
-//       every stop condition: windows with progress continue; a window with none
-//       suspends; throttling, the user's pause, no network and a suspended
-//       process are waits, not stalls; the historical backlog must finish before
-//       "drained"; cancellation stops; the auto-resume interval.
-//   [2] Source guards for the wiring that needs the app: the phase uses the
-//       drain, a stall still suspends without counting as a failure, runIfNeeded
-//       clears the suspension when it drives, resume on foreground / sheet /
-//       Continue, the UI says what it is doing, persisted state is unchanged.
-//
-// Run: swift MigrationKeepsGoingTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -200,7 +177,6 @@ check("takes the time the push rate implies (~12.4 h), no extra waiting", r["use
 
 print("\n2. Stop conditions")
 check("nothing ever pushes: suspends after exactly one window", r["dead.outcome"] == "stalled:5000:1" && r["dead.hours"] == "0.5")
-// Pushes stop at minute 40: windows 1 (0-30) and 2 (30-60) both pushed, window 3 is empty.
 check("pushes then the chain dies: suspends after exactly one empty window (window 3, at 1.5 h)",
       r["died.outcome"].map { $0.hasPrefix("stalled:") && $0.hasSuffix(":3") } == true && r["died.hours"] == "1.5"
       && r["died.allWindowsProgressed"] == "true")

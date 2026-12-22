@@ -1,15 +1,4 @@
 #!/usr/bin/env swift
-// [T-retry-log-sheet] The run's retry log behind the yellow retry marker.
-//
-//   [1] the shipping RetryLogEvent / RetryLogStore (BEGIN/END block in
-//       AIChatViewModel+Fallback.swift), compiled standalone and driven
-//       through the run shapes the agent loop produces: marker visibility
-//       (isRetrying), auto-retry settling only its own rows, a reply
-//       recovering everything, a model switch, stop / run end dropping the
-//       log, a fresh run starting empty, keys kept apart
-//   [2] source guards: where the agent loop records, settles and drops
-//
-// Run: swift RetryLogStoreTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

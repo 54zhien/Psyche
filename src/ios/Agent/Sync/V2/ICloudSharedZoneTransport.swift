@@ -3,22 +3,9 @@ import CloudKit
 
 private let logger = AppLogger(category: "SyncTransport")
 
-/// CloudKit transport for v2. All same-Apple-ID devices share three
-/// fixed zones in the private database (no per-device zones — that's
-/// the whole point of v2). The transport translates PortableRecord ↔
-/// CKRecord, drives a CKSyncEngine to do the actual work, and surfaces
-/// conflicts / transient errors back to SyncCore.
-///
-/// Zones:
-///   - psyche-shared   : Session/Message/CompactMarker/SessionFile/Skill records
-///   - psyche-devices  : SyncDevice heartbeat records
-///   - psyche-secrets  : ProviderConfig + EnvVar (separate so users can
-///                      toggle this category off without losing chat sync)
+/// CloudKit transport for v2.
 @available(iOS 17.0, *)
 @MainActor
-// [T-swift6-preconcurrency] `SyncTransport` is a nonisolated protocol but every
-// witness here is main-actor isolated (CloudKit callbacks land on main). The
-// conformance stays @preconcurrency, matching the behaviour shipped today.
 final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     // MARK: - SyncTransport conformance
@@ -32,13 +19,12 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     static let containerIdentifier = "iCloud.com.imzhien.psyche"
 
-    /// Fixed zone names. Never include device id.
+    /// Fixed zone names.
     nonisolated static let sharedZoneName  = "psyche-shared"
     nonisolated static let devicesZoneName = "psyche-devices"
     nonisolated static let secretsZoneName = "psyche-secrets"
 
-    /// recordType → zone name. Drives where each type's records live.
-    /// Stays consistent with §3.1 of the design.
+    /// recordType → zone name.
     private static let zoneByRecordType: [String: String] = [
         "SessionV2":          sharedZoneName,
         "MessageV2":          sharedZoneName,
@@ -50,42 +36,20 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         "ProviderConfigV2":   secretsZoneName,
         "EnvVarV2":           secretsZoneName,
         "EnvVarItem":         secretsZoneName,
-        "EnvVarStateItem":    secretsZoneName,  // [T-envvar-disable] beside its variable
+        "EnvVarStateItem":    secretsZoneName,
         "SoulV2":             sharedZoneName,
         "MemoryGlobalV2":     sharedZoneName,
         "MemoryDailyV2":      sharedZoneName,
-        // [T-provider-sync-v3-zone-mapping] Per-record provider sync v3.
-        // Instances carry secretBlob (encrypted API keys), so they belong
-        // in the secrets zone alongside ProviderConfigV2. Entries and
-        // groups have no secret fields, but we keep all three V3 types
-        // co-located in secretsZoneName so a single push batch lands the
-        // related records together (LWW conflict resolution is per-record
-        // anyway, and "wipe my synced providers" can target one zone
-        // instead of two). Without these entries, V3 dirty rows were
-        // silently dropped by the transport — CloudKit Dashboard never
-        // showed the new RecordTypes and no zones were created.
         "ProviderInstanceV3":   secretsZoneName,
         "ProviderModelEntryV3": secretsZoneName,
         "ProviderModelGroupV3": secretsZoneName,
         "ProviderThinkingRuleV3": secretsZoneName,
-        // [T-subagent-own-store] Instructions can quote anything the user
-        // pasted, so co-locate with the other config records rather than
-        // splitting the roster into a different zone.
         "SubAgentV3":           secretsZoneName,
-        // [T-mcp-sync-zone-mapping] servers.json whole-file record. Was missing
-        // from this map, so every MCPServersV2 portable was silently dropped at
-        // the push loop's zone guard — MCP servers never reached CloudKit at
-        // all. Headers/env values can hold literal tokens, so co-locate with
-        // ProviderConfigV2 in the secrets zone.
-        // [T-mcp-per-server-sync] Per-server MCP records (recordName =
-        // server name). Same secrets-zone placement as the legacy
-        // whole-file record: headers/env can hold literal tokens.
         "MCPServerItem":        secretsZoneName,
     ]
 
-    /// Asset threshold — payloads larger than this are written as a
-    /// CKAsset; smaller ones as inline CKRecordValue strings. Mirrors v1
-    /// (matches the partsAsset / configAsset logic at 750KB).
+    /// Asset threshold - payloads larger than this are written as a CKAsset; smaller ones as inline
+    /// CKRecordValue strings.
     static let assetInlineThreshold = 750_000
 
     // MARK: - State
@@ -95,28 +59,11 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     var stateSerialization: CKSyncEngine.State.Serialization?
     let stateURL: URL
 
-    /// In-memory etag cache. Records survived a save/fetch cycle so we
-    /// reuse their CKRecord system fields on the next write — preserving
-    /// any unknown fields that newer clients may have populated (per
-    /// §3.6.4 of the design). Persisted to disk so a fresh launch
-    /// already knows which records exist on cloud → second push attempt
-    /// can use the right etag instead of round-tripping
-    /// "record already exists" via the conflict path.
-    /// Bounded record cache. Keeps the most recent server-issued
-    /// CKRecords so we can reuse their systemFields/etag on next push
-    /// (avoids one round-trip's "record already exists" conflict). Hard
-    /// cap enforced because an unbounded dictionary holding 120k+
-    /// CKRecord (each ~3-5KB of NSData systemFields) was responsible
-    /// for ~1.5GB resident on a heavily-migrated device.
-    /// On miss we just construct a fresh CKRecord — the next save will
-    /// hit a serverRecordChanged conflict that the existing path
-    /// recovers from cleanly.
+    /// In-memory etag cache.
     nonisolated private static let serverRecordCacheCap = 5000
     var serverRecordCache: [CKRecord.ID: CKRecord] = [:] {
         didSet {
             guard serverRecordCache.count > Self.serverRecordCacheCap else { return }
-            // Evict oldest 20% (insertion-order via Dictionary's stable
-            // iteration on small additions; not strict LRU, but cheap).
             let evictCount = serverRecordCache.count / 5
             for key in serverRecordCache.keys.prefix(evictCount) {
                 serverRecordCache.removeValue(forKey: key)
@@ -127,154 +74,83 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PsycheChat/cloud-sync-v2/etag-cache.plist")
     }
-    /// Set to true whenever serverRecordCache mutates; cleared after
-    /// flush. Avoids writing on every tiny change.
+    /// Set to true whenever serverRecordCache mutates; cleared after flush.
     var etagCacheDirty: Bool = false
 
-    /// Pending records to upload, accumulated by SyncCore's send() call
-    /// and consumed by the engine's nextRecordZoneChangeBatch delegate.
+    /// Pending records to upload, accumulated by SyncCore's send() call and consumed by the engine's
+    /// nextRecordZoneChangeBatch delegate.
     var pendingRecords: [CKRecord] = []
     var pendingDeletes: [CKRecord.ID] = []
 
-    /// Record names for which we've already attempted the `.unknownItem`
-    /// etag-clear + re-create recovery once. Bounds the recovery to a single
-    /// retry per record per process lifetime so a record that genuinely can't
-    /// be created (e.g. a permanent server rejection masquerading as
-    /// NOT_FOUND) can't re-enter the recreate path every wake and reopen the
-    /// retry loop the recovery is meant to close. [T-icloud-notfound-retry-loop]
+    /// Record names for which the implementation've already attempted the `.unknownItem` etag-clear +
+    /// re-create recovery once.
     var unknownItemRecreateAttempted: Set<String> = []
 
-    /// Continuations resolving back to send()'s caller, keyed by
-    /// recordName so we can fan outcomes back to the SyncOutcome list.
+    /// Continuations resolving back to send()'s caller, keyed by recordName so the implementation can fan
+    /// outcomes back to the SyncOutcome list.
     var pendingOutcomes: [String: SyncOutcome] = [:]
     private var sendCompletion: CheckedContinuation<[SyncOutcome], Error>?
 
-    /// Set during fullFetch / fetchChanges so the inbound delegate can
-    /// accumulate records into a single batch the caller awaits.
+    /// Set during fullFetch / fetchChanges so the inbound delegate can accumulate records into a single
+    /// batch the caller awaits.
     var fetchAccumulator: (records: [PortableRecord], deletes: [SyncRecordID])?
-    /// [T-icloud-sync-tier1-fetch-source-tag] True while the poll tail's
-    /// bare `engine.fetchChanges()` is in flight. That call does NOT go
-    /// through `fetchChanges(trigger:)` and so does not set
-    /// `fetchAccumulator`; without this flag its resulting event would be
-    /// mis-tagged as push/engine and inflate the push-path count that
-    /// Tier 2 relies on.
+    /// True while the poll tail's bare `engine.fetchChanges()` is in flight.
     var pollTailEngineFetchInFlight = false
     private var fetchCompletion: CheckedContinuation<SyncInboundBatch, Error>?
 
-    /// V1 record IDs corresponding to V2 records that have been confirmed
-    /// saved on the server. Drained in batches of `v1DeleteBatchSize` so
-    /// space is reclaimed throughout migration instead of all-at-once at
-    /// phaseV1ZoneDelete (which would temporarily double iCloud usage).
+    /// V1 record IDs corresponding to V2 records that have been confirmed saved on the server.
     var pendingV1Deletions: [CKRecord.ID] = []
     static let v1DeleteBatchSize = 100
-    /// Hard cap on the resident v1-deletion queue. Each entry is a CKRecord.ID
-    /// (plus its CKRecordZone.ID) and there is one per migrated v1 record —
-    /// dominated by Message → so on a large history this array grew to tens of
-    /// thousands of IDs (32k seen in a memgraph), a major resident-memory
-    /// contributor toward jetsam. Overflow past the cap is dropped, not
-    /// retained: the v1 zone is deleted wholesale at end-of-migration
-    /// (`deleteOwnZone`), so any un-reclaimed v1 record is cleaned up there —
-    /// incremental per-record deletion is only a quota optimization during the
-    /// migration window, never correctness-critical. [T-ios-v1delete-queue-cap]
+    /// Hard cap on the resident v1-deletion queue.
     static let pendingV1DeletionsCap = 500
     var v1DeletionsDroppedOverCap = 0
     /// Counters mirrored to UserDefaults for the migration progress UI.
     static let v1DeletedKey = "cloudSync.v2.v1RecordsDeleted"
 
-    /// Runtime-only dedup set for the diagnostic "firstSeen vs repeats"
-    /// split in handleSentRecordZoneChanges. Resets on app launch (we
-    /// don't want a 437k-entry Set persisted to UserDefaults).
-    /// Persistent dedup for pushedCumulative is a separate change.
+    /// Runtime-only dedup set for the diagnostic "firstSeen vs repeats" split in
+    /// handleSentRecordZoneChanges.
     nonisolated(unsafe) static var observedSavedRecordIDs: Set<String> = []
-    /// [OwnEchoSkip transport-level] recordName → timestamp of our last
-    /// successful save. Used by handleFetchedZoneChanges to drop modifications
-    /// whose recordName matches a save we made in the last `echoTTL` seconds —
-    /// CKSyncEngine routinely re-delivers our own writes back to us via the
-    /// changeToken stream, and without filtering they show up as fresh peer
-    /// records, fire cloudSyncDidFetchChanges, and trigger a session reload.
-    /// SyncCore's outbound-side echo map (`recentlyPushedIds`) covers the
-    /// SyncCore.sendOnce path, but CKSyncEngine also self-schedules pushes
-    /// from `state.add(pendingRecordZoneChanges:)` that don't necessarily
-    /// flow through SyncCore — this transport-level mirror catches those too.
+    /// [OwnEchoSkip transport-level] recordName → timestamp of our last successful save.
     var recentlyPushedRecordNames: [String: Date] = [:]
     let recentlyPushedTTL: TimeInterval = 30
     static let v1DeletePendingKey = "cloudSync.v2.v1RecordsDeletePending"
-    /// In-flight guard so concurrent saves don't fire overlapping delete ops.
+    /// In-flight guard so concurrent saves do not fire overlapping delete ops.
     var v1DeleteInFlight: Bool = false
-    /// Consecutive failures in the v1-delete pipeline; pauses retries when
-    /// it hits the cap so a chronic failure doesn't spam the log forever.
+    /// Consecutive failures in the v1-delete pipeline; pauses retries when it hits the cap so a chronic
+    /// failure does not spam the log forever.
     var v1DeleteConsecutiveFailures: Int = 0
     static let v1DeleteFailureCap: Int = 5
-    /// Recent-window fast-path fetch (CKQueryOperation) — runs in
-    /// parallel with CKSyncEngine's token-driven fetch so newly-typed
-    /// peer messages don't have to wait their turn behind a multi-day
-    /// migration backlog. Last successful execution time, persisted so
-    /// we don't re-query the same window after a quick relaunch.
+    /// Recent-window fast-path fetch (CKQueryOperation) - runs in parallel with CKSyncEngine's token-driven
+    /// fetch so newly-typed peer messages do not have to wait their turn behind a multi-day migration
+    /// backlog.
     static let recentFetchLastKey = "cloudSync.v2.recentFetchLastAt"
     /// In-flight guard.
     private var recentFetchInFlight: Bool = false
-    /// Repeating timer that re-runs fetchRecentV2 every recentFetchInterval
-    /// seconds while the engine is up.
+    /// Repeating timer that re-runs fetchRecentV2 every recentFetchInterval seconds while the engine is up.
     private var recentFetchTimer: DispatchSourceTimer?
-    // [T-ios-cloudkit-nsoperation-weak-clear-crash] Each fetchRecentV2 run
-    // fires one CKQuery (records(matching:)) per record type — 10 XPC
-    // round-trips through cloudd, each serializing an NSPredicate. iOS 26.5
-    // CloudKit has an intermittent framework crash where a CKQueryOperation
-    // deallocated inside the XPC reply autorelease-pool drain clears a weak
-    // table at a corrupt 0x1_0000_0000 pointer (EXC_BAD_ACCESS). We can't
-    // fix Apple's framework, but we cut the exposure: poll every 120s
-    // instead of 60s (token-driven CKSyncEngine + silent-push still cover
-    // freshness; this fast-path only trades worst-case active-poll latency
-    // 60s→120s for halving the XPC surface), and back off exponentially on
-    // ANY fetch error (not just server-signalled throttle) so a flaky/
-    // crashing CloudKit layer is given room instead of being hammered.
-    private static let recentFetchInterval: TimeInterval = 120  // 2 min (was 60)
-    private static let recentFetchWindow: TimeInterval = 24 * 60 * 60   // last 24 h
-    /// [T-icloud-inbound-serial-apply] Max 200-row pages an incremental
-    /// (non-full-history) fetchRecentV2 query follows per type: 5000 rows.
+    private static let recentFetchInterval: TimeInterval = 120
+    private static let recentFetchWindow: TimeInterval = 24 * 60 * 60
+    /// Max 200-row pages an incremental (non-full-history) fetchRecentV2 query follows per type: 5000 rows.
     static let incrementalPageCap = 25
 
-    // [T-icloud-fresh-restore-provider-groups] Secrets-zone "config" record
-    // types whose payload is low-volume but long-lived (created once, edited
-    // rarely). The global 24h `recentFetchWindow` is wrong for these on a fresh
-    // device restored from iCloud: the user's providers / model groups were
-    // created months ago, so a `now − 24h` floor never sees them and they stay
-    // invisible. These types instead pull their FULL history (no time floor)
-    // until they have been anchored once via `configTypeAnchoredKey`.
     private static let fullHistoryConfigTypes: Set<String> = [
         "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3",
         "ProviderThinkingRuleV3", "SubAgentV3",
         "ProviderConfigV2", "MCPServerItem", "EnvVarItem", "EnvVarStateItem",
-        // Folders are low-volume config-like records: a fresh device must
-        // pull the full set (a folder created months ago would never fall
-        // inside the 24h window), and sessions arriving before their folder
-        // render as ungrouped until this pull anchors.
         "FolderV2",
     ]
-    /// Per-type "we have completed at least one full-history pull AND the
-    /// consumer was ready to apply it" flag. Until set, the type pulls full
-    /// history every run. Keyed `cloudSync.v2.configAnchored.<type>`.
+    /// Per-type "the implementation have completed at least one full-history pull AND the consumer was
+    /// ready to apply it" flag.
     private static func configTypeAnchoredKey(_ type: String) -> String {
         "cloudSync.v2.configAnchored.\(type)"
     }
-    /// [T-provider-anchor-two-run-confirm] Count fetched by the LAST clean
-    /// full-history pull of an un-anchored type. Anchoring requires TWO
-    /// consecutive clean full-history pulls returning the same count: CK
-    /// queries are eventually consistent, and anchoring on a single
-    /// "successful" pull permanently trusted a snapshot that could be a
-    /// subset — observed on device as a peer's Default Model group never
-    /// arriving because the anchor closed the full-history window before the
-    /// record was visible to the query.
+    /// Count fetched by the LAST clean full-history pull of an un-anchored type.
     private static func configTypeAnchorPendingCountKey(_ type: String) -> String {
         "cloudSync.v2.configAnchorPendingCount.\(type)"
     }
 
-    /// [T-provider-forcesync-v3] Forget the provider types' "history fully
-    /// pulled" anchors (and any pending confirmation counts) so the next
-    /// fetchRecentV2 re-pulls their FULL history. Called by the Providers
-    /// force-sync button — the manual escape hatch for a device whose anchor
-    /// was set from an incomplete (eventually-consistent) pull and whose
-    /// incremental window can therefore never see older-updatedAt records.
+    /// Forget the provider types' "history fully pulled" anchors (and any pending confirmation counts) so
+    /// the next fetchRecentV2 re-pulls their FULL history.
     static func resetProviderConfigAnchors() {
         let types = ["ProviderInstanceV3", "ProviderModelEntryV3",
                      "ProviderModelGroupV3", "ProviderThinkingRuleV3",
@@ -286,61 +162,24 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         logger.info("[iCloudTrace] provider config anchors reset — next fetchRecentV2 pulls full history for \(types.count) types")
     }
     /// Consecutive fetchRecentV2 runs that hit at least one CKQuery error.
-    /// Drives exponential backoff via `retryAfter`; reset to 0 on a clean run.
     private var consecutiveFetchFailures: Int = 0
-    /// Backoff schedule (seconds) indexed by failure count, capped at the
-    /// last entry. ~2min → 5min → 10min → 20min → 30min ceiling.
+    /// Backoff schedule (seconds) indexed by failure count, capped at the last entry. ~2min → 5min → 10min
+    /// → 20min → 30min ceiling.
 
-    // [T-ios-icloud-ckrecordid-nilname-crash] Pre-flight validation for
-    // `CKRecord.ID(recordName:zoneID:)`. iOS 26.6 Beta raises an ObjC
-    // exception (crashing launch via objc_terminate) on empty / whitespace /
-    // out-of-range names; earlier 26.x stable was permissive.
-    //
-    // [T-ios-sessionfile-recordname-overreject] The original guard used an
-    // ASCII letters/digits/_-:. whitelist, assuming every recordName was
-    // `"<type>:<uuid>"`. But SessionFileV2 recordNames embed a file relative
-    // path — `"<type>:<sessionId>:<dir>/<name>"` — so they legitimately
-    // contain `/` and may contain non-ASCII (CJK / emoji) filenames. The
-    // whitelist rejected 100% of SessionFile records, so file sync silently
-    // never drained and peers never received workspace/attachment/browser
-    // files. CloudKit itself accepts a far broader recordName set than the
-    // old whitelist allowed.
-    //
-    // We don't enumerate an allow-list of characters or pin any filename
-    // shape. Instead we reject only what is genuinely illegal — the same
-    // bytes a POSIX pathname forbids (NUL) plus other C0/DEL control
-    // characters — and the CloudKit structural limits (non-empty, ≤255,
-    // no leading `_`, no trailing `:` for the degenerate empty-id row).
-    // Everything else — letters, digits, `/`, `.`, `-`, `_`, spaces, and
-    // any printable Unicode incl. Chinese — passes through.
-    ///
-    /// [T-ckrecordname-length-bytes] The 255 limit is measured in BYTES, so the
-    /// check counts UTF-8 bytes rather than Swift `Characters`. `String.count`
-    /// counts GRAPHEME CLUSTERS, which badly under-counts non-ASCII: a 204-char
-    /// Chinese filename is 612 UTF-8 bytes, and a family emoji (👨‍👩‍👧‍👦, seven
-    /// scalars joined by ZWJ) counts as ONE Character while occupying 25 bytes.
-    /// This is reachable, not theoretical — `SessionFileV2` recordNames embed a
-    /// user-controlled file path (`"<type>:<sessionId>:<dir>/<name>"`) and the
-    /// guard deliberately admits CJK and emoji, so a long non-ASCII filename
-    /// could pass a `count <= 255` test while being several times over the real
-    /// limit.
+    /// The 255 limit is measured in BYTES, so the check counts UTF-8 bytes rather than Swift `Characters`.
     static func isValidCKRecordName(_ name: String) -> Bool {
         guard !name.isEmpty, name.utf8.count <= 255 else { return false }
         if name.hasPrefix("_") { return false }
-        // Reject the degenerate "type:" with empty id — easy to construct
-        // when a dirty row's id column landed as "" instead of NULL.
         if name.hasSuffix(":") { return false }
-        // Control characters (C0 range + DEL) are the only illegal bytes in a
-        // POSIX pathname besides the path separator, which we must keep.
         if name.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {
             return false
         }
         return true
     }
 
-    /// Render a possibly-dirty recordName safely for logs: caps length and
-    /// escapes control / non-printable / non-ASCII bytes so we can grep
-    /// the offender on next repro without spraying user data into logs.
+    /// Render a possibly-dirty recordName safely for logs: caps length and escapes control / non-printable
+    /// / non-ASCII bytes so the implementation can grep the offender on next repro without spraying user
+    /// data into logs.
     static func escapeForLog(_ s: String) -> String {
         let capped = s.count > 64 ? String(s.prefix(64)) + "…" : s
         var out = "\""
@@ -356,12 +195,11 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         return out
     }
 
-    /// IDs the server has rejected with .unknownItem (already deleted) so
-    /// we don't re-queue them indefinitely.
+    /// IDs the server has rejected with .unknownItem (already deleted) so the implementation do not
+    /// re-queue them indefinitely.
     var v1DeleteDropped: Set<String> = []
 
-    /// Most recent CloudKit-issued throttle deadline. Read by SyncCore
-    /// to gate sendNow.
+    /// Most recent CloudKit-issued throttle deadline.
     var retryAfter: Date?
 
     // MARK: - Init
@@ -379,21 +217,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         }
     }
 
-    /// Load persisted etag cache from disk so a fresh launch already
-    /// knows what's on cloud. Avoids re-uploading every record after
-    /// app restart — without this, every record save would round-trip
-    /// "record already exists" → conflict → re-push, doubling traffic.
-    ///
-    /// [T-ios-etag-cache-background-load] Dispatches the decode (the heavy
-    /// part: N × NSKeyedUnarchiver + CKRecord(coder:), measured at ~170ms for
-    /// 4500 entries on iPhone 17 Pro) onto a utility-QoS background queue so
-    /// SyncTransport.start() — and the SwiftUI/scroll runloop that may be
-    /// active in the same instant — never block on it. Cost of starting with
-    /// an empty cache during those few hundred ms is bounded: a record saved
-    /// in that window may hit one `serverRecordChanged` conflict, which the
-    /// existing recovery path handles cleanly (and we merge non-destructively
-    /// below so an engine-written newer entry is never clobbered by the stale
-    /// disk version).
+    /// Load persisted etag cache from disk so a fresh launch already knows what's on cloud.
     private func loadEtagCache() {
         Task.detached(priority: .utility) { [weak self, url = self.etagCacheURL] in
             let (loaded, poisoned, skippedCap, byType) = Self.decodeEtagCache(from: url)
@@ -409,9 +233,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         }
     }
 
-    /// Pure decode, runs on a background queue. Returns the decoded records +
-    /// diagnostic counts; does NOT touch any instance state. The autoreleasepool
-    /// keeps NSKeyedUnarchiver's ObjC intermediates from piling up.
+    /// Pure decode, runs on a background queue.
     nonisolated private static func decodeEtagCache(from url: URL)
         -> (loaded: [CKRecord.ID: CKRecord], poisoned: Int, skippedCap: Int, byType: [String: Int])
     {
@@ -450,10 +272,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         return (loaded, poisoned, skippedCap, byType)
     }
 
-    /// Merge the background-loaded etag cache into the live serverRecordCache
-    /// on the main actor. Non-destructive: entries the engine has ALREADY
-    /// written (a save/fetch between start() and decode completion) carry the
-    /// freshest etag and must win — we only fill in slots that are still nil.
+    /// Merge the background-loaded etag cache into the live serverRecordCache on the main actor.
     @MainActor
     private func applyLoadedEtagCache(
         loaded: [CKRecord.ID: CKRecord],
@@ -476,27 +295,21 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 .map { "\($0.key)=\($0.value)" }
                 .joined(separator: " ")
             logger.info("[SyncTransport] etag cache: loaded \(added) entries (skipped \(poisoned) poisoned, \(skippedCap) over cap=\(Self.serverRecordCacheCap), skipped \(skippedExisting) already-fresh) byType=[\(breakdown)] (background)")
-            if poisoned > 0 || skippedCap > 0 { etagCacheDirty = true } // re-flush trimmed
+            if poisoned > 0 || skippedCap > 0 { etagCacheDirty = true }
         }
     }
 
-    /// Background queue used by flushEtagCacheIfDirty so the per-record
-    /// NSKeyedArchive + plist serialization (can be 5–10MB at scale) does
-    /// not block the main thread between sends.
+    /// Background queue used by flushEtagCacheIfDirty so the per-record NSKeyedArchive + plist
+    /// serialization (can be 5 - 10MB at scale) does not block the main thread between sends.
     nonisolated(unsafe) private static let etagFlushQueue = DispatchQueue(label: "com.psyche.sync.etagFlush", qos: .utility)
     private var etagFlushScheduled: Bool = false
     private static let etagFlushDebounce: TimeInterval = 2.0
 
-    /// Flush dirty etag cache to disk. Coalesces multiple flush requests
-    /// over a short window so back-to-back sends don't each rewrite the
-    /// whole 7MB file. The actual archive + atomic write runs on a
-    /// utility-QoS background queue.
+    /// Flush dirty etag cache to disk.
     private func flushEtagCacheIfDirty() {
         guard etagCacheDirty else { return }
         guard !etagFlushScheduled else { return }
         etagFlushScheduled = true
-        // Snapshot the records up-front on the main actor so background
-        // encoding doesn't race against subsequent mutations.
         let snapshot = serverRecordCache
         let url = etagCacheURL
         etagCacheDirty = false
@@ -522,15 +335,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     func start() async throws {
         guard syncEngine == nil else { return }
         logger.info("[SyncTransport] start STEP=enter")
-        // Restore etag cache before any send; without this, the first
-        // post-launch send rebuilds CKRecords without etags and the
-        // server rejects them all with serverRecordChanged.
         loadEtagCache()
-        // [T-ios-etag-cache-background-load] loadEtagCache dispatched the
-        // decode to a utility queue and returned immediately; the merged
-        // count lands later via applyLoadedEtagCache. We log the in-flight
-        // dispatch here, and the (background)-tagged "loaded N entries"
-        // line lands once the decode completes.
         logger.info("[SyncTransport] start STEP=etagLoadDispatched cacheCount=\(self.serverRecordCache.count) (background decode in flight)")
         let config: CKSyncEngine.Configuration
         if let s = stateSerialization {
@@ -542,25 +347,15 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         let engine = CKSyncEngine(config)
         self.syncEngine = engine
         logger.info("[SyncTransport] start STEP=engineCreated")
-        // Ensure the three zones exist. Idempotent on the engine side.
         engine.state.add(pendingDatabaseChanges: [
             .saveZone(CKRecordZone(zoneID: CKRecordZone.ID(zoneName: Self.sharedZoneName))),
             .saveZone(CKRecordZone(zoneID: CKRecordZone.ID(zoneName: Self.devicesZoneName))),
             .saveZone(CKRecordZone(zoneID: CKRecordZone.ID(zoneName: Self.secretsZoneName))),
         ])
         logger.info("[SyncTransport] start STEP=zonesQueued")
-        // Direct zone create — blocks until server commits. Run BEFORE
-        // any engine.sendChanges so subsequent record saves don't hit
-        // code=10 zoneNotFound. CKSyncEngine's pendingDatabaseChanges
-        // mechanism is async + opaque; modifyRecordZones gives a clean
-        // "the zones exist now" signal.
         logger.info("[SyncTransport] start STEP=ensureZonesExist begin")
         await ensureZonesExist()
         logger.info("[SyncTransport] start STEP=ensureZonesExist done")
-        // Now drive engine to flush pendingDatabaseChanges (the saveZone
-        // entries we queued above). With zones already on cloud the
-        // engine's own attempt is a no-op success, but we still need
-        // this so engine.state knows the saves are done.
         logger.info("[SyncTransport] start STEP=initialSendChanges begin")
         do {
             try await engine.sendChanges()
@@ -570,10 +365,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             logger.warning("[SyncTransport] start STEP=initialSendChanges error code=\(nse.code) desc=\(error.localizedDescription)")
         }
         logger.info("[SyncTransport] start STEP=exit")
-        // Kick the recent-window fast-path immediately, then schedule
-        // a periodic re-run. Independent of CKSyncEngine's token-driven
-        // fetch so newly-typed peer messages don't have to wait behind
-        // a multi-day migration backlog.
         scheduleRecentFetchTimer()
         Task { await fetchRecentV2() }
     }
@@ -593,24 +384,13 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         logger.info("[iCloudTrace] recentFetchTimer scheduled interval=\(Int(Self.recentFetchInterval))s")
     }
 
-    /// Periodic active fetch: ask CKSyncEngine to pull whatever changes
-    /// the server has accumulated since our last token. This is faster
-    /// than waiting for a silent-push notification (which Apple may
-    /// delay or coalesce under throttle). Earlier attempt used a
-    /// CKQueryOperation with `modificationDate > cutoff` predicate, but
-    /// CloudKit rejected with code=12 'Field ___modTime is not marked
-    /// queryable' — that field requires manual schema indexing in the
-    /// CloudKit dashboard which we can't do programmatically.
+    /// Periodic active fetch: ask CKSyncEngine to pull whatever changes the server has accumulated since
+    /// our last token.
     @MainActor
     private func fetchRecentV2() async {
         logger.info("[iCloudTrace] fetchRecentV2 entering")
         guard !recentFetchInFlight else {
             logger.info("[iCloudTrace] fetchRecentV2 skip — already in flight")
-            // Safety net: if a previous run got stuck for any reason
-            // (CK never returning, system suspension, actor deadlock),
-            // force-release the flag after 90s so the next timer cycle
-            // can try again. Without this, one stuck run permanently
-            // disables the fast path.
             return
         }
         if let gate = retryAfter, gate > Date() {
@@ -619,10 +399,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         }
         recentFetchInFlight = true
         defer { recentFetchInFlight = false }
-        // Watchdog: forcibly clear the in-flight guard after 90s in
-        // case of unrecoverable hang. Doesn't cancel the in-flight
-        // CK call (Swift can't kill an awaiting URLSession data task),
-        // but at least lets the next timer cycle start fresh.
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 90_000_000_000)
             await MainActor.run {
@@ -633,87 +409,23 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 }
             }
         }
-        // CK rejects predicates on system __modTime / __createTime
-        // metadata fields ('not marked queryable'); they can only be
-        // indexed via CloudKit Dashboard schema edit. But our v2
-        // schema defines explicit `createdAt` / `updatedAt` custom
-        // fields per record type, and those are queryable + sortable
-        // once the dashboard indexes are in place. Use them.
-        //
-        // Bandwidth optimisation: track per-type last-seen timestamp
-        // so each call only pulls records newer than what we already
-        // saw. First call after install / re-install pulls 24h; steady
-        // state pulls only what's new since the last 30s tick. Saves
-        // ~99% of the bytes vs. naive "always 24h" predicate.
         let now = Date()
-        // Default (high-volume types: sessions / messages / files) cutoff: the
-        // bandwidth-optimised 24h window anchored to the last successful run.
         let defaultCutoff: Date
         if let lastTs = UserDefaults.standard.object(forKey: Self.recentFetchLastKey) as? Double, lastTs > 0 {
-            // 5min slack so a record whose createdAt is just barely
-            // before our cursor still gets caught (clock skew, write
-            // ordering on server side).
             defaultCutoff = max(Date(timeIntervalSince1970: lastTs - 300), now.addingTimeInterval(-Self.recentFetchWindow))
         } else {
             defaultCutoff = now.addingTimeInterval(-Self.recentFetchWindow)
         }
-        // [T-icloud-fresh-restore-provider-groups] Per-type cutoff: a config
-        // type that hasn't been anchored yet (fresh device / never successfully
-        // applied) pulls its FULL history so months-old providers/groups are not
-        // missed by the 24h floor. `cutoffFor` returns the right floor per type.
         func cutoffFor(_ type: String) -> Date {
             if Self.fullHistoryConfigTypes.contains(type) {
                 if !UserDefaults.standard.bool(forKey: Self.configTypeAnchoredKey(type)) {
                     return .distantPast
                 }
-                // [T-provider-anchor-two-run-confirm] Anchored config types get
-                // a 7-DAY overlap instead of the high-volume types' 24h/5min
-                // window. These are low-volume (tens of instances/groups, ~1k
-                // entries at most), so the wide window costs almost nothing —
-                // and it absorbs clock skew, delayed pushes and CK indexing
-                // lag that the tight window turned into permanently-missed
-                // records.
                 return min(defaultCutoff, now.addingTimeInterval(-7 * 24 * 3600))
             }
             return defaultCutoff
         }
-        // (recordType, fieldName) — use createdAt where present, else
-        // updatedAt for records that have no createdAt.
-        //
-        // Any record type added here MUST have the chosen sort key
-        // (createdAt or updatedAt) marked queryable + sortable in the
-        // CloudKit Dashboard schema, otherwise the CKQuery for that
-        // type fails with "field not queryable" and is logged below.
-        // EnvVarV2 (legacy whole-file) is deliberately excluded —
-        // builder no longer emits it and migration cleans it up.
-        // SyncDeviceV2 is excluded — device records have their own
-        // bootstrap path; polling them every 30s would be wasteful.
-        //
-        // [T-icloud-fetchrecent-secrets-zone] Each type is queried against
-        // ITS OWN zone via zoneByRecordType, not a single hardcoded shared
-        // zone. Secrets-zone types (ProviderConfigV2, EnvVarItem, the three
-        // Provider*V3 records, MCPServersV2) live in psyche-secrets; the old
-        // code hardcoded psyche-shared for every query, so those types always
-        // came back count=0 inbound — provider/model-entry/MCP changes from a
-        // peer device never arrived (the CKSyncEngine token path did not cover
-        // them either). ProviderModelEntryV3 / ProviderModelGroupV3 carry only
-        // updatedAt (no createdAt), so sort all V3 types by updatedAt.
         let typesAndKeys: [(String, String)] = [
-            // [T-icloud-session-poll-by-updatedat] SessionV2 is polled by
-            // updatedAt, not createdAt. A session row changes every time a
-            // turn finishes (updated_at, last-message preview, title), but
-            // its createdAt never moves, so `createdAt > cutoff` can only
-            // ever return sessions CREATED inside the window — an existing
-            // session's updates were invisible to the poll and reached a peer
-            // only if CKSyncEngine's token fetch happened to deliver them.
-            // Observed 2026-09-19: .6 server-saved SessionV2:F163A506 twice
-            // (20:38:10, 20:38:30); .2 polled SessionV2 three times after
-            // that and got 0 rows, so its home list kept the 11:00 preview
-            // while all 277 messages had arrived. MessageV2 / CompactMarkerV2
-            // stay on createdAt: they are immutable by id and numerous, and
-            // an edit to an old message is carried by its own updatedAt LWW
-            // once fetched — but they are fetched by creation, which is what
-            // a "recent" window means for them.
             ("SessionV2", "updatedAt"),
             ("MessageV2", "createdAt"),
             ("CompactMarkerV2", "createdAt"),
@@ -726,13 +438,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             ("ProviderModelGroupV3", "updatedAt"),
             ("ProviderThinkingRuleV3", "updatedAt"),
             ("SubAgentV3", "updatedAt"),
-            // [T-icloud-unknown-type-backoff] MCPServersV2 is deliberately NOT
-            // polled. Its outbound path was dead from day one (never in the
-            // v2SyncRecordTypes whitelist — see cb9152c6e), so no device has
-            // ever saved one and CloudKit's just-in-time schema has no such
-            // type: every query returned code 11 unknownItem. The inbound
-            // merger and zone mapping stay so a record could still be read
-            // if one ever appeared, but nothing asks for it any more.
             ("MCPServerItem", "updatedAt"),
             ("EnvVarItem", "updatedAt"),
             ("EnvVarStateItem", "updatedAt"),  // [T-envvar-disable]
@@ -743,22 +448,10 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         var totalFetched = 0
         var byType: [String: Int] = [:]
         var portables: [PortableRecord] = []
-        // [T-ios-cloudkit-nsoperation-weak-clear-crash] Track whether any
-        // per-type CKQuery threw this run, to drive exponential backoff below.
         var fetchHadError = false
-        // [T-icloud-provider-anchor-per-type] Track WHICH types failed this run.
-        // A full-history config type must anchor as soon as ITS OWN pull
-        // succeeds — gating anchoring on the batch-wide `fetchHadError` meant a
-        // failure in ANY type (e.g. a transient backoff on another record type)
-        // prevented provider types from ever anchoring, so they re-pulled their
-        // entire history every cold start (the full 700+-record fetchRecentV2 +
-        // apply storm behind the scroll stalls). Anchor per-type instead.
         var typesWithError: Set<String> = []
         let registry = SyncableTypeRegistry.shared
         for (type, dateKey) in typesAndKeys {
-            // Resolve the type's home zone; fall back to the shared zone for
-            // any type not explicitly mapped (keeps behavior safe if a new
-            // type is added to the poll list before the zone map).
             let zoneName = Self.zoneByRecordType[type] ?? Self.sharedZoneName
             let zoneID = CKRecordZone.ID(zoneName: zoneName)
             let cutoff = cutoffFor(type)
@@ -766,34 +459,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             let predicate = NSPredicate(format: "\(dateKey) > %@", cutoff as NSDate)
             let query = CKQuery(recordType: type, predicate: predicate)
             query.sortDescriptors = [NSSortDescriptor(key: dateKey, ascending: false)]
-            // [T-ios-fetchrecent-main-thread] Run the CKQuery network round-trip
-            // + decode on a background task. This function is @MainActor (it
-            // touches recentFetchInFlight / serverRecordCache / etc.), so a
-            // naked `await records(matching:)` resumed on the main thread and
-            // unpacked all matchResults there too — and we make 10 of these per
-            // fetchRecentV2 cycle (every 120s post-sync-start). DecelDisplay
-            // Link traced ~125ms scroll-deceleration drops directly to this
-            // burst. Hopping to Task.detached for the await + decode keeps the
-            // main thread idle through each CK round-trip; we only return back
-            // to the actor with the cheap [(CKRecord.ID, CKRecord, Portable?)]
-            // result list, then mutate state in a tight loop.
             let db = container.privateCloudDatabase
-            // [T-icloud-fresh-restore-provider-groups] A full-history pull
-            // (fresh device, cutoff=.distantPast) must follow queryCursor to
-            // completion: a single page is capped at 200 records, but a power
-            // user can have far more model entries than that (e.g. OpenRouter
-            // ships 300+), and silently truncating to 200 would drop the rest —
-            // including model-group members.
-            //
-            // [T-icloud-inbound-serial-apply] Incremental windows follow the
-            // cursor too, up to `incrementalPageCap` pages. They used to stop at
-            // the first 200 rows, and because the query sorts NEWEST first, a
-            // busy window silently lost its OLDEST rows — then the cursor
-            // commit moved the next window past them, so the poll never saw
-            // them again. Withholding the cursor instead would not help: the
-            // next poll re-runs the same newest-first query and gets the same
-            // 200 rows. Paging costs nothing in the common case (one page, no
-            // queryCursor) and is bounded by the ≤24 h window plus the cap.
             let paginate = (cutoff == .distantPast)
             let pageCap = paginate ? Int.max : Self.incrementalPageCap
             let outcome: Result<(rows: [(CKRecord, PortableRecord?)], truncated: Bool), Error>
@@ -810,8 +476,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                     while true {
                         for (_, recResult) in result.matchResults {
                             if case .success(let rec) = recResult {
-                                // toPortable is nonisolated — safe to call off-actor.
-                                // Reads only rec + registry, no instance mutable state.
                                 let p = self.toPortable(rec, registry: registry)
                                 rows.append((rec, p))
                             }
@@ -830,10 +494,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             case .success(let page):
                 let rows = page.rows
                 if page.truncated {
-                    // Pathological volume (more than incrementalPageCap pages in
-                    // one window). The oldest rows beyond the cap are left to
-                    // CKSyncEngine's token fetch; say so instead of dropping
-                    // them silently.
                     logger.warning("[iCloudTrace] fetchRecentV2 type=\(type) hit the \(Self.incrementalPageCap)-page cap (\(rows.count) rows) — older rows in this window are left to the token fetch")
                 }
                 for (rec, p) in rows {
@@ -843,51 +503,10 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                     etagCacheDirty = true
                     if let p { portables.append(p) }
                 }
-                // [T-sync-trace-log-volume] The per-type success lines are gone.
-                //
-                // They were added for T-icloud-fresh-restore-provider-groups
-                // (1e4c74aad, 2026-06-15) to prove whether providers/groups
-                // actually arrived from CloudKit; that bug was fixed in
-                // 1e5f816a5 and the scaffolding stayed. Their information is
-                // fully contained in the summary this same function already
-                // emits at the end of the pass:
-                //
-                //   fetchRecentV2 ok total=226 byType=[EnvVarItem=1
-                //   ProviderConfigV2=1 ProviderInstanceV3=21
-                //   ProviderModelEntryV3=200 …] window=86400s
-                //
-                // …which names every type and its count in ONE line, instead of
-                // two or three lines per type per cycle. Measured on a sampled
-                // device log: 18 types, 34 such lines, every count also present
-                // in the summary.
-                //
-                // Failures are untouched — the `.failure` branch below and the
-                // "NOT anchoring … this type's pull errored" line still report
-                // per type, which is where per-type detail earns its place.
                 break
             case .failure(let error):
                 let nse = error as NSError
                 let ck = error as? CKError
-                // [T-icloud-unknown-type-backoff] A per-type CKQuery that fails
-                // with `.unknownItem` ("Did not find record type") is not a
-                // fetch failure: CloudKit creates a record type only when the
-                // first record of that type is SAVED, so a type no device has
-                // written yet simply does not exist. Semantically that is
-                // "zero records", identical to a successful empty query.
-                //
-                // It used to be counted as an error, which fed the exponential
-                // backoff below — and because such a type errors on EVERY run,
-                // the streak could never reset. Observed on two devices for a
-                // whole day: `ProviderThinkingRuleV3` (the user has no thinking
-                // rules) tripped the 1800s cap on both, `fetchRecentV2
-                // recovered` never fired, and — since `retryAfter` also gates
-                // sends — provider changes sat unsent for 13 minutes at a time.
-                // Zero `retryAfterSeconds` from Apple all day: the throttle was
-                // entirely self-inflicted.
-                //
-                // Log at info, once per run, and move on. Not marking the type
-                // in `typesWithError` is deliberate: an empty type has nothing
-                // to anchor past, so anchoring it as "pulled clean" is correct.
                 if ck?.code == .unknownItem {
                     logger.info("[iCloudTrace] fetchRecentV2 type=\(type) not in schema yet (no record of this type has ever been saved) — treating as empty")
                     continue
@@ -904,31 +523,12 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 continue
             }
         }
-        // [T-icloud-sync-tier1-cursor-after-apply] The cursor used to be
-        // stamped HERE — before a single fetched record reached SyncCore.
-        // A kill between this line and the end of apply lost the batch for
-        // good once it aged past the 5-min slack. It is now committed by
-        // `commitRecentFetchCursor` from the LAST chunk's onApplied.
         let fetchStampForCursor = Date().timeIntervalSince1970
-        // [T-icloud-fresh-restore-provider-groups] Anchor each full-history
-        // config type so it stops re-pulling its whole history — but ONLY once
-        // its consumer is actually ready to APPLY what we fetched. The V3
-        // provider/group/entry mergers `guard let db = ProviderConfigStore.db`
-        // and silently drop records while the SQLite store is still opening
-        // (async Task.detached on a fresh device). If we anchored now, those
-        // dropped records would never be re-pulled (the cursor advanced past
-        // them). So gate the three provider V3 types + ProviderConfigV2 on the
-        // provider DB being open; other config types anchor on a clean run.
         let providerDBReady = ProviderConfigStore.shared.db != nil
         let providerGatedTypes: Set<String> = [
             "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3", "ProviderConfigV2",
             "ProviderThinkingRuleV3",
         ]
-        // [T-icloud-provider-anchor-per-type] Anchor each full-history type on
-        // ITS OWN successful pull (no error for THAT type), not on a clean batch.
-        // A transient failure in an unrelated type no longer blocks provider
-        // types from anchoring, so they stop re-pulling their whole history every
-        // cold start.
         for type in Self.fullHistoryConfigTypes
         where !UserDefaults.standard.bool(forKey: Self.configTypeAnchoredKey(type)) {
             if typesWithError.contains(type) {
@@ -939,14 +539,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 logger.info("[iCloudTrace] fetchRecentV2 NOT anchoring \(type) — provider DB not open yet, will re-pull full history next run")
                 continue
             }
-            // [T-provider-anchor-two-run-confirm] CK queries are eventually
-            // consistent: one clean pull can still return a SUBSET, and
-            // anchoring on it permanently hides the missed records behind the
-            // incremental window. Require two consecutive clean full-history
-            // pulls with the SAME count before trusting the snapshot. Costs
-            // one extra full-history query per type on a fresh device (low
-            // volume, and the second run's applies all hit the updatedAt
-            // guard); the steady-state incremental path is unchanged.
             let fetchedThisRun = byType[type] ?? 0
             let pendingKey = Self.configTypeAnchorPendingCountKey(type)
             if let prev = UserDefaults.standard.object(forKey: pendingKey) as? Int,
@@ -962,21 +554,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         let breakdown = byType.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         logger.info("[iCloudTrace] fetchRecentV2 ok total=\(totalFetched) byType=[\(breakdown)] window=\(Int(Self.recentFetchWindow))s")
         if !portables.isEmpty, let h = observeHandler {
-            // Slice into 50-record chunks (same as token-driven path). The
-            // cursor is committed by the last chunk's completion; earlier
-            // chunks carry no completion. [T-icloud-inbound-serial-apply]
-            // SyncCore chains every processInbound task onto the previous one
-            // (`inboundTail`), so slices apply strictly in hand-off order and
-            // "last chunk applied" implies all earlier chunks applied. It did
-            // NOT hold before that change: one independent task per slice
-            // interleaved at every await.
-            // A run in which ANY per-type query failed must not advance the
-            // cursor: that type's records were never fetched, and moving
-            // past them would hide them until the 24 h window is forced. The
-            // pre-change code stamped unconditionally — that was a second,
-            // quieter way to lose a batch. `.unknownItem` (type not in
-            // schema) does not set fetchHadError, so an empty type still
-            // lets the cursor advance.
             let commitAllowed = !fetchHadError
             let chunk = 50
             var i = 0
@@ -992,11 +569,8 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 logger.info("[iCloudTrace] fetchRecentV2 cursor NOT advanced — a per-type query failed this run; will re-pull from the previous cursor")
             }
         } else if !fetchHadError {
-            // Nothing to apply and nothing failed: the fetch itself is the
-            // whole unit of work.
             commitRecentFetchCursor(fetchStampForCursor)
         }
-        // Also poke CKSyncEngine to keep its token catching up.
         if let engine = syncEngine {
             pollTailEngineFetchInFlight = true
             defer { pollTailEngineFetchInFlight = false }
@@ -1016,24 +590,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 }
             }
         }
-        // [T-ios-cloudkit-nsoperation-weak-clear-crash] Exponential backoff on
-        // any fetch error this run (per-type CKQuery or token-fetch). A flaky
-        // CloudKit layer — the iOS 26.5 XPC/CKQuery dealloc crash window often
-        // coincides with connection errors — gets progressively more breathing
-        // room via `retryAfter` instead of being polled hard every cycle.
-        // Server-signalled retryAfterSeconds above already sets a floor; this
-        // ensures even errors WITHOUT a retryAfter hint back off. A fully
-        // clean run resets the streak so steady-state latency is unaffected.
-        // [T-icloud-sync-tier2-apple-retry-only] No app-invented backoff.
-        // The schedule that used to live here ([120, 300, 600, 1200, 1800])
-        // fired on ANY per-type failure and, because two record types
-        // failed on every run, parked both test devices at the 1800 s cap
-        // for a whole day while Apple sent zero `retryAfterSeconds`. Apple's
-        // own guidance: honour `CKErrorRetryAfterKey` when the server sends
-        // it (it is applied above, per failing type, and by CKSyncEngine for
-        // its own operations), and otherwise let the next scheduled fetch
-        // try again. The 120 s poll is already the retry cadence. The
-        // failure streak is kept as a counter for the log only.
         if fetchHadError {
             consecutiveFetchFailures += 1
             logger.warning("[iCloudTrace] fetchRecentV2 had errors this run (streak=\(consecutiveFetchFailures)); next attempt on the regular cadence" + (retryAfter.map { " or after server retryAfter \($0)" } ?? ""))
@@ -1044,23 +600,11 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     }
 
     /// Per-session CKQuery returning portables WITHOUT applying them.
-    /// Caller (ChatStore.forcePullSession) decides whether to commit
-    /// the swap based on what cloud returned. Queries MessageV2,
-    /// CompactMarkerV2, and SessionV2 with `sessionId == X` (and
-    /// `id == X` for SessionV2 since the parent record uses `id`).
-    /// Bypasses the 24h time window of fetchRecentV2.
     func fetchSessionPortables(sessionId: String) async throws -> [PortableRecord] {
         let zoneID = CKRecordZone.ID(zoneName: Self.sharedZoneName)
         let registry = SyncableTypeRegistry.shared
         var portables: [PortableRecord] = []
         var byType: [String: Int] = [:]
-        // T-forcepull-id-field: SessionV2 has no user-defined `id` field —
-        // the row id is encoded into the CKRecord's recordName, while the
-        // queryable field is `sessionId` (see SyncedSession in
-        // SyncedTypes.swift: fields[F.string("sessionId", \.id)]).
-        // Querying `id == X` returns CloudKit "Unknown field 'id'" and
-        // aborts the whole Force Pull. Match the same `sessionId` field
-        // used by MessageV2/CompactMarkerV2.
         let typesAndPredicate: [(String, NSPredicate)] = [
             ("SessionV2", NSPredicate(format: "sessionId == %@", sessionId)),
             ("MessageV2", NSPredicate(format: "sessionId == %@", sessionId)),
@@ -1087,10 +631,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                             }
                         }
                     }
-                    // Follow the query cursor: a long session easily exceeds
-                    // one page (maximumResults), and stopping at page 1 would
-                    // make force-pull commit a wipe-and-replay missing the
-                    // older half of the conversation.
                     guard let cursor = result.queryCursor else { break }
                     result = try await container.privateCloudDatabase.records(
                         continuingMatchFrom: cursor,
@@ -1109,9 +649,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         return portables
     }
 
-    /// Direct CKDatabase zone-create that completes only when the
-    /// server has actually committed the zone. Uses CKModifyRecordZonesOperation
-    /// because CKSyncEngine doesn't expose a "wait for zone create" hook.
+    /// Direct CKDatabase zone-create that completes only when the server has actually committed the zone.
     private func ensureZonesExist() async {
         logger.info("[SyncTransport] ensureZonesExist: starting modifyRecordZones")
         let zones = [Self.sharedZoneName, Self.devicesZoneName, Self.secretsZoneName]
@@ -1156,25 +694,13 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     func send(_ batch: SyncOutboundBatch, trigger: SyncSendTrigger) async throws -> [SyncOutcome] {
         guard let engine = syncEngine else { throw SyncTransportError.notStarted }
-        // H2 fix: refuse overlapping sends rather than clobbering the
-        // pending continuation (the first awaiter would hang forever).
-        // SyncCore's isSending guard makes this rare, but migration +
-        // observe-driven schedule can interleave under suspension points.
         if sendCompletion != nil {
             throw SyncTransportError.sendInFlight
         }
 
-        // Reset pendingRecords/Deletes from any prior failed-and-not-drained
-        // send. The CKSyncEngine state.add below uses recordIDs (deduped by
-        // the engine), but pendingRecords is the actual CKRecord array we
-        // hand the delegate — leaving stale entries here causes "You can't
-        // save the same record twice" permanent failures when the same
-        // record is rebuilt on a subsequent send.
         pendingRecords.removeAll()
         pendingDeletes.removeAll()
 
-        // Convert PortableRecord → CKRecord, accumulate into pendingRecords
-        // for the delegate's nextRecordZoneChangeBatch call.
         var ckIds: [CKRecord.ID] = []
         var seenIDs: Set<String> = []
         for portable in batch.records {
@@ -1184,18 +710,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             }
             let zoneID = CKRecordZone.ID(zoneName: zoneName)
             let recordName = "\(portable.id.type):\(portable.id.id)"
-            // Defensive: skip duplicate IDs within the same batch. CloudKit
-            // rejects the entire batch with permanent "You can't save the
-            // same record twice" if duplicates slip through.
             if !seenIDs.insert(recordName).inserted { continue }
-            // [T-ios-icloud-ckrecordid-nilname-crash] Validate recordName
-            // before handing to CloudKit. iOS 26.6 Beta's
-            // `-[CKRecordID initWithRecordName:zoneID:]` raises an ObjC
-            // exception (and crashes launch — caught only at libc++abi
-            // terminate) on empty / whitespace / out-of-range names; the
-            // 26.x stable releases were more permissive. Skip the bad
-            // record and log the (escaped) name so a future log capture
-            // can surface the dirty data without exposing user content.
             guard Self.isValidCKRecordName(recordName) else {
                 logger.warning("[SyncTransport] skipping invalid recordName for save: \(Self.escapeForLog(recordName)) type=\(portable.id.type)")
                 continue
@@ -1218,7 +733,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 logger.error("[SyncTransport] CKRecord.ID threw for save recordName \(Self.escapeForLog(recordName)) type=\(portable.id.type) — skipping")
                 continue
             }
-            // Reuse server record (preserves system fields + unknown fields)
             let ck = serverRecordCache[recordID] ?? CKRecord(recordType: portable.id.type, recordID: recordID)
             applyPortable(portable, to: ck)
             pendingRecords.append(ck)
@@ -1231,15 +745,10 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             }
             let zoneID = CKRecordZone.ID(zoneName: zoneName)
             let recordName = "\(d.type):\(d.id)"
-            // [T-ios-icloud-ckrecordid-nilname-crash] Same validation as the
-            // save loop above — a dirty deletion row with an empty id must
-            // not be allowed to reach `CKRecord.ID(recordName:zoneID:)`.
             guard Self.isValidCKRecordName(recordName) else {
                 logger.warning("[SyncTransport] skipping invalid recordName for delete: \(Self.escapeForLog(recordName)) type=\(d.type)")
                 continue
             }
-            // [T-ckrecordname-defense-in-depth] Same shape as the save loop
-            // above — synchronous body, so the @try frame survives.
             var recordIDOpt: CKRecord.ID?
             let recordIDOk = noff_try_objc {
                 recordIDOpt = CKRecord.ID(recordName: recordName, zoneID: zoneID)
@@ -1277,8 +786,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                             }
                         }
                     }
-                    // Enumerate CKPartialErrorsByItemID — that's where
-                    // per-record failure detail lives for code=.partialFailure.
                     if let partials = nse.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error] {
                         var byCode: [Int: Int] = [:]
                         var firstSamples: [String] = []
@@ -1293,15 +800,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                     } else {
                         logger.error("[SyncTransport] no CKPartialErrorsByItemID; userInfo keys=\(Array(nse.userInfo.keys))")
                     }
-                    // On hard server-side throttle (requestRateLimited /
-                    // serviceUnavailable / batchRequestFailed), drop the
-                    // unsent record intents from engine.state so the next
-                    // sendChanges does NOT retry the same stale batch.
-                    // SyncCore will requery dirty rows next round and
-                    // pick whatever's currently highest-priority — newly
-                    // typed messages then jump ahead of the migration
-                    // backlog instead of being stuck behind a permanently-
-                    // throttled SessionV2=200 batch.
                     if let ckCode = ck?.code,
                        ckCode == .requestRateLimited
                         || ckCode == .serviceUnavailable
@@ -1310,55 +808,33 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                         || ckCode == .networkFailure {
                         await self?.dropUnsentPending(error: error)
                     }
-                    // partialFailure / serviceUnavailable / other engine-
-                    // wide errors still mean the per-record .sentRecordZoneChanges
-                    // delegate may have already populated pendingOutcomes
-                    // for the records that *did* finish (save / fail /
-                    // conflict). Don't drop those — return them through
-                    // the normal completion path so SyncCore clears
-                    // dirty for successes and preserves dirty for
-                    // failures.
                     await self?.completeSendDespiteError(error)
                 }
             }
         }
     }
 
-    /// Throw away the saveRecord intents the engine still has queued
-    /// (i.e. the batch we just tried to send and CK rate-limited /
-    /// rejected at the engine level). Without this CKSyncEngine keeps
-    /// retrying the same stale batch every time the throttle window
-    /// expires, blocking newly-marked dirty rows from ever getting a
-    /// turn. SyncCore will requery sync_dirty_records next round and
-    /// rebuild the batch by current priority order.
+    /// Throw away the saveRecord intents the engine still has queued (i.e. the batch the implementation
+    /// just tried to send and CK rate-limited / rejected at the engine level).
     @MainActor
     private func dropUnsentPending(error: Error) {
         guard let engine = syncEngine else { return }
-        // Records that already have a pendingOutcome were processed
-        // per-record by `sentRecordZoneChanges` — don't strip those
-        // (their outcome will be applied normally). Drop the rest.
         let keep = Set(pendingOutcomes.keys)
         let stale = pendingRecords.filter { !keep.contains($0.recordID.recordName) }
         guard !stale.isEmpty else { return }
         let intents: [CKSyncEngine.PendingRecordZoneChange] = stale.map { .saveRecord($0.recordID) }
         engine.state.remove(pendingRecordZoneChanges: intents)
-        // Also clear our own mirror so the delegate's nextRecordZoneChangeBatch
-        // doesn't try to re-emit them.
         pendingRecords.removeAll { !keep.contains($0.recordID.recordName) }
         logger.warning("[SyncTransport] dropped \(stale.count) unsent pending intents after throttle so SyncCore can re-prioritize next batch")
     }
 
-    /// Used when engine.sendChanges() throws but we still received some
-    /// per-record outcomes through `.sentRecordZoneChanges`. Resume the
-    /// caller with whatever outcomes we have rather than treating the
-    /// whole batch as lost.
+    /// Used when engine.sendChanges() throws but the implementation still received some per-record outcomes
+    /// through `.sentRecordZoneChanges`.
     private func completeSendDespiteError(_ error: Error) {
         let outcomes = Array(pendingOutcomes.values)
         pendingOutcomes.removeAll()
         flushEtagCacheIfDirty()
         if outcomes.isEmpty {
-            // No partial outcomes — propagate the error so SyncCore can
-            // schedule a retry without applying anything.
             sendCompletion?.resume(throwing: error)
         } else {
             logger.warning("[SyncTransport] iCloud send error preserved \(outcomes.count) partial outcomes")
@@ -1404,9 +880,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     }
 
     func fullFetch(trigger: SyncFetchTrigger) async throws -> SyncInboundBatch {
-        // H5: resume any in-flight send/fetch awaiters with an error
-        // before tearing down the engine, otherwise their continuations
-        // are silently abandoned (caller hangs forever).
         if let cont = sendCompletion {
             cont.resume(throwing: SyncTransportError.notStarted)
             sendCompletion = nil
@@ -1419,7 +892,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         pendingDeletes.removeAll()
         pendingOutcomes.removeAll()
         fetchAccumulator = nil
-        // Reset state.bin so the next fetch re-fetches everything.
         stateSerialization = nil
         try? FileManager.default.removeItem(at: stateURL)
         syncEngine = nil
@@ -1452,9 +924,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     // MARK: - PortableRecord → CKRecord
 
     /// Write metadata-known fields from a PortableRecord onto a CKRecord.
-    /// Fields the local schema doesn't know about are LEFT UNTOUCHED on
-    /// the CKRecord. Combined with the serverRecordCache reuse above,
-    /// this is what makes write-back forward-compatible (§3.6.4).
     func applyPortable(_ portable: PortableRecord, to record: CKRecord) {
         for (key, value) in portable.fields {
             switch value {
@@ -1462,7 +931,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 record[key] = nil
             case .string(let s):
                 if let n = portable.fields[key + "_inlineSize"], case .int(let size) = n, size > Self.assetInlineThreshold {
-                    // Caller flagged this as oversize; route via asset.
                     if let url = portable.assets[key]?.fileURL {
                         record[key] = nil
                         record[key + "Asset"] = CKAsset(fileURL: url)
@@ -1480,28 +948,19 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             case .json(let s):   record[key] = s as CKRecordValue
             }
         }
-        // Asset fields registered in `assets` (e.g. SessionFile asset,
-        // Skill bundleZip) — written even when no string field exists.
         for (key, asset) in portable.assets {
-            // Skip keys we already routed inline above.
             if portable.fields[key] != nil { continue }
             record[key] = CKAsset(fileURL: asset.fileURL)
             record[key + "_size"] = asset.size as CKRecordValue
             if let mime = asset.mimeType { record[key + "_mime"] = mime as CKRecordValue }
         }
-        // Schema metadata — readable by old / new clients alike.
         record["syncSchemaVersion"] = portable.schemaVersion as CKRecordValue
         if let mcv = portable.minimumCompatibleVersion {
             record["syncMinimumCompatibleVersion"] = mcv as CKRecordValue
         }
     }
 
-    /// Reverse direction: CKRecord → PortableRecord. Fields the local
-    /// schema declares are placed in `fields`; everything else lands in
-    /// `unknownFields` so write-back preserves them.
-    /// [T-ios-fetchrecent-main-thread] Marked `nonisolated` so fetchRecentV2's
-    /// detached decode task can call it without hopping back to the MainActor.
-    /// Reads only the CKRecord + registry (no instance state), so this is safe.
+    /// Reverse direction: CKRecord → PortableRecord.
     nonisolated func toPortable(_ record: CKRecord, registry: SyncableTypeRegistry) -> PortableRecord? {
         guard let metadata = registry.metadata(for: record.recordType) else { return nil }
         let knownKeys = metadata.knownCloudKeys
@@ -1509,10 +968,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         var unknown: [String: PortableFieldValue] = [:]
         var assets: [String: PortableAsset] = [:]
         for key in record.allKeys() {
-            // CloudKit reserves leading-underscore field names as system
-            // fields and rejects writes; v2 schema-meta fields use a
-            // visible prefix instead. Skip them so they don't end up in
-            // fields/unknownFields and confuse the round-trip.
             if key == "syncSchemaVersion" || key == "syncMinimumCompatibleVersion" { continue }
             let value = record[key]
             if let asset = value as? CKAsset, let url = asset.fileURL {

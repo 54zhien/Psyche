@@ -1,14 +1,6 @@
 import Foundation
 
-/// [T-crash-diag-export] Builds the crash-diagnostics bundle a user / tester
-/// sends after an unexpected exit: breadcrumbs of earlier runs, the minimal
-/// signal contexts, MetricKit JSON, the current run's breadcrumbs (fixed page
-/// and resource slots included) and the last ~2 MB of the log - all passed
-/// through LogRedaction before they are written.
-///
-/// Foundation only (no UIKit, no app singletons): the caller hands in the
-/// sources, so PsycheTests/Standalone/CrashDiagnosticsExportTests.swift can run
-/// it as shipped.
+/// Builds the crash-diagnostics bundle a user / tester sends after an unexpected exit.
 enum CrashDiagnosticsExport {
     /// How much of the newest log goes into the bundle.
     static let logTailBytes = 2 * 1024 * 1024
@@ -30,7 +22,6 @@ enum CrashDiagnosticsExport {
     }
 
     /// Writes every source (sanitised) under `root`, plus a manifest README.
-    /// Returns the relative paths written.
     @discardableResult
     static func writeBundle(_ sources: [Source], into root: URL, header: String) throws -> [String] {
         let fm = FileManager.default
@@ -65,8 +56,8 @@ enum CrashDiagnosticsExport {
         return text
     }
 
-    /// Zips `folder` into `destination` with the system's own archiver
-    /// (NSFileCoordinator .forUploading) - no third-party code.
+    /// Zips `folder` into `destination` with the system's own archiver (NSFileCoordinator .forUploading) -
+    /// no third-party code.
     static func zip(folder: URL, to destination: URL) throws {
         var coordinatorError: NSError?
         var copyError: Error?

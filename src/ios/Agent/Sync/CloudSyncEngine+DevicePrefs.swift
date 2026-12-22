@@ -15,14 +15,12 @@ extension CloudSyncEngine {
     }
 
     /// Enable or disable syncing FROM a specific remote device.
-    /// When enabling for the first time, defaults Sessions to on.
     func setDeviceSyncEnabled(_ deviceId: String, enabled: Bool) {
         let ud = UserDefaults.standard
         let key = "cloudSync.device.\(deviceId).enabled"
         let wasEverSet = ud.object(forKey: key) != nil
         ud.set(enabled, forKey: key)
 
-        // First time enabling: default Sessions + Skills to true, Providers to false
         if enabled && !wasEverSet {
             ud.set(true, forKey: "cloudSync.device.\(deviceId).syncSessions")
             ud.set(true, forKey: "cloudSync.device.\(deviceId).syncSkills")

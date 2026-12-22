@@ -1,21 +1,13 @@
 import XCTest
 @testable import Psyche
 
-/// [T-backup-thinking-rules] User-authored thinking rules used to be dropped by
-/// backup entirely: they live in their own table (`provider_thinking_rules`),
-/// not in `ProviderConfig`, and `exportProviders` only serialized the config
-/// object. Restoring therefore lost exactly the settings a user had gone out of
-/// their way to author — including the custom request-body parameters carried
-/// opaquely in `wire_format_json` (`extraBodyToggle` and friends).
-///
-/// These tests pin the record's round trip. The wire-format payload is the
-/// part that matters most: the whole design stores it as one opaque JSON
-/// column so a new format case needs no migration, so the backup must carry it
-/// through byte-identically rather than re-encoding it.
+/// User-authored thinking rules used to be dropped by backup entirely: they live in their own table
+/// (`provider_thinking_rules`), not in `ProviderConfig`, and `exportProviders` only serialized the
+/// config object.
 final class BackupThinkingRulesRoundTripTests: XCTestCase {
 
-    /// Mirrors the exporter/importer pair: JSONL envelope + the `.iso8601` date
-    /// strategy both sides configure.
+    /// Mirrors the exporter/importer pair: JSONL envelope + the `.iso8601` date strategy both sides
+    /// configure.
     private func roundTrip(_ record: BackupThinkingRuleRecord) throws -> BackupThinkingRuleRecord {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -28,8 +20,8 @@ final class BackupThinkingRulesRoundTripTests: XCTestCase {
                                   from: line).d
     }
 
-    /// A realistic custom rule — an `extraBodyToggle`, which is precisely the
-    /// "custom request parameter" class the report named — survives intact.
+    /// A realistic custom rule - an `extraBodyToggle`, which is precisely the "custom request parameter"
+    /// class the report named - survives intact.
     func testExtraBodyToggleRuleSurvivesRoundTrip() throws {
         let wire = #"{"kind":"extraBodyToggle","path":"chat_template_kwargs.thinking"}"#
         let original = BackupThinkingRuleRecord(
@@ -53,7 +45,6 @@ final class BackupThinkingRulesRoundTripTests: XCTestCase {
         XCTAssertEqual(back.sortOrder, original.sortOrder)
         XCTAssertEqual(back.scopeKind, original.scopeKind)
         XCTAssertEqual(back.scopePattern, original.scopePattern)
-        // The decisive assertion: opaque payload carried through unchanged.
         XCTAssertEqual(back.wireFormatJson, wire)
         XCTAssertEqual(back.echoField, original.echoField)
         XCTAssertEqual(back.echoTiming, original.echoTiming)
@@ -64,9 +55,8 @@ final class BackupThinkingRulesRoundTripTests: XCTestCase {
                        original.updatedAt.timeIntervalSince1970, accuracy: 1)
     }
 
-    /// The `allModels` scope leaves `scopePattern` nil; nil must stay nil
-    /// rather than becoming an empty string, because
-    /// `ThinkingRuleCoding.fromPersisted(kind:pattern:)` distinguishes them.
+    /// The `allModels` scope leaves `scopePattern` nil; nil must stay nil rather than becoming an empty
+    /// string, because `ThinkingRuleCoding.fromPersisted(kind:pattern:)` distinguishes them.
     func testAllModelsScopeKeepsNilPattern() throws {
         let record = BackupThinkingRuleRecord(
             id: "rule-2", instanceId: "inst-2", sortOrder: 0,
@@ -83,10 +73,8 @@ final class BackupThinkingRulesRoundTripTests: XCTestCase {
         XCTAssertEqual(back.label, "")
     }
 
-    /// A wire format this build does not understand must still survive the
-    /// round trip untouched — that is the entire reason the column is opaque,
-    /// and it is what lets an older build restore a newer package without
-    /// corrupting the rule.
+    /// A wire format this build does not understand must still survive the round trip untouched - that is
+    /// the entire reason the column is opaque.
     func testUnknownWireFormatIsCarriedOpaquely() throws {
         let exotic = #"{"kind":"someFutureFormat","nested":{"a":[1,2,3]},"flag":true}"#
         let record = BackupThinkingRuleRecord(

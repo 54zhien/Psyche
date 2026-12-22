@@ -1,26 +1,4 @@
 #!/usr/bin/env swift
-// [T-send-composer-shrink-absorb] After a voice message was sent, the
-// conversation jumped up and then snapped back down (screen recording: up
-// 48 pt for the sent bubble, up 70 pt for the "is thinking…" row, then DOWN
-// 106 pt in a single frame; net move 12 pt).
-//
-// Root cause: the message list's bottom inset follows the composer's height
-// through a 380 ms trailing debounce. Sending from the voice panel shrinks the
-// composer twice inside that window (transcript cleared: -51 pt; panel
-// collapses to compact: -57 pt), so both appended rows were pinned against the
-// pre-send composer line, and when the debounce landed the whole shrink was
-// applied at once, un-animated, while the panel was still collapsing.
-//
-// Fix: a pin that is about to scroll the content up first takes that many
-// points out of the composer shrink that has been REPORTED but not committed
-// (ComposerShrinkAbsorption). The new rows fill the space the composer gives
-// up; the rows above stay put. A shrink nothing absorbed is glided, not
-// snapped.
-//
-// [1] runs the shipping bookkeeping against a model of the list's pin.
-// [2] pins the wiring in the shipping sources.
-//
-// Run: swift ComposerShrinkAbsorptionTests.swift
 import Foundation
 
 var failures = 0

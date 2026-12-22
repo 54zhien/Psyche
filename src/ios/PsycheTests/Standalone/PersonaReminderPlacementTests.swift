@@ -1,29 +1,13 @@
-// Tests for [T-longctx-persona-reminder] / [T-longctx-persona-reminder-cachebreak]
-// — backlog item T16, iOS half.
 //
-// Pins fd234b1d1 (the reminder) and a746f3259 (append, don't rewrite).
-// Issues #216, #357 (and #37, the original report).
+//  PersonaReminderPlacementTests.swift
+//  Psyche
 //
-// Invariants:
-//   * nothing below 100k API-reported context tokens;
-//   * at 100k exactly one reminder, APPENDED as its own message after the
-//     last tool_result — never concatenated onto tool output;
-//   * the request before and the request after share an identical byte
-//     prefix (prompt cache keeps hitting);
-//   * wrapped in <system-reminder>…</system-reminder>, with the
-//     "[Psyche runtime reminder]" label INSIDE the element;
-//   * re-armed only after another 100k of growth; a restart adopts an
-//     existing reminder instead of duplicating it.
-//
-// Port of AIChatViewModel+Persistence.swift ~L1722–1860 and the loop call
-// site in AIChatViewModel.swift ~L6297.
-//
-// Standalone (`swift PersonaReminderPlacementTests.swift`) like its neighbours.
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -66,8 +50,7 @@ enum Part: Equatable {
 }
 struct AgentMessage: Equatable { var role: Role; var parts: [Part]; var dbMessageId: String? = nil }
 
-/// The bytes a provider would serialise for one message — good enough to
-/// compare prefixes.
+/// The bytes a provider would serialise for one message - good enough to compare prefixes.
 func wire(_ m: AgentMessage) -> String {
     let parts = m.parts.map { p -> String in
         switch p {
@@ -181,13 +164,11 @@ print("▶️  3. two consecutive requests share an identical prefix (cache keep
 do {
     var vm = VM(agentHistory: toolLoopHistory())
     let r1 = vm.buildRequest(latestContextTokens: 100_000).map(wire)
-    // The next round appends another tool round, then asks again at 120k.
     vm.agentHistory.append(AgentMessage(role: .assistant, parts: [.toolUse(id: "c3", name: "shell_execute")]))
     vm.agentHistory.append(AgentMessage(role: .user, parts: [.toolResult(id: "c3", content: "ok")]))
     let r2 = vm.buildRequest(latestContextTokens: 120_000).map(wire)
     checkEq("second request has still exactly one reminder", reminders(in: vm.agentHistory), 1)
     check("r1 is a strict byte prefix of r2", r2.count > r1.count && Array(r2.prefix(r1.count)) == r1)
-    // The pre-fix behaviour, for contrast: rewriting the LAST message of a copy each round.
     func preFix(_ h: [AgentMessage]) -> [String] {
         var copy = h
         if case .toolResult(let id, let c) = copy[copy.count - 1].parts[0] {
@@ -230,12 +211,10 @@ do {
     _ = vm.buildRequest(latestContextTokens: 200_000)
     checkEq("second reminder at +100k", reminders(in: vm.agentHistory), 2)
     checkEq("re-armed from the new size", vm.lastPersonaReminderContextTokens, 200_000)
-    // Restart: in-memory state is gone, the persisted reminder is in history.
     var restarted = VM(agentHistory: vm.agentHistory)
     let req = restarted.buildRequest(latestContextTokens: 210_000)
     checkEq("a fresh launch adopts the existing reminder instead of adding one", reminders(in: req), 2)
     checkEq("…and re-arms from here", restarted.lastPersonaReminderContextTokens, 210_000)
-    // A reminder buried beyond the scan tail is not found — by design (O(1)-ish per round).
     var deep = VM(agentHistory: [AgentMessage(role: .user, parts: [.text(vm.personaReminderText())])]
                   + (0..<kPersonaReminderScanTail).map { _ in AgentMessage(role: .user, parts: [.text("x")]) })
     check("beyond the 40-message tail an old reminder is not seen", !deep.personaReminderAlreadyInHistory())

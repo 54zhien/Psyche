@@ -2,49 +2,12 @@ import XCTest
 @testable import Psyche
 
 /// GOLDEN SNAPSHOT of `OpenAIAgentProvider.injectThinkingParams`.
-///
-/// WHY THIS EXISTS, and why it is different from ThinkingRulesRegressionTests:
-/// the regression suite asserts the *rules we knew to look for* — it encodes intent,
-/// one hand-written assertion per catalogued rule. This file asserts something weaker
-/// but much broader: that for a matrix of (model × level × endpoint-flag) combinations,
-/// the emitted body is **byte-for-byte what it is today**, whatever that happens to be.
-///
-/// That distinction matters for the Thinking Rules refactor. The acceptance criterion is
-/// "behaviour is byte-for-byte unchanged", but the regression suite only covers the
-/// vendors it was written for (Mistral / Venice / DeepSeek / Qwen / MiMo / Ark / GLM) —
-/// it says nothing about the OpenAI-native o/gpt-5 branch, the OpenRouter nested shape,
-/// seed, xAI, or nous. Passing it proves "the parts we tested did not change", not
-/// "nothing changed". These snapshots close that gap by pinning the ACTUAL current
-/// output of every branch of the if-return chain, including branches nobody wrote a
-/// named rule for.
-///
-/// HOW TO USE DURING THE REFACTOR
-///   1. This file is committed BEFORE the refactor, generated against the OLD code.
-///   2. After the refactor, it must still pass unchanged. A diff here is a behaviour
-///      change — either an unintended regression, or an intended fix that must be
-///      called out explicitly in the commit message and updated deliberately.
-///   3. Do NOT regenerate expectations to make a red test green without first
-///      explaining, in words, why the wire format legitimately changed.
-///
-/// The snapshot is a canonical JSON rendering (sorted keys, stable number formatting)
-/// so a dictionary-ordering change can never masquerade as a behaviour change.
-///
-/// READING THE BASELINE — one row looks alarming and is not: `mimo/xhigh` and
-/// `seed/xhigh` record `reasoning_effort:"xhigh"`, even though both families 400 on
-/// exactly that value (72968c4f). That is correct: the family ceiling is applied
-/// UPSTREAM of this function, at AgentProvider.swift:203
-/// (`min(thinkingLevel, model.catalogMaxThinkingLevel)`), so in production
-/// injectThinkingParams is never called with xhigh for those ids. These rows pin the
-/// behaviour of this function in isolation; the ceiling itself is covered by
-/// ThinkingRulesRegressionTests' catalog assertions. Do not "fix" the snapshot by
-/// clamping here — that would move the ceiling into a second place and let the two
-/// drift apart.
 final class ThinkingWireGoldenSnapshotTests: XCTestCase {
 
     // MARK: - Canonical rendering
 
-    /// Deterministic textual form of a request body: keys sorted at every level, so the
-    /// output depends only on content, never on Dictionary iteration order.
+    /// Deterministic textual form of a request body: keys sorted at every level, so the output depends only
+    /// on content, never on Dictionary iteration order.
     private func canonical(_ value: Any) -> String {
         switch value {
         case let dict as [String: Any]:
@@ -53,7 +16,6 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
         case let array as [Any]:
             return "[\(array.map { canonical($0) }.joined(separator: ","))]"
         case let n as NSNumber:
-            // Bools and ints must not collapse into each other ("true" vs "1").
             if CFGetTypeID(n) == CFBooleanGetTypeID() { return n.boolValue ? "true" : "false" }
             return "\(n)"
         case let s as String:
@@ -65,12 +27,8 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
         }
     }
 
-    /// `authoritative` mirrors `LLMModel.effortDeclarationIsAuthoritative`, which is a
-    /// post-init property rather than an init parameter — hence the two-step build.
-    ///
-    /// It defaults to nil so every pre-existing row keeps the exact model it had before
-    /// this dimension was added: the whole point of a golden file is that adding coverage
-    /// must not perturb the baseline.
+    /// `authoritative` mirrors `LLMModel.effortDeclarationIsAuthoritative`, which is a post-init property
+    /// rather than an init parameter - hence the two-step build.
     private func model(
         _ id: String,
         supportsReasoning: Bool? = true,
@@ -115,8 +73,8 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
 
     // MARK: - Matrix definition
 
-    /// One representative model per branch of the injectThinkingParams if-return chain,
-    /// including the branches the named regression suite does not cover.
+    /// One representative model per branch of the injectThinkingParams if-return chain, including the
+    /// branches the named regression suite does not cover.
     private struct Case {
         let label: String
         let model: LLMModel
@@ -129,80 +87,52 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
 
     private func matrix() -> [Case] {
         [
-            // OpenAI native o/gpt-5 branch — NOT covered by the named regression suite.
             Case(label: "openai-gpt5", model: model("gpt-5.3", effortValues: ["none", "low", "medium", "high", "xhigh"]),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
             Case(label: "openai-o3", model: model("o3-mini"),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
             Case(label: "openai-gpt4o-nonreasoning", model: model("gpt-4o", supportsReasoning: false),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
-            // OpenRouter nested shape — NOT covered by the named suite.
             Case(label: "openrouter", model: model("anthropic/claude-sonnet-4-6", effortValues: ["low", "medium", "high"]),
                  isOpenRouter: true, unified: false, offEffort: "none", maxTokens: 8192),
-            // Qwen dual-send + strict budget inequality.
             Case(label: "qwen", model: model("qwen3-32b"),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 16384),
             Case(label: "qwen-tiny-max", model: model("qwen3-32b"),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 1),
-            // DeepSeek V4 vendor-native sibling shape, and the same id on a unified gateway.
             Case(label: "deepseek-v4", model: model("deepseek-v4-pro", effortValues: ["high", "max"]),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 8192),
             Case(label: "deepseek-v4-unified", model: model("deepseek-v4-pro", effortValues: ["high", "max"]),
                  isOpenRouter: false, unified: true, offEffort: "minimal", maxTokens: 8192),
-            // Declared-capability path (GLM) and the legacy undeclared skip.
             Case(label: "glm-declared", model: model("glm-5.2", effortValues: ["high", "max"]),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 8192),
             Case(label: "glm-undeclared", model: model("glm-4.5-air", supportsReasoning: nil),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 8192),
-            // Strict-enum families: OFF must omit.
             Case(label: "mimo", model: model("mimo-v2.5"),
                  isOpenRouter: false, unified: false, offEffort: "minimal", maxTokens: 8192),
             Case(label: "agnes", model: model("agnes-1"),
                  isOpenRouter: false, unified: false, offEffort: "minimal", maxTokens: 8192),
-            // seed family — NOT covered by the named suite at the wire level.
             Case(label: "seed", model: model("seed-1.6"),
                  isOpenRouter: false, unified: false, offEffort: "minimal", maxTokens: 8192),
-            // Generic fallback with no declaration at all.
             Case(label: "generic-unknown", model: model("some-relay-model"),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 8192),
-            // Sparse declared set (the most common catalog shape).
             Case(label: "sparse-high-max", model: model("vendor-x", effortValues: ["high", "max"]),
                  isOpenRouter: false, unified: false, offEffort: nil, maxTokens: 8192),
-            // [Psyche#163] xAI endpoint + catalog declares no effort tiers
-            // ("reasoning": true, "reasoning_options": []). grok-build-0.1 400s
-            // on `reasoning_effort`, so no row here may carry that key — at any
-            // level, including OFF.
             Case(label: "xai-grok-no-effort-tiers",
                  model: model("grok-build-0.1", declaresNoEffortTiers: true),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192,
                  isXAI: true),
-            // Control 1 — SAME model/flag, but NOT an xAI endpoint. The skip is
-            // deliberately vendor-scoped, so a relay serving the same catalog
-            // shape must keep its current wire format. This row is what fails if
-            // the fix is ever widened to all vendors without saying so.
             Case(label: "relay-no-effort-tiers-not-xai",
                  model: model("grok-build-0.1", declaresNoEffortTiers: true),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
-            // Control 2 — xAI endpoint, but catalog silent (flag nil). Unknown
-            // stays permissive; still emits reasoning_effort.
             Case(label: "xai-catalog-silent",
                  model: model("grok-build-0.1"),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192,
                  isXAI: true),
-            // Control 3 — xAI + no tiers, but on a unified gateway, which
-            // normalizes the field and owns its own model list.
             Case(label: "xai-no-effort-tiers-on-unified",
                  model: model("grok-build-0.1", declaresNoEffortTiers: true),
                  isOpenRouter: false, unified: true, offEffort: "minimal", maxTokens: 8192,
                  isXAI: true),
 
-            // ---- CROSS-PRODUCT ROWS ----
-            // Every case above varies ONE dimension, and that blind spot let a real
-            // ordering regression through: hoisting the unified-gateway rule above the
-            // qwen and OpenAI-native patterns changed the wire shape for models that
-            // match a vendor pattern AND sit on a unified gateway. Single-dimension rows
-            // cannot see it, because neither dimension alone is wrong. These rows pin the
-            // interaction, which is where rule-ordering bugs actually live.
             Case(label: "qwen-on-unified", model: model("qwen3-32b"),
                  isOpenRouter: false, unified: true, offEffort: "minimal", maxTokens: 8192),
             Case(label: "gpt5-on-unified", model: model("gpt-5.3", effortValues: ["low", "high"]),
@@ -214,22 +144,9 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
             Case(label: "deepseek-v4-on-openrouter", model: model("deepseek-v4-pro", effortValues: ["high", "max"]),
                  isOpenRouter: true, unified: false, offEffort: nil, maxTokens: 8192),
 
-            // ---- OFF-TIER DECLARATION ROWS [T-vision-thinking-off-400] ----
-            // The guard that withholds an off tier keys on whether the model DECLARES
-            // one, not on its vendor family. Both directions need pinning, because the
-            // first version of that fix keyed on the family name and silently removed
-            // the user's ability to turn thinking off on every glm/kimi/minimax/deepseek
-            // id — including the 161 catalog entries that publish an off tier explicitly.
-            // A family-keyed rule passes the first row here and fails the rest.
-            //
-            // Suppressed: declares ON tiers only, so an off value was never legal. This
-            // is the reported MiniMax M3 relay shape (400 invalid thinking.type "none").
             Case(label: "minimax-on-tiers-only",
                  model: model("minimax-m3", effortValues: ["low", "medium", "high"]),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
-            // Honoured: same family, but the vendor documents an off tier (greenpt's
-            // glm-5.2 / minimax-m2.5 publish ["none","minimal","low","medium","high"]).
-            // Turning thinking off must still reach the wire.
             Case(label: "glm-declares-off-tier",
                  model: model("glm-5.2", effortValues: ["none", "minimal", "low", "medium", "high"]),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
@@ -239,57 +156,22 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
             Case(label: "minimax-declares-off-tier",
                  model: model("minimax-m2.5", effortValues: ["none", "minimal", "low", "medium", "high"]),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
-            // Non-family control: the rule is vendor-neutral, so an unrelated id that
-            // declares ON tiers only is suppressed on exactly the same grounds.
             Case(label: "vendorx-on-tiers-only",
                  model: model("vendor-x-reasoner", effortValues: ["low", "high"]),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
 
-            // ---- AUTHORITATIVE-DECLARATION ROWS [T-thinking-off-custom-provider] ----
-            // Closes a real hole: the guard added by 621b0f27 is gated on
-            // `effortDeclarationIsAuthoritative`, and NO row in this file had ever set
-            // that field — it is a post-init property the `model()` factory did not
-            // touch, so the whole matrix ran with it nil. The guard therefore never
-            // executed once, and deleting it outright left this file, the regression
-            // suite and the persistence suite all green. 621b0f27 shipped with no test
-            // of its own (4 files changed, none a test), so until now the only thing
-            // pinning the fix was the absence of anyone editing it.
-            //
-            // The rows below had to be chosen carefully, because the pre-existing
-            // membership check ("emit the off value only if the model declares it",
-            // ThinkingRuleResolver.swift:468) ALREADY suppresses the off tier for the
-            // obvious shapes. That is exactly what the `minimax-on-tiers-only` rows
-            // above pin — they look like they cover the authoritative guard and do not.
-            // To separate the two, the off value must be one the model DOES declare:
-            //   • membership check alone → "low" is in the set → emits it
-            //   • authoritative guard    → the set holds no off-vocabulary member
-            //                              (none/off/minimal/disabled) → suppresses it
-            // So the pair below differs ONLY in `authoritative`, and the OFF rows must
-            // differ in output. If a future edit makes them agree, the guard has stopped
-            // doing anything and one of the two mechanisms is dead code.
             Case(label: "authoritative-on-tiers-only-offvalue-declared",
                  model: model("minimax-m3", effortValues: ["low", "medium", "high"],
                               authoritative: true),
                  isOpenRouter: false, unified: false, offEffort: "low", maxTokens: 8192),
-            // Control: byte-identical model and off value, catalog NOT authoritative —
-            // the cross-provider fallback scan every user-defined relay resolves
-            // through. A guess about somebody else's endpoint must never override the
-            // user's explicit "thinking off", so the value still reaches the wire.
             Case(label: "nonauthoritative-on-tiers-only-offvalue-declared",
                  model: model("minimax-m3", effortValues: ["low", "medium", "high"],
                               authoritative: false),
                  isOpenRouter: false, unified: false, offEffort: "low", maxTokens: 8192),
-            // Authoritative AND the vendor documents an off tier → honoured. Guards the
-            // opposite direction: the first version of this fix keyed on the family name
-            // and silently removed thinking-off from every glm/kimi/minimax id, including
-            // the 161 catalog entries that publish an off value explicitly.
             Case(label: "authoritative-declares-off-tier",
                  model: model("glm-5.2", effortValues: ["none", "minimal", "low", "high"],
                               authoritative: true),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
-            // Authoritative but the catalog is silent about tiers. The guard requires a
-            // non-empty declared set, so it must NOT fire — "unknown" stays permissive,
-            // the same permissiveness `declaresNoEffortTiers` is careful to preserve.
             Case(label: "authoritative-no-declared-tiers",
                  model: model("relay-unknown-model", authoritative: true),
                  isOpenRouter: false, unified: false, offEffort: "none", maxTokens: 8192),
@@ -300,9 +182,7 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
 
     // MARK: - The snapshot
 
-    /// Full matrix rendered as one stable, human-readable block. Kept as a single
-    /// assertion so a diff shows every changed line at once rather than failing on the
-    /// first mismatch and hiding the rest.
+    /// Full matrix rendered as one stable, human-readable block.
     func testGoldenSnapshotOfEveryBranch() {
         var lines: [String] = []
         for c in matrix() {
@@ -332,8 +212,7 @@ final class ThinkingWireGoldenSnapshotTests: XCTestCase {
         )
     }
 
-    /// Generated from the PRE-refactor implementation. See the type doc for the rules
-    /// governing when this may be updated.
+    /// Generated from the PRE-refactor implementation.
     static let expectedSnapshot = #"""
 openai-gpt5/off -> {reasoning_effort:"none"}
 openai-gpt5/low -> {reasoning_effort:"low"}
@@ -570,23 +449,10 @@ authoritative-no-declared-tiers/ultra -> {reasoning_effort:"max"}
 
     // MARK: - Liveness of the authoritative guard
 
-    /// [T-thinking-off-custom-provider] Asserts the authoritative guard is REACHABLE, as
-    /// a claim in its own right rather than as a line buried in the golden block.
-    ///
-    /// Why this exists separately: the golden block is a single string comparison, so the
-    /// standard repair for a red snapshot — paste in the new output — would happily
-    /// absorb "the guard stopped firing" as though it were a formatting change. This test
-    /// cannot be repaired that way. It states the property directly: with everything else
-    /// held byte-identical, flipping `effortDeclarationIsAuthoritative` must change the
-    /// emitted body. If it ever does not, the guard is dead code and 621b0f27's Vision
-    /// 400 fix has silently regressed.
-    ///
-    /// The off value is deliberately one the model DECLARES ("low" ∈ [low,medium,high]),
-    /// which is what isolates this guard from the older membership check at
-    /// ThinkingRuleResolver.swift:468. Pick an undeclared off value instead and both
-    /// mechanisms suppress, the two sides agree, and the test proves nothing.
+    /// Asserts the authoritative guard is REACHABLE, as a claim in its own right rather than as a line
+    /// buried in the golden block.
     func testAuthoritativeFlagIsLoadBearingForOffTier() {
-        let tiers = ["low", "medium", "high"]   // no none/off/minimal/disabled member
+        let tiers = ["low", "medium", "high"]
 
         let authoritative = emit(
             model: model("minimax-m3", effortValues: tiers, authoritative: true),
@@ -616,7 +482,6 @@ authoritative-no-declared-tiers/ultra -> {reasoning_effort:"max"}
             """
         )
 
-        // Pin both directions, so a future change that inverts them is caught too.
         XCTAssertEqual(authoritative, "{}",
                        "An authoritative catalog that declares no off tier must suppress it.")
         XCTAssertEqual(heuristic, #"{reasoning_effort:"low"}"#,
@@ -624,7 +489,6 @@ authoritative-no-declared-tiers/ultra -> {reasoning_effort:"max"}
     }
 
     /// Utility: prints the current matrix so the expectation above can be seeded.
-    /// Not an assertion — it always passes; it exists to generate the baseline text.
     func testPrintCurrentSnapshot() {
         var lines: [String] = []
         for c in matrix() {

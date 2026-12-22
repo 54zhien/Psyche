@@ -1,27 +1,4 @@
 #!/usr/bin/env swift
-// [T-bka-session-single-invalidate] A CLBackgroundActivitySession must be
-// invalidated exactly once.
-//
-// TestFlight 1.15 (12), iPhone17,1, iOS 18.2.1, crash point
-// JDaljBN1_EA0tZdTm7tgj: EXC_BAD_ACCESS in objc_msgSend, called from
-// _dispatch_call_block_and_release on a serial queue, no app frames. The block
-// is the one -[CLDispatchSilo async:] enqueues; its silo had been freed.
-//
-// -[CLBackgroundActivitySession invalidate] reads the session's silo ivar
-// without retaining it and enqueues a teardown block on that silo; the
-// teardown releases the silo. A second invalidate that arrives while the first
-// teardown is in flight can pick up the silo just as it is freed.
-//
-// The app caused the second invalidate itself: it iterated
-// `session.diagnostics` in a task, and on stop cancelled that task and then
-// called `session.invalidate()`. In the iOS 18 Swift overlay, the diagnostics
-// stream's termination handler sends `invalidate` to the same session.
-//
-// Reproduced on macOS 26.5.1 with the same stack: invalidating one session
-// twice, 0-150 us apart (MallocScribble on), crashed 3 of 5 runs of 4000
-// pairs; 5 runs with a single invalidate each, 19000 in all, never crashed.
-//
-// Run: swift BKASessionSingleInvalidateTests.swift
 import Foundation
 
 var failures = 0

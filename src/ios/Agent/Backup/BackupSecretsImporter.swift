@@ -2,21 +2,7 @@ import Foundation
 
 private let logger = AppLogger(category: "Backup")
 
-/// Writes a package's credential section back into the Keychain
-/// (docs/backup-restore-design.md §5.4).
-///
-/// [T-ios-backup-credential-restore] Before this existed, `secrets.json` was
-/// collected, base64'd, encrypted, decrypted on restore — and then **discarded**,
-/// because nothing read it. The restore UI meanwhile said providers "may need
-/// to be re-authenticated if their tokens have expired", when in truth they
-/// always did. That is precisely the "provider list intact, every request 401"
-/// half-restored state design §3.3 merged Providers+Credentials to prevent, and
-/// it made device migration — the feature's primary purpose — silently fail.
-///
-/// Merge semantics match every other category (§8.2): a credential already
-/// present locally is NOT overwritten. Restoring an old backup must not clobber
-/// a key the user has since rotated; the local value is the newer one by
-/// definition, since the backup is a snapshot of the past.
+/// Writes a package's credential section back into the Keychain (docs/backup-restore-design.md §5.4).
 enum BackupSecretsImporter {
 
     struct Result {
@@ -30,17 +16,8 @@ enum BackupSecretsImporter {
         var total: Int { providersRestored + envVarsRestored + mcpOAuthRestored }
     }
 
-    /// [T-envvar-backup-values] Write environment variable VALUES from a
-    /// package's secrets.json, never overwriting a value already present.
-    ///
-    /// Called from the Environment Variables category itself, BEFORE it
-    /// creates the variables. The values used to be applied only by the
-    /// Providers category's credential pass, so restoring Environment
-    /// Variables without Providers (or a package that has only that category,
-    /// e.g. from the Android export) created every variable with an EMPTY
-    /// value. With both categories selected it worked only because Providers
-    /// happens to run first. Running it twice is harmless: the second pass
-    /// finds the values present and keeps them.
+    /// Write environment variable VALUES from a package's secrets.json, never overwriting a value already
+    /// present.
     @MainActor
     @discardableResult
     static func restoreEnvVarValues(from root: URL) -> (restored: Int, kept: Int) {
@@ -68,9 +45,6 @@ enum BackupSecretsImporter {
     }
 
     /// Read `secrets.json` from an unpacked package root and apply it.
-    ///
-    /// Returns nil when the package carries no credential section at all —
-    /// which is the normal case for a "share copy" export (§3.3).
     @MainActor
     static func restore(from root: URL) -> Result? {
         let url = root.appendingPathComponent("secrets.json")
@@ -84,8 +58,6 @@ enum BackupSecretsImporter {
 
         for p in secrets.providers {
             var wrote = false
-            // Each field is independent: an instance may carry an apiKey, an
-            // OAuth blob, or both, and a missing one must not block the others.
             if let b64 = p.apiKey, let value = decode(b64) {
                 if ProviderKeychainHelper.loadAPIKey(instanceId: p.instanceId) == nil {
                     ProviderKeychainHelper.saveAPIKey(value, instanceId: p.instanceId)
@@ -115,10 +87,6 @@ enum BackupSecretsImporter {
                     value, instanceId: p.instanceId, account: "oauth-gcp-project")
                 wrote = true
             }
-            // The structured OAuth blob is stored under a per-provider-type
-            // Codable. It is written back as raw JSON under the same Keychain
-            // account, so the importer doesn't have to switch on every provider
-            // type (and stays correct when a new one is added).
             if let b64 = p.oauthToken, let raw = Data(base64Encoded: b64) {
                 if ProviderKeychainHelper.loadRawOAuthToken(instanceId: p.instanceId) == nil {
                     ProviderKeychainHelper.saveRawOAuthToken(raw, instanceId: p.instanceId)

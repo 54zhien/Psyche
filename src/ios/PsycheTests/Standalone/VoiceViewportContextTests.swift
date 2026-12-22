@@ -1,20 +1,8 @@
 #!/usr/bin/env swift
-// [T-voice-viewport-context] Runs the ViewportContextBuilderTests XCTest cases from
-// PsycheTests/VoiceCorrectionTests.swift WITHOUT a simulator (the XCTest target needs the
-// device-only libish_aot to link). It compiles the shipping
-// Agent/Speech/CorrectionContextBuilder.swift together with that test class, a minimal
-// XCTest shim and stubs for the builder's jieba / logging dependencies — so the code under
-// test and the assertions are exactly the ones in the repo.
-//
-// Also pins the wiring the pure tests can't reach: the list capture, the context merge and
-// the prompt blocks.
-//
-// Run: swift VoiceViewportContextTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -25,9 +13,8 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -39,9 +26,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

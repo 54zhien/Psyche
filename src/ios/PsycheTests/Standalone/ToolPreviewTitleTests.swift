@@ -1,18 +1,12 @@
-// Tests for [T-preview-tool-title] — the session list preview names a tool
-// the way the chat does. A session waiting on a user_ask question showed
-// "🔧 user_ask" in the list while the chat's status bar said "Question for
-// you": the list kept its own tool-name switch with no user_ask entry and
-// fell back to the raw name. Both now read ToolDisplayTitle.
 //
-// Compiles the REAL ToolDisplayTitle out of Agent/Chat/ChatModels.swift (with
-// stubs for the two name constants and AppLocalized), then checks both call
-// sites in source.
+//  ToolPreviewTitleTests.swift
+//  Psyche
 //
-// Standalone: `swift ToolPreviewTitleTests.swift` from this directory.
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -44,7 +38,6 @@ guard let s = models.range(of: "enum ToolDisplayTitle {"),
       let e = models.range(of: "// END ToolDisplayTitle", range: s.upperBound..<models.endIndex) else {
     print("❌ ToolDisplayTitle not found"); exit(1)
 }
-// Stubs carry the REAL constant values, read from source.
 func constant(_ src: String, _ decl: String) -> String {
     guard let r = src.range(of: decl + " = \""),
           let end = src.range(of: "\"", range: r.upperBound..<src.endIndex) else { return "?" }

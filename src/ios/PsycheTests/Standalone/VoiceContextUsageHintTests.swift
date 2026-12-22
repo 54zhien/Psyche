@@ -1,17 +1,12 @@
-// Tests for [T-ios-context-usage-hint] on the voice panel — the same usage
-// request the text composer gets is shown in InlineVoiceInputView's status
-// line for a fixed window, tinted for the panel's dark surface.
 //
-// Pins the AttributedString highlighting (pure Foundation) and greps the
-// wiring: the parameter, the call site, the debounce/window task keyed on
-// the generation, the recording interrupt, and the dark-surface tints.
+//  VoiceContextUsageHintTests.swift
+//  Psyche
 //
-// Standalone (`swift VoiceContextUsageHintTests.swift`) like its neighbours.
+
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -37,7 +32,7 @@ var attributed = AttributedString(text)
 var tinted = 0
 for segment in ["62%", "124k/200k"] {
     if let r = attributed.range(of: segment) {
-        attributed[r].inlinePresentationIntent = .stronglyEmphasized   // stand-in for the tint
+        attributed[r].inlinePresentationIntent = .stronglyEmphasized
         tinted += 1
     }
 }

@@ -14,16 +14,7 @@ private let logger = AppLogger(category: "BackgroundKeepAlive")
 extension BackgroundKeepAliveManager {
     // MARK: - Live Activity Updates
 
-    /// Shared method to push a Live Activity update. Called from:
-    /// - updateTimer (foreground, every 2-10s)
-    /// - location callbacks (background with location tracking)
-    /// - audioUpdateTimer (background with silent audio, no location)
-    /// [T-ios-live-activity-audio-toggle] Entry point for audio-driven Live
-    /// Activity changes. Unlike `updateLiveActivityIfNeeded` (gated on `isActive`,
-    /// which is only true while an Agent task runs), this always forwards to the
-    /// manager so a pure-audio playback — with zero Agent sessions — can start,
-    /// refresh, or end its own Live Activity. When an Agent task is also running,
-    /// the manager updates that single existing activity in place (never a 2nd one).
+    /// Shared method to push a Live Activity update.
     func audioPlaybackStateChanged(source: String) {
         let v = VoiceOutputState.shared
         logger.info("[LiveActivity][audio] BKA forward src=\(source) reading=\(v.isReadingAloud) paused=\(v.speechPaused) isActive=\(self.isActive)")
@@ -56,9 +47,8 @@ extension BackgroundKeepAliveManager {
         AgentLiveActivityManager.shared.updateActivity(sessions: buildSessionSnapshots())
     }
 
-    /// [T-ios-live-activity-audio-toggle] Public accessor so the Live Activity
-    /// manager's audio-only start/update path can rebuild the current session
-    /// snapshots (empty when only audio is active).
+    /// Public accessor so the Live Activity manager's audio-only start/update path can rebuild the current
+    /// session snapshots (empty when only audio is active).
     func buildLiveSessionSnapshots() -> [LiveSessionSnapshot] {
         buildSessionSnapshots()
     }
@@ -90,8 +80,6 @@ extension BackgroundKeepAliveManager {
                 loopIteration: info?.loopIteration ?? 0
             )
         }
-        // [T-live-activity-scheduled] Plus a card per conversation waiting for
-        // its next scheduled run, built from the chat pill's own data.
         let waiting = ScheduledBannerModel.liveActivityWaitCards(
             for: tracker.scheduledSessions.subtracting(tracker.activeSessions).sorted(),
             titles: tracker.knownTitles)
@@ -101,16 +89,13 @@ extension BackgroundKeepAliveManager {
         return running + waiting
     }
 
-    /// [T-la-refresh-5s] How often the Live Activity is refreshed by the
-    /// foreground / background-audio timers (and, when a continued-processing
-    /// task holds the app, in the background too). 5s, down from 10s: it
-    /// matches the location tick and AgentLiveActivityManager's background
-    /// rate limit (5s), so the card's status keeps up with tool changes.
+    /// How often the Live Activity is refreshed by the foreground / background-audio timers (and, when a
+    /// continued-processing task holds the app, in the background too).
     var updateInterval: TimeInterval {
         return 5.0
     }
 
-    /// Foreground RunLoop timer — works while app is active.
+    /// Foreground RunLoop timer - works while app is active.
     func startUpdateTimer() {
         stopUpdateTimer()
         let interval = updateInterval
@@ -139,8 +124,6 @@ extension BackgroundKeepAliveManager {
         timer.schedule(deadline: .now() + interval, repeating: interval)
         timer.setEventHandler { [weak self] in
             Task { @MainActor [weak self] in
-                // [T-bka-audio-dead-watchdog] First: is the audio that keeps
-                // this timer (and the process) alive still playing?
                 self?.reviveSilentAudioIfDead(source: "watchdog")
                 self?.updateLiveActivityIfNeeded(source: "bgAudioTimer")
             }

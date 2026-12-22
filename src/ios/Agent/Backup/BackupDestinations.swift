@@ -2,15 +2,7 @@ import Foundation
 
 private let logger = AppLogger(category: "Backup")
 
-/// [T-backup-stop-during-upload] A cancellation signal that survives the hop
-/// into a detached task.
-///
-/// Structured concurrency propagates cancellation to CHILD tasks only, and the
-/// rclone upload deliberately runs detached (it is a long blocking call that
-/// must not occupy a cooperative thread). Without this flag the detached work
-/// had no way to observe Stop at all, which is why `RcloneChunkedUpload`'s
-/// `isCancelled` hook sat at its `{ false }` default and every upload ran to
-/// completion regardless.
+/// A cancellation signal that survives the hop into a detached task.
 final class CancellationFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var _cancelled = false
@@ -25,29 +17,13 @@ final class CancellationFlag: @unchecked Sendable {
     }
 }
 
-/// The mounted folders a finished backup is delivered into
-/// (docs/backup-restore-design.md §6.2 path 2).
-///
-/// Deliberately stores nothing but a set of `MountedFolderEntry` ids. The
-/// bookmark, the security scope, the resolved URL and the writability probe all
-/// stay owned by `MountedFoldersManager` — duplicating any of that here would
-/// mean two places that can disagree about whether a folder is usable, and the
-/// stale one would be the one deciding where a backup gets written.
-///
-/// This is also why network destinations need no networking code: the user
-/// mounts an SMB / AFP / WebDAV / cloud folder in Files, authorises it once in
-/// Psyche, and iOS's FileProvider handles the protocol. From here it is an
-/// ordinary directory.
+/// The mounted folders a finished backup is delivered into (docs/backup-restore-design.md §6.2 path 2).
 @MainActor
 enum BackupDestinations {
 
     private static let defaultsKey = "backup.destinations.mountIds"
 
     /// Ids of the mounted folders selected as backup destinations.
-    ///
-    /// Reads filter out ids that no longer exist, so a folder the user removed
-    /// in Settings silently stops being a destination instead of failing every
-    /// export forever.
     static var selectedIds: [UUID] {
         get {
             let raw = UserDefaults.standard.stringArray(forKey: defaultsKey) ?? []
@@ -68,20 +44,7 @@ enum BackupDestinations {
         selectedIds = ids
     }
 
-    /// Register a folder the user picked in the Files browser as a destination,
-    /// and select it.
-    ///
-    /// The Files picker IS the server browser: an SMB / WebDAV / cloud account
-    /// connected in Files appears there as a location the user can drill into,
-    /// so "choose a network drive, navigate to a directory, save here" is the
-    /// system picker's own flow. Reimplementing it would mean writing SMB and
-    /// WebDAV clients to duplicate something iOS already does — and something
-    /// the user has already authenticated.
-    ///
-    /// Reuses `MountedFoldersManager.add`, so a destination added here is an
-    /// ordinary Mounted Folder: it appears in Settings ▸ Mount External
-    /// Folders, survives relaunch via the same security-scoped bookmark, and is
-    /// governed by the same writability rules. No parallel storage.
+    /// Register a folder the user picked in the Files browser as a destination, and select it.
     @discardableResult
     static func addDestination(pickedURL: URL) throws -> MountedFolderEntry {
         let entry = try MountedFoldersManager.shared.add(
@@ -94,10 +57,8 @@ enum BackupDestinations {
         return entry
     }
 
-    /// A mount name derived from the folder, de-duplicated against existing
-    /// mounts — `add` rejects a name that is already taken, and a user picking
-    /// "Documents" on two different servers should not hit an error they can't
-    /// interpret.
+    /// A mount name derived from the folder, de-duplicated against existing mounts - `add` rejects a name
+    /// that is already taken.
     private static func suggestedName(for url: URL) -> String {
         let raw = url.lastPathComponent
             .trimmingCharacters(in: .whitespaces)
@@ -112,18 +73,6 @@ enum BackupDestinations {
     }
 
     /// Ids of mounts the user explicitly added HERE as backup destinations.
-    ///
-    /// [2026-08-16] Separate from the mount list on purpose. Mounted folders
-    /// exist so the AGENT can read and write a user's Obsidian vault, Scriptable
-    /// scripts and so on — they are working directories, not places to drop
-    /// backup archives. Listing them all as destinations put four unrelated
-    /// folders in front of the user and invited them to scatter `.psychebak`
-    /// files through directories they use for something else.
-    ///
-    /// So this section shows only what was added through "Add Destination…".
-    /// A mount added for the agent never appears here; a folder added here is
-    /// still a real mount underneath (same bookmark, same lifecycle), it is
-    /// just also tagged as somewhere backups may go.
     private static let registeredKey = "backup.destinations.registeredIds"
 
     static var registeredIds: [UUID] {
@@ -145,23 +94,12 @@ enum BackupDestinations {
     }
 
     /// Forget a destination: it stops being offered here and is deselected.
-    ///
-    /// Deliberately does NOT remove the underlying mount — the user may have
-    /// added the same folder for the agent, and deleting that from a backup
-    /// screen would be a surprise. Removing the mount itself stays in
-    /// Settings ▸ Mount External Folders.
     static func forget(_ id: UUID) {
         registeredIds = registeredIds.filter { $0 != id }
         toggle(id, on: false)
     }
 
-    /// Destinations to show: only what was added here, and only while it is
-    /// still writable.
-    ///
-    /// `effectiveWritable` covers both halves of the existing model: the OS
-    /// probe (`isWritable`) and the user's own "don't let Psyche write here"
-    /// switch (`userAllowWrite`). Offering a read-only mount as a destination
-    /// would only produce a failure at the end of a long export.
+    /// Destinations to show: only what was added here, and only while it is still writable.
     static var eligibleFolders: [MountedFolderEntry] {
         let registered = Set(registeredIds)
         return MountedFoldersManager.shared.entries
@@ -170,12 +108,6 @@ enum BackupDestinations {
 
     /// Selected destinations, in the order the user's mounts are listed.
     static var selectedFolders: [MountedFolderEntry] {
-        // Intersected with `registeredIds`, not just `selectedIds`. A build
-        // before 2026-08-16 offered every mount here, so an upgrading user can
-        // have an AGENT mount (an Obsidian vault, a Scriptable folder) sitting
-        // in the selection. Delivering a backup archive into it would be a
-        // write the user never asked for, into a directory they use for
-        // something else — so the registration list is the authority.
         let ids = Set(selectedIds).intersection(registeredIds)
         return MountedFoldersManager.shared.entries.filter { ids.contains($0.id) }
     }
@@ -186,54 +118,23 @@ enum BackupDestinations {
         let folderName: String
         let destination: URL?
         let error: String?
-        /// [T-backup-destination-detail] Backend tag (`smb`, `webdav`, …) and
-        /// the remote folder, carried through so the history row can show
-        /// WHERE the package landed. Nil for a mounted-folder destination,
-        /// which has no remote of either kind.
+        /// Backend tag (`smb`, `webdav`, …) and the remote folder, carried through so the history row can show
+        /// WHERE the package landed.
         var kind: String? = nil
         var remotePath: String? = nil
         var succeeded: Bool { destination != nil }
     }
 
     /// Deliver `packageURL` to every selected destination.
-    ///
-    /// Each destination is independent: a failure is recorded and the loop
-    /// continues. A backup that reached 2 of 3 places is a meaningfully
-    /// different outcome from one that reached none, and the user has to be
-    /// able to tell them apart — an unreachable SMB share is the expected
-    /// steady state for a laptop that is asleep, not an error worth aborting
-    /// the whole delivery over.
-    ///
-    /// The local copy in Psyche ▸ Backups is written before this runs and is
-    /// never affected by what happens here.
-    /// [review I1] Async, and the copy itself runs OFF the main actor.
-    ///
-    /// The previous version was a synchronous function on this `@MainActor`
-    /// type, so `MountedFolderCoordinator.copy` — an NSFileCoordinator copy of
-    /// the whole package into a FileProvider-backed folder — executed on the
-    /// main thread. For an SMB/WebDAV destination that is a network transfer of
-    /// potentially hundreds of MB with no timeout, which froze the UI and
-    /// risked a `0x8BADF00D` scene-update watchdog kill. MountedFolderCoordinator
-    /// carries a comment warning about exactly this hazard for FileProvider
-    /// paths, and delivery walked straight into it.
-    ///
-    /// Only the mount *lookup* genuinely needs the main actor
-    /// (`MountedFoldersManager` is `@MainActor`), so the resolved roots are
-    /// captured here and the transfer happens on a detached executor.
     static func deliver(packageURL: URL, backupId: String = "") async -> [DeliveryResult] {
         let folders = selectedFolders
         guard !folders.isEmpty || !RcloneRemoteStore.enabledRemotes.isEmpty else { return [] }
 
-        // Resolve every root while still on the main actor, then hand plain
-        // URLs to the background copy.
         let manager = MountedFoldersManager.shared
         let targets: [(id: UUID, name: String, root: URL?)] = folders.map {
             ($0.id, $0.name, manager.resolvedURL(for: $0.id))
         }
 
-        // [T-backup-stop-during-upload] Same cancellation bridge as the remote
-        // loop below — a detached task inherits nothing, so copying to a slow
-        // mounted folder (a NAS over WebDAV) was equally unstoppable.
         let mountCancelFlag = CancellationFlag()
         let mountResults = await withTaskCancellationHandler {
             await Task.detached(priority: .utility) { () -> [DeliveryResult] in
@@ -266,11 +167,6 @@ enum BackupDestinations {
             mountCancelFlag.cancel()
         }
 
-        // rclone remotes (SMB / WebDAV / S3 / …) — a second, independent
-        // delivery path. Kept separate from the mounted-folder loop rather
-        // than merged: one copies into a directory iOS already has mounted,
-        // the other speaks a protocol. Failures stay isolated per destination
-        // either way, and the local copy is untouched by both.
         let remoteResults = await deliverToRemotes(packageURL: packageURL,
                                                    backupId: backupId)
         return mountResults + remoteResults
@@ -279,49 +175,22 @@ enum BackupDestinations {
     /// Upload to every configured rclone remote, chunked and resumable.
     private static func deliverToRemotes(packageURL: URL,
                                          backupId: String) async -> [DeliveryResult] {
-        // Disabled remotes stay configured but are skipped.
         let remotes = RcloneRemoteStore.enabledRemotes
         guard !remotes.isEmpty else { return [] }
-        // [T-backup-sync-offmain] MUST wait: the detached upload below talks to
-        // rclone immediately, and a half-written config would fail the transfer
-        // with a bogus "remote not found".
         await RcloneRemoteStore.syncToRcloneAndWait()
 
-        // [T-backup-stop-during-upload] A `Task.detached` does NOT inherit the
-        // parent's cancellation, so Stop could not reach the upload — the
-        // longest phase of a backup and the one users are most likely to want
-        // to abort. The parent's state is captured into a flag the detached
-        // work can poll, and a child task flips it when the parent is
-        // cancelled. (Kept detached rather than a plain child task: the
-        // rclone call below is a long BLOCKING synchronous call, and running it
-        // on the caller's executor would stall whatever cooperative thread it
-        // lands on.)
         let cancelFlag = CancellationFlag()
         return await withTaskCancellationHandler {
             await Task.detached(priority: .utility) { () -> [DeliveryResult] in
             var out: [DeliveryResult] = []
             for r in remotes {
-                // Between destinations is a clean place to stop: the package
-                // already delivered stays delivered, the next one never starts.
                 if cancelFlag.isCancelled {
                     logger.info("[Backup] upload cancelled before remote '\(r.name)'")
                     break
                 }
                 do {
-                    // Report bytes as they go. RcloneTransfer already polls
-                    // core/stats for this; nothing was listening, so the UI sat
-                    // on "Copying to destinations…" for the whole upload — the
-                    // longest phase of a backup and the one most likely to
-                    // stall.
                     try RcloneTransfer.upload(packageURL: packageURL,
                                               remote: r, backupId: backupId,
-                                              // [T-backup-stop-during-upload]
-                                              // Was left at its `{ false }`
-                                              // default, so the chunk loop's
-                                              // `if isCancelled()` check could
-                                              // never fire and an upload ran to
-                                              // completion no matter what Stop
-                                              // did.
                                               isCancelled: { cancelFlag.isCancelled },
                                               progress: { p in
                         Task { @MainActor in
@@ -367,20 +236,6 @@ enum BackupDestinations {
     }
 
     /// List the packages sitting in the selected destinations, newest first.
-    ///
-    /// Used by the restore screen so a user restoring onto a new device can
-    /// pick straight off their NAS instead of hunting through the Files
-    /// picker.
-    ///
-    /// Non-throwing by design: an unreachable mount contributes nothing rather
-    /// than failing the whole listing, because the common case for multiple
-    /// destinations is that some are offline.
-    ///
-    /// - Parameter folderId: when given, list only that destination.
-    ///   [T-restore-destinations-first] The restore screen now browses ONE
-    ///   destination at a time, and scanning every mount to then discard all
-    ///   but one would make an offline share slow down a folder that is
-    ///   perfectly reachable.
     static func listPackages(folderId: UUID? = nil) -> [FoundPackage] {
         var found: [FoundPackage] = []
         let fm = FileManager.default

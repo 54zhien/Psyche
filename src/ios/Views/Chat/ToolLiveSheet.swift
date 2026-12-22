@@ -3,47 +3,23 @@ import SwiftUI
 import UIKit
 import WebKit
 
-//
-//  ToolLiveSheet.swift
-//  PsycheApp
-//
-//  Expandable live tool preview — the floating toolbar above the input
-//  bar plus the full-screen sheet that shows tool arguments, streaming
-//  shell output, file edits/writes, browser snapshots, memory edits and
-//  image tools with full scrubbing and zoom. Extracted from
-//  AIChatView.swift so the chat view can focus on message layout.
-//
 
 import Combine
 import SwiftUI
 import UIKit
 import WebKit
 
-/// Detects http(s) URLs in a line of shell output and returns an
-/// AttributedString with each URL marked as a `.link` plus single
-/// underline. Tapping one routes through the SwiftUI `\.openURL`
-/// environment — callers override that to present PsycheLinkPreviewView.
-///
-/// Uses NSDataDetector (the same engine UITextView uses for its built-in
-/// link detection) so it handles URLs with or without surrounding
-/// punctuation, trailing commas, etc.
+/// Detects http(s) URLs in a line of shell output and returns an AttributedString with each URL marked
+/// as a `.link` plus single underline.
 private let _shellURLDetector: NSDataDetector? = {
     try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 }()
 
-/// Maximum characters allowed on a single rendered line. CoreText's glyph
-/// fallback loop is super-linear in line length, so one pathological line
-/// (e.g. `cat`-ing a minified file or a binary) can hang the main thread
-/// long enough to trip the 10s scene-update watchdog (0x8BADF00D).
+/// Maximum characters allowed on a single rendered line.
 private let _maxRenderedLineLength = 2000
 
-/// Strips ANSI CSI/OSC escape sequences and replaces control characters
-/// (except `\n` and `\t`) with U+FFFD. Also hard-wraps any line longer
-/// than `_maxRenderedLineLength` so per-line layout stays bounded.
-///
-/// Shell tool output can legitimately contain ANSI color codes, NUL bytes,
-/// partial UTF-8 and absurdly long single lines — feeding that directly
-/// into `Text` / `NSAttributedString` can hang CoreText for many seconds.
+/// Strips ANSI CSI/OSC escape sequences and replaces control characters (except `\n` and `\t`) with
+/// U+FFFD.
 func sanitizeForDisplay(_ text: String) -> String {
     guard !text.isEmpty else { return text }
 
@@ -57,13 +33,11 @@ func sanitizeForDisplay(_ text: String) -> String {
         let s = scalars[i]
         let v = s.value
 
-        // ANSI escape: ESC (0x1B) followed by either '[' (CSI) or ']' (OSC)
-        // or a single-char sequence. Swallow the whole thing.
         if v == 0x1B {
             let next = scalars.index(after: i)
             if next < end {
                 let n = scalars[next].value
-                if n == 0x5B { // '[' — CSI: ESC [ ... final-byte (0x40..0x7E)
+                if n == 0x5B {
                     var j = scalars.index(after: next)
                     while j < end {
                         let c = scalars[j].value
@@ -72,15 +46,15 @@ func sanitizeForDisplay(_ text: String) -> String {
                     }
                     i = j
                     continue
-                } else if n == 0x5D { // ']' — OSC: ESC ] ... BEL or ESC \
+                } else if n == 0x5D {
                     var j = scalars.index(after: next)
                     while j < end {
                         let c = scalars[j].value
-                        if c == 0x07 { // BEL
+                        if c == 0x07 {
                             j = scalars.index(after: j)
                             break
                         }
-                        if c == 0x1B { // ESC — check for ST (ESC \)
+                        if c == 0x1B {
                             let k = scalars.index(after: j)
                             if k < end && scalars[k].value == 0x5C {
                                 j = scalars.index(after: k)
@@ -92,19 +66,15 @@ func sanitizeForDisplay(_ text: String) -> String {
                     i = j
                     continue
                 } else {
-                    // Two-char escape (e.g. ESC M, ESC =) — drop both.
                     i = scalars.index(after: next)
                     continue
                 }
             }
-            // Lone trailing ESC — drop.
             i = next
             continue
         }
 
-        // Keep \n (0x0A) and \t (0x09); drop/replace other C0 and DEL.
         if (v < 0x20 && v != 0x0A && v != 0x09) || v == 0x7F {
-            // Silently drop \r to avoid double line breaks from CRLF.
             if v != 0x0D {
                 out.unicodeScalars.append(Unicode.Scalar(0xFFFD)!)
             }
@@ -112,7 +82,6 @@ func sanitizeForDisplay(_ text: String) -> String {
             continue
         }
 
-        // C1 control block (0x80..0x9F) — rare but CoreText fallback-heavy.
         if v >= 0x80 && v <= 0x9F {
             out.unicodeScalars.append(Unicode.Scalar(0xFFFD)!)
             i = scalars.index(after: i)
@@ -123,9 +92,6 @@ func sanitizeForDisplay(_ text: String) -> String {
         i = scalars.index(after: i)
     }
 
-    // Hard-wrap any line longer than the cap. We measure in UTF-16 code
-    // units (what CoreText ultimately consumes) to stay cheap and safe
-    // against grapheme-cluster walks on huge strings.
     var needsWrap = false
     var run = 0
     for u in out.utf16 {
@@ -144,7 +110,6 @@ func sanitizeForDisplay(_ text: String) -> String {
         if line.utf16.count <= _maxRenderedLineLength {
             wrapped.append(contentsOf: line)
         } else {
-            // Break on grapheme boundaries so we don't split a cluster.
             var col = 0
             for ch in line {
                 let w = ch.utf16.count
@@ -163,9 +128,6 @@ func sanitizeForDisplay(_ text: String) -> String {
 }
 
 func attributedShellLine(_ text: String) -> AttributedString {
-    // Build the AttributedString from an NSAttributedString so we can use
-    // absolute NSRange offsets from NSDataDetector directly. This avoids
-    // ambiguity when the same URL appears twice in the same line.
     let text = sanitizeForDisplay(text)
     guard !text.isEmpty else { return AttributedString(text) }
     guard let detector = _shellURLDetector else { return AttributedString(text) }
@@ -178,9 +140,6 @@ func attributedShellLine(_ text: String) -> AttributedString {
         guard let url = m.url,
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else { continue }
-        // NSDataDetector fabricates http:// for bare domains like "github.com/foo",
-        // which matches path fragments in shell output (e.g. "/Users/.../github.com/Psyche/...").
-        // Require the matched substring itself to begin with an explicit http:// or https:// scheme.
         let matched = ns.substring(with: m.range)
         let lower = matched.lowercased()
         guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { continue }
@@ -193,22 +152,20 @@ func attributedShellLine(_ text: String) -> AttributedString {
     return AttributedString(mutable)
 }
 
-/// [T-ios-tool-sheet-watchdog] Shared tuning for lazily-revealed tool output.
-/// One source of truth for the sheet's own textContent window and the
-/// LazyRevealChunks component below — the two must agree on chunk size.
+/// Shared tuning for lazily-revealed tool output.
 fileprivate enum LazyRenderTuning {
-    /// Lines per chunk — must match chunkedLines' default.
+    /// Lines per chunk - must match chunkedLines' default.
     static let chunkLines = 40
     /// Initial reveal: ~200 lines = 5 chunks.
     static let initialChunks = 5
     /// Each subsequent batch: 200 more lines = 5 chunks.
     static let batchChunks = 5
-    /// Byte cap for the initial reveal — clamps the initial chunk count so a
-    /// few very long lines (< 200 lines but > 10KB) still load incrementally.
+    /// Byte cap for the initial reveal - clamps the initial chunk count so a few very long lines (< 200
+    /// lines but > 10KB) still load incrementally.
     static let initialByteCap = 10 * 1024
 
-    /// Initial number of chunks to reveal: min(initialChunks, count), further
-    /// clamped so the revealed text stays under `initialByteCap`.
+    /// Initial number of chunks to reveal: min(initialChunks, count), further clamped so the revealed text
+    /// stays under `initialByteCap`.
     static func initialRevealCount(_ chunks: [(id: Int, text: String)]) -> Int {
         guard !chunks.isEmpty else { return 0 }
         var count = 0
@@ -222,22 +179,7 @@ fileprivate enum LazyRenderTuning {
     }
 }
 
-/// [T-ios-tool-sheet-watchdog] Self-contained lazily-revealed chunk list with
-/// a "Load more / Load all" footer.
-///
-/// Several render paths in this sheet (generic text snapshot, browser result
-/// with and without screenshot, file/memory editor cards, JS script card,
-/// diff halves) used to hand the COMPLETE tool output to Text in one pass. A
-/// ~50KB mixed-script result then spends >10s inside CoreText glyph encoding
-/// and per-run font fallback on the main thread, and FrontBoard kills the app
-/// with 0x8BADF00D — five such .ips were captured on 2026-08-30 alone. The
-/// textContent path already had a reveal window (`revealedChunkCount`) but
-/// none of its siblings did. This view packages the same window so every path
-/// can share it; reveal state lives here, so several cards inside one sheet
-/// never fight over a single counter.
-///
-/// `resetKey` must change when the displayed block changes (pass `block.id`)
-/// so next/prev navigation re-collapses to the initial window.
+/// Self-contained lazily-revealed chunk list with a "Load more / Load all" footer.
 struct LazyRevealChunks<ChunkView: View>: View {
     let chunks: [(id: Int, text: String)]
     let resetKey: UUID
@@ -284,8 +226,6 @@ struct LazyRevealChunks<ChunkView: View>: View {
         }
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        // Auto-load when the footer scrolls into view so the user can just
-        // keep scrolling to reveal more without tapping.
         .onAppear {
             revealed = min(revealed + LazyRenderTuning.batchChunks, chunks.count)
         }
@@ -318,7 +258,7 @@ struct CopyableURLCapsule: View {
     }
 }
 
-/// Full-screen live sheet — layout with a nav bar, live content, and bottom status/navigation.
+/// Full-screen live sheet - layout with a nav bar, live content, and bottom status/navigation.
 struct ToolLiveSheet: View {
     let toolBlocks: [AssistantBlock]
     @State var currentIdx: Int
@@ -329,8 +269,8 @@ struct ToolLiveSheet: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.chatSessionId) var sessionId
 
-    /// [T-sub-agents-resume] True for an agent block whose run the app lost —
-    /// the payload still says "running" but no job is alive to back it.
+    /// True for an agent block whose run the app lost - the payload still says "running" but no job is
+    /// alive to back it.
     func isInterruptedAgent(_ b: AssistantBlock) -> Bool {
         guard case .delegateTool = b.kind else { return false }
         if case .finished(let status, _, _, _, _, _, _, _) = HelperBlockInfo.parse(b).phase {
@@ -346,24 +286,17 @@ struct ToolLiveSheet: View {
     @State var navCopyDone = false
     /// Incremented when the current block publishes changes, forcing SwiftUI to re-render.
     @State private var blockUpdateTick = 0
-    /// Unified secondary-sheet state. A single `.sheet(item:)` routes both the
-    /// browser takeover and the tapped-URL link preview through one modifier,
-    /// sidestepping SwiftUI's "only one .sheet per view" limitation when
-    /// ToolLiveSheet is itself hosted inside a sheet.
+    /// Unified secondary-sheet state.
     @State var activeSheet: ActiveSecondarySheet?
-    /// The sheet that was last presented through `activeSheet`, remembered so
-    /// `onDismiss` (which runs after `activeSheet` is already nil) can tell
-    /// which one closed. [T-agent-transcript-halfsheet]
+    /// The sheet that was last presented through `activeSheet`, remembered so `onDismiss` (which runs after
+    /// `activeSheet` is already nil) can tell which one closed.
     @State private var lastPresentedSheet: ActiveSecondarySheet?
 
-    /// Describes which secondary sheet is currently presented on top of
-    /// ToolLiveSheet. Cases are mutually exclusive by construction — each is
-    /// opened by a different, single tap.
+    /// Describes which secondary sheet is currently presented on top of ToolLiveSheet.
     enum ActiveSecondarySheet: Identifiable {
         case takeoverBrowser
         case linkPreview(URL)
-        /// [T-agent-transcript-halfsheet] The agent's live conversation,
-        /// stacked on top of this tool sheet so closing it comes back here.
+        /// The agent's live conversation, stacked on top of this tool sheet so closing it comes back here.
         case agentTranscript(HelperSheetTarget)
 
         var id: String {
@@ -376,23 +309,14 @@ struct ToolLiveSheet: View {
     }
     @StateObject var resourceMonitor = SystemResourceMonitor()
 
-    /// [T-ios-tool-result-lazy-render] Number of 40-line chunks currently
-    /// revealed in the non-live (detail) text view. Large tool results
-    /// (e.g. a big memory_get / file read) used to render every chunk eagerly
-    /// inside a plain VStack+ForEach — a ScrollView does NOT virtualize a
-    /// VStack, so all N Text views laid out at once and the sheet janked on
-    /// open. We now reveal an initial batch (~200 lines / 10KB, whichever is
-    /// fewer) and append `lazyRenderBatchChunks` more each time the user
-    /// reaches the bottom or taps "Load more". Reset to the initial batch
-    /// whenever the displayed block changes. Live streaming output is
-    /// unaffected (it already caps via liveChunkedLines).
+    /// Number of 40-line chunks currently revealed in the non-live (detail) text view.
     @State var revealedChunkCount: Int = 0
-    /// The block id `revealedChunkCount` was last initialized for, so switching
-    /// blocks (next/prev tool) re-collapses to the initial batch.
+    /// The block id `revealedChunkCount` was last initialized for, so switching blocks (next/prev tool)
+    /// re-collapses to the initial batch.
     @State var revealedForBlockId: UUID?
 
-    /// Aliases into the shared tuning (see LazyRenderTuning) so the sheet's
-    /// own textContent window and LazyRevealChunks can never drift apart.
+    /// Aliases into the shared tuning (see LazyRenderTuning) so the sheet's own textContent window and
+    /// LazyRevealChunks can never drift apart.
     static let lazyRenderChunkLines = LazyRenderTuning.chunkLines
     static let lazyRenderInitialChunks = LazyRenderTuning.initialChunks
     static let lazyRenderBatchChunks = LazyRenderTuning.batchChunks
@@ -409,13 +333,6 @@ struct ToolLiveSheet: View {
     }
 
     /// Get snapshot for the current block (matched by toolUseId).
-    ///
-    /// [T-ios-toollivesheet-newest-snapshot] `last`, not `first`: the array can
-    /// hold several snapshots for one tool_use id (a re-run, or a tool that
-    /// snapshots more than once), and they are appended in order. Taking the
-    /// first handed back the OLDEST — so when a tool finished and the view
-    /// switched from live output to the snapshot, the content could visibly
-    /// revert to an earlier run.
     var currentSnapshot: ToolSnapshotItem? {
         guard let blockId = block.toolUseId else { return nil }
         return toolSnapshots.last(where: { $0.id == blockId })
@@ -434,15 +351,7 @@ struct ToolLiveSheet: View {
         return false
     }
 
-    /// [T-step-timestamp v2 aa8b1128] Human-readable elapsed-or-final
-    /// duration for the current block. Pulls block.toolDuration when the
-    /// tool has finished (set in runStreamProcessing on tool result),
-    /// otherwise computes live elapsed from `started`. Format matches
-    /// the cross-platform contract:
-    ///   < 60s        → "3s"
-    ///   60-3600s     → "2m30s"
-    ///   ≥ 3600s      → "1h12m"
-    /// While still running the live value is suffixed "…".
+    /// duration for the current block.
     private func durationLabel(started: Date) -> String {
         let secs: TimeInterval
         let stillRunning: Bool
@@ -458,26 +367,16 @@ struct ToolLiveSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top nav bar
             sheetNavBar
 
             Divider().foregroundStyle(Color(white: 0.2))
 
-            // Content area — `blockUpdateTick` dependency ensures live refresh
             let _ = blockUpdateTick
             liveContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Bottom bar: tool info + navigation
             bottomBar
         }
-        // On iPad `.sheet` is presented as a form sheet that sizes itself to
-        // the content's ideal size. The inner VStack has no intrinsic height
-        // (liveContent uses `maxHeight: .infinity`), so without an explicit
-        // size the form sheet clamps to a default and clips the nav / bottom
-        // bars. Pin the body to the full form sheet bounds so SwiftUI can
-        // distribute space between the fixed chrome and the flexible content.
-        // On iPhone `.infinity` just fills the sheet detent as before.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(UIColor.systemGroupedBackground))
         .onAppear {
@@ -490,17 +389,6 @@ struct ToolLiveSheet: View {
             resourceMonitor.stop()
             PsycheOpenURLBroker.shared.toolSheetVisible = false
         }
-        // Auto-present an in-app browser preview when a shell tool emits an
-        // OSC PsycheOpenURL marker while this sheet is visible.
-        //
-        // Only intercepts http/https/about: URLs — `psyche://` chat-resource
-        // previews (images, markdown, QuickLook, ...) are left for
-        // AIChatView to handle since this sheet cannot host file previews.
-        //
-        // `.dropFirst()` skips the current value that `@Published` delivers
-        // to new subscribers on first attach — without it, opening the
-        // sheet after a previous OSC capture would immediately re-present
-        // a stale URL.
         .onReceive(PsycheOpenURLBroker.shared.$pendingURL.dropFirst().compactMap { $0 }) { url in
             guard PsycheOpenURLBroker.isWebScheme(url.scheme) else { return }
             activeSheet = .linkPreview(url)
@@ -513,9 +401,6 @@ struct ToolLiveSheet: View {
             blockUpdateTick += 1
         }
         .presentationDragIndicator(.hidden)
-        // Tapping a URL in shell output (underlined via attributedShellLine)
-        // routes through `activeSheet` so it shares one `.sheet(item:)`
-        // modifier with the browser takeover below.
         .environment(\.openURL, OpenURLAction { url in
             if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
                 activeSheet = .linkPreview(url)
@@ -523,18 +408,7 @@ struct ToolLiveSheet: View {
             }
             return .systemAction
         })
-        // Unified secondary-sheet presentation. SwiftUI only reliably presents
-        // one `.sheet` per view, and ToolLiveSheet is itself hosted inside a
-        // sheet — so we collapse the browser takeover and the URL preview
-        // into a single `.sheet(item:)` driven by `activeSheet`. The two
-        // cases are mutually exclusive by construction (takeover = button tap,
-        // link preview = URL tap).
         .sheet(item: $activeSheet, onDismiss: {
-            // [T-agent-transcript-halfsheet] `onTakeoverDone` resumes a paused
-            // browser-takeover continuation in the agent loop. It must not fire
-            // when the agent transcript closes — nothing was taken over, and
-            // resuming would release a continuation that belongs to a real
-            // takeover. The link preview keeps its existing behaviour.
             let closed = lastPresentedSheet
             lastPresentedSheet = nil
             if case .agentTranscript = closed { return }
@@ -554,9 +428,6 @@ struct ToolLiveSheet: View {
         }
         .onChange(of: activeSheet?.id) { _ in
             if let s = activeSheet { lastPresentedSheet = s }
-            // [T-agent-transcript-diag] Pairs with HelperTranscriptPage's
-            // appear/load lines: a field report of "tapped, screen dimmed,
-            // nothing appeared" needs to show which step never happened.
             AppLogger(category: "ToolLiveSheet").info("[agent] nested sheet → \(activeSheet.map { String(describing: $0).prefix(40) } ?? "none")")
         }
     }

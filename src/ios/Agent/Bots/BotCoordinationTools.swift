@@ -1,9 +1,6 @@
 //
 //  BotCoordinationTools.swift
-//  Psyche - Bot-to-Bot coordination & handoff status tools (Agent/Bots)
-//
-//  Implements `coordinate_bots` and `handoff_status` on `AIChatViewModel`,
-//  gated by `BotProfile.isPrivate` and backed by `BotHandoffCoordinator`.
+//  Psyche
 //
 
 import Foundation

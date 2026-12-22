@@ -1,12 +1,11 @@
 //
 //  HomeStarStrip.swift
-//  Psyche - Home top star area (Main Bot + starred group chats)
+//  Psyche
 //
 
 import SwiftUI
 
-/// Top-of-home star strip. The Main Bot is centered when it is the only
-/// starred item; starred group chats sit to its right in a horizontal scroll.
+/// Top-of-home star strip.
 struct HomeStarStrip: View {
     let mainBot: BotProfile?
     let starredRooms: [BotRoom]
@@ -152,11 +151,9 @@ private struct HomeStarBadge: View {
 
 // MARK: - Composite Room Avatar
 
-/// Composite avatar for a multi-Bot room: up to three member avatars stacked
-/// left-to-right with an app-background ring so each overlaps the previous
-/// one (later members on top), plus a `+N` overflow badge, falling back to the
-/// room icon when no member profile can be resolved. Scales from 72pt list
-/// rows to 84pt stars.
+/// Composite avatar for a multi-Bot room: up to three member avatars stacked left-to-right with an
+/// app-background ring so each overlaps the previous one (later members on top), plus a `+N` overflow
+/// badge.
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]

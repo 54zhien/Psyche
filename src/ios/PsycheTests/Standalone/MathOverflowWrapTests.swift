@@ -1,13 +1,7 @@
-// [T-math-overflow-wrap] A formula wider than the line was clipped at the
-// right edge (reported: the long "shaded area = ..." display formula inside a
-// list item). It is now re-laid out to the line width: fallback (CJK) text
-// wraps like text, SwiftMath formulas break into rows before top-level
-// relations, and a row that still does not fit is scaled down.
 //
-// The split function below is copied from SwiftMathRenderer.swift; section 2
-// fails if the shipping copy drifts from it.
+//  MathOverflowWrapTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift MathOverflowWrapTests.swift`
 
 import Foundation
 
@@ -40,14 +34,11 @@ let md = markdownModuleSource()
 let thisFile = (try? String(contentsOfFile: #filePath, encoding: .utf8)) ?? ""
 check("sources found", !renderer.isEmpty && !md.isEmpty)
 
-// ---- copy of SwiftMathRenderer.splitAtTopLevelRelations ----
 let breakRelations = ["\\Leftrightarrow", "\\Rightarrow", "\\approx", "\\equiv",
                                      "\\neq", "\\leq", "\\geq", "\\ne", "\\le", "\\ge",
                                      "=", "<", ">"]
 
-/// Split `latex` before every relation that sits at brace depth 0 and
-/// outside `\left…\right`. Environments are left whole: their `&` / `\\`
-/// layout must not be cut apart.
+/// Split `latex` before every relation that sits at brace depth 0 and outside `\left…\right`.
 func splitAtTopLevelRelations(_ latex: String) -> [String] {
     guard !latex.contains("\\begin") else { return [latex] }
     let chars = Array(latex)
@@ -82,7 +73,6 @@ func splitAtTopLevelRelations(_ latex: String) -> [String] {
     return pieces
 }
 
-// ---- end copy ----
 
 print("\n▶️  1. break points")
 let f = #"\text{阴影面积} = 130 \times \frac{40}{169} = \frac{400}{13} \approx 30.77"#
@@ -113,8 +103,6 @@ check("SwiftMath rows only on main; off-main scales",
       renderer.contains("guard Thread.isMainThread else { return scaled(full, toWidth: width) }"))
 check("attachment bounds use the fitted size", md.contains("let shown = fittedResult(forLineWidth: lineFrag.width)"))
 check("overlay view shows the fitted image", md.contains("if let img = displayImage {"))
-// [T-table-cell-math-fit] Table columns are capped now (TableColumnPlanner),
-// so cell formulas fit their cell too — and TextKit draws the fitted bitmap.
 check("table cells fit too (no inlineDrawable exemption)",
       md.contains("guard width > 0, let img = renderedImage, img.size.width > width + 0.5 else {")
       && !md.contains("guard !inlineDrawable, width > 0"))

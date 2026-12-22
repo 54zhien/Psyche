@@ -1,26 +1,8 @@
-// Tests for [T-compact-marker-semantics] — backlog item T13.
 //
-// Compaction writes a MARKER and folds at read time, so several invariants
-// are easy to get wrong in review and were each broken once:
-//   * 9eb066f4b  "did it get shorter?" must be measured on
-//                effectiveAgentHistory().count, not agentHistory.count;
-//   * dc7d9f46a  the marker walk-back clamps to agentHistory's CURRENT end
-//                (the array can shrink during the summary await);
-//   * d2814131b / 8234c8bbf  an orphaned lcmId self-heals by createdAt to the
-//                latest predecessor that is still in agentHistory;
-//   * e8ac8b825  duplicating a session copies its markers with remapped ids;
-//   * 249d41c45  segmented retry fires on ANY non-network error;
-//   * 8b76cd747  the walk-back is bounded and never cuts a tool round.
-// Issues #235, #275.
+//  CompactMarkerSemanticsTests.swift
+//  Psyche
 //
-// Ports (from src/ios/Agent/Chat/AIChatViewModel+Compaction.swift unless noted):
-//   walkBackUserTurnsBounded ~L409, anchorByCreatedAt ~L269,
-//   rewriteMarkerForHeal ~L294, uiAnchorIndexForKeptTail ~L496,
-//   the lcm clamp loop ~L866, isSegmentRetryableError ~L1183,
-//   effectiveAgentHistoryUncounted v2 (AIChatViewModel+Persistence.swift ~L1967),
-//   SessionForkManager marker copy (Agent/Session/SessionForkManager.swift).
-//
-// Standalone (`swift CompactMarkerSemanticsTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -116,9 +98,7 @@ func walkBackUserTurnsBounded(_ agentHistory: [AgentMessage], anchorIdx: Int, ma
 let compactKeepRecentUserTurns = 3
 let summaryPrefix = "<context-summary>"
 
-/// effectiveAgentHistoryUncounted, v2 branch only (the one every marker
-/// written today takes). Degrades to the full history when the anchor cannot
-/// be resolved — exactly as production does.
+/// effectiveAgentHistoryUncounted, v2 branch only (the one every marker written today takes).
 func effectiveAgentHistory(_ agentHistory: [AgentMessage], marker: CompactMarker?) -> [AgentMessage] {
     guard let marker, marker.version >= 2 else { return agentHistory }
     guard let anchorId = marker.lastCompactedMessageId,
@@ -164,8 +144,8 @@ func effectiveAgentHistory(_ agentHistory: [AgentMessage], marker: CompactMarker
     return result
 }
 
-/// The lcm walk-back in compactBefore, post dc7d9f46a: clamp `endExclusive`
-/// to the CURRENT count before indexing. Returns (lcmId, idx, clamped).
+/// The lcm walk-back in compactBefore, post dc7d9f46a: clamp `endExclusive` to the CURRENT count before
+/// indexing.
 func resolveLcm(_ agentHistory: [AgentMessage], endExclusive: Int, allRawIds: Set<String>) -> (id: String?, idx: Int?, clamped: Bool) {
     var i = min(endExclusive, agentHistory.count) - 1
     let clamped = i != endExclusive - 1
@@ -203,7 +183,7 @@ func uiAnchorIndexForKeptTail(in messages: [ChatMessage], keepUserTurns n: Int) 
     return 0
 }
 
-/// SessionForkManager.duplicate — the marker copy loop.
+/// SessionForkManager.duplicate - the marker copy loop.
 func copyMarkers(_ markers: [CompactMarker], oldToNew: [String: String], newSortOrderById: [String: Int], newSessionId: String) -> [CompactMarker] {
     func remapId(_ id: String?) -> String? { guard let id else { return nil }; return oldToNew[id] }
     func remapSortOrder(messageId: String?, original: Int) -> Int {
@@ -272,9 +252,7 @@ do {
     checkEq("kept tail = last 3 user-text turns leading into the anchor (+ standalone summary)", after.count, 9)
     check("the summary rides at the end when nothing follows the anchor",
           { if case .text(let t)? = after.last?.parts.first { return t.hasPrefix(summaryPrefix) }; return false }())
-    // A guard written against the raw count would have refused the retry.
     check("raw-count guard would wrongly report 'did not shorten'", history.count == 10 && after.count != history.count)
-    // With a message after the anchor, the summary is spliced INTO that user turn.
     let withNew = history + [user("q5", db: "m10")]
     let eff2 = effectiveAgentHistory(withNew, marker: marker)
     check("summary is prepended to the first post-anchor user turn",
@@ -287,14 +265,12 @@ do {
     let normal = resolveLcm(history, endExclusive: 10, allRawIds: ids)
     checkEq("normal: anchor is the last row", normal.id, "m9")
     check("normal: no clamp", !normal.clamped)
-    // The user deleted messages while the summary was being generated.
     let shrunk = Array(history.prefix(6))
     let clamped = resolveLcm(shrunk, endExclusive: 10, allRawIds: ids)
     check("shrunk history → clamped instead of trapping", clamped.clamped)
     checkEq("…and anchors on the last SURVIVING persisted row", clamped.id, "m5")
     let emptied = resolveLcm([], endExclusive: 10, allRawIds: ids)
     check("emptied history → nil (caller aborts cleanly)", emptied.id == nil && emptied.clamped)
-    // An unpersisted tail walks back to the nearest persisted entry.
     var tail = history; tail[9].dbMessageId = nil
     checkEq("unpersisted last row → previous persisted one", resolveLcm(tail, endExclusive: 10, allRawIds: ids).id, "m8")
     checkEq("a row deleted from the DB is skipped", resolveLcm(history, endExclusive: 10, allRawIds: ids.subtracting(["m9"])).id, "m8")
@@ -309,7 +285,6 @@ do {
     let historyIds = Set(history.compactMap(\.dbMessageId))
     let healedAnchor = anchorByCreatedAt(in: raws, markerCreatedAt: orphan.createdAt, historyDbIds: historyIds)
     checkEq("latest raw created before the marker", healedAnchor?.id, "m6")
-    // The heal must land on a row agentHistory can resolve, or it is cosmetic.
     let partial = historyIds.subtracting(["m6"])
     checkEq("…skipping rows agentHistory no longer carries", anchorByCreatedAt(in: raws, markerCreatedAt: orphan.createdAt, historyDbIds: partial)?.id, "m5")
     check("no predecessor → nil", anchorByCreatedAt(in: raws, markerCreatedAt: at(-1), historyDbIds: historyIds) == nil)
@@ -319,14 +294,10 @@ do {
           && healed.createdAt == orphan.createdAt && healed.compactedCount == orphan.compactedCount)
     checkEq("heal points lcmId at the recomputed anchor", healed.lastCompactedMessageId, "m6")
     check("legacy fields are zeroed / past-the-end", healed.boundaryMessageId == nil && healed.firstKeptMessageId == nil && healed.firstKeptSortOrder == 10 && healed.version == 2)
-    // The anchor sits early (m6, with three user-text turns before it), so
-    // the fold is not SHORTER here — what proves the heal is that the summary
-    // is now injected at all, where the orphaned marker produced none.
     let healedFold = effectiveAgentHistory(history, marker: healed)
     let hasSummary = healedFold.contains { $0.parts.contains { if case .text(let t) = $0 { return t.hasPrefix(summaryPrefix) }; return false } }
     check("the healed marker now resolves (summary injected)", hasSummary)
     check("…where the orphaned one injected nothing", !effectiveAgentHistory(history, marker: orphan).contains { $0.parts.contains { if case .text(let t) = $0 { return t.hasPrefix(summaryPrefix) }; return false } })
-    // UI counterpart used when even the heal fails.
     let ui = [ChatMessage(role: .user, content: "q1"), ChatMessage(role: .assistant, content: "a"), ChatMessage(role: .user, content: ""),
               ChatMessage(role: .user, content: "q2"), ChatMessage(role: .assistant, content: "a"), ChatMessage(role: .user, content: "q3")]
     checkEq("UI kept-tail anchor skips empty (tool-only) user rows", uiAnchorIndexForKeptTail(in: ui, keepUserTurns: 2), 3)
@@ -349,7 +320,6 @@ do {
     checkEq("legacy sort orders follow the new rows", c.firstKeptSortOrder, 108)
     checkEq("ui boundary follows the new rows", c.uiBoundarySortOrder, 107)
     check("summary / createdAt / count / version preserved", c.summary == "S" && c.createdAt == m.createdAt && c.compactedCount == 10 && c.version == 2)
-    // Equivalence: the copy folds the duplicated history identically.
     let dup = history.map { var x = $0; x.dbMessageId = x.dbMessageId.map { "n" + $0 }; return x }
     checkEq("copy folds the duplicate exactly like the original", effectiveAgentHistory(dup, marker: c).count, effectiveAgentHistory(history, marker: m).count)
     var dangling = m; dangling.lastCompactedMessageId = "GONE"
@@ -378,7 +348,6 @@ do {
     let wb = walkBackUserTurnsBounded(history, anchorIdx: 9, maxUserTextTurns: 3, maxMessages: 100)
     checkEq("three user-text turns back from the anchor", wb.priorIdx, 2)
     checkEq("stop reason", wb.stopReason, "userTextTargetMet")
-    // Anchor on the tool_result: the boundary must not be the tool_result row.
     let onResult = walkBackUserTurnsBounded(history, anchorIdx: 4, maxUserTextTurns: 1, maxMessages: 100)
     checkEq("a tool_result user row is skipped as a boundary", onResult.priorIdx, 2)
     let capped = walkBackUserTurnsBounded(history, anchorIdx: 9, maxUserTextTurns: 3, maxMessages: 5)
@@ -387,7 +356,6 @@ do {
     let tiny = walkBackUserTurnsBounded(history, anchorIdx: 9, maxUserTextTurns: 3, maxMessages: 1)
     check("even the first round over the cap → nil priorIdx (empty preAnchor)", tiny.priorIdx == nil)
     checkEq("invalid anchor", walkBackUserTurnsBounded(history, anchorIdx: 99, maxUserTextTurns: 3, maxMessages: 100).stopReason, "invalidAnchor")
-    // Pre-anchor prune keeps pairs together.
     let big = String(repeating: "x", count: 2000)
     let heavy: [AgentMessage] = [user("q", db: "h0"), toolCall("c9", db: "h1"), toolReply("c9", big, db: "h2"), assistant("a", db: "h3"), user("q2", db: "h4")]
     let marker = CompactMarker(id: "M4", sessionId: "s", summary: "S", firstKeptSortOrder: 5, compactedCount: 5, createdAt: at(999),

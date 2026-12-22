@@ -9,9 +9,7 @@ struct ModelGroupsView: View {
     @State private var showAddAgentModels = false
     @State private var showAddAgentGroups = false
     @State private var forceSyncToast: String?
-    /// [T-provider-group-swipe-actions] Swipe-to-edit / swipe-to-delete targets.
-    /// Edit pushes the same detail screen the row taps into; delete is held here
-    /// until the confirmation alert is answered.
+    /// Swipe-to-edit / swipe-to-delete targets.
     @State private var editingGroupId: String?
     @State private var pendingDeleteGroup: ModelGroup?
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
@@ -47,15 +45,6 @@ struct ModelGroupsView: View {
                             GroupRow(group: group)
                         }
                         .psycheSettingsFlatRow()
-                        // [T-provider-group-swipe-actions] Explicit swipe
-                        // actions REPLACE the previous `.onDelete`, which gave
-                        // a swipe-to-delete with NO confirmation: a group can
-                        // be a default/voice/vision target and removing it
-                        // silently clears those pointers (see
-                        // ProviderConfigStore.removeGroup), so one careless
-                        // swipe could reconfigure routing with no undo.
-                        // Reordering is unaffected — `.onMove` stays, and UIKit
-                        // arbitrates horizontal vs vertical drags itself.
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 pendingDeleteGroup = group
@@ -71,9 +60,6 @@ struct ModelGroupsView: View {
                         }
                     }
                     .onMove(perform: moveGroups)
-                    // Retained so the EditButton's red-minus delete still
-                    // exists; it now routes through `pendingDeleteGroup` and
-                    // therefore asks for confirmation like the swipe does.
                     .onDelete(perform: deleteGroups)
                 } header: {
                     HStack {
@@ -87,7 +73,6 @@ struct ModelGroupsView: View {
                 }
             }
 
-            // Default assignments
             if !store.modelGroups.isEmpty {
                 Section {
                     GroupSlotPicker(
@@ -141,7 +126,6 @@ struct ModelGroupsView: View {
                 }
             }
 
-            // Agent Loop Models
             AgentLoopModelsSection(showAddModels: $showAddAgentModels,
                                    showAddGroups: $showAddAgentGroups)
         }
@@ -200,19 +184,9 @@ struct ModelGroupsView: View {
             }
         }
         .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: forceSyncToast)
-        // [T-provider-group-swipe-actions] Swipe-Edit reuses the row's own
-        // destination.
-        //
-        // [T-swipe-edit-white-screen] Value-driven: the destination is built
-        // from the id captured at push time rather than re-read from
-        // `editingGroupId`, which could read back empty mid-swipe-retraction
-        // and push a blank, inescapable screen. See SwipeEditDestination.swift.
         .swipeEditDestination(item: $editingGroupId) { id in
             ModelGroupDetailView(groupId: id)
         }
-        // Names the group and spells out the consequence the store actually
-        // has: removeGroup clears any default / voice / vision pointer aimed
-        // at it, which is not obvious from "delete a group".
         .alert(
             AppLocalized("Delete Group"),
             isPresented: Binding(
@@ -245,19 +219,12 @@ struct ModelGroupsView: View {
         guard !trimmed.isEmpty else { return }
         let group = ModelGroup(name: trimmed, memberEntryIds: [])
         store.addGroup(group)
-        // Auto-set as primary default if it's the first group
         if store.modelGroups.count == 1 {
             store.defaultPrimaryGroupId = group.id
         }
     }
 
-    /// [T-provider-group-swipe-actions] Edit-mode (red minus) deletion.
-    ///
-    /// Kept wired to `.onDelete` so the EditButton path kicks off the SAME
-    /// confirmation the swipe does, instead of deleting outright as it used to.
-    /// Only the first offset is honoured because the alert names one group;
-    /// the list has no multi-select delete, so an IndexSet here is always a
-    /// single row in practice.
+    /// Edit-mode (red minus) deletion.
     private func deleteGroups(at offsets: IndexSet) {
         let groups = store.modelGroups
         guard let index = offsets.first, groups.indices.contains(index) else { return }
@@ -305,17 +272,9 @@ private struct GroupRow: View {
         return names.joined(separator: ", ") + suffix
     }
 
-    /// [T-ios-modelgroup-modality-icons] The group's TOP-2 most distinctive
-    /// modalities (across both inputs AND outputs), shown as icons after the
-    /// title so the user can tell at a glance what the group is for (and which to
-    /// avoid in a model picker). We aggregate every member model's effective
-    /// modality (override else inferred) into one set, then pick the two
-    /// highest-priority flags present — generation outputs and special audio/
-    /// vision modalities rank above plain text, which is implied for every model.
-    ///
-    /// Priority (most distinctive first): video-out > image-out > audio-out(TTS)
-    /// > audio-in(transcription) > video-in > image-in > pdf-in > text-out.
-    /// `textInput` is never shown (universal, pure noise).
+    /// The group's TOP-2 most distinctive modalities (across both inputs AND outputs), shown as icons after
+    /// the title so the user can tell at a glance what the group is for (and which to avoid in a model
+    /// picker).
     private static let modalityPriority: [ModelModality] = [
         .videoOutput, .imageOutput, .audioOutput,
         .audioInput, .videoInput, .imageInput, .pdfInput,
@@ -326,16 +285,12 @@ private struct GroupRow: View {
         var combined: ModelModality = []
         for entry in group.memberEntryIds.compactMap({ store.entry(for: $0) }) {
             let model = entry.model
-            // Same effective-modality resolution as ProviderInstanceDetailView.
             combined.formUnion(model.modalityOverride ?? model.capabilities.supportedModalities)
         }
         return Self.modalityPriority.filter { combined.contains($0) }.prefix(2).map { $0 }
     }
 
-    /// Icon + accessibility label + color for a single modality flag. Output
-    /// (generation) modalities use the "generate"-style glyph + tint; input
-    /// modalities use a muted secondary glyph — matching
-    /// ProviderInstanceDetailView.modalityIcons.
+    /// Icon + accessibility label + color for a single modality flag.
     @ViewBuilder
     private func modalityIcon(_ modality: ModelModality) -> some View {
         switch modality {
@@ -380,15 +335,10 @@ private struct GroupRow: View {
                     Text(group.name)
                         .font(PsycheTypography.titleMedium)
                         .foregroundStyle(PsycheColors.textPrimary)
-                    // [T-ios-modelgroup-modality-icons] Mark the group's top-2 most
-                    // distinctive modalities (inputs + outputs) right after the title,
-                    // in priority order, for at-a-glance "what is this group for".
                     ForEach(topModalities, id: \.rawValue) { modality in
                         modalityIcon(modality)
                     }
                     Spacer()
-                    // AppLocalized, not a bare literal: `PsycheStatusPill` takes a
-                    // `String` when using `localized:`.
                     if isPrimaryDefault {
                         PsycheStatusPill(localized: AppLocalized("Primary"), tone: .accent)
                     }

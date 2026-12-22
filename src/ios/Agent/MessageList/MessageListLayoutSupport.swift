@@ -1,6 +1,6 @@
 //
 //  MessageListLayoutSupport.swift
-//  PsycheApp (split from MessageListLayout.swift)
+//  Psyche
 //
 
 import UIKit
@@ -8,9 +8,8 @@ import Foundation
 
 // MARK: - [T-scroll-estimate-fidelity] Header metrics and cross-load height memo
 
-/// Height of the assistant header row (AssistantHeaderV3): the 22 pt soul icon
-/// beside the semibold body-font name, `.padding(.top, 4)`. 26 pt at the default
-/// text size; Dynamic Type grows it with the name's line height.
+/// Height of the assistant header row (AssistantHeaderV3): the 22 pt soul icon beside the semibold
+/// body-font name, `.padding(.top, 4)`.
 enum AssistantHeaderMetrics {
     static func formulaHeight() -> CGFloat {
         let body = UIFont.preferredFont(forTextStyle: .body)
@@ -24,15 +23,8 @@ enum AssistantHeaderMetrics {
     }
 }
 
-/// Real heights measured in this process, keyed by row CONTENT (a hash of the
-/// text plus kind), width and message font size - not by the runtime ids in
-/// contentKey, which are regenerated on every load. Reopening a session, or
-/// scrolling back into rows paged out and reloaded, then starts every row it
-/// has seen before from its real height instead of a heuristic.
-///
-/// Used as an ESTIMATE only (precalc): the cell still measures itself, so a
-/// stale entry costs at most the correction the heuristic would have caused.
-/// Bounded (LRU-ish, oldest dropped in batches) and cleared on memory warning.
+/// Real heights measured in this process, keyed by row CONTENT (a hash of the text plus kind), width
+/// and message font size - not by the runtime ids in contentKey, which are regenerated on every load.
 @MainActor
 final class CrossLoadHeightMemo {
     static let shared = CrossLoadHeightMemo()
@@ -82,25 +74,12 @@ final class CrossLoadHeightMemo {
 // MARK: - [T-ios-scroll-metrics-ring] In-memory scroll diagnostics ring buffer
 
 #if DEBUG
-/// Records every layout-relevant event during scrolling into a fixed-size
-/// in-memory ring — no log I/O, no thresholds, negligible overhead — so the
-/// COMPLETE change history of a scroll session can be pulled at once through
-/// the debug server (`debug.scrollMetrics`). Event kinds:
-///   scroll  — per-frame contentOffset/contentSize sample (a=offset, b=csHeight)
-///   measure — every SelfSizingCell self-size (a=est, b=fit)
-///   inv     — every invalidationContext height correction (a=old, b=new)
-///   flush   — each deferred height applied at settle (a=old, b=new)
-///   settle  — settle anchor shift (a=screenDelta)
-///   prepare — full layout re-flow (a=itemCount, b=totalHeight)
-/// DEBUG-only (the whole class and every call site are compiled out in
-/// Release) and OFF by default — recording starts only after an explicit
-/// `debug.scrollMetrics {enabled:true}` through the debug server.
+/// Records every layout-relevant event during scrolling into a fixed-size in-memory ring - no log I/O,
+/// no thresholds, negligible overhead.
 final class ScrollMetricsRecorder {
     static let shared = ScrollMetricsRecorder()
 
-    /// Master switch — false until enabled through the debug server.
-    /// Plain Bool read on the hot path (no lock): worst case a race skips or
-    /// records one extra event, which is fine for diagnostics.
+    /// Master switch - false until enabled through the debug server.
     private(set) var isEnabled = false
 
     func setEnabled(_ on: Bool) {
@@ -111,24 +90,21 @@ final class ScrollMetricsRecorder {
     }
 
     struct Event {
-        let t: Double        // CACurrentMediaTime
+        let t: Double
         let kind: String
         let idx: Int
         let a: Double
         let b: Double
-        let key: String      // content key prefix ("b:", "w:", "f:", "h:") or ""
-        let src: String      // estimate source (pre/est/cache/def) or phase tag
-        let pos: String      // above/inside/below viewport, or scroll phase
-        let offset: Double   // contentOffset.y at event time
+        let key: String
+        let src: String
+        let pos: String
+        let offset: Double
         let note: String
-        let tag: String      // stable content-hash cell identity — survives
-                             // message-object regeneration (history paging), so
-                             // one cell's height trajectory can be followed
-                             // across seed → measure → inv → flush events
+        let tag: String
     }
 
     private var buf: [Event?]
-    private var head = 0          // next write slot
+    private var head = 0
     private var count = 0
     private let capacity = 20000
     private let lock = NSLock()
@@ -181,28 +157,22 @@ final class ScrollMetricsRecorder {
 
 // Kept byte-identical with PsycheTests/Standalone/ToggleAnchorMathTests.swift.
 // BEGIN ToggleAnchorMath
-/// [T-user-ask-toggle-drift] Geometry for expanding / collapsing a cell in
-/// place on a user tap: its top stays where it was on screen and only the
-/// bottom moves. Without it an expand grew the cell upward (the layout's
-/// visible-cell compensation kept the content below fixed) while a collapse
-/// kept the top fixed, so every expand/collapse pair moved the whole list up
-/// by the cell's height change.
+/// Geometry for expanding / collapsing a cell in place on a user tap: its top stays where it was on
+/// screen and only the bottom moves.
 enum ToggleAnchorMath {
-    /// Notification userInfo key: set to `true` on a `.thinkingBlockToggled`
-    /// post that comes from the user tapping the cell.
+    /// Notification userInfo key: set to `true` on a `.thinkingBlockToggled` post that comes from the user
+    /// tapping the cell.
     static let anchorTopKey = "anchorTop"
 
-    /// The content offset that puts the cell's top back at `anchorY` (its
-    /// distance from the viewport top before the change), clamped to the
-    /// scrollable range.
+    /// The content offset that puts the cell's top back at `anchorY` (its distance from the viewport top
+    /// before the change), clamped to the scrollable range.
     static func anchoredOffset(newMinY: CGFloat, anchorY: CGFloat,
                                minOffset: CGFloat, maxOffset: CGFloat) -> CGFloat {
         min(max(newMinY - anchorY, minOffset), max(minOffset, maxOffset))
     }
 
-    /// One scroll after an expansion so the grown cell's bottom becomes
-    /// visible, never moving its top above the visible top (plus `margin`).
-    /// 0 when the bottom already fits or the top has no room to move.
+    /// One scroll after an expansion so the grown cell's bottom becomes visible, never moving its top above
+    /// the visible top (plus `margin`). 0 when the bottom already fits or the top has no room to move.
     static func revealShift(cellMinY: CGFloat, cellMaxY: CGFloat,
                             visibleTop: CGFloat, visibleBottom: CGFloat,
                             margin: CGFloat = 8) -> CGFloat {
@@ -212,14 +182,13 @@ enum ToggleAnchorMath {
         return max(0, min(overflow, room))
     }
 
-    /// The layout skips its visible-cell offset compensation for the cell
-    /// being toggled, so a late self-size correction cannot push it upward.
+    /// The layout skips its visible-cell offset compensation for the cell being toggled, so a late
+    /// self-size correction cannot push it upward.
     static func skipsVisibleCompensation(index: Int, anchored: Int?) -> Bool {
         anchored == index
     }
 
-    /// [T-user-ask-expand-anim] Length of the expand / collapse animation:
-    /// short, ease-out, no overshoot.
+    /// Length of the expand / collapse animation: short, ease-out, no overshoot.
     static let animationDuration: TimeInterval = 0.2
 
     /// nil = apply without animation (Reduce Motion).
@@ -231,12 +200,7 @@ enum ToggleAnchorMath {
     static let toggleRequestKey = "toggleRequest"
 }
 
-/// [T-user-ask-expand-anim] One expand / collapse, applied exactly once. The
-/// card no longer flips its own state on tap - SwiftUI would then draw the
-/// new content one frame before the list resized the cell (the flicker
-/// frame) - but hands this to the list, which applies it inside the same
-/// animated layout pass that resizes the cell. If no list shows the card, the
-/// card's own fallback runs it; whichever comes second is a no-op.
+/// One expand / collapse, applied exactly once.
 final class ToggleRequest {
     private var done = false
     private let apply: () -> Void
@@ -245,7 +209,7 @@ final class ToggleRequest {
 
     var hasRun: Bool { done }
 
-    /// Applies the toggle unless it already ran. Returns whether it ran now.
+    /// Applies the toggle unless it already ran.
     @discardableResult
     func run() -> Bool {
         guard !done else { return false }
@@ -259,32 +223,8 @@ final class ToggleRequest {
 // Kept compilable on its own for PsycheTests/Standalone/MarkdownHeightEstimateTests.swift
 // (the test extracts this block together with TableColumnPlanner).
 // BEGIN MarkdownHeightEstimate
-/// [T-scroll-estimate-fidelity] Height estimate for a markdown text block that
-/// has not been rendered yet (no cached attributed string).
-///
-/// Rows still on an estimate are measured as they scroll into view, and a
-/// correction while the list moves is NOT compensated (MessageListLayout skips
-/// contentOffsetAdjustment during tracking / deceleration to keep momentum), so
-/// every point of error shows as content jumping mid-fling. Measured on device
-/// (2026-10-03, 348-row session): text blocks on the old heuristic corrected by
-/// +225 pt on average, up to +736 pt, always upward. Its line model counted
-/// every character as half the font size wide — right for Latin, but a CJK
-/// glyph is a full em — and used a narrower text width than the renderer.
-///
-/// This follows the renderer's own layout instead (MarkdownNSRenderer):
-/// - text width = container − 32, plus 12, the same as the measured path;
-/// - display width per character: CJK / full-width / emoji 1 em, space
-///   0.28 em, everything else 0.56 em; markers `**` `__` `` ` `` `~~` dropped;
-/// - line height from the real font metrics (Latin, and the CJK fallback for
-///   lines that contain wide glyphs), body line spacing 0.25 em;
-/// - spacing between blocks = max(top margin, previous bottom margin):
-///   paragraph 0/12, heading 1 em/1 em at 1.5/1.3/1.15/1/0.875/0.85 size,
-///   list 0.25 em/16 with 0.25 em between items and 24 pt indent per level,
-///   quote 13 pt indent per level, table 0.6 em/0.6 em;
-/// - tables: columns planned by the real TableColumnPlanner from natural cell
-///   widths, rows = tallest wrapped cell + 16, at least 36.
-/// Checked against 11 real replies measured on device: mean error 33% → 5%,
-/// worst 46% → 10%.
+/// Height estimate for a markdown text block that has not been rendered yet (no cached attributed
+/// string).
 struct MarkdownHeightEstimate {
     let textWidth: CGFloat
     let baseFontSize: CGFloat
@@ -459,7 +399,7 @@ struct MarkdownHeightEstimate {
         return total + 12
     }
 
-    /// `| --- | :---: |` — the header/body separator row.
+    /// `| --- | :---: |` - the header/body separator row.
     static func isTableSeparator(_ line: Substring) -> Bool {
         var t = Substring(line.trimmingCharacters(in: .whitespaces))
         while t.first == "|" { t = t.dropFirst() }
@@ -571,12 +511,9 @@ enum ChatScrollActivity {
 // END ChatScrollActivity
 
 // BEGIN StreamGrowthPin
-/// [T-new-session-first-block-jump] How far a pinned list scrolls when a
-/// streaming row grows by `delta`: enough to keep the content's bottom on the
-/// pin line (the composer top, `pinLine` in content coordinates), never more
-/// than the growth. Content that still ends above the line does not scroll;
-/// content crossing it scrolls by the overshoot; content already at or past
-/// it scrolls by the whole growth, as before.
+/// How far a pinned list scrolls when a streaming row grows by `delta`: enough to keep the content's
+/// bottom on the pin line (the composer top, `pinLine` in content coordinates), never more than the
+/// growth.
 enum StreamGrowthPin {
     static func offsetAdjustment(delta: CGFloat, contentBottomAfter: CGFloat, pinLine: CGFloat) -> CGFloat {
         guard delta > 0 else { return 0 }

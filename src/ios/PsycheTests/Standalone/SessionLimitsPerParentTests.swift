@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-limits-per-parent] Concurrency caps: 6 session slots, 3 sub agents PER
-// PARENT (outside the session slots), 10 queued delegations per parent, and a
-// view model cache that cannot thrash against them.
-//
-//   [1] The shipping code, compiled (Mac Catalyst, so UIKit links) and driven:
-//       - ConcurrencyLimits + LoadTestLimits (BEGIN/END ConcurrencyLimits)
-//       - SessionSlotLease + SessionConcurrencyManager (BEGIN/END SessionSlots)
-//       - AgentJobRegistry's per-parent queue / admission / drain blocks
-//         (BEGIN/END PerParentQueue, PerParentAdmission, PerParentDrain), in a
-//         harness class with the registry's stored state
-//       - ViewModelCache, the whole class, against a stub view model
-//   [2] Source guards for what cannot run outside the app: every agent-loop
-//       entry pairs `acquireSessionSlot` with `release`, helpers are exempt,
-//       HelperRunner / ScheduledJobRunner admit per parent with a reservation,
-//       model-facing text names the per-parent cap, the debug overrides still
-//       reach the new limits.
-//
-// Run: swift SessionLimitsPerParentTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

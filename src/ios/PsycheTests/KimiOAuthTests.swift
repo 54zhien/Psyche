@@ -1,9 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// Pure-logic coverage for Kimi Code OAuth: the refresh-race compare-before-delete
-/// backstop (mirrors ClaudeOAuthRefreshRaceTests) and the RFC 8628 device-flow
-/// classification. No network, no Keychain.
+/// Pure-logic coverage for Kimi Code OAuth: the refresh-race compare-before-delete backstop (mirrors
+/// ClaudeOAuthRefreshRaceTests) and the RFC 8628 device-flow classification.
 final class KimiOAuthTests: XCTestCase {
 
     // MARK: - Test doubles

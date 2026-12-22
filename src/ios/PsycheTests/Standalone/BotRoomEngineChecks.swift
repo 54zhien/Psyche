@@ -80,14 +80,12 @@ enum BotRoomEngineChecks {
 
         let members = [reviewer, reviewer2, ada, secret, hidden, rene]
 
-        // Longest-name-first, case-insensitive, NFC, deduped, order-preserving.
         expect(
             BotMentionBoundary.extractMentionedBots(in: "ask @Reviewer 2 and @reviewer and @Reviewer 2", members: members).map(\.id)
                 == ["rev2", "rev"],
             "longest name matches first and deduplicates in appearance order"
         )
 
-        // Punctuation/Markdown/CJK brackets vs URL paths & emails.
         expect(
             BotMentionBoundary.extractMentionedBots(in: "**@Ada** (@Reviewer) 【@Reviewer 2】", members: members).map(\.id)
                 == ["ada", "rev", "rev2"],
@@ -98,27 +96,21 @@ enum BotRoomEngineChecks {
             "rejects /@bot URL paths and emails"
         )
 
-        // Word continuation boundary (including astral plane & CJK).
         expect(
             BotMentionBoundary.extractMentionedBots(in: "@AdaPlease @Ada𐐀 @allison", members: members + [allBot]).isEmpty,
             "rejects prefix of longer word"
         )
 
-        // Private & hidden bots never extracted.
         expect(
             BotMentionBoundary.extractMentionedBots(in: "@Vault @Ghost", members: members).isEmpty,
             "excludes Private and hidden bots from extraction"
         )
 
-        // NFD @Rene\u{0301} matches NFC René.
         expect(
             BotMentionBoundary.extractMentionedBots(in: "@Rene\u{0301} check", members: members).map(\.id) == ["rene"],
             "NFD mention matches NFC member name"
         )
 
-        // ignoreQuoted option.
-        // Note: backtick (`) is intentionally not an opening boundary scalar (mention-boundary.ts),
-        // so `@Reviewer` inside inline backticks does not match; `> @Reviewer` matches after `@René`.
         let quotedText = "@Ada check `@Reviewer` and \"@Reviewer 2\" and\n```\n@René\n```\n> @Reviewer"
         expect(
             BotMentionBoundary.extractMentionedBots(in: quotedText, members: members, ignoreQuoted: false).map(\.id)
@@ -178,7 +170,6 @@ enum BotRoomEngineChecks {
             "autoRoomDefault prefers replyBot"
         )
 
-        // lastAddressedBot
         let p1 = BotRosterMember(id: "project1", name: "project1")
         let p2 = BotRosterMember(id: "project2", name: "project2")
         let pair = [p1, p2]
@@ -229,7 +220,6 @@ enum BotRoomEngineChecks {
             "lastAddressedBot returns nil when addressed bot is not routable"
         )
 
-        // selectResponders
         let team = [writer, atlas, archived, privateBot]
         expect(
             BotRoomEngine.selectResponders(
@@ -326,11 +316,9 @@ enum BotRoomEngineChecks {
             })
         }
 
-        // First post allowed & recorded.
         let first = post(.empty, botId: "a", text: "hello", now: t0)
         expect(first.isAllowed && first.budget.posts == [BotRoomPostRecord(botId: "a", text: "hello", at: t0)], "first post allowed")
 
-        // Duplicate within 60s refused, allowed after 60s.
         let dupBudget = seed([("a", "same", t0, nil)])
         let dupSoon = post(dupBudget, botId: "a", text: "same", now: t0 + 59.999)
         if case .refused(let refusal, let msg, let kept) = dupSoon {
@@ -341,7 +329,6 @@ enum BotRoomEngineChecks {
         expect(post(dupBudget, botId: "a", text: "same", now: t0 + 60.001).isAllowed, "duplicate allowed after 60s")
         expect(post(dupBudget, botId: "b", text: "same", now: t0 + 0.01).isAllowed, "different bot can say same words")
 
-        // 3-bot ring trips breaker & cools down after 300s.
         let closing = post(ringSetUp(), botId: "a", text: "four", now: t0 + 3, lastHumanAt: ringSpokeAt)
         if case .refused(let refusal, let msg, let trippedBudget) = closing {
             expect(refusal == .ring && trippedBudget.trippedAt == t0 + 3 && msg.contains("Do not retry"), "3-bot ring trips breaker")
@@ -356,7 +343,6 @@ enum BotRoomEngineChecks {
             expect(false, "ring must be refused")
         }
 
-        // 2-bot back-and-forth is NOT a ring.
         let twoBot = seed([("a", "one", t0, nil), ("b", "two", t0 + 1, nil)])
         if case .refused(let refusal, _, _) = post(twoBot, botId: "a", text: "three", now: t0 + 2) {
             expect(refusal == .escalate, "2-bot hits escalate, not ring")
@@ -365,7 +351,6 @@ enum BotRoomEngineChecks {
         }
         expect(post(twoBot, botId: "a", text: "three", now: t0 + 2, lastHumanAt: t0 + 1.5).isAllowed, "2-bot allowed when human spoke")
 
-        // Escalate resets when human writes or after 300s.
         if case .refused(let refusal, let msg, _) = post(twoBot, botId: "c", text: "three", now: t0 + 2) {
             expect(refusal == .escalate && msg.contains("ask the user") && msg.contains("write in the room themselves re-opens it"), "escalate message exact")
         } else {
@@ -373,7 +358,6 @@ enum BotRoomEngineChecks {
         }
         expect(post(twoBot, botId: "c", text: "three", now: t0 + 301.001).isAllowed, "escalate lapses after 300s")
 
-        // Sender rate: 10 per 60s.
         let flooded = floodedByOneBot()
         expect(flooded.posts.count == 10, "10 posts allowed in sender window")
         if case .refused(let refusal, let msg, _) = post(flooded, botId: "a", text: "one too many", now: t0 + 1.1, lastHumanAt: t0 + 1.05) {
@@ -383,7 +367,6 @@ enum BotRoomEngineChecks {
         }
         expect(post(flooded, botId: "a", text: "one too many", now: t0 + 60.1, lastHumanAt: t0 + 60.05).isAllowed, "sender-rate lapses after 60s")
 
-        // Pruning old posts beyond retention window (300s).
         let ancient = seed([("a", "ancient", t0, nil)])
         let fresh = post(ancient, botId: "a", text: "fresh", now: t0 + 300.001)
         expect(fresh.isAllowed && fresh.budget.posts.map(\.text) == ["fresh"], "forgets posts older than 300s")
@@ -403,7 +386,6 @@ enum BotRoomEngineChecks {
         expect(BotRoomEngine.classifyHoldDirective("pause @New Bot", mentioned: ["newbot"]).hold == ["newbot"], "pause @New Bot holds")
         expect(BotRoomEngine.classifyHoldDirective("STOP @Scout and @Pixel", mentioned: ["scout", "pixel"]).hold == ["scout", "pixel"], "STOP multiple holds both")
 
-        // Object-taking stop vs urgency/pronoun.
         expect(
             BotRoomEngine.classifyHoldDirective("@Engineer stop this bridge and uninstall it", mentioned: ["engineer"])
                 == BotRoomHoldDirective(hold: [], holdAll: false, release: ["engineer"], releaseAll: false),
@@ -416,7 +398,6 @@ enum BotRoomEngineChecks {
         expect(BotRoomEngine.classifyHoldDirective("@Scout stop this right now", mentioned: ["scout"]).hold == ["scout"], "stop this right now holds")
         expect(BotRoomEngine.classifyHoldDirective("@Scout pause your work", mentioned: ["scout"]).hold == ["scout"], "pause your work holds")
 
-        // Release & distant stop words.
         expect(BotRoomEngine.classifyHoldDirective("@Scout resume", mentioned: ["scout"]).release == ["scout"], "@Scout resume releases")
         expect(BotRoomEngine.stopWordPlacement("@Scout go, das ist halt ein Test") == .distant, "distant German halt detected")
         expect(
@@ -425,7 +406,6 @@ enum BotRoomEngineChecks {
             "distant stop word changes nothing"
         )
 
-        // Quoted/code masking.
         expect(BotRoomEngine.stopWordPlacement("@Scout what does `stop` do?") == nil, "inline code stop ignored")
         expect(BotRoomEngine.stopWordPlacement("@Scout the log said \"stop\"") == nil, "quoted stop ignored")
         expect(BotRoomEngine.stopWordPlacement("@Scout look:\n```\nstop\n```") == nil, "fenced stop ignored")
@@ -446,7 +426,6 @@ enum BotRoomEngineChecks {
         expect(BotRoomEngine.classifyHoldDirective("retome, por favor", mentioned: []).releaseAll, "Portuguese retome, por favor releases all")
         expect(!BotRoomEngine.classifyHoldDirective("retomar o deploy amanhã", mentioned: []).releaseAll, "Portuguese sentence does not release all")
 
-        // applyHoldDirective & rememberHeldMessage.
         let first = BotRoomEngine.applyHoldDirective(
             holds: [:],
             directive: BotRoomEngine.classifyHoldDirective("stop @Scout", mentioned: ["scout"]),
@@ -505,7 +484,6 @@ enum BotRoomEngineChecks {
             "rememberHeldMessage caps at 20 keeping newest"
         )
 
-        // isStopCommand multilingual & mention edge cases.
         for cmd in ["stop", "Stop now!", "please stop", "STOP STOP", "cancel that", "abort", "halt it", "stop everything",
                     "stopp", "alles stoppen", "Bitte stoppen!", "detener todo", "arrêter tout", "रोकें", "ferma tutto",
                     "停止", "중지", "멈추기", "zatrzymaj wszystko", "parar agora", "остановить всё", "lütfen durdur",
@@ -765,7 +743,6 @@ enum BotRoomEngineChecks {
         )
         expect(rooms.forThread("other") == nil, "unknown thread returns nil")
 
-        // Threshold reset once per reading.
         rooms.record(threadId: "t2", botId: "scout", tokens: 179_999, window: 200_000)
         expect(rooms.takeReset(threadId: "t2", botId: "scout", settings: nil) == nil, "below threshold does not reset")
         rooms.record(threadId: "t2", botId: "scout", tokens: 184_000, window: 200_000)
@@ -774,7 +751,6 @@ enum BotRoomEngineChecks {
         expect(rooms.takeReset(threadId: "t2", botId: "scout", settings: nil) == nil, "threshold reset consumes reading")
         expect(rooms.forThread("t2") == nil, "thread cleaned up after last member reset")
 
-        // Compact now honored even with autoCompact off, and preserved across record.
         expect(!rooms.requestCompact(threadId: "t3", botId: "scout"), "requestCompact false with no reading")
         rooms.record(threadId: "t3", botId: "scout", tokens: 40_000, window: 200_000)
         expect(rooms.requestCompact(threadId: "t3", botId: "scout"), "requestCompact true when reading live")
@@ -786,7 +762,6 @@ enum BotRoomEngineChecks {
             "requested reset triggers even with autoCompact off"
         )
 
-        // Engine displacement.
         rooms.dispatched(threadId: "t4", botId: "editor1", engineId: "claude")
         rooms.record(threadId: "t4", botId: "editor1", tokens: 162_000, window: 200_000)
         expect(rooms.requestCompact(threadId: "t4", botId: "editor1"), "editor1 compact requested")
@@ -798,7 +773,6 @@ enum BotRoomEngineChecks {
         expect(rooms.forThread("t4") == ["codex-bot": BotRoomMemberContext(tokens: 30_000, window: 200_000)], "only codex-bot remains")
         expect(rooms.takeReset(threadId: "t4", botId: "editor1", settings: nil) == nil, "displaced bot has no reset")
 
-        // Idle expiration & keep-warm hold.
         clock.withValue { $0 = 1_000 }
         rooms.record(threadId: "t5", botId: "editor1", tokens: 162_000, window: 200_000)
         _ = rooms.requestCompact(threadId: "t5", botId: "editor1")
@@ -810,7 +784,6 @@ enum BotRoomEngineChecks {
         clock.withValue { $0 = 1_000 + idleSec + 300 }
         expect(rooms.forThread("t5") == nil, "reading expires after hold ends")
 
-        // forget(threadId)
         rooms.record(threadId: "t6", botId: "scout", tokens: 10_000, window: 100_000)
         rooms.forget(threadId: "t6")
         expect(rooms.forThread("t6") == nil, "forget clears thread")

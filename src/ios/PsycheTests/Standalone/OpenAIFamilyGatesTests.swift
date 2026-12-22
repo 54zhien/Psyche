@@ -1,41 +1,12 @@
-// Tests for [T-openai-family-gates] — round-2 item M20, iOS half.
 //
-// Four independent predicates all keyed on the model id or the endpoint host,
-// each of which has cost a field report when it drifted:
+//  OpenAIFamilyGatesTests.swift
+//  Psyche
 //
-//   * Fast Mode (`service_tier: "priority"`) — the Responses-path toggle is
-//     gated on a gpt-family id; xAI reaches the SAME user-facing feature
-//     through `sendsPriorityServiceTier` (isXAI + the same UserDefaults key),
-//     so a grok model must not be caught by the gpt gate and a custom relay
-//     must not receive the xAI extension.
-//   * OpenRouter's `anthropic/` namespace — Claude on OpenRouter needs an
-//     explicit `cache_control` breakpoint or nothing is cached at all (GH#191:
-//     cache_read pinned at 0, 3-6x cost overrun). Scoped to isOpenRouter AND
-//     the prefix, so every other model on the gateway keeps a byte-identical
-//     body.
-//   * The openai-native reasoning prefix set — iOS uses an explicit
-//     o1/o3/o4/gpt-5/gpt-4 list, both in the rule registry and in the
-//     `.reasoningEffort` emit branch. Android's half of this item pins its own
-//     (broader) `startsWith("o")` predicate; the cross-platform note is at the
-//     end of section 3.
-//   * `max_completion_tokens` vs legacy `max_tokens` — OpenRouter and Mistral
-//     reject the newer name (and `stream_options`).
-//
-// Ports (structure preserved so a change to either side has to change here):
-//   the Responses fast-mode block   — OpenAIProvider.swift ~L1262 / OpenAIAgentProvider.swift ~L582
-//   sendsPriorityServiceTier        — OpenAIProvider.swift ~L257
-//   activeModelSupportsFastMode     — AIChatView+NavigationTitle.swift
-//   needsOpenRouterAnthropicCacheControl — OpenAIProvider.swift ~L296
-//   isOpenRouter / isMistral / isDashScope / isXAI — OpenAIProvider.swift ~L262-350
-//   the openai-native rules + isOpenAINative — ThinkingRuleResolver.swift ~L263-276 / ~L531
-//   the max_tokens branch           — OpenAIProvider.swift ~L1122
-//
-// Standalone (`swift OpenAIFamilyGatesTests.swift`) like its neighbours.
+
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -90,16 +61,16 @@ func needsOpenRouterAnthropicCacheControl(_ e: Endpoint, modelId: String) -> Boo
     e.isOpenRouter && modelId.lowercased().hasPrefix("anthropic/")
 }
 
-/// The Responses-path Fast Mode block plus the xAI one, in source order — both
-/// read the same global toggle, and the second wins if both fire.
+/// The Responses-path Fast Mode block plus the xAI one, in source order - both read the same global
+/// toggle, and the second wins if both fire.
 func serviceTier(_ e: Endpoint, modelId: String, fastModeOn: Bool) -> String? {
     var tier: String?
     if fastModeOn, modelId.lowercased().contains("gpt") { tier = "priority" }
-    if e.isXAI && fastModeOn { tier = "priority" }   // sendsPriorityServiceTier
+    if e.isXAI && fastModeOn { tier = "priority" }
     return tier
 }
 
-/// AIChatView.activeModelSupportsFastMode — whether the SWITCH is even offered.
+/// AIChatView.activeModelSupportsFastMode - whether the SWITCH is even offered.
 func offersFastMode(providerType: ProviderType, modelId: String, credential: CredentialType, customBaseURL: String?) -> Bool {
     if providerType == .xAI { return true }
     guard modelId.lowercased().contains("gpt") else { return false }
@@ -107,16 +78,16 @@ func offersFastMode(providerType: ProviderType, modelId: String, credential: Cre
     return providerType == .openAI && credential == .oauth && (customBaseURL?.isEmpty ?? true)
 }
 
-/// The openai-native prefix set, as both the rule registry and the emit branch
-/// spell it. `patterns` is the registry order; `isOpenAINative` is the emitter.
+/// The openai-native prefix set, as both the rule registry and the emit branch spell it. `patterns` is
+/// the registry order; `isOpenAINative` is the emitter.
 let openAINativePatterns = ["o1*", "o3*", "o4*", "gpt-5*", "gpt-4*"]
 func isOpenAINative(_ modelId: String) -> Bool {
     let lid = modelId.lowercased()
     return lid.hasPrefix("o1") || lid.hasPrefix("o3") || lid.hasPrefix("o4")
         || lid.hasPrefix("gpt-5") || lid.hasPrefix("gpt-4")
 }
-/// Android's half of M20 uses a single broader predicate; kept here only to
-/// show what the iOS list deliberately does NOT match.
+/// Android's half of M20 uses a single broader predicate; kept here only to show what the iOS list
+/// deliberately does not match.
 func androidStartsWithO(_ modelId: String) -> Bool { modelId.lowercased().hasPrefix("o") }
 
 /// The chat-completions token-limit branch (the only two keys it can write).
@@ -146,19 +117,12 @@ do {
     checkEq("o3 on the SAME endpoint → nothing (no \"gpt\" in the id)", serviceTier(official, modelId: "o3", fastModeOn: true), nil)
     checkEq("claude via a Responses relay → nothing", serviceTier(responsesRelay, modelId: "claude-opus-4-6", fastModeOn: true), nil)
     checkEq("a random relay's glm model → nothing (no unknown field injected)", serviceTier(relay, modelId: "glm-5.2", fastModeOn: true), nil)
-    // xAI reaches the same feature through the other gate, never the gpt one.
     checkEq("xAI + grok-4.20 → priority via sendsPriorityServiceTier", serviceTier(xai, modelId: "grok-4.20", fastModeOn: true), "priority")
     check("…grok is NOT matched by the gpt gate", !"grok-4.20".lowercased().contains("gpt"))
     checkEq("xAI + toggle off → nothing", serviceTier(xai, modelId: "grok-4.20", fastModeOn: false), nil)
-    // The two blocks cannot conflict: they write the same value, and a body can
-    // only see one of them in practice.
     checkEq("an id containing gpt served BY xAI still yields exactly one value", serviceTier(xai, modelId: "gpt-oss-120b", fastModeOn: true), "priority")
-    // The substring gate is intentionally loose — a relay's `openai/gpt-5` id
-    // must still get it, which is why `contains` rather than `hasPrefix`.
     checkEq("openai/gpt-5.6 (OpenRouter spelling) → priority", serviceTier(Endpoint(customBaseURL: "https://openrouter.ai/api/v1", providerType: .openAIResponses), modelId: "openai/gpt-5.6", fastModeOn: true), "priority")
 
-    // The UI gate is STRICTER than the request gate, and deliberately so: the
-    // switch is only offered where the tier is known to be honored.
     check("switch offered: xAI, any model", offersFastMode(providerType: .xAI, modelId: "grok-4.20", credential: .apiKey, customBaseURL: "https://api.x.ai/v1"))
     check("switch offered: Codex OAuth (no custom base)", offersFastMode(providerType: .openAI, modelId: "gpt-5.3-codex", credential: .oauth, customBaseURL: nil))
     check("switch offered: Responses-type relay + gpt id", offersFastMode(providerType: .openAIResponses, modelId: "gpt-5.6", credential: .apiKey, customBaseURL: "https://sub2api.example/v1"))
@@ -176,7 +140,6 @@ do {
     check("openrouter + openai/gpt-5.6 → NOT touched (caches with no opt-in)", !needsOpenRouterAnthropicCacheControl(openrouter, modelId: "openai/gpt-5.6"))
     check("openrouter + x-ai/grok-4 → NOT touched", !needsOpenRouterAnthropicCacheControl(openrouter, modelId: "x-ai/grok-4"))
     check("openrouter + moonshotai/kimi-k2 → NOT touched", !needsOpenRouterAnthropicCacheControl(openrouter, modelId: "moonshotai/kimi-k2"))
-    // Scope: the SAME model id on any other endpoint is byte-identical.
     check("a bare claude id on OpenRouter is not the anthropic/ namespace", !needsOpenRouterAnthropicCacheControl(openrouter, modelId: "claude-sonnet-4"))
     check("anthropic/… on a non-OpenRouter relay → not touched", !needsOpenRouterAnthropicCacheControl(relay, modelId: "anthropic/claude-sonnet-4"))
     check("anthropic/… on Mistral-compat (also useOpenRouterCompat) → not touched", !needsOpenRouterAnthropicCacheControl(mistral, modelId: "anthropic/claude-sonnet-4"))
@@ -193,8 +156,6 @@ do {
     for id in ["gpt-6-astra", "gpt-3.5-turbo", "chatgpt-4o-latest", "openai/gpt-5.6", "deepseek-v4", "glm-5.2", "grok-4.20", "qwen3-max", "omni-moderation-latest", "olmo-3-32b"] {
         check("\(id) → NOT openai-native", !isOpenAINative(id))
     }
-    // The prefix set and the rule registry must agree, or the rule that matched
-    // would emit through the wrong sub-shape.
     func registryMatches(_ id: String) -> Bool {
         let lid = id.lowercased()
         return openAINativePatterns.contains { lid.hasPrefix(String($0.dropLast())) }
@@ -202,14 +163,7 @@ do {
     for id in ["o1-mini", "o3", "o4-mini", "gpt-5.6-sol", "gpt-4o", "gpt-6-astra", "grok-4", "o200k-test", "olmo-3"] {
         checkEq("registry and emitter agree on \(id)", registryMatches(id), isOpenAINative(id))
     }
-    // gpt-6-astra is NOT openai-native: it falls to the providerTypeDefault,
-    // which is the CLAMPED generic path. That is the live behaviour, so pin it
-    // rather than assume the list tracks every new OpenAI family.
     note("gpt-6-astra is not in the prefix list, so it resolves via the generic clamped path — intended, since the catalog declares its tiers")
-    // Cross-platform note: Android's half of M20 pins `startsWith("o")`, which
-    // is broader than this list. Non-OpenAI ids beginning with "o" exist and
-    // WOULD be misrouted there; iOS's explicit list cannot hit them, which is
-    // what these two assertions record.
     check("iOS: omni-moderation-latest is not openai-native", !isOpenAINative("omni-moderation-latest"))
     check("Android's broader predicate WOULD claim it (documented divergence)", androidStartsWithO("omni-moderation-latest"))
     check("same for olmo-3-32b", !isOpenAINative("olmo-3-32b") && androidStartsWithO("olmo-3-32b"))
@@ -238,13 +192,6 @@ do {
 
 print("▶️  5. temperature on the OpenAI path is opt-in, so reasoning models need no gate")
 do {
-    // Android's half of M20 asks for "no temperature for reasoning models".
-    // iOS reaches the same outcome structurally rather than with a predicate:
-    // neither chat-completions nor Responses writes the caller's `temperature`
-    // into the body at all. The ONLY writer is applyModelOverrides, i.e. a value
-    // the user typed for that specific model — so an o-series / gpt-5 request
-    // carries no temperature unless its owner deliberately set one, and there is
-    // no reasoning-family branch to drift.
     func applyModelOverrides(into body: inout [String: Any], temperature: Double?, topP: Double?, extra: [String: String] = [:]) {
         if let t = temperature, body["temperature"] == nil { body["temperature"] = t }
         if let p = topP, body["top_p"] == nil { body["top_p"] = p }
@@ -261,9 +208,6 @@ do {
     checkEq("an explicit per-request value beats the stored override", preset["temperature"] as? Double, 1.0)
     let builders = source("Providers/OpenAI/OpenAIProvider.swift")
     if !builders.isEmpty {
-        // The load-bearing assertion: `temperature` must not be written anywhere
-        // except applyModelOverrides. If a builder starts writing it, this fails
-        // and the reasoning-family question becomes live on iOS too.
         let writes = builders.split(separator: "\n")
             .filter { $0.contains("body[\"temperature\"]") && !$0.contains("body[\"temperature\"] == nil") }
         checkEq("exactly one writer of body[\"temperature\"] in the whole provider", writes.count, 1)
@@ -279,8 +223,6 @@ do {
     let res = source("Providers/Thinking/ThinkingRuleResolver.swift")
     let view = chatViewSource()
     if op.isEmpty || agent.isEmpty || res.isEmpty || view.isEmpty { print("  ⏭  sources not readable") } else {
-        // [T-codex-speed-tier] The Bool switch became a tier; the gates are the
-        // same, now in SpeedTierSettings (gpt-id gate: responsesServiceTier).
         let tiers = source("Providers/OpenAI/SpeedTier.swift")
         let tierCall = "if let tier = SpeedTierSettings.responsesServiceTier(\n            stored: SpeedTierSettings.storedTier(), modelId: model.id) {"
         check("Responses builder gates fast mode on a gpt id", op.contains(tierCall)

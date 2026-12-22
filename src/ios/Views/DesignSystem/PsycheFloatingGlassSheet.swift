@@ -1,31 +1,15 @@
 import SwiftUI
 
-/// Floating Liquid Glass sheet surface used by transient panels layered above content:
-/// model pickers beneath the composer and floating photo-library / camera sheets.
-///
-/// Surface behavior:
-/// - iOS 26, outside `MacOS27GlassWorkaround.isActive`, Reduce Transparency off: native
-///   `glassEffect(_:in:)` in `shape`, optionally tinted and/or interactive.
-/// - Reduce Transparency on: an opaque elevated fill (`tint` or `bgElevatedPrimary`) with the
-///   same hairline border and soft shadow.
-/// - Earlier iOS or the macOS 27 glass workaround: `.ultraThinMaterial` (plus an optional tint
-///   wash) with a dark-mode-aware hairline border and soft shadow.
-///
-/// Geometry invariant: the glass/fill, hairline border and shadow are all drawn inside `shape`,
-/// and the content is clipped to `shape`. There is no rectangular background layer, so a caller
-/// can animate the sheet's frame, height or corner radius freely without ever flashing square
-/// corners. Hit testing is restricted to `shape` via `contentShape`.
+/// Floating Liquid Glass sheet surface used by transient panels layered above content: model pickers
+/// beneath the composer and floating photo-library / camera sheets.
 struct PsycheFloatingGlassSheetModifier<S: InsettableShape>: ViewModifier {
-    /// Shape used for the glass surface, content clipping and hit testing. Pass a continuous
-    /// `RoundedRectangle` for the standard sheet look.
+    /// Shape used for the glass surface, content clipping and hit testing.
     let shape: S
-    /// Optional Liquid Glass tint. Also used as the opaque fill under Reduce Transparency and
-    /// as a light wash on the material fallback.
+    /// Optional Liquid Glass tint.
     var tint: Color?
-    /// Enables the native Liquid Glass interactive treatment. Ignored on fallback surfaces.
+    /// Enables the native Liquid Glass interactive treatment.
     var interactive: Bool = false
-    /// Draws the soft fallback drop shadow. Native Liquid Glass supplies its own system shadow,
-    /// so this is ignored on iOS 26.
+    /// Draws the soft fallback drop shadow.
     var showsShadow: Bool = true
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -86,21 +70,6 @@ struct PsycheFloatingGlassSheetModifier<S: InsettableShape>: ViewModifier {
 }
 
 /// A self-contained floating Liquid Glass sheet with a continuous rounded-rectangle shape.
-///
-/// Use this when SwiftUI owns the sheet's layout — a floating photo-library sheet sized to a
-/// height fraction, a camera preview sheet, or a model picker beneath the composer. Content is
-/// clipped to the rounded shape; the glass/material is drawn only inside that shape.
-///
-/// ```swift
-/// PsycheFloatingGlassSheet(cornerRadius: PsycheRadius.card, contentPadding: PsycheSpacing.lg) {
-///     ModelPickerList(...)
-/// }
-/// ```
-///
-/// When the caller drives the sheet's frame/height itself (a drag-expanding sheet),
-/// size the content directly and apply
-/// `.psycheFloatingGlassSheet(cornerRadius:)` instead; both paths share the same surface and
-/// invariants.
 struct PsycheFloatingGlassSheet<Content: View>: View {
     let cornerRadius: CGFloat
     let contentPadding: CGFloat
@@ -109,16 +78,7 @@ struct PsycheFloatingGlassSheet<Content: View>: View {
     let showsShadow: Bool
     @ViewBuilder let content: () -> Content
 
-    /// Creates a floating glass sheet.
-    /// - Parameters:
-    ///   - cornerRadius: Continuous rounded-rectangle corner radius. Animating it animates the
-    ///     sheet shape without exposing square corners.
-    ///   - contentPadding: Inset applied around `content` inside the sheet. Defaults to `0`,
-    ///     letting media (camera preview, photo grid) fill the sheet edge-to-edge.
-    ///   - tint: Optional tint applied to the glass/fill.
-    ///   - interactive: Enables the native Liquid Glass interactive treatment (iOS 26 only).
-    ///   - showsShadow: Shows the fallback drop shadow (ignored on native iOS 26 glass).
-    ///   - content: Sheet content, clipped to the rounded rectangle.
+    /// Creates a floating glass sheet. - Parameters.
     init(
         cornerRadius: CGFloat = PsycheRadius.card,
         contentPadding: CGFloat = 0,
@@ -152,18 +112,6 @@ struct PsycheFloatingGlassSheet<Content: View>: View {
 
 extension View {
     /// Applies the floating Liquid Glass sheet surface in `shape` to this view.
-    ///
-    /// Use when the caller drives the sheet's geometry itself (drag-expanding sheet beneath the
-    /// composer, fixed-height-fraction photo sheet, or camera preview sheet): the view keeps its
-    /// own frame and animation, while the glass/fill,
-    /// hairline border, shadow, content clipping and hit shape are all restricted to `shape`.
-    ///
-    /// - Parameters:
-    ///   - shape: Shape for the glass surface, content clipping and hit testing. Typically a
-    ///     continuous `RoundedRectangle`.
-    ///   - tint: Optional tint for the glass/fill.
-    ///   - interactive: Enables the native Liquid Glass interactive treatment (iOS 26 only).
-    ///   - showsShadow: Shows the fallback drop shadow (ignored on native iOS 26 glass).
     func psycheFloatingGlassSheet<S: InsettableShape>(
         in shape: S,
         tint: Color? = nil,

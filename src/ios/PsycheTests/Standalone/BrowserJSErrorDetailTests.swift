@@ -1,25 +1,4 @@
 #!/usr/bin/env swift
-// [T-js-error-detail] TestFlight user report: browser_use often fails with
-// "Error: JavaScript error: 发生了JavaScript异常  tab_id: 0" and no reason.
-// Two causes, both fixed:
-//   - getText / getReadable / getBackbone / scroll / scroll_and_collect (and
-//     the debug RPC) reported `error.localizedDescription`, which for
-//     WKError.javaScriptExceptionOccurred is only the generic sentence; the
-//     reason sits in userInfo["WKJavaScriptExceptionMessage"].
-//   - the read scripts used `document.body.*` unguarded, so a document with
-//     no body (mid-navigation, or SVG / XML / an image) threw a TypeError.
-//
-//   [1] BrowserJSErrorFormatter (BEGIN/END block), compiled as shipped, on
-//       hand-built WKErrorDomain NSErrors.
-//   [2] REPRODUCTION in JavaScriptCore with a fake `document` (no body):
-//       the shipped unguarded get_text throws exactly WebKit's TypeError;
-//       the guarded one returns a clear JSON error. With a body, guarded and
-//       unguarded results are byte-identical. A throw inside is caught as
-//       "Script threw: …". get_page_info works without a body.
-//   [3] Source guards: every call site uses the formatter; read scripts are
-//       wrapped; scroll_and_collect body guarded.
-//
-// Run: swift BrowserJSErrorDetailTests.swift
 import Foundation
 
 var failures = 0
@@ -45,7 +24,6 @@ let manager = ["Agent/BrowserUse/BrowserUseManager.swift","Agent/BrowserUse/Brow
 let debug = source("Debug/DebugJSONRPC.swift")
 check("sources readable", !jsFile.isEmpty && !manager.isEmpty && !debug.isEmpty)
 
-// The whole shipped file compiles with one stub type.
 let driver = #"""
 import Foundation
 import JavaScriptCore

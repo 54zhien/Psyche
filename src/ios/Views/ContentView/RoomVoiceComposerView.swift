@@ -1,13 +1,6 @@
 //
 //  RoomVoiceComposerView.swift
-//  Psyche - Compact inline voice panel for the group-room composer
-//
-//  Shown inside the room composer capsule while `voiceInputActive` is true.
-//  Reuses `VoiceInputViewModel` (the same dictation engine as the main chat's
-//  InlineVoiceInputView) and keeps both directions of the transcript ↔
-//  `draftText` sync so typed text is preserved, dictation lands in the
-//  composer, and the room's Send button can send (deferring until recognition
-//  finishes via `finishCaptureForSend`).
+//  Psyche
 //
 
 import SwiftUI
@@ -23,8 +16,8 @@ struct RoomVoiceComposerView: View {
 
     private var isRecording: Bool { viewModel.state == .recording }
 
-    /// While transcribing without actively recording, the mic button becomes
-    /// a cancel control (same rule as `InlineVoiceInputView`).
+    /// While transcribing without actively recording, the mic button becomes a cancel control (same rule as
+    /// `InlineVoiceInputView`).
     private var showCancelIcon: Bool {
         viewModel.isTranscribing && viewModel.state != .recording
     }
@@ -117,24 +110,18 @@ struct RoomVoiceComposerView: View {
             viewModel.stopListening()
         }
         .onChange(of: viewModel.transcript) { newValue in
-            // Mirror recognized text into the composer draft. Never auto-send;
-            // the user reviews the transcript and taps Send.
             if inputText != newValue {
                 inputText = newValue
             }
         }
         .onChange(of: inputText) { newValue in
-            // Keep external edits (e.g. clearing after send) in sync without
-            // clobbering a recognition result that is already equal.
             if viewModel.transcript != newValue {
                 viewModel.setTranscript(newValue)
             }
         }
     }
 
-    /// Compact tap-to-talk / stop / cancel button. Mirrors the main voice
-    /// panel's mic disc states (idle disc, recording waveform, transcribing
-    /// ring) at room-composer scale.
+    /// Compact tap-to-talk / stop / cancel button.
     private var listenButton: some View {
         Button {
             if showCancelIcon {

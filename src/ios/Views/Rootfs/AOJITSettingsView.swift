@@ -1,12 +1,6 @@
 //
 //  AOJITSettingsView.swift
-//  PsycheApp
-//
-//  [T-ios-aojit] AOJIT: ahead-of-time compiled JIT translations for the Shell
-//  Container. The ARM64 JIT's translations of a few guest programs were
-//  recorded and assembled into the app (deps/aot, libish_aot.a); with the
-//  switch on, the kernel runs that native code instead of emulating those
-//  programs instruction by instruction. On by default.
+//  Psyche
 //
 
 import SwiftUI
@@ -15,50 +9,31 @@ import SwiftUI
 struct AOJITBuild: Equatable {
     /// Image file in deps/aot.
     let file: String
-    /// NT_GNU_BUILD_ID of the recorded file. A file with this build-id runs
-    /// fully from the image.
+    /// NT_GNU_BUILD_ID of the recorded file.
     let buildId: String
     /// Package the recorded file comes from.
     let package: String
-    /// [T-aojit-pillow] The real file the build was recorded from, when it is
-    /// not the image's `module` path: shared libraries are reached through a
-    /// soname link (libz.so.1 -> libz.so.1.3.1) whose target changes with the
-    /// version, and the runtime reports hits under the real path.
+    /// The real file the build was recorded from, when it is not the image's `module` path.
     var path: String? = nil
 }
 
-/// A guest module with an AOT image linked into the app. Keep in sync with
-/// deps/aot/README.md.
-///
-/// [T-aojit-family] One image per module. The runtime (deps/ish
-/// feat/aot-family-match) also lets an image serve OTHER versions of its
-/// module: blocks whose code did not change are found by content and run from
-/// the image, the rest is emulated. So the recorded build runs at full speed
-/// and any version whose file name matches `family` gets part of the gain,
-/// instead of carrying one image per version.
+/// A guest module with an AOT image linked into the app.
 struct AOJITImage: Identifiable, Equatable {
     /// Short name shown as the row title.
     let name: String
-    /// Guest module the image is matched against (the stable name for a
-    /// shared library, e.g. its soname link).
+    /// Guest module the image is matched against (the stable name for a shared library, e.g. its soname
+    /// link).
     let module: String
     /// Programs in the Shell Container that run through that module.
     let binaries: String
     /// The build the image was recorded from.
     let build: AOJITBuild
-    /// fnmatch() pattern over file names this image also serves (the image's
-    /// own family pattern, written by gen.py: libz.so.1.3.1 -> "libz.so.1*").
+    /// fnmatch() pattern over file names this image also serves (the image's own family pattern, written by
+    /// gen.py: libz.so.1.3.1 -> "libz.so.1*").
     let family: String
-    /// `apk add` spec that installs `build`, for modules the user installs
-    /// themselves. nil for core packages bundled with the rootfs (musl,
-    /// busybox, zlib, OpenSSL): their bundled builds are no longer in the
-    /// repository, and other versions are served by family matching.
+    /// `apk add` spec that installs `build`, for modules the user installs themselves.
     let apkSpec: String?
-    /// [T-aojit-restore] Plan B for core packages, only offered when the
-    /// installed file is not in the image's family at all: put these packages
-    /// back to the build bundled with the app, from the original signed Alpine
-    /// packages in the app bundle (AOJITRestore/, run by restore.sh with a
-    /// rollback download, a dry run and a rollback on failure).
+    /// Plan B for core packages, only offered when the installed file is not in the image's family at all.
     let restorePackages: [String]
     /// What the core package does, for the restore warning.
     let coreRole: LocalizedStringKey?
@@ -119,7 +94,6 @@ struct AOJITImage: Identifiable, Equatable {
             coreRole: nil,
             affects: "node, npm and npx: JavaScript scripts and Node-based CLI tools."
         ),
-        // [T-aojit-pillow] The Pillow image stack (apk add py3-pillow).
         AOJITImage(
             name: "Pillow",
             module: "/usr/lib/python3.12/site-packages/PIL/_imaging.cpython-312-aarch64-linux-musl.so",
@@ -153,7 +127,6 @@ struct AOJITImage: Identifiable, Equatable {
             coreRole: nil,
             affects: "Saving and opening JPEG images with Pillow. Much of libjpeg-turbo is vector code that still runs emulated, so the gain is smaller."
         ),
-        // [T-aojit-family] numpy, from the ish-arm64 AOJIT set.
         AOJITImage(
             name: "NumPy",
             module: "/usr/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-aarch64-linux-musl.so",
@@ -169,7 +142,6 @@ struct AOJITImage: Identifiable, Equatable {
             name: "zlib",
             module: "/usr/lib/libz.so.1",
             binaries: "/usr/lib/libz.so.1",
-            // The bundled rootfs build: every fresh install has it exactly.
             build: AOJITBuild(file: "aot_zlib_1.3.1-r2.S", buildId: "0b23d104a896ab2e7e3a8144b70175fb3ce8cbd9", package: "zlib 1.3.1-r2", path: "/usr/lib/libz.so.1.3.1"),
             family: "libz.so.1*",
             apkSpec: nil,
@@ -177,7 +149,6 @@ struct AOJITImage: Identifiable, Equatable {
             coreRole: nil,
             affects: "Compression: PNG images, Python's zlib and gzip modules, pip unpacking packages, and other programs that use zlib."
         ),
-        // [T-aojit-net] Database, TLS and PCRE2 libraries.
         AOJITImage(
             name: "SQLite",
             module: "/usr/lib/libsqlite3.so.0",
@@ -193,8 +164,6 @@ struct AOJITImage: Identifiable, Equatable {
             name: "OpenSSL libcrypto",
             module: "/usr/lib/libcrypto.so.3",
             binaries: "/usr/lib/libcrypto.so.3 (python3 ssl/hashlib, curl, git, node)",
-            // The bundled rootfs build (apk itself links it); upgraded
-            // OpenSSL builds are served by family matching.
             build: AOJITBuild(file: "aot_libcrypto_3.3.2-r4.S", buildId: "1dcac613c1f6b724c56844356ad82a8c97ff401a", package: "libcrypto3 3.3.2-r4"),
             family: "libcrypto.so.3*",
             apkSpec: nil,
@@ -224,11 +193,6 @@ struct AOJITImage: Identifiable, Equatable {
             coreRole: nil,
             affects: "Only searches that ask for PCRE regular expressions explicitly: git grep -P, GNU grep -P and rg -P / --pcre2. ripgrep's default search does not use PCRE2 and does not benefit, and neither does jq (it uses another regex library)."
         ),
-        // [T-aojit-batch2] SSH and Python's lib-dynload modules, picked from
-        // the shell usage reports (ssh/scp and python3 -c are the most
-        // frequent commands) and recorded by ish-arm64. ripgrep and _ssl were
-        // recorded too but dropped after measuring on an iPhone 11: rg gained
-        // ~5% for 22 MB, _ssl 1% (the handshake runs in libcrypto).
         AOJITImage(
             name: "OpenSSH ssh",
             module: "/usr/bin/ssh",
@@ -369,28 +333,23 @@ enum AOJITModuleState: Equatable {
     case checking
     /// The recorded build: runs fully from the image.
     case matched(AOJITBuild)
-    /// [T-aojit-family] Another version of the module (its file name is in
-    /// the image's family): unchanged code runs from the image, the rest is
-    /// emulated. `file` is the real file found, e.g. libz.so.1.3.2.
+    /// Another version of the module (its file name is in the image's family): unchanged code runs from the
+    /// image, the rest is emulated. `file` is the real file found, e.g. libz.so.1.3.2.
     case family(file: String)
     case notInstalled
     /// Not in the family at all: runs without AOJIT.
     case mismatch(found: String?)
 }
 
-/// Reads ELF build-ids straight from the rootfs data directory (host side,
-/// no guest process), so the check works with the kernel idle.
+/// Reads ELF build-ids straight from the rootfs data directory (host side, no guest process), so the
+/// check works with the kernel idle.
 enum AOJITModuleProbe {
     static func state(for image: AOJITImage) -> AOJITModuleState {
         let root = RootfsManager.shared.dataPath
         var path = image.module
-        // [T-aojit-pillow] fakefs keeps a symlink as a small file holding its
-        // target, so a soname link (libz.so.1 -> libz.so.1.3.1) is followed
-        // here by hand.
         for _ in 0..<4 {
             let url = root.appendingPathComponent(String(path.dropFirst()))
             guard let handle = try? FileHandle(forReadingFrom: url) else { return .notInstalled }
-            // Program headers and the note segment sit near the start of the file.
             let head = (try? handle.read(upToCount: 64 * 1024)) ?? Data()
             try? handle.close()
             guard !head.isEmpty else { return .notInstalled }
@@ -400,8 +359,8 @@ enum AOJITModuleProbe {
         return .mismatch(found: nil)
     }
 
-    /// The target of a fakefs symlink stored as file content, resolved against
-    /// the link's directory; nil for anything that is not such a link.
+    /// The target of a fakefs symlink stored as file content, resolved against the link's directory; nil
+    /// for anything that is not such a link.
     static func linkTarget(_ d: Data, from path: String) -> String? {
         guard d.count < 1024, !d.starts(with: [0x7f, 0x45, 0x4c, 0x46]),
               let text = String(data: d, encoding: .utf8),
@@ -411,8 +370,8 @@ enum AOJITModuleProbe {
         return (dir as NSString).appendingPathComponent(text)
     }
 
-    /// The runtime's rule (deps/ish jit.c): the recorded build-id first, else
-    /// the family pattern over the module's file name.
+    /// The runtime's rule (deps/ish jit.c): the recorded build-id first, else the family pattern over the
+    /// module's file name.
     static func match(_ found: String?, file: String, in image: AOJITImage) -> AOJITModuleState {
         if let found, found == image.build.buildId { return .matched(image.build) }
         if image.servesFamily(file) { return .family(file: file) }
@@ -429,14 +388,14 @@ enum AOJITModuleProbe {
         let phoff = u64(0x20), phentsize = u16(0x36), phnum = u16(0x38)
         for i in 0..<phnum {
             let ph = phoff + i * phentsize
-            guard u32(ph) == 4 else { continue }  // PT_NOTE
+            guard u32(ph) == 4 else { continue }
             var off = u64(ph + 8)
             let end = off + u64(ph + 32)
             while off + 12 <= min(end, b.count) {
                 let namesz = u32(off), descsz = u32(off + 4), type = u32(off + 8)
                 let desc = off + 12 + ((namesz + 3) & ~3)
                 if type == 3, namesz == 4, desc + descsz <= b.count,
-                   b[off + 12] == 0x47, b[off + 13] == 0x4e, b[off + 14] == 0x55 {  // "GNU"
+                   b[off + 12] == 0x47, b[off + 13] == 0x4e, b[off + 14] == 0x55 {
                     return b[desc..<(desc + descsz)].map { String(format: "%02x", $0) }.joined()
                 }
                 off = desc + ((descsz + 3) & ~3)
@@ -446,8 +405,8 @@ enum AOJITModuleProbe {
     }
 }
 
-/// Per-module line of the runtime's report: images accepted / rejected and
-/// blocks / AOT hits / of which moved (see jit_describe in deps/ish).
+/// Per-module line of the runtime's report: images accepted / rejected and blocks / AOT hits / of which
+/// moved (see jit_describe in deps/ish).
 struct AOJITRuntimeStatus {
     struct Coverage: Equatable {
         var blocks = 0
@@ -461,8 +420,8 @@ struct AOJITRuntimeStatus {
     var hits: [String: Coverage] = [:]
     var abi: String?
 
-    /// Totals over every module file the image serves: the recorded file and
-    /// any other version in its family (reported under its own real path).
+    /// Totals over every module file the image serves: the recorded file and any other version in its
+    /// family (reported under its own real path).
     func coverage(for image: AOJITImage) -> Coverage? {
         let rows = hits.filter { $0.key == image.recordedPath || image.servesFamily(($0.key as NSString).lastPathComponent) }
         guard !rows.isEmpty else { return nil }
@@ -478,7 +437,6 @@ struct AOJITRuntimeStatus {
             let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             if parts.count >= 2, parts[0] == "ok" { accepted.insert(parts[1]) }
             if parts.count >= 2, parts[0].hasPrefix("rejected") { rejected.insert(parts[1]) }
-            // "/path   blocks / hits / moved" (moved: family runtimes; absent before)
             if parts.count >= 4, parts[0].hasPrefix("/"), parts[2] == "/",
                let blocks = Int(parts[1]), let hit = Int(parts[3]) {
                 let moved = parts.count >= 6 && parts[4] == "/" ? Int(parts[5]) ?? 0 : 0
@@ -516,7 +474,6 @@ final class AOJITSettingsModel: ObservableObject {
     }
 
     /// Install the build the image was recorded from with apk, then re-check.
-    /// Only called from the confirmation dialog (AOJITSettingsSection).
     func fix(_ image: AOJITImage) {
         guard let spec = image.apkSpec, fixing == nil else { return }
         guard ISHKernel.shared.isBooted else {
@@ -538,11 +495,7 @@ final class AOJITSettingsModel: ObservableObject {
         }
     }
 
-    /// [T-aojit-restore] Plan B: put a core package (musl, busybox) back to
-    /// the build bundled with the app. Only offered when the installed build
-    /// matches none of the recorded images, and only called from the warning
-    /// alert (AOJITSettingsSection). The work is done in the guest by
-    /// AOJITRestore/restore.sh; see its header for the safety steps.
+    /// Plan B: put a core package (musl, busybox) back to the build bundled with the app.
     func restore(_ image: AOJITImage) {
         guard !image.restorePackages.isEmpty, fixing == nil else { return }
         guard ISHKernel.shared.isBooted else {
@@ -564,7 +517,6 @@ final class AOJITSettingsModel: ObservableObject {
             var output = ""
             do {
                 try RootfsManager.shared.stageFiles(from: bundled, toLinuxDir: stage)
-                // rm from inside the guest so meta.db drops the staged files too.
                 let result = ISHShellExecutor.executeCommandSync(
                     "sh \(stage)/restore.sh \(stage) \(packages) 2>&1; rc=$?; rm -rf \(stage); exit $rc",
                     timeout: 900, lineCallback: nil)
@@ -574,7 +526,6 @@ final class AOJITSettingsModel: ObservableObject {
                 output = error.localizedDescription
             }
             let tail = output.split(separator: "\n").suffix(3).joined(separator: "\n")
-            // Snapshot the local `var` before the @Sendable main-actor hop.
             let exitCode = code
             await MainActor.run {
                 self.fixing = nil
@@ -637,7 +588,6 @@ struct AOJITSettingsSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
                 Text("Runs JIT code recorded and compiled ahead of time for the libraries below, instead of emulating them instruction by instruction. Shell pipelines typically run 2–4× faster. Applies to commands started after switching.")
-                // [T-aojit-family]
                 Text("Each library has one image, recorded from the build listed: that build runs at full speed. Other versions of the same library still run the code that did not change from the image and emulate the rest, so they get part of the gain.")
                 if !model.enabled {
                     Text("Covers: \(AOJITImage.catalog.map(\.name).joined(separator: ", "))")
@@ -646,9 +596,6 @@ struct AOJITSettingsSection: View {
             .settingsSectionFooter()
         }
         .onAppear { if model.enabled { model.refresh() } }
-        // [T-aojit-fix-confirm] Fix runs `apk add <pkg>=<version>` in the
-        // user's container, which can replace (even downgrade) an installed
-        // package. Say exactly what will be installed and let the user confirm.
         .confirmationDialog(
             pendingFix.map { AppLocalized("Install \($0.build.package)?") } ?? "",
             isPresented: Binding(get: { pendingFix != nil }, set: { if !$0 { pendingFix = nil } }),
@@ -660,8 +607,6 @@ struct AOJITSettingsSection: View {
         } message: { image in
             Text("Runs “apk add \(image.apkSpec ?? "")” in the Shell Container. If another version of \(image.name) is installed, it is replaced with this one, which may be older. Other packages are not changed.")
         }
-        // [T-aojit-restore] Plan B for a core package: a warning, not a plain
-        // confirmation. The destructive button is the only way to start it.
         .alert(
             pendingRestore.map { AppLocalized("Restore \($0.build.package)?") } ?? "",
             isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
@@ -695,7 +640,6 @@ struct AOJITSettingsSection: View {
             Text("Image recorded from \(image.build.package)")
                 .font(PsycheTypography.labelSmall)
                 .foregroundStyle(PsycheColors.textTertiary)
-            // [T-aojit-family] What the installed file gets from the image.
             switch state {
             case .matched:
                 Text("Full speed: this is the recorded build.")
@@ -727,7 +671,6 @@ struct AOJITSettingsSection: View {
                     }
                 }
             }
-            // Plan B only when the installed file is not in the family at all.
             if !image.restorePackages.isEmpty, case .mismatch = state {
                 Text("You can put back the build bundled with Psyche.")
                     .font(PsycheTypography.labelSmall)

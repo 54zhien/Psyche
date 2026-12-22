@@ -3,14 +3,8 @@ import AVFoundation
 
 private let qtLog = AppLogger(category: "QuickTest")
 
-/// [T-ios-model-quick-test] A lightweight half-sheet that fires modality-matched
-/// smoke tests against one model so the user can confirm "this model + credential
-/// actually works" without leaving the provider screen.
-///
-/// A model can have several modalities (e.g. text output + image generation +
-/// image input). We run up to the top-3 most distinctive applicable tests
-/// CONCURRENTLY and lay their results out side by side (stacked cards), each with
-/// its own running / success / failure state. All prompts are short + Psyche-themed.
+/// A lightweight half-sheet that fires modality-matched smoke tests against one model so the user can
+/// confirm "this model + credential actually works" without leaving the provider screen.
 struct ModelQuickTestSheet: View {
     let entry: ModelEntry
     @Environment(\.dismiss) private var dismiss
@@ -99,7 +93,7 @@ struct ModelQuickTestSheet: View {
             player.volume = 1.0
             player.prepareToPlay()
             let ok = player.play()
-            audioPlayer = player  // retain — MUST outlive playback
+            audioPlayer = player
             qtLog.info("[QuickTest] play bytes=\(data.count) dur=\(String(format: "%.2f", player.duration))s started=\(ok)")
         } catch {
             qtLog.error("[QuickTest] playback failed: \(error.localizedDescription)")
@@ -146,10 +140,7 @@ final class TestSession: ObservableObject {
         self.runs = Self.applicableKinds(for: entry).map { TestRun(kind: $0) }
     }
 
-    /// Top-3 most distinctive applicable test kinds. A model is testable for a
-    /// kind when its effective modality exposes that capability. Priority:
-    /// image generation > speech output > transcription > text. Text is always
-    /// included as a baseline if the model has text output (almost all do).
+    /// Top-3 most distinctive applicable test kinds.
     private static func applicableKinds(for entry: ModelEntry) -> [ModelQuickTestSheet.Kind] {
         let m = entry.model.modalityOverride ?? entry.model.capabilities.supportedModalities
         var kinds: [ModelQuickTestSheet.Kind] = []
@@ -157,7 +148,7 @@ final class TestSession: ObservableObject {
         if m.contains(.audioOutput) { kinds.append(.speechOut) }
         if m.contains(.audioInput) { kinds.append(.transcription) }
         if m.contains(.textOutput) { kinds.append(.text) }
-        if kinds.isEmpty { kinds = [.text] }  // fallback so there's always one test
+        if kinds.isEmpty { kinds = [.text] }
         return Array(kinds.prefix(3))
     }
 
@@ -195,15 +186,7 @@ final class TestSession: ObservableObject {
     static func performTestStatic(_ kind: ModelQuickTestSheet.Kind, entry: ModelEntry) async throws -> TestRun.State {
         try await performTest(kind, entry: entry)
     }
-    /// [T-quicktest-opencode-session] A Quick Test belongs to no chat, so it
-    /// used to build its provider with no session id. OpenCode Go routes by
-    /// `x-opencode-session` and rejects a request without one
-    /// ("400 Request is missing x-opencode-session and cannot be routed"), so
-    /// every Quick Test of an OpenCode Go model failed. A Quick Test is a
-    /// one-off conversation of its own: it gets a fresh id per run. Only an
-    /// instance on the OpenCode channel turns the id into a header
-    /// (LLMProviderFactory gates on `isOpenCodeChannel`); nothing changes for
-    /// any other provider.
+    /// A Quick Test belongs to no chat, so it used to build its provider with no session id.
     static func quickTestSessionId() -> String { UUID().uuidString }
 
     static func quickTestProvider(for entry: ModelEntry) async throws -> any LLMProvider {
@@ -236,13 +219,8 @@ final class TestSession: ObservableObject {
             return .image(img.data)
 
         case .speechOut:
-            // Built-in System voices have no real ProviderInstance — route them to
-            // the offline SystemVoiceProvider directly, passing the selected voice
-            // identifier so the test speaks in THAT voice (not the language default).
             if VoiceProviderResolver.isSystemEntry(entry.providerInstanceId) {
                 let voiceId = VoiceProviderResolver.selectedSystemVoiceId(entry.id) ?? entry.model.id
-                // Speak native sample text matching the voice's language (a zh voice
-                // reading English sounds wrong).
                 let lang = AVSpeechSynthesisVoice(identifier: voiceId)?.language
                 let sample = SystemVoiceProvider.sampleText(forLanguage: lang)
                 let req = VoiceOutputRequest(
@@ -271,12 +249,6 @@ final class TestSession: ObservableObject {
             }
             let spoken = "Hello from Psyche, testing speech to text."
             let wav = try await synthesizeTestWAV(spoken)
-            // `resolvedModel` is what `VoiceProvider.transcribe` gates
-            // chat-based ASR on (`if let model = request.resolvedModel`).
-            // Omitting it made that branch unreachable from Quick Test, so
-            // every audio-capable CHAT model was sent to the Whisper-style
-            // REST endpoint regardless of provider — on OpenRouter that is the
-            // "Model … does not exist" 400.
             let req = VoiceInputRequest(audioData: wav, model: entry.model.id, language: "en",
                                         responseFormat: .json, prompt: nil,
                                         resolvedModel: entry.model)
@@ -288,13 +260,8 @@ final class TestSession: ObservableObject {
 
     // MARK: - On-device test-clip synthesis (for transcription test)
 
-    /// Synthesize `text` to 16 kHz mono PCM WAV via AVSpeechSynthesizer's
-    /// buffer-callback API (iOS 16+). Self-contained — no bundled audio asset.
+    /// Synthesize `text` to 16 kHz mono PCM WAV via AVSpeechSynthesizer's buffer-callback API (iOS 16+).
     private static func synthesizeTestWAV(_ text: String) async throws -> Data {
-        // AVSpeechSynthesizer must be kept alive until the write callback
-        // delivers the end-of-stream sentinel (frameLength == 0). A local
-        // `let synth` inside the continuation closure can be ARC-released
-        // before the callback fires → continuation leaks → Task hangs.
         let synth = AVSpeechSynthesizer()
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
             let utterance = AVSpeechUtterance(string: text)
@@ -371,7 +338,7 @@ final class TestSession: ObservableObject {
 private struct TestCard: View {
     @ObservedObject var run: TestRun
     let onPlay: (Data) -> Void
-    /// Guards one-shot auto-play so a re-render doesn't replay the clip.
+    /// Guards one-shot auto-play so a re-render does not replay the clip.
     @State private var autoPlayed = false
 
     var body: some View {
@@ -396,10 +363,6 @@ private struct TestCard: View {
             cardShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                 .allowsHitTesting(false)
         }
-        // Auto-play the speech result the moment it arrives, so a voice Quick Test
-        // speaks on its own (no manual Play tap) — matching the "tap Quick Test →
-        // hear the voice" expectation. The Play button remains for replays. A
-        // fresh "Run again" resets the run to .running, re-arming the one-shot.
         .onChange(of: run.state) { newState in
             if case .audio(let data) = newState, !autoPlayed {
                 autoPlayed = true

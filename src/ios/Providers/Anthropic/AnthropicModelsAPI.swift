@@ -22,8 +22,6 @@ enum AnthropicModelsAPI {
     }
 
     /// Fetch models using a plain Bearer token (no Anthropic OAuth beta header).
-    /// Used for manual OAuth tokens on proxy/third-party endpoints.
-    /// Sends both `Authorization: Bearer` and `x-api-key` for maximum compatibility.
     static func fetchModels(bearerToken: String, baseURL: String? = nil, appendV1Suffix: Bool = true, forceRefresh: Bool = false, userAgent: String? = nil) async throws -> [LLMModel] {
         try await fetchWithFallback(credential: bearerToken, baseURL: baseURL, appendV1Suffix: appendV1Suffix, forceRefresh: forceRefresh) { request in
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
@@ -41,10 +39,8 @@ enum AnthropicModelsAPI {
         }
     }
 
-    /// Try `{base}/v1/models`; on failure, climb the URL path one segment at a
-    /// time (up to 3 levels) and retry. Lets users enter vendor-specific bases
-    /// like `https://api.deepseek.com/anthropic` and still discover the
-    /// `/v1/models` endpoint at `https://api.deepseek.com`.
+    /// Try `{base}/v1/models`; on failure, climb the URL path one segment at a time (up to 3 levels) and
+    /// retry.
     private static func fetchWithFallback(
         credential: String,
         baseURL: String?,
@@ -87,9 +83,7 @@ enum AnthropicModelsAPI {
         throw lastError ?? LLMError.providerError(message: "Failed to fetch models")
     }
 
-    /// Returns the parent of `base` by stripping the last non-host path
-    /// segment. Returns nil once only the scheme+host remains (no further
-    /// climbing possible).
+    /// Returns the parent of `base` by stripping the last non-host path segment.
     private static func parentPath(of base: String) -> String? {
         guard var components = URLComponents(string: base) else { return nil }
         var path = components.path
@@ -125,7 +119,6 @@ enum AnthropicModelsAPI {
 
         let raw = dataArray.compactMap { item -> LLMModel? in
             guard let id = item["id"] as? String else { return nil }
-            // Anthropic format uses "display_name"; OpenAI-compatible proxies use "id" only
             let displayName = (item["display_name"] as? String) ?? modelDisplayName(from: id)
             return LLMModel(id: id, displayName: displayName, provider: "Anthropic")
         }
@@ -150,7 +143,7 @@ private enum ModelsCache {
             .appendingPathComponent("com.psyche.app.models-cache", isDirectory: true)
     }
 
-    /// SHA-256 hash of the credential — irreversible.
+    /// SHA-256 hash of the credential - irreversible.
     private static func cacheKey(for credential: String) -> String {
         let digest = SHA256.hash(data: Data(credential.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()

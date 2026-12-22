@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Waveform animation (shown while recording)
 
 struct VoiceWaveformView: View {
-    let levels: [Float]  // 0...1, one per bar
+    let levels: [Float]
     var tint = PsycheColors.iconPrimary
     var height: CGFloat = PsycheSpacing.xxxl
 

@@ -1,28 +1,4 @@
 #!/usr/bin/env swift
-// [T-skill-zip-off-main] Whenever a task ended, the whole app froze for a
-// moment - no scrolling, no taps - in whatever session was on screen.
-//
-// Device log (iPhone 17 Pro, 2026-10-05): the hang detector recorded twelve
-// main-thread hangs of 2.4 to 2.7 s in 75 minutes, all with one stack:
-//   ChatStoreSyncHydrators.buildSkill -> SkillStore.buildSkillZipData
-//   -> buildZipArchive -> crc32      (inside MainActor.run)
-// each followed by "[ZIP] 'shortcuts-playground-psyche' ZIP built: 5105525
-// bytes" (106 files). Sync's push is held while a task runs and released when
-// it ends, so the first batch after a task carried the edited skill and packed
-// it on the main thread; CloudKit then kept failing the batch (partial
-// failure, 429), and every retry ~13 s later packed the identical skill again.
-//
-// Three causes, three fixes:
-//   1. the packing ran on the main actor        -> a detached background task;
-//   2. CRC-32 was eight Swift steps per byte    -> zlib's crc32;
-//   3. every batch packed the skill from scratch -> an unchanged skill reuses
-//      the file built last time (fingerprint: path, size, modification time).
-//
-// [1] compiles the shipping packaging block and runs it against real
-//     directories, /usr/bin/unzip and the previous implementation.
-// [2] pins the wiring in the shipping sources.
-//
-// Run: swift SkillZipPackagingTests.swift
 import Foundation
 
 var failures = 0

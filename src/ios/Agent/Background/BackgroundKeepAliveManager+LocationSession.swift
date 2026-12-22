@@ -14,11 +14,8 @@ private let logger = AppLogger(category: "BackgroundKeepAlive")
 extension BackgroundKeepAliveManager {
     // MARK: - Background Location Arming (delay before keep-alive)
 
-    /// [T-ios-bg-location-arm-delay] Start the delay timer that arms background
-    /// location keep-alive `backgroundLocationArmDelay` seconds after the app
-    /// backgrounds. If the app returns to foreground first, `disarmBackgroundLocation`
-    /// cancels this and nothing ever spins up. Idempotent: a no-op if a timer is
-    /// already pending or location is already armed.
+    /// Start the delay timer that arms background location keep-alive `backgroundLocationArmDelay` seconds
+    /// after the app backgrounds.
     func scheduleBackgroundLocationArming() {
         guard appIsInBackground, Self.locationKeepAliveUsed else { return }
         guard !backgroundLocationArmed, backgroundLocationArmTimer == nil else { return }
@@ -28,8 +25,6 @@ extension BackgroundKeepAliveManager {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.backgroundLocationArmTimer = nil
-                // Re-check we're still backgrounded — a fg blip may have fired
-                // after the timer was created but the disarm beat us here.
                 guard self.appIsInBackground else {
                     logger.info("[BKA][LocationArm] arm fired but no longer backgrounded — skip")
                     return
@@ -54,18 +49,9 @@ extension BackgroundKeepAliveManager {
         backgroundLocationArmed = false
     }
 
-    /// [T-ios-bgactivitysession-leak] Unified location-state cleanup run on every
-    /// foreground return. Order matters:
-    ///   1. disarm + stop the 5s requestLocation timer (foreground never needs it),
-    ///   2. evaluate the iOS17 session — now disarmed, this tears OUR session down,
-    ///   3. retract any ORPHANED session (a leak from a prior crash/force-kill that
-    ///      our handle can't reach) so a stale indicator never survives a relaunch,
-    ///   4. re-sync the Live Activity to the current session set.
-    /// This is the single place that guarantees: back in the foreground ⇒ no
-    /// location indicator, regardless of how the app last died.
+    /// Unified location-state cleanup run on every foreground return.
     func cleanupLocationStateOnForeground() {
         disarmBackgroundLocation()
-        // Stop the legacy requestLocation timer immediately (foreground).
         locationTimer?.invalidate()
         locationTimer = nil
         locationUpdating = false
@@ -73,11 +59,8 @@ extension BackgroundKeepAliveManager {
             locationManager.stopUpdatingLocation()
             locationManager.allowsBackgroundLocationUpdates = false
         }
-        // Tear down our own iOS17 session (disarmed ⇒ shouldRun is false).
         evaluateBackgroundActivitySession()
-        // Retract any orphaned session our handle can't reach.
         retractOrphanedLocationSession(caller: "foreground")
-        // Keep the Live Activity consistent with the live session set.
         updateLiveActivityIfNeeded(source: "foregroundCleanup")
     }
 
@@ -98,7 +81,6 @@ extension BackgroundKeepAliveManager {
             locationManager.allowsBackgroundLocationUpdates = true
             locationManager.showsBackgroundLocationIndicator = false
             locationUpdating = true
-            // Request location immediately, then every 5 seconds
             locationManager.requestLocation()
             locationTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
@@ -118,32 +100,13 @@ extension BackgroundKeepAliveManager {
 
     func evaluateBackgroundActivitySession() {
         let hasPermission = locationAuthStatus == .authorizedAlways || locationAuthStatus == .authorizedWhenInUse
-        // `isActive` is false the moment no agent task is running (see
-        // reevaluate). So as soon as the last task finishes, shouldRun flips to
-        // false and the session below is torn down immediately — we never keep
-        // the location stream (or its system indicator) alive past the work.
-        //
-        // [T-ios-bg-location-arm-delay] Also gated on appIsInBackground +
-        // backgroundLocationArmed: the CLBackgroundActivitySession (and its
-        // system location indicator) only starts 15s AFTER backgrounding, never
-        // in the foreground. This gives a grace window so brief background blips
-        // don't flash the indicator, and keeps the foreground free of location.
         let mode = Self.locationLAMode
         let shouldRun = isActive && mode != .off && !continuedReplacesLocation && enhancedBackgroundEnabled && hasPermission
             && appIsInBackground && backgroundLocationArmed
 
-        // Singleton by construction: this manager is a `.shared` instance and
-        // `liveUpdatesTask`/`bgActivitySession` are single-valued, so N
-        // concurrent background sessions still drive exactly ONE global
-        // CLBackgroundActivitySession + one liveUpdates stream — never one per
-        // chat session. The `liveUpdatesTask == nil` guard makes start idempotent.
         if shouldRun && liveUpdatesTask == nil {
             startBackgroundActivitySession()
         } else if !shouldRun {
-            // Tear down whenever we shouldn't be running — even if liveUpdatesTask
-            // is already nil — so a session orphaned by a prior force-kill (task
-            // nil, but the system indicator still pinned) gets explicitly
-            // invalidated rather than lingering.
             stopBackgroundActivitySession()
         }
     }
@@ -155,14 +118,6 @@ extension BackgroundKeepAliveManager {
             let session = CLBackgroundActivitySession()
             bgActivitySession = session
             logger.info("[BKA][LocationLA] CLBackgroundActivitySession created sinceBg=\(Self.ago(self.backgroundEnteredAt))s")
-            // [T-bka-session-single-invalidate] Never read `session.diagnostics`
-            // here. When that stream ends (the task iterating it is cancelled)
-            // CoreLocation's Swift overlay invalidates the session by itself,
-            // and stopBackgroundActivitySession() then invalidates it a second
-            // time. Two invalidates in quick succession race inside CoreLocation
-            // and crash on its queue (objc_msgSend from
-            // _dispatch_call_block_and_release). The same status flags arrive
-            // with every live update and are logged by updateFlags(_:).
 
             liveUpdatesTask = Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -217,8 +172,8 @@ extension BackgroundKeepAliveManager {
         return f.joined(separator: " ")
     }
 
-    /// One-line location/lifecycle state for the Live Activity push log, so a
-    /// push can be matched to what the location side was doing at that moment.
+    /// One-line location/lifecycle state for the Live Activity push log, so a push can be matched to what
+    /// the location side was doing at that moment.
     var liveActivityPushDiag: String {
         let app: String = {
             switch UIApplication.shared.applicationState {
@@ -237,8 +192,6 @@ extension BackgroundKeepAliveManager {
         liveUpdatesTask?.cancel()
         liveUpdatesTask = nil
         if #available(iOS 17.0, *) {
-            // The one and only invalidate this session ever gets
-            // ([T-bka-session-single-invalidate]).
             (bgActivitySession as? CLBackgroundActivitySession)?.invalidate()
         }
         bgActivitySession = nil
@@ -247,26 +200,8 @@ extension BackgroundKeepAliveManager {
         }
     }
 
-    /// Retract a CLBackgroundActivitySession orphaned by a prior force-kill /
-    /// crash, clearing the pinned system location indicator.
-    ///
-    /// [T-ios-bgactivitysession-leak] When a previous process died without
-    /// invalidating its session, iOS keeps the location indicator pinned and
-    /// relaunches us on tap. That leaked session belongs to the dead process, so
-    /// our `bgActivitySession` is nil and `stopBackgroundActivitySession()`
-    /// can't reach it. The only reliable retraction is to create a fresh session
-    /// and immediately invalidate it: that hands iOS a live handle for *this*
-    /// process which we then explicitly end, clearing the "app is using
-    /// background location" status (and its indicator).
-    ///
-    /// `caller` is logged so we can tell which path (cold start / foreground)
-    /// actually cleared a leak. Safe to call whenever WE are not currently
-    /// running our own session — guarded on `liveUpdatesTask == nil &&
-    /// bgActivitySession == nil` so it never tears down a live, owned session.
-    /// Note: it intentionally does NOT skip when a task is active — a leaked
-    /// session must be retracted even mid-task; if keep-alive should genuinely
-    /// run, the subsequent `evaluateBackgroundActivitySession()` recreates a
-    /// fresh, owned session.
+    /// Retract a CLBackgroundActivitySession orphaned by a prior force-kill / crash, clearing the pinned
+    /// system location indicator.
     func retractOrphanedLocationSession(caller: String) {
         guard #available(iOS 17.0, *) else { return }
         guard liveUpdatesTask == nil, bgActivitySession == nil else { return }
@@ -281,10 +216,8 @@ extension BackgroundKeepAliveManager {
 
     // MARK: - Orphan-retract experiment ([T-bka-orphan-retract-exp], DEBUG)
 
-    /// DEBUG only: when set, every automatic orphan retract (AppDelegate
-    /// launch probe, setup, foreground) is skipped, so a session leaked by a
-    /// killed process survives into the next one and a retract strategy can be
-    /// tried on it in isolation. Always false in Release.
+    /// DEBUG only: when set, every automatic orphan retract (AppDelegate launch probe, setup, foreground)
+    /// is skipped.
     static let debugAutoRetractDisabledKey = "debug.bka.autoRetractDisabled"
     nonisolated static var debugAutoRetractDisabled: Bool {
         #if DEBUG
@@ -295,12 +228,8 @@ extension BackgroundKeepAliveManager {
     }
 
     #if DEBUG
-    /// Run one retract strategy on a leaked session and log each step with
-    /// its time, so the status bar can be checked against the log:
-    ///   - probe:       new CLBackgroundActivitySession, invalidate at once (what ships)
-    ///   - delayed1/5:  the same after 1s / 5s
-    ///   - liveUpdates: new session + CLLocationUpdate.liveUpdates; after the
-    ///                  first update (15s cap) stop the stream and invalidate
+    /// Run one retract strategy on a leaked session and log each step with its time, so the status bar can
+    /// be checked against the log.
     func debugRetractExperiment(strategy: String) async -> [String: Any] {
         guard #available(iOS 17.0, *) else { return ["ok": false, "error": "iOS 17+ only"] }
         let t0 = Date()

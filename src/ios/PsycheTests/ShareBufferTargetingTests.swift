@@ -1,18 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-share-routes-to-background-session] The buffer's targeting contract.
-///
-/// Reported 2026-08-18: sharing a file into Psyche put it into a conversation
-/// that was running an agent loop in the BACKGROUND (session 87B79110), not
-/// into anything the user had chosen. Root cause: the share buffer had no
-/// notion of a destination, so `AIChatView.injectPendingShareIfNeeded` let
-/// whichever chat happened to be mounted consume it.
-///
-/// The routing decision itself lives in ContentView (foreground session if one
-/// is on screen, otherwise a new session). What is pinned here is the part that
-/// makes the decision binding: once a destination is stamped, ONLY that
-/// destination may take the share.
+/// The buffer's targeting contract.
 @MainActor
 final class ShareBufferTargetingTests: XCTestCase {
 
@@ -21,16 +10,13 @@ final class ShareBufferTargetingTests: XCTestCase {
     }
 
     private func freshCoordinator() -> ShareCoordinator {
-        // ShareCoordinator.shared is a singleton; drain any buffer a previous
-        // test (or the app itself) left so each case starts clean.
         let c = ShareCoordinator.shared
         _ = c.consumeBuffer()
         return c
     }
 
-    /// An unstamped buffer is the cold-launch case: the launch flow owns the
-    /// destination, so any view may take it (that is what preserves the
-    /// pre-existing cold-start behaviour).
+    /// An unstamped buffer is the cold-launch case: the launch flow owns the destination, so any view may
+    /// take it (that is what preserves the pre-existing cold-start behaviour).
     func testUnstampedBufferIsAcceptedByAnySession() {
         let c = freshCoordinator()
         c.storeBuffer(makeShare())
@@ -39,9 +25,8 @@ final class ShareBufferTargetingTests: XCTestCase {
         _ = c.consumeBuffer()
     }
 
-    /// The reported bug, inverted: a share stamped for one session must be
-    /// refused by a DIFFERENT one — the background agent-loop chat in the
-    /// device log — and accepted by its own.
+    /// The reported bug, inverted: a share stamped for one session must be refused by a DIFFERENT one - the
+    /// background agent-loop chat in the device log - and accepted by its own.
     func testStampedBufferIsRefusedByOtherSessions() {
         let c = freshCoordinator()
         c.storeBuffer(makeShare())
@@ -55,12 +40,9 @@ final class ShareBufferTargetingTests: XCTestCase {
         _ = c.consumeBuffer()
     }
 
-    /// A draft is addressed two ways: the navigation stack (and therefore the
-    /// stamp) holds `__new__…`, while the view reports `sessionId = nil,
-    /// draftId = __new__…` before its first send and `sessionId = <real>,
-    /// draftId = __new__…` after. Both must match, or a share aimed at the
-    /// draft the user is looking at gets refused by that very draft the moment
-    /// it acquires a real id.
+    /// A draft is addressed two ways: the navigation stack (and therefore the stamp) holds `__new__…`,
+    /// while the view reports `sessionId = nil, draftId = __new__…` before its first send and `sessionId =
+    /// <real>.
     func testDraftMatchesByEitherIdentity() {
         let c = freshCoordinator()
         c.storeBuffer(makeShare())
@@ -73,10 +55,8 @@ final class ShareBufferTargetingTests: XCTestCase {
         _ = c.consumeBuffer()
     }
 
-    /// [T-share-buffer-merge] A second share arriving before the first is
-    /// consumed still merges, and the merge must KEEP the destination already
-    /// decided for the first — otherwise the merged payload would become
-    /// unaddressed and any mounted chat could take it again.
+    /// A second share arriving before the first is consumed still merges, and the merge must KEEP the
+    /// destination already decided for the first.
     func testMergePreservesTheExistingTarget() {
         let c = freshCoordinator()
         c.storeBuffer(makeShare("a.zip"))
@@ -92,8 +72,8 @@ final class ShareBufferTargetingTests: XCTestCase {
         XCTAssertEqual(Set((consumed?.items ?? []).map(\.value)), ["a.zip", "b.zip"])
     }
 
-    /// De-duplication inside the merge is unchanged: a doubled delivery of the
-    /// same record stays a single item.
+    /// De-duplication inside the merge is unchanged: a doubled delivery of the same record stays a single
+    /// item.
     func testMergeStillDeduplicatesIdenticalItems() {
         let c = freshCoordinator()
         c.storeBuffer(makeShare("same.zip"))
@@ -102,8 +82,8 @@ final class ShareBufferTargetingTests: XCTestCase {
         XCTAssertEqual(consumed?.items.count, 1)
     }
 
-    /// Stamping requires a buffer — a stray call with nothing pending must not
-    /// invent one (which would then be "targeted" at a session forever).
+    /// Stamping requires a buffer - a stray call with nothing pending must not invent one (which would then
+    /// be "targeted" at a session forever).
     func testSetTargetWithoutBufferIsANoOp() {
         let c = freshCoordinator()
         c.setBufferTarget("session-X")

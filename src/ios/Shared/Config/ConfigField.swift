@@ -1,9 +1,6 @@
 import Foundation
 
-/// JSON-serializable union covering every value type a ConfigField can
-/// hold. The CLI bridge encodes/decodes these into JSON; the confirm
-/// sheet renders them via `displayString`; the audit log persists them
-/// as JSON text in `old_value` / `new_value` columns.
+/// JSON-serializable union covering every value type a ConfigField can hold.
 enum ConfigValue: Codable, Hashable, Equatable, CustomStringConvertible {
     case bool(Bool)
     case int(Int)
@@ -15,9 +12,7 @@ enum ConfigValue: Codable, Hashable, Equatable, CustomStringConvertible {
 
     var description: String { displayString }
 
-    /// Compact human-readable rendering used by the confirm sheet and
-    /// `--help` examples. Long strings are truncated with an ellipsis;
-    /// arrays/objects show their JSON form.
+    /// Compact human-readable rendering used by the confirm sheet and `--help` examples.
     var displayString: String {
         switch self {
         case .bool(let b):     return b ? "true" : "false"
@@ -40,8 +35,7 @@ enum ConfigValue: Codable, Hashable, Equatable, CustomStringConvertible {
         }
     }
 
-    /// JSON-text representation suitable for storing in
-    /// `config_audit.old_value` / `new_value`. Always single-line.
+    /// JSON-text representation suitable for storing in `config_audit.old_value` / `new_value`.
     func jsonString() -> String {
         if let data = try? JSONEncoder().encode(self),
            let s = String(data: data, encoding: .utf8) {
@@ -55,20 +49,14 @@ enum ConfigValue: Codable, Hashable, Equatable, CustomStringConvertible {
         return try? JSONDecoder().decode(ConfigValue.self, from: data)
     }
 
-    /// [T-container-network-dns] A `psyche-config set` argument: JSON as before,
-    /// or — when it is not JSON and the target takes a string — the raw text as
-    /// that string, so `set network.dnsMode custom` works like `'"custom"'`.
-    /// Anything that parsed as JSON keeps its JSON meaning; a non-JSON value
-    /// for a non-string target is still unparseable (nil).
+    /// A `psyche-config set` argument: JSON as before, or - when it is not JSON and the target takes a
+    /// string - the raw text as that string, so `set network.dnsMode custom` works like `'"custom"'`.
     static func decode(cliValue raw: String, for schema: ConfigValueSchema) -> ConfigValue? {
         if let v = decode(json: raw) { return v }
         switch schema {
         case .string, .stringEnum, .path, .optional(.string), .optional(.stringEnum), .optional(.path):
             return .string(raw)
         case .array(let element):
-            // A bare list (`8.8.8.8,1.1.1.1`) for an array of strings: pass the
-            // text on as ONE string; the field's normalizeForWrite decides how
-            // to split it. Fields without a normalizer reject it as before.
             if case .string = element { return .string(raw) }
             return nil
         default:
@@ -76,19 +64,11 @@ enum ConfigValue: Codable, Hashable, Equatable, CustomStringConvertible {
         }
     }
 
-    /// Object/array keys whose VALUES are credentials and must never be
-    /// persisted to the audit log or shown in the confirmation sheet in
-    /// plaintext. [T-psyche-config-provider-add] psyche-config can now WRITE a
-    /// provider apiKey (literal or `$$ENV` reference), but the secret must not
-    /// leak through the audit/confirm surfaces — the red line is "writable, not
-    /// readable". A `$$ENV` reference is left intact (it's a pointer, not the
-    /// secret); a literal value collapses to a fixed mask.
+    /// Object/array keys whose VALUES are credentials and must never be persisted to the audit log or shown
+    /// in the confirmation sheet in plaintext.
     static let secretObjectKeys: Set<String> = ["apiKey", "oauthToken", "manualOAuthToken"]
 
-    /// Returns a copy with every `secretObjectKeys` value masked. `$$VAR`
-    /// references pass through (not secret); any other non-empty string becomes
-    /// "••• (hidden)". Recurses into nested objects/arrays so a secret nested in
-    /// an add-payload is caught too.
+    /// Returns a copy with every `secretObjectKeys` value masked.
     func redactingSecrets() -> ConfigValue {
         switch self {
         case .object(let dict):
@@ -135,9 +115,7 @@ enum ConfigValue: Codable, Hashable, Equatable, CustomStringConvertible {
     }
 }
 
-/// Type tag + per-type constraints. Drives validation in `ConfigField`
-/// implementations and `--help` rendering. New schema variants only
-/// need to be added here; the offload bridge dispatches generically.
+/// Type tag + per-type constraints.
 indirect enum ConfigValueSchema {
     case bool
     case int(min: Int? = nil, max: Int? = nil)
@@ -147,10 +125,9 @@ indirect enum ConfigValueSchema {
     case path
     case optional(ConfigValueSchema)
     case array(ConfigValueSchema)
-    case json   // free-form; field does its own validation
+    case json
 
-    /// Render the schema for `--help` output, e.g. "int (1..200)" or
-    /// "one of: system, light, dark".
+    /// Render the schema for `--help` output, e.g. "int (1..200)" or "one of: system, light, dark".
     var helpDescription: String {
         switch self {
         case .bool: return "bool"
@@ -172,7 +149,7 @@ indirect enum ConfigValueSchema {
         }
     }
 
-    /// Validate `value`; throw on failure. Pure check — no side effects.
+    /// Validate `value`; throw on failure.
     func validate(_ value: ConfigValue) throws {
         switch self {
         case .bool:
@@ -213,81 +190,52 @@ indirect enum ConfigValueSchema {
             guard case .array(let arr) = value else { throw ConfigError.typeMismatch(expected: "array") }
             for v in arr { try inner.validate(v) }
         case .json:
-            return // permissive; field-specific validation handled by writer
+            return
         }
     }
 }
 
 /// Read/write policy.
-///
-/// `.hidden` is enforced by the offload bridge BEFORE any user-facing
-/// confirmation: hidden fields can be registered for documentation /
-/// guard purposes (e.g. "providers.<id>.apiKey") so the bridge can
-/// short-circuit with a precise error rather than leaking implementation
-/// details via "unknown_path".
 enum ConfigAccess { case hidden, readonly, readwrite }
 
 /// Risk classification for the confirmation sheet styling.
-///
-///   .normal       — neutral; default for almost every UI preference.
-///   .sensitive    — amber; toggling matters but is reversible (e.g.
-///                   disabling iCloud sync; flipping background-keep-
-///                   alive; modality removals).
-///   .destructive  — red; harder to recover from (e.g. removing a
-///                   custom model entry that's a member of a group).
 enum ConfigRisk { case normal, sensitive, destructive }
 
-/// One configurable field. Concrete types either subclass via a struct
-/// (AppStorageBoolField, AppStorageEnumField, …) or compose a closure-
-/// backed `ClosureField` for hand-rolled storage (singletons, files,
-/// SQLite). Adding a new field is one `register(...)` call — see
-/// `ConfigRegistry+Builtins.swift` for examples.
+/// One configurable field.
 protocol ConfigField {
-    /// Dot-path id, e.g. "appearance.theme". Collection children use
-    /// "<base>.<id>.<sub>", e.g. "models.<uuid>.maxOutputTokens".
+    /// Dot-path id, e.g. "appearance.theme".
     var path: String { get }
 
     /// Human-readable label rendered in confirmation sheet + `--help`.
     var displayName: String { get }
 
-    /// One-line description rendered in `--help` (English; user_message
-    /// to the agent uses this verbatim).
+    /// One-line description rendered in `--help` (English; user_message to the agent uses this verbatim).
     var description: String { get }
 
     var valueSchema: ConfigValueSchema { get }
     var access: ConfigAccess { get }
     var risk: ConfigRisk { get }
 
-    /// [T-config-readable] How a change to this field reads to the person
-    /// approving it (confirm sheet) and reviewing it (Logs → Config Changes).
-    /// Deliberately has NO default: a new field does not compile until it says
-    /// how its values read. `.generic(reason:)` is the explicit opt-out.
+    /// How a change to this field reads to the person approving it (confirm sheet) and reviewing it (Logs →
+    /// Config Changes).
     var readable: ConfigReadable { get }
 
-    /// Whether `audit revert <id>` may roll a write back. Add/remove
-    /// operations on collections always set this false on the synthetic
-    /// audit row that records them.
+    /// Whether `audit revert <id>` may roll a write back.
     var revertable: Bool { get }
 
-    /// Non-nil when the field's underlying feature does not exist on this
-    /// device / OS version (e.g. iCloud Sync on iOS 16, Live Activities on
-    /// unsupported hardware). The offload bridge short-circuits both reads
-    /// and writes with a `feature_unavailable` error BEFORE validation or
-    /// the confirmation sheet — the Settings UI hides these entries
-    /// entirely, and psyche-config must not be a side door around that gate.
+    /// Non-nil when the field's underlying feature does not exist on this device / OS version (e.g. iCloud
+    /// Sync on iOS 16, Live Activities on unsupported hardware).
     var unavailableReason: String? { get }
 
     @MainActor func read() throws -> ConfigValue
     @MainActor func write(_ value: ConfigValue) throws
 
-    /// [T-container-network-dns] Turn an accepted input shape into the stored
-    /// shape BEFORE validation and the confirmation sheet (e.g. a
-    /// comma-separated string into an array). Default: unchanged.
+    /// Turn an accepted input shape into the stored shape BEFORE validation and the confirmation sheet
+    /// (e.g. a comma-separated string into an array).
     func normalizeForWrite(_ value: ConfigValue) throws -> ConfigValue
 
-    /// [T-container-network-dns] Everything that must hold for a write to
-    /// succeed, checked BEFORE the confirmation sheet so the user is never
-    /// asked to approve a value the writer will reject. Default: the schema.
+    /// Everything that must hold for a write to succeed, checked BEFORE the confirmation sheet so the user
+    /// is never asked to approve a value the writer will reject.
     func validateForWrite(_ value: ConfigValue) throws
 }
 
@@ -297,11 +245,10 @@ extension ConfigField {
 }
 
 extension ConfigField {
-    /// Default: available everywhere. Only `UnavailableField` stubs override.
+    /// Default: available everywhere.
     var unavailableReason: String? { nil }
 
-    /// Default scope = first dot segment of the path. Used for audit
-    /// table indexing and the `audit list --scope X` filter.
+    /// Default scope = first dot segment of the path.
     var scope: String {
         path.split(separator: ".").first.map(String.init) ?? "unknown"
     }

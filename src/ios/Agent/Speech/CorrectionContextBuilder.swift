@@ -5,33 +5,6 @@ private let logger = AppLogger(category: "VoiceCorrection")
 // MARK: - Budgets
 
 /// Character budgets for every evidence block of the correction prompt.
-///
-/// Design (2026-07-16 context-engineering revision): the prompt's evidence is
-/// assembled under EXPLICIT per-block budgets, decided here BEFORE assembly, so
-/// the prompt can never balloon and every block's spend is auditable in the
-/// logs (`[CorrectionContext]` / `[CorrectionPrompt]` tags).
-///
-/// All budgets are in CHARACTERS, not tokens: the content is CJK-heavy, the
-/// user-facing spec is stated in characters ("the message-context budget must
-/// not exceed 5k characters"), and characters are what we can count
-/// deterministically without a tokenizer.
-///
-/// | block                        | budget | why                                   |
-/// |------------------------------|--------|---------------------------------------|
-/// | message context (total)      | 5000   | user-specified hard cap                |
-/// | ├─ rare-content digest       | 200    | "top 200 chars" of the rarest terms    |
-/// | └─ message excerpts          | 4800   | expand message COUNT until spent       |
-/// |    ├─ per-message cap        | 600    | one long message can't eat the budget  |
-/// |    └─ grounding cap          | 500    | newest turns keep plain lead-in text   |
-/// | confusion history block      | 800    | ~20 lines × ~40 chars                  |
-/// | typed-vocabulary block       | 400    | ~30 terms × ~12 chars                  |
-/// | on-screen (viewport) block   | 2000   | what the user is looking at, centre-first |
-/// | latest AI reply block        | 2000   | newest reply, minus what is on screen  |
-///
-/// Scan guards (cost, not prompt size): at most `maxMessagesScanned` messages
-/// are examined, and only the first `perMessageScanCap` characters of each are
-/// segmented — segmentation runs on the correction path and jieba on a
-/// pathological 50k-char paste would otherwise stall the tap.
 enum CorrectionContextBudget {
     static let messageContextTotal = 5000
     static let rareDigest = 200
@@ -44,60 +17,35 @@ enum CorrectionContextBudget {
     static let maxMessagesScanned = 12
     static let perMessageScanCap = 2000
 
-    /// [T-voice-viewport-context] On-screen conversation block, labels included.
+    /// On-screen conversation block, labels included.
     static let viewportBlock = 2000
-    /// [T-voice-viewport-context] Newest assistant reply, after removing the parts
-    /// already in the on-screen block.
+    /// Newest assistant reply, after removing the parts already in the on-screen block.
     static let latestReplyBlock = 2000
-    /// A row is only cut to fit the remaining viewport budget when at least this
-    /// much of it would survive; a 5-char stub is noise, not context.
+    /// A row is only cut to fit the remaining viewport budget when at least this much of it would survive;
+    /// a 5-char stub is noise, not context.
     static let viewportMinSlice = 24
 }
 
 // MARK: - Rarity scoring
 
-/// Scores how "rare" a segmented term is, 0–100. Higher = rarer = more
-/// likely to be exactly the kind of content ASR mishears and the corrector
-/// needs to see.
-///
-/// Priors available offline, combined in this order:
-/// 1. The curated background word list (~200 entries) is a strong NEGATIVE
-///    signal only: presence ⇒ ordinary word ⇒ score 0. Absence proves nothing
-///    (the list is tiny), so OOV alone never makes a term rare.
-/// 2. Character-level rarity against an inline ~900-char common-hanzi set —
-///    this is the core of the algorithm, matching the spec's "the rare
-///    characters occurring in each sentence": the fraction of a term's CJK
-///    characters that fall OUTSIDE the common set scales its score.
-/// 3. Shape heuristics for technical tokens (camelCase, digits, mixed script,
-///    ALL-CAPS, dashed/dotted identifiers) — `WGHome`, `dns-server`,
-///    `LiveActivity` are prime correction targets regardless of script.
+/// Scores how "rare" a segmented term is, 0 - 100.
 enum RareContentScorer {
 
     /// Score at or above which a term is eligible for the rare-content digest.
-    /// 40 admits domain words built from common characters (闪退, 挂载) while
-    /// the digest's 200-char cap still prefers genuinely rarer content above.
     static let digestThreshold = 40
-    /// Score at or above which a sentence counts as "carrying rare content"
-    /// for excerpt selection — a stricter bar so excerpts chase truly unusual
-    /// content, not every OOV word.
+    /// Score at or above which a sentence counts as "carrying rare content" for excerpt selection - a
+    /// stricter bar so excerpts chase truly unusual content, not every OOV word.
     static let strongThreshold = 60
-    /// A plain Latin word (`Issue`, `commit`) on its own: the zh word list cannot judge
-    /// it, so it scores below the digest threshold.
+    /// A plain Latin word (`Issue`, `commit`) on its own: the zh word list cannot judge it, so it scores
+    /// below the digest threshold.
     static let plainLatinScore = 20
-    /// [T-voice-mixed-term-restore] A plain Latin word that RECURS in a Chinese
-    /// conversation is a term the user is talking about, and exactly what a Chinese
-    /// recognizer transliterates into look-alike hanzi ("Issue" -> "遗穴"). On device,
-    /// "Issue" appeared 10+ times in the scanned turns and never reached the digest,
-    /// while ordinary words built from common hanzi (状态, 彻底) did at 40. Recurring
-    /// plain Latin words are promoted to this score: above those, below the 90 of
-    /// identifier-shaped tokens.
+    /// A plain Latin word that RECURS in a Chinese conversation is a term the user is talking about, and
+    /// exactly what a Chinese recognizer transliterates into look-alike hanzi ("Issue" -> "遗穴").
     static let recurringLatinScore = 50
     /// Occurrences across the scanned messages before a plain Latin word is promoted.
     static let recurringLatinMinCount = 3
 
-    /// ≈900 highest-frequency modern Chinese characters (order irrelevant —
-    /// membership prior only). Inlined so the scorer works with zero resource
-    /// plumbing; a char outside this set is treated as a rare character.
+    /// ≈900 highest-frequency modern Chinese characters (order irrelevant - membership prior only).
     static let commonHanzi: Set<Character> = Set(
         "的一是了我不人在他有这个上们来到时大地为子中你说生国年着就那和要她出也得里后自以会家可下而过天去能对小多然于心学么之都好看起发当没成只如事把还用第样道想作种开美总从无情己面最女但现前些所同日手又行意动方期它头经长儿回位分爱老因很给名法间知世什两次使身者被高已亲其进此话常与活正感" +
         "见明问力理点文几定本公特做外孩相西果走将月十实向声车全信重三机工物气每并别真打太新比才便夫再书部水像眼等体却加电主界门利海受听表德少克代员许先口由死安写性马光白或住难望教命花结乐色更拉东神记处让母父应直字场平报友关放至张认接告入笑内英军候民岁往何度山觉路带万男边风解叫任金快原吃妈变通师立象数四失满战远格士音轻目条呢" +
@@ -117,15 +65,12 @@ enum RareContentScorer {
         isCJK(c) && !commonHanzi.contains(c)
     }
 
-    /// Score one segmented term. `rank` is the background-word-list lookup,
-    /// injectable so unit tests don't depend on the app bundle resource.
+    /// Score one segmented term. `rank` is the background-word-list lookup, injectable so unit tests do not
+    /// depend on the app bundle resource.
     static func score(term: String, rank: (String) -> Int?) -> Int {
         let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Garbage guards: empty, absurdly long, or nothing alphanumeric in any
-        // script (pure punctuation runs).
         guard !t.isEmpty, t.count <= 24 else { return 0 }
         guard t.contains(where: { $0.isLetter || isCJK($0) }) else { return 0 }
-        // Known-common word: strongest negative evidence.
         if rank(t) != nil { return 0 }
 
         let cjkChars = t.filter { isCJK($0) }
@@ -134,9 +79,6 @@ enum RareContentScorer {
         let hasLatin = !letters.isEmpty
         let hasDigit = t.contains { $0.isNumber }
 
-        // Technical-token shapes (script-independent, checked before script buckets):
-        // mixed CJK+Latin, letter+digit identifiers, camelCase / interior caps,
-        // ALL-CAPS ≥2, or dashed/dotted/underscored identifiers.
         if hasCJK && hasLatin { return 90 }
         if hasLatin {
             if hasDigit { return 90 }
@@ -144,23 +86,16 @@ enum RareContentScorer {
             let allCaps = letters.count >= 2 && letters.allSatisfy { $0.isUppercase }
             let hasJoiner = t.contains { "-_./".contains($0) }
             if interiorUpper || allCaps || hasJoiner { return 90 }
-            // Plain Latin word: the zh word list can't judge it; assume ordinary unless
-            // it recurs (see recurringLatinScore, applied by the builder).
             return plainLatinScore
         }
         guard hasCJK else {
-            // Digits-only or other scripts — not correction-relevant.
             return 0
         }
 
         let rareCount = cjkChars.filter { !commonHanzi.contains($0) }.count
         if cjkChars.count == 1 {
-            // A lone hanzi: only interesting if it IS a rare character.
             return rareCount == 1 ? 75 : 0
         }
-        // Multi-char CJK word not in the common-word list: baseline 40 (domain
-        // word made of common chars — 闪退), scaled up to 90 as its rare-character
-        // fraction rises.
         let ratio = Double(rareCount) / Double(cjkChars.count)
         return 40 + Int((ratio * 50.0).rounded())
     }
@@ -168,16 +103,8 @@ enum RareContentScorer {
 
 // MARK: - Builder inputs / outputs
 
-/// Conversation evidence injected as the third class of evidence (design §6,
-/// revised 2026-07-16 to the budgeted builder). Lives here (not in
-/// CorrectionStrategy.swift) so the unit-test target — which compiles files
-/// individually — gets producer and type together.
-///
-/// Preferred path: `CorrectionContextBuilder` fills `recentExcerpts` (multiple
-/// role-labeled, rarity-selected message excerpts, oldest→newest) and
-/// `rareTermsDigest` (the rarest terms across those messages, ≤200 chars).
-/// The legacy two-field form is kept as a fallback so hand-built contexts
-/// (debug RPC, older tests) keep working unchanged.
+/// Conversation evidence injected as the third class of evidence (design §6, revised 2026-07-16 to the
+/// budgeted builder).
 struct ConversationContext: Sendable, Equatable {
     var lastUserMessage: String?
     var lastAgentReply: String?
@@ -185,22 +112,15 @@ struct ConversationContext: Sendable, Equatable {
     var rareTermsDigest: String? = nil
     /// Budgeted per-message excerpts, oldest→newest, already role-labeled.
     var recentExcerpts: [String] = []
-    /// [T-voice-viewport-context] What the user is looking at right now: rows around
-    /// the centre of the chat's visible area, top→bottom, role-labeled, ≤2000 chars.
+    /// What the user is looking at right now: rows around the centre of the chat's visible area,
+    /// top→bottom, role-labeled, ≤2000 chars.
     var viewportLines: [String] = []
-    /// [T-voice-viewport-context] The newest assistant reply (text blocks only), with
-    /// any block already in `viewportLines` removed, ≤2000 chars. nil when the reply is
-    /// entirely on screen or there is none.
+    /// The newest assistant reply (text blocks only), with any block already in `viewportLines` removed,
+    /// ≤2000 chars. nil when the reply is entirely on screen or there is none.
     var latestReply: String? = nil
 
-    /// [T-voice-correction-debug-capture] Mining telemetry for the DEBUG trace: the
-    /// per-term rarity scores behind `rareTermsDigest`, and the shape of each excerpt.
-    ///
-    /// Held in one `Mining` box that is deliberately EXCLUDED from `==` (the custom
-    /// operator below) and from `isEmpty`: it observes how the context was built, and is
-    /// never part of what the context IS. Folding it into equality would make two
-    /// identical prompts compare unequal because one was built from more scanned
-    /// messages — and `ConversationContext: Equatable` is what the unit tests assert on.
+    /// Mining telemetry for the DEBUG trace: the per-term rarity scores behind `rareTermsDigest`, and the
+    /// shape of each excerpt.
     struct Mining: Sendable {
         struct DigestTerm: Sendable { let term: String; let score: Int; let count: Int }
         struct ExcerptMeta: Sendable {
@@ -210,8 +130,8 @@ struct ConversationContext: Sendable, Equatable {
         var excerpts: [ExcerptMeta] = []
         var scannedMessageCount = 0
         var buildMs = 0
-        /// [T-voice-viewport-context] How the on-screen block was cut; nil when no
-        /// viewport was available (list not on screen, or context built elsewhere).
+        /// How the on-screen block was cut; nil when no viewport was available (list not on screen, or context
+        /// built elsewhere).
         var viewport: ViewportContextBuilder.Report? = nil
     }
     var mining = Mining()
@@ -223,8 +143,8 @@ struct ConversationContext: Sendable, Equatable {
     }
     static let empty = ConversationContext(lastUserMessage: nil, lastAgentReply: nil)
 
-    /// Equality over the CONTENT fields only — `mining` is observational (see above), and
-    /// synthesised equality would additionally require `Mining: Equatable`.
+    /// Equality over the CONTENT fields only - `mining` is observational (see above), and synthesised
+    /// equality would additionally require `Mining: Equatable`.
     static func == (lhs: ConversationContext, rhs: ConversationContext) -> Bool {
         lhs.lastUserMessage == rhs.lastUserMessage
             && lhs.lastAgentReply == rhs.lastAgentReply
@@ -235,10 +155,8 @@ struct ConversationContext: Sendable, Equatable {
     }
 }
 
-/// UI-framework-free projection of a chat turn, so the builder is unit-testable
-/// without ChatStore types. `text` is expected to be ALREADY stripped of
-/// attachment markup — the caller owns that (it has TypedVocabularyBuilder in
-/// scope; this file deliberately doesn't, for test-target independence).
+/// UI-framework-free projection of a chat turn, so the builder is unit-testable without ChatStore
+/// types.
 struct CorrectionSourceMessage: Sendable {
     enum Role: String, Sendable { case user = "用户", assistant = "AI" }
     let role: Role
@@ -247,17 +165,7 @@ struct CorrectionSourceMessage: Sendable {
 
 // MARK: - Builder
 
-/// Builds the message-context portion of the correction prompt under the
-/// budgets above: sentence-split each recent message (punctuation rules shared
-/// with the rest of the feature via `SentenceSplitter`), segment each sentence
-/// (same jieba/NLTokenizer strategy as typed-vocabulary), score every term's
-/// rarity, then emit
-///   1. a rare-content digest — the rarest terms across all scanned messages,
-///      capped at `rareDigest` characters ("top 200 chars"), and
-///   2. per-message excerpts — sentences that carry rare content (plus plain
-///      lead-in grounding for the newest turns), expanding the number of
-///      messages included until the excerpt budget is spent.
-/// Every stage logs its decisions for audit.
+/// Builds the message-context portion of the correction prompt under the budgets above.
 enum CorrectionContextBuilder {
 
     static func build(
@@ -270,28 +178,20 @@ enum CorrectionContextBuilder {
             return .empty
         }
 
-        // Newest → oldest, bounded scan.
         let scanned = Array(messages.suffix(CorrectionContextBudget.maxMessagesScanned).reversed())
 
         struct ScoredSentence {
             let text: String
-            let strongScore: Int   // max term score ≥ strongThreshold, else 0
+            let strongScore: Int
         }
         struct ScannedMessage {
             let role: CorrectionSourceMessage.Role
             let sentences: [ScoredSentence]
-            let newestIndex: Int   // 0 = newest
+            let newestIndex: Int
         }
 
-        // Global rare-term aggregation: term → (bestScore, occurrences).
-        // Latin terms dedupe case-insensitively (WGHome / wghome are one term).
         var rareTerms: [String: (score: Int, count: Int, display: String)] = [:]
-        // Plain Latin words, tallied separately and promoted after the scan if they
-        // recur. They never count as rare for a sentence (excerpt selection unchanged).
         var plainLatin: [String: (count: Int, display: String)] = [:]
-        // Promotion only makes sense where Latin words stand out: in an English chat
-        // "file" and "code" recur too and are not terms. Gate on CJK terms outnumbering
-        // plain Latin ones.
         var cjkTermCount = 0, plainLatinTotal = 0
         var scannedMessages: [ScannedMessage] = []
 
@@ -331,9 +231,6 @@ enum CorrectionContextBuilder {
                 scoredSentences.append(ScoredSentence(text: sentence, strongScore: strongest))
             }
             scannedMessages.append(ScannedMessage(role: msg.role, sentences: scoredSentences, newestIndex: idx))
-            // [T-log-noise-privacy 2026-07-18] info → debug: one line per
-            // scanned message per correction run; the assembled summary below
-            // stays at info.
             logger.debug("[CorrectionContext] scan msg#\(idx)(\(msg.role.rawValue)) chars=\(capped.count)\(stripped.count > capped.count ? "(capped)" : "") sentences=\(sentences.count) terms=\(termTotal) rareHits=\(rareInMsg)")
         }
 
@@ -345,7 +242,6 @@ enum CorrectionContextBuilder {
             promotedLatin += 1
         }
 
-        // ---- 1. Rare-content digest: rarest first, budget rareDigest chars.
         let ranked = rareTerms.values.sorted {
             if $0.score != $1.score { return $0.score > $1.score }
             if $0.count != $1.count { return $0.count > $1.count }
@@ -355,7 +251,7 @@ enum CorrectionContextBuilder {
         var digestChars = 0
         var digestScores: [ConversationContext.Mining.DigestTerm] = []
         for entry in ranked {
-            let cost = entry.display.count + (digestTerms.isEmpty ? 0 : 1) // +1 for "、"
+            let cost = entry.display.count + (digestTerms.isEmpty ? 0 : 1)
             guard digestChars + cost <= CorrectionContextBudget.rareDigest else { continue }
             digestTerms.append(entry.display)
             digestScores.append(.init(term: entry.display, score: entry.score, count: entry.count))
@@ -364,10 +260,6 @@ enum CorrectionContextBuilder {
         let digest = digestTerms.isEmpty ? nil : digestTerms.joined(separator: "、")
         logger.info("[CorrectionContext] digest candidates=\(ranked.count) recurringLatin=\(promotedLatin) kept=\(digestTerms.count) chars=\(digestChars)/\(CorrectionContextBudget.rareDigest)")
 
-        // ---- 2. Message excerpts: newest→oldest until the budget is spent.
-        // The two newest turns always contribute plain lead-in grounding (the
-        // immediate conversational context the old design existed for); older
-        // messages only earn a slot with rare-content sentences.
         var excerptBudget = CorrectionContextBudget.messageExcerpts
         var rendered: [(newestIndex: Int, line: String)] = []
         var excerptMeta: [ConversationContext.Mining.ExcerptMeta] = []
@@ -389,7 +281,7 @@ enum CorrectionContextBuilder {
             func take(_ sentence: String) -> Bool {
                 var s = sentence
                 if s.count > perMessageCap - used {
-                    guard picked.isEmpty else { return false } // no room for another whole sentence
+                    guard picked.isEmpty else { return false }
                     s = String(s.prefix(max(0, perMessageCap - used - 1))) + "…"
                 }
                 guard !s.isEmpty else { return false }
@@ -398,10 +290,8 @@ enum CorrectionContextBuilder {
             }
 
             if isGrounding {
-                // Leading sentences, old-truncator style, but never mid-sentence.
                 for s in m.sentences { if !take(s.text) { break } }
             } else {
-                // Rare-bearing sentences only, in original order.
                 for s in m.sentences where s.strongScore > 0 { if !take(s.text) { break } }
             }
             guard !picked.isEmpty else { continue }
@@ -411,11 +301,9 @@ enum CorrectionContextBuilder {
             excerptMeta.append(.init(role: m.role.rawValue, newestIndex: m.newestIndex,
                                      kind: isGrounding ? "grounding" : "rare", chars: line.count))
             excerptBudget -= line.count
-            // [T-log-noise-privacy 2026-07-18] info → debug (per-excerpt line).
             logger.debug("[CorrectionContext] excerpt msg#\(m.newestIndex)(\(m.role.rawValue)) kind=\(isGrounding ? "grounding" : "rare") sentences=\(picked.count)/\(m.sentences.count) chars=\(line.count) budget_left=\(excerptBudget)")
         }
 
-        // Render oldest→newest so the model reads chronologically.
         let excerpts = rendered.sorted { $0.newestIndex > $1.newestIndex }.map(\.line)
         let excerptChars = excerpts.reduce(0) { $0 + $1.count }
         let totalMsgCtx = excerptChars + (digest?.count ?? 0)
@@ -436,14 +324,12 @@ enum CorrectionContextBuilder {
 
 // MARK: - Viewport context [T-voice-viewport-context]
 
-/// One row of the chat list as laid out, projected for the viewport block. Built by the
-/// message list (it owns the geometry); kept free of UIKit so the selection is testable.
+/// One row of the chat list as laid out, projected for the viewport block.
 struct ViewportSourceItem: Sendable, Equatable {
     enum Kind: String, Sendable {
         case user = "用户"
         case assistant = "AI"
-        /// A tool call's one-line title as the tool capsule shows it — never its input
-        /// or output.
+        /// A tool call's one-line title as the tool capsule shows it - never its input or output.
         case tool = "工具"
     }
     let kind: Kind
@@ -465,8 +351,8 @@ struct ViewportSnapshot: Sendable {
     let visibleMaxY: Double
     var height: Double { max(0, visibleMaxY - visibleMinY) }
     var centerY: Double { (visibleMinY + visibleMaxY) / 2 }
-    /// The capture window: the visible area plus half a screen above and below —
-    /// two screens in total, centred on the middle of the screen.
+    /// The capture window: the visible area plus half a screen above and below - two screens in total,
+    /// centred on the middle of the screen.
     var windowMinY: Double { centerY - height }
     var windowMaxY: Double { centerY + height }
 }
@@ -479,39 +365,26 @@ struct LatestReplySource: Sendable, Equatable {
 }
 
 /// Builds the on-screen block and the latest-reply block.
-///
-/// On-screen block: every row inside the two-screen window is ranked by its distance from
-/// the centre of the screen and taken nearest-first until `viewportBlock` characters are
-/// spent; the row that no longer fits is cut from the side facing away from the centre
-/// (a row above keeps its end, a row below keeps its start). Only the part of a tall row
-/// that lies inside the window counts — a reply thousands of points long contributes the
-/// text around what is on screen, not its opening paragraph. The kept rows are rendered
-/// top→bottom, so the model reads them in the order the user sees them.
-///
-/// Latest-reply block: the newest reply's text blocks, minus any block already in the
-/// on-screen block (so a reply the user is looking at is sent once, not twice), keeping
-/// the END when it exceeds `latestReplyBlock` — the end is what was written last and what
-/// a user replying to it has just read.
 enum ViewportContextBuilder {
 
-    /// What was selected and why — logged, and carried into the DEBUG trace.
+    /// What was selected and why - logged, and carried into the DEBUG trace.
     struct Report: Sendable {
         struct Row: Sendable {
             let kind: String
             let messageId: String
             let blockId: String?
-            let distance: Int      // points from the screen centre, 0 = under it
-            let chars: Int         // chars kept (after window clipping / budget cut)
-            let cut: Bool          // cut to fit the budget
+            let distance: Int
+            let chars: Int
+            let cut: Bool
         }
         var centerY = 0
         var viewportHeight = 0
         var windowMinY = 0
         var windowMaxY = 0
         var candidateRows = 0
-        var rows: [Row] = []       // in selection order (nearest first)
+        var rows: [Row] = []
         var viewportChars = 0
-        /// "none" | "not_on_screen" | "partially_on_screen" | "fully_on_screen"
+        /// "none" | "not_on_screen" | "partially_on_screen" | "fully_on_screen".
         var latestReplyDedup = "none"
         var latestReplyBlocksDropped = 0
         var latestReplyChars = 0
@@ -536,10 +409,9 @@ enum ViewportContextBuilder {
 
             struct Candidate {
                 let item: ViewportSourceItem
-                let text: String          // clipped to the window
+                let text: String
                 let distance: Double
-                /// Where the screen centre falls inside `text`, 0…1 (0 = row is below the
-                /// centre, 1 = above it). Decides which side survives a budget cut.
+                /// Where the screen centre falls inside `text`, 0…1 (0 = row is below the centre, 1 = above it).
                 let centerFraction: Double
             }
             var candidates: [Candidate] = []
@@ -557,15 +429,12 @@ enum ViewportContextBuilder {
             }
             out.report.candidateRows = candidates.count
 
-            // Nearest first; ties (two rows both under the centre can't happen, but equal
-            // distances above and below can) go to the row above — already read.
             candidates.sort { $0.distance != $1.distance ? $0.distance < $1.distance : $0.item.minY < $1.item.minY }
 
             var budget = CorrectionContextBudget.viewportBlock
             var kept: [(minY: Double, line: String)] = []
             for c in candidates {
                 let label = label(for: c.item, latestReplyId: latestReply?.messageId)
-                // +1: the newline joining this line to the previous one.
                 let overhead = label.count + (kept.isEmpty ? 0 : 1)
                 let room = budget - overhead
                 guard room >= CorrectionContextBudget.viewportMinSlice || room >= c.text.count, room > 0 else { break }
@@ -588,7 +457,6 @@ enum ViewportContextBuilder {
             out.report.viewportChars = out.lines.joined(separator: "\n").count
         }
 
-        // Latest reply, deduplicated against the on-screen rows at block granularity.
         if let reply = latestReply {
             let blocks = reply.blocks.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             let remaining = blocks.filter { !selectedBlockIds.contains($0.id) }
@@ -624,9 +492,8 @@ enum ViewportContextBuilder {
         return "【\(item.kind.rawValue)】"
     }
 
-    /// The part of `text` that lies inside the window, assuming characters are spread
-    /// evenly down the row — close enough to keep a tall reply's on-screen paragraphs and
-    /// drop the ones two screens away.
+    /// The part of `text` that lies inside the window, assuming characters are spread evenly down the row -
+    /// close enough to keep a tall reply's on-screen paragraphs and drop the ones two screens away.
     static func clip(_ text: String, item: ViewportSourceItem, toWindow lo: Double, _ hi: Double) -> String {
         let h = item.maxY - item.minY
         guard h > 0, item.minY < lo || item.maxY > hi else { return text }
@@ -642,18 +509,17 @@ enum ViewportContextBuilder {
         return out
     }
 
-    /// Keep `keep` characters of `text` centred on `centerFraction` (1 = keep the end,
-    /// 0 = keep the start), marking the removed sides with "…" within the same budget.
+    /// Keep `keep` characters of `text` centred on `centerFraction` (1 = keep the end, 0 = keep the start),
+    /// marking the removed sides with "…" within the same budget.
     static func cutAround(_ text: String, keep: Int, centerFraction: Double) -> String {
         let chars = Array(text)
         guard chars.count > keep, keep > 0 else { return text }
         guard keep > 2 else { return String(chars.prefix(keep)) }
-        let bodyLen = keep - 1   // at least one "…"
+        let bodyLen = keep - 1
         let center = Int((Double(chars.count) * centerFraction).rounded())
         var start = max(0, min(chars.count - bodyLen, center - bodyLen / 2))
         var len = bodyLen
         if start > 0 && start + len < chars.count {
-            // Both sides cut: a second "…" costs one more character.
             len -= 1
             start = max(0, min(chars.count - len, center - len / 2))
         }

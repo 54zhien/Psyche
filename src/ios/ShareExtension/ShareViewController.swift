@@ -1,20 +1,6 @@
 import UIKit
 
 /// The Share Extension's principal view controller.
-///
-/// It has no UI of its own: it reads what was shared, hands it to the app
-/// through the App Group, opens the app and ends the request.
-///
-/// [T-share-one-link] The request is ended exactly once, on every path, and
-/// within a bounded time:
-///   - nothing usable was shared      → cancelRequest, the app is not opened
-///   - content saved                  → open the app, then completeRequest
-///   - a provider never returns       → after `processingLimit` go on with
-///                                      what was loaded, or cancel
-///   - the open never reports back    → complete anyway after `openGrace`
-/// Before, a fast share ended the request twice (once when processing
-/// finished and again from viewDidAppear), and a provider that never returned
-/// left an invisible view over the host app with nothing to end it.
 class ShareViewController: UIViewController {
 
     /// Longest time spent loading the shared items.
@@ -48,8 +34,6 @@ class ShareViewController: UIViewController {
             case .cancel:
                 finish(.cancel)
             case .openAppThenComplete:
-                // Complete when the open reports back, or after a short grace
-                // period if it never does. `finish` takes the first of the two.
                 openHostApp { [weak self] in self?.finish(.openAppThenComplete) }
                 try? await Task.sleep(nanoseconds: UInt64(Self.openGrace * 1_000_000_000))
                 finish(.openAppThenComplete)
@@ -58,11 +42,9 @@ class ShareViewController: UIViewController {
     }
 
     /// Runs the item processing, giving up waiting after `processingLimit`.
-    /// Returns true when the limit was hit. The load that is still suspended
-    /// is left alone: the extension process ends with the request.
     private func processWithLimit(_ vm: ShareViewModel, _ items: [NSExtensionItem]) async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            var resumed = false   // main actor only
+            var resumed = false
             Task { @MainActor in
                 await vm.processExtensionItems(items)
                 guard !resumed else { return }
@@ -96,9 +78,8 @@ class ShareViewController: UIViewController {
 
     // MARK: - Redirect to main app
 
-    /// Opens `psyche://share` through the UIApplication found in the responder
-    /// chain. `done` runs on the main thread once the open reported back, or
-    /// at once when it could not be attempted.
+    /// Opens `psyche://share` through the UIApplication found in the responder chain. `done` runs on the
+    /// main thread once the open reported back, or at once when it could not be attempted.
     private func openHostApp(_ done: @escaping () -> Void) {
         guard let url = URL(string: "psyche://share") else {
             NSLog("[ShareExt] ERROR: Failed to create psyche://share URL")
@@ -124,8 +105,6 @@ class ShareViewController: UIViewController {
             }
             responder = responder?.next
         }
-        // The share is saved; the app picks it up the next time it is opened
-        // (ShareCoordinator.checkForPendingShare).
         NSLog("[ShareExt] WARNING: UIApplication not found in responder chain!")
         done()
     }

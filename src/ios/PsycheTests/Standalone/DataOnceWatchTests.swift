@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-crash-bss-once-watch] Crashpoint B4LPSQGXQ_-FoK1Wew-WSu, 1.15 (12),
-// iPhone18,2 / iOS 27.0: SIGSEGV at 0x28 in Published.projectedValue.getter <-
-// QuickActionWorkflow.$state.getter <- ContentView.body. In the build's binary
-// the getter checks the once token of QuickActionWorkflow.shared (still ~0,
-// "done") and then loads the static's storage word from __common - which read
-// 0. The two [BssCanary] words sit 10 MB away at the start of __bss and never
-// fired. DataOnceWatch watches every completed once token instead.
-//
-//   [1] the shipping block, compiled into a C harness on this Mac, finds real
-//       dispatch_once tokens and simulated ones, and skips non-resident pages
-//       (~0 words already in __data at load, i.e. -1 initialisers, are not)
-//   [2] a token that moved from ~0 to another value is not reported
-//   [3] a memset wipe is reported with "page all zero=yes, replaced=no"
-//   [4] a page replaced by a MAP_FIXED mapping is reported "replaced=yes"
-//   [5] reports stop after DATA_ONCE_MAX_REPORTS
-//   [6] source guards: starts from an image constructor, logs via NSLog
-//
-// Run: swift DataOnceWatchTests.swift   (needs clang)
 import Foundation
 
 var failures = 0

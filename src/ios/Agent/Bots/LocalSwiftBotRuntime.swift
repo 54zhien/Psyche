@@ -1,11 +1,6 @@
 //
 //  LocalSwiftBotRuntime.swift
-//  Psyche - local iOS BotRuntime (Agent/Bots)
-//
-//  Phase 1 execution: a Bot turn is an ordinary AIChatViewModel programmatic
-//  prompt. The VM cache gives us the same live instance the chat screen uses,
-//  so a Bot run and a user-opened conversation share state instead of racing
-//  two copies of the session.
+//  Psyche
 //
 
 import Combine
@@ -39,15 +34,11 @@ final class LocalSwiftBotRuntime: BotRuntime {
         }
     }
 
-    /// Drive one turn and stream its lifecycle. Runs on the main actor because
-    /// every VM member it touches is main-actor isolated.
+    /// Drive one turn and stream its lifecycle.
     private func runTurn(
         _ request: BotTurnRequest,
         continuation: AsyncStream<BotRuntimeEvent>.Continuation
     ) async {
-        // Keep the filesystem router pointed at the Bot whose turn this is, so
-        // psyche:// and shell paths resolve inside the Bot's own workspace even
-        // when the session was opened by another surface first.
         if let bot = BotStore.shared.bot(id: request.botId) {
             PsycheFsRouter.shared.registerBotBinding(
                 sessionId: request.sessionId,
@@ -80,11 +71,6 @@ final class LocalSwiftBotRuntime: BotRuntime {
 
         continuation.yield(.started(turnId: turnId))
 
-        // `.queued` means the session was already busy with an EARLIER turn;
-        // the first `isProcessing == false` would settle on that turn, not
-        // ours. This helper waits for both the queue hand-off and the idle
-        // state (Combine over $isProcessing + $promptQueue), which is the
-        // completion rule this stream promises.
         let queuedPromptId = vm.lastQueuedProgrammaticPromptId(for: outcome)
         let finished = await vm.awaitProgrammaticTurn(queuedPromptId: queuedPromptId)
 
@@ -94,12 +80,6 @@ final class LocalSwiftBotRuntime: BotRuntime {
             return
         }
 
-        // The assistant turn this submit produced is the last assistant message
-        // appended after the baseline. Its visible answer is the concatenation
-        // of `.text` blocks (tool / thinking blocks are not part of the reply).
-        // Internal role-alternation bridges are assistant-role rows too, and
-        // their text is prompt plumbing — never hand it back as the answer
-        // (same guard as SendPromptIntent.extractResponseText).
         let lastAssistant = vm.messages
             .dropFirst(baselineCount)
             .last(where: { $0.role == .assistant && !$0.isInternalBridge })

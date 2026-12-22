@@ -1,17 +1,7 @@
 import SwiftUI
 
-// [T-sub-agents-v1] Settings › Sub Agents — the switch and the definitions in
-// one place. The type keeps its name (the navigation link that reaches it is
-// wired by name in several places, and 8f09afa45 established that this rename
-// wave only changes user-visible text, not identifiers).
-//
-// This page OWNS the `agent.tools.agents.enabled` switch. Settings › Tools no
-// longer mentions agents at all — not even a read-only row — so there is
-// exactly one place to look and no cross-reference to keep in sync.
 struct HelperSettingsView: View {
-    /// Legacy key of the switch this page used to own. No longer read by the
-    /// tool gate; kept only so an old value never resurrects a toggle, and so
-    /// `AgentToolSwitch.migrateLegacyIfNeeded()` can still consult it.
+    /// Legacy key of the switch this page used to own.
     static let legacyEnabledKey = "agent.helpers.enabled"
 
     let showsRunActivity: Bool
@@ -194,22 +184,19 @@ private struct SubAgentRunActivitySection: View {
     }
 }
 
-/// What the editor sheet should open with. `.sheet(item:)` rather than a Bool
-/// plus a payload, so presentation is driven by the value's identity.
+/// What the editor sheet should open with.
 struct SubAgentEditorTarget: Identifiable {
     let definition: SubAgentDefinition?
     var id: String { definition?.id ?? "new" }
 }
 
-/// Add / edit one sub agent. [T-sub-agents-v1]
+/// Add / edit one sub agent.
 struct SubAgentEditorView: View {
     let existing: SubAgentDefinition?
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SubAgentStore.shared
-    /// [T-subagent-own-store] The model-group picker reads provider
-    /// configuration, which is a different store from the roster. Observed so
-    /// the picker refreshes when groups change.
+    /// The model-group picker reads provider configuration, which is a different store from the roster.
     @ObservedObject private var providerStore = ProviderConfigStore.shared
 
     @State private var name = ""
@@ -236,13 +223,6 @@ struct SubAgentEditorView: View {
     var body: some View {
         NavigationStack {
             PsycheSettingsScrollPage {
-                // [T-sub-agents-v1] The built-in's name and description are
-                // fixed. They are what the delegating model reads to decide
-                // what to hand over, and it is the fallback every unnamed
-                // delegation lands on — a user who rewrote them to something
-                // vague would quietly degrade every delegation with no way to
-                // get the original wording back. Model and Instructions stay
-                // editable: those are genuinely the user's call.
                 VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                     if isBuiltIn {
                         PsycheSettingsNovaSection("Name") {
@@ -308,9 +288,6 @@ struct SubAgentEditorView: View {
                     .settingsNovaControlRow()
                 }
 
-                // [T-subagent-thinking-override] Same shape as a Model Group's
-                // own Session Defaults section: a toggle for "set one at all",
-                // and an intensity picker once it is on.
                 PsycheSettingsNovaSection("Reasoning", footer: thinkingOverride == nil ? "Off: runs use the reasoning level of the Model Group above, or of the conversation that delegated when the model is Auto." : "Every run of this sub agent uses this level, overriding the Model Group's own default. Models that cannot reason this hard are clamped to their own ceiling.") {
                     Toggle(isOn: Binding(
                         get: { thinkingOverride != nil },
@@ -326,10 +303,6 @@ struct SubAgentEditorView: View {
                         let levels = overrideThinkingLevels
                         Picker(AppLocalized("Intensity"), selection: Binding(
                             get: {
-                                // Same snap-to-offered-tier rule the group
-                                // picker uses: a segmented picker whose
-                                // selection matches no tag renders with nothing
-                                // highlighted.
                                 let current = thinkingOverride ?? .medium
                                 if levels.contains(current) { return current }
                                 return levels.last(where: { $0 <= current })
@@ -357,14 +330,7 @@ struct SubAgentEditorView: View {
         }
     }
 
-    /// [T-subagent-thinking-override] Tiers the intensity picker offers.
-    ///
-    /// With a group pinned these are the group's own — derived the same way
-    /// `ModelGroupDetailView` does, as the UNION of what its reasoning-capable
-    /// members support, so the list matches what the user sees there. On Auto
-    /// there is no group to ask (the model picks one per task), so every tier
-    /// is offered; the request path clamps per model anyway
-    /// (`min(level, model.catalogMaxThinkingLevel)`).
+    /// Tiers the intensity picker offers.
     private var overrideThinkingLevels: [ThinkingLevel] {
         let store = ProviderConfigStore.shared
         guard let gid = modelGroupId, let group = store.group(for: gid) else {
@@ -403,8 +369,6 @@ struct SubAgentEditorView: View {
     }
 
     private func save() {
-        // Clamp here as well as in the store: a paste can exceed the limit even
-        // though the counter turns red.
         let def = SubAgentDefinition(
             id: existing?.id ?? UUID().uuidString,
             name: String(trimmedName.prefix(SubAgentLimits.nameMaxLength)),

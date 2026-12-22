@@ -1,26 +1,14 @@
 import XCTest
 @testable import Psyche
 
-/// [T-gemini-thinking-persist] Gemini/Antigravity streamed thoughts as
-/// `.thinkingDelta` only. That paints the live UI block but never reaches the
-/// `reasoning_content` column, which is the ONLY thing `RawMessage.toChatMessage`
-/// rebuilds a thinking block from on reload — so thinking was visible during the
-/// turn and gone after an app restart.
-///
-/// These tests pin the persistence round-trip and, just as importantly, the
-/// FORMAT-CONVERSION paths that a newly-populated `reasoningContent` now flows
-/// through, so this fix cannot regress the historical thinking-echo bugs:
-///   - Anthropic-compat proxies (unsigned interleaved thinking echo),
-///   - Mistral (`reasoning_content` is categorically forbidden → 422),
-///   - the Responses-API encrypted-summary marker (must not be fed back).
+/// Gemini/Antigravity streamed thoughts as `.thinkingDelta` only.
 final class GeminiThinkingPersistTests: XCTestCase {
 
     private let thoughts = "Let me work through this step by step."
 
     // MARK: - Persistence round-trip (the reported bug)
 
-    /// The restore path: `reasoning_content` present → the reloaded message
-    /// carries a thinking block again. This is what was broken for Gemini.
+    /// The restore path: `reasoning_content` present → the reloaded message carries a thinking block again.
     func testStoredReasoningRebuildsTheThinkingBlockOnReload() {
         let raw = RawMessage(
             id: "m1", sessionId: "s1", role: .assistant,
@@ -34,9 +22,7 @@ final class GeminiThinkingPersistTests: XCTestCase {
         XCTAssertEqual(thinking.first?.content, thoughts)
     }
 
-    /// The pre-fix Gemini shape: thoughts shown live, nothing persisted. Pins
-    /// WHY the bug looked the way it did — and that an empty/absent value must
-    /// not fabricate an empty thinking block.
+    /// The pre-fix Gemini shape: thoughts shown live, nothing persisted.
     func testMissingReasoningRestoresNoThinkingBlock() {
         for value in [nil, ""] as [String?] {
             let raw = RawMessage(
@@ -75,14 +61,9 @@ final class GeminiThinkingPersistTests: XCTestCase {
 
     // MARK: - Cross-format conversion (regression guards)
 
-    /// Mistral forbids `reasoning_content` outright — a history turn carrying one
-    /// 422s the whole request. Gemini reasoning reaching a Mistral turn after a
-    /// group fallback must therefore be dropped, not echoed.
-    /// [T-mistral-reasoning-forbidden]
+    /// Mistral forbids `reasoning_content` outright - a history turn carrying one 422s the whole request.
     func testMistralNeverEchoesReasoningContent() {
         let upstream = OpenAIProvider(apiKey: "k", model: mistralModel, customBaseURL: "https://api.mistral.ai/v1")
-        // `isMistral` is a flag the instance factory sets, not something derived
-        // from the URL — set it explicitly, the way the factory would.
         upstream.isMistral = true
         let provider = OpenAIAgentProvider(provider: upstream)
         var assistant = AgentMessage(role: .assistant, parts: [.text("answer")])
@@ -94,9 +75,8 @@ final class GeminiThinkingPersistTests: XCTestCase {
         }
     }
 
-    /// The Responses-API encrypted summary is a UI string, not usable history:
-    /// feeding it back makes other models in-context-learn and parrot it.
-    /// It must be flattened to "" rather than echoed verbatim.
+    /// The Responses-API encrypted summary is a UI string, not usable history: feeding it back makes other
+    /// models in-context-learn and parrot it.
     func testEncryptedReasoningSummaryIsNotEchoedVerbatim() {
         let provider = OpenAIAgentProvider(
             provider: OpenAIProvider(apiKey: "k", model: deepseekModel, customBaseURL: "https://api.deepseek.com/v1"))
@@ -110,8 +90,8 @@ final class GeminiThinkingPersistTests: XCTestCase {
         }
     }
 
-    /// Ordinary reasoning still round-trips for the compat providers that need
-    /// it (DeepSeek V4 etc.) — the fix must not suppress the working path.
+    /// Ordinary reasoning still round-trips for the compat providers that need it (DeepSeek V4 etc.) - the
+    /// fix must not suppress the working path.
     func testOrdinaryReasoningStillRoundTripsForCompatProviders() {
         let provider = OpenAIAgentProvider(
             provider: OpenAIProvider(apiKey: "k", model: deepseekModel, customBaseURL: "https://api.deepseek.com/v1"))

@@ -1,34 +1,12 @@
-// Recurring-area guards for the iOS chat chrome, week of 2026-09-16.
 //
-// Each section pins an invariant that was changed more than once this week, so
-// the next edit cannot silently flip it back:
+//  ChatChromeRecurringInvariantsTests.swift
+//  Psyche
 //
-//   A. Status-bar scroll-to-top — ab61013a0 turned it OFF on the message list,
-//      65acd11e3 turned it back ON (T-chat-statusbar-scrolltotop-mistap). The
-//      settled contract: the message list stays eligible, every code-block
-//      scroll view opts out, and the "..." mis-tap is handled by padding the
-//      button's hit area (HitPaddedButton), not by disabling the gesture.
-//   B. FloatingToolBar index math — 271633fb9 (T-toolbar-published-read-uaf)
-//      moved it onto a plain `BlockFacts` snapshot and made `displayedBlock`
-//      bounds-checked, because `displayedIdx` is -1 for an empty list.
-//      `collapsedBar(now:)` still subscripts `toolBlocks[idx]` unchecked; that
-//      is only safe because the bar is never built for an empty list. Pin both.
-//   C. Transcript sheet over the tool sheet — 6ab57bec5
-//      (T-agent-transcript-halfsheet): closing the transcript must NOT fire
-//      `onTakeoverDone` (it would resume a browser-takeover continuation that
-//      was never paused); closing the takeover browser still must.
-//   D. FileProvider boot breaker — 0c9875798 (T-ios-fp-mac-bootcrash): the
-//      appex stamps its OWN executable's mtime, which is not the main app's
-//      generation. Pin that a successful boot still un-trips the app's breaker
-//      even when the two stamps differ (the existing suite always uses one gen).
-//
-// Standalone: `swift ChatChromeRecurringInvariantsTests.swift`.
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -102,7 +80,6 @@ check("the code-block scroll view opts out (keeps the list the sole candidate)",
 check("the \"...\" button is a HitPaddedButton",
       chatView.contains("let button = HitPaddedButton(type: .system)"))
 
-// Model of HitPaddedButton.point(inside:) — grows the hit box, never shrinks it.
 func hitRect(w: Double, h: Double, min m: Double = 44) -> (x: Double, y: Double, w: Double, h: Double) {
     let dx = Swift.min(0, (w - m) / 2), dy = Swift.min(0, (h - m) / 2)
     return (dx, dy, w - 2 * dx, h - 2 * dy)

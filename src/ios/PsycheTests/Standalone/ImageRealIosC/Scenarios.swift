@@ -1,14 +1,8 @@
-// [T-image-real-seams] iOS-C scenarios: persistence, reload, request budget,
-// takeover. Every result comes from the shipping code compiled verbatim by
-// the driver - AIChatViewModel.toolResultMediaRef / persistedUserImageRef
-// (+Persistence), RawMessage.rebuiltImagePart / rebuiltToolResultImage
-// (RawMessage+Conversion), AIChatViewModel.budgetedRequestImages
-// (+RequestBudget), AIChatViewModel.takeoverScreenshotMessage
-// (+BackgroundTask) - with ChatStore.saveMedia / mediaFileURLResolver lifted
-// from ChatStore+Media and pointed at a temp directory. Results go to the JSON
-// file named by argv[1].
 //
-// Guarded like Fixtures.swift; the driver's main.swift calls runScenarios().
+//  Scenarios.swift
+//  Psyche
+//
+
 #if IMAGE_REAL_IOS_C
 import Foundation
 import UIKit
@@ -31,7 +25,6 @@ func viaJSON(_ parts: [ContentPart]) -> [ContentPart] {
 }
 
 /// What a request carries after the budget: the image bytes and every text.
-/// The first image a request carries (a user image or a tool result's).
 func requestImage(_ key: String, _ messages: [AgentMessage]) {
     for m in messages {
         for p in m.parts {
@@ -64,10 +57,6 @@ func runScenarios() async {
     let sid = HarnessEnv.sessionId
     let resolver = await ChatStore.shared.mediaFileURLResolver()
 
-    // P-i2: a browser_use tool result stored BEFORE #412 was fixed: the live
-    // turn carried a small image, but the snapshot's ref points at the
-    // full-page original. [T-image-gate] The live turn's image is the gate's
-    // output (browserUseInferenceImage), which is what the snapshot stores now.
     let original = encode(makeCGImage(w: 2760, h: 21891, pattern: .page), type: .jpeg, quality: 0.8)
     let live = ModelImageGate.prepare(original, maxBytes: AIChatViewModel.rawBytesForBase64Budget(AIChatViewModel.kPerImageMaxBytes)).data!
     image("p2.original", original)
@@ -90,14 +79,11 @@ func runScenarios() async {
                                                                    imageLinuxPath: tr.mediaRef?.linuxPath)])]
     let p2Budget = AIChatViewModel.budgetedRequestImages(p2History, sessionId: sid)
     R("p2.budgetUnchanged", p2Budget == nil)
-    // [T-image-gate] What the request stage sends for that reloaded original:
-    // the gate heals it to the live turn's bytes.
     requestImage("p2.request", p2Budget?.messages ?? p2History)
     if case .toolResult(_, _, _, _, let sent?, _, _, _, _)? = (p2Budget?.messages ?? p2History).last?.parts.first {
         R("p2.requestEqualsLive", sent == live)
     }
 
-    // P-i4: browser takeover screenshot, 9000x6000.
     let takeover = encode(makeCGImage(w: 9000, h: 6000, pattern: .page), type: .jpeg, quality: 0.8)
     image("p4.src", takeover)
     let attachmentsDir = HarnessEnv.root.appendingPathComponent("PsycheChat/psyche/\(sid)/attachments")
@@ -119,7 +105,6 @@ func runScenarios() async {
     R("p4.budgetUnchanged", p4Budget == nil)
     requestImage("p4.request", p4Budget?.messages ?? [msg])
 
-    // P-i8: the request budget counts bytes only - a 9000x300 image passes.
     let wide = encode(makeCGImage(w: 9000, h: 300, pattern: .page), type: .jpeg, quality: 0.8)
     image("p8.src", wide)
     let wideHistory = [AgentMessage(role: .user, parts: [.imageData(data: wide, mimeType: "image/jpeg", linuxPath: nil)])]
@@ -127,14 +112,6 @@ func runScenarios() async {
     R("p8.budgetUnchanged", p8Budget == nil)
     requestImage("p8.request", p8Budget?.messages ?? wideHistory)
 
-    // P-i8 continued: over the 25 MB request budget the oldest images become
-    // placeholders (spilled when they have no linuxPath); nothing is resized.
-    // [T-image-gate] Real JPEGs that already follow the gate's rule (<= 2000 px,
-    // each just under the 3.75 MB raw per-image cap), so the gate passes their
-    // bytes through and only the budget acts on them. Six exceed the 25 MB
-    // (base64) budget by one image. Widths differ so every image is distinct.
-    // (This used to be 4 MB of random bytes labelled image/jpeg; the request
-    // gate now rightly turns such non-images into placeholders.)
     let perImageCap = (5 * 1024 * 1024 / 4) * 3
     var noisy: [Data] = []
     for i in 0..<6 {
@@ -163,14 +140,12 @@ func runScenarios() async {
         R("budget.keptBytesUnchanged", keptUnchanged)
     } else { R("budget.dropped", 0) }
 
-    // Missing media: the ref outlives its file.
     let gone = MediaRef(id: "gone", relativePath: "\(sid)/attachments/gone.jpg", mimeType: "image/jpeg",
                         originalFileName: nil, linuxPath: "/var/psyche/attachments/uploads/gone.jpg")
     R("missing.userPartIsNil", RawMessage.rebuiltImagePart(gone, mediaResolver: resolver) == nil)
     let goneTool = RawMessage.rebuiltToolResultImage(gone, mediaResolver: resolver)
     R("missing.toolImageIsNil", goneTool.data == nil && goneTool.mimeType == nil)
 
-    // Persist -> reload round trip of user images.
     let jpeg = encode(makeCGImage(w: 2000, h: 1500, pattern: .photo), type: .jpeg, quality: 0.85)
     let heicSmall = encode(makeCGImage(w: 1200, h: 900, pattern: .photo), type: .heic, quality: 0.8)
     let png = encode(makeCGImage(w: 512, h: 512, pattern: .flat, alpha: true), type: .png)
@@ -189,7 +164,6 @@ func runScenarios() async {
         R("rt.\(name).linuxPath", lp ?? "nil")
     }
 
-    // Tool image MIME on reload: sniffed from the bytes, stored MIME as fallback.
     for (name, data, mime) in [("jpegStoredAsPng", jpeg, "image/png"), ("heicStoredAsJpeg", heicSmall, "image/jpeg"),
                                ("pngStoredAsJpeg", png, "image/jpeg")] {
         let ref = await ChatStore.shared.saveMedia(data: data, mimeType: mime, sessionId: sid, subdir: "images")

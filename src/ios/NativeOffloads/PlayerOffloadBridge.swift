@@ -1,9 +1,6 @@
 //
 //  PlayerOffloadBridge.swift
-//  PsycheApp
-//
-//  Swift bridge for apple-player offload — manages playback sessions
-//  using the shared UI components (PsycheAudioPreviewView, PsycheVideoFullscreenPlayer).
+//  Psyche
 //
 
 import Foundation
@@ -27,11 +24,8 @@ private class PlayerSession {
     /// Video sessions own their AVPlayer; audio sessions delegate to GlobalAudioPlayer.
     var videoPlayer: AVPlayer?
 
-    /// True once this session has called `suspendSilentAudioForMedia()` and
-    /// not yet called the matching resume. Cleared by stopSession /
-    /// cleanupSession, and used by `deinit` as a last-ditch resume so the
-    /// silent-audio suspendCount doesn't leak when ARC drops the session
-    /// without a full stop.
+    /// True once this session has called `suspendSilentAudioForMedia()` and not yet called the matching
+    /// resume.
     var didSuspendSilentAudio = false
 
     enum MediaType: String {
@@ -49,11 +43,6 @@ private class PlayerSession {
 
     deinit {
         videoPlayer?.pause()
-        // Last-resort: if stopSession / cleanupSession never ran (e.g. user
-        // dismissed the hosting controller in a way that bypassed both
-        // entry points), balance the suspend count here so the keep-alive
-        // can re-engage. MainActor hop because BackgroundKeepAliveManager
-        // is @MainActor.
         if didSuspendSilentAudio {
             Task { @MainActor in
                 BackgroundKeepAliveManager.shared.resumeSilentAudioForMedia(caller: "PlayerSession.deinit")
@@ -111,10 +100,8 @@ private class PlayerSession {
     // MARK: - Audio (delegates to GlobalAudioPlayer + PsycheAudioPreviewView)
 
     private static func openAudioSession(_ session: PlayerSession, completion: @escaping (NSDictionary?, NSString?) -> Void) {
-        // Use GlobalAudioPlayer for playback
         GlobalAudioPlayer.shared.play(url: session.fileURL)
 
-        // Build metadata from GlobalAudioPlayer
         let durationSecs = GlobalAudioPlayer.shared.duration
 
         let data: NSDictionary = [
@@ -128,7 +115,6 @@ private class PlayerSession {
             "status": "playing",
         ]
 
-        // Present PsycheAudioPreviewView
         presentAudioUI(for: session)
         completion(data, nil)
     }
@@ -136,15 +122,10 @@ private class PlayerSession {
     // MARK: - Video (own AVPlayer + PsycheVideoFullscreenPlayer)
 
     private static func openVideoSession(_ session: PlayerSession, completion: @escaping (NSDictionary?, NSString?) -> Void) {
-        // Suspend silent audio keep-alive for full volume
         logger.info("[PlayerOffload] play: sessionId=\(session.id) url=\(session.fileURL.lastPathComponent) suspendingSilentAudio")
         BackgroundKeepAliveManager.shared.suspendSilentAudioForMedia()
         session.didSuspendSilentAudio = true
 
-        // Configure audio session. .mixWithOthers so we don't yank the
-        // system audio session away from external apps (Spotify, Apple
-        // Music, etc.) — taking it away triggers an interruption chain
-        // that can kill our background keepalive when they reclaim it.
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
 
@@ -152,7 +133,6 @@ private class PlayerSession {
         session.videoPlayer = player
         player.play()
 
-        // Get metadata async
         let asset = player.currentItem!.asset
         Task {
             var durationSecs: Double = 0
@@ -322,7 +302,6 @@ private class PlayerSession {
         }
         session.presentedController?.dismiss(animated: true)
         sessions.removeValue(forKey: sessionId)
-        // Resume silent audio for video sessions
         if session.mediaType == .video && !sessions.values.contains(where: { $0.mediaType == .video }) {
             logger.info("[PlayerOffload] stop: sessionId=\(sessionId) resumingSilentAudio wasActive=true")
             BackgroundKeepAliveManager.shared.resumeSilentAudioForMedia()

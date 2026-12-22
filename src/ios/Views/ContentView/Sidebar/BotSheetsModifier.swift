@@ -1,18 +1,13 @@
 //
 //  BotSheetsModifier.swift
-//  Psyche - home screen (session list, navigation, settings entry)
-//
-//  Every Bot-related presentation (editor sheet, delete confirmation) plus the
-//  `/new-part` navigation notification, kept out of ContentView.body so its
-//  type-checker budget is undisturbed — same pattern as FolderAlertsModifier.
+//  Psyche
 //
 
 import SwiftUI
 
 extension Notification.Name {
-    /// Posted after `/new-part` creates a fresh Bot segment. `userInfo`:
-    /// `["sessionId": <new ChatSession id>]`. ContentView listens here so the
-    /// swap happens on iPhone and iPad alike.
+    /// Posted after `/new-part` creates a fresh Bot segment. `userInfo`: `["sessionId": <new ChatSession
+    /// id>]`.
     static let openBotSegmentSession = Notification.Name("PsycheOpenBotSegmentSession")
 }
 

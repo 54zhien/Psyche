@@ -19,27 +19,27 @@ import Foundation
 // MARK: - Limits
 
 enum BotSideQuestionLimits {
-    /// `SIDE_QUESTION_MAX_CHARS`
+    /// `SIDE_QUESTION_MAX_CHARS`.
     static let maxChars = 4_000
-    /// `SIDE_QUESTION_MAX_EXCHANGES` (question + answer pairs)
+    /// `SIDE_QUESTION_MAX_EXCHANGES` (question + answer pairs).
     static let maxExchanges = 20
-    /// `SIDE_CONTEXT_MESSAGES`
+    /// `SIDE_CONTEXT_MESSAGES`.
     static let contextMessages = 10
-    /// `SIDE_CONTEXT_CHARS`
+    /// `SIDE_CONTEXT_CHARS`.
     static let contextChars = 2_000
-    /// `SIDE_ANSWER_CHARS`
+    /// `SIDE_ANSWER_CHARS`.
     static let answerChars = 20_000
-    /// `SIDE_EARLIER_CHARS`
+    /// `SIDE_EARLIER_CHARS`.
     static let earlierChars = 2_000
-    /// `SIDE_ANSWER_MAX_TOKENS`
+    /// `SIDE_ANSWER_MAX_TOKENS`.
     static let answerMaxTokens = 4_000
-    /// `SIDE_CONVERSATION_IDLE_MS` (1 hour)
+    /// `SIDE_CONVERSATION_IDLE_MS` (1 hour).
     static let idleInterval: TimeInterval = 60 * 60
-    /// `MAX_CONVERSATIONS`
+    /// `MAX_CONVERSATIONS`.
     static let maxConversations = 500
-    /// `SIDE_ID` length bound (`^[\w-]{1,100}$`)
+    /// `SIDE_ID` length bound (`^[\w-]{1,100}$`).
     static let maxIdLength = 100
-    /// `SIDE_QUESTION_TIMEOUT_MS` (120s)
+    /// `SIDE_QUESTION_TIMEOUT_MS` (120s).
     static let answerTimeout: TimeInterval = 120
 
     static func isSideId(_ value: String) -> Bool {
@@ -61,8 +61,8 @@ enum BotSideQuestionLimits {
 
 // MARK: - Owner & Session Models
 
-/// Who may read, continue, or drop a side conversation: only the person,
-/// bot, and thread that started it.
+/// Who may read, continue, or drop a side conversation: only the person, bot, and thread that started
+/// it.
 struct SideOwner: Codable, Equatable, Hashable, Sendable {
     let botId: String
     let threadId: String
@@ -95,8 +95,7 @@ struct SideTurn: Codable, Equatable, Sendable {
 struct SideQuestionSession: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let owner: SideOwner
-    /// The main-transcript message this side conversation reads up to and
-    /// starts a fork from. Follow-ups keep the original anchor.
+    /// The main-transcript message this side conversation reads up to and starts a fork from.
     let anchorId: String
     var turns: [SideTurn]
     var touchedAt: TimeInterval
@@ -106,7 +105,7 @@ struct SideQuestionSession: Codable, Equatable, Identifiable, Sendable {
         turns.count / 2
     }
 
-    /// `sideConversationFull`
+    /// `sideConversationFull`.
     var isFull: Bool {
         turns.count >= BotSideQuestionLimits.maxExchanges * 2
     }
@@ -187,9 +186,8 @@ struct SideContextSender: Equatable, Sendable {
     }
 }
 
-/// A context line; `speaker` names another bot of the room so the answering
-/// bot does not take its words as its own. `webhook` names the bot a webhook
-/// line is shown as: an outside app wrote it, so it is read as data.
+/// A context line; `speaker` names another bot of the room so the answering bot does not take its words
+/// as its own.
 struct SideContextTurn: Equatable, Sendable {
     let role: SideTurnRole
     let text: String
@@ -226,9 +224,7 @@ enum BotSideQuestionPrompt {
         clip(text.trimmingCharacters(in: .whitespacesAndNewlines), max: BotSideQuestionLimits.answerChars)
     }
 
-    /// `sideContext(path, anchorId?, botId?)`: the last 10 text messages on the
-    /// path up to and including the anchor. A missing anchor ends the side
-    /// conversation instead of widening what it reads.
+    /// `sideContext(path, anchorId?, botId?).
     static func context(
         path: [SideContextRow],
         anchorId: String? = nil,
@@ -361,9 +357,7 @@ enum BotSideQuestionPrompt {
 
 // MARK: - Injectable File Persistence
 
-/// Minimal JSON file store for side conversations. Kept optional: upstream is
-/// in-memory only, but on iOS a short file-backed tail lets a side answer
-/// survive a view reload without ever touching the main chat transcript.
+/// Minimal JSON file store for side conversations.
 struct BotSideQuestionFileStore: Sendable {
     let fileURL: URL
 
@@ -389,8 +383,6 @@ struct BotSideQuestionFileStore: Sendable {
 // MARK: - Store (server/side-conversations.ts)
 
 /// Actor-isolated side conversation store: create / ask / follow-up / close.
-/// Never merges turns into the main transcript. All mutations update the
-/// optional JSON file store; reads sweep sessions idle for more than an hour.
 actor BotSideQuestionStore {
     private let clock: @Sendable () -> TimeInterval
     private let makeId: @Sendable () -> String
@@ -467,8 +459,8 @@ actor BotSideQuestionStore {
         ask(sessionId: id, owner: owner, anchorId: "", question: question, answer: answer)
     }
 
-    /// `add(id | undefined, owner, anchorId, question, answer)`: the single
-    /// entry point for a first ask (nil id) or a follow-up (existing id).
+    /// `add(id | undefined, owner, anchorId, question, answer)`: the single entry point for a first ask
+    /// (nil id) or a follow-up (existing id).
     @discardableResult
     func ask(
         sessionId: String?,
@@ -551,7 +543,7 @@ actor BotSideQuestionStore {
         return ids.count
     }
 
-    /// Removes sessions idle for more than an hour. Returns how many ended.
+    /// Removes sessions idle for more than an hour.
     @discardableResult
     func purgeExpired() -> Int {
         let removed = sweep()
@@ -650,8 +642,8 @@ struct BotSideQuestionToolResult: Equatable, Sendable {
     }
 }
 
-/// Pure helpers for exposing side questions as a tool (`ask_side_question`)
-/// or wiring the equivalent view route. No UI or app state is referenced.
+/// Pure helpers for exposing side questions as a tool (`ask_side_question`) or wiring the equivalent
+/// view route.
 enum BotSideQuestionTool {
     static let name = "ask_side_question"
 
@@ -690,9 +682,8 @@ enum BotSideQuestionTool {
         return .ok(BotSideQuestionToolInput(question: trimmed, sideId: sideId, anchorId: anchorId))
     }
 
-    /// Handles one ask/follow-up: resolves context, calls the injected
-    /// answerer (tool-free, one-off), appends the pair to the side store, and
-    /// returns a JSON-encodable result. Mirrors `server/routes/side-question.ts`.
+    /// Handles one ask/follow-up: resolves context, calls the injected answerer (tool-free, one-off),
+    /// appends the pair to the side store, and returns a JSON-encodable result.
     static func handleAsk(
         input: BotSideQuestionToolInput,
         owner: SideOwner,
@@ -802,8 +793,8 @@ enum BotSideQuestionTool {
         return await finish(result)
     }
 
-    /// Stable JSON for a tool result: `{"ok":true,"side_id":...,"text":...}`
-    /// or `{"ok":false,"code":...,"error":...}`.
+    /// Stable JSON for a tool result: `{"ok":true,"side_id":...,"text":...}` or
+    /// `{"ok":false,"code":...,"error":...}.
     static func encode(_ result: BotSideQuestionToolResult) -> String {
         var object: [String: Any] = ["ok": result.success]
         if let sideId = result.sideId { object["side_id"] = sideId }

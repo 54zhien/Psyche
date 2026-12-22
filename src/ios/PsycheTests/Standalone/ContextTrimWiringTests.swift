@@ -1,15 +1,4 @@
 #!/usr/bin/env swift
-// [T-ctx-trim-collapse-first] [T-ctx-trim-trigger-margin] Where the trim
-// ladder is wired into the agent loop and the re-plan. Source-level: the pure
-// parts are covered by PsycheTests/ContextTrimPlannerTests and
-// ContextCollapseFirstTests; this pins the ORDER the loop does things in.
-//
-// Android replay 2026-10-07: two in-loop compactions cost a model call each
-// and took the history only 244K -> 226K (one long user turn is itself the
-// slice a compaction keeps), and an after-compact plan that had collapsed 26
-// iterations was rebuilt without collapse by the next in-loop re-plan.
-//
-// Run: swift ContextTrimWiringTests.swift
 import Foundation
 
 var failures = 0

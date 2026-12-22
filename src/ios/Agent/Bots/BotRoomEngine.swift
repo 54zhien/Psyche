@@ -1,21 +1,6 @@
 //
 //  BotRoomEngine.swift
-//  Psyche - Multi-Bot Group Room Scheduling Engine (Agent/Bots)
-//
-//  1:1 strict port of OpenMausBot/packages/phone-protocol/src/mention-boundary.ts,
-//  shared/everyone-mention.ts, shared/room-mentions.ts, and server/:
-//    - room-routing-members.ts
-//    - room-post-budget.ts
-//    - room-round-turns.ts
-//    - room-member-lock.ts
-//    - room-holds.ts
-//    - room-queue.ts
-//    - room-reply.ts
-//    - room-turn-end.ts
-//
-//  Foundation-only on purpose: this file must typecheck on its own via
-//  `xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift src/ios/Agent/Bots/BotRoomEngine.swift ...`,
-//  so it may not reference UIKit / SwiftUI / SQLite3 / Providers anywhere.
+//  Psyche
 //
 
 import Foundation
@@ -24,26 +9,24 @@ import Foundation
 
 enum BotMentionBoundary {
     /// Keep mention recognition identical in the renderer and server routing.
-    /// Deliberately allow only opening punctuation/Markdown markers here: `/@bot`
-    /// remains a URL path, while `(@bot)`, `【@bot】`, and `**@bot**` are tags.
     private static let openingMentionBoundaryScalars: Set<UInt32> = [
-        0x0028, // (
-        0x002A, // *
-        0x005F, // _
-        0x007E, // ~
-        0x005B, // [
-        0x007B, // {
-        0x003C, // <
-        0x0027, // '
-        0x0022, // "
-        0x2018, // ‘
-        0x201C, // “
-        0x3008, // 〈
-        0x300A, // 《
-        0x300C, // 「
-        0x300E, // 『
-        0x3010, // 【
-        0xFF08, // （
+        0x0028,
+        0x002A,
+        0x005F,
+        0x007E,
+        0x005B,
+        0x007B,
+        0x003C,
+        0x0027,
+        0x0022,
+        0x2018,
+        0x201C,
+        0x3008,
+        0x300A,
+        0x300C,
+        0x300E,
+        0x3010,
+        0xFF08,
     ]
 
     /// Return whether an at-sign starts a standalone mention at this offset.
@@ -62,7 +45,7 @@ enum BotMentionBoundary {
     /// A matched name must not be the prefix of a longer Unicode word (`^[\p{L}\p{N}\p{M}_]`).
     static func isMentionNameContinuation(_ tail: Substring) -> Bool {
         guard let scalar = tail.unicodeScalars.first else { return false }
-        if scalar.value == 0x005F { return true } // _
+        if scalar.value == 0x005F { return true }
         switch scalar.properties.generalCategory {
         case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
              .decimalNumber, .letterNumber, .otherNumber,
@@ -73,9 +56,8 @@ enum BotMentionBoundary {
         }
     }
 
-    /// Matches `@Name` (case-insensitive NFC, longest-name-first), checking `isMentionBoundary`
-    /// before `@` and `!isMentionNameContinuation` after the matched name.
-    /// Excludes hidden and Private Bots, preserves first-appearance order, and deduplicates by `id`.
+    /// Matches `@Name` (case-insensitive NFC, longest-name-first), checking `isMentionBoundary` before `@`
+    /// and `.
     static func extractMentionedBots(
         in text: String,
         members: [BotRosterMember],
@@ -302,7 +284,7 @@ struct BotRoomRoundStep: Equatable, Sendable {
 // MARK: - Per-Member Lock
 
 /// Covers the gap before a member turn marks the bot busy: woken waiters must claim in the same
-/// synchronous step, or all read the bot as free. One bot may hold several room threads at once.
+/// synchronous step, or all read the bot as free.
 final class BotRoomMemberLock: @unchecked Sendable {
     private let lock = NSLock()
     private var holders: [String: Set<String>] = [:]
@@ -464,9 +446,8 @@ enum BotRoomTurnOutcome: Equatable, Sendable {
     case parked
 }
 
-/// Plain-text description of a room message attachment, handed to the
-/// member Bot inside the turn prompt. The binary never enters SQLite; the Bot
-/// reads the file from `localPath` with its own file/terminal tools.
+/// Plain-text description of a room message attachment, handed to the member Bot inside the turn
+/// prompt.
 struct BotRoomTranscriptAttachment: Equatable, Sendable {
     let kind: String
     let fileName: String
@@ -918,7 +899,7 @@ enum BotRoomEngine {
         return BotMentionBoundary.isMentionNameContinuation(Substring(tail.unicodeScalars[afterPunct...]))
     }
 
-    /// `ownName`: the bot it was sent to, which may be tagged. A tag of anyone else is a message about them, not a stop.
+    /// `ownName`: the bot it was sent to, which may be tagged.
     static func isStopCommand(_ text: String, ownName: String? = nil) -> Bool {
         let line = maskQuotedAndCode(text).precomposedStringWithCanonicalMapping.lowercased()
         var names = ["everyone", "all"]
@@ -961,7 +942,8 @@ enum BotRoomEngine {
         stopCommands.contains(word)
     }
 
-    /// A stop word far from every mention changes nothing: re-dispatching a bot the person just stopped is the one mistake to avoid.
+    /// A stop word far from every mention changes nothing: re-dispatching a bot the person just stopped is
+    /// the one mistake to avoid.
     static func classifyHoldDirective(_ text: String, mentioned: [String]) -> BotRoomHoldDirective {
         let everyone = addressesEveryone(text)
         let stop = stopWordPlacement(text)
@@ -1170,29 +1152,29 @@ enum BotRoomEngine {
     private static let roomMembersClose = "[/ROOM MEMBERS]"
 
     private static let openerScalars: Set<UInt32> = [
-        0x005B, // [
-        0xFF3B, // ［
-        0x3010, // 【
-        0x3014, // 〔
-        0x3016, // 〖
-        0x3018, // 〘
-        0x301A, // 〚
-        0x27E6, // ⟦
-        0x2045, // ⁅
-        0x298B, // ⦋
+        0x005B,
+        0xFF3B,
+        0x3010,
+        0x3014,
+        0x3016,
+        0x3018,
+        0x301A,
+        0x27E6,
+        0x2045,
+        0x298B,
     ]
 
     private static let closerScalars: Set<UInt32> = [
-        0x005D, // ]
-        0xFF3D, // ］
-        0x3011, // 】
-        0x3015, // 〕
-        0x3017, // 〗
-        0x3019, // 〙
-        0x301B, // 〛
-        0x27E7, // ⟧
-        0x2046, // ⁆
-        0x298C, // ⦌
+        0x005D,
+        0xFF3D,
+        0x3011,
+        0x3015,
+        0x3017,
+        0x3019,
+        0x301B,
+        0x27E7,
+        0x2046,
+        0x298C,
     ]
 
     private static let lookalikes: [Character: Character] = [
@@ -1407,8 +1389,6 @@ enum BotRoomEngine {
     }
 
     /// Renders message attachments as an indented, single-line-per-file block.
-    /// Every field is flattened to one line and note-escaped so a file name or
-    /// path can never forge a transcript line or spoof another speaker.
     private static func formatAttachmentLines(_ attachments: [BotRoomTranscriptAttachment]) -> String {
         let lines = attachments.enumerated().map { index, attachment -> String in
             var parts: [String] = []

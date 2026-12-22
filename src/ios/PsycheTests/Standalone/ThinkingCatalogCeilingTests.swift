@@ -1,28 +1,8 @@
-// Tests for [T-thinking-max-unreachable] / [T-deepseek-flash-scope] /
-// [T-thinking-rules-phase2] — backlog item T23, iOS half.
 //
-// Pins ef95c007d. Issues #356, #96, #306, #311, #180.
+//  ThinkingCatalogCeilingTests.swift
+//  Psyche
 //
-//   * a newly recommended id (`deepseek-flash`) must not slip past the
-//     substring family rules;
-//   * an INCOMPLETE effort declaration from models.dev must not hide Max on a
-//     model whose family rule reaches it — the ceiling is the HIGHER of the
-//     declared top and the rule, and the picker extends the ladder up to it;
-//   * the offered list is a pure function of model + override, so switching
-//     the selection XHigh → Max → XHigh can never make Max disappear;
-//   * a user rule is matched by provider instance (any pattern, incl.
-//     `*`), so it can target an Anthropic-compatible relay's model.
-//
-// The existing ThinkingRulesRegressionTests is XCTest and cannot run here;
-// this is its standalone counterpart.
-//
-// Ports: ThinkingLevelCatalog (Providers/ThinkingLevelCatalog.swift),
-// LLMModel.catalogMaxThinkingLevel / selectableThinkingLevels (LLMTypes.swift
-// ~L938 / ~L991), ModelEntry.selectableThinkingLevels (ModelEntry.swift ~L299),
-// ThinkingRule.Scope.matches + the stage-A winner (ThinkingRule.swift,
-// ThinkingRuleResolver.swift ~L372).
-//
-// Standalone (`swift ThinkingCatalogCeilingTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -146,12 +126,10 @@ do {
     checkEq("deepseek-v4-flash → .max", ThinkingLevelCatalog.declaredMaxLevel(for: "deepseek-v4-flash"), .max)
     checkEq("deepseek-flash-lite (future) → .max", ThinkingLevelCatalog.declaredMaxLevel(for: "deepseek-flash-lite"), .max)
     check("deepseek-chat (no family rule) → nil → default .xhigh", ThinkingLevelCatalog.declaredMaxLevel(for: "deepseek-chat") == nil && LLMModel(id: "deepseek-chat").catalogMaxThinkingLevel == .xhigh)
-    // Catalog-declared tiers still win when present (the rule is a fallback).
     let declared = LLMModel(id: "deepseek-flash", reasoningEffortValues: ["low", "high", "max"])
     checkEq("declared ladder collapses to one option per distinct tier", ModelEntry(model: declared).selectableThinkingLevels, [.low, .high, .max])
     let relay = LLMModel(id: "deepseek-flash", reasoningEffortValues: nil)
     checkEq("undeclared (custom relay) → full ladder up to the rule ceiling", ModelEntry(model: relay).selectableThinkingLevels, [.low, .medium, .high, .xhigh, .max])
-    // Two rules are consulted in order; the first family match wins.
     checkEq("claude-opus-4.8 (dotted) → .max", ThinkingLevelCatalog.declaredMaxLevel(for: "claude-opus-4.8"), .max)
     checkEq("mimo-v2.5 → .high", ThinkingLevelCatalog.declaredMaxLevel(for: "mimo-v2.5"), .high)
     checkEq("mimo-v2.5-tts (non-reasoning) → .off regardless of the family rule", LLMModel(id: "mimo-v2.5-tts", supportsReasoning: false).catalogMaxThinkingLevel, .off)
@@ -164,22 +142,17 @@ do {
     checkEq("PRE-FIX: the incomplete declaration cut the ceiling to xhigh", preFixCeiling(sol), .xhigh)
     let entry = ModelEntry(model: sol)
     checkEq("picker extends the declared ladder up to Max", entry.selectableThinkingLevels, [.low, .medium, .high, .xhigh, .max])
-    // The reported shape: declared only ["low","medium","high"].
     let narrow = ModelEntry(model: LLMModel(id: "gpt-5.6-sol", reasoningEffortValues: ["low", "medium", "high"]))
     checkEq("reported case: [low,medium,high] declared → Max still offered", narrow.selectableThinkingLevels, [.low, .medium, .high, .xhigh, .max])
-    // Round trip: the list never reads the current selection.
     func offered(_ e: ModelEntry, currentlySelected: ThinkingLevel) -> [ThinkingLevel] { e.selectableThinkingLevels }
     let a = offered(entry, currentlySelected: .xhigh), b = offered(entry, currentlySelected: .max), c = offered(entry, currentlySelected: .xhigh)
     check("XHigh → Max → XHigh: the offered list is identical each time", a == b && b == c && a.contains(.max))
-    // A declaration ABOVE the default still raises (the original intent survives).
     let glm = LLMModel(id: "glm-5.2", reasoningEffortValues: ["high", "max"])
     checkEq("glm-5.2 [high,max] → .max", glm.catalogMaxThinkingLevel, .max)
     checkEq("…offered as two honest options", ModelEntry(model: glm).selectableThinkingLevels, [.high, .max])
-    // An unruled narrow declaration stays a cap.
     let g53 = LLMModel(id: "gpt-5.3", reasoningEffortValues: ["low", "high"])
     checkEq("unruled [low,high] → .high", g53.catalogMaxThinkingLevel, .high)
     checkEq("…offered as declared", ModelEntry(model: g53).selectableThinkingLevels, [.low, .high])
-    // User override is a ceiling that can cut but never invents tiers.
     var capped = entry; capped.overrideMaxThinkingLevel = .high
     checkEq("override .high cuts the list", capped.selectableThinkingLevels, [.low, .medium, .high])
     var below = ModelEntry(model: glm); below.overrideMaxThinkingLevel = .low
@@ -190,12 +163,8 @@ do {
 
 print("▶️  2b. round-2 item M13: declared ceiling vs rule top, swept")
 do {
-    // A table over the whole cross-product of "what models.dev declared" × "what
-    // the family rule says", because the reported failure was one cell of it and
-    // the fix (max of the two) has to hold in every other cell too.
     struct Row { let id: String; let declared: [String]?; let ceiling: ThinkingLevel; let offered: [ThinkingLevel] }
     let rows: [Row] = [
-        // Ruled families, incomplete declarations: the rule must win.
         Row(id: "gpt-5.6-sol", declared: ["low"], ceiling: .max, offered: [.low, .medium, .high, .xhigh, .max]),
         Row(id: "gpt-5.6-sol", declared: ["low", "medium"], ceiling: .max, offered: [.low, .medium, .high, .xhigh, .max]),
         Row(id: "gpt-5.6-sol", declared: ["medium", "high"], ceiling: .max, offered: [.medium, .high, .xhigh, .max]),
@@ -203,16 +172,11 @@ do {
         Row(id: "gpt-6-astra", declared: ["low", "medium"], ceiling: .max, offered: [.low, .medium, .high, .xhigh, .max]),
         Row(id: "deepseek-flash", declared: ["low", "medium"], ceiling: .max, offered: [.low, .medium, .high, .xhigh, .max]),
         Row(id: "claude-opus-4.8", declared: ["low", "medium"], ceiling: .max, offered: [.low, .medium, .high, .xhigh, .max]),
-        // A declaration that already reaches the rule: nothing is invented.
         Row(id: "gpt-5.6-sol", declared: ["low", "medium", "high", "xhigh", "max"], ceiling: .max, offered: [.low, .medium, .high, .xhigh, .max]),
-        // A declaration ABOVE the rule raises the ceiling (the rule is a floor
-        // for the ceiling, not a cap on an honest declaration).
         Row(id: "gpt-5.5", declared: ["low", "max"], ceiling: .max, offered: [.low, .max]),
         Row(id: "mimo-v2.5", declared: ["low", "max"], ceiling: .max, offered: [.low, .max]),
-        // A ruled family with NO declaration gets the full ladder to the rule.
         Row(id: "gpt-5.5", declared: nil, ceiling: .xhigh, offered: [.low, .medium, .high, .xhigh]),
         Row(id: "mimo-v2.5", declared: nil, ceiling: .high, offered: [.low, .medium, .high]),
-        // An unruled model: the declaration IS the ceiling; with none, .xhigh.
         Row(id: "glm-5.2", declared: ["low", "medium"], ceiling: .medium, offered: [.low, .medium]),
         Row(id: "glm-5.2", declared: nil, ceiling: .xhigh, offered: [.low, .medium, .high, .xhigh]),
         Row(id: "glm-5.2", declared: [], ceiling: .xhigh, offered: [.low, .medium, .high, .xhigh]),
@@ -221,13 +185,10 @@ do {
         let m = LLMModel(id: row.id, reasoningEffortValues: row.declared)
         checkEq("\(row.id) declared \(row.declared.map { "\($0)" } ?? "nil") → ceiling \(row.ceiling)", m.catalogMaxThinkingLevel, row.ceiling)
         checkEq("…offered \(row.offered)", ModelEntry(model: m).selectableThinkingLevels, row.offered)
-        // Max must never be hidden when the ceiling reaches it.
         if row.ceiling == .max {
             check("…Max is reachable", ModelEntry(model: m).selectableThinkingLevels.contains(.max))
         }
     }
-    // The pre-fix ceiling disagreed with the fixed one for exactly the incomplete
-    // declarations on a ruled family — nowhere else.
     let disagreements = rows.filter { row in
         let m = LLMModel(id: row.id, reasoningEffortValues: row.declared)
         return preFixCeiling(m) != m.catalogMaxThinkingLevel
@@ -237,8 +198,6 @@ do {
     })
     check("…and there was at least one such cell (the reported one)", !disagreements.isEmpty)
 
-    // XHigh → Max → XHigh, driven through a stored selection rather than only
-    // through the getter, since that is what the user actually does.
     var selection: ThinkingLevel = .xhigh
     let entry = ModelEntry(model: LLMModel(id: "gpt-5.6-sol", reasoningEffortValues: ["low", "medium", "high"]))
     var seen: [[ThinkingLevel]] = []
@@ -248,7 +207,6 @@ do {
         selection = next
     }
     check("the offered list was identical at every step", Set(seen.map { $0.map(\.rawValue).joined(separator: ",") }).count == 1)
-    // And a level the picker offers must survive a round trip through the cap.
     for level in entry.selectableThinkingLevels {
         checkEq("offered level \(level) is <= the ceiling", min(level, entry.effectiveMaxThinkingLevel), level)
     }
@@ -258,21 +216,12 @@ print("▶️  3. custom rules are scoped by provider instance, not only by mode
 do {
     let builtIn = [Rule(kind: .officialVendor, scope: .modelPattern("*deepseek-v4*"), label: "deepseek-v4-official"),
                    Rule(kind: .providerTypeDefault, scope: .allModels, label: "default")]
-    // A rule the user attached to the MiniMax (Anthropic-compatible) instance.
     let minimaxRules = [Rule(kind: .custom, scope: .allModels, label: "minimax-force-thinking")]
     checkEq("on the MiniMax instance, `*` matches MiniMax-M3", winner(userRules: minimaxRules, builtIn: builtIn, modelId: "MiniMax-M3").label, "minimax-force-thinking")
     checkEq("on another instance with no user rules, the same model falls to the default", winner(userRules: [], builtIn: builtIn, modelId: "MiniMax-M3").label, "default")
     checkEq("a user rule shadows a built-in vendor rule for the same model", winner(userRules: [Rule(kind: .custom, scope: .modelPattern("*deepseek*"), label: "mine")], builtIn: builtIn, modelId: "deepseek-v4-flash").label, "mine")
     check("pattern matching normalises dots to dashes", Scope.modelPattern("minimax-m3*").matches("MiniMax-M3.1"))
     check("`*` glob semantics: literal tail must be at the end", Scope.modelPattern("*flash").matches("deepseek-v4-flash") && !Scope.modelPattern("*flash").matches("deepseek-flash-lite"))
-    // KNOWN GAP (issues #306 / #311): the per-instance user rules are consulted
-    // only on the OpenAI-compatible request path (ThinkingRuleCache.rules(for:)
-    // in OpenAIAgentProvider.injectThinkingParams). The Anthropic-protocol path
-    // resolves its shape via ThinkingRuleResolver.anthropicThinkingShape, which
-    // takes no userRules — so a custom rule attached to an Anthropic-compatible
-    // instance (MiniMax M3 at api.minimax.cn/anthropic) can never fire there.
-    // Expected: AnthropicAgentProvider consults the instance's user rules the
-    // same way the OpenAI path does.
     let anth = source("Providers/Anthropic/AnthropicAgentProvider.swift")
     let res = source("Providers/Thinking/ThinkingRuleResolver.swift")
     gap("Anthropic-protocol requests consult the instance's custom thinking rules",

@@ -1,29 +1,6 @@
 //
 //  ScheduledTaskDetailView.swift
-//  PsycheApp
-//
-//  [T-scheduled-task-detail] The page a scheduled-task card opens.
-//
-//  A scheduled fire lands in a chat as an orange card ("Scheduled task ·
-//  <name> / Run 2 · 28 left · Next in 30 s · loop(60s×30)"). Tapping it used
-//  to open the generic agent sheet: purple "Psyche Computer" frame, the status
-//  "Interrupted" (the envelope's `status="running"` read as a lost agent run),
-//  and the raw envelope text as the "result". Nothing showed what the task
-//  actually is or what it has done.
-//
-//  This page shows the task as structured information, in the card's amber:
-//  what it is (name, trigger, delivery, preset command, id), where it stands
-//  (a status derived from the task — never "Interrupted" — the run count, the
-//  next run with a live countdown), its prompt without the machine prefixes,
-//  and every run so far.
-//
-//  Run history has two sources, merged by run index:
-//  - persisted: every envelope message of this job in any session
-//    (`ChatStore.scheduledFireMessages`) — follow-up and new-session runs;
-//  - in memory: the job's `fireLog` — rerun runs (no envelope) and failed
-//    deliveries. Lost with the app process, like the job itself.
-//
-//  The design is shared by iOS and Android.
+//  Psyche
 //
 
 import SwiftUI
@@ -34,14 +11,13 @@ private let logger = AppLogger(category: "ScheduledBanner")
 // [T-scheduled-task-detail] BEGIN scheduled-task-detail-model
 // Foundation-only, so the standalone test can compile this section as is.
 
-/// Where a scheduled task stands. Deliberately has no "interrupted": that
-/// word belongs to agent runs, and a scheduled fire is not one.
+/// Where a scheduled task stands.
 enum ScheduledTaskStatus: Equatable {
     case waiting, running, disabled, cancelled, failed, timedOut, completed, stopped
 }
 
-/// The trigger, recovered from `AgentJobTrigger.logLabel` (the envelope's
-/// `trigger` attribute) when the live job is gone.
+/// The trigger, recovered from `AgentJobTrigger.logLabel` (the envelope's `trigger` attribute) when the
+/// live job is gone.
 enum ScheduledTriggerSpec: Equatable {
     case loop(interval: TimeInterval, count: Int?)
     case once(after: TimeInterval)
@@ -50,8 +26,8 @@ enum ScheduledTriggerSpec: Equatable {
     case onCompletion(jobPrefix: String)
     case raw(String)
 
-    /// Parses `loop(60s×30)`, `loop(60s×∞)`, `once(+300s)`,
-    /// `cron(9:05 days=[2, 4])`, `immediate`, `onCompletion(ab12cd34)`.
+    /// Parses `loop(60s×30)`, `loop(60s×∞)`, `once(+300s)`, `cron(9:05 days=[2, 4])`, `immediate`,
+    /// `onCompletion(ab12cd34)`.
     static func parse(label: String) -> ScheduledTriggerSpec {
         let s = label.trimmingCharacters(in: .whitespaces)
         func inner(_ prefix: String) -> String? {
@@ -119,8 +95,8 @@ struct ScheduledFireRow: Equatable {
 }
 
 enum ScheduledTaskDetailModel {
-    /// The live job, reduced to what the status needs. nil when the job is no
-    /// longer in memory (app relaunched).
+    /// The live job, reduced to what the status needs. nil when the job is no longer in memory (app
+    /// relaunched).
     struct LiveJob: Equatable {
         /// `AgentJobState.rawValue`.
         var state: String
@@ -129,7 +105,7 @@ enum ScheduledTaskDetailModel {
         var isProcessingNow: Bool
     }
 
-    /// See the status table in the design (§4). Never produces "interrupted".
+    /// See the status table in the design (§4).
     static func status(live: LiveJob?, envelopeRemaining: Int?, trigger: ScheduledTriggerSpec) -> ScheduledTaskStatus {
         if let live {
             switch live.state {
@@ -147,9 +123,8 @@ enum ScheduledTaskDetailModel {
         return .stopped
     }
 
-    /// The prompt as written, without the machine prefixes the runner adds to
-    /// every run: `[Scheduled task "…" · fire …]` and the preset-tool note
-    /// `[This task's first step already ran for you: …]`.
+    /// The prompt as written, without the machine prefixes the runner adds to every run: `[Scheduled task
+    /// "…" · fire …]` and the preset-tool note `[This task's first step already ran for you: …]`.
     static func cleanPrompt(_ body: String) -> String {
         var s = body
         for prefix in ["[Scheduled task \"", "[This task's first step already ran for you:"] {
@@ -181,9 +156,7 @@ enum ScheduledTaskDetailModel {
         var ok: Bool?
     }
 
-    /// Merge both sources into one row per run, newest first. Indexed runs are
-    /// unique by index (persisted session/time win, memory supplies `ok`);
-    /// un-indexed persisted runs (once / on-completion) are kept as they are.
+    /// Merge both sources into one row per run, newest first.
     static func mergeHistory(persisted: [PersistedFire], memory: [MemoryFire],
                              currentIndex: Int?, hostSessionId: String?,
                              runningIndex: Int?) -> [ScheduledFireRow] {
@@ -235,29 +208,28 @@ enum ScheduledTaskDetailModel {
 
 // MARK: - Presentation
 
-/// Amber accent shared with the chat card (`AgentCallbackCellView` uses
-/// `.orange` for `kind == .scheduled`).
+/// Amber accent shared with the chat card (`AgentCallbackCellView` uses `.orange` for `kind ==
+/// .scheduled`).
 enum ScheduledAccent {
     static let color = Color.orange
     static let icon = "calendar.badge.clock"
 }
 
 // [T-scheduled-banner] BEGIN scheduled-banner-model
-/// One live scheduled job, as the chat's top banner sees it. Foundation-only:
-/// PsycheTests/Standalone/ScheduledBannerTests.swift compiles this block.
+/// One live scheduled job, as the chat's top banner sees it.
 struct ScheduledBannerJob: Equatable {
     let id: String
     let title: String
     /// Next planned fire; nil for an on-completion job (it waits on another).
     let nextFireAt: Date?
-    /// Where the wait the progress ring measures began: one interval before
-    /// the next fire for a loop, else the last fire, else the job's creation.
+    /// Where the wait the progress ring measures began: one interval before the next fire for a loop, else
+    /// the last fire, else the job's creation.
     let windowStart: Date
     /// Fires left including the next one; nil when unbounded / not counted.
     let remaining: Int?
     /// A run of this job is being processed right now.
     let isFiringNow: Bool
-    /// [T-sched-pill-count] Runs already fired or skipped.
+    /// Runs already fired or skipped.
     var runsDone: Int = 0
     /// Planned runs in all (a counted loop); nil when unbounded / unknown.
     var runTotal: Int? = nil
@@ -282,9 +254,7 @@ enum ScheduledBannerModel {
         let others: Int
     }
 
-    /// Which job the banner shows. A job running right now wins (the chat is
-    /// visibly busy with it); otherwise the soonest next fire; an on-completion
-    /// job only when nothing has a time. nil hides the banner.
+    /// Which job the banner shows.
     static func state(_ jobs: [ScheduledBannerJob]) -> State? {
         guard !jobs.isEmpty else { return nil }
         let others = jobs.count - 1
@@ -303,18 +273,15 @@ enum ScheduledBannerModel {
         return ta != tb ? ta < tb : a.id < b.id
     }
 
-    /// "00:48" / "12:05" / "59:59", seconds rounded up so it never shows
-    /// 00:00 while a fire is still a moment away. nil from an hour up: the
-    /// pill is a short clock, so the caller writes a coarse "1h 5m" / "1d 3h"
-    /// instead of a wider h:mm:ss.
+    /// "00:48" / "12:05" / "59:59", seconds rounded up so it never shows 00:00 while a fire is still a
+    /// moment away.
     static func countdown(_ seconds: TimeInterval) -> String? {
         let s = max(0, Int(seconds.rounded(.up)))
         guard s < 3600 else { return nil }
         return String(format: "%02d:%02d", s / 60, s % 60)
     }
 
-    /// Share of the wait already elapsed, 0...1: the ring fills up toward the
-    /// fire. 0 without a next fire.
+    /// Share of the wait already elapsed, 0...1: the ring fills up toward the fire. 0 without a next fire.
     static func progress(_ job: ScheduledBannerJob, now: Date) -> Double {
         guard let end = job.nextFireAt else { return 0 }
         let total = end.timeIntervalSince(job.windowStart)
@@ -322,9 +289,8 @@ enum ScheduledBannerModel {
         return min(1, max(0, now.timeIntervalSince(job.windowStart) / total))
     }
 
-    /// [T-sched-pill-count] The pill's run counter: "2/30" (this run of a
-    /// counted loop), "#7" (unbounded loop / cron), nil for a one-shot.
-    /// "This run" is the one counting down, or the one in progress.
+    /// The pill's run counter: "2/30" (this run of a counted loop), "#7" (unbounded loop / cron), nil for a
+    /// one-shot.
     static func runNumber(_ job: ScheduledBannerJob, running: Bool) -> Int? {
         guard job.repeats else { return nil }
         let n = running ? max(1, job.runsDone) : job.runsDone + 1
@@ -337,11 +303,9 @@ enum ScheduledBannerModel {
         return "#\(n)"
     }
 
-    // [T-sched-pill-menu] The pill's long-press menu.
 
-    /// "Hide this countdown" covers the jobs live when it was chosen: the pill
-    /// stays hidden while every live job is one of them, and comes back as
-    /// soon as a job it has not seen appears.
+    /// "Hide this countdown" covers the jobs live when it was chosen: the pill stays hidden while every
+    /// live job is one of them, and comes back as soon as a job it has not seen appears.
     static func isDismissed(live: Set<String>, hidden: Set<String>) -> Bool {
         !live.isEmpty && live.isSubset(of: hidden)
     }
@@ -353,9 +317,8 @@ enum ScheduledBannerModel {
         case cancel
     }
 
-    /// "Skip next run". `following` gives the run after a given one (a loop
-    /// adds its interval, a cron finds its next day; nil for a one-shot).
-    /// The skipped run counts against a loop's `remaining`.
+    /// "Skip next run". `following` gives the run after a given one (a loop adds its interval, a cron finds
+    /// its next day; nil for a one-shot).
     static func skipPlan(next: Date?, remaining: Int?, following: (Date) -> Date?) -> SkipPlan {
         guard let next else { return .cancel }
         if let remaining, remaining <= 1 { return .cancel }
@@ -365,8 +328,8 @@ enum ScheduledBannerModel {
 }
 // [T-scheduled-banner] END scheduled-banner-model
 
-/// Everything the page shows, gathered once on appear and refreshed each
-/// second for the countdown / status.
+/// Everything the page shows, gathered once on appear and refreshed each second for the countdown /
+/// status.
 @MainActor
 final class ScheduledTaskDetailStore: ObservableObject {
     let callback: AgentCallback
@@ -397,16 +360,16 @@ final class ScheduledTaskDetailStore: ObservableObject {
         return .parse(label: callback.triggerLabel ?? "")
     }
 
-    /// A run of this job is being processed now: a child run is running, or
-    /// the session of the latest run is busy AND its last user turn is this
-    /// job's envelope (so an unrelated reply in the same chat does not count).
+    /// A run of this job is being processed now: a child run is running, or the session of the latest run
+    /// is busy AND its last user turn is this job's envelope (so an unrelated reply in the same chat does
+    /// not count).
     var isProcessingNow: Bool {
         guard let job else { return false }
         return Self.isProcessingNow(job)
     }
 
-    /// `isProcessingNow` for any job — shared with the chat banner
-    /// ([T-scheduled-banner]), which must agree with this page on it.
+    /// `isProcessingNow` for any job - shared with the chat banner (), which must agree with this page on
+    /// it.
     static func isProcessingNow(_ job: AgentJob) -> Bool {
         if job.state == .running { return true }
         guard let sid = job.runSessionId,
@@ -464,8 +427,8 @@ final class ScheduledTaskDetailStore: ObservableObject {
         otherSessionTitles = titles
     }
 
-    /// Re-merge with the live fire log (called on appear and on each tick, so
-    /// a run that lands while the page is open shows up).
+    /// Re-merge with the live fire log (called on appear and on each tick, so a run that lands while the
+    /// page is open shows up).
     func rebuildHistory() {
         let memory = (job?.fireLog ?? []).map {
             ScheduledTaskDetailModel.MemoryFire(index: $0.index, at: $0.at, sessionId: $0.sessionId, ok: $0.ok)
@@ -983,9 +946,7 @@ private struct PulseModifier: ViewModifier {
 
 // MARK: - [T-scheduled-banner] Chat top banner
 
-/// [T-sched-pill-menu] Pills hidden with "Hide this countdown", per chat: the
-/// ids of the jobs live at the time. In memory only — the jobs themselves
-/// live only as long as the process, so there is nothing to outlast.
+/// Pills hidden with "Hide this countdown", per chat: the ids of the jobs live at the time.
 @MainActor
 final class ScheduledBannerDismissals: ObservableObject {
     static let shared = ScheduledBannerDismissals()
@@ -999,8 +960,7 @@ final class ScheduledBannerDismissals: ObservableObject {
         ScheduledBannerModel.isDismissed(live: live, hidden: hidden[sessionId] ?? [])
     }
 
-    /// Forget jobs that are no longer live, so the entry empties out once
-    /// the hidden batch is over.
+    /// Forget jobs that are no longer live, so the entry empties out once the hidden batch is over.
     func prune(live: Set<String>, in sessionId: String) {
         guard let h = hidden[sessionId] else { return }
         let kept = h.intersection(live)
@@ -1009,9 +969,7 @@ final class ScheduledBannerDismissals: ObservableObject {
 }
 
 // [T-sched-pill-align] BEGIN scheduled-pill-face
-/// The pill's look, given plain values: the banner below supplies them and
-/// owns every action. Kept apart (SwiftUI only) so a standalone snapshot can
-/// render it — PsycheTests/Standalone/ScheduledPillSnapshot.swift.
+/// The pill's look, given plain values: the banner below supplies them and owns every action.
 struct ScheduledPillFace: View {
     /// Share of the wait elapsed, 0...1.
     let ringFraction: Double
@@ -1019,39 +977,30 @@ struct ScheduledPillFace: View {
     /// Further live tasks ("+N"); 0 shows nothing.
     let others: Int
     let clock: String
-    /// [T-sched-pill-count] "2/30" / "#7" after the clock; nil shows nothing.
+    /// "2/30" / "#7" after the clock; nil shows nothing.
     var counter: String? = nil
-    /// [T-sched-pill-vcenter] `clock` is a status word ("Running",
-    /// "Waiting"), not a time: drawn smaller, in the clock's height.
+    /// `clock` is a status word ("Running", "Waiting"), not a time: drawn smaller, in the clock's height.
     var clockIsStatus: Bool = false
     let ringSize: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Around the ring on its leading side and above and below, so at the
-    /// default size (26 pt ring, 34 pt pill) it sits concentric in the
-    /// capsule's rounded end.
+    /// Around the ring on its leading side and above and below, so at the default size (26 pt ring, 34 pt
+    /// pill) it sits concentric in the capsule's rounded end.
     static let glyphInset: CGFloat = 4
     /// Ring → "+N", and ring or "+N" → clock.
     static let plusGap: CGFloat = 6
     static let clockGap: CGFloat = 8
-    /// Clock → run counter, at least. [T-sched-pill-clock-big] The counter's
-    /// width-floor slack is added here (it is trailing-aligned), so the
-    /// counter always ends at the capsule's trailing inset.
+    /// Clock → run counter, at least.
     static let counterGap: CGFloat = 5
     /// Last element → the capsule's trailing end.
     static let clockTrailing: CGFloat = 13
     /// The ring's Dynamic Type cap.
     static let maxRingSize: CGFloat = 36
-    /// [T-sched-pill-vcenter] "Running" / "Waiting": footnote (13 pt), well
-    /// below the 17 pt clock, same rounded semibold amber.
+    /// "Running" / "Waiting": footnote (13 pt), well below the 17 pt clock, same rounded semibold amber.
     static let statusFont: Font = .system(.footnote, design: .rounded).weight(.semibold)
 
-    /// The clock's width floor: every run of digits as "00" (at least as many
-    /// zeros as it has digits). With monospaced digits that is the widest the
-    /// current format gets, so "01:39" → "00:00" keeps the pill still while
-    /// it ticks, and "1h 5m" holds the room of "00h 00m" until the format
-    /// itself changes.
+    /// The clock's width floor: every run of digits as "00" (at least as many zeros as it has digits).
     static func clockWidthTemplate(_ clock: String) -> String {
         var out = ""
         var run = 0
@@ -1080,17 +1029,9 @@ struct ScheduledPillFace: View {
                     .fixedSize()
                     .padding(.leading, Self.plusGap)
             }
-            // [T-sched-pill-vcenter] Every element centred on the pill's middle
-            // line. (A shared text baseline put the smaller counter low.)
             HStack(alignment: .center, spacing: 0) {
-                // Leading: any slack of the floor (e.g. "1h 5m" in the room of
-                // "00h 00m") goes after the clock, not between ring and clock.
-                // [T-sched-pill-clock-big] One size up (headline, 17 pt).
                 ZStack(alignment: .leading) {
                     if clockIsStatus {
-                        // [T-sched-pill-vcenter] A status word is smaller than
-                        // the clock; the hidden digit keeps the clock's height,
-                        // so Running <-> 00:14 does not change the pill's height.
                         Text(verbatim: "0").hidden()
                         Text(clock).font(Self.statusFont)
                     } else {
@@ -1102,12 +1043,6 @@ struct ScheduledPillFace: View {
                 .foregroundStyle(ScheduledAccent.color)
                 .lineLimit(1)
                 .fixedSize()
-                // [T-sched-pill-count] Which run this is: secondary to the
-                // clock (smaller, lighter, same amber), with the same width
-                // floor so a fire or skip moving "9/30" to "10/30" does not
-                // shift anything. [T-sched-pill-clock-big] Trailing: the
-                // floor's slack sits between clock and counter, and the
-                // counter ends at the capsule's trailing inset.
                 if let counter {
                     ZStack(alignment: .trailing) {
                         Text(verbatim: Self.clockWidthTemplate(counter)).hidden()
@@ -1131,17 +1066,13 @@ struct ScheduledPillFace: View {
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(ScheduledAccent.color.opacity(0.28), lineWidth: 0.75))
         .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
-        // ~34 pt tall pill; the tap target reaches 44 pt.
         .contentShape(Capsule().inset(by: -5))
-        // Width only moves when "+N" or the clock's format changes; ease it.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: others)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: Self.clockWidthTemplate(clock))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: counter.map(Self.clockWidthTemplate))
     }
 
-    /// The glyph in its tinted circle, ringed by how much of the wait has
-    /// passed. Moves once a second at most, and not at all for a running or
-    /// waiting job, so there is nothing for Reduce Motion to tone down.
+    /// The glyph in its tinted circle, ringed by how much of the wait has passed.
     private var ring: some View {
         ZStack {
             Circle().fill(ScheduledAccent.color.opacity(0.15))
@@ -1158,48 +1089,21 @@ struct ScheduledPillFace: View {
 }
 // [T-sched-pill-align] END scheduled-pill-face
 
-/// A small centered pill under the chat's navigation bar — glyph ringed by the
-/// elapsed wait, then a short clock ("00:48") — while the conversation has a
-/// scheduled task still to run. Same amber, glyph, material and stroke as the
-/// scheduled-task card; tapping it opens the card's task page.
-///
-/// - Compact on purpose (user feedback: the full-width card with the title
-///   was too big). The title, the "N left" count and the run state in words
-///   are read by VoiceOver and shown on the task page; the pill only keeps
-///   what changes: the ring, the clock and a "+N" for further tasks.
-/// - Hugs its content (a fixed 80 pt glyph segment left a gap users asked
-///   about). The clock keeps the width of its format's widest value, so it
-///   does not twitch while counting; the width changes only with "+N" or the
-///   clock's format (mm:ss → "1h 5m", "Running"), eased.
-///
-/// - Appears and disappears with the jobs: `AgentJobRegistry
-///   .liveScheduledJobIdsBySession` is published from `jobsDidChange()`, so a
-///   cancel / finish / delete removes it at once — no polling for presence.
-/// - Ticks only while shown: a 1 s `TimelineView`, which SwiftUI suspends
-///   off screen and in the background. Each tick re-reads the jobs (a handful
-///   of dictionary lookups), so a fire moving `nextFireAt` shows up within a
-///   second without any extra notification.
-/// - Kept visible while a fire runs (full ring, "Running" in place of the
-///   clock), so its height does not toggle on every fire — the list's top
-///   inset only changes when the task as a whole starts or ends.
-/// - [T-sched-pill-menu] Long-press: hide this countdown / skip the next run /
-///   cancel every scheduled task of the chat (confirmed first, same scope as
-///   Stop). The same three are VoiceOver actions. [T-sched-run-now] "Run Now"
-///   leads the menu while the run counted down to has not started.
+/// A small centered pill under the chat's navigation bar - glyph ringed by the elapsed wait, then a
+/// short clock ("00:48") - while the conversation has a scheduled task still to run.
 struct ScheduledTaskBanner: View {
     let sessionId: String
     @ObservedObject private var registry = AgentJobRegistry.shared
     @ObservedObject private var dismissals = ScheduledBannerDismissals.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmCancelAll = false
-    /// The ring grows with Dynamic Type; the cap keeps it (and "+N") inside
-    /// the fixed glyph segment up to the xxxLarge limit below.
+    /// The ring grows with Dynamic Type; the cap keeps it (and "+N") inside the fixed glyph segment up to
+    /// the xxxLarge limit below.
     @ScaledMetric(relativeTo: .subheadline) private var ringSize: CGFloat = 26
 
     private var jobIds: Set<String> { registry.activeScheduleJobIdsBySession[sessionId] ?? [] }
 
-    /// Live jobs and not hidden from the long-press menu. Hiding only
-    /// removes the pill: the jobs still fire and still keep the chat active.
+    /// Live jobs and not hidden from the long-press menu.
     private var isShown: Bool {
         !jobIds.isEmpty && !dismissals.isDismissed(jobIds, in: sessionId)
     }
@@ -1243,16 +1147,11 @@ struct ScheduledTaskBanner: View {
         }
         .buttonStyle(.plain)
         .contextMenu { menu(jobId: state.job.id, phase: state.phase, run: state.job.runsDone) }
-        // On the Button itself, so VoiceOver meets ONE button: wrapping it in
-        // a further element left the Button's own combined label as a second,
-        // nested stop (seen in the device accessibility tree).
         .accessibilityLabel(accessibilityText(state, seconds: seconds))
         .accessibilityHint(Text(AppLocalized("Opens the task details")))
         .accessibilityAction(named: Text(AppLocalized("Hide This Countdown"))) { hide() }
         .accessibilityAction(named: Text(AppLocalized("Skip Next Run"))) { skipNext(state.job.id) }
         .accessibilityAction(named: Text(AppLocalized("Cancel All Scheduled Tasks"))) { confirmCancelAll = true }
-        // [T-sched-run-now] Offered only while counting down; the action
-        // re-checks at activation like the menu item.
         .accessibilityActions {
             if runNowOffered(jobId: state.job.id, phase: state.phase) {
                 Button(AppLocalized("Run Now")) { runNow(state.job.id, run: state.job.runsDone) }
@@ -1265,8 +1164,8 @@ struct ScheduledTaskBanner: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Share of the wait elapsed, for the ring: full while a run is in
-    /// progress, empty while waiting on another task.
+    /// Share of the wait elapsed, for the ring: full while a run is in progress, empty while waiting on
+    /// another task.
     private func ringFraction(_ state: ScheduledBannerModel.State, now: Date) -> Double {
         switch state.phase {
         case .countdown: ScheduledBannerModel.progress(state.job, now: now)
@@ -1275,8 +1174,8 @@ struct ScheduledTaskBanner: View {
         }
     }
 
-    /// The pill's one line: the clock, or a single word when there is nothing
-    /// to count down to (running now / waiting on another task).
+    /// The pill's one line: the clock, or a single word when there is nothing to count down to (running now
+    /// / waiting on another task).
     private func clockText(_ state: ScheduledBannerModel.State, seconds: TimeInterval?) -> String {
         switch state.phase {
         case .running: return AppLocalized("Running")
@@ -1297,7 +1196,6 @@ struct ScheduledTaskBanner: View {
 
     private func accessibilityText(_ state: ScheduledBannerModel.State, seconds: TimeInterval?) -> String {
         var parts = [AppLocalized("Upcoming scheduled task"), state.job.title, spokenSubtitle(state)]
-        // [T-sched-pill-count] The counter, as a sentence.
         if let n = ScheduledBannerModel.runNumber(state.job, running: state.phase == .running) {
             parts.append(state.job.runTotal.map { AppLocalized("Run \(n) of \($0)") } ?? AppLocalized("Run \(n)"))
         }
@@ -1310,11 +1208,8 @@ struct ScheduledTaskBanner: View {
 
     // MARK: Long-press menu
 
-    /// "Next run" is the job the pill is showing: the soonest, or the one
-    /// running now (whose following run is then the one skipped).
-    /// [T-sched-run-now] "Run Now" comes first, and only while the pill is
-    /// counting down to a run that has not started (same state the pill
-    /// draws from, read again as the menu opens).
+    /// "Next run" is the job the pill is showing: the soonest, or the one running now (whose following run
+    /// is then the one skipped).
     @ViewBuilder
     private func menu(jobId: String, phase: ScheduledBannerModel.Phase, run: Int) -> some View {
         if runNowOffered(jobId: jobId, phase: phase) {
@@ -1325,10 +1220,6 @@ struct ScheduledTaskBanner: View {
         Button { hide() } label: {
             PsycheLabel(AppLocalized("Hide This Countdown"), icon: .eyeSlash)
         }
-        // The menu's items are built as it opens, so this is the moment
-        // it appears: one medium tap, like the composer's other press-and-
-        // hold controls. UIKit feedback already honours the system haptics
-        // switch; the app has no switch of its own.
         .onAppear { menuDidOpen() }
         Button { skipNext(jobId) } label: {
             PsycheLabel(AppLocalized("Skip Next Run"), systemName: "forward.end")
@@ -1353,10 +1244,9 @@ struct ScheduledTaskBanner: View {
         return ScheduledJobRunner.canRunNow(job)
     }
 
-    /// [T-sched-run-now] The tap re-decides from the live job and claims the
-    /// fire atomically (`ScheduledJobRunner.runNow`); a run that started since
-    /// the menu opened (`run` = the run the menu showed), or a second tap,
-    /// does nothing.
+    /// The tap re-decides from the live job and claims the fire atomically (`ScheduledJobRunner.runNow`); a
+    /// run that started since the menu opened (`run` = the run the menu showed), or a second tap, does
+    /// nothing.
     private func runNow(_ jobId: String, run: Int) {
         guard let job = registry.job(id: jobId) else { return }
         let started = ScheduledJobRunner.runNow(job, expectedRun: run)
@@ -1376,15 +1266,14 @@ struct ScheduledTaskBanner: View {
 
     private func open(_ jobId: String) {
         guard let job = registry.job(id: jobId) else { return }
-        // The card's own route: AIChatView turns this into the task page sheet.
         NotificationCenter.default.post(name: .openAgentCallback, object: nil, userInfo: [
             "callback": ScheduledJobRunner.detailCallback(for: job),
             "sessionId": sessionId,
         ])
     }
 
-    /// "00:48" up to an hour, then "1h 5m" (minutes rounded up), then "1d 3h";
-    /// the coarse forms are system-localized.
+    /// "00:48" up to an hour, then "1h 5m" (minutes rounded up), then "1d 3h"; the coarse forms are
+    /// system-localized.
     static func visibleCountdown(_ seconds: TimeInterval) -> String {
         if let clock = ScheduledBannerModel.countdown(seconds) { return clock }
         let f = DateComponentsFormatter()
@@ -1410,14 +1299,10 @@ struct ScheduledTaskBanner: View {
     }
 }
 
-// [T-live-activity-scheduled] One source for the chat pill and the Live
-// Activity's waiting card, so the two never show different times or counts.
 extension AgentJobRegistry {
     /// The live scheduled jobs keeping `sessionId` active, as the pill sees them.
     func scheduledBannerJobs(for sessionId: String) -> [ScheduledBannerJob] {
         (activeScheduleJobIdsBySession[sessionId] ?? []).compactMap { id -> ScheduledBannerJob? in
-            // The registry's one rule, re-checked per call for a job that
-            // changed since the last push (e.g. its upstream just finished).
             guard let job = self.job(id: id), sessionKeptActive(by: job) == sessionId
             else { return nil }
             let start: Date = {
@@ -1442,10 +1327,8 @@ extension AgentJobRegistry {
 }
 
 extension ScheduledBannerModel {
-    /// [T-live-activity-scheduled] The Live Activity card of each conversation
-    /// waiting for its next scheduled run: the pill's job, phase and run
-    /// counter. The widget counts down to `nextRunAt` itself, so a card only
-    /// changes when a run starts or ends - no per-second pushes.
+    /// The Live Activity card of each conversation waiting for its next scheduled run: the pill's job,
+    /// phase and run counter.
     @MainActor
     static func liveActivityWaitCards(for sessionIds: [String], titles: [String: String]) -> [LiveSessionSnapshot] {
         sessionIds.compactMap { sid in

@@ -1,13 +1,8 @@
-// [T-ctx-builder] iOS-E assertion tools (catalog A8): RequestView - one shape
-// for every provider's request body - plus the invariant checkers and the
-// stable JSON the golden snapshots are made of.
 //
-// RequestView = [{role, parts: [{kind: text|image|toolUse|toolResult|reasoning,
-// text, image: {w, h, mime, fmt, bytes, sha256, base64Len}, id, name}]}].
-// Images found inside a tool result (Responses / Anthropic arrays) are listed
-// right after it with `inToolResult = true`.
+//  RequestView.swift
+//  Psyche
 //
-// Guarded like Kit.swift.
+
 #if IMAGE_CTX_IOS_E
 import Foundation
 
@@ -123,8 +118,8 @@ enum RequestView {
         }
     }
 
-    /// Gemini and Antigravity. functionCall / functionResponse carry no id, so
-    /// the tool name stands in for it.
+    /// Gemini and Antigravity. functionCall / functionResponse carry no id, so the tool name stands in for
+    /// it.
     static func gemini(_ contents: [[String: Any]]) -> [RVMessage] {
         contents.map { c in
             var parts: [RVPart] = []
@@ -196,12 +191,11 @@ struct Invariants {
     var placeholders: [String] = []
     var duplicateImages = 0
 
-    /// Compliant = every image's MIME matches its bytes, no edge over 8192,
-    /// none over 3.5 MB of base64, the request under 25 MB of base64.
+    /// Compliant = every image's MIME matches its bytes, no edge over 8192, none over 3.5 MB of base64, the
+    /// request under 25 MB of base64.
     var compliant: Bool { flags.isDisjoint(with: ["MIME", "E8192", "B3.5MB", "T25MB"]) }
 }
 
-// [T-image-gate] "[image not sent": an image the request gate could not make valid.
 let placeholderMarkers = ["[image elided", "[image omitted", "[image not sent", "[pasted content unavailable"]
 
 func invariants(_ view: [RVMessage], provider: Provider) -> Invariants {
@@ -242,10 +236,8 @@ func invariants(_ view: [RVMessage], provider: Provider) -> Invariants {
     return inv
 }
 
-/// Every tool call is answered right away: after a run of messages that only
-/// call tools, the following messages must carry the results for all of them
-/// before anything else is said. For Anthropic the tool_result blocks must
-/// also come first inside the user message.
+/// Every tool call is answered right away: after a run of messages that only call tools, the following
+/// messages must carry the results for all of them before anything else is said.
 func adjacency(_ view: [RVMessage], provider: Provider) -> (Bool, String) {
     var i = 0
     while i < view.count {

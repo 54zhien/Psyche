@@ -61,8 +61,8 @@ func availableEntryIds(group: Group, store: Store) -> [String] {
     }
 }
 
-/// Verbatim from ModelGroupRouter.resolve. `hashValue` is not reproducible
-/// across processes, so the load-balance index is injected instead.
+/// Verbatim from ModelGroupRouter.resolve. `hashValue` is not reproducible across processes, so the
+/// load-balance index is injected instead.
 func resolve(group: Group, store: Store, hash: Int) -> String? {
     let available = availableEntryIds(group: group, store: store)
     guard !available.isEmpty else { return nil }
@@ -117,7 +117,6 @@ func fixture(disable: String? = nil,
     return (Group(name: "Main", memberEntryIds: members), store)
 }
 
-// ---------------------------------------------------------------------------
 
 print("\n[1] All four filter conditions remove a member")
 
@@ -146,22 +145,17 @@ checkEq("a dangling member id is skipped, not fatal",
         availableEntryIds(group: gGhost, store: sGhost),
         ["e-alpha", "e-bravo", "e-charlie", "e-delta"])
 
-// A member whose instance row is gone (deleted provider, stale sync).
 var orphanStore = goodStore
 orphanStore.instances.removeValue(forKey: "inst-bravo")
 checkEq("a member whose instance no longer exists is skipped",
         availableEntryIds(group: allGood, store: orphanStore),
         ["e-alpha", "e-charlie", "e-delta"])
 
-// Order is preserved — fallback strategy depends on it.
 checkEq("the surviving members keep their declared order",
         availableEntryIds(group: gDisabled, store: sDisabled).first, "e-alpha")
 
 print("\n[2] #34 — a disabled provider is NOT reachable through a group")
 
-// The reported shape: the group's FIRST member belongs to the provider the user
-// just disabled. Before the fix, fallback routing picked it and the request went
-// out against a provider Settings said was off.
 let (gFirstDisabled, sFirstDisabled) = fixture(disable: "alpha")
 checkEq("resolve skips the disabled first member",
         resolve(group: gFirstDisabled, store: sFirstDisabled, hash: 0), "e-bravo")
@@ -180,17 +174,12 @@ check("…nor as a nextFallback target from any surviving member", {
     }
     return true
 }())
-// Even when the disabled member is the one currently selected: the router must
-// move OFF it, not treat "current not in available" as a reason to keep it.
 checkEq("a disabled current entry is not returned to itself",
         nextFallback(group: gFirstDisabled, currentEntryId: "e-alpha", store: sFirstDisabled),
         "e-bravo")
-// The entry still EXISTS and is still a member — disabling must not mutate the
-// group (238e2abeb dims it in the editor instead of deleting it).
 check("the disabled member is still listed in the group",
       gFirstDisabled.memberEntryIds.contains("e-alpha"))
 check("…and still resolvable in the store", sFirstDisabled.entry(for: "e-alpha") != nil)
-// Re-enabling restores it with no group edit at all.
 var reenabled = sFirstDisabled
 reenabled.instances["inst-alpha"]?.isEnabled = true
 checkEq("re-enabling the provider makes it routable again with no group edit",
@@ -204,7 +193,6 @@ for n in ["alpha", "bravo", "charlie", "delta"] { deadStore.instances["inst-\(n)
 checkEq("a wholly disabled group resolves to nil", resolve(group: gAll, store: deadStore, hash: 3), nil)
 checkEq("…and offers no fallback either",
         nextFallback(group: gAll, currentEntryId: "e-alpha", store: deadStore), nil)
-// Mixed reasons, all four at once.
 var mixedStore = goodStore
 mixedStore.instances["inst-alpha"]?.isEnabled = false
 mixedStore.instances["inst-bravo"]?.hasAnyCredential = false
@@ -216,13 +204,11 @@ checkEq("an empty member list resolves to nil",
 
 print("\n[4] nextFallback cycles the FILTERED list exactly once")
 
-// With bravo disabled the cycle is alpha → charlie → delta → alpha.
 let (gCycle, sCycle) = fixture(disable: "bravo")
 checkEq("alpha → charlie (bravo skipped)",
         nextFallback(group: gCycle, currentEntryId: "e-alpha", store: sCycle), "e-charlie")
 checkEq("charlie → delta", nextFallback(group: gCycle, currentEntryId: "e-charlie", store: sCycle), "e-delta")
 checkEq("delta wraps to alpha", nextFallback(group: gCycle, currentEntryId: "e-delta", store: sCycle), "e-alpha")
-// Walking the cycle must visit each available member once and only once.
 var visited: [String] = []
 var cur = "e-alpha"
 for _ in 0..<3 {
@@ -231,20 +217,14 @@ for _ in 0..<3 {
 }
 checkEq("one full round visits each available member exactly once",
         visited, ["e-charlie", "e-delta", "e-alpha"])
-// A single-member group has nowhere to go.
 let single = Group(name: "Solo", memberEntryIds: ["e-alpha"])
 checkEq("a single-member group has no next fallback",
         nextFallback(group: single, currentEntryId: "e-alpha", store: goodStore), nil)
-// A current entry that was filtered out mid-turn restarts at the first
-// available one rather than returning nil (the request must still go somewhere).
 checkEq("a filtered-out current entry restarts at the first available",
         nextFallback(group: gCycle, currentEntryId: "e-bravo", store: sCycle), "e-alpha")
 
 print("\n[5] Load balance divides over the FILTERED count, never the member count")
 
-// The bug shape this guards: `% memberEntryIds.count` would index past the
-// filtered array (crash) or systematically favour whichever member happened to
-// sit at the surviving indices.
 var lb = gDisabled; lb.strategy = .loadBalance
 let available = availableEntryIds(group: lb, store: sDisabled)
 checkEq("3 of 4 members are available", available.count, 3)
@@ -258,8 +238,6 @@ for h in 0..<300 {
 checkEq("no hash in 0..<300 selects a filtered member", strayPick, nil)
 checkEq("all three available members are reachable", hit.count, 3)
 check("the disabled member is never selected", hit.contains("e-bravo"), false)
-// Int.min guard: abs(Int.min) traps, so the real code's `abs(hashValue)` relies
-// on hashValue never being Int.min. Pinned as the boundary the harness shares.
 checkEq("a large positive hash still lands in range",
         available.indices.contains(abs(Int.max) % available.count), true)
 
@@ -278,15 +256,12 @@ checkEq("hidden entry → Hidden", reasons.first { $0.model == "Model 2" }?.reas
 check("the usable member is not listed", reasons.contains { $0.model == "Model 3" }, false)
 checkEq("the instance label is carried so the user can find it",
         reasons.first { $0.model == "Model 0" }?.instance, "Instance alpha")
-// Precedence: hidden is reported over disabled when both are true, so the user
-// sees one reason, not a pile.
 var bothStore = sReasons
 bothStore.entries["e-alpha"]?.isHidden = true
 bothStore.instances["inst-alpha"]?.isEnabled = false
 let both = unavailableMembers(group: gReasons, store: bothStore)
 checkEq("hidden takes precedence over disabled (one reason, not two)",
         both.filter { $0.model == "Model 0" }.map(\.reason), ["Hidden"])
-// The two lists must partition the resolvable members exactly.
 let unavailableCount = unavailableMembers(group: gReasons, store: rStore).count
 checkEq("available + unavailable accounts for every resolvable member",
         availableEntryIds(group: gReasons, store: rStore).count + unavailableCount,
@@ -311,8 +286,6 @@ checkEq("exactly five guards in availableEntryIds (no condition dropped)", {
     let body = String(src[r.upperBound...]).prefix(1400)
     return body.components(separatedBy: "guard ").count - 1
 }(), 5)
-// All three consumers must share the one filter — the "router accepts X, factory
-// bails on X" footgun the credential gate was added for.
 check("resolve() uses availableEntryIds", src.contains("let available = availableEntryIds(group: group, store: store)"))
 checkEq("both resolve() and nextFallback() call it",
         src.components(separatedBy: "availableEntryIds(group: group, store: store)").count - 1, 2)
@@ -326,8 +299,6 @@ check("nextFallback cycles the filtered list and wraps",
         && src.contains("let before = available[..<currentIdx]"))
 check("a current entry that is no longer available restarts at the first",
       src.contains("return available.first"))
-// The editor's reasons must be derived from the same three predicates, in the
-// same precedence order, so the UI cannot disagree with the router.
 check("unavailableMembers reports Hidden / Disabled / Not logged in",
       src.contains("reason: AppLocalized(\"Hidden\")")
         && src.contains("reason: AppLocalized(\"Disabled\")")

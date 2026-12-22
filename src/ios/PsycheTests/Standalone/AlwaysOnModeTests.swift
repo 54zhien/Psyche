@@ -1,22 +1,12 @@
-// Tests for [T-always-on]: Always On mode, part of Keep Screen Awake.
 //
-// While the chat on screen runs an agent task and its switch is on (the
-// chat's … menu override, else Keep Screen Awake), hold the screen on from the
-// start of the task; after 30 s without activity show a black overlay with
-// the current step; any activity or tap hides it. Task end, leaving the
-// chat, background or switching off hide it and release the lease.
+//  AlwaysOnModeTests.swift
+//  Psyche
 //
-//   [1] decision logic, ported from AlwaysOnController with a fake clock
-//   [2] activity monitoring never interferes with gestures
-//   [3] lifecycle and wiring (source guards)
-//
-// Standalone: `swift AlwaysOnModeTests.swift`.
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -28,9 +18,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -63,11 +53,10 @@ struct Model {
     var lastActivity: Double = 0
     var showing = false
     var lease = false
-    /// [T-always-on-idle-setting] Screen Saver: seconds, nil = off. Sections
-    /// 2–4 run with it on at 30 s; section 10 covers the setting itself.
+    /// Screen Saver: seconds, nil = off.
     var idle: Double? = 30
 
-    /// [T-keep-awake-sticky-off] The override is found under the draft id and the real id alike.
+    /// The override is found under the draft id and the real id alike.
     func override(_ k: String) -> Bool? {
         if let v = overrides[k] { return v }
         if let real = aliases[k], let v = overrides[real] { return v }
@@ -91,7 +80,7 @@ struct Model {
         if let old, old != new, let v = overrides.removeValue(forKey: old) { overrides[new] = v }
         if visible == old || visible == nil { visible = new }
     }
-    /// [T-keep-awake-sticky-off] Changing chats keeps every chat's saved choice.
+    /// Changing chats keeps every chat's saved choice.
     mutating func selectionChanged(to k: String?) { visible = k }
 }
 
@@ -174,8 +163,6 @@ do {
 }
 print("\n▶️  4b. [T-keep-awake-sticky-off] a chat switched off stays off")
 do {
-    // The report: Keep Screen Awake on in Settings, "This Chat" off, and the
-    // switch comes back on by itself.
     var m = Model(global: true, visible: "A"); m.overrides["A"] = false
     m.selectionChanged(to: "B")
     check("left for another chat: B follows Settings", m.effective("B"))
@@ -262,15 +249,12 @@ enum Drift {
         func farEnough(_ p: CGSize) -> Bool {
             hypot(p.width - current.width, p.height - current.height) >= minStepFraction * R
         }
-        // Judge the distance after clamping: near a narrow edge the clamp can
-        // pull a candidate back next to where the content already is.
         for _ in 0..<8 {
             let theta = random() * 2 * .pi
             let r = R * random().squareRoot()
             let candidate = clamp(CGSize(width: r * cos(theta), height: r * sin(theta)))
             if farEnough(candidate) { return candidate }
         }
-        // No luck: the point R away on the opposite side of the centre.
         let len = hypot(current.width, current.height)
         let dir = len > 0.001 ? CGSize(width: -current.width / len, height: -current.height / len) : CGSize(width: 1, height: 0)
         return clamp(CGSize(width: dir.width * R, height: dir.height * R))
@@ -360,7 +344,6 @@ let content = contentViewSource()
 let keep = read("Agent/Chat/ChatLifecycleSupport.swift")
 let cfg = read("Shared/Config/ConfigRegistry+Builtins.swift")
 let xc = read("Localizable.xcstrings")
-// [T-keepawake-submenu] The two rows became one "Keep Screen On" submenu.
 check("live UIKit menu: submenu row with checkmark, sets the override",
       chat.contains("UIAction(title: AppLocalized(\"Keep Screen On\"),\n                             image: PsycheIcon.uiImage(for: \"sun.max\", pointSize: menuIconPointSize),\n                             state: key.keepAwakeEnabled ? .on : .off) { _ in\n                        coordinator.parent.setKeepAwake(!key.keepAwakeEnabled)")
       && chat.contains("sessionGroup.append(keepAwakeMenu)")
@@ -454,7 +437,7 @@ print("\n▶️  12. \"Use Screen Saver\" (… menu → Keep Screen On): any tim
 struct NowModel {
     var global = false
     var overrides: [String: Bool] = [:]
-    var idleSetting: Double? = nil          // Settings: Off
+    var idleSetting: Double? = nil
     var now: String?
     var active: Set<String> = []
     var visible: String? = "A"
@@ -467,7 +450,7 @@ struct NowModel {
     }
     var idle: Double? { visible != nil && visible == now ? (idleSetting ?? Self.forced) : idleSetting }
     var armed: Bool { effective(visible) && (visible.map { active.contains($0) } ?? false) }
-    /// [T-keepawake-submenu] Always usable: no "a task is running" condition.
+    /// Always usable: no "a task is running" condition.
     var menuEnabled: Bool { true }
     mutating func choose(_ k: String) { now = k; if armed { showing = true } }
     /// The idle timer firing while armed (a run in progress).
@@ -476,12 +459,10 @@ struct NowModel {
         if !armed || idle == nil { showing = false }
     }
     mutating func leave(to k: String?) { if now != k { now = nil }; visible = k; refresh() }
-    /// [T-keep-awake-sticky-off] "This Chat" off also ends Screen Saver Now there.
+    /// "This Chat" off also ends Screen Saver Now there.
     mutating func setOverride(_ on: Bool, _ k: String) { overrides[k] = on; if !on, now == k { now = nil }; refresh() }
 }
 do {
-    // [T-keepawake-submenu] REGRESSION: the row used to be disabled (and a
-    // choice ignored) whenever no task was running in the chat.
     var i = NowModel(); i.overrides["A"] = false
     check("REGRESSION: no task running → the row is usable", i.menuEnabled)
     i.choose("A")
@@ -510,8 +491,6 @@ do {
     check("leaving the chat clears it", l.now == nil && !l.showing)
     var o = NowModel(); o.active = ["A", "B"]; o.choose("A")
     check("only the chat it was chosen in", !o.effective("B"))
-    // [T-keep-awake-sticky-off] The bounce: with Screen Saver Now on, unchecking
-    // "This Chat" used to leave effective() true, so the checkmark came back.
     var b = NowModel(global: true); b.active = ["A"]; b.choose("A")
     b.setOverride(false, "A")
     check("\"This Chat\" off while Screen Saver Now runs → off (no bounce)", !b.effective("A") && b.now == nil && !b.showing)

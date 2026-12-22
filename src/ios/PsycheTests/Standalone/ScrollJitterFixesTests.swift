@@ -1,20 +1,12 @@
-// Tests for three scroll-stability fixes around in-place cards
-// (review 2026-10-01):
-//  - [T-user-ask-history-seed] tapping an answered user_ask card open in a
-//    FINISHED message must re-measure it: the anchored toggle drops the row's
-//    memoized height before configureCell, which would otherwise seed the old
-//    state's height and skip the measure (device: ANCHORED h=64.0→64.0).
-//  - [T-user-ask-estimate] user_ask / sub agent cards are estimated as cards
-//    in the snapshot seed loop, not as 36pt capsules.
-//  - [T-user-ask-pending-reuse] a pending card's body height and "Show more"
-//    state survive cell reuse (compiled from the real source).
 //
-// Standalone: `swift ScrollJitterFixesTests.swift` from this directory.
+//  ScrollJitterFixesTests.swift
+//  Psyche
+//
+
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

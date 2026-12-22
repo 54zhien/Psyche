@@ -1,33 +1,4 @@
 #!/usr/bin/env swift
-// [T-crash-signal-refault] Crash signal handlers end so the system records the
-// REAL exception.
-//
-// Builds the SHIPPING Diagnostics/CrashSignalHandler.m + CrashSignalPolicy.h
-// into small macOS programs, crashes them on purpose on a background (non-iSH)
-// thread, and reads the crash report macOS writes to
-// ~/Library/Logs/DiagnosticReports - the same ReportCrash pipeline as iOS.
-//
-//   [1] app handler only, null-page write -> EXC_BAD_ACCESS with the address
-//       (not EXC_CRASH), and the pre-opened context file has signal, si_code,
-//       si_addr, pc/lr/sp/fp, far/esr, thread, time, sync_fault=1, via=app
-//   [2] a handler installed ON TOP that chains back exactly the way iSH's
-//       jit_crash_handler does for a non-iSH thread (psyche_crash_signal_record
-//       + psyche_signal_finish) -> still EXC_BAD_ACCESS, context via=ish-chained
-//   [3] a SENT SIGSEGV (kill) is still re-raised: dies by SIGSEGV, sync_fault=0
-//   [4] brk / __builtin_trap -> EXC_BREAKPOINT, not EXC_CRASH
-//   [5] a SIGSEGV pthread_kill'ed from another thread into a BUSY thread (whose
-//       exception state may hold a stale abort) is re-raised, not swallowed
-//   Note: on macOS ReportCrash keeps the thread's first hardware exception, so
-//   the OLD ending (SIG_DFL + raise) also reads EXC_BAD_ACCESS here; the
-//   EXC_CRASH it produced is iOS behaviour and can only be seen on a device.
-//   [6] source guards on ISHKernel.m's non-iSH branch and installer
-//
-// The iSH guest-crash and JIT-recovery paths (in_jit / ish_thread_marker) are
-// untouched by this change; AOJITTests and the iSH tests cover them.
-//
-// Writes go to a temp home (CFFIXED_USER_HOME); the crash reports this test
-// causes are deleted after reading.
-// Run: swift CrashSignalRefaultTests.swift
 import Foundation
 
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -123,7 +94,6 @@ let reports = FileManager.default.homeDirectoryForCurrentUser.appendingPathCompo
 func crash(_ setup: String, _ mode: String) -> Outcome? {
     let name = "psycheRefault_\(setup)_\(mode)_\(UInt32.random(in: 0..<UInt32.max))"
     guard let bin = build(name) else { return nil }
-    // A fresh home per scenario so each context file is this run's.
     try? FileManager.default.removeItem(at: home.appendingPathComponent("Library/Application Support/last_crash_context.txt"))
     var env = ProcessInfo.processInfo.environment
     env["CFFIXED_USER_HOME"] = home.path
@@ -144,7 +114,7 @@ func crash(_ setup: String, _ mode: String) -> Outcome? {
             exc = e["type"] as? String ?? "?"
             sub = e["subtype"] as? String ?? ""
         }
-        try? FileManager.default.removeItem(at: report)   // only the report this run caused
+        try? FileManager.default.removeItem(at: report)
     }
     let ctx = (try? String(contentsOf: home.appendingPathComponent("Library/Application Support/last_crash_context.txt"),
                            encoding: .utf8)) ?? ""
@@ -185,8 +155,6 @@ if let o = crash("app", "busy") {
 
 print("▶️  6. source guards (iSH/ISHKernel.m)")
 let kernel = (try? String(contentsOf: kernelM, encoding: .utf8)) ?? ""
-// [T-crash-quickaction-tlv] The non-iSH forwarding now lives in one helper,
-// used by the main-thread fast path and by the `!ish_thread_marker` branch.
 let nonIsh = kernel.components(separatedBy: "static void jit_forward_non_ish_signal(int sig, siginfo_t *info, void *ctx) {").dropFirst().first ?? ""
 let branch = nonIsh.components(separatedBy: "\n}\n").first ?? ""
 check("non-iSH branch chains to the app record", branch.contains("psyche_crash_signal_record(sig, info, ctx, \"ish-chained\")"))

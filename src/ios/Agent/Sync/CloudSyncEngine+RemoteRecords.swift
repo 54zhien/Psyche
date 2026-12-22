@@ -12,9 +12,6 @@ extension CloudSyncEngine {
     func processRemoteRecord(_ record: CKRecord) async {
         let deviceId = record.recordID.zoneID.zoneName.replacingOccurrences(of: "device-", with: "")
 
-        // Skip records from our own device zone (we already have the data locally),
-        // except SyncDevice records which update our own device info.
-        // When restoring from cloud (fresh install), import own-zone records too.
         if deviceId == DeviceIdentity.deviceId && record.recordType != "SyncDevice" && !isRestoringFromCloud {
             return
         }
@@ -38,7 +35,6 @@ extension CloudSyncEngine {
             }
 
         case "Session":
-            // Parse pinnedAt: nil = old device (field absent), 0 = explicitly unpinned, >0 = pinned
             let remotePinnedAt: Date? = {
                 guard let date = record["pinnedAt"] as? Date else { return nil }
                 return date.timeIntervalSince1970 > 0 ? date : nil
@@ -54,12 +50,9 @@ extension CloudSyncEngine {
             session.pinnedAt = remotePinnedAt
             let memoryEnabled = (record["memoryEnabled"] as? Int ?? 1) == 1
             let modelBinding = record["modelBinding"] as? String
-            // remotePinnedAtRaw distinguishes "old device / field absent" (nil) from "explicitly unpinned" (0)
             let remotePinnedAtRaw = record["pinnedAt"] as? Date
             logger.info("[iCloud] processRemoteRecord Session: id=\(session.id) title=\(session.title ?? "nil") deviceId=\(deviceId)")
-            // Merge into local sessions (last-write-wins by updated_at)
             await ChatStore.shared.mergeRemoteSession(session, fromDeviceId: deviceId, memoryEnabled: memoryEnabled, modelBinding: modelBinding, remotePinnedAtRaw: remotePinnedAtRaw)
-            // Also keep in remote_sessions for browsing/reference
             await ChatStore.shared.upsertRemoteSession(session, deviceId: deviceId)
 
         case "CompactMarker":
@@ -95,17 +88,14 @@ extension CloudSyncEngine {
             let sortOrder = record["sortOrder"] as? Int ?? 0
             let reasoningContent = record["reasoningContent"] as? String
             let streamInterruptCount = record["streamInterruptCount"] as? Int ?? 0
-            // updatedAt may be nil when sent from older app versions — fallback handled by mergeRemoteMessage
             let updatedAt = record["updatedAt"] as? Date
 
-            // Keep in remote_messages for reference
             await ChatStore.shared.upsertRemoteMessage(
                 id: messageId, deviceId: deviceId, sessionId: sessionId,
                 role: role, partsJson: partsJson, createdAt: createdAt,
                 tokenUsageJson: tokenUsageJson, sortOrder: sortOrder,
                 reasoningContent: reasoningContent, streamInterruptCount: streamInterruptCount
             )
-            // Merge into local messages if the session exists locally (was merged via mergeRemoteSession)
             await ChatStore.shared.mergeRemoteMessage(
                 id: messageId, sessionId: sessionId, role: role, partsJson: partsJson,
                 createdAt: createdAt, tokenUsageJson: tokenUsageJson, sortOrder: sortOrder,
@@ -121,7 +111,6 @@ extension CloudSyncEngine {
                 let destURL = library.appendingPathComponent("PsycheChat/psyche/\(sessionId)/\(relativePath)")
                 let fm = FileManager.default
                 try? fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                // Overwrite if exists (last-write-wins)
                 if fm.fileExists(atPath: destURL.path) { try? fm.removeItem(at: destURL) }
                 try? fm.copyItem(at: srcURL, to: destURL)
                 logger.info("[iCloud] synced session file: \(sessionId)/\(relativePath)")
@@ -141,7 +130,6 @@ extension CloudSyncEngine {
             logger.info("[SkillSync] RECV begin: '\(name)' id=\(skillId) version=\(version) source=\(importSource) updatedAt=\(updatedAt) from device=\(deviceId)")
             logger.info("[SkillSync] RECV body: '\(name)' SKILL.md \(bodyText.count) chars")
 
-            // Extract bundled files ZIP if present
             var zipData: Data?
             if let asset = record["bundleAsset"] as? CKAsset, let fileURL = asset.fileURL {
                 zipData = try? Data(contentsOf: fileURL)
@@ -156,14 +144,12 @@ extension CloudSyncEngine {
                 logger.info("[SkillSync] RECV bundle: '\(name)' no bundleAsset (SKILL.md only — old sender or no bundled files)")
             }
 
-            // Keep in remote_skills for reference
             await ChatStore.shared.upsertRemoteSkill(
                 id: skillId, deviceId: deviceId, name: name, description: description,
                 version: version, importSource: importSource, isEnabled: isEnabled,
                 installedAt: installedAt, updatedAt: updatedAt, bodyText: bodyText
             )
 
-            // Merge into local skills using remote skillId directly (last-write-wins)
             let localSkill = await MainActor.run { SkillStore.shared.skills.first { $0.id == skillId } }
             let source = SkillImportSource.fromDB(importSource)
             if let local = localSkill {
@@ -202,24 +188,20 @@ extension CloudSyncEngine {
             }
             let updatedAt = record["updatedAt"] as? Date ?? Date()
 
-            // Import API keys from base64 if Keychain doesn't have them yet.
             if let secretsJson = record["secretsJson"] as? String {
                 Self.importProviderSecrets(secretsJson: secretsJson)
             }
 
-            // Keep in remote table for reference
             await ChatStore.shared.upsertRemoteProviderConfig(
                 deviceId: deviceId, configJson: configJson, updatedAt: updatedAt
             )
 
-            // Merge: union instances/modelEntries/modelGroups by ID, prefer newer file for conflicts
             await Self.mergeProviderConfig(remoteJson: configJson)
 
         case "EnvVar":
             let envVarsJson = record["envVarsJson"] as? String ?? "[]"
             let updatedAt = record["updatedAt"] as? Date ?? Date()
 
-            // Import env var values from base64 if Keychain doesn't have them yet.
             if let envSecretsJson = record["envSecretsJson"] as? String {
                 Self.importEnvVarSecrets(secretsJson: envSecretsJson)
             }
@@ -228,18 +210,11 @@ extension CloudSyncEngine {
                 deviceId: deviceId, envVarsJson: envVarsJson, updatedAt: updatedAt
             )
 
-            // Merge: union env vars by ID, prefer newer file for conflicts
             await MainActor.run {
                 Self.mergeEnvVars(remoteJson: envVarsJson)
             }
 
         default:
-            // V2 record types live in v2's shared zone and are handled by
-            // ICloudSharedZoneTransport. CKSyncEngine still hands them to
-            // v1's fetched-changes delegate when v1 fetches anything from
-            // psyche-shared (e.g. when v1 is briefly active before pause
-            // takes effect). Silently ignore — warning would spam the log
-            // tens of thousands of times during migration.
             if record.recordType.hasSuffix("V2") {
                 return
             }
@@ -247,39 +222,28 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Process a remote deletion.
-    /// - `deletedSessionIds`: session IDs whose Session record is also deleted in this batch.
-    ///   When a whole session is deleted, its child Message deletes are ignored (the session
-    ///   stays intact on other devices). When only individual messages are deleted (retry,
-    ///   manual delete), the deletion propagates to keep message lists consistent.
+    /// Process a remote deletion. - `deletedSessionIds`: session IDs whose Session record is also deleted
+    /// in this batch.
     func processRemoteDeletion(_ recordID: CKRecord.ID, recordType: CKRecord.RecordType, deletedSessionIds: Set<String> = []) async {
         let deviceId = recordID.zoneID.zoneName.replacingOccurrences(of: "device-", with: "")
         let name = recordID.recordName
-        // recordName format is "Type:id"
         let id = name.contains(":") ? String(name.split(separator: ":", maxSplits: 1).last ?? "") : name
 
         switch recordType {
         case "Message":
-            // Always clean up the remote reference table.
             await ChatStore.shared.deleteRemoteMessage(id: id, deviceId: deviceId)
 
-            // Determine if this is a message-level deletion (retry / manual) vs.
-            // a cascading deletion from a whole-session delete.
-            // recordName = "Message:sessionId:messageId"
             let components = id.split(separator: ":", maxSplits: 1)
             let sessionId = components.count > 1 ? String(components[0]) : ""
             let messageId = components.count > 1 ? String(components[1]) : id
 
             if !sessionId.isEmpty && deletedSessionIds.contains(sessionId) {
-                // Session itself is being deleted in this batch — don't touch local messages.
                 logger.info("[iCloud] Skipping Message deletion (session also deleted): '\(messageId)' session=\(sessionId) device=\(deviceId)")
             } else {
-                // Individual message deletion — propagate to local DB to keep lists in sync.
                 await ChatStore.shared.deleteLocalMessage(messageId: messageId)
                 logger.info("[iCloud] Propagated remote Message deletion: '\(messageId)' session=\(sessionId) device=\(deviceId)")
             }
         case "Session":
-            // Session deletions are never propagated — other devices keep their copy.
             await ChatStore.shared.deleteRemoteSession(id: id, deviceId: deviceId)
             logger.info("[iCloud] Ignoring remote Session deletion: '\(id)' from device=\(deviceId)")
         case "Skill":

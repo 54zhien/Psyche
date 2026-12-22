@@ -1,30 +1,13 @@
-// Tests for [T-gemini-signature-restore] / [T-gemini3-parallel-thoughtsig] /
-// [T-gemini-tts-thinking-400] — backlog item T21, iOS half.
 //
-// Pins 5f679b45e, 63e39b01d, 1a33fc85f, e7cf8331a, 431d2de5f.
-// Issues #155, #179, #226.
+//  GeminiProviderFactoryChokepointTests.swift
+//  Psyche
 //
-//   * The agent loop rebuilds its provider in at least five places (initial,
-//     three group-fallback branches, model switch during a retry countdown).
-//     Gemini thought signatures are per-instance state, so the restore MUST
-//     happen at the one factory choke point — asserted from the sources: no
-//     concrete `XxxAgentProvider(` construction outside the factory file, and
-//     every rebuild site calls `makeAgentProvider`.
-//   * Gemini 3.x signs ONE functionCall per parallel batch. Replay is
-//     all-or-nothing per assistant message: a batch with any unsigned call
-//     is narrated as text in full, never split (400 "Corrupted thought
-//     signature").
-//   * TTS / image / embedding ids get no thinkingConfig at any level.
-//
-// Ports: the unsigned-batch scan + part mapping (GeminiAgentProvider.swift
-// ~L148–230), geminiThinkingConfig (ThinkingRuleResolver.swift ~L710).
-//
-// Standalone (`swift GeminiProviderFactoryChokepointTests.swift`) like its neighbours.
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -84,14 +67,12 @@ do {
     check("the instance factory hands the session's signatures to every provider it builds", factory.contains("applyPendingThoughtSignatures(to: provider)"))
     check("…for Gemini and Antigravity alike", factory.contains("gemini.restoreToolCallMetadata(pendingThoughtSignatures)") && factory.contains("antigravity.restoreToolCallMetadata(pendingThoughtSignatures)"))
     check("the pending map is NOT cleared on apply (a later rebuild needs it too)", factory.contains("Deliberately does NOT clear `pendingThoughtSignatures`"))
-    // Every rebuild site goes through the choke point.
     let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
     let vm = chatViewModelSource()
     checkEq("three group-fallback rebuilds", fb.components(separatedBy: "currentProvider = await makeAgentProvider(for: nextEntry)").count - 1, 3)
     check("retry-countdown model switch rebuilds via the factory", fb.contains("let newProvider = await makeAgentProvider(for: entry)"))
     check("the loop's initial provider comes from the factory", vm.contains("var provider = await makeAgentProvider(for: entry)"))
     check("mid-loop model switch too", vm.contains("provider = await makeAgentProvider(for: newEntry)"))
-    // The gap this closes: a fresh provider used to start with an empty map.
     check("the map is per-instance state (why the choke point matters)", source("Providers/Gemini/GeminiAgentProvider.swift").contains("func restoreToolCallMetadata("))
 }
 
@@ -141,21 +122,17 @@ do {
     let fully = convert(batch, modelId: "gemini-3-pro-preview", signatures: ["a": "S1", "b": "S2", "c": "S3"])
     checkEq("a fully-signed batch keeps the fast path", fully[1], [.functionCall(name: "subagent_task", signed: true), .functionCall(name: "subagent_task", signed: true), .functionCall(name: "subagent_task", signed: true)])
     checkEq("…with functionResponse parts", fully[2], [.functionResponse(name: "subagent_task"), .functionResponse(name: "subagent_task"), .functionResponse(name: "subagent_task")])
-    // Per-message: an older unsigned turn does not drag down a later signed one.
     let two = batch + [Msg(role: "model", parts: [.toolUse(id: "d", name: "file_read")]), Msg(role: "user", parts: [.toolResult(id: "d", content: "x")])]
     let mixed = convert(two, modelId: "gemini-3-flash", signatures: ["d": "S4"])
     check("older unsigned batch narrated", mixed[1].allSatisfy { if case .narratedCall = $0 { return true }; return false })
     checkEq("later fully-signed turn replays as a real functionCall", mixed[3], [.functionCall(name: "file_read", signed: true)])
-    // Non-3.x models never require signatures.
     let g25 = convert(batch, modelId: "gemini-2.5-pro", signatures: [:])
     check("gemini-2.5: unsigned calls replay as functionCalls", g25[1].allSatisfy { if case .functionCall(_, false) = $0 { return true }; return false })
-    // The per-call rule (pre-fix), for contrast.
     func perCall(_ sigs: [String: String]) -> [WirePart] {
         batch[1].parts.compactMap { p in if case .toolUse(let id, let n) = p { return sigs[id] == nil ? .narratedCall(name: n) : .functionCall(name: n, signed: true) }; return nil }
     }
     let split = perCall(["a": "SIG"])
     check("PRE-FIX: the per-call rule split the batch (1 real call + 2 narrated)", split.filter { if case .functionCall = $0 { return true }; return false }.count == 1)
-    // Rebuilt provider with an EMPTY map (the bug the choke point fixes) downgrades everything.
     let rebuiltEmpty = convert(batch, modelId: "gemini-3-pro-preview", signatures: [:])
     check("a provider rebuilt with an empty map narrates a fully-signable history", rebuiltEmpty[1].allSatisfy { if case .narratedCall = $0 { return true }; return false })
 }
@@ -189,10 +166,8 @@ do {
             check("\(id) @\(level) → {}", geminiThinkingConfig(modelId: id, level: level).isEmpty)
         }
     }
-    // The family rule that used to shadow it.
     check("a 3.x text model still gets a thinkingLevel", geminiThinkingConfig(modelId: "gemini-3.1-flash", level: .off)["thinkingLevel"] as? String == "minimal")
     check("`-tts-` in the middle of an id also matches", geminiThinkingConfig(modelId: "gemini-3-tts-preview", level: .high).isEmpty)
-    // The declared-modality gate on the provider side.
     let gp = source("Providers/Gemini/GeminiProvider.swift")
     check("systemInstruction is dropped for audioOutput models too", gp.contains("model.capabilities.supportedModalities.contains(.audioOutput)"))
     check("responseModalities AUDIO for audioOutput", gp.contains("config[\"responseModalities\"] = [\"AUDIO\"]"))

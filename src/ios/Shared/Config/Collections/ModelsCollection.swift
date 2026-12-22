@@ -1,12 +1,7 @@
 import Foundation
 
-/// Exposes ModelEntry overrides under `models.<entry_id>.…`, where entry_id is
-/// the raw "<instanceUUID>/<modelId>" `get models` prints (dots allowed).
-///
-/// `add` creates a custom entry (isCustom=true). `remove` is allowed
-/// only for those custom entries — API-reported models can be hidden
-/// (`isHidden=true`) but never deleted, since the same id may reappear
-/// after the next refresh and any prior hide/override should resume.
+/// Exposes ModelEntry overrides under `models.<entry_id>.…`, where entry_id is the raw
+/// "<instanceUUID>/<modelId>" `get models` prints (dots allowed).
 @MainActor
 struct ModelsCollection: ConfigCollection {
     let basePath = "models"
@@ -16,39 +11,12 @@ struct ModelsCollection: ConfigCollection {
     let removable = true
     let risk: ConfigRisk = .sensitive
 
-    /// Add payload schema:
-    /// {
-    ///   "instance_id": "<provider instance uuid>",
-    ///   "model_id":    "gpt-4o",
-    ///   "display_name": "GPT 4o (custom)",        // optional
-    ///   "context_window": 128000,                  // optional int
-    ///   "max_output_tokens": 4096,                 // optional int
-    ///   "supports_reasoning": false                // optional bool
-    /// }
+    /// Add payload schema: { "instance_id": "<provider instance uuid>", "model_id".
     let addPayloadSchema: ConfigValueSchema = .json
 
     // MARK: - Entry ids in paths
-    //
-    // [T-config-path-dotted-id] Psyche#390. A model's real id is its
-    // compositeKey, "<instanceUUID>/<modelId>", and model ids usually contain
-    // DOTS (glm-5.1, gpt-4.1, mimo-v2.6-pro). Paths now carry that id VERBATIM
-    // — exactly as `get models` prints it as `entry_id` — because
-    // `ConfigRegistry.splitCollectionPath` takes everything between the first
-    // and last dot as the id.
-    //
-    // Before, the resolver cut the id at its first dot, so this collection
-    // escaped dots on the way into a path ("." → "~d", "~" → "~~",
-    // [T-config-model-id-dot]). That worked, but nothing told a caller: `get`
-    // printed the raw id, the help never mentioned `~d`, and the reporter of
-    // #390 tried four escaping schemes without guessing it. The escaped form is
-    // still ACCEPTED (`lookup` below), so audit-log keys and scripts written
-    // against builds 09-18 … #390 keep resolving and reverting.
 
-    /// Decode the legacy `~d` / `~~` escape. A single left-to-right scan, not two
-    /// `replacingOccurrences` passes: sequential replaces break on ids that
-    /// contain the escape text itself (a literal "~d~" once round-tripped to
-    /// "~t.t~"). One pass consuming the escape and its argument together has no
-    /// such ambiguity.
+    /// Decode the legacy `~d` / `~~` escape.
     private static func decodeLegacySegment(_ segment: String) -> String {
         var out = ""
         out.reserveCapacity(segment.count)
@@ -58,16 +26,14 @@ struct ModelsCollection: ConfigCollection {
             switch it.next() {
             case "~": out.append("~")
             case "d": out.append(".")
-            case let other?: out.append(other)   // stray escape: pass through
-            case nil: out.append("~")            // trailing "~": keep it
+            case let other?: out.append(other)
+            case nil: out.append("~")
             }
         }
         return out
     }
 
-    /// The entry a path id names: the raw id first, then the legacy escaped
-    /// form. Raw wins, so an id that literally contains "~d" is never decoded
-    /// into a different id.
+    /// The entry a path id names: the raw id first, then the legacy escaped form.
     private func lookup(_ idOrSegment: String) -> ModelEntry? {
         if let e = entry(idOrSegment) { return e }
         let decoded = Self.decodeLegacySegment(idOrSegment)
@@ -108,7 +74,6 @@ struct ModelsCollection: ConfigCollection {
         guard case .string(let modelId)? = dict["model_id"], !modelId.isEmpty else {
             throw ConfigError.invalidValue("`model_id` required")
         }
-        // Verify the instance exists.
         let store = ProviderConfigStore.shared
         guard store.config.instances.contains(where: { $0.id == instanceId }) else {
             throw ConfigError.invalidValue("No provider instance with id \(instanceId)")
@@ -122,12 +87,6 @@ struct ModelsCollection: ConfigCollection {
         var supportsReasoning: Bool? = nil
         if case .bool(let b)? = dict["supports_reasoning"] { supportsReasoning = b }
 
-        // `LLMModel.provider` is a DISPLAY string (built-in catalogues put
-        // "OpenAI" / "Anthropic" here), not an identity — the identity lives in
-        // `ModelEntry.providerInstanceId`. Writing the instance UUID here made
-        // the model-detail row read "A6FC13AE-…" instead of a provider name.
-        // Store the instance's label, matching what the in-app "Add Custom
-        // Model" form does.
         let providerName: String = {
             guard let inst = store.config.instances.first(where: { $0.id == instanceId }) else {
                 return instanceId
@@ -154,12 +113,10 @@ struct ModelsCollection: ConfigCollection {
         guard added else {
             throw ConfigError.invalidValue("Entry already exists for this model")
         }
-        // Used verbatim as a path id ([T-config-path-dotted-id]).
         return entry.id
     }
 
     func remove(id idOrSegment: String) throws {
-        // Raw id, or the legacy escaped form ([T-config-path-dotted-id]).
         guard let entry = lookup(idOrSegment) else {
             throw ConfigError.unknownPath("models.\(idOrSegment)")
         }
@@ -310,8 +267,6 @@ struct ModelsCollection: ConfigCollection {
     }
 
     private func isHiddenField(for id: String, currentRisk: ConfigRisk) -> ConfigField {
-        // Hiding a model the agent currently uses is mildly destructive
-        // (it'll fall back to other models); flag it as `.sensitive`.
         ClosureField(
             path: "models.\(id).isHidden",
             displayName: "Hidden",
@@ -332,9 +287,7 @@ struct ModelsCollection: ConfigCollection {
 
     // MARK: - Capability fields (modalities / contextWindow / derived)
 
-    /// Canonical names matching `psyche-model-use list` so the two tools
-    /// agree on terminology. Order is meaningful for `modalitiesField`'s
-    /// stable output.
+    /// Canonical names matching `psyche-model-use list` so the two tools agree on terminology.
     private static let modalityNamesInOrder: [(name: String, flag: ModelModality)] = [
         ("text_input",   .textInput),
         ("text_output",  .textOutput),

@@ -1,12 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-gemini-empty-part-oneof-400] Regression tests pinning the Gemini
-/// wire-format invariant: a part's text is NEVER the empty string, so the
-/// protobuf `oneof` is always initialised and the API doesn't 400 with
-/// "required oneof field 'data' must have one initialized field". Repro'd on
-/// Gemini 3.5 Flash tool calls (empty assistant/model text after a
-/// thinking-heavy or safety-stripped turn).
+/// Regression tests pinning the Gemini wire-format invariant.
 final class GeminiWireFormatTests: XCTestCase {
 
     // MARK: - nonEmptyText
@@ -24,7 +19,6 @@ final class GeminiWireFormatTests: XCTestCase {
     }
 
     func testNonEmptyText_whitespaceOnly_preserved() {
-        // A single space is already valid — don't collapse or trim it away.
         XCTAssertEqual(GeminiWireFormat.nonEmptyText(" "), " ")
         XCTAssertEqual(GeminiWireFormat.nonEmptyText("\n"), "\n")
     }
@@ -42,8 +36,6 @@ final class GeminiWireFormatTests: XCTestCase {
     }
 
     func testTextPart_realText_passesThrough() {
-        // Arbitrary payload passthrough (this shape is no longer produced —
-        // see [T-gemini-unsigned-narration] — but textPart must stay verbatim).
         XCTAssertEqual(GeminiWireFormat.textPart("[Called foo with: {}]")["text"] as? String,
                        "[Called foo with: {}]")
     }

@@ -3,20 +3,10 @@ import SwiftUI
 private let confirmSheetLogger = AppLogger(category: "ConfigConfirmSheet")
 
 /// The user-facing sheet that gates every psyche-config write.
-///
-/// Mounted at app root; observes ConfigConfirmationGate.shared.pending
-/// and presents a sheet whenever a change is queued. Users can:
-///   • toggle approval per-row
-///   • tap "Apply" (writes the approved subset)
-///   • tap "Cancel" (rejects the entire batch)
-/// Auto-dismisses after the gate's 30 s timeout fires (gate sets
-/// outcome = .timedOut → pending becomes nil shortly after via the
-/// resolve path).
 struct ConfigConfirmSheet: View {
     @ObservedObject var gate: ConfigConfirmationGate
-    /// Local mirror of the change's items so per-row toggles update
-    /// immediately even though the underlying object is in a separate
-    /// observable. We sync the toggles back when the user taps Apply.
+    /// Local mirror of the change's items so per-row toggles update immediately even though the underlying
+    /// object is in a separate observable.
     @State private var workingItems: [PendingConfigChangeItem] = []
 
     var body: some View {
@@ -53,9 +43,6 @@ struct ConfigConfirmSheet: View {
                             ConfigConfirmRow(item: $item)
                         }
                     }
-                    // [T-config-readable] Batch summary: the readable sentences
-                    // of the rows still switched on, grouped by the record they
-                    // touch. Updates live as rows are toggled.
                     if workingItems.count > 1, !summaryLines.isEmpty {
                         Section {
                             ForEach(Array(summaryLines.enumerated()), id: \.offset) { _, line in
@@ -95,15 +82,15 @@ struct ConfigConfirmSheet: View {
             }
         }
         .presentationDetents([.fraction(0.75)])
-        .interactiveDismissDisabled()    // force explicit Apply / Cancel
+        .interactiveDismissDisabled()
     }
 
     private var approvedCount: Int {
         workingItems.filter { $0.isApproved }.count
     }
 
-    /// Approved rows' readable sentences, rows about the same record kept
-    /// together (first-appearance order), global settings as their own group.
+    /// Approved rows' readable sentences, rows about the same record kept together (first-appearance
+    /// order), global settings as their own group.
     private var summaryLines: [String] {
         var order: [String] = []
         var bySubject: [String: [String]] = [:]
@@ -117,9 +104,7 @@ struct ConfigConfirmSheet: View {
     }
 }
 
-/// [T-config-readable] Hairline between a change's raw values (path, old →
-/// new) and its readable sentence. System separator color: legible in light
-/// and dark mode without competing with the row separators between items.
+/// Hairline between a change's raw values (path, old → new) and its readable sentence.
 struct ConfigReadableDivider: View {
     var body: some View {
         Rectangle()
@@ -175,9 +160,6 @@ private struct ConfigConfirmRow: View {
             }
             .font(.system(.footnote, design: .monospaced))
 
-            // [T-config-readable] What the raw values above mean, in words,
-            // set apart from them by a hairline. Both appear only together, so
-            // a row without readable text never shows a stray line.
             if let readable = item.readable, !readable.displayText.isEmpty {
                 ConfigReadableDivider()
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

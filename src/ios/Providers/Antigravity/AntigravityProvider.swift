@@ -4,8 +4,6 @@ import os.log
 private let logger = AppLogger(category: "AntigravityProvider")
 
 /// URLSession with a long read timeout for streaming and long generations.
-/// URLSession.shared uses a 60-second timeoutIntervalForRequest which can kill
-/// long-running thinking streams (same reason GeminiProvider has its own).
 private let antigravitySession: URLSession = {
     let config = URLSessionConfiguration.default
     config.timeoutIntervalForRequest = 600  // 10 minutes
@@ -15,8 +13,6 @@ private let antigravitySession: URLSession = {
 }()
 
 /// LLMProvider implementation for Antigravity (Cloud Code) models.
-/// Routes requests through the daily-cloudcode-pa.googleapis.com endpoints
-/// using the Antigravity request envelope format.
 final class AntigravityProvider: LLMProvider {
     let name = "Antigravity"
     var model: LLMModel
@@ -235,8 +231,6 @@ final class AntigravityProvider: LLMProvider {
     private func minimalThinkingConfig() -> [String: Any] {
         let id = model.id.lowercased()
 
-        // Claude models: no thinkingConfig (not supported by Cloud Code for Claude).
-        // Thinking models (e.g. claude-opus-4-6-thinking) use server-side defaults.
         if id.contains("claude") {
             return [:]
         }
@@ -260,7 +254,7 @@ final class AntigravityProvider: LLMProvider {
     /// Thinking config when user explicitly enables thinking mode.
     private func elevatedThinkingConfig(level: ThinkingLevel) -> [String: Any] {
         let id = model.id.lowercased()
-        if id.contains("claude") { return [:] }  // Claude uses Anthropic-native thinking
+        if id.contains("claude") { return [:] }
         if id.contains("gemini-3") {
             let geminiLevel: String = switch level {
             case .off: "minimal"; case .low: "low"; case .medium: "medium"; case .high, .xhigh, .max, .ultra: "high"
@@ -318,7 +312,6 @@ final class AntigravityProvider: LLMProvider {
     }
 
     /// Wrap inner request body in the Antigravity Cloud Code envelope.
-    /// Matches the format used by the Antigravity IDE / antigravity-claude-proxy.
     private func wrapEnvelope(_ inner: [String: Any]) -> [String: Any] {
         var request = inner
         request["sessionId"] = sessionId
@@ -349,29 +342,24 @@ final class AntigravityProvider: LLMProvider {
         request.setValue("1.107.0", forHTTPHeaderField: "X-Client-Version")
         request.setValue("gl-node/18.18.2 fire/0.8.6 grpc/1.10.x", forHTTPHeaderField: "x-goog-api-client")
 
-        // Streaming endpoints need text/event-stream accept header
         if path.contains("stream") {
             request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         } else {
             request.setValue("application/json", forHTTPHeaderField: "Accept")
         }
 
-        // Claude thinking models need this header (either -thinking suffix or user-enabled thinking)
         let lid = model.id.lowercased()
         if lid.contains("claude") && (lid.contains("thinking") || thinkingEnabled) {
             request.setValue("interleaved-thinking-2025-05-14", forHTTPHeaderField: "anthropic-beta")
         }
 
-        // sortedKeys: stable byte-level prefix so server-side prompt caches can
-        // match across calls (Antigravity routes to multiple upstreams, some of
-        // which use prefix-based caching).
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return request
     }
 
     // MARK: - Response Parsing
 
-    /// Unwrap Antigravity envelope: `{ "response": { "candidates": [...] } }`.
+    /// Unwrap Antigravity envelope: `{ "response": { "candidates": [...].
     private func unwrapResponse(_ json: [String: Any]) -> [String: Any] {
         if let inner = json["response"] as? [String: Any] {
             return inner
@@ -397,7 +385,6 @@ final class AntigravityProvider: LLMProvider {
         var functionCalls: [ParsedFunctionCall] = []
 
         for part in parts {
-            // Thinking parts (`thought: true`) are not assistant-visible text.
             if let t = part["text"] as? String, part["thought"] as? Bool != true {
                 text += t
             }
@@ -410,10 +397,8 @@ final class AntigravityProvider: LLMProvider {
         return (text, functionCalls)
     }
 
-    /// [GH#384] Antigravity speaks the same Gemini `usageMetadata` protocol, so
-    /// it shares GeminiProvider's parser rather than keeping the copy-pasted
-    /// version that had the same two defects (thinking tokens dropped, cache
-    /// never read). See `GeminiProvider.parseUsageMetadata` for the reasoning.
+    /// [GH#384] Antigravity speaks the same Gemini `usageMetadata` protocol, so it shares GeminiProvider's
+    /// parser rather than keeping the copy-pasted version that had the same two defects.
     private func extractUsage(_ json: [String: Any]) -> LLMUsage? {
         let effective = unwrapResponse(json)
         guard let usage = effective["usageMetadata"] as? [String: Any] else { return nil }
@@ -423,7 +408,6 @@ final class AntigravityProvider: LLMProvider {
     private func parseStreamChunk(_ json: [String: Any]) -> [GeminiStreamEvent] {
         var events: [GeminiStreamEvent] = []
         let effective = unwrapResponse(json)
-        // [T-agent-model-identity] The served model, as the API names it.
         if let mv = effective["modelVersion"] as? String, !mv.isEmpty {
             events.append(.responseModel(mv))
         }
@@ -477,7 +461,6 @@ final class AntigravityProvider: LLMProvider {
             finishReason = first["finishReason"] as? String
         }
 
-        // Map to GeminiProvider.ParsedFunctionCall for GeminiGenerateResponse compatibility
         let mappedCalls = functionCalls.map {
             GeminiProvider.ParsedFunctionCall(functionCall: $0.functionCall, thoughtSignature: $0.thoughtSignature)
         }

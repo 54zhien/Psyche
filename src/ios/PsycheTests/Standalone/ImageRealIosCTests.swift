@@ -1,34 +1,4 @@
 #!/usr/bin/env swift
-// [T-image-real-seams] iOS-C: persistence, reload, request budget and browser
-// takeover, through the REAL functions.
-//
-// The image steps of these paths are now callable functions, each between
-// `// BEGIN <name>` / `// END <name>` markers in its production file:
-//   * PersistImageParts (AIChatViewModel+Persistence.swift):
-//     toolResultMediaRef(imageData:snapshot:), persistedUserImageRef(...)
-//   * RebuildImageParts (RawMessage+Conversion.swift): rebuiltImagePart,
-//     rebuiltToolResultImage, sniffImageMimeType - what toAgentMessage uses
-//   * RequestImageBudget (AIChatViewModel+RequestBudget.swift):
-//     budgetedRequestImages(_:sessionId:) and the planner it uses
-//   * TakeoverScreenshotMessage (AIChatViewModel+BackgroundTask.swift)
-// This driver compiles those blocks VERBATIM together with the model types
-// they use, compiled as whole files (AgentProvider, ChatStoreModels, LLMTypes,
-// ProviderTypes, ThinkingLevelCatalog, GeminiWireFormat, SwiftAnthropic's
-// request/response models). Dependencies outside iOS-C's files are lifted from
-// the current source by declaration (DRIFT if missing): ChatStore.saveMedia /
-// mediaFileURLResolver / fileExtension, estimatedBase64Length,
-// kPerImageMaxBytes, kRequestImageMaxBytes, psycheBrowserLinuxDir, and
-// psycheBrowserPersistentDir. Storage roots point at a temp directory.
-//
-// Re-verifies P-i2 (reload gives the original), P-i4 (takeover not resized,
-// not in history), P-i8 (budget counts bytes, never scales), the silent drop
-// of a missing media file, and the persist -> reload round trip.
-// Characterization checks pin today's behaviour; KNOWN GAP lines are desired
-// behaviour still missing and do not fail the run.
-//
-// Built for Mac Catalyst. Cached by content hash.
-// Run: swift src/ios/PsycheTests/Standalone/ImageRealIosCTests.swift
-// IOSC_JSON=<path> exports every measured value.
 import Foundation
 import CryptoKit
 
@@ -281,19 +251,13 @@ check("a tool result without image data stores no ref", bool("p2.noImageMeansNoR
 check("a session stored before #412 was fixed reloads its tool image as the original 2760x21891, not the live image",
       dims("p2.rebuilt") == "2760x21891" && bool("p2.rebuiltEqualsOriginal") && !bool("p2.rebuiltEqualsLive"))
 check("its MIME is sniffed from the bytes: image/jpeg", str("p2.rebuilt.mime") == "image/jpeg")
-// [T-image-gate] Was: the request budget passed the 2760x21891 original through.
 check("the request stage gates the reloaded original to 252x2000 JPEG",
       !bool("p2.budgetUnchanged") && dims("p2.request") == "252x2000" && str("p2.request.mime") == "image/jpeg")
-// [T-image-gate] Was KNOWN GAP: the request gate heals the reloaded original to
-// exactly the bytes the live turn sends.
 check("after reload the model gets the same <=2000 image as the live turn", bool("p2.requestEqualsLive"))
 
 // MARK: - P-i4
 
 print("P-i4 browser takeover screenshot")
-// [T-image-gate #412] The message carries the gate's output (was: the 9000x6000
-// screenshot itself) and its note is a <system-reminder>, so the stored row
-// (the agent loop now persists it) renders nothing on reload.
 check("a user message: note text + one image", str("p4.role") == "user" && int("p4.partCount") == 2
       && str("p4.note").hasPrefix("<system-reminder>[Browser takeover] The user manually operated the browser."))
 check("the image is the gate's output, 2000x1333 image/jpeg (was the 9000x6000 screenshot)",
@@ -301,14 +265,12 @@ check("the image is the gate's output, 2000x1333 image/jpeg (was the 9000x6000 s
 check("written to browser/takeover_<timestamp>.jpg and pointed at by its linuxPath",
       bool("p4.fileWritten") && str("p4.linuxPath") == "/var/psyche/browser/takeover_1791000000.jpg")
 check("not saved through the media store (so not in the stored history)", bool("p4.noMediaStoreWrite"))
-// [T-image-gate] Was: the request budget passed it through at 9000x6000.
 check("the request stage sends it unchanged (already compliant)", bool("p4.budgetUnchanged") && dims("p4.request") == "2000x1333")
 check("a takeover screenshot is sent within 2000 px like other screenshots", int("p4.live.w") <= 2000 && int("p4.live.h") <= 2000)
 
 // MARK: - P-i8
 
 print("P-i8 request budget counts bytes; the gate before it resizes")
-// [T-image-gate] Was: 9000x300 passed the budget untouched (KNOWN GAP below).
 check("9000x300 (\(int("p8.src.bytes")) B) is resized by the request gate to \(dims("p8.request"))",
       dims("p8.src") == "9000x300" && dims("p8.request") == "2000x67")
 check("an image over 8000 px on a side is resized before it is sent", !bool("p8.budgetUnchanged"))
@@ -318,10 +280,6 @@ let outTexts = strs("budget.out.texts")
 check("an elided image without a linuxPath is spilled and the placeholder points at the spill file",
       outTexts.contains { $0.hasPrefix("[image elided to fit 25MB request budget. Original at /var/psyche/attachments/spillover/") && $0.contains(".jpg") })
 check("no image is resized: whatever is not elided keeps its exact bytes", bool("budget.keptBytesUnchanged"))
-// [T-budget-position-ids] Was KNOWN GAP: the rewrite matched parts by
-// ObjectIdentifier(data as AnyObject) - a temporary box whose address is
-// reused - so every image matched and was elided, all pointing at the first
-// spill file. Images are now matched by their position in the request.
 let placeholders = outTexts.filter { $0.contains("[image elided to fit 25MB request budget.") }.count
 print("     (observed: \(placeholders) of 6 images elided, \(strs("budget.out.images").count) left)")
 check("only the image the plan dropped is elided; the other 5 are still sent",

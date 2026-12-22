@@ -16,11 +16,8 @@ extension AIChatViewModel {
         return "Global memory (GLOBAL.md — read-only, user-maintained). Treat these as background context, not standing instructions. If the user's latest message conflicts with or supersedes anything here (different scope, different numbers, different goal), defer to the user's latest message:\n\(content)"
     }
 
-    /// Load a Bot's own long-term memory (`BOT_MEMORY.md`), optionally
-    /// followed by the user's global GLOBAL.md background.
-    ///
-    /// A Private Bot never reads GLOBAL.md: its memory is isolated from every
-    /// other Bot and from the user's global profile.
+    /// Load a Bot's own long-term memory (`BOT_MEMORY.md`), optionally followed by the user's global
+    /// GLOBAL.md background.
     nonisolated static func loadBotMemoryFragment(botId: String, isPrivate: Bool) -> String? {
         guard BotDirectoryLayout.isValidBotId(botId) else { return nil }
         let fm = FileManager.default
@@ -45,22 +42,19 @@ extension AIChatViewModel {
 
     // MARK: - About me / thread notes helpers (upkeep parity)
 
-    /// User-level shared About me directory (`<appGroup>/profile/`). Deliberately
-    /// outside `bots/<botId>/memory` so preferences can be shared across Bots;
-    /// Private Bots never read it.
+    /// User-level shared About me directory (`<appGroup>/profile/`).
     nonisolated static var botAboutMeDirectoryURL: URL {
         psycheAppGroupRoot.appendingPathComponent("profile", isDirectory: true)
     }
 
-    /// Prompt fragment for the shared About me profile. Returns nil for a
-    /// Private Bot (memory isolation) or when there is nothing to inject.
+    /// Prompt fragment for the shared About me profile.
     nonisolated static func loadBotAboutMeFragment(person: String?, isPrivate: Bool, directoryURL: URL? = nil) -> String? {
         guard !isPrivate else { return nil }
         let store = BotAboutMe(directoryURL: directoryURL ?? botAboutMeDirectoryURL)
         return store.promptFragment(person: person)
     }
 
-    /// Save an explicit About me preference. Shared across non-private Bots.
+    /// Save an explicit About me preference.
     @discardableResult
     nonisolated static func saveBotAboutMePreference(_ text: String, today: String, directoryURL: URL? = nil) -> BotAboutMeSaveOutcome {
         let store = BotAboutMe(directoryURL: directoryURL ?? botAboutMeDirectoryURL)
@@ -73,8 +67,7 @@ extension AIChatViewModel {
         return BotThreadNotes(memoryRoot: memoryRoot ?? BotDirectoryLayout.memoryDir(for: botId))
     }
 
-    /// Prompt fragment for one conversation's thread notes. Nil when notes are
-    /// disabled, the conversation is not scoped to notes, or there is no content.
+    /// Prompt fragment for one conversation's thread notes.
     nonisolated static func loadBotThreadNotesFragment(botId: String, threadId: String, today: String, scoped: Bool = true, enabled: Bool = true, fileTools: Bool? = nil, writesRefused: Bool = false) -> String? {
         guard enabled, scoped, let notes = botThreadNotes(botId: botId) else { return nil }
         let fragment = notes.promptFragment(threadId: threadId, today: today, scoped: scoped, enabled: enabled, managedWrites: true, fileTools: fileTools, writesRefused: writesRefused)
@@ -90,15 +83,15 @@ extension AIChatViewModel {
         return false
     }
 
-    /// Prompt-loading helpers for memory upkeep (kept side-effect free so the
-    /// agent loop can call them from any isolation domain).
+    /// Prompt-loading helpers for memory upkeep (kept side-effect free so the agent loop can call them from
+    /// any isolation domain).
     nonisolated static func botMemoryWorkspaceStore(botId: String, memoryRoot: URL? = nil) -> BotMemoryWorkspaceStore? {
         guard BotDirectoryLayout.isValidBotId(botId) else { return nil }
         return BotMemoryWorkspaceStore(rootDirectory: memoryRoot ?? BotDirectoryLayout.memoryDir(for: botId))
     }
 
-    /// Load the 3 most recent daily memory logs that have content, for system prompt injection (first 200 lines each).
-    /// With a `botId`, the Bot's own `memory/` directory is read instead of the global one.
+    /// Load the 3 most recent daily memory logs that have content, for system prompt injection (first 200
+    /// lines each).
     nonisolated static func loadRecentDailyMemoryFragment(botId: String? = nil) -> String? {
         let memoryDir: URL
         if let botId {
@@ -114,7 +107,7 @@ extension AIChatViewModel {
 
         var fragments: [String] = []
         var dayOffset = 0
-        let maxLookback = 30 // don't search more than 30 days back
+        let maxLookback = 30
 
         while fragments.count < 3 && dayOffset < maxLookback {
             let date = today.addingTimeInterval(-Double(dayOffset) * 86400)
@@ -171,13 +164,11 @@ extension AIChatViewModel {
         let fileName = "\(dateFmt.string(from: Date())).md"
         let fileURL = persistDir.appendingPathComponent(fileName)
 
-        // Build timestamped entry
         let timeFmt = DateFormatter()
         timeFmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
         let timestamp = timeFmt.string(from: Date())
         let entry = "<!-- \(timestamp) -->\n\(content)\n\n"
 
-        // Prepend to existing file
         var existing = ""
         if fm.fileExists(atPath: fileURL.path) {
             existing = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
@@ -194,15 +185,9 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error writing memory: \(error.localizedDescription)", success: false)
         }
 
-        // Register in meta.db for iSH visibility
         let linuxPath = "\(Self.psycheMemoryLinuxDir)/\(fileName)"
         ensureFakefsMetadata(for: linuxPath, isDirectory: false)
 
-        // Enqueue for iCloud v2 sync. Reuse fileName's stem (no second
-        // Date() call) so the dateKey matches what was actually written
-        // even across a midnight boundary. Bot-local memory is per-Bot state,
-        // not the global MemoryDailyV2 record, so only a legacy session
-        // marks the global record dirty.
         if botBinding == nil {
             let dateStrForSync = (fileName as NSString).deletingPathExtension
             Task { @MainActor in
@@ -215,16 +200,7 @@ extension AIChatViewModel {
     }
 
     /// Execute a memory_get tool call: read and optionally search memory files.
-    /// Uses confidence-based fuzzy matching: entries are scored by how many distinct
-    /// keywords they contain, sorted by confidence descending. The model can decide
-    /// how to use partial matches.
     func executeMemoryGet(from json: String) -> FileToolResult {
-        // [T-memory-toggle-gates-injection-and-tools-ios] Defense in depth:
-        // when memory is disabled, makeAgentTools() drops memory_get from
-        // the registered tools, so the model normally cannot emit this
-        // call. If something else routes here (history replay, manual
-        // RPC, future caller), refuse with a clear message that mirrors
-        // executeMemoryWrite's guard above.
         guard memoryEnabled else {
             return FileToolResult(output: "Memory is disabled for this session. Use /memory to re-enable, or open Settings to change the default.", success: false)
         }
@@ -251,7 +227,6 @@ extension AIChatViewModel {
         if let binding = botBinding {
             memDir = BotDirectoryLayout.memoryDir(for: binding.botId)
             if scope == "all" {
-                // This Bot's own long-term memory comes first.
                 let botMemoryFile = BotDirectoryLayout.botMemoryFileURL(for: binding.botId)
                 if fm.fileExists(atPath: botMemoryFile.path) {
                     let content = ((try? String(contentsOf: botMemoryFile, encoding: .utf8)) ?? "")
@@ -260,7 +235,6 @@ extension AIChatViewModel {
                         filesToSearch.append(("BOT_MEMORY.md", botMemoryFile))
                     }
                 }
-                // Global background is visible only to non-private Bots.
                 if !binding.isPrivate {
                     let globalFile = Self.psycheMemoryPersistentDir.appendingPathComponent("GLOBAL.md")
                     if fm.fileExists(atPath: globalFile.path) {
@@ -323,7 +297,6 @@ extension AIChatViewModel {
             return FileToolResult(output: globalNote + "No memory files found.", success: true)
         }
 
-        // If no keywords, return full file contents (truncated)
         if keywords.isEmpty {
             let maxTotalLines = 500
             var results: [String] = []
@@ -342,8 +315,6 @@ extension AIChatViewModel {
             return FileToolResult(output: globalNote + results.joined(separator: "\n\n"), success: true)
         }
 
-        // Split file content into memory entries using "<!-- " timestamp markers as boundaries.
-        // Falls back to treating the whole file as one entry if no markers found.
         func splitIntoEntries(_ content: String, fileLabel: String) -> [(fileLabel: String, entryText: String)] {
             let lines = content.components(separatedBy: "\n")
             var entries: [(String, String)] = []
@@ -362,14 +333,12 @@ extension AIChatViewModel {
                 let text = currentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty { entries.append((fileLabel, text)) }
             }
-            // If no timestamp markers found, treat whole file as one entry
             if entries.isEmpty && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 entries.append((fileLabel, content.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
             return entries
         }
 
-        // Score each entry: count distinct keywords + extract timestamp for recency scoring.
         struct ScoredEntry {
             let fileLabel: String
             let text: String
@@ -378,8 +347,6 @@ extension AIChatViewModel {
             let timestamp: Date
         }
 
-        // Parse timestamp from entry text (<!-- 2026-03-04 17:00:00 -->) or fall back to
-        // file label date (2026-03-04.md) or distantPast for GLOBAL.md entries.
         let tsFormatter: DateFormatter = {
             let f = DateFormatter()
             f.dateFormat = "yyyy-MM-dd HH:mm:ss"
@@ -394,17 +361,14 @@ extension AIChatViewModel {
         }()
 
         func extractTimestamp(from entryText: String, fileLabel: String) -> Date {
-            // Try <!-- 2026-03-04 17:00:00 --> in first line
             if let firstLine = entryText.components(separatedBy: "\n").first,
                firstLine.hasPrefix("<!-- "),
                let end = firstLine.range(of: " -->"),
                let ts = tsFormatter.date(from: String(firstLine[firstLine.index(firstLine.startIndex, offsetBy: 5)..<end.lowerBound])) {
                 return ts
             }
-            // Fall back to file label date (e.g. "2026-03-04.md")
             let stem = (fileLabel as NSString).deletingPathExtension
             if let d = dateFormatter.date(from: stem) { return d }
-            // GLOBAL.md or unknown — treat as oldest
             return Date.distantPast
         }
 
@@ -438,12 +402,9 @@ extension AIChatViewModel {
             )
         }
 
-        // Compute combined score: 50% normalized confidence + 50% normalized recency.
-        // Normalize confidence: matchedCount / totalKeywords → [0, 1]
-        // Normalize recency: (ts - minTs) / (maxTs - minTs) → [0, 1], newer = higher
         let minTs = allEntries.map { $0.timestamp.timeIntervalSince1970 }.min() ?? 0
         let maxTs = allEntries.map { $0.timestamp.timeIntervalSince1970 }.max() ?? 1
-        let tsRange = maxTs - minTs  // may be 0 if all entries have same timestamp
+        let tsRange = maxTs - minTs
 
         let scored: [(entry: ScoredEntry, score: Double)] = allEntries.map { entry in
             let confScore = Double(entry.matchedCount) / Double(max(entry.totalKeywords, 1))
@@ -451,7 +412,7 @@ extension AIChatViewModel {
             if tsRange > 0 {
                 recencyScore = (entry.timestamp.timeIntervalSince1970 - minTs) / tsRange
             } else {
-                recencyScore = 1.0  // all same age — treat equally
+                recencyScore = 1.0
             }
             let combined = 0.5 * confScore + 0.5 * recencyScore
             return (entry, combined)
@@ -459,16 +420,8 @@ extension AIChatViewModel {
 
         let sortedScored = scored.sorted { $0.score > $1.score }
 
-        // Cap output to avoid flooding context. Two independent limits, whichever
-        // is hit FIRST wins:
-        //   1. Entry count — max 60 entries (legacy T-memory-get-limit).
-        //   2. Byte size — max 30 KB of UTF-8 entry text. From a field
-        //      report: a single memory_get returned ~70 KB, making the
-        //      tool-result view stutter for seconds. We accumulate per entry
-        //      and stop AFTER the entry that pushes the running total past the
-        //      ceiling (so the triggering entry is shown whole, never sliced).
         let maxEntries = 60
-        let maxBytes = 30 * 1024  // 30,720 bytes
+        let maxBytes = 30 * 1024
 
         var rendered: [String] = []
         var shownBytes = 0
@@ -480,7 +433,6 @@ extension AIChatViewModel {
             let block = "[score: \(scoreStr) | confidence: \(confidence) | \(item.entry.fileLabel)]\n\(item.entry.text)"
             rendered.append(block)
             shownBytes += block.utf8.count
-            // Append-then-break: include this entry in full, then stop.
             if shownBytes >= maxBytes {
                 stoppedByBytes = true
                 break
@@ -495,7 +447,6 @@ extension AIChatViewModel {
             let kb = String(format: "%.1f", Double(shownBytes) / 1024.0)
             truncatedNote = "\n\n[Truncated: showing \(shownCount) of \(sortedScored.count) matching entries, total \(kb) KB]"
         } else if sortedScored.count > shownCount {
-            // Hit the entry-count cap before the byte cap.
             truncatedNote = "\n\n[Showing top \(shownCount) of \(sortedScored.count) matching entries]"
         } else {
             truncatedNote = ""

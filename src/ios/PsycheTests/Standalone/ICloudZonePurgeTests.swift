@@ -1,23 +1,7 @@
-// Tests for [T-icloud-zone-delete-resurrect] — deleting a legacy zone from
-// the iCloud Zones inventory must actually make it stay gone.
 //
-// Bug: tapping the trash on `[V1] device-<id>` or `[?] devices` appeared to do
-// nothing — the row came back on every refresh. Two independent defects:
+//  ICloudZonePurgeTests.swift
+//  Psyche
 //
-//   1. CloudSyncEngine.queueZonesAndDeviceRecord() re-queues `saveZone` for
-//      BOTH `device-<myId>` and the legacy bare `devices` zone on every
-//      start() and on accountChange, so a deleted zone was re-created
-//      immediately (and again on the next launch).
-//   2. SyncMigrationDetailView wrote the delete error into `zonesLoadError`,
-//      which refreshZones() clears on entry — and the refresh always ran
-//      right after the delete. So a failure was indistinguishable from
-//      success: no message, and a row that stayed put.
-//
-// Standalone (`swift ICloudZonePurgeTests.swift`) like the neighbouring files:
-// the PsycheTests target has a pre-existing compile break and the shipping
-// types pull in the whole app graph (CloudKit, SwiftUI, the sync stack).
-// Sections [1]-[3] exercise reproduced logic; section [4] re-reads the
-// shipping sources so the copies cannot silently drift from what ships.
 
 import Foundation
 
@@ -36,7 +20,6 @@ func checkEq<T: Equatable>(_ label: String, _ a: T, _ b: T) {
 enum ZoneOwner: Equatable {
     case v1, v2, none
 
-    // Mirrors ZoneOwner.owning(zoneName:)
     static func owning(zoneName: String) -> ZoneOwner {
         if zoneName == "psyche-shared" || zoneName == "psyche-devices" || zoneName == "psyche-secrets" {
             return .v2
@@ -47,7 +30,6 @@ enum ZoneOwner: Equatable {
         return .none
     }
 
-    // Mirrors ZoneOwner.markPurged — v1 only.
     var tombstones: Bool { self == .v1 }
 }
 
@@ -68,8 +50,7 @@ struct V1Engine {
         return out
     }
 
-    /// Mirrors queueDeviceRecord()'s guard. A record save re-creates its zone
-    /// implicitly, so this is a second way `devices` could come back.
+    /// Mirrors queueDeviceRecord()'s guard.
     func queuesDeviceRecord() -> Bool { !purged.contains(devicesZoneName) }
 
     /// Every zone this engine would (re-)create, by any route.
@@ -93,11 +74,9 @@ struct DeleteFlow {
 
     mutating func delete(failure: String?) {
         if sharedSlot {
-            // OLD: write the error, THEN refresh (which wipes it).
             if let failure { zonesLoadError = failure }
             refreshZones()
         } else {
-            // NEW: refresh first, then publish into a slot refresh can't clear.
             refreshZones()
             if let failure { zoneDeleteError = failure }
         }
@@ -125,7 +104,6 @@ check("v2 zones are NOT tombstoned (sync must rebuild them)",
 print("\n[2] The resurrection itself — both zones from the screenshot")
 
 var engine = V1Engine()
-// Pre-fix behaviour == empty purge list.
 check("BEFORE: engine re-creates device-<id>", engine.zonesItWouldCreate().contains(engine.myZoneName))
 check("BEFORE: engine re-creates `devices`", engine.zonesItWouldCreate().contains("devices"))
 
@@ -145,8 +123,6 @@ check("...so `devices` cannot come back via the record back door",
 engine.purged = ["devices", "device-A31AAEBC-BFF6-47B3-A8F5-78E25808B659"]
 checkEq("both purged => engine creates nothing", engine.zonesItWouldCreate(), [])
 
-// The tombstone must outlive a restart, which is what made the old bug
-// survive across launches.
 let restarted = V1Engine(purged: engine.purged)
 checkEq("purge survives an engine restart", restarted.zonesItWouldCreate(), [])
 
@@ -173,7 +149,6 @@ func source(_ rel: String) -> String {
         let p = root + "/" + prefix + rel
         if let s = try? String(contentsOfFile: p, encoding: .utf8) { return s }
     }
-    // Walk up looking for the repo root.
     var dir = URL(fileURLWithPath: root)
     for _ in 0..<6 {
         let p = dir.appendingPathComponent("src/ios/" + rel).path

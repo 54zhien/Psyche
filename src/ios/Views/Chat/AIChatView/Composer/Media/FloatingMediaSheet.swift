@@ -1,21 +1,6 @@
 //
 //  FloatingMediaSheet.swift
-//  Psyche - floating media sheet presentation (AIChatView composer)
-//
-//  Shared presentation plumbing for the custom photo-library and camera
-//  sheets. Both are floating glass cards layered above the entire app window
-//  (not system `.sheet` half-sheets and not full-screen covers) so they can sit
-//  over the composer and rooms alike: inset from every display edge with
-//  concentric corner radii, a dimming backdrop, keyboard immunity, and
-//  UIKit-driven spring present / ease-in dismiss transitions (a SwiftUI
-//  `onAppear` animation never runs because the hosting controller is attached
-//  straight to the window without a presentation transaction).
-//
-//  The SwiftUI view that owns the `isPresented` binding keeps a tiny
-//  `UIViewRepresentable` anchor in its background. When the binding flips to
-//  true, the anchor's coordinator attaches a `UIHostingController` root view to
-//  the key window; when it flips back (or the content calls the environment's
-//  `floatingSheetDismiss` action), the card slides down and detaches.
+//  Psyche
 //
 
 import SwiftUI
@@ -25,8 +10,7 @@ import UIKit
 
 /// Shared geometry for the floating photo-library and camera cards.
 enum FloatingSheetMetrics {
-    /// Gap between the card and every display edge. Matching it on the sides
-    /// and bottom keeps the card's bottom corners concentric with the display's.
+    /// Gap between the card and every display edge.
     static let panelMargin: CGFloat = 8
 
     /// Fallback corner radius when the display corner radius is unavailable.
@@ -60,8 +44,8 @@ enum FloatingSheetMetrics {
     static let photoGridSpacing: CGFloat = 2
     static let photoGridCornerRadius: CGFloat = 2
 
-    /// Corner radius concentric with the display corner: display radius minus
-    /// the card's inset from the display edge.
+    /// Corner radius concentric with the display corner: display radius minus the card's inset from the
+    /// display edge.
     @MainActor
     static func panelCornerRadius(margin: CGFloat = panelMargin) -> CGFloat {
         let screenRadius = PsycheDisplayGeometry.displayCornerRadius
@@ -73,8 +57,8 @@ enum FloatingSheetMetrics {
         RoundedRectangle(cornerRadius: max(0, cornerRadius), style: .continuous)
     }
 
-    /// Available height for the sheet height fractions: the window minus the
-    /// status bar area and the card margins.
+    /// Available height for the sheet height fractions: the window minus the status bar area and the card
+    /// margins.
     static func availableHeight(windowSize: CGSize, topSafeArea: CGFloat, margin: CGFloat = panelMargin) -> CGFloat {
         max(1, windowSize.height - max(0, topSafeArea) - margin * 2)
     }
@@ -130,9 +114,7 @@ extension EnvironmentValues {
         set { self[FloatingSheetDismissKey.self] = newValue }
     }
 
-    /// Safe-area insets of the host window. The sheet root ignores safe areas
-    /// so sheets bleed to the screen edge; sheets read this to keep floating
-    /// controls clear of the home indicator and (in landscape) the notch.
+    /// Safe-area insets of the host window.
     var floatingSheetSafeAreaInsets: EdgeInsets {
         get { self[FloatingSheetSafeAreaInsetsKey.self] }
         set { self[FloatingSheetSafeAreaInsetsKey.self] = newValue }
@@ -141,10 +123,7 @@ extension EnvironmentValues {
 
 // MARK: - Root / Scaffold
 
-/// Hosting root for a floating media card. The dimming scrim and the spring
-/// slide transition are owned by `FloatingSheetHostController` (UIKit), so
-/// this root only supplies the full-window geometry, tap-backdrop dismissal,
-/// the environment dismiss action, and the real safe-area insets.
+/// Hosting root for a floating media card.
 private struct FloatingSheetRoot<Content: View>: View {
     let content: Content
     let dismiss: () -> Void
@@ -177,11 +156,8 @@ private struct FloatingSheetRoot<Content: View>: View {
 
 // MARK: - Window Host
 
-/// Keeps the hosting controller for one presented floating sheet alive and
-/// attaches/detaches its view directly on the key window. The scrim fades and
-/// the card slides up from the bottom edge under a UIKit spring; dismissal
-/// slides it back down and fades the scrim with the same animator, so present
-/// and dismiss can interrupt each other cleanly.
+/// Keeps the hosting controller for one presented floating sheet alive and attaches/detaches its view
+/// directly on the key window.
 final class FloatingSheetHostController {
     private let rootView: AnyView
     private weak var window: UIWindow?
@@ -210,10 +186,6 @@ final class FloatingSheetHostController {
         scrim.isUserInteractionEnabled = false
         scrim.alpha = 0
 
-        // A hosting controller added straight to a window never receives
-        // UIKit appearance callbacks on its own; without these SwiftUI's
-        // `onAppear`/`onDisappear` (camera and photo library start/stop)
-        // would not fire.
         controller.beginAppearanceTransition(true, animated: false)
         window.addSubview(scrim)
         window.addSubview(controller.view)
@@ -281,8 +253,7 @@ final class FloatingSheetHostController {
     }
 }
 
-/// Coordinates the window-level hosting controller with the SwiftUI
-/// `isPresented` binding. All methods run on the main thread.
+/// Coordinates the window-level hosting controller with the SwiftUI `isPresented` binding.
 final class FloatingSheetWindowCoordinator {
     weak var anchorView: UIView?
     var onRequestDismiss: () -> Void = {}
@@ -436,8 +407,8 @@ private struct FloatingSheetPresenterModifier<SheetContent: View>: ViewModifier 
 }
 
 extension View {
-    /// Presents `sheetContent` as a bottom-attached, full-width sheet layered
-    /// over the app window while `isPresented` is true.
+    /// Presents `sheetContent` as a bottom-attached, full-width sheet layered over the app window while
+    /// `isPresented` is true.
     func floatingSheet<SheetContent: View>(
         isPresented: Binding<Bool>,
         onDismiss: (() -> Void)? = nil,

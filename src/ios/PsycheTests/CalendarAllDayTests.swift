@@ -1,13 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// `apple-calendar create --all-day` — the two helpers `cmd_create` relies on.
-/// [T-calendar-all-day]
-///
-/// `cmd_create` itself needs EventKit authorisation and a real store, so the
-/// decision ("is this an all-day request?") and the normalisation ("what day
-/// range does EventKit get?") live in `NativeOffloadUtils` where they can be
-/// pinned without a device calendar.
+/// `apple-calendar create --all-day` - the two helpers `cmd_create` relies on.
 final class CalendarAllDayTests: XCTestCase {
 
     // MARK: date-only detection
@@ -68,9 +62,8 @@ final class CalendarAllDayTests: XCTestCase {
         XCTAssertLessThan(s as Date, e as Date)
     }
 
-    /// The bare-date parse lands on local midnight, so the implied all-day path
-    /// (`--start 2026-12-01 --end 2026-12-01`, no flag) normalises to a full day
-    /// rather than a zero-length event at 00:00.
+    /// The bare-date parse lands on local midnight, so the implied all-day path (`--start 2026-12-01 --end
+    /// 2026-12-01`, no flag) normalises to a full day rather than a zero-length event at 00:00.
     func testImpliedAllDayFromBareDatesIsAFullDay() {
         let d = noff_parse_date("2026-12-01")!
         var s: NSDate = NSDate(), e: NSDate = NSDate()

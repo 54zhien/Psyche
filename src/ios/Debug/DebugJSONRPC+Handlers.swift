@@ -79,7 +79,6 @@ extension DebugJSONRPC {
     }
 
     func handleDebugOverlaySetMode(params: [String: Any]) async throws -> Any {
-        // mode = "all" | "byType" | "byTypePrefix" | "byAddress"
         guard let modeStr = params["mode"] as? String else {
             throw RPCError(code: -32602, message: "Missing required 'mode' (string: 'all'|'byType'|'byTypePrefix'|'byAddress').")
         }
@@ -109,12 +108,9 @@ extension DebugJSONRPC {
         return ["mode": modeStr]
     }
 
-    /// Force one manual capture of the currently visible message list. Useful
-    /// to grab a snapshot AFTER a layout has settled / after a bug repro,
-    /// independently of the in-code capture sites.
+    /// Force one manual capture of the currently visible message list.
     func handleMessageListSnapshotCaptureNow() async throws -> Any {
         await MainActor.run {
-            // Walk every window to find a NoAnimationCollectionView.
             for scene in UIApplication.shared.connectedScenes {
                 guard let ws = scene as? UIWindowScene else { continue }
                 for w in ws.windows {
@@ -192,15 +188,7 @@ extension DebugJSONRPC {
         return ["traces": AgentRequestTrace.shared.getAll()]
     }
 
-    /// [T-debug-trace-pause-clear] Drop recorded traces and free their memory.
-    ///
-    /// Clears BOTH in-memory recorders by default, because they are two halves
-    /// of the same capture and clearing only one leaves the heap held by the
-    /// other: `AgentRequestTrace` holds the step timeline, while
-    /// `LastAPIRequestBody` holds the request/response BODIES — the latter is
-    /// where the bulk actually sits (bodies are capped at 512KB each across a
-    /// 5-entry ring plus per-tag sticky slots). Pass `llmRequests: false` to
-    /// clear the step traces alone.
+    /// Drop recorded traces and free their memory.
     func handleAgentTraceClear(params: [String: Any]) -> Any {
         let alsoLLM = params["llmRequests"] as? Bool ?? true
         let freedTraces = AgentRequestTrace.shared.clear()
@@ -217,12 +205,8 @@ extension DebugJSONRPC {
         return result
     }
 
-    /// [T-debug-trace-pause-clear] Stop/resume recording, so a captured state
-    /// can be inspected without later requests overwriting or growing it.
-    ///
-    /// Applies to both recorders for the same reason as clear. Omitting
-    /// `paused` reports the current state without changing it, so a client can
-    /// poll before deciding.
+    /// Stop/resume recording, so a captured state can be inspected without later requests overwriting or
+    /// growing it.
     func handleAgentTracePause(params: [String: Any]) -> Any {
         let alsoLLM = params["llmRequests"] as? Bool ?? true
         if let paused = params["paused"] as? Bool {
@@ -285,11 +269,8 @@ extension DebugJSONRPC {
 
     // MARK: - Voice Input Capture Handler
 
-    /// [T-debug-voice-input-capture] Return the last ≤5 audio payloads that were
-    /// actually sent to the ASR model, for diagnosing VAD trimming/drops.
-    ///   params:
-    ///     last          Int?   — return only the most recent N (default: all)
-    ///     includeAudio  Bool?  — include base64 WAV per entry (default true)
+    /// Return the last ≤5 audio payloads that were actually sent to the ASR model, for diagnosing VAD
+    /// trimming/drops.
     func handleVoiceInputs(params: [String: Any]) -> Any {
         let includeAudio = params["includeAudio"] as? Bool ?? true
         var items = VoiceInputCapture.shared.getAll(includeAudio: includeAudio)
@@ -299,13 +280,8 @@ extension DebugJSONRPC {
         return ["count": items.count, "voiceInputs": items]
     }
 
-    /// debug.voice.panel — drive the inline voice-input panel for on-device
-    /// e2e audio tests (synthetic debug.tap cannot reach SwiftUI buttons).
-    ///   action  "open" | "close" | "mic"
-    ///     open  → switch the composer into voice mode (panel appears, idle)
-    ///     close → back to keyboard mode
-    ///     mic   → same as tapping the panel's main mic button (start
-    ///             recording / pause+flush to transcription / cancel)
+    /// debug.voice.panel - drive the inline voice-input panel for on-device e2e audio tests (synthetic
+    /// debug.tap cannot reach SwiftUI buttons).
     func handleVoicePanel(params: [String: Any]) async throws -> Any {
         guard let action = params["action"] as? String else {
             throw RPCError(code: -32602, message: "Invalid params: 'action' is required (open|close|mic)")
@@ -326,11 +302,7 @@ extension DebugJSONRPC {
         return ["action": action, "voiceActive": active]
     }
 
-    /// debug.rootfs.reset — delete the rootfs so the next COLD launch reinstalls
-    /// a clean copy. Used by test harnesses to recover an iSH mount wedged by
-    /// heavy apk churn (processCreationFailed). Reset while the kernel is booted
-    /// poisons the current session; the RPC returns `relaunchRequired: true` and
-    /// the caller must kill + relaunch the app to get a working shell again.
+    /// debug.rootfs.reset - delete the rootfs so the next COLD launch reinstalls a clean copy.
     func handleRootfsReset(params: [String: Any]) async throws -> Any {
         let keepUserData = params["keepUserData"] as? Bool ?? true
         do {
@@ -368,15 +340,12 @@ extension DebugJSONRPC {
         ] as [String: Any]
     }
 
-    /// Synchronously flush the in-memory log buffer to disk so a subsequent
-    /// `debug.logs.read` sees the very latest lines (the writer batches +
-    /// fsyncs lazily, so without this the freshest entries can lag on disk).
-    /// Returns today's log name + post-flush size for an immediate tail read.
+    /// Synchronously flush the in-memory log buffer to disk so a subsequent `debug.logs.read` sees the very
+    /// latest lines (the writer batches + fsyncs lazily, so without this the freshest entries can lag on
+    /// disk).
     func handleLogsFlush() -> Any {
         let mgr = LoggingManager.shared
         mgr.flushSync()
-        // Surface the current (post-flush) file so the caller can read its tail
-        // immediately: read from offset = max(0, size - N).
         let iso = ISO8601DateFormatter()
         let newest = mgr.logFiles().max(by: { $0.date < $1.date })
         return [
@@ -392,7 +361,6 @@ extension DebugJSONRPC {
         guard let name = params["name"] as? String, !name.isEmpty else {
             throw RPCError(code: -32602, message: "Invalid params: 'name' is required")
         }
-        // Sanitize: only allow filenames, no path separators
         guard !name.contains("/"), !name.contains("..") else {
             throw RPCError(code: -32602, message: "Invalid params: 'name' must be a filename, not a path")
         }
@@ -404,10 +372,8 @@ extension DebugJSONRPC {
             throw RPCError(code: -32602, message: "Log file not found: \(name)")
         }
 
-        // Cap response size hard so a multi-MB log never floods the
-        // single-shot HTTP response and stalls the connection.
-        let requestedLimit = params["limit"] as? Int ?? 262_144 // 256KB default
-        let limit = min(max(requestedLimit, 0), 1_048_576)      // 1MB ceiling
+        let requestedLimit = params["limit"] as? Int ?? 262_144
+        let limit = min(max(requestedLimit, 0), 1_048_576)
         let offset = params["offset"] as? Int
 
         let handle = try FileHandle(forReadingFrom: fileURL)
@@ -451,9 +417,7 @@ extension DebugJSONRPC {
 
     // MARK: - Tool-exec Breadcrumb Handlers
 
-    /// Flip the durable `[ToolExec]` breadcrumb on/off at runtime. The state is
-    /// persisted, so it survives the Jetsam/SIGKILL restarts this breadcrumb
-    /// exists to investigate.
+    /// Flip the durable `[ToolExec]` breadcrumb on/off at runtime.
     func handleToolExecSetEnabled(params: [String: Any]) throws -> Any {
         guard let enabled = params["enabled"] as? Bool else {
             throw RPCError(code: -32602, message: "Invalid params: 'enabled' (bool) is required")
@@ -462,11 +426,8 @@ extension DebugJSONRPC {
         return CrashReporter.toolBreadcrumbStatus()
     }
 
-    /// Current switch state plus the breadcrumb file's path/size, so a caller
-    /// can decide whether to follow up with `debug.readFile`. No dedicated read
-    /// method: the file is a plain text file under Application Support and
-    /// `debug.readFile` already handles it — the `path` returned here is what
-    /// you feed it.
+    /// Current switch state plus the breadcrumb file's path/size, so a caller can decide whether to follow
+    /// up with `debug.readFile`.
     func handleToolExecGetStatus() -> Any {
         CrashReporter.toolBreadcrumbStatus()
     }
@@ -576,7 +537,6 @@ extension DebugJSONRPC {
                 "encoding": "png",
             ] as [String: Any]
         }
-        // Return the latest
         guard let entry = DebugScreenshotBuffer.shared.latest() else {
             throw RPCError(code: -32000, message: "No screenshots captured")
         }

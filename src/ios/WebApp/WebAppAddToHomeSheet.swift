@@ -3,21 +3,7 @@ import UIKit
 
 private let sheetLogger = AppLogger(category: "WebAppAddSheet")
 
-/// "Add to Home Screen" sheet. Driven by a host file URL of an `.html` /
-/// `.htm` file the user picked from one of the three entry points.
-///
-/// Flow:
-///   1. Classify the host URL into `(scope, scopeContext, htmlPath)` and
-///      persist a `WebAppShortcut` row so deep-link return can re-resolve
-///      the file by id (or by session+path).
-///   2. Build an `https://54zhien.github.io/Psyche/launch.html?…` URL whose query
-///      encodes the scope-prefixed path + session + a category-driven
-///      icon key, with the title in the fragment.
-///   3. `UIApplication.shared.open(url)` hands the user off to Safari so
-///      they can use Share → Add to Home Screen. The pinned tile loads
-///      the launcher; when launched in standalone mode it deep-links back
-///      to `psyche://open?session=…&path=…`, which `DeepLinkRouter` routes
-///      into the immersive WebView.
+/// "Add to Home Screen" sheet.
 struct WebAppAddToHomeSheet: View {
     let htmlURL: URL
     let sourceSessionId: String?
@@ -114,9 +100,8 @@ struct WebAppAddToHomeSheet: View {
         }
     }
 
-    /// Live tile preview — mirrors what the home screen will actually
-    /// show (aurora background + colored chip + glyph) so the user gets
-    /// immediate feedback while flipping through the Category grid.
+    /// Live tile preview - mirrors what the home screen will actually show (aurora background + colored
+    /// chip + glyph) so the user gets immediate feedback while flipping through the Category grid.
     @ViewBuilder
     private var previewSection: some View {
         Section {
@@ -203,11 +188,6 @@ struct WebAppAddToHomeSheet: View {
         let id = UUID().uuidString
         let trimmedTitle = titleInput.trimmingCharacters(in: .whitespaces)
 
-        // Persist a row so DeepLinkRouter (case "open") can re-resolve by
-        // (session, scoped-path) — and so a future in-app "My WebApps"
-        // listing has something to show. iconRef records the category for
-        // diagnostics; the home-screen tile's actual icon comes from the
-        // launcher page's <link rel="apple-touch-icon">.
         let shortcut = WebAppShortcut(
             id: id,
             htmlPath: cls.htmlPath,
@@ -241,14 +221,8 @@ struct WebAppAddToHomeSheet: View {
 
     // MARK: - URL builder
 
-    /// Builds the launcher URL from the classification. `path` is
-    /// scope-prefixed so the launcher (and the round-trip deep link) can
-    /// recover the scope without out-of-band parameters:
-    ///
-    ///   session-attachment  →  path=attachments/<htmlPath>, session=<sid>
-    ///   session-workspace   →  path=workspace/<htmlPath>,   session=<sid>
-    ///   shared              →  path=shared:<htmlPath>       (no session)
-    ///   mount               →  path=mount:<uuid>/<htmlPath> (no session)
+    /// Builds the launcher URL from the classification. `path` is scope-prefixed so the launcher (and the
+    /// round-trip deep link) can recover the scope without out-of-band parameters:.
     private func buildLauncherURL(classification: WebAppPathClassifier.Classified,
                                   title: String,
                                   category: LauncherCategory) -> URL? {
@@ -278,9 +252,6 @@ struct WebAppAddToHomeSheet: View {
         }
         components.queryItems = items
 
-        // Title goes in fragment so it never reaches the server but is
-        // available to the launcher's JS for window.title / suggested
-        // home-screen name.
         guard var s = components.url?.absoluteString else { return nil }
         if let encoded = title.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) {
             s += "#" + encoded
@@ -291,11 +262,7 @@ struct WebAppAddToHomeSheet: View {
 
 // MARK: - Launcher category
 
-/// The 16 home-screen-tile categories. Each one maps 1:1 to:
-///   - a PNG at psyche.app/icons/category/<rawValue>.png
-///   - the `(systemName, color)` pair shown in the iOS Category UI
-///     (ContentView's session-category picker) so the sheet and the
-///     home-screen tile feel like the same visual language.
+/// The 16 home-screen-tile categories.
 enum LauncherCategory: String, CaseIterable, Hashable {
     case code, writing, research, analysis, creative, chat
     case math, translation, health, finance, travel, education
@@ -322,7 +289,7 @@ enum LauncherCategory: String, CaseIterable, Hashable {
         }
     }
 
-    /// SF Symbol — mirrors ContentView's session-category catalog.
+    /// SF Symbol - mirrors ContentView's session-category catalog.
     var symbol: String {
         switch self {
         case .code:         return "terminal.fill"
@@ -368,9 +335,7 @@ enum LauncherCategory: String, CaseIterable, Hashable {
 
 // MARK: - Tile preview
 
-/// SwiftUI re-creation of the launcher's PNG icon. Layout mirrors the
-/// generator used to ship /icons/category/<name>.png so the preview
-/// shown in the sheet matches what iOS will paint on the home screen.
+/// SwiftUI re-creation of the launcher's PNG icon.
 private struct LauncherTilePreview: View {
     let category: LauncherCategory
     let title: String
@@ -381,9 +346,6 @@ private struct LauncherTilePreview: View {
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
-                // Aurora-ish background — a lightweight on-device
-                // approximation; the actual home-screen tile uses the
-                // exact PNG from psyche.app.
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(
                         LinearGradient(

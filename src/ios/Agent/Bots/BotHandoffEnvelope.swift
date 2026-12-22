@@ -1,12 +1,6 @@
 //
 //  BotHandoffEnvelope.swift
-//  Psyche - Structured view of a peer-bot handoff prompt
-//
-//  Handoffs are sent to the assignee session as ordinary user-role prompts
-//  (`BotHandoffLedger.composeEnvelope`). The raw text must stay untouched for
-//  the model and for persistence; this Foundation-only parser recognises the
-//  exact envelope format so the UI can present it as a compact delegation card
-//  instead of a giant user bubble.
+//  Psyche
 //
 
 import Foundation
@@ -17,9 +11,7 @@ struct BotHandoffEnvelope: Equatable {
         case consultation
     }
 
-    /// Mirrors `BotAuthority` verbatim. Assignments produced by
-    /// `composeEnvelope` use `.behalf` (person/routine origin) or `.info`
-    /// (outside origin); consultations always use `.info`.
+    /// Mirrors `BotAuthority` verbatim.
     enum Authority: String, Equatable, Sendable {
         case own = "their own request"
         case behalf = "on their behalf at your level"
@@ -37,8 +29,6 @@ struct BotHandoffEnvelope: Equatable {
     let raw: String
 
     /// Parses a handoff envelope emitted by `BotHandoffLedger.composeEnvelope`.
-    /// Returns `nil` for any ordinary user text, including text that merely
-    /// starts with a similar-looking prefix.
     static func parse(_ text: String) -> BotHandoffEnvelope? {
         guard text.hasPrefix("[From @") else { return nil }
 
@@ -55,7 +45,6 @@ struct BotHandoffEnvelope: Equatable {
         let headerBody = String(headerLine[bodyStart..<bodyEnd])
         guard headerBody.hasPrefix("From @") else { return nil }
 
-        // `fromNote` joins exactly three note fields with " · ".
         let fields = headerBody.components(separatedBy: " · ")
         guard fields.count == 3 else { return nil }
 

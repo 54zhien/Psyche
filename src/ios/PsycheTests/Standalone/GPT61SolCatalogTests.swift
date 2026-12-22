@@ -1,26 +1,4 @@
 #!/usr/bin/env swift
-// [T-gpt61-sol] GPT-6.1 Sol (OpenAI DevDay 2026-09-29), registered from
-// CLIProxyAPI PR #6207 "register GPT-6.1 Sol and client capabilities":
-//
-//   gpt-6.1-sol   GPT-6.1 Sol   OpenAI Codex OAuth   272000 ctx / 128000 out
-//   thinking levels low / medium / high / xhigh / max
-//   minimal_client_version 0.155.0 · Team / Plus / Pro (not Free)
-//
-// Standalone half, like GPT6SolLunaOpus55CatalogTests: it re-reads the shipping
-// sources, because the XCTest half (PsycheTests/GPT6SolLunaOpus55Tests.swift)
-// links `deps/libs/libish_emu.a`, which is device-arm64 only.
-//
-//   [1] static entry: id, name, reasoning flag, context / output limits
-//   [2] offered over Codex OAuth, next to the other GPT-6 flagships
-//   [3] thinking ceiling. The catalog rules are evaluated from the source in
-//       their real order, so a rule that silently fails to match is caught:
-//       "gpt-6-sol" is NOT a prefix of "gpt-6.1-sol", so without its own rule
-//       the model had no declared ceiling at all.
-//   [4] context window: the static value wins over the id heuristic, which has
-//       no gpt-6 branch and would say 128K
-//   [5] client version already clears the 0.155.0 gate
-//
-// Run: swift GPT61SolCatalogTests.swift
 import Foundation
 
 var failures = 0
@@ -79,10 +57,6 @@ check("not in the API-key list (Codex OAuth only, like the other GPT-6 ids)",
 // MARK: - [3] thinking ceiling, evaluated from the source in rule order
 
 print("\n▶️  3. thinking ceiling")
-// Each rule: `({ <predicate> }, .<level>),` — collect the prefixes / substrings
-// its predicate tests and evaluate them the way the closure does (lowercased
-// id, first matching rule wins). Only the simple hasPrefix/contains shapes are
-// modelled; the rules this test cares about use nothing else.
 struct Rule { var prefixes: [String]; var contains: [String]; var dashPrefixes: [String]; var level: String }
 let rulesBlock = catalog.components(separatedBy: "private static let rules")[safe: 1] ?? ""
 var rules: [Rule] = []

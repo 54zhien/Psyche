@@ -1,8 +1,6 @@
 //
 //  SkillStore+Files.swift
-//  PsycheApp
-//
-//  Skill file I/O, enabling, usage stats and prompt fragments (split from SkillStore.swift).
+//  Psyche
 //
 
 import Foundation
@@ -17,8 +15,6 @@ extension SkillStore {
     }
 
     /// Collect relative file paths from a directory, excluding "SKILL.md".
-    /// Enumerate regular files under `dir` and return their paths relative to `dir`.
-    /// "SKILL.md" is excluded (it is always added separately by the caller).
     func collectRelativePaths(in dir: URL) -> [String] {
         guard let enumerator = fm.enumerator(
             at: dir,
@@ -40,8 +36,6 @@ extension SkillStore {
     }
 
     /// Returns relative paths of all files inside the skill directory.
-    /// Merges files from both Library and rootfs directories.
-    /// "SKILL.md" is always first; remaining files are sorted alphabetically.
     func listSkillFiles(_ skillId: String) -> [String] {
         let libraryDir = skillDirectoryURL(for: skillId)
         let rootfsDir = rootfsSkillsDir.appendingPathComponent(skillId)
@@ -53,7 +47,6 @@ extension SkillStore {
     }
 
     /// Reads the content of any file inside the skill directory by relative path.
-    /// Checks Library first, then falls back to rootfs.
     func readSkillFile(_ skillId: String, relativePath: String) -> String? {
         let libraryFile = skillDirectoryURL(for: skillId).appendingPathComponent(relativePath)
         if let content = try? String(contentsOf: libraryFile, encoding: .utf8) {
@@ -64,7 +57,6 @@ extension SkillStore {
     }
 
     /// Writes content to any file inside the skill directory by relative path.
-    /// For SKILL.md, also updates metadata via updateSkillContent.
     func writeSkillFile(_ skillId: String, relativePath: String, content: String) throws {
         if relativePath == "SKILL.md" {
             try updateSkillContent(skillId, newContent: content)
@@ -72,20 +64,14 @@ extension SkillStore {
             let fileURL = skillDirectoryURL(for: skillId).appendingPathComponent(relativePath)
             try fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try content.write(to: fileURL, atomically: true, encoding: .utf8)
-            // Also sync to rootfs
             let rootfsFile = rootfsSkillsDir.appendingPathComponent(skillId).appendingPathComponent(relativePath)
             try? fm.createDirectory(at: rootfsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? content.write(to: rootfsFile, atomically: true, encoding: .utf8)
 
-            // [T-ios-skill-backup-fakefs] A file at a NEW relative path needs a
-            // meta.db row or the guest cannot see it until the next cold-start
-            // mount walk — the same per-file registration importFromArchive
-            // and the GitHub importer do. No-op for paths already registered.
             let linuxPath = "/var/psyche/skills/\(skillId)/\(relativePath)"
             ensureParentDirsInMetaDB(for: linuxPath)
             ensureFakefsMetadata(for: linuxPath, isDirectory: false)
 
-            // Update skill's updatedAt and mark dirty so bundled file changes trigger iCloud sync
             if let idx = skills.firstIndex(where: { $0.id == skillId }) {
                 skills[idx].updatedAt = Date()
                 dbUpdateSkillMeta(id: skillId, name: skills[idx].name, description: skills[idx].description,
@@ -105,24 +91,12 @@ extension SkillStore {
         let rootfsDir = rootfsSkillsDir.appendingPathComponent(skillId)
         try? fm.removeItem(at: rootfsDir)
 
-        // Propagate the deletion to peer devices. Earlier builds
-        // intentionally suppressed this so accidental local removals
-        // wouldn't nuke a shared library, but the practical UX was
-        // worse: a delete on one device would silently revive next
-        // time the user mutated anything else (the upsert path
-        // re-pushed the skill the peer still had). markDirty op=delete
-        // routes through ChatStoreSyncHydrators.applySkillDeletion on
-        // the receiver.
         Task { await ChatStore.shared.markDirty(
             recordType: "Skill", recordId: skillId, operation: "delete"
         ) }
     }
 
     /// Hard-delete a skill locally without re-queueing a cloud delete.
-    /// Called by the sync hydrator when a peer pushes op=delete for
-    /// this skill id; the cloud already holds the tombstone so we
-    /// must NOT echo it back. Mirrors the SessionV2 / EnvVarItem
-    /// inbound-delete pattern.
     func applyRemoteDeletion(id skillId: String) {
         guard skills.contains(where: { $0.id == skillId }) else { return }
         skills.removeAll { $0.id == skillId }
@@ -137,8 +111,6 @@ extension SkillStore {
         guard let idx = skills.firstIndex(where: { $0.id == skillId }) else { return }
         skills[idx].isEnabled = enabled
         dbSetEnabled(skillId: skillId, enabled: enabled)
-        // Enable/disable is part of the skill's syncable state — peer
-        // devices won't see the toggle otherwise.
         Task { await ChatStore.shared.markDirty(
             recordType: "Skill", recordId: skillId
         ) }
@@ -168,7 +140,6 @@ extension SkillStore {
     // MARK: - Usage Tracking
 
     /// Record a skill usage when its SKILL.md is read via file_read.
-    /// If any skill's count exceeds 1000, all counts are normalized to 0–100.
     func recordSkillUse(_ skillId: String) {
         guard let idx = skills.firstIndex(where: { $0.id == skillId }) else { return }
         skills[idx].useCount += 1
@@ -180,13 +151,12 @@ extension SkillStore {
         sqlite3_bind_text(stmt, 1, (skillId as NSString).utf8String, -1, Self.SQLITE_TRANSIENT_DB)
         sqlite3_step(stmt)
 
-        // Check if normalization is needed
         if skills[idx].useCount > 1000 {
             normalizeAllUseCounts()
         }
     }
 
-    /// Normalize all skill use_count values to 0–100, preserving relative order.
+    /// Normalize all skill use_count values to 0 - 100, preserving relative order.
     private func normalizeAllUseCounts() {
         let maxCount = skills.map(\.useCount).max() ?? 0
         guard maxCount > 0 else { return }
@@ -195,7 +165,6 @@ extension SkillStore {
             skills[i].useCount = (skills[i].useCount / maxCount) * 100.0
         }
 
-        // Batch update DB
         let sql = "UPDATE skills SET use_count = ? WHERE id = ?"
         for skill in skills {
             var stmt: OpaquePointer?
@@ -229,14 +198,12 @@ extension SkillStore {
     }
 
     /// Extract skill ID from a Linux path like /var/psyche/skills/<skillId>/SKILL.md.
-    /// Only matches SKILL.md reads (the trigger for skill usage), not sub-resource reads.
     func skillIdFromPath(_ path: String) -> String? {
         let prefix = "/var/psyche/skills/"
         guard path.hasPrefix(prefix) else { return nil }
         let rest = String(path.dropFirst(prefix.count))
         guard let slashIdx = rest.firstIndex(of: "/") else { return nil }
         let candidate = String(rest[rest.startIndex..<slashIdx])
-        // Only count reads of SKILL.md itself
         guard rest.hasSuffix("SKILL.md") else { return nil }
         return skills.contains(where: { $0.id == candidate }) ? candidate : nil
     }
@@ -246,15 +213,11 @@ extension SkillStore {
     /// Maximum number of skill metadata entries to include in the prompt.
     private static let maxSkillMetadataCount = 20
 
-    /// Build a discovery-only prompt fragment with priority-based disclosure:
-    /// 1. Bundled skills (always included)
-    /// 2. Recently modified/created skills within last 7 days (up to 10)
-    /// 3. Frequently used skills by normalized use count (fill remaining slots)
+    /// Build a discovery-only prompt fragment with priority-based disclosure: 1.
     func skillPromptFragment(for sessionId: String, allowedSkillIds: Set<String>? = nil) -> String? {
         let logger = AppLogger(category: "SkillDisclosure")
         let enabled = skills.filter { skill in
             guard isEnabledForSession(skill.id, sessionId: sessionId) else { return false }
-            // [WP-4] A Bot with an allowlist only ever sees the listed skills.
             if let allowed = allowedSkillIds { return allowed.contains(skill.id) }
             return true
         }
@@ -263,7 +226,6 @@ extension SkillStore {
         let totalCount = enabled.count
         let selected: [Skill]
         let hasMore: Bool
-        // Track reasons per skill for debug logging
         var reasons: [String: String] = [:]
 
         if totalCount <= Self.maxSkillMetadataCount {
@@ -274,7 +236,6 @@ extension SkillStore {
             var picked: [Skill] = []
             var seen = Set<String>()
 
-            // Priority 1: Bundled skills
             for s in enabled where s.importSource == .bundled {
                 if seen.insert(s.id).inserted {
                     picked.append(s)
@@ -282,7 +243,6 @@ extension SkillStore {
                 }
             }
 
-            // Priority 2: Recently modified/created (within 7 days), up to 10
             let oneWeekAgo = Date().addingTimeInterval(-7 * 24 * 3600)
             let recent = enabled
                 .filter { $0.updatedAt > oneWeekAgo && !seen.contains($0.id) }
@@ -295,7 +255,6 @@ extension SkillStore {
                 }
             }
 
-            // Priority 3: By usage frequency (fill remaining slots, most-used first)
             if picked.count < Self.maxSkillMetadataCount {
                 let remaining = Self.maxSkillMetadataCount - picked.count
                 let byUsage = enabled
@@ -313,7 +272,6 @@ extension SkillStore {
             hasMore = totalCount > selected.count
         }
 
-        // Log skill disclosure decisions
         #if DEBUG
         for s in selected {
             logger.info("[Disclose] \(s.name) — \(reasons[s.id] ?? "?")")
@@ -327,7 +285,6 @@ extension SkillStore {
         logger.info("[SkillDisclosure] \(selected.count)/\(totalCount) disclosed: \(names)")
         #endif
 
-        // Cap each description to avoid bloating the system prompt.
         let maxDescLength = 200
 
         var xml = "<available_skills>\n"
@@ -354,8 +311,6 @@ extension SkillStore {
             let omitted = enabled.filter { s in !selected.contains(where: { $0.id == s.id }) }
             let maxUndisclosed = 100 - selected.count
             let undisclosedNames = omitted.prefix(maxUndisclosed).map(\.name).joined(separator: ", ")
-            // [T-prompt-search-neutral] Names no search tool: "or grep to search all"
-            // was a direct instruction that outweighed the rg guidance.
             fragment += "\n\n\(omitted.count) more skills not shown above: \(undisclosedNames). List or search /var/psyche/skills/ to find the rest."
         }
 

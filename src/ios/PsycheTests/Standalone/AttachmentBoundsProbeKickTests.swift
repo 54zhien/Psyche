@@ -1,45 +1,4 @@
 #!/usr/bin/env swift
-// [T-attach-bounds-probe-kick] An attachment whose load had never started sat
-// on the 200pt placeholder forever.
-//
-// `attachmentBounds` answers from three branches, in order:
-//
-//   loadedImage != nil                        -> LOADED      (real aspect)
-//   NativeMediaImageCache.size(forSource:)    -> KNOWN-SIZE  (real aspect)
-//   neither                                   -> PLACEHOLDER-200
-//
-// The third branch returned the box and did nothing else, which closed a loop:
-// no recorded size means placeholder, placeholder kicks no load, and the header
-// probe that WOULD record the size lives inside the load pipeline
-// (`beginLoadingIfNeeded`). So the size stayed unrecorded and the next layout
-// pass landed in exactly the same place. Only an outside event — the cell being
-// rebuilt when the row scrolled back into view — could break it.
-//
-// Measured on device (iPhone 17 Pro, 2026-09-22), an image a background tool
-// wrote at 22:16:15:
-//
-//   22:16:42  [IMG][BOUNDS] #1  rawW=10000000.0  hasImg=false
-//   22:16:42  [IMG][BOUNDS-BRANCH] #1..#5  branch=PLACEHOLDER-200
-//             ... no [Load] dispatching, no [Resolve] BEGIN at all ...
-//   22:26:00  [Load] SUCCESS finalSize=970.0x1120.0     <- 9m18s later
-//
-// Nothing was slow: the file was present (55,736 bytes) and decoded fine. The
-// load was simply never asked for.
-//
-// Two details the fix must keep, both pinned below:
-//   * TextKit probes this method with lineFrag.width = 10_000_000 during
-//     intermediate passes and throws the result away — those must not spend a
-//     probe;
-//   * attachmentBounds runs inside TextKit's layout loop (the diagnostic
-//     counters in the shipping file reach #350), so the probe must be
-//     dispatched OFF the pass and attempted at most once per source.
-//
-// Run: swift AttachmentBoundsProbeKickTests.swift
-//
-// Convention: a bare `swift` script — `deps/libs/libish_emu.a` is device-arm64
-// only, so the app cannot link for the simulator. The branch/kick logic is
-// ported below; section [5] re-reads the shipping source so a rewrite fails
-// here rather than silently passing a stale copy.
 import Foundation
 
 var failures = 0
@@ -82,9 +41,9 @@ final class ProbeKicker {
     let store: SizeStore
     init(store: SizeStore) { self.store = store }
 
-    /// Mirrors `kickHeaderProbe`: skip when a size is already recorded, record
-    /// the ATTEMPT (not the success) so an unresolvable source cannot re-probe
-    /// every pass, and only touch `psyche://` local sources.
+    /// Mirrors `kickHeaderProbe`: skip when a size is already recorded, record the ATTEMPT (not the
+    /// success) so an unresolvable source cannot re-probe every pass, and only touch `psyche://` local
+    /// sources.
     func kick(source: String) {
         guard store.size(source) == nil else { return }
         guard kicked.insert(source).inserted else { return }
@@ -125,8 +84,7 @@ print("\n▶️  2. the probe closes the loop on the NEXT pass")
 do {
     let store = SizeStore(), kicker = ProbeKicker(store: store)
     _ = attachmentBounds(rawWidth: 370, hasImage: false, source: src, store: store, kicker: kicker)
-    // The real probe records the header size and posts .psycheAttachmentSizeChanged.
-    store.record(CGSize(width: 970, height: 1120), src)   // the device's real pixels
+    store.record(CGSize(width: 970, height: 1120), src)
     let (branch, h) = attachmentBounds(rawWidth: 370, hasImage: false, source: src,
                                        store: store, kicker: kicker)
     checkEq("second pass takes the recorded-size branch", branch, Branch.known)
@@ -136,15 +94,12 @@ do {
 
 print("\n▶️  3. TextKit's unconstrained probe does NOT spend a probe")
 do {
-    // rawW=10000000 appeared in 2 of the 5 device BOUNDS calls. Those passes are
-    // discarded, so probing for them is pure waste.
     let store = SizeStore(), kicker = ProbeKicker(store: store)
     let (branch, _) = attachmentBounds(rawWidth: 10_000_000, hasImage: false, source: src,
                                        store: store, kicker: kicker)
     checkEq("still the placeholder", branch, Branch.placeholder)
     checkEq("no probe requested", kicker.probeCalls, [])
 
-    // A real pass right after it still probes — the skip must not latch.
     _ = attachmentBounds(rawWidth: 370, hasImage: false, source: src, store: store, kicker: kicker)
     checkEq("a real width afterwards DOES probe", kicker.probeCalls, [src])
 }
@@ -152,14 +107,11 @@ do {
 print("\n▶️  4. at most one probe per source, however hot the loop gets")
 do {
     let store = SizeStore(), kicker = ProbeKicker(store: store)
-    // The device log reaches #350 on this method; simulate a scroll burst.
     for _ in 0..<350 {
         _ = attachmentBounds(rawWidth: 370, hasImage: false, source: src, store: store, kicker: kicker)
     }
     checkEq("350 layout passes -> 1 probe", kicker.probeCalls.count, 1)
 
-    // An unresolvable source must not retry forever either: the attempt is
-    // recorded, not the success.
     let remote = "https://example.com/x.jpg"
     for _ in 0..<50 {
         _ = attachmentBounds(rawWidth: 370, hasImage: false, source: remote, store: store, kicker: kicker)
@@ -196,15 +148,12 @@ print("\n▶️  6. shipping source carries the fix on BOTH image and video")
 do {
     let md = codeOnly(markdownModuleSource())
     if md.isEmpty { print("  ⏭  source not readable") } else {
-        // Image side.
         check("the image placeholder branch kicks a probe",
               md.contains("Self.kickHeaderProbe(source: source, canonicalSrc: canonicalSrc)"))
         check("…guarded by the unconstrained-probe width",
               md.contains("if rawWidth < Self.unconstrainedProbeWidth {"))
         check("the kick helper ships",
               md.contains("private static func kickHeaderProbe(source: String, canonicalSrc: String) {"))
-        // Off the layout pass — a synchronous probe here would put file I/O
-        // and a UserDefaults write inside TextKit's loop.
         check("…and it dispatches rather than probing inline",
               md.contains("private static func kickHeaderProbe")
               && md.range(of: "private static func kickHeaderProbe").map {
@@ -213,7 +162,6 @@ do {
         check("…once per source", md.contains("probeKicked.insert(canonicalSrc).inserted"))
         check("…local sources only", md.contains("guard let url = URL(string: canonicalSrc), url.scheme == \"psyche\" else { return }"))
 
-        // Video side.
         check("the video placeholder branch kicks a probe",
               md.contains("Self.kickTrackProbe(source: source)"))
         check("…reusing the image class's probe-width constant",
@@ -222,12 +170,9 @@ do {
               md.contains("private static func probeAndPublishTrackSize(asset: AVAsset, src: String, via: String) async {"))
         check("…and the thumbnail load now calls that extraction",
               md.contains("await Self.probeAndPublishTrackSize(asset: asset, src: src, via: \"thumbnail-load\")"))
-        // The extraction must stay idempotent or the two callers double-publish.
         check("…guarded on an unrecorded size",
               md.contains("guard NativeMediaImageCache.shared.size(forSource: src) == nil,"))
 
-        // The branch must still RETURN the placeholder — the kick is additive,
-        // and pretending to know a height here would be the stale-height bug.
         check("the placeholder is still what this pass returns",
               md.contains("return CGRect(x: 0, y: 0, width: placeholderWidth, height: Self.placeholderHeight)"))
     }

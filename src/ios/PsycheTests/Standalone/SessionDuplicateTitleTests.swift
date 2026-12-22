@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [ISS-038] Duplicated sessions got the same title every time ("Foo (Copy)" x3)
-// and a copy of a copy stacked ("Foo (Copy) (Copy)"); the suffix was hard-coded
-// English in a Chinese UI. Reproduced on the vphone 2026-10-05.
-//
-//   [1] SessionDuplicateTitle (BEGIN/END block in SessionForkManager.swift),
-//       compiled as shipped: numbering, smallest free number, no stacking,
-//       look-alike titles, nil/blank, case / full-width / whitespace,
-//       cross-language words, long titles, 1000 copies, pathological titles.
-//   [2] Source guards: duplicateSession reads titles only, reserves its title
-//       before suspending, keeps the category / compact-marker copy, the
-//       suffix is a localized key of its own, forkSession is untouched.
-//
-// Run: swift SessionDuplicateTitleTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

@@ -1,13 +1,4 @@
 #!/usr/bin/env swift
-// [T-focus-refused-writes-back] The composer's focus sync is edge-triggered
-// (it acts only when the requested value changes). When it refused a focus
-// request because the page was being swiped/pushed away, it left
-// lastRequestedFocus = true and the binding true while the text view stayed
-// unfocused — so every later `inputFocused = true` changed nothing and never
-// fired: tap-to-focus, the slash button, edit-message and swipe-up-to-focus
-// were dead until the user tapped the text view itself.
-//
-// Run: swift FocusRefusedWriteBackTests.swift
 import Foundation
 
 var failures = 0
@@ -21,7 +12,6 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-// Model of the edge-triggered sync.
 struct Sync {
     var binding = false, last: Bool? = nil, focused = false, leaving = false, writeBack: Bool
     mutating func update() {
@@ -37,9 +27,9 @@ struct Sync {
 for writeBack in [false, true] {
     var s = Sync(writeBack: writeBack)
     s.leaving = true
-    s.binding = true; s.update()            // post-reply autofocus fires mid-push → refused
-    s.leaving = false                        // back on the chat
-    s.binding = true; s.update()            // user taps the input area
+    s.binding = true; s.update()
+    s.leaving = false
+    s.binding = true; s.update()
     if writeBack { check("NEW: a later focus request works", s.focused) }
     else { check("OLD: reproduces — later focus request is a no-op", !s.focused && s.binding) }
 }

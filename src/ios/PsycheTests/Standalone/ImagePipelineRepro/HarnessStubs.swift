@@ -1,6 +1,3 @@
-// [T-image-repro] Minimal stand-ins for app symbols the extracted production
-// code references but that have nothing to do with images. Compiled only into
-// the ImagePipelineReproTests harness (never into the app).
 import Foundation
 
 enum HarnessEnv {

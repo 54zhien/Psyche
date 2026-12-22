@@ -1,28 +1,4 @@
 #!/usr/bin/env swift
-// [T-openrouter-voice-catalog] Psyche#280 — OpenRouter voice models were
-// detected wrongly and routed to the wrong endpoints.
-//
-// Root cause:
-//   * OpenRouterModelsAPI fetched only GET /models, which lists chat models
-//     only. OpenRouter's 18 speech and 22 transcription models are listed
-//     solely by ?output_modalities=speech / ?output_modalities=transcription
-//     (live API, 2026-09-23: neither list shares an id with the default one).
-//   * The voice pickers keyed off raw audio bits, so they held only false
-//     positives: Muse Spark (a chat model that hears audio) as STT, Lyria (a
-//     music generator) as TTS.
-//   * OpenRouterVoiceProvider assumed /audio/speech does not exist, guessed
-//     transcription models from their names (10 of the 22 live ones match
-//     none of the words), and every 401 became "Invalid API key".
-//
-// Fix: fetch all three lists and tag each model with LLMModel.voiceRole
-// ("tts" / "stt" / "none"). Voice candidacy and routing then follow the tag;
-// untagged models (custom entries, other providers, older saves) keep the old
-// rules. OpenRouter 401s count as auth errors only when the body says so.
-//
-// Part 1 runs a port of the mechanism against the live fixture ids. Part 2
-// pins the port to the shipping Swift sources.
-//
-// Run: swift OpenRouterVoiceCatalogTests.swift
 import Foundation
 
 var failures = 0
@@ -31,7 +7,6 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
     else { print("  ❌ \(label) — expected \(expected), got \(actual)"); failures += 1 }
 }
 
-// ── Fixtures: live API, 2026-09-23 ─────
 
 let speechIds = [
     "deepgram/flux-tts:free", "fish-audio/s1", "fish-audio/s2-pro",
@@ -55,7 +30,6 @@ let transcriptionIds = [
     "openai/whisper-large-v3-turbo", "openai/whisper-1", "openai/gpt-4o-transcribe",
 ]
 
-// ── Part 1: port ─────────────────────────────────────────────────────────────
 
 struct Modality: OptionSet, Hashable {
     let rawValue: Int
@@ -124,8 +98,8 @@ func looksLikeChatAudio(_ modelId: String) -> Bool {
     return id.contains("gpt") || id.contains("openai")
 }
 
-/// The untagged fallback only needs "is this name a TTS name"; "tts" is the
-/// first TTS inference pattern, which is enough for the ids used below.
+/// The untagged fallback only needs "is this name a TTS name"; "tts" is the first TTS inference
+/// pattern, which is enough for the ids used below.
 func nameSaysTTS(_ id: String) -> Bool { id.lowercased().contains("tts") }
 
 func ttsRoute(modelId: String, model: Model?) -> TTSRoute {
@@ -162,7 +136,6 @@ func speechVoice(_ requested: String?, modelId: String) -> String? {
     return v
 }
 
-// Default-catalog entries as parsed (declared modalities).
 let museSpark = Model(id: "meta/muse-spark-1.3", modalityOverride: [.textInput, .imageInput, .audioInput, .textOutput])
 let lyria = Model(id: "google/lyria-3-pro-preview", modalityOverride: [.textInput, .imageInput, .textOutput, .audioOutput])
 let gptAudio = Model(id: "openai/gpt-audio", modalityOverride: [.textInput, .audioInput, .textOutput, .audioOutput])
@@ -170,7 +143,6 @@ let gptAudioMini = Model(id: "openai/gpt-audio-mini", modalityOverride: [.textIn
 let gemini = Model(id: "google/gemini-3.6-flash", modalityOverride: [.textInput, .imageInput, .audioInput, .textOutput])
 let chatModels = [museSpark, lyria, gptAudio, gptAudioMini, gemini]
 
-// The filtered lists declare "speech"/"transcription", which parse to no audio bit.
 let catalog = mergeVoiceCatalogs(
     defaultModels: chatModels,
     speech: speechIds.map { Model(id: $0, modalityOverride: nil) },
@@ -250,7 +222,6 @@ check("401 with another message → NOT auth (message surfaces)",
 check("401 with no body → NOT auth", isAuthFailureBody(status: 401, body: nil), false)
 check("500 mentioning the phrase → NOT auth", isAuthFailureBody(status: 500, body: "User not found"), false)
 
-// ── Part 2: the shipping sources carry the ported code ───────────────────────
 
 let repo = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent()

@@ -174,7 +174,6 @@ enum ModelProtocolFilterChecks {
             expect(runStatus == 0, "ModelListParsing runtime checks failed:\n\(runOut)")
         }
 
-        // Source-level wiring checks
         expect(apiSrc.contains("expectedProtocol: ModelListParsing.EndpointProtocol? = nil"),
                "OpenAIModelsAPI.fetchModels accepts defaulted expectedProtocol")
         expect(apiSrc.contains("ModelListParsing.isCompatible(entry: item, with: expectedProtocol)"),

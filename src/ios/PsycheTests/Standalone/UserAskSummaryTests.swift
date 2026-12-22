@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-thumbnail] The mini preview tile above the composer (and the
-// tool sheet behind it) showed a user_ask with no title and its raw output:
-// "Tool: user_ask" while waiting, the result JSON once answered. It now shows
-// "Question for you" and one readable row per question.
-//
-//   [1] the shipping UserAskSummary + UserAskTypography blocks
-//       (UserAskCardView.swift), compiled with the real UserAskParser /
-//       statuses (UserAskCore) and the six FontScaleLevel multipliers:
-//       topics, values per status, pending / not-asked rows, row capacity
-//       and "+N" overflow at every font step
-//   [2] source guards: the tile and the sheet route user_ask to the summary
-//       ahead of the snapshot branches; the other tools' tiles are untouched;
-//       every string is an existing catalog key
-//
-// Run: swift UserAskSummaryTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -173,7 +158,6 @@ check("timeout keeps a submitted answer, the rest read Timed out (muted)",
 check("a question without a result entry reads Skipped",
       r["dismissed_short"] == "存活上限|Skipped|m;How long shoul…|Skipped|m;推送|Skipped|m")
 check("unavailable → Could not ask", r["unavailable"] == "推送|Could not ask|m")
-// [T-user-ask-tile-rich] the tile is a miniature of the card
 check("tile, pending confirm: card title + header, progress, the command, the impact (newlines flattened)",
       r["tile.confirm"] == "Needs your approval · 警告|1/2|C:rm -rf /tmp/demo/*/2;I:删除 12 个临时文件 可以重新生成/2")
 check("tile, pending high-risk confirm: its own title, no impact line when there is none",
@@ -217,8 +201,6 @@ check("the tool sheet shows the same digest first",
 let summaryKeys = ["Answered", "Left to Psyche", "Allow", "Cancel", "Timed out", "Skipped", "Could not ask",
                    "Waiting for your answer…", "Question for you", "Question not sent", "Question not sent (%lld times)",
                    "Details missing; the assistant will retry or ask in text"]
-// The committed catalog: another session's uncommitted reformat of the
-// working-tree file may predate these keys.
 func committedCatalog() -> String {
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
     p.arguments = ["-C", iosRoot.path, "show", "HEAD:src/ios/Localizable.xcstrings"]

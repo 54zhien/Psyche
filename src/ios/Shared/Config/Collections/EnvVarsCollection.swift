@@ -1,21 +1,12 @@
 import Foundation
 
-/// Exposes EnvVarStore entries under `envvars.<key>.…`.
-///
-/// IMPORTANT: values are NEVER exposed — neither read nor write here.
-/// The agent can list keys, attach a note, or remove a variable, but
-/// the actual secret only ever moves through Keychain and the user-
-/// facing UI. Adding a variable goes through this collection too, but
-/// the agent must use the existing
-/// `psyche://settings/environments?create_key=…` deep link if it wants
-/// the user to populate the value — there's no programmatic write
-/// path that accepts a value.
+/// Exposes EnvVarStore entries under `envvars.<key>.
 @MainActor
 struct EnvVarsCollection: ConfigCollection {
     let basePath = "envvars"
     let displayName = "Environment variables"
     let description = "Metadata only — values are stored in Keychain and never exposed."
-    var addable: Bool { false }      // adding requires a value, which we never accept
+    var addable: Bool { false }
     var removable: Bool { true }
     let risk: ConfigRisk = .sensitive
 
@@ -31,8 +22,6 @@ struct EnvVarsCollection: ConfigCollection {
             createdAtField(for: id),
             noteField(for: id),
             enabledField(for: id),
-            // Hidden guard: an agent attempting to read or write the
-            // value gets a precise permission_denied.
             HiddenField(
                 path: "envvars.\(id).value",
                 displayName: "Value",
@@ -54,9 +43,6 @@ struct EnvVarsCollection: ConfigCollection {
     }
 
     // MARK: [T-config-readable] Readable descriptions
-    //
-    // Only the variable NAME ever appears; there is no code path here that can
-    // reach a value (values live in Keychain and psyche-config never reads them).
 
     let readableSubjectFormat = "Environment variable $%1$@ – %2$@"
 
@@ -89,10 +75,8 @@ struct EnvVarsCollection: ConfigCollection {
         )
     }
 
-    /// [T-envvar-disable] Sensitive: enabling a variable puts its secret
-    /// back into every shell the agent runs, so a write goes through the
-    /// user's confirmation sheet ("Enabled" / "Disabled (environment
-    /// variable)" are localized; the latter reads 已禁用 in zh-Hans).
+    /// Sensitive: enabling a variable puts its secret back into every shell the agent runs, so a write goes
+    /// through the user's confirmation sheet ("Enabled" / "Disabled (environment variable)" are localized.
     private func enabledField(for key: String) -> ConfigField {
         ClosureField(
             path: "envvars.\(key).enabled",
@@ -128,9 +112,6 @@ struct EnvVarsCollection: ConfigCollection {
             writer: { [self] v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
                 guard let e = entry(key) else { throw ConfigError.unknownPath("envvars.\(key)") }
-                // updateNote bypasses the value-aware update path so
-                // we never need to read or rewrite the Keychain
-                // secret to change a description.
                 EnvVarStore.shared.updateNote(id: e.id, note: s)
             }
         )

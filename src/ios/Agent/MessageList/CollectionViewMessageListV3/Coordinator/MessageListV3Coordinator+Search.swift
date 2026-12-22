@@ -1,24 +1,6 @@
 //
 //  MessageListV3Coordinator+Search.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  [T-in-chat-search] Bringing a search result into view: find its row,
-//  open the folded tool run it sits in, scroll, then correct once the rows
-//  around it have measured.
-//
-//  Navigation is a reading action. It never sets `.autoScrolling`; when the
-//  list was following the bottom it moves to `.userBrowsing` exactly as a
-//  finger drag would (`scrollViewWillBeginDragging`), because a list left in
-//  `.autoScrolling` re-pins to the bottom on the next streamed token and the
-//  result would be scrolled away under the user.
-//
-//  Highlights are not drawn from here: cells observe them on their own (see
-//  Search/ChatSearchHighlights.swift), so stepping between results costs no
-//  reconfigure, no height-cache change and no re-measure.
-//
-//  Seam: one `extension CollectionViewMessageListV3.Coordinator`.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import SwiftUI
@@ -41,10 +23,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// Bottom inset while searching: just breathing room, no composer.
         static let searchBottomInset: CGFloat = 8
 
-        /// The search bar opened or closed. While it is open the hidden
-        /// composer's inset goes back to the list (on the bottom-most screen
-        /// the last rows move down into that space; elsewhere nothing moves);
-        /// on close the inset returns without moving the content.
+        /// The search bar opened or closed.
         func setSearchHidesComposer(_ hidden: Bool) {
             guard hidden != searchHidesComposer else { return }
             searchHidesComposer = hidden
@@ -65,9 +44,6 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         /// Opens the folded run holding `blockId`, if it is folded and closed.
-        /// Unlike `toggleToolGroup` it does not pin the run's row to where it
-        /// was on screen - the search scrolls to the member right after.
-        /// Leaving search does not fold it back.
         @discardableResult
         func expandToolGroupForSearch(messageId: UUID, blockId: UUID) -> Bool {
             guard let vm,
@@ -75,8 +51,6 @@ extension CollectionViewMessageListV3.Coordinator {
                   !expandedToolGroups.contains(run.key) else { return false }
             expandedToolGroups.insert(run.key)
             applySnapshot(messages: vm.messages, caller: "search")
-            // The group row's chevron flips: re-render that one row, as the
-            // tap toggle does.
             if let ds = dataSource, let layout = viewController?.messageListLayout,
                let cv = viewController?.collectionView {
                 let groupItem = MessageListItem.toolGroup(run.messageId, run.firstBlockId)
@@ -100,8 +74,6 @@ extension CollectionViewMessageListV3.Coordinator {
             let snapshot = ds.snapshot()
             var item = Self.searchItem(for: match)
             if snapshot.indexOfItem(item) == nil {
-                // Not a row of its own right now (e.g. the footer was not
-                // emitted): fall back to the message's first row.
                 guard let first = snapshot.itemIdentifiers.first(where: { Self.messageId(of: $0) == match.key.messageId }) else {
                     AppLogger(category: "ChatSearch").warning("[ChatSearch] no row for message \(match.key.messageId.uuidString.prefix(8))")
                     return
@@ -112,7 +84,6 @@ extension CollectionViewMessageListV3.Coordinator {
             let ip = IndexPath(item: idx, section: 0)
 
             if scrollMode == .autoScrolling {
-                // See the file header: same transition a drag makes.
                 scrollMode = .userBrowsing
             }
             clampAfterSessionLoad = false
@@ -124,9 +95,6 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             placeSearchMatch(match, at: ip)
             syncScrollFlags()
-            // Rows that just came on screen measure on the next passes and can
-            // push the result off its spot; correct twice (estimate drift is
-            // largest right after a long jump). A finger on the list wins.
             DispatchQueue.main.async { [weak self] in
                 guard let self, vm.chatSearch.currentMatch == match, !cv.isTracking else { return }
                 self.placeSearchMatch(match, at: ip, item: item)
@@ -139,9 +107,8 @@ extension CollectionViewMessageListV3.Coordinator {
             }
         }
 
-        /// The list changed width (rotation, Split View): every row re-flows
-        /// and the offset no longer points at the same content, so bring the
-        /// current result back once the new layout has settled.
+        /// The list changed width (rotation, Split View): every row re-flows and the offset no longer points at
+        /// the same content, so bring the current result back once the new layout has settled.
         func keepSearchMatchAfterWidthChange() {
             guard let vm, vm.chatSearch.isActive, let match = vm.chatSearch.currentMatch else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -159,9 +126,8 @@ extension CollectionViewMessageListV3.Coordinator {
             return height > 40 ? (top, height) : nil
         }
 
-        /// Where the match is, in content coordinates: the exact line for an
-        /// assistant text block, otherwise the row (or, for a row taller than
-        /// the screen, an estimate of the line from the match's position in
+        /// Where the match is, in content coordinates: the exact line for an assistant text block, otherwise
+        /// the row (or, for a row taller than the screen, an estimate of the line from the match's position in
         /// the text).
         private func searchMatchContentRect(_ match: ChatSearchMatch, at ip: IndexPath) -> CGRect? {
             guard let cv = viewController?.collectionView,
@@ -177,8 +143,8 @@ extension CollectionViewMessageListV3.Coordinator {
             return CGRect(x: frame.minX, y: y - 12, width: frame.width, height: 24)
         }
 
-        /// How far into its text the match starts (0...1), for tall rows the
-        /// list cannot locate exactly (a long pasted user message).
+        /// How far into its text the match starts (0...1), for tall rows the list cannot locate exactly (a long
+        /// pasted user message).
         private func searchMatchFraction(_ match: ChatSearchMatch) -> CGFloat? {
             guard let vm, match.key.blockId == nil, match.key.field == .body,
                   let message = vm.messages.first(where: { $0.id == match.key.messageId }),
@@ -198,11 +164,9 @@ extension CollectionViewMessageListV3.Coordinator {
             return rect.minY >= band.top + margin && rect.maxY <= band.top + band.height - margin
         }
 
-        /// Puts the match a third of the way down the visible band, unless it
-        /// is already comfortably on screen.
+        /// Puts the match a third of the way down the visible band, unless it is already comfortably on screen.
         private func placeSearchMatch(_ match: ChatSearchMatch, at ipHint: IndexPath, item: MessageListItem? = nil) {
             guard let cv = viewController?.collectionView, let ds = dataSource else { return }
-            // Indices move when rows are inserted above; re-resolve.
             var ip = ipHint
             if let item, let idx = ds.snapshot().indexOfItem(item) { ip = IndexPath(item: idx, section: 0) }
             guard let rect = searchMatchContentRect(match, at: ip), let band = visibleContentBand() else { return }

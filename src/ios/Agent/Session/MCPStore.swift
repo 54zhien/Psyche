@@ -1,19 +1,6 @@
 //
 //  MCPStore.swift
-//  PsycheApp
-//
-//  Manages MCP (Model Context Protocol) server configurations: CRUD, JSON
-//  import, per-session overrides, and Top-20 system-prompt injection.
-//
-//  The server list lives in PsycheConfig/mcp-servers/servers.json (mcpServers
-//  object form, Claude-Desktop compatible), bind-mounted into the guest at
-//  /var/psyche/mcp-servers — the SAME file the in-guest `psyche-mcp-cli`
-//  reads/writes, so the two co-read/write it. Session-override metadata reuses
-//  the skills.db SQLite file via an `mcp_session_overrides` table (mirrors
-//  SkillStore's session_skill_overrides).
-//
-//  Mirrors SkillStore.swift in structure intentionally — MCP is the sibling
-//  "integrations" module to Skills.
+//  Psyche
 //
 
 import Foundation
@@ -22,40 +9,24 @@ import SQLite3
 // MARK: - MCP Server Model
 
 /// One MCP server entry. `id` is the server name (the key under `mcpServers`).
-/// HTTP transport uses url+headers; STDIO uses command+args+env.
 struct MCPServerConfig: Codable, Identifiable, Hashable {
-    var id: String          // servers.json key (server name)
+    var id: String
     var note: String?
-    var enabled: Bool       // default true
-    /// Epoch seconds when this server was first added. Drives the Top-20
-    /// prompt-selection sort (createdAt desc). Optional in the on-disk schema:
-    /// a peer/CLI on an older build won't write it, in which case MCPStore
-    /// assigns a stable value on first sight (see readServersFromDisk).
-    /// [T-mcp-review-fixes-ios]
+    var enabled: Bool
+    /// Epoch seconds when this server was first added.
     var createdAt: Double?
-    /// Epoch seconds of the last semantic edit to this entry — the per-server
-    /// LWW clock for iCloud sync (MCPServerItem records). Stamped by every
-    /// in-app mutation; CLI-authored edits get stamped when the external-edit
-    /// scan detects a content change. Optional in the on-disk schema (older
-    /// builds / CLI never write it); falls back to createdAt / file mtime.
-    /// [T-mcp-per-server-sync]
+    /// Epoch seconds of the last semantic edit to this entry - the per-server LWW clock for iCloud sync
+    /// (MCPServerItem records).
     var updatedAt: Double?
-    // HTTP transport
     var url: String?
     var headers: [String: String]?
-    /// [T-mcp-static-oauth] Non-secret OAuth config (mode/clientId/endpoints/
-    /// scopes). Secrets (client secret, tokens) live in the Keychain via
-    /// MCPOAuthController; this struct is safe to sync in servers.json.
+    /// Non-secret OAuth config (mode/clientId/endpoints/ scopes).
     var oauth: MCPOAuthConfig?
-    // STDIO transport
     var command: String?
     var args: [String]?
     var env: [String: String]?
-    /// Per-server startup/handshake timeout in seconds for a STDIO server's
-    /// first MCP `initialize` (Psyche config, not MCP protocol). Enforcement
-    /// lives entirely in the in-guest `psyche-mcp-cli` daemon; the native layer
-    /// only round-trips the field so an edit/import/export never drops it.
-    /// Optional: absent means the daemon default (60s). [T-mcp-startup-timeout]
+    /// Per-server startup/handshake timeout in seconds for a STDIO server's first MCP `initialize` (Psyche
+    /// config, not MCP protocol).
     var startupTimeoutSeconds: Int?
 
     var isHTTP: Bool { !(url?.isEmpty ?? true) }
@@ -86,8 +57,7 @@ final class MCPStore: ObservableObject {
     private let fm = FileManager.default
     private var db: OpaquePointer?
 
-    /// Top-N MCP servers disclosed in the system prompt (mirrors
-    /// SkillStore.maxSkillMetadataCount = 20).
+    /// Top-N MCP servers disclosed in the system prompt (mirrors SkillStore.maxSkillMetadataCount = 20).
     private static let maxMetadataCount = 20
 
     private static let SQLITE_TRANSIENT_DB = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -105,36 +75,24 @@ final class MCPStore: ObservableObject {
 
     // MARK: - Paths
 
-    /// Host path of the guest's /var/psyche/mcp-servers/servers.json. Lives in
-    /// the PsycheConfig persistent dir (same mechanism as skills/shared/memory:
-    /// the guest path is a bind mount / symlink onto this dir — see the static
-    /// mount tables in ISHExecutionCoordinator.performMount and
-    /// ensurePsycheSymlinks). NOT psycheAppGroupRoot: servers.json carries
-    /// credentials and must never surface in iOS Files.
+    /// Host path of the guest's /var/psyche/mcp-servers/servers.json.
     private var serversFileURL: URL { Self.syncFileURL }
 
-    /// Host path of the guest's servers.json, as a static for the sync layer
-    /// (P4) which runs off the MainActor. Same file as `serversFileURL`.
+    /// Host path of the guest's servers.json, as a static for the sync layer (P4) which runs off the
+    /// MainActor.
     nonisolated static var syncFileURL: URL {
         AIChatViewModel.psycheMcpServersPersistentDir.appendingPathComponent("servers.json")
     }
 
-    /// Pre-mount-mechanism location: a real file inside the rootfs data tree
-    /// (invisible to the guest unless registered in fakefs meta.db — the bug
-    /// that motivated the move). Kept only for one-time migration.
+    /// Pre-mount-mechanism location: a real file inside the rootfs data tree (invisible to the guest unless
+    /// registered in fakefs meta.db - the bug that motivated the move).
     nonisolated private static var legacyServersFileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("alpine-rootfs/data/var/psyche/mcp-servers", isDirectory: true)
             .appendingPathComponent("servers.json")
     }
 
-    /// One-time migration of servers.json from the rootfs data tree into the
-    /// PsycheConfig persistent dir. Runs before load() on every launch; no-op
-    /// once migrated. Guards with lstat: after the mount layer has run, the
-    /// old parent is a symlink onto the NEW dir, and copying through it would
-    /// be self-copy. copyItem preserves the modification date, which is the
-    /// sync layer's LWW clock — a migrated file must not look like a fresh
-    /// local edit.
+    /// One-time migration of servers.json from the rootfs data tree into the PsycheConfig persistent dir.
     nonisolated private static func migrateLegacyServersFile() {
         let logger = AppLogger(category: "MCPStore")
         let fm = FileManager.default
@@ -162,9 +120,6 @@ final class MCPStore: ObservableObject {
             try fm.createDirectory(at: newURL.deletingLastPathComponent(),
                                    withIntermediateDirectories: true)
             try fm.copyItem(at: oldURL, to: newURL)
-            // Remove the old file so the mount layer's real-dir migration
-            // doesn't find a stale duplicate; the dir itself is replaced with
-            // a symlink by ensurePsycheSymlinks/performMount.
             try? fm.removeItem(at: oldURL)
             let attrs = (try? fm.attributesOfItem(atPath: newURL.path)) ?? [:]
             let size = attrs[.size] as? Int ?? 0
@@ -175,8 +130,8 @@ final class MCPStore: ObservableObject {
         }
     }
 
-    /// Local file mtime of servers.json (epoch), or nil if absent — fallback
-    /// clock for entries that predate the per-entry updatedAt field.
+    /// Local file mtime of servers.json (epoch), or nil if absent - fallback clock for entries that predate
+    /// the per-entry updatedAt field.
     nonisolated static func localMTime() -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: syncFileURL.path)[.modificationDate]) as? Date
     }
@@ -243,25 +198,25 @@ final class MCPStore: ObservableObject {
 
     // MARK: - servers.json (co-read/write with psyche-mcp-cli)
 
-    /// The on-disk JSON shape: { "mcpServers": { "<name>": {...} } }
+    /// The on-disk JSON shape: { "mcpServers": { "<name>": {...}.
     private struct ServersFile: Codable {
         var mcpServers: [String: ServerEntry]
     }
 
-    /// A single server entry as stored on disk. `enabled` is optional in the
-    /// file (defaults to true) so externally-authored configs parse.
+    /// A single server entry as stored on disk. `enabled` is optional in the file (defaults to true) so
+    /// externally-authored configs parse.
     private struct ServerEntry: Codable {
         var note: String?
         var enabled: Bool?
-        var createdAt: Double?   // epoch seconds; optional for old/CLI-authored entries
-        var updatedAt: Double?   // epoch seconds; per-server sync LWW clock [T-mcp-per-server-sync]
+        var createdAt: Double?
+        var updatedAt: Double?
         var url: String?
         var headers: [String: String]?
-        var oauth: MCPOAuthConfig?        // [T-mcp-static-oauth] non-secret oauth config
+        var oauth: MCPOAuthConfig?
         var command: String?
         var args: [String]?
         var env: [String: String]?
-        var startupTimeoutSeconds: Int?   // Psyche STDIO startup timeout; round-tripped verbatim
+        var startupTimeoutSeconds: Int?
     }
 
     func load() {
@@ -273,12 +228,6 @@ final class MCPStore: ObservableObject {
             AppLogger(category: "MCPStore").info("[Load] no servers.json at \(serversFileURL.path)")
             return []
         }
-        // [T-mcp-review-fixes-ios] FIX 1: per-entry decode tolerance. Read the
-        // mcpServers object as a raw [name: Any] map via JSONSerialization, then
-        // decode each entry INDIVIDUALLY in its own do/catch — one malformed
-        // entry (e.g. args as a string, or a non-object value) is skipped +
-        // logged instead of throwing out the whole list and blanking the UI.
-        // Matches Android's leniency.
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawServers = root["mcpServers"] as? [String: Any] else {
             return []
@@ -288,9 +237,6 @@ final class MCPStore: ObservableObject {
         let decoder = JSONDecoder()
         var configs: [MCPServerConfig] = []
         var assignedCreatedAt = false
-        // [T-mcp-review-fixes-ios] FIX 2: stable createdAt. An entry without
-        // createdAt (older build / CLI-added) gets a stable value assigned ONCE
-        // on first sight and persisted back, so it doesn't churn on every read.
         let now = Date().timeIntervalSince1970
         for (name, rawEntry) in rawServers.sorted(by: { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }) {
             do {
@@ -322,10 +268,6 @@ final class MCPStore: ObservableObject {
             }
         }
 
-        // Persist the stable-assigned createdAt back to disk ONCE so subsequent
-        // reads don't re-stamp (and so peers converge on the same value via the
-        // whole-file LWW sync). Done after building `configs` to avoid mutating
-        // `servers` mid-read; save() reads from the assigned configs.
         if assignedCreatedAt {
             servers = configs
             save()
@@ -361,8 +303,6 @@ final class MCPStore: ObservableObject {
         do {
             try fm.createDirectory(at: serversFileURL.deletingLastPathComponent(),
                                    withIntermediateDirectories: true)
-            // Atomic write so a concurrent reader (CLI / agent) never sees a
-            // half-written file.
             try data.write(to: serversFileURL, options: .atomic)
             AppLogger(category: "MCPStore").info("[Save] wrote \(servers.count) server(s), \(data.count) bytes to \(serversFileURL.path)")
         } catch {
@@ -370,11 +310,8 @@ final class MCPStore: ObservableObject {
         }
     }
 
-    /// Export a single server as standard, importable `mcpServers` JSON
-    /// (`{"mcpServers": { <id>: { … } }}`). Values (headers / env / url) are kept
-    /// verbatim, including literal tokens or $$VAR references. `createdAt` is
-    /// internal bookkeeping and is omitted; the object is a valid subset that
-    /// parseImport round-trips. Returns nil only if encoding fails.
+    /// Export a single server as standard, importable `mcpServers` JSON (`{"mcpServers": { <id>: { … }
+    /// }}`).
     func exportServerJSON(_ server: MCPServerConfig) -> String? {
         let entry = ServerEntry(
             note: server.note,
@@ -403,14 +340,11 @@ final class MCPStore: ObservableObject {
 
     func add(_ server: MCPServerConfig) {
         var server = server
-        server.updatedAt = Date().timeIntervalSince1970   // per-server LWW clock
+        server.updatedAt = Date().timeIntervalSince1970
         if let idx = servers.firstIndex(where: { $0.id == server.id }) {
-            // [T-mcp-review-fixes-ios] Never overwrite an existing createdAt on
-            // update — preserve the original add-time so Top-20 ordering is stable.
             server.createdAt = servers[idx].createdAt ?? server.createdAt ?? Date().timeIntervalSince1970
-            servers[idx] = server   // overwrite (LWW on name collision)
+            servers[idx] = server
         } else {
-            // New server: stamp createdAt = now if the caller didn't set one.
             if server.createdAt == nil { server.createdAt = Date().timeIntervalSince1970 }
             servers.append(server)
         }
@@ -427,8 +361,6 @@ final class MCPStore: ObservableObject {
         servers.removeAll { $0.id == id }
         save()
         noteSyncedLocalDeletion(names: [id])
-        // [T-mcp-static-oauth] Drop the server's OAuth credentials + guest
-        // bridge file with it.
         MCPOAuthController.purge(server: id)
     }
 
@@ -456,12 +388,7 @@ final class MCPStore: ObservableObject {
         }
     }
 
-    /// Parse pasted JSON into server configs WITHOUT persisting. Caller previews
-    /// then commits via `commitImport`. Accepts (in priority order):
-    ///   1. { "mcpServers": { "name": {...} } }      — standard Claude-Desktop
-    ///   2. { "name": { "command"|"url": ... } }     — object key = server name
-    ///   3. { "command": "npx", ... }                — single entry (name TBD)
-    /// A `disabled: true` field maps to `enabled: false`.
+    /// Parse pasted JSON into server configs WITHOUT persisting.
     func parseImport(_ text: String) throws -> [MCPServerConfig] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ImportError.empty }
@@ -473,18 +400,14 @@ final class MCPStore: ObservableObject {
         var result: [MCPServerConfig] = []
 
         if let wrapped = root["mcpServers"] as? [String: Any] {
-            // Form 1
             for (name, value) in wrapped {
                 if let obj = value as? [String: Any] {
                     result.append(serverConfig(name: name, from: obj))
                 }
             }
         } else if root["command"] != nil || root["url"] != nil {
-            // Form 3 — single entry, no name in the JSON; use a placeholder the
-            // user renames in the preview/form.
             result.append(serverConfig(name: root["name"] as? String ?? "new-server", from: root))
         } else {
-            // Form 2 — top-level keys are server names.
             for (name, value) in root {
                 if let obj = value as? [String: Any], obj["command"] != nil || obj["url"] != nil {
                     result.append(serverConfig(name: name, from: obj))
@@ -503,8 +426,6 @@ final class MCPStore: ObservableObject {
             var server = server
             server.updatedAt = now
             if let idx = servers.firstIndex(where: { $0.id == server.id }) {
-                // [T-mcp-review-fixes-ios] Preserve the original createdAt on
-                // overwrite; never re-stamp an existing server.
                 server.createdAt = servers[idx].createdAt ?? server.createdAt ?? now
                 servers[idx] = server
             } else {
@@ -526,7 +447,6 @@ final class MCPStore: ObservableObject {
     }
 
     private func serverConfig(name: String, from obj: [String: Any]) -> MCPServerConfig {
-        // `disabled: true` → enabled: false; otherwise honour `enabled` (default true).
         let enabled: Bool
         if let disabled = obj["disabled"] as? Bool {
             enabled = !disabled
@@ -547,16 +467,13 @@ final class MCPStore: ObservableObject {
         )
     }
 
-    /// Read a STDIO startup timeout from imported JSON, honouring the same
-    /// primary-field-then-alias priority as the in-guest CLI so a config
-    /// migrated from another MCP client keeps its value. Enforcement/validation
-    /// is the daemon's job; here we only preserve an integer if one is present.
-    /// [T-mcp-startup-timeout]
+    /// Read a STDIO startup timeout from imported JSON, honouring the same primary-field-then-alias
+    /// priority as the in-guest CLI so a config migrated from another MCP client keeps its value.
     private static let startupTimeoutKeys = [
         "startupTimeoutSeconds", "startup_timeout_sec", "startupTimeout",
         "handshakeTimeout", "initializeTimeout",
     ]
-    /// [T-mcp-static-oauth] Parse an `oauth` object from imported JSON.
+    /// Parse an `oauth` object from imported JSON.
     private static func oauthConfig(from obj: [String: Any]?) -> MCPOAuthConfig? {
         guard let obj else { return nil }
         var cfg = MCPOAuthConfig()
@@ -599,29 +516,21 @@ final class MCPStore: ObservableObject {
 
     // MARK: - System-prompt injection (Top 20)
 
-    /// Build the MCP system-prompt snippet for a session, or nil when no server
-    /// is enabled (no injection). Discloses the Top-20 enabled-and-not-session-
-    /// disabled servers, sorted by createdAt DESC (most-recently-added first),
-    /// name as tiebreak. Note is truncated to the same cap as Skill descriptions
-    /// (200 chars). [T-mcp-review-fixes-ios] Unified with Android on createdAt-desc.
+    /// Build the MCP system-prompt snippet for a session, or nil when no server is enabled (no injection).
     func systemPromptSnippet(for sessionId: String, allowedServerIds: Set<String>? = nil) -> String? {
         let enabled = servers.filter { server in
             guard isEnabledForSession(server.id, sessionId: sessionId) else { return false }
-            // [WP-4] A Bot with an allowlist only ever sees the listed servers.
             if let allowed = allowedServerIds { return allowed.contains(server.id) }
             return true
         }
         guard !enabled.isEmpty else { return nil }
 
-        // Sort by createdAt desc, name asc as tiebreak, then take Top-N. Missing
-        // createdAt sorts oldest (0) — but readServersFromDisk stable-assigns one
-        // on first sight, so this is only a transient fallback.
         let selected = enabled.sorted { a, b in
             let ca = a.createdAt ?? 0, cb = b.createdAt ?? 0
             if ca != cb { return ca > cb }
             return a.id.localizedCaseInsensitiveCompare(b.id) == .orderedAscending
         }.prefix(Self.maxMetadataCount)
-        let maxNoteLength = 200   // same cap as SkillStore.skillPromptFragment
+        let maxNoteLength = 200
 
         var lines = "Available MCP Servers (use psyche-mcp-cli to discover and call):\n"
         for s in selected {
@@ -637,8 +546,6 @@ final class MCPStore: ObservableObject {
         }
         lines += "\nTo use: run `psyche-mcp-cli tools <server>` to see available tools,\n"
         lines += "then `psyche-mcp-cli call <server> <tool> [args]` to invoke."
-        // Agent-facing guidance on the runtime env placeholder; English-only,
-        // not localized (this is prompt text, never shown in the UI).
         lines += "\nWhen adding or modifying an MCP server config (via psyche-mcp-cli add / the UI), use $$VARNAME in env/headers/url values as a placeholder resolved at runtime from the system/App environment variables — do not hardcode secrets; reference an existing App environment variable as $$NAME."
         return lines
     }
@@ -666,15 +573,10 @@ final class MCPStore: ObservableObject {
         }
     }
 
-    /// Force-reconnect + re-list a server's tools via the in-guest CLI
-    /// (`psyche-mcp-cli refresh <name>`), so tools the remote added after the
-    /// last connect show up without restarting anything. The synthetic
-    /// sessionId gives the coordinator a mount context; the static mount layer
-    /// it initializes includes /var/psyche/mcp-servers.
+    /// Force-reconnect + re-list a server's tools via the in-guest CLI (`psyche-mcp-cli refresh <name>`),
+    /// so tools the remote added after the last connect show up without restarting anything.
     func refreshTools(server: String) async throws -> [MCPToolInfo] {
         guard ISHKernel.shared.isBooted else { throw ToolsRefreshError.kernelNotBooted }
-        // Shell-quote the name defensively (names are also file keys, but a
-        // space or quote must not break the command line).
         let quoted = "'" + server.replacingOccurrences(of: "'", with: "'\\''") + "'"
         let result = try await ISHExecutionCoordinator.shared.execute(
             sessionId: "mcp-settings",
@@ -683,8 +585,6 @@ final class MCPStore: ObservableObject {
             lineCallback: { _ in },
             pidCallback: { _ in }
         )
-        // stdout is one JSON envelope line; tolerate stray non-JSON lines
-        // (wrapper noise) by scanning for the first parseable object.
         for line in result.output.split(separator: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard trimmed.hasPrefix("{"), let data = trimmed.data(using: .utf8),
@@ -703,17 +603,9 @@ final class MCPStore: ObservableObject {
     }
 
     // MARK: - iCloud sync (per-server MCPServerItem records) [T-mcp-per-server-sync]
-    //
-    // One CK record per server (recordName = server name). Local mutations
-    // mark per-server dirty rows event-driven; CLI/in-guest edits are caught
-    // by the fingerprint scan below (SyncDirtyScanner triggers it on mtime
-    // change). Inbound applies update the fingerprint WITHOUT marking dirty,
-    // so a received record never echoes back with a fresh clock.
 
-    /// Persisted semantic fingerprints of the last state the sync layer has
-    /// acknowledged, keyed by server name. UserDefaults (tiny payload). Used
-    /// to (a) detect CLI-authored edits that bypassed the CRUD paths and
-    /// (b) suppress echo re-pushes after an inbound apply.
+    /// Persisted semantic fingerprints of the last state the sync layer has acknowledged, keyed by server
+    /// name.
     nonisolated private static let fingerprintsKey = "cloudSync.mcp.syncFingerprints"
 
     nonisolated private static func loadFingerprints() -> [String: String] {
@@ -724,10 +616,8 @@ final class MCPStore: ObservableObject {
         UserDefaults.standard.set(fp, forKey: fingerprintsKey)
     }
 
-    /// Semantic content hash of an entry — everything the user cares about,
-    /// EXCLUDING the bookkeeping clocks (createdAt/updatedAt). The clocks
-    /// must not participate: a re-stamp would otherwise change the
-    /// fingerprint and re-trigger the external-edit scan forever.
+    /// Semantic content hash of an entry - everything the user cares about, EXCLUDING the bookkeeping
+    /// clocks (createdAt/updatedAt).
     private static func semanticFingerprint(_ s: MCPServerConfig) -> String {
         var obj: [String: Any] = ["enabled": s.enabled]
         if let v = s.note { obj["note"] = v }
@@ -737,8 +627,6 @@ final class MCPStore: ObservableObject {
         if let v = s.args { obj["args"] = v }
         if let v = s.env { obj["env"] = v }
         if let v = s.startupTimeoutSeconds { obj["startupTimeoutSeconds"] = v }
-        // [T-mcp-static-oauth] OAuth config is semantic content: an endpoint /
-        // clientId edit must re-sync (and re-push) the entry.
         if let o = s.oauth {
             obj["oauth"] = ["mode": o.mode, "clientId": o.clientId,
                             "authorizationEndpoint": o.authorizationEndpoint,
@@ -749,8 +637,7 @@ final class MCPStore: ObservableObject {
         return String(data: data, encoding: .utf8) ?? ""
     }
 
-    /// Record a local mutation: refresh fingerprints and queue per-server
-    /// upsert dirty rows.
+    /// Record a local mutation: refresh fingerprints and queue per-server upsert dirty rows.
     private func noteSyncedLocalChange(names: [String]) {
         var fp = Self.loadFingerprints()
         for name in names {
@@ -762,9 +649,9 @@ final class MCPStore: ObservableObject {
         Self.saveFingerprints(fp)
     }
 
-    /// Record a local deletion: drop the fingerprint and queue an op=delete
-    /// dirty row (peers hard-delete via the deletionApplier; the tombstone
-    /// guard in markDirty prevents resurrection by a racing re-fetch).
+    /// Record a local deletion: drop the fingerprint and queue an op=delete dirty row (peers hard-delete
+    /// via the deletionApplier; the tombstone guard in markDirty prevents resurrection by a racing
+    /// re-fetch).
     private func noteSyncedLocalDeletion(names: [String]) {
         var fp = Self.loadFingerprints()
         for name in names {
@@ -775,9 +662,6 @@ final class MCPStore: ObservableObject {
     }
 
     private func markServerDirty(name: String, operation: String) {
-        // CK recordNames cannot start with an underscore. Server names are
-        // user/CLI-authored; skip cloud sync for the (rare) invalid ones
-        // rather than failing the push loop.
         guard !name.hasPrefix("_"), name.utf8.count <= 200 else {
             AppLogger(category: "MCPStore").warning("[Sync] skip '\(name)': not a valid CK recordName")
             return
@@ -789,11 +673,9 @@ final class MCPStore: ObservableObject {
         ) }
     }
 
-    /// Full ServerEntry JSON for the sync builder (verbatim round-trip shape,
-    /// same encoder settings as save()). nil when the server doesn't exist.
+    /// Full ServerEntry JSON for the sync builder (verbatim round-trip shape, same encoder settings as
+    /// save()). nil when the server does not exist.
     nonisolated static func entryJsonForSync(name: String) -> (json: String, createdAt: Date, updatedAt: Date)? {
-        // Read straight from disk so the builder (off-MainActor) never races
-        // the in-memory list.
         guard let data = try? Data(contentsOf: syncFileURL),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawServers = root["mcpServers"] as? [String: Any],
@@ -806,10 +688,7 @@ final class MCPStore: ObservableObject {
         return (json, createdAt, updatedAt)
     }
 
-    /// Apply an inbound per-server record. LWW by per-entry updatedAt: skip
-    /// when the local entry is strictly newer (small slack for clock skew).
-    /// Updates the fingerprint so the external-edit scan doesn't echo the
-    /// applied content back with a fresh clock.
+    /// Apply an inbound per-server record.
     func applyRemoteServerItem(name: String, entryJson: String, remoteCreatedAt: Date, remoteUpdatedAt: Date) {
         guard let data = entryJson.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -822,7 +701,6 @@ final class MCPStore: ObservableObject {
 
         if let idx = servers.firstIndex(where: { $0.id == name }) {
             let local = servers[idx]
-            // Content-equality short circuit — echo of our own push.
             if Self.semanticFingerprint(local) == Self.semanticFingerprint(incoming) {
                 var fp = Self.loadFingerprints()
                 fp[name] = Self.semanticFingerprint(local)
@@ -834,7 +712,6 @@ final class MCPStore: ObservableObject {
                 AppLogger(category: "MCPStore").info("[Sync] applyRemoteServerItem SKIP (local newer) '\(name)'")
                 return
             }
-            // Keep the earliest createdAt ever seen for stable Top-20 order.
             if let lc = local.createdAt, lc < (incoming.createdAt ?? lc) { incoming.createdAt = lc }
             servers[idx] = incoming
         } else {
@@ -848,8 +725,8 @@ final class MCPStore: ObservableObject {
         AppLogger(category: "MCPStore").info("[Sync] applied MCPServerItem '\(name)' remoteUpdatedAt=\(remoteUpdatedAt)")
     }
 
-    /// Hard-delete a server locally from an inbound op=delete tombstone,
-    /// without re-queueing the delete back into the sync layer.
+    /// Hard-delete a server locally from an inbound op=delete tombstone, without re-queueing the delete
+    /// back into the sync layer.
     func applyRemoteServerDeletion(name: String) {
         guard servers.contains(where: { $0.id == name }) else { return }
         servers.removeAll { $0.id == name }
@@ -860,17 +737,9 @@ final class MCPStore: ObservableObject {
         AppLogger(category: "MCPStore").info("[Sync] applied MCPServerItem deletion '\(name)'")
     }
 
-    /// Detect edits that bypassed the CRUD paths (in-guest psyche-mcp-cli
-    /// writes servers.json directly). Called by SyncDirtyScanner when the
-    /// file mtime moves. Compares current semantic fingerprints against the
-    /// persisted last-synced set:
-    ///   changed/new → stamp updatedAt=now (the CLI never writes the clock),
-    ///                 persist, mark dirty;
-    ///   missing     → mark op=delete.
-    /// Fingerprints persist across launches, so CLI edits made while the app
-    /// was closed are caught by the first scan after launch.
+    /// Detect edits that bypassed the CRUD paths (in-guest psyche-mcp-cli writes servers.json directly).
     func scanExternalChanges() {
-        load()   // pick up CLI writes
+        load()
         var fp = Self.loadFingerprints()
         var changed: [String] = []
         var stamped = false
@@ -878,10 +747,6 @@ final class MCPStore: ObservableObject {
         for (idx, s) in servers.enumerated() {
             let cur = Self.semanticFingerprint(s)
             guard fp[s.id] != cur else { continue }
-            // First-ever sight (no fingerprint at all) with no sync history:
-            // still push — per-item sync wants the full set on cloud, and
-            // upserts are idempotent (peer merger short-circuits on equal
-            // content).
             if fp[s.id] != nil || s.updatedAt == nil {
                 servers[idx].updatedAt = now
                 stamped = true

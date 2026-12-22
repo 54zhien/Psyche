@@ -66,7 +66,6 @@ enum BotMainThreadChecks {
     // MARK: - mainThread
 
     private static func checkMainThread() {
-        // 1. Oldest open regardless of askedAt
         let tasks = [
             candidate(latest, askedAt: 10),
             candidate(later, askedAt: 30),
@@ -76,7 +75,6 @@ enum BotMainThreadChecks {
         let newest = BotThreadCandidate(threadId: "newest", createdAt: 4, askedAt: 40)
         expect(BotMainThread.mainThread(tasks + [newest]) == "first", "mainThread stays on oldest when newer thread added")
 
-        // 2. Chosen while open, else oldest open
         expect(BotMainThread.mainThread(tasks, chosenId: "later") == "later", "mainThread honors open chosenId")
         expect(
             BotMainThread.mainThread([candidate(latest, archivedAt: 5), later, first], chosenId: "latest") == "first",
@@ -88,14 +86,12 @@ enum BotMainThreadChecks {
         )
         expect(BotMainThread.mainThread(tasks, chosenId: "deleted") == "first", "mainThread falls back when chosenId deleted")
 
-        // 3. Moves to next oldest open only when archived or deleted
         expect(
             BotMainThread.mainThread([latest, later, candidate(first, archivedAt: 9)]) == "later",
             "mainThread moves to next oldest when first is archived"
         )
         expect(BotMainThread.mainThread([latest, later]) == "later", "mainThread moves to next oldest when first is deleted")
 
-        // 4. Ignores bot-opened while person has an open thread
         let handed = candidate(first, openedByBot: true)
         expect(BotMainThread.mainThread([latest, later, handed]) == "later", "mainThread skips bot-opened thread")
         expect(
@@ -111,13 +107,11 @@ enum BotMainThreadChecks {
             "mainThread honors bot-opened when explicitly chosen"
         )
 
-        // 5. Never routine run or archived while open exists
         expect(
             BotMainThread.mainThread([latest, candidate(later, archivedAt: 41), candidate(first, routineRunId: "run")]) == "latest",
             "mainThread skips archived and routine runs"
         )
 
-        // 6. Oldest archived fallback + empty / routine-only nil
         expect(
             BotMainThread.mainThread([candidate(latest, archivedAt: 9), candidate(later, archivedAt: 8)]) == "later",
             "mainThread falls back to oldest archived when all archived"
@@ -135,7 +129,6 @@ enum BotMainThreadChecks {
             candidate(first, askedAt: 20),
         ]
 
-        // 1. Last askedAt
         expect(BotMainThread.mainThreadToKeep(tasks) == "later", "mainThreadToKeep picks open thread with latest askedAt")
         expect(
             BotMainThread.mainThreadToKeep([latest, candidate(later, archivedAt: 31, askedAt: 30), candidate(first, askedAt: 20)]) == "first",
@@ -146,7 +139,6 @@ enum BotMainThreadChecks {
             "mainThreadToKeep ignores routine asked thread and picks oldest open when unasked"
         )
 
-        // 2. Selected when nobody wrote
         expect(
             BotMainThread.mainThreadToKeep([latest, later, first], selectedId: "later") == "later",
             "mainThreadToKeep picks selectedId when nobody wrote"
@@ -172,7 +164,6 @@ enum BotMainThreadChecks {
             "mainThreadToKeep falls back to oldest open when selectedId deleted"
         )
 
-        // 3. Oldest open fallback + nil when none open
         expect(
             BotMainThread.mainThreadToKeep([latest, later, candidate(first, openedByBot: true)]) == "first",
             "mainThreadToKeep falls back to oldest open regardless of openedByBot"
@@ -186,10 +177,8 @@ enum BotMainThreadChecks {
             "mainThreadToKeep returns nil when no open thread exists"
         )
 
-        // 4. Nil while saved thread is open
         expect(BotMainThread.mainThreadToKeep(tasks, chosenId: "latest") == nil, "mainThreadToKeep returns nil while saved open")
 
-        // 5. Moves to oldest person-started once saved archived/deleted
         expect(
             BotMainThread.mainThreadToKeep([latest, candidate(later, askedAt: 30), candidate(first, archivedAt: 40)], chosenId: "first") == "later",
             "mainThreadToKeep moves to oldest person-started when saved archived"
@@ -207,7 +196,6 @@ enum BotMainThreadChecks {
             "mainThreadToKeep skips bot-opened personless fallback while person open exists"
         )
 
-        // 6. Moves to bot-opened when no person-started left
         let handed = candidate(later, openedByBot: true)
         expect(
             BotMainThread.mainThreadToKeep([candidate(latest, openedByBot: true), handed, candidate(first, archivedAt: 40)], chosenId: "first") == "later",

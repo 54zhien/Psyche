@@ -159,7 +159,6 @@ func val(_ key: String) -> String {
 print("[1] trailingBreakWhitespaceCount")
 check("harness built and ran", rs == 0)
 if rs != 0 { print(out) }
-// ls /+pad, "foo/bar ", a+pad+space, "x\t \n", "", pad only, "abc"
 check("the span's U+200A pad is kept; break spaces are counted; stops at the pad",
       val("slices") == "0,1,1,3,0,0,0")
 

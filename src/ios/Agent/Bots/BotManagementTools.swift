@@ -1,9 +1,6 @@
 //
 //  BotManagementTools.swift
-//  Psyche - Bot team awareness & Chief-of-Staff management tools (Agent/Bots)
-//
-//  Implements `list_bots`, `create_bot`, and `update_bot_profile` on
-//  `AIChatViewModel`, enforcing `BotPeerRoster` visibility and Chief authority.
+//  Psyche
 //
 
 import Foundation
@@ -15,9 +12,6 @@ extension AIChatViewModel {
     nonisolated static let updateBotProfileToolName = "update_bot_profile"
 
     /// Tool definitions exposed to a Bot conversation (never to sub-agent helpers).
-    /// - Private Bots see ONLY `update_bot_profile` (self-only).
-    /// - Non-Private Peers see `list_bots` + `update_bot_profile`.
-    /// - Main Bot (Chief of Staff) additionally sees `create_bot`.
     nonisolated static func botManagementToolDefinitions(for bot: BotProfile) -> [AgentToolDefinition] {
         var tools: [AgentToolDefinition] = []
 

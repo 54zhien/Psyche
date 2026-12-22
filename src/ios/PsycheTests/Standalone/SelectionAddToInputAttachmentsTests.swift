@@ -1,18 +1,13 @@
-// [T-selection-add-to-input-attachments] "Add to Chat Input" dropped code
-// blocks, tables and formulas from a selection.
 //
-// Those blocks are NSTextAttachments: the view's `text` holds a single U+FFFC
-// for each, and addSelectionToChatInput read `text` directly, so the input bar
-// got nothing for them. It now goes through SelectionTextExpander (shared with
-// Copy / Read Selection), which also learned code blocks — Copy lost them too.
+//  SelectionAddToInputAttachmentsTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift SelectionAddToInputAttachmentsTests.swift`
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

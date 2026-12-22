@@ -1,10 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// [T-preflight-empty-string-allowed] preflightValidateToolCall must
-/// distinguish "field absent / JSON null" (block) from "field present with a
-/// legitimately empty string" (allow, per-tool whitelist — file_edit's schema
-/// documents `new_string: ""` as the delete-old_string form).
+/// preflightValidateToolCall must distinguish "field absent / JSON null" (block) from "field present
+/// with a legitimately empty string".
 final class ToolPreflightTests: XCTestCase {
 
     private var tools: [AgentToolDefinition] {
@@ -65,7 +63,6 @@ final class ToolPreflightTests: XCTestCase {
     }
 
     func testFileEdit_emptyOldString_isStillBlocked() {
-        // The whitelist is per-field: only new_string may be empty.
         let err = validate("file_edit", [
             "path": "/var/psyche/workspace/a.txt",
             "old_string": "",
@@ -100,8 +97,6 @@ final class ToolPreflightTests: XCTestCase {
     }
 
     func testWhitespaceOnlyString_passes() {
-        // "\n" / "  " are legitimate payloads (documented in the validator);
-        // the trim-then-reject behavior must not come back.
         XCTAssertNil(validate("file_edit", [
             "path": "/var/psyche/workspace/a.txt",
             "old_string": "  ",

@@ -1,12 +1,8 @@
-// Tests for [T-ios-context-usage-hint-first-focus-only] — the composer's
-// context-usage placeholder line survives exactly one focus gain.
 //
-// Pins the Coordinator's state machine (a copy of the relevant transitions
-// from src/ios/Views/Chat/ChatInputBar.swift) and greps the source for the
-// wiring: the allowance is reset per generation, spent on the first focus,
-// and a second focus retires the line and rotates.
+//  PlaceholderFirstFocusProtectionTests.swift
+//  Psyche
 //
-// Standalone (`swift PlaceholderFirstFocusProtectionTests.swift`).
+
 import Foundation
 
 var failures = 0
@@ -68,7 +64,7 @@ print("▶️  1. first focus after the reply keeps the usage line")
 do {
     var c = Composer()
     c.hintArrives(gen: 1, text: "Context 72% used")
-    c.focus()                       // chat.autoFocusAfterReply, or the user's own tap
+    c.focus()
     check("line still on the label", c.label == "Context 72% used")
     check("no rotation happened", c.rotations == 0)
     check("allowance spent", c.hasProtectedFirstFocus)
@@ -139,7 +135,6 @@ check("retire path restores the label before any early return",
 check("VoiceOver pins the label; Reduce Motion swaps instantly",
       bar.contains("guard !UIAccessibility.isVoiceOverRunning else { return }")
       && bar.contains("if animated, !UIAccessibility.isReduceMotionEnabled {"))
-// [T-composer-hint-in-rotation] the context / quota lines are focus-rotation entries
 check("usage pages join the focus rotation pool after the text entries",
       bar.contains("var rotationPoolCount: Int { placeholderPool.count + usagePoolPages.count }")
       && bar.contains("guard let hint = parent.contextUsageHint else { return [] }")

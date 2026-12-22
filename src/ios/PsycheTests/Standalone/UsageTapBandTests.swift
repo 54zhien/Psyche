@@ -1,23 +1,4 @@
 #!/usr/bin/env swift
-// [#414] A blank tap toggles a reply's token-usage capsule only inside the last
-// 5 visual lines of the text block the capsule sits under. Anywhere else in the
-// reply a blank tap does nothing (it used to toggle the capsule from any blank
-// spot, so reading a long answer opened and closed it by accident).
-//
-//   [1] UsageTapBand (BEGIN/END block in SelectableMarkdownTextView.swift),
-//       compiled and checked: inside / above the band, 1 pt either side of the
-//       5-line boundary, fewer than 5 lines, exactly 5, mixed line heights,
-//       not the anchor block, no lines, a line split into several fragments.
-//   [2] The same function on REAL TextKit layout (NSLayoutManager, the API the
-//       text view uses): the band is exactly the last 5 laid-out lines, and it
-//       grows with the font size (Dynamic Type).
-//   [3] BridgedAssistantBlockV3.isUsageAnchor, compiled against stub models:
-//       only the message's last block, and only when it is text.
-//   [4] Source guards: the text view gates both the tap and gestureRecognizerShouldBegin
-//       on the band, no gate = old behaviour, the cell passes the gate, the
-//       collapse path and capsule layout are untouched.
-//
-// Run: swift UsageTapBandTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -164,7 +145,7 @@ check("fewer than 5 lines: the whole block, from its top (inset included)",
       r["three.band"] == "0.0-76.0" && r["three.topInset"] == "true")
 check("exactly 5 lines: from the first line", r["five.band"] == "8.0-116.0")
 check("mixed line heights: the real extent of the last 5 lines (heading + 40 pt last line)",
-      r["mixed.band"] == "68.0-202.0")   // line tops 8,28,48,68,88,122,142,162; last 5 start at 68
+      r["mixed.band"] == "68.0-202.0")
 check("one visual line in two fragments counts once", r["split.band"] == "28.0-128.0")
 check("no lines: no band", r["empty"] == "true")
 

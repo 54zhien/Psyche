@@ -2,10 +2,6 @@
 import Foundation
 
 /// Static catalogue of every JSON-RPC method exposed by the iOS debug server.
-///
-/// Returned by `rpc.discover` so clients can introspect the API at runtime
-/// instead of relying on external documentation. Keep this in sync with the
-/// dispatch switch in `DebugJSONRPC.dispatch(method:params:)`.
 enum DebugMethodRegistry {
 
     struct ParamSpec {
@@ -825,7 +821,6 @@ enum DebugMethodRegistry {
             returns: "{cleared: int}",
             example: [:]
         ),
-        // Sync v2 diagnostics
         MethodSpec(
             name: "debug.sync.transports",
             description: "List currently registered v2 SyncTransports + capabilities.",
@@ -1326,7 +1321,7 @@ enum DebugMethodRegistry {
         ]
     }
 
-    /// Names of every registered method — used to suggest alternatives in error messages.
+    /// Names of every registered method - used to suggest alternatives in error messages.
     static var methodNames: [String] {
         methods.map(\.name)
     }

@@ -1,31 +1,13 @@
-// Tests for [T-ctx-dynamic-max-tokens] — the max_tokens clamp and the
-// mid-loop capacity re-check (backlog item T12, iOS half).
 //
-// Pins 9b0606192 (T-ctx-user-cap / T-ctx-overflow-hard-stop /
-// T-ctx-trust-api-usage) and the [T-chat-auto-compact-inloop] guard.
-// Issues #119 (half-written file_write when max_tokens shrank), #326, #74.
+//  DynamicMaxTokensTests.swift
+//  Psyche
 //
-// What must never regress:
-//   * an input that already exceeds the window must not be turned back into a
-//     1024-token request by the floor and sent anyway (the 108%-over case);
-//   * capacity is judged by max(local estimate, API-reported input) on EVERY
-//     iteration of a tool loop, not only at the send entry point;
-//   * a user cap on a large model triggers proportional compaction (85%).
-//
-// Ports:
-//   * ContextPolicy            — src/ios/Agent/Chat/ContextPolicy.swift (verbatim)
-//   * resolvedContextWindow    — AIChatViewModel+Misc.swift ~L280
-//   * dynamicMaxTokens         — AIChatViewModel+Misc.swift ~L315 (arithmetic only;
-//                                the overflow WARNING becomes a flag)
-//   * checkContextBeforeSend   — AIChatViewModel+Compaction.swift ~L20
-//   * the in-loop switch       — AIChatViewModel.swift ~L6135
-//
-// Standalone (`swift DynamicMaxTokensTests.swift`) like its neighbours.
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -103,8 +85,8 @@ struct ContextPolicy {
 
 // MARK: - Ports of the view-model arithmetic
 
-/// AIChatViewModel+Misc.resolvedContextWindow(for:) with the store lookup
-/// replaced by an explicit `override` (the group's contextLimitTokens).
+/// AIChatViewModel+Misc.resolvedContextWindow(for:) with the store lookup replaced by an explicit
+/// `override` (the group's contextLimitTokens).
 func resolvedContextWindow(native: Int, override: Int?) -> (window: Int, isUserCap: Bool) {
     guard let override, override > 0, override < Int.max else { return (native, false) }
     guard native > 0 else { return (override, true) }
@@ -115,7 +97,7 @@ let globalMaxTokensCeiling = 128_000
 
 struct MaxTokensResult: Equatable {
     let value: Int
-    /// The `remaining <= 0` branch — production logs a WARNING here.
+    /// The `remaining <= 0` branch - production logs a WARNING here.
     let overflowed: Bool
     let remaining: Int
 }
@@ -135,14 +117,8 @@ func dynamicMaxTokens(modelMaxOutput: Int?, providerDefault: Int, contextWindow:
     return MaxTokensResult(value: result, overflowed: overflowed, remaining: remaining)
 }
 
-/// [T-ctx-measure-outbound] AIChatViewModel+Compaction.measureOutboundContextTokens,
-/// reduced to the numbers these scenarios vary: the outbound estimate NOW, and
-/// the provider's count for a request we estimated at `estimatedAtReport`
-/// (default: the same history — nothing has changed since the report). The
-/// calibration ratio is report ÷ that estimate, clamped to 0.8…3.0; with no
-/// report the estimate stands alone. So with nothing changed the measurement
-/// equals the report, exactly as the old max() did for a report above the
-/// estimate — the difference is only in what happens after the history changes.
+/// AIChatViewModel+Compaction.measureOutboundContextTokens, reduced to the numbers these scenarios
+/// vary.
 func measuredTokens(estimated: Int, apiReported: Int, estimatedAtReport: Int? = nil) -> Int {
     let basis = estimatedAtReport ?? estimated
     guard apiReported > 0, basis > 0 else { return estimated }
@@ -157,16 +133,14 @@ func checkContext(window: Int, isUserCap: Bool, estimated: Int, apiReported: Int
     return policy.check(estimatedTokens: measuredTokens(estimated: estimated, apiReported: apiReported), contextWindow: window)
 }
 
-/// The send path as the loop composes it: the guard runs BEFORE the clamp, so
-/// an overflowing input never reaches dynamicMaxTokens on its way to the wire.
+/// The send path as the loop composes it: the guard runs BEFORE the clamp, so an overflowing input
+/// never reaches dynamicMaxTokens on its way to the wire.
 enum Prepared: Equatable { case compact, exhausted, send(maxTokens: Int) }
 func prepareRequest(window: Int, isUserCap: Bool, estimated: Int, apiReported: Int, upper: Int = 16_384) -> Prepared {
     switch checkContext(window: window, isUserCap: isUserCap, estimated: estimated, apiReported: apiReported) {
     case .needsCompact: return .compact
     case .exhausted: return .exhausted
     case .ok:
-        // [T-ctx-measure-outbound] max_tokens is sized from the same measurement
-        // the guard judged (`dispatchInputTokens` in the loop).
         let r = dynamicMaxTokens(modelMaxOutput: upper, providerDefault: 8192, contextWindow: window,
                                  lastContextTokens: measuredTokens(estimated: estimated, apiReported: apiReported),
                                  estimated: estimated)
@@ -180,12 +154,9 @@ do {
                                lastContextTokens: 130_000, estimated: 60_000)
     check("the clamp itself flags the overflow (remaining <= 0)", raw.overflowed)
     checkEq("remaining is negative", raw.remaining, -2_000)
-    // The floor still yields 1024 — refusing to send is the GUARD's job, and
-    // the guard runs first. What matters is the composed outcome.
     checkEq("send path compacts instead of sending", prepareRequest(window: 128_000, isUserCap: false, estimated: 60_000, apiReported: 130_000), .compact)
     check("…and specifically never emits a 1024-token request",
           prepareRequest(window: 128_000, isUserCap: false, estimated: 60_000, apiReported: 130_000) != .send(maxTokens: 1024))
-    // Exhausted-only tier (no auto-compact): past the ceiling must be .exhausted, not .ok.
     checkEq("a <32K tier past its ceiling is exhausted, not ok",
             prepareRequest(window: 30_000, isUserCap: false, estimated: 31_000, apiReported: 0), .exhausted)
     checkEq("a 32K–64K tier past its ceiling compacts (manual compaction is viable)",
@@ -203,8 +174,6 @@ do {
 
 print("▶️  3. the 5th tool round crosses 85% of a user cap → in-loop compaction")
 do {
-    // Harness of the in-loop switch: re-evaluate the policy each iteration,
-    // compact in place at most maxInLoopCompactions times, never reset turns.
     struct Loop {
         let window = 100_000; let isUserCap = true
         var compactionsThisLoop = 0
@@ -213,15 +182,13 @@ do {
         static let maxInLoopCompactions = 3
         mutating func round(_ n: Int, grow: Int) {
             apiTokens += grow
-            // [T-ctx-measure-outbound] The guard judges the measured outbound
-            // request, so the wire growth is fed in as the measurement (ratio 1).
             switch checkContext(window: window, isUserCap: isUserCap, estimated: apiTokens, apiReported: 0) {
             case .ok: break
             case .needsCompact:
                 if compactionsThisLoop < Self.maxInLoopCompactions {
                     compactionsThisLoop += 1
                     compactedAtRound.append(n)
-                    apiTokens = 40_000   // the summary shrinks the wire size
+                    apiTokens = 40_000
                 }
             case .exhausted: break
             }
@@ -231,7 +198,6 @@ do {
     for n in 1...6 { loop.round(n, grow: 17_000) }
     checkEq("compaction fired exactly once, at round 5 (85k ≥ 85%)", loop.compactedAtRound, [5])
     check("rounds 1–4 stayed under the line", !loop.compactedAtRound.contains(where: { $0 < 5 }))
-    // Keep growing: the cap bounds how many in-loop compactions one turn may do.
     for n in 7...40 { loop.round(n, grow: 17_000) }
     checkEq("in-loop compactions are capped", loop.compactionsThisLoop, Loop.maxInLoopCompactions)
 }
@@ -247,8 +213,6 @@ do {
     check("auto-compact stays available under a small cap", !policy.exhaustedOnly && policy.manualCompactAllowed)
     checkEq("just under the line is ok", checkContext(window: r.window, isUserCap: r.isUserCap, estimated: 27_199, apiReported: 0), .ok)
     checkEq("on the line compacts", checkContext(window: r.window, isUserCap: r.isUserCap, estimated: 27_200, apiReported: 0), .needsCompact)
-    // The same 32k treated as a NATIVE window would refuse to auto-compact —
-    // that is the difference isUserCap exists to express.
     checkEq("a native 32k window would be exhausted-only", checkContext(window: 32_000, isUserCap: false, estimated: 27_200, apiReported: 0), .exhausted)
 }
 
@@ -287,8 +251,6 @@ do {
               compaction.contains("let measured = m.measured\n        let result = policy.check(estimatedTokens: measured, contextWindow: contextWindow)")
               && !compaction.contains("max(estimated, apiReported)"))
         check("the stale live-usage mirror is gone", !vm.contains("liveContextTokensForCapacity ="))
-        // [T-ctx-trim-ladder] The in-loop verdict is taken after the trim and can be
-        // overridden when the trimmed request is still over the hard watermark.
         check("the guard runs at send AND inside the loop",
               vm.contains("switch checkContextBeforeSend() {")
               && vm.contains("var inLoopVerdict = checkContextBeforeSend(site: \"in-loop\")")

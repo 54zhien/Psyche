@@ -11,17 +11,8 @@ extension CloudSyncEngine {
 
     // MARK: - Server Record Cache (Per-Session Persistence)
 
-    /// [T-ios-sync-etag-cache-payload] Strip a CKRecord down to just its system
-    /// fields (recordID, recordType, change tag, timestamps) — the ONLY thing
-    /// `serverRecordCache` is used for: preserving the etag so the next save
-    /// reuses it and avoids "record already exists". Both cache readers
-    /// (buildCKRecord / updateSyncDeviceRecord) immediately overwrite every
-    /// data field, so the payload is never read back — yet storing the full
-    /// server record kept its entire parts_json / image blobs resident (memgraph
-    /// showed ~5KB/record × thousands = hundreds of MB). Round-tripping through
-    /// encodeSystemFields (the exact same shape the on-disk plist already uses)
-    /// drops the payload, so cached etags cost ~200B instead of ~5KB. Returns
-    /// the original record if the round-trip fails (never worse than before).
+    /// Strip a CKRecord down to just its system fields (recordID, recordType, change tag, timestamps) - the
+    /// only thing `serverRecordCache` is used.
     private func systemFieldsOnly(_ record: CKRecord) -> CKRecord {
         let encoder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: encoder)
@@ -37,16 +28,11 @@ extension CloudSyncEngine {
     /// Update the in-memory cache with the server's version of a record (preserves etag).
     func cacheServerRecord(_ record: CKRecord) {
         let previousTag = serverRecordCache[record.recordID]?.recordChangeTag
-        // [T-ios-sync-etag-cache-payload] cache the etag, NOT the payload.
         serverRecordCache[record.recordID] = systemFieldsOnly(record)
-        // Mark the owning session's cache as dirty for deferred disk write.
         if Self.sessionRecordTypes.contains(record.recordType),
            let sessionId = Self.extractSessionId(from: record.recordID.recordName, type: record.recordType) {
             dirtySessionCaches.insert(sessionId)
         } else {
-            // Non-per-session record (SyncDevice/Skill/ProviderConfig/EnvVar):
-            // flag the global etag cache for deferred disk write so the etag
-            // survives app restart.
             globalEtagCacheDirty = true
             let newTag = record.recordChangeTag ?? "(nil)"
             let oldTag = previousTag ?? "(nil)"
@@ -56,16 +42,10 @@ extension CloudSyncEngine {
 
     /// Extract session ID from a recordName like "Message:sessionId:messageId" or "Session:sessionId".
     static func extractSessionId(from recordName: String, type: String) -> String? {
-        // recordName format: "Type:id" where id varies by type:
-        //   Session      → "Session:sessionId"
-        //   Message      → "Message:sessionId:messageId"
-        //   CompactMarker→ "CompactMarker:sessionId:markerId"
-        //   SessionFile  → "SessionFile:sessionId:relativePath"
-        let afterType = recordName.dropFirst(type.count + 1) // drop "Type:"
+        let afterType = recordName.dropFirst(type.count + 1)
         if type == "Session" {
             return String(afterType)
         }
-        // For other types, sessionId is the first component before ":"
         if let colonIdx = afterType.firstIndex(of: ":") {
             return String(afterType[afterType.startIndex..<colonIdx])
         }
@@ -74,9 +54,6 @@ extension CloudSyncEngine {
 
     /// Ensure the per-session cache is loaded into memory for a given session.
     func ensureSessionCacheLoaded(_ sessionId: String) {
-        // [T-ios-sync-etag-cache-lru] Mark this session most-recently-used on
-        // EVERY access (even when already resident) so the LRU reflects real
-        // usage, then bound the resident set below.
         touchSessionLRU(sessionId)
 
         guard !loadedSessionCaches.contains(sessionId) else { return }
@@ -102,13 +79,10 @@ extension CloudSyncEngine {
             }
         }
 
-        // Evict the coldest sessions once we exceed the resident cap. Done after
-        // the load so a just-needed session is never the eviction victim.
         evictColdSessionCachesIfNeeded()
     }
 
-    /// [T-ios-sync-etag-cache-lru] Move `sessionId` to the most-recently-used
-    /// end of the LRU order.
+    /// Move `sessionId` to the most-recently-used end of the LRU order.
     private func touchSessionLRU(_ sessionId: String) {
         if let idx = sessionCacheLRU.firstIndex(of: sessionId) {
             sessionCacheLRU.remove(at: idx)
@@ -116,22 +90,14 @@ extension CloudSyncEngine {
         sessionCacheLRU.append(sessionId)
     }
 
-    /// [T-ios-sync-etag-cache-lru] While more than `maxResidentSessionCaches`
-    /// per-session caches are resident, flush the coldest (so its freshest etags
-    /// survive on disk) and drop its records from `serverRecordCache`. The etags
-    /// remain in `<sessionId>.plist` and are reloaded on the next access, so this
-    /// is lossless — it only trades a little memory for a possible disk read when
-    /// a cold session is touched again.
+    /// While more than `maxResidentSessionCaches` per-session caches are resident, flush the coldest (so
+    /// its freshest etags survive on disk) and drop its records from `serverRecordCache`.
     private func evictColdSessionCachesIfNeeded() {
         while loadedSessionCaches.count > Self.maxResidentSessionCaches,
               let coldest = sessionCacheLRU.first(where: { loadedSessionCaches.contains($0) }) {
-            // Persist any unsaved etags for the victim before dropping it.
             if dirtySessionCaches.contains(coldest) {
                 flushDirtySessionCaches(only: coldest)
             }
-            // Collect this session's resident record IDs, then drop them. Only
-            // per-session record types are eligible — global etags (SyncDevice /
-            // Skill / ProviderConfig / EnvVar) are never session-scoped and stay.
             let victimIDs = serverRecordCache.compactMap { (rid, record) -> CKRecord.ID? in
                 guard Self.sessionRecordTypes.contains(record.recordType),
                       Self.extractSessionId(from: rid.recordName, type: record.recordType) == coldest
@@ -147,8 +113,7 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Flush dirty per-session caches to disk. Each session is a small plist file
-    /// containing only CKRecord system fields (~200 bytes/record).
+    /// Flush dirty per-session caches to disk.
     func flushDirtySessionCaches() {
         guard !dirtySessionCaches.isEmpty else { return }
         let sessionIds = dirtySessionCaches
@@ -158,8 +123,8 @@ extension CloudSyncEngine {
         }
     }
 
-    /// [T-ios-sync-etag-cache-lru] Flush exactly one session's dirty etags (used
-    /// by LRU eviction before dropping a victim so its freshest etags survive).
+    /// Flush exactly one session's dirty etags (used by LRU eviction before dropping a victim so its
+    /// freshest etags survive).
     func flushDirtySessionCaches(only sessionId: String) {
         guard dirtySessionCaches.remove(sessionId) != nil else { return }
         writeSessionCachePlist(sessionId)
@@ -190,9 +155,6 @@ extension CloudSyncEngine {
     func removeSessionCache(_ sessionId: String) {
         loadedSessionCaches.remove(sessionId)
         dirtySessionCaches.remove(sessionId)
-        // [T-ios-sync-etag-cache-lru] Also drop the session's resident records
-        // from serverRecordCache (previously left in memory until a global
-        // reset) and from the LRU order.
         let staleIDs = serverRecordCache.compactMap { (rid, record) -> CKRecord.ID? in
             guard Self.sessionRecordTypes.contains(record.recordType),
                   Self.extractSessionId(from: rid.recordName, type: record.recordType) == sessionId
@@ -207,12 +169,8 @@ extension CloudSyncEngine {
         try? FileManager.default.removeItem(at: cacheURL)
     }
 
-    /// Populate `serverRecordCache` with etags for the non-per-session record
-    /// types (SyncDevice, Skill, ProviderConfig, EnvVar). Called once during
-    /// engine startup so the next upload can use the persisted etag instead
-    /// of creating a fresh CKRecord — which the server would reject with
-    /// "record to insert already exists" and send us into a conflict loop
-    /// until a fetch happens.
+    /// Populate `serverRecordCache` with etags for the non-per-session record types (SyncDevice, Skill,
+    /// ProviderConfig, EnvVar).
     func loadGlobalEtagCache() {
         guard let data = try? Data(contentsOf: globalEtagCacheURL),
               let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Data] else {
@@ -237,9 +195,6 @@ extension CloudSyncEngine {
     }
 
     /// Persist the in-memory etags for non-per-session record types to disk.
-    /// Called after each successful save / conflict resolution that touches
-    /// one of those record types. Writes are cheap (each record is ~200
-    /// bytes of system fields) so we just rewrite the whole file.
     func flushGlobalEtagCacheIfNeeded() {
         guard globalEtagCacheDirty else { return }
         globalEtagCacheDirty = false

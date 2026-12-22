@@ -42,14 +42,11 @@ struct BrowserSheetView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                // Edge-to-edge webview so page content flows beneath the floating glass capsules
                 if let manager {
                     BrowserWebView(manager: manager)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea(.container, edges: [.top, .bottom])
                         .id(pool.selectedTabId)
-                    // [T-ios-webview-error-ui] Safari-style error overlay for
-                    // agent/manual navigation failures (blank page otherwise).
                     BrowserLoadErrorOverlay(manager: manager)
                 } else {
                     PsycheColors.bgCanvas
@@ -62,7 +59,6 @@ struct BrowserSheetView: View {
                         .transition(reduceMotion ? .identity : .opacity)
                 }
 
-                // Floating Liquid Glass chrome aligned concentrically to the sheet card corners
                 if !isFullscreen {
                     VStack(spacing: 0) {
                         PsycheEdgeFadeBar(
@@ -119,7 +115,6 @@ struct BrowserSheetView: View {
 
                         Spacer(minLength: 0)
 
-                        // Keep in-flight download banner visible in fullscreen mode too.
                         if let manager {
                             BrowserDownloadBanner(manager: manager)
                                 .padding(.bottom, bottomConcentricInset)
@@ -146,7 +141,6 @@ struct BrowserSheetView: View {
             }
             .sheet(isPresented: $showHistory) {
                 BrowserHistoryView(historyStore: BrowserHistoryStore.shared) { url in
-                    // Ensure a tab exists, then navigate
                     if pool.tabs.isEmpty {
                         pool.ensureTabForUI()
                     }
@@ -154,20 +148,12 @@ struct BrowserSheetView: View {
                 }
             }
             .onAppear {
-                // Ensure at least one tab exists when opened manually
                 if pool.tabs.isEmpty {
                     pool.ensureTabForUI()
                 }
                 addressText = manager?.currentURL ?? ""
             }
             .onDisappear {
-                // The sheet stretched each tab's offscreen WKWebView to the
-                // sheet width (~620pt), reflowing the page's CSS viewport away
-                // from the configured size. Restore every tab's frame + force
-                // a reflow so subsequent agent screenshots capture the page at
-                // its intended viewport (e.g. 390) instead of a 620-wide
-                // layout squeezed into a 390 rect.
-                // (T-ios-browser-sheet-viewport-pollution)
                 for tab in pool.tabs {
                     tab.manager.restoreViewportFrame()
                 }
@@ -441,8 +427,8 @@ private struct BrowserScrollClipDisabledModifier: ViewModifier {
     }
 }
 
-/// Reads the hosting `.sheet` container's top & bottom corner radii so floating
-/// controls stay concentrically aligned with the sheet's rounded outline.
+/// Reads the hosting `.sheet` container's top & bottom corner radii so floating controls stay
+/// concentrically aligned with the sheet's rounded outline.
 private struct SheetCornerRadiiProbe: UIViewRepresentable {
     @Binding var radii: SheetCornerRadii
 
@@ -551,7 +537,6 @@ private struct BrowserAddressBarIcon: View {
 // MARK: - Agent Browsing Overlay
 
 /// Breathing-light overlay shown when the agent is controlling the browser.
-/// Blocks all user interaction on the webview while providing a visual cue.
 private struct AgentBrowsingOverlay: View {
     var onTakeover: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -560,10 +545,8 @@ private struct AgentBrowsingOverlay: View {
 
     var body: some View {
         ZStack {
-            // Semi-transparent backdrop that blocks touches
             PsycheColors.bgScrim
 
-            // Centered indicator with breathing glow
             HStack(spacing: PsycheSpacing.md) {
                 Circle()
                     .fill(PsycheColors.streamingHighlight)
@@ -609,7 +592,7 @@ private struct AgentBrowsingOverlay: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle()) // capture all touches
+        .contentShape(Rectangle())
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
@@ -622,9 +605,6 @@ private struct AgentBrowsingOverlay: View {
 // MARK: - Download Progress Banner
 
 /// Slim banner listing this session's downloads inside the browser sheet.
-/// [T-browser-download-ux] Now driven by the session-scoped
-/// BrowserDownloadCenter (covers all tabs) and reuses the same card rows as
-/// the chat's floating overlay, so the sheet shows live percent/bytes too.
 struct BrowserDownloadBanner: View {
     @ObservedObject var manager: BrowserUseManager
     @ObservedObject private var center = BrowserDownloadCenter.shared
@@ -648,12 +628,8 @@ struct BrowserDownloadBanner: View {
 
 // MARK: - Floating download button (chat overlay)
 
-/// Round 36×36 floating button shown near the scroll-jump buttons while the
-/// session has active/unviewed native browser downloads. Shares the scroll
-/// buttons' surface (`FloatingCircleButtonSurface`: glass on iOS 26+,
-/// system-background circle + stroke + shadow below). Badge = in-flight + unviewed terminal entries;
-/// hidden entirely at badge 0. Tapping opens BrowserDownloadPanelSheet.
-/// [T-browser-download-ux-v2]
+/// Round 36×36 floating button shown near the scroll-jump buttons while the session has active/unviewed
+/// native browser downloads.
 struct BrowserDownloadFloatingButton: View {
     @ObservedObject private var center = BrowserDownloadCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -664,10 +640,6 @@ struct BrowserDownloadFloatingButton: View {
 
     var body: some View {
         let items = center.downloads(for: sessionId)
-        // Visible while ANY entries exist (user hasn't cleared them yet) —
-        // the button disappears the moment the last record is cleared. The
-        // badge itself only renders when there is something "active" to
-        // count (in-flight + unviewed terminal entries).
         if !items.isEmpty {
             let badge = center.badgeCount(for: sessionId)
             let downloading = items.contains { $0.state == .downloading }
@@ -703,8 +675,8 @@ struct BrowserDownloadFloatingButton: View {
     }
 }
 
-/// Pulse on iOS 17+ via symbolEffect; below that, a gentle repeating opacity
-/// breath driven by an explicit animation.
+/// Pulse on iOS 17+ via symbolEffect; below that, a gentle repeating opacity breath driven by an
+/// explicit animation.
 private struct DownloadPulseModifier: ViewModifier {
     let active: Bool
     @Binding var legacyPulse: Bool
@@ -732,10 +704,7 @@ private struct DownloadPulseModifier: ViewModifier {
 
 // MARK: - Downloads panel sheet
 
-/// Download manager panel opened from the floating button: all of the
-/// session's downloads newest-first — cancel for in-flight rows, jump to the
-/// file browser (located at the file) for completed rows, reason + clear for
-/// failed rows. [T-browser-download-ux-v2]
+/// Download manager panel opened from the floating button.
 struct BrowserDownloadPanelSheet: View {
     @ObservedObject private var center = BrowserDownloadCenter.shared
     @Environment(\.dismiss) private var dismiss
@@ -789,8 +758,6 @@ struct BrowserDownloadPanelSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    // [T-browser-download-ux-v3] "Clear" wipes every finished
-                    // record (completed + failed); in-flight rows stay.
                     let hasFinished = center.downloads(for: sessionId).contains {
                         $0.state != .downloading
                     }
@@ -808,15 +775,12 @@ struct BrowserDownloadPanelSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        // Viewing the panel clears the badge; records themselves persist
-        // until the user clears them (rows / Clear Completed) — the floating
-        // button hides only when the list is actually empty.
         .onAppear { center.markAllSeen(for: sessionId) }
     }
 }
 
-/// One panel row: state icon + filename + progress/summary, with a
-/// state-appropriate trailing action (cancel / locate chevron / clear).
+/// One panel row: state icon + filename + progress/summary, with a state-appropriate trailing action
+/// (cancel / locate chevron / clear).
 private struct BrowserDownloadPanelRow: View {
     let entry: BrowserDownloadCenter.Entry
     let onCancel: () -> Void
@@ -927,9 +891,8 @@ private struct BrowserDownloadPanelRow: View {
     }
 }
 
-/// One download card: state icon + filename + live progress (percent and
-/// downloaded/total bytes) or completion/failure summary. Completed cards
-/// are tappable (open the file preview).
+/// One download card: state icon + filename + live progress (percent and downloaded/total bytes) or
+/// completion/failure summary.
 struct BrowserDownloadCardRow: View {
     let entry: BrowserDownloadCenter.Entry
     let onTap: (() -> Void)?
@@ -1048,9 +1011,9 @@ private extension View {
     }
 }
 
-/// KVO bridge: republishes a WKDownload's NSProgress (fractionCompleted /
-/// byte counts) on the main thread so SwiftUI text refreshes live — a bare
-/// `Progress` held in a struct is not observed by SwiftUI for Text purposes.
+/// KVO bridge: republishes a WKDownload's NSProgress (fractionCompleted / byte counts) on the main
+/// thread so SwiftUI text refreshes live - a bare `Progress` held in a struct is not observed by
+/// SwiftUI for Text purposes.
 final class DownloadProgressObserver: ObservableObject {
     @Published var fraction: Double
     @Published var completed: Int64
@@ -1061,8 +1024,6 @@ final class DownloadProgressObserver: ObservableObject {
         fraction = progress.fractionCompleted
         completed = progress.completedUnitCount
         total = progress.totalUnitCount
-        // fractionCompleted changes whenever completed/total unit counts do,
-        // so one observation covers all three published values.
         observation = progress.observe(\.fractionCompleted, options: [.new]) { [weak self] p, _ in
             DispatchQueue.main.async {
                 self?.fraction = p.fractionCompleted
@@ -1073,11 +1034,8 @@ final class DownloadProgressObserver: ObservableObject {
     }
 }
 
-/// [T-ios-webview-error-ui] Observes the manager's `loadError` and renders the
-/// shared Safari-style overlay (with Retry) over the agent browser's blank
-/// page. Split into its own `@ObservedObject` view so a `loadError` change
-/// actually re-renders — the parent reads `manager` via a computed property and
-/// wouldn't otherwise observe it.
+/// Observes the manager's `loadError` and renders the shared Safari-style overlay (with Retry) over the
+/// agent browser's blank page.
 private struct BrowserLoadErrorOverlay: View {
     @ObservedObject var manager: BrowserUseManager
 

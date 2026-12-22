@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-ish-killpg-null-group] Stop / the timeout work item / stopAllNonisolated
-// call -killProcessGroup: from several paths, and the root task can be in the
-// task_destroy window: zeroed struct, still reachable from the pid table.
-// -killProcessGroup used to read `rootTask->group->pgid` with no NULL check and
-// faulted on the freed/zeroed group.
-//
-// This test pins the source-level invariant across ISHShellExecutor.m:
-//   [1] the root pgid is read only inside `if (rootTask->group != NULL)`;
-//   [2] every other `t->group->pgid` read is guarded by `t->group != NULL`;
-//   [3] the deferred SIGKILL pass keeps the same guard and the pid-identity
-//       re-check;
-//   [4] the task_destroy window is documented next to the guard.
-//
-// Run: swift KillProcessGroupNullGroupTests.swift
 import Foundation
 
 var failures = 0
@@ -57,7 +43,6 @@ var rootDerefs = 0
 for line in groupLines {
     if line.contains("pgid = rootTask->group->pgid;") {
         rootDerefs += 1
-        // Guarded by the enclosing `if (rootTask->group != NULL)` checked above.
         continue
     }
     if line.contains("->group->pgid") && !line.contains("group != NULL") {

@@ -1,13 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-quicktest-opencode-session] A Quick Test is its own conversation with a
-/// fresh random id.
-///
-/// OpenCode Go rejects any request without `x-opencode-session`
-/// ("400 Request is missing x-opencode-session and cannot be routed"). A Quick
-/// Test belongs to no chat and used to build its provider with no session id,
-/// so every Quick Test of an OpenCode Go model failed.
+/// A Quick Test is its own conversation with a fresh random id.
 @MainActor
 final class QuickTestOpenCodeSessionTests: XCTestCase {
 
@@ -40,8 +34,8 @@ final class QuickTestOpenCodeSessionTests: XCTestCase {
         XCTAssertEqual(header(p), sent, "the same id on every request of that one test")
     }
 
-    /// [T-opencode-every-entry] Voice correction, folder suggestion, Vision and
-    /// model_use outside a chat each pass a one-off id instead of none.
+    /// Voice correction, folder suggestion, Vision and model_use outside a chat each pass a one-off id
+    /// instead of none.
     func testAOneOffIdIsFreshAndReachesTheHeader() throws {
         let a = OpenCodeChannel.oneOffSessionId(), b = OpenCodeChannel.oneOffSessionId()
         XCTAssertNotEqual(a, b)

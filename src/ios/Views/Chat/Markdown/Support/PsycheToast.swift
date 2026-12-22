@@ -1,13 +1,6 @@
 //
 //  PsycheToast.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  App-wide one-shot toast ("Saved", "Table copied", ...). Not markdown
-//  specific: screens outside this module call it too. It lives here because
-//  it was born in SelectableMarkdownView.swift (the table copy actions were
-//  its first user); it can move to a shared UI folder without other changes.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -19,15 +12,9 @@ import UIKit
 
 // MARK: - PsycheToast
 
-/// [T-toast-feedback] Lightweight, self-dismissing toast for one-shot action
-/// feedback ("Saved", "Table copied", …). Window-level so it works from both
-/// SwiftUI screens and UIKit views (e.g. the markdown table copy actions,
-/// which run in a UILabel subclass with no SwiftUI context). Mirrors the
-/// capsule style FileBrowserView already uses for its "Copied" toast.
+/// Lightweight, self-dismissing toast for one-shot action feedback ("Saved", "Table copied", …).
 enum PsycheToast {
-    /// Show a toast with an already-localized message. Safe from any thread.
-    /// `systemImage` sets the leading icon (default: success checkmark); pass an
-    /// error glyph like "exclamationmark.triangle.fill" for failures.
+    /// Show a toast with an already-localized message.
     static func show(_ message: String, duration: TimeInterval = 1.6,
                      systemImage: String = "checkmark.circle.fill") {
         if Thread.isMainThread {
@@ -46,8 +33,6 @@ enum PsycheToast {
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .white
-        // Wraps instead of truncating: a hint that names where to find a
-        // setting is useless cut off. Short messages still take one line.
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
 

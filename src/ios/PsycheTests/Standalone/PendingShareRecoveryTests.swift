@@ -1,31 +1,12 @@
-// [T34] A pending share on disk is consumed on launch without any intent
-// extra, and a "Move to…" transfer lands ONLY in its target session — never
-// in whichever chat happens to appear next.
 //
-// Issues: Psyche#120 (Move-to: the pop/push transition race let the moved
-// content surface in a different session, or never; a second Move-to to the
-// same target then did nothing), #10 (launch/restore state). The existing
-// PsycheTests/ShareBufferTargetingTests.swift is XCTest (the app cannot link
-// for a simulator) and covers only the buffer stamping; this file ports the
-// disk-record check and the Move-to targeting decision.
+//  PendingShareRecoveryTests.swift
+//  Psyche
 //
-// Ported verbatim (file:line cited):
-//   ShareCoordinator.checkForPendingShare / raisePendingShare / storeBuffer /
-//     setBufferTarget / bufferTargets / consumeBuffer / clearBufferIfStale
-//     (Shared/ShareCoordinator.swift:52-240)
-//   ContentView.processPendingShare (Views/ContentView/ContentView+PendingShare.swift)
-//   ViewModelCache.PendingTransfer + discardPendingTransfer
-//     (Agent/Chat/ChatLifecycleSupport.swift:715-785)
-//   AIChatView.injectPendingTransferIfNeeded + the Move-to sheet callback
-//     (Views/Chat/AIChatView/AIChatView.swift body, AIChatView+ShareInjection.swift)
-//
-// Standalone (`swift PendingShareRecoveryTests.swift`).
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -37,9 +18,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -93,17 +74,16 @@ final class ShareCoordinator {
 
     init(disk: SharedContainerStore) { self.disk = disk }
 
-    /// raisePendingShare — coalesces while a raise is in flight or pending.
+    /// raisePendingShare - coalesces while a raise is in flight or pending.
     func raisePendingShare() {
         guard !hasPendingShare, !raiseInFlight else { return }
         raiseInFlight = true
         raises += 1
-        // (dismiss immersive covers, 350 ms later:)
         raiseInFlight = false
         hasPendingShare = true
     }
 
-    /// checkForPendingShare — reads the DISK RECORD, nothing else.
+    /// checkForPendingShare - reads the DISK RECORD, nothing else.
     func checkForPendingShare() {
         if let pending = disk.loadPendingShare() {
             let age = now.timeIntervalSince(pending.timestamp)
@@ -171,12 +151,12 @@ func processPendingShare(_ c: ShareCoordinator) -> String {
     return "buffered"
 }
 
-/// The root view's onAppear (PsycheApp.swift:423) → ContentView .task
-/// (ContentView.body, Views/ContentView/ContentView.swift): a cold launch with NO url / extra.
+/// The root view's onAppear (PsycheApp.swift:423) → ContentView .task (ContentView.body,
+/// Views/ContentView/ContentView.swift): a cold launch with NO url / extra.
 func coldLaunch(_ c: ShareCoordinator) -> String {
-    c.checkForPendingShare()                      // onAppear
+    c.checkForPendingShare()
     guard c.hasPendingShare else { return "nothing-pending" }
-    return processPendingShare(c)                 // .task: processing pending share
+    return processPendingShare(c)
 }
 
 // MARK: - Ported: Move-to transfer
@@ -210,9 +190,8 @@ final class ViewModelCache {
     static func reset() { pendingTransfer = nil; discardReasons = [] }
 }
 
-/// The Move-to sheet callback (AIChatView/AIChatView.swift, in body): stash, clear the
-/// source composer, and arm the stranded-restore. Returns the restore closure
-/// the production code schedules after `staleAfter`.
+/// The Move-to sheet callback (AIChatView/AIChatView.swift, in body): stash, clear the source composer,
+/// and arm the stranded-restore.
 func moveTo(_ targetId: String, from vm: ChatVM, now: Date) -> (stash: PendingTransfer, restoreIfStranded: () -> Bool) {
     let movedText = vm.inputText
     let movedAttachments = vm.attachments
@@ -285,12 +264,10 @@ do {
     check("an unstamped buffer may be taken by the launch flow's chosen session", c.bufferTargets("any", draftId: nil))
     checkEq("consume returns it", c.consumeBuffer()?.items.count, 1)
 
-    // Nothing on disk: no raise.
     let empty = ShareCoordinator(disk: SharedContainerStore())
     checkEq("no record → nothing pending", coldLaunch(empty), "nothing-pending")
     checkEq("…and no raise happened", empty.raises, 0)
 
-    // A stale record (> 300 s) is discarded, files cleaned, never raised.
     let staleDisk = SharedContainerStore()
     let s = ShareCoordinator(disk: staleDisk)
     s.now = t0
@@ -298,29 +275,25 @@ do {
     checkEq("stale record → not raised", coldLaunch(s), "nothing-pending")
     check("…record cleared and files cleaned", staleDisk.loadPendingShare() == nil && staleDisk.cleanedFiles == 1)
 
-    // A duplicate raise (deep link + onAppear) after the record was consumed is a no-op.
     let d = ShareCoordinator(disk: SharedContainerStore())
     d.now = t0
     d.disk.savePendingShare(PendingShare(items: [ShareItem(kind: "text", value: "x")], timestamp: t0))
     _ = coldLaunch(d)
-    d.raisePendingShare()                                 // psyche://share arrives late
+    d.raisePendingShare()
     checkEq("second raise with the buffer already staged is a no-op", processPendingShare(d), "duplicate-raise-noop")
     checkEq("the buffer is untouched", d.pendingShareBuffer?.share.items.count, 1)
     check("hasPendingShare lowered again", !d.hasPendingShare)
 
-    // Coalescing: two raises before processing count once.
     let r = ShareCoordinator(disk: SharedContainerStore())
     r.raisePendingShare(); r.raisePendingShare()
     checkEq("raises coalesce while pending", r.raises, 1)
 
-    // Buffer TTL: a share nobody consumed for 5 minutes expires with a toast.
     let ttl = ShareCoordinator(disk: SharedContainerStore())
     ttl.now = t0
     ttl.storeBuffer(PendingShare(items: [ShareItem(kind: "text", value: "late")], timestamp: t0))
     ttl.now = t0.addingTimeInterval(301)
     check("an expired buffer is dropped with a toast", ttl.consumeBuffer() == nil && ttl.toasts.count == 1)
 
-    // The check is disk-only: nothing about an intent extra is consulted.
     knownGap("every foreground return (scenePhase .active) re-checks the disk record, not only onAppear / psyche://share (spec: check on every return to the foreground)",
              false)
 }
@@ -337,13 +310,11 @@ do {
     check("the source composer is cleared at once", source.inputText.isEmpty && source.attachments.isEmpty)
     checkEq("the stash is addressed to B", ViewModelCache.pendingTransfer?.targetId, "B")
 
-    // The #120 race: the push to B is swallowed, the user opens C instead.
     let other = ChatVM(sessionId: "C")
     checkEq("session C is not the target → leaves the stash alone", injectPendingTransferIfNeeded(other, draftId: nil, now: t0.addingTimeInterval(2)), .notTarget)
     check("C's composer stays empty", other.inputText.isEmpty && other.attachments.isEmpty)
     check("the stash is still pending for B", ViewModelCache.pendingTransfer?.targetId == "B")
 
-    // B finally appears: it takes the content.
     let target = ChatVM(sessionId: "B")
     target.attachments = [Attachment(name: "stale-in-B.png")]
     checkEq("B injects the transfer", injectPendingTransferIfNeeded(target, draftId: nil, now: t0.addingTimeInterval(5)), .injected)
@@ -353,7 +324,6 @@ do {
     check("the stranded-restore does NOT fire after a successful consume", restore() == false && source.inputText.isEmpty)
     _ = stash
 
-    // PRE-#120: any session took it.
     ViewModelCache.reset()
     let src2 = ChatVM(sessionId: "A"); src2.inputText = "again"
     _ = moveTo("B", from: src2, now: t0)
@@ -361,14 +331,12 @@ do {
     checkEq("PRE-FIX: session C swallowed the transfer", injectPendingTransifer_preFix(c2), .injected)
     checkEq("PRE-FIX: …and showed it in the wrong composer", c2.inputText, "again")
 
-    // A draft target matches by draftId before it has a real id.
     ViewModelCache.reset()
     let src3 = ChatVM(sessionId: "A"); src3.inputText = "to a draft"
     _ = moveTo("__new__D", from: src3, now: t0)
     let draft = ChatVM(sessionId: nil)
     checkEq("a draft target matches by draftId", injectPendingTransferIfNeeded(draft, draftId: "__new__D", now: t0), .injected)
 
-    // Target never appears: after 30 s the content goes back to the source.
     ViewModelCache.reset()
     let src4 = ChatVM(sessionId: "A"); src4.inputText = "lost?"; src4.attachments = [Attachment(name: "g.zip")]
     let (_, restore4) = moveTo("B", from: src4, now: t0)
@@ -378,7 +346,6 @@ do {
     checkEq("…and returns the attachments", src4.attachments, [Attachment(name: "g.zip")])
     check("the stash is gone", ViewModelCache.pendingTransfer == nil)
 
-    // A stale stash does not poison the next Move-to to the same target (#120 secondary damage).
     ViewModelCache.reset()
     let src5 = ChatVM(sessionId: "A"); src5.inputText = "first"
     _ = moveTo("B", from: src5, now: t0)
@@ -391,7 +358,6 @@ do {
     checkEq("the next Move-to to the same target works", injectPendingTransferIfNeeded(b2, draftId: nil, now: t0.addingTimeInterval(41)), .injected)
     checkEq("…with the new content", b2.inputText, "second")
 
-    // A non-target appearing after 30 s cleans up too.
     ViewModelCache.reset()
     let src7 = ChatVM(sessionId: "A"); src7.inputText = "x"
     _ = moveTo("B", from: src7, now: t0)

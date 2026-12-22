@@ -1,26 +1,4 @@
 #!/usr/bin/env swift
-// [T-ish-offload-path-scope] Psyche#288 — any file named `ffmpeg` anywhere in
-// the sandbox was replaced by the app's in-process FFmpeg.
-//
-// Root cause: `offload_find` (deps/ish/kernel/native_offload.c) matched an exec
-// on its BASENAME alone. `./ffmpeg`, `/tmp/build/ffmpeg`, a `#!/bin/sh` wrapper
-// in a workspace — all were taken over, the user's own program never ran, and
-// nothing said so.
-//
-// Fix, for offload names that shadow a real program (ffmpeg, ffprobe):
-//   * claimed only at /bin, /usr/bin, /usr/local/bin — everything else,
-//     relative paths included, runs the guest's own file;
-//   * a #! script is never taken over, even at those paths;
-//   * PSYCHE_NO_FFMPEG_OFFLOAD=1 / NO_OFFLOAD=1 in the exec env turns it off.
-// Psyche-only offloads (apple-*, psyche-*) are unchanged: there is no real binary
-// behind them to protect, the offload IS the command.
-//
-// The policy's own tests are C (deps/ish/kernel/offload_tests/path_scope) and
-// are RUN from here, so this suite exercises them. The end-to-end proof — the
-// same scenarios through the real kernel execve on the host iSH CLI, fixed vs
-// basename-only — is recorded in the commit message.
-//
-// Run: swift NativeOffloadPathScopeTests.swift
 import Foundation
 
 var failures = 0
@@ -66,7 +44,6 @@ do {
         failed.forEach { print("     \($0.trimmingCharacters(in: .whitespaces))") }
         check("path_scope C test exits 0", p.terminationStatus == 0)
         check("…and reports no failed checks", failed.isEmpty)
-        // Count individual check lines only — not the trailing "✅ ALL PASSED".
         let passed = out.components(separatedBy: "\n").filter { $0.hasPrefix("  ✅") }.count
         check("…with all 39 policy checks run (\(passed))", passed >= 39)
     } catch {
@@ -83,7 +60,6 @@ do {
     check("a #! script is refused for generic offloads",
           exec.contains("if (native_path && offload_is_generic && guest_file_is_shebang_script(filename)) {"))
     check("the shebang probe exists", exec.contains("static bool guest_file_is_shebang_script(const char *path) {"))
-    // A missing file must NOT block the offload (ash probes absent PATH entries).
     check("…and a failed open answers false, not true",
           exec.contains("if (IS_ERR(fd))\n        return false;"))
 }
@@ -94,7 +70,6 @@ do {
           offload.contains("if (!native_offload_path_allowed(e->guest_name, guest_path)) {"))
     check("env hatch is applied",
           offload.contains("if (native_offload_env_disabled(e->guest_name, envp)) {"))
-    // The older entry point must not be a bypass.
     check("native_offload_lookup routes through the policy too",
           offload.contains("return native_offload_lookup_exec(guest_path, NULL, NULL);"))
     check("the policy file is compiled into the kernel",

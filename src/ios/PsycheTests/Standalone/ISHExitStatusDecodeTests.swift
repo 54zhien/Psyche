@@ -1,22 +1,7 @@
-// [T-ish-exit-status-decode] shell_execute reported the kernel's raw wait(2)
-// status as the exit code: `exit 1` showed as "(exit code: 256)", and
-// "command not found" (127) as 32512. Every non-zero code was 256× too big,
-// and a signal death looked like a small exit code. The model summarising
-// a scheduled task's prefilled command (T-scheduled-preset-tool) reads that
-// number directly.
 //
-//   A. ISHDecodeWaitStatus, extracted from ISHShellExecutor.m and compiled with
-//      clang. Its results are compared against the host's own
-//      <sys/wait.h> macros over every exit code and signal, plus the literal
-//      cases: exit 0/1/2/127/255, SIGKILL/SIGTERM/SIGINT, SIGSEGV with a
-//      core-dump bit, and the executor's negative sentinels.
-//   B. Wiring:
-//      - processDidExit decodes before the value reaches the result;
-//      - the kernel still encodes `status << 8` for exit and the raw signal
-//        for a fatal signal, so a decode here is not a double decode;
-//      - the bash-missing sentinel check still matches the decoded 119.
+//  ISHExitStatusDecodeTests.swift
+//  Psyche
 //
-// Standalone: `swift ISHExitStatusDecodeTests.swift` (needs clang).
 
 import Foundation
 
@@ -53,7 +38,6 @@ let decoder = between(executor, "// [T-ish-exit-status-decode] BEGIN decode-wait
 check("decoder found between markers", decoder != nil)
 
 if let decoder {
-    // Doc comments use `///`, which C accepts as a line comment.
     let harness = """
     #include <stdio.h>
     #include <signal.h>

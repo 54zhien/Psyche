@@ -2,12 +2,9 @@
 import Foundation
 
 /// JSON-RPC handlers for the main-thread hang detector.
-///
-/// All methods are static and free of UI-thread requirements; the detector
-/// itself coordinates with the main runloop internally.
 enum DebugRPCHangDetector {
 
-    /// `debug.hangDetector.start { thresholdMs?: 100 }` -> `{ ok, isRunning, thresholdMs }`
+    /// `debug.hangDetector.start { thresholdMs?: 100 }` -> `{ ok, isRunning, thresholdMs }`.
     static func start(params: [String: Any]) -> [String: Any] {
         let thresholdMs: Double = (params["thresholdMs"] as? Double)
             ?? Double((params["thresholdMs"] as? Int) ?? 100)
@@ -19,7 +16,7 @@ enum DebugRPCHangDetector {
         ]
     }
 
-    /// `debug.hangDetector.stop {}` -> `{ ok, isRunning }`
+    /// `debug.hangDetector.stop {}` -> `{ ok, isRunning }`.
     static func stop() -> [String: Any] {
         HangDetector.stop()
         return [
@@ -28,8 +25,8 @@ enum DebugRPCHangDetector {
         ]
     }
 
-    /// `debug.hangDetector.dump { last?: 20, clear?: false }` ->
-    ///   `{ count, isRunning, thresholdMs, events: [{timestamp, durationMs, runLoopActivity, frames:[{address, image, offset, symbol?}]}] }`
+    /// `debug.hangDetector.dump { last?: 20, clear?: false }` -> `{ count, isRunning, thresholdMs, events:
+    /// [{timestamp, durationMs, runLoopActivity, frames:[{address, image, offset, symbol?}]}].
     static func dump(params: [String: Any]) -> [String: Any] {
         let last = UInt(((params["last"] as? Int) ?? 20).clamped(to: 0...10000))
         let clear = (params["clear"] as? Bool) ?? false
@@ -61,7 +58,7 @@ enum DebugRPCHangDetector {
         ]
     }
 
-    /// `debug.hangDetector.clear {}` -> `{ ok }`
+    /// `debug.hangDetector.clear {}` -> `{ ok }`.
     static func clear() -> [String: Any] {
         HangDetector.clearEvents()
         return ["ok": true]
@@ -74,4 +71,4 @@ private extension Comparable {
     }
 }
 
-#endif // DEBUG
+#endif

@@ -3,31 +3,18 @@ import PDFKit
 
 private let logger = AppLogger(category: "ChatExport")
 
-// [T-multi-select-share] The share picker: the chat drawn exactly as the session list
-// draws it (ChatShareCellContent — the same rows the export renders), one selectable
-// row per cell: a user message, each text block of a reply, each tool call, thinking,
-// callback cards — so a long tool log can be left out. A selected row gets a tint and a
-// check badge floating at its leading edge, vertically centred, so every row keeps the chat's
-// layout. Rows are display-only: none of the chat's long-press actions exist here.
-//
-// Selecting: tap a row; drag down the leading edge to select or deselect a run, like
-// Photos; long-press a row for "Select All Below" / "Deselect All
-// Below" (WeChat's quick range); Select All in the toolbar. Then "Share (N)" → format
-// → a preview that renders at once (long image; PDF, iPad-width layout and dark /
-// light on demand), shown 1:1, with the system share button.
 
 struct ChatShareRequest: Identifiable {
     let id = UUID()
     /// Every block as its own row.
     let cells: [ChatShareCell]
-    /// [T-share-fold-tools] The same rows with tool runs folded as the chat
-    /// folds them.
+    /// The same rows with tool runs folded as the chat folds them.
     var foldedCells: [ChatShareCell]? = nil
-    /// Whether the picker opens folded (the chat's own setting), and
-    /// `initialSelection` refers to `foldedCells` then.
+    /// Whether the picker opens folded (the chat's own setting), and `initialSelection` refers to
+    /// `foldedCells` then.
     var startsFolded = false
-    /// The chat's messages when the picker opened (a snapshot: a reply still streaming
-    /// is shared as it was then).
+    /// The chat's messages when the picker opened (a snapshot: a reply still streaming is shared as it was
+    /// then).
     let messages: [ChatMessage]
     let initialSelection: Set<String>
     let title: String
@@ -35,8 +22,8 @@ struct ChatShareRequest: Identifiable {
     let vm: AIChatViewModel
 }
 
-/// Row frames for drag-select, kept outside SwiftUI state: they change on every scroll
-/// frame and must not re-render the list.
+/// Row frames for drag-select, kept outside SwiftUI state: they change on every scroll frame and must
+/// not re-render the list.
 private final class ChatShareRowFrames {
     var byIndex: [Int: CGRect] = [:]
     var viewportHeight: CGFloat = 0
@@ -59,20 +46,16 @@ struct ChatShareSelectionView: View {
     @State private var selection: Set<String> = []
     @State private var showOptions = false
     @State private var frames = ChatShareRowFrames()
-    /// An active drag-select: the row it started on, whether it selects or
-    /// deselects, and the selection before it began (so dragging back undoes).
+    /// An active drag-select: the row it started on, whether it selects or deselects, and the selection
+    /// before it began (so dragging back undoes).
     @State private var drag: (start: Int, on: Bool, base: Set<String>)?
 
-    /// [T-share-fold-tools] Tool runs folded into "Ran N tools · 9s" rows, by
-    /// the chat's own rule. Starts as the chat shows them (Settings →
-    /// Appearance → Fold Consecutive Tool Calls); the toggle only affects this
-    /// share. It replaces the old hide-tools toggle, which dropped every tool row.
+    /// Tool runs folded into "Ran N tools · 9s" rows, by the chat's own rule.
     @State private var foldTools = false
     /// Thinking rows left out: neither shown nor selected (so not shared).
     @AppStorage("chatShare.hideThinking") private var hideThinking = false
-    /// [T-share-hide-title] The export starts at the first message, with no title
-    /// header (and no title in the PDF footer, metadata or file name). Remembered like
-    /// Hide Thinking; off by default.
+    /// The export starts at the first message, with no title header (and no title in the PDF footer,
+    /// metadata or file name).
 
     /// Width of the leading strip that drag-selects.
     private static let dragStripWidth: CGFloat = 36
@@ -82,7 +65,7 @@ struct ChatShareSelectionView: View {
         foldTools ? (request.foldedCells ?? request.cells) : request.cells
     }
 
-    /// The rows on show — everything but hidden thinking.
+    /// The rows on show - everything but hidden thinking.
     private var cells: [ChatShareCell] {
         allCells.filter { !isHidden($0.kind) }
     }
@@ -96,8 +79,8 @@ struct ChatShareSelectionView: View {
         selection.subtract(allCells.filter { isHidden($0.kind) }.map(\.id))
     }
 
-    /// [T-share-fold-tools] Fold or unfold, keeping what was selected: a
-    /// selected folded row selects its tools, a selected tool selects its row.
+    /// Fold or unfold, keeping what was selected: a selected folded row selects its tools, a selected tool
+    /// selects its row.
     private func toggleFold() {
         let before = allCells
         foldTools.toggle()
@@ -188,14 +171,9 @@ struct ChatShareSelectionView: View {
             .allowsHitTesting(false)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Selected: a tint plus a check badge floating at the leading edge
-            // (not a column, so the row keeps the chat's layout); unselected rows
-            // show nothing extra.
             .background(isOn ? Color.accentColor.opacity(0.18) : Color.clear)
             .overlay(alignment: .leading) {
                 if isOn {
-                    // Small, tucked into the 16pt side margin and centred on the row's
-                    // height, so it marks the row without covering the reply's text.
                     PsycheIconView(.checkCircleFilled, size: 13)
                         .foregroundStyle(Color.accentColor)
                         .background(Circle().fill(.white).padding(2))
@@ -224,9 +202,8 @@ struct ChatShareSelectionView: View {
             .id(cell.id)
     }
 
-    /// The leading strip: a drag here selects (or, when it starts on
-    /// a selected row, deselects) every row between its start and the finger, and
-    /// scrolls when the finger nears the top or bottom.
+    /// The leading strip: a drag here selects (or, when it starts on a selected row, deselects) every row
+    /// between its start and the finger, and scrolls when the finger nears the top or bottom.
     private func dragStrip(_ proxy: ScrollViewProxy) -> some View {
         Color.clear
             .frame(width: Self.dragStripWidth)
@@ -257,15 +234,8 @@ struct ChatShareSelectionView: View {
             )
     }
 
-    /// Actions floating over the top of the list, each its own compact glass button
-    /// (no shared container), icon + short single-line label. The row is centred on
-    /// its current width, so it re-centres when "Clear Selection" comes and goes; a
-    /// row wider than the screen (long languages) scrolls sideways instead.
-    ///
-    /// The toggles share one visual rule: the icon shows the CURRENT state — for
-    /// thinking, plain while the rows show and struck through while they are hidden;
-    /// for tools, compressed while folded and expanded while not — and the label
-    /// names the action.
+    /// Actions floating over the top of the list, each its own compact glass button (no shared container),
+    /// icon + short single-line label.
     private var floatingActions: some View {
         GeometryReader { geo in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -277,8 +247,6 @@ struct ChatShareSelectionView: View {
                     }
                     .modifier(ChatShareFloatingButtonSurface())
                     if request.foldedCells != nil {
-                        // [T-share-fold-tools] The icon shows the current state
-                        // (compressed while folded), the label names the action.
                         Button {
                             toggleFold()
                         } label: {
@@ -309,8 +277,6 @@ struct ChatShareSelectionView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                // At least as wide as the screen, contents centred: fits → centred on
-                // the row's own width; wider → scrolls from the leading edge.
                 .frame(minWidth: geo.size.width)
                 .animation(.easeInOut(duration: 0.2), value: selection.isEmpty)
             }
@@ -319,9 +285,9 @@ struct ChatShareSelectionView: View {
         .padding(.top, 4)
     }
 
-    /// A floating button's content. `struck` draws the same icon with a diagonal
-    /// strike (a gap cut through the glyph, then a line — how SF Symbols' `.slash`
-    /// variants look), for glyphs that have no system slash variant.
+    /// A floating button's content. `struck` draws the same icon with a diagonal strike (a gap cut through
+    /// the glyph, then a line - how SF Symbols' `.slash` variants look), for glyphs that have no system
+    /// slash variant.
     private func floatingLabel(_ title: String, systemImage: String, struck: Bool = false) -> some View {
         HStack(spacing: 4) {
             PsycheIconView(systemName: systemImage, size: 12, fallbackWeight: .medium)
@@ -356,10 +322,8 @@ struct ChatShareSelectionView: View {
         .contentShape(Capsule())
     }
 
-    /// Everything from the first row on screen (under the floating buttons) down to
-    /// the end — "from what I am looking at". It used to start at the first SELECTED
-    /// row, which after scrolling up was the preselected round further down: all of
-    /// that was already selected, so the tap changed nothing.
+    /// Everything from the first row on screen (under the floating buttons) down to the end - "from what I
+    /// am looking at".
     private func selectAllBelow() {
         let visible = frames.byIndex
             .filter { $0.value.maxY > Self.floatingBarClearance && $0.value.minY < frames.viewportHeight }
@@ -379,12 +343,7 @@ struct ChatShareSelectionView: View {
 
 // MARK: - Preview + export
 
-/// Opens straight into the rendered result: the long image is made as soon as the
-/// sheet appears; switching format, the iPad-width layout or the appearance renders
-/// that variant, and every render is kept so switching back is instant. The result is
-/// shown at 1:1 — one point of the export per point of screen, the size it was drawn
-/// at — and pinches down to fit. The toolbar's share button hands the current file to
-/// the system share sheet.
+/// Opens straight into the rendered result: the long image is made as soon as the sheet appears.
 private struct ChatSharePreviewSheet: View {
     let groups: [[ChatShareCell]]
     let count: Int
@@ -409,39 +368,35 @@ private struct ChatSharePreviewSheet: View {
     @Environment(\.colorScheme) private var appScheme
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("chatShare.format") private var formatRaw = ChatExportOptions.Format.image.rawValue
-    /// [T-share-title-toggle] Render without the title header. It is an option of the
-    /// rendered result, so it lives in this control strip beside width / tables /
-    /// appearance - not in the picker, which only chooses messages.
-    /// [T-share-opts-not-remembered] Not remembered, like width / tables / appearance:
-    /// every share starts with the title shown.
+    /// Render without the title header.
     @State private var hideHeader = false
-    /// Not remembered: tables start as in the chat, and the width at the device's own
-    /// ([T-share-opts-not-remembered] iPad width on iPad / Mac, phone width on iPhone).
+    /// Not remembered: tables start as in the chat, and the width at the device's own ( iPad width on iPad
+    /// / Mac, phone width on iPhone).
     @State private var wideLayout = ChatShareDefaults.wideLayoutForDevice
     @State private var adaptiveTables = false
     /// nil = follow the app's current appearance; set once the user picks one.
     @State private var darkChoice: Bool?
-    /// [T-share-link-anchor-crash] The app appearance being followed, updated only while
-    /// the scene is active (ChatShareAppearance) - not by background snapshot passes.
+    /// The app appearance being followed, updated only while the scene is active (ChatShareAppearance) -
+    /// not by background snapshot passes.
     @State private var followedDark: Bool?
-    /// [T-share-link-anchor-crash] The last finished render the ShareLink offered; keeps
-    /// the ShareLink (a presented share sheet's anchor) in place while a new one is made.
+    /// The last finished render the ShareLink offered; keeps the ShareLink (a presented share sheet's
+    /// anchor) in place while a new one is made.
     @State private var lastShareURL: URL?
     @State private var rendered: [RenderKey: Rendered] = [:]
     @State private var progress: (done: Int, total: Int)?
     @State private var errorText: String?
-    /// The render the progress overlay belongs to: a superseded render finishing its
-    /// cancellation must not clear the progress of the one that replaced it.
+    /// The render the progress overlay belongs to: a superseded render finishing its cancellation must not
+    /// clear the progress of the one that replaced it.
     @State private var activeKey: RenderKey?
-    /// Widths (phone / iPad) whose long image turned out too tall when rendered, in
-    /// case the estimate below was low.
+    /// Widths (phone / iPad) whose long image turned out too tall when rendered, in case the estimate below
+    /// was low.
     @State private var imageFailedWidths: Set<Bool> = []
     private struct EstimateKey: Hashable {
         let wide: Bool
         let hideHeader: Bool
     }
-    /// Per width and title on / off (both can change while the preview is open):
-    /// whether the selection is estimated taller than a long image may be.
+    /// Per width and title on / off (both can change while the preview is open): whether the selection is
+    /// estimated taller than a long image may be.
     private let estimatedTooTall: [EstimateKey: Bool]
 
     init(groups: [[ChatShareCell]], count: Int, messages: [ChatMessage], title: String,
@@ -486,15 +441,11 @@ private struct ChatSharePreviewSheet: View {
                   hideHeader: hideHeader)
     }
 
-    /// A photo-editor style control strip at the bottom — width, tables, appearance, title —
-    /// one icon toggle per option,
-    /// showing its current state (icon + short label), accent-coloured when it is on
-    /// its non-default side. A tap flips it, re-renders, and a toast says what it
-    /// switched to.
+    /// A photo-editor style control strip at the bottom - width, tables, appearance, title - one icon
+    /// toggle per option, showing its current state (icon + short label), accent-coloured when it is on its
+    /// non-default side.
     private var controlBar: some View {
         VStack(spacing: 4) {
-            // Each label is "dimension: current value", so a glance says what the
-            // toggle controls, not just a bare "iPad" or "Adaptive".
             HStack(spacing: 0) {
                 let widthLabel = String(format: AppLocalized("Width: %@"),
                                         wideLayout ? AppLocalized("iPad") : AppLocalized("iPhone"))
@@ -518,8 +469,6 @@ private struct ChatSharePreviewSheet: View {
                     switched(to: String(format: AppLocalized("Appearance: %@"),
                                         dark ? AppLocalized("Dark") : AppLocalized("Light")))
                 }
-                // [T-share-title-toggle] Accent-coloured on its non-default side (hidden),
-                // like the others; the icon's header band disappears when it is off.
                 let titleLabel = String(format: AppLocalized("Title: %@"),
                                         hideHeader ? AppLocalized("Hidden") : AppLocalized("Shown"))
                 controlItem(icon: hideHeader ? "rectangle" : "rectangle.topthird.inset.filled",
@@ -607,9 +556,6 @@ private struct ChatSharePreviewSheet: View {
                     Button(AppLocalized("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    // [T-share-link-anchor-crash] One ShareLink for the sheet's lifetime once
-                    // anything is rendered: removing it under a presented share sheet traps
-                    // in SwiftUI when the sheet re-anchors.
                     if let target = ChatShareLinkTarget.resolve(current: rendered[key]?.url, last: lastShareURL) {
                         ShareLink(item: target.url) { PsycheIconView(systemName: "square.and.arrow.up") }
                             .disabled(!target.enabled)
@@ -647,7 +593,6 @@ private struct ChatSharePreviewSheet: View {
         } catch is CancellationError {
             logger.info("[ChatExport] superseded or cancelled")
         } catch ChatExportError.imageTooLarge {
-            // The estimate was low: offer the PDF for this width instead.
             logger.info("[ChatExport] image too tall at wide=\(key.wideLayout) — switching to PDF")
             imageFailedWidths.insert(key.wideLayout)
         } catch {
@@ -657,8 +602,8 @@ private struct ChatSharePreviewSheet: View {
     }
 }
 
-/// A long image at 1:1: loaded at its render scale so one image point is one screen
-/// point, scrollable both ways, pinch out to fit the whole width, in to 4x.
+/// A long image at 1:1: loaded at its render scale so one image point is one screen point, scrollable
+/// both ways, pinch out to fit the whole width, in to 4x.
 private struct ChatExportImagePreview: UIViewRepresentable {
     let url: URL
     let scale: CGFloat
@@ -686,7 +631,6 @@ private struct ChatExportImagePreview: UIViewRepresentable {
             showsHorizontalScrollIndicator = true
             showsVerticalScrollIndicator = true
             decelerationRate = .fast
-            // Insets are managed here (switch clearance, centring); no automatic ones.
             contentInsetAdjustmentBehavior = .never
             let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
             doubleTap.numberOfTapsRequired = 2
@@ -721,8 +665,8 @@ private struct ChatExportImagePreview: UIViewRepresentable {
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
         func scrollViewDidZoom(_ scrollView: UIScrollView) { center() }
 
-        /// Like Photos: at the original (1:1) size, zoom in 2x around the tapped point;
-        /// at any other scale, go back to the original size.
+        /// Like Photos: at the original (1:1) size, zoom in 2x around the tapped point; at any other scale, go
+        /// back to the original size.
         @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
             performDoubleTap(at: gesture.location(in: imageView))
         }
@@ -739,9 +683,8 @@ private struct ChatExportImagePreview: UIViewRepresentable {
                             width: size.width, height: size.height), animated: true)
         }
 
-        /// Centre content smaller than the view — horizontally, and vertically when an
-        /// image is shorter than the visible area (a few messages) — and keep it below
-        /// the floating format switch.
+        /// Centre content smaller than the view - horizontally, and vertically when an image is shorter than
+        /// the visible area (a few messages) - and keep it below the floating format switch.
         private func center() {
             let dx = max(0, (bounds.width - contentSize.width) / 2)
             let clearance = ChatShareFormatSwitch.clearance
@@ -753,8 +696,8 @@ private struct ChatExportImagePreview: UIViewRepresentable {
     }
 }
 
-/// A PDF at 1:1 (one PDF point per screen point), pages stacked, pinch to fit or zoom;
-/// double-tap zooms in 2x around the tap and back, like the image preview.
+/// A PDF at 1:1 (one PDF point per screen point), pages stacked, pinch to fit or zoom; double-tap zooms
+/// in 2x around the tap and back, like the image preview.
 private struct ChatExportPDFPreview: UIViewRepresentable {
     let url: URL
 
@@ -781,7 +724,6 @@ private struct ChatExportPDFPreview: UIViewRepresentable {
             view.maxScaleFactor = 4
             view.scaleFactor = 1
             if let first = view.document?.page(at: 0) { view.go(to: first) }
-            // Start the first page below the floating format switch.
             if let scroll = view.subviews.compactMap({ $0 as? UIScrollView }).first {
                 scroll.contentInset.top = ChatShareFormatSwitch.clearance
                 scroll.contentOffset.y = -ChatShareFormatSwitch.clearance
@@ -796,8 +738,7 @@ private struct ChatExportPDFPreview: UIViewRepresentable {
         weak var pdfView: PDFView?
         weak var doubleTap: UITapGestureRecognizer?
 
-        /// PDFView's own double tap selects a word; make it wait for (and so lose
-        /// to) the zoom double tap.
+        /// PDFView's own double tap selects a word; make it wait for (and so lose to) the zoom double tap.
         func yieldBuiltInDoubleTaps(in root: UIView) {
             guard let doubleTap else { return }
             func walk(_ v: UIView) {
@@ -826,16 +767,13 @@ private struct ChatExportPDFPreview: UIViewRepresentable {
             guard let page = view.page(for: point, nearest: true) else { return }
             let pagePoint = view.convert(point, to: page)
             UIView.animate(withDuration: 0.25) { view.scaleFactor = 2 }
-            // Keep the tapped spot in view after the zoom.
             view.go(to: CGRect(x: pagePoint.x - 40, y: pagePoint.y - 40, width: 80, height: 80), on: page)
         }
     }
 }
 
-/// One floating picker button's surface. iOS 26: interactive Liquid Glass, like the
-/// chat's other floating controls. Earlier: an ultra-thin material capsule with a
-/// hairline and a soft shadow — the same light, see-through weight, so the pair reads
-/// as floating over the chat rather than as two filled buttons.
+/// One floating picker button's surface. iOS 26: interactive Liquid Glass, like the chat's other
+/// floating controls.
 private struct ChatShareFloatingButtonSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -854,10 +792,8 @@ private struct ChatShareFloatingButtonSurface: ViewModifier {
     }
 }
 
-/// The preview's floating "Long Image | PDF" switch: a glass capsule with a sliding
-/// selection pill, switched by tapping a segment or swiping across the control. When
-/// the selection is too long for one image, "Long Image" is dimmed and a tap on it only
-/// explains why.
+/// The preview's floating "Long Image | PDF" switch: a glass capsule with a sliding selection pill,
+/// switched by tapping a segment or swiping across the control.
 private struct ChatShareFormatSwitch: View {
     let format: ChatExportOptions.Format
     let imageUnavailable: Bool
@@ -865,8 +801,8 @@ private struct ChatShareFormatSwitch: View {
     let onBlockedImage: () -> Void
     @Namespace private var pill
 
-    /// Room the previews leave above their content so the switch (10pt from the top,
-    /// ~38pt tall) covers nothing until the user scrolls.
+    /// Room the previews leave above their content so the switch (10pt from the top, ~38pt tall) covers
+    /// nothing until the user scrolls.
     static let clearance: CGFloat = 56
 
     var body: some View {
@@ -876,7 +812,6 @@ private struct ChatShareFormatSwitch: View {
         }
         .padding(3)
         .modifier(ChatShareFloatingButtonSurface())
-        // Swipe across the control: left → the right segment (PDF), right → Long Image.
         .simultaneousGesture(
             DragGesture(minimumDistance: 12)
                 .onEnded { value in
@@ -924,8 +859,7 @@ private struct ChatShareFormatSwitch: View {
     }
 }
 
-/// [T-share-opts-not-remembered] Starting values of the share preview's options that
-/// depend on the device. Nothing here is stored.
+/// Starting values of the share preview's options that depend on the device.
 enum ChatShareDefaults {
     /// iPad and Mac start at iPad width, iPhone at phone width.
     static var wideLayoutForDevice: Bool {

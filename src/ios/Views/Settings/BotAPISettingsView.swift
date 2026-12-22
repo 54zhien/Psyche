@@ -1,12 +1,6 @@
 //
 //  BotAPISettingsView.swift
-//  Psyche - Settings screen for the on-device Bot API server
-//
-//  Lives under Settings > Bot API (registered in SettingsSheet). Lets the user
-//  toggle the server, change its port, manage the per-Bot endpoint key
-//  (create / rotate / enable / delete), copy request URLs, and inspect recent
-//  attempts. Plaintext keys are shown exactly once (create / rotate) and are
-//  never read back from storage.
+//  Psyche
 //
 
 import SwiftUI

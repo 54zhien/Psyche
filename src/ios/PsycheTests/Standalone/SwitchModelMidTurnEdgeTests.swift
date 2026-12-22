@@ -1,38 +1,13 @@
-// Edge cases around a model switch that lands while a turn is running, and the
-// group fallback that runs inside the same turn.
 //
-// Guards: 05d654128 (T-ios-switch-model-ghost-retry), 86a045284
-// (T-ios-switch-model-next-request) and the group-fallback binding rewrite in
-// AIChatViewModel+Fallback.swift. Extends SwitchModelGhostRetryTests and
-// SwitchModelNextRequestTests (which pin the seam and the loop-head swap); this
-// file covers the interactions those two do not:
+//  SwitchModelMidTurnEdgeTests.swift
+//  Psyche
 //
-//   A. Turn-start race: the flag is reset AFTER the entry is resolved and after
-//      an `await makeAgentProvider`. A switch that lands in that window is
-//      dropped for the whole turn.                                  (BUG today)
-//   B. A group fallback that succeeds while a user switch is pending rewrites
-//      the session binding to the fallback member, erasing the user's pick; the
-//      loop head then resolves the fallback entry and the switch is a no-op.
-//                                                                   (BUG today)
-//   C. Group-fallback prompt rebuild for a helper (delegate_task child) keys
-//      skills / MCP on the CHILD session id, while setup keys them on the
-//      PARENT — a fallback silently changes the helper's skill set. (BUG today)
-//   D. Invariants the next-request switch depends on (all pass today):
-//      - the ladder counter is cleared as soon as a stream opens, so a switch
-//        during a HEALTHY retried stream is not mistaken for a ghost retry;
-//      - the picker writes the binding BEFORE posting the notification;
-//      - setBinding bumps configRevision, the resolve-cache key includes it, so
-//        the loop head cannot read a cached pre-switch entry;
-//      - every system-prompt builder starts with base + capability + behaviour,
-//        the prefix the loop-head swap relies on.
-//
-// Run: cd src/ios/PsycheTests/Standalone && swift SwitchModelMidTurnEdgeTests.swift
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -58,9 +33,8 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 /// Steps of runAgentLoopCore's setup, in the order the shipping code runs them.
 enum SetupStep { case resolveEntry, awaitProvider, resetFlag }
 
-/// Returns the entry the turn's FIRST request uses, and the entry its SECOND
-/// request uses, when the user switches from "old" to "new" while the setup is
-/// suspended at `awaitProvider`.
+/// Returns the entry the turn's FIRST request uses, and the entry its SECOND request uses, when the
+/// user switches from "old" to "new" while the setup is suspended at `awaitProvider`.
 func simulate(order: [SetupStep]) -> (first: String, second: String) {
     var binding = "old"
     var flag = false
@@ -69,13 +43,11 @@ func simulate(order: [SetupStep]) -> (first: String, second: String) {
         switch step {
         case .resolveEntry: active = binding
         case .awaitProvider:
-            // The switch lands here (the only suspension point in the window).
             binding = "new"; flag = true
         case .resetFlag: flag = false
         }
     }
     let first = active
-    // Loop head before request 2.
     if flag { flag = false; if binding != active { active = binding } }
     return (first, active)
 }
@@ -90,14 +62,14 @@ check("[model, fixed order] first request stays on the entry resolved at start",
 // MARK: - Model: fallback success while a user switch is pending
 
 struct Session {
-    var binding: String          // what the picker / fallback wrote
+    var binding: String
     var pendingModelSwitch = false
     var activeEntry: String
 
     /// Group fallback moved the in-flight request to `member`.
     mutating func fallbackSucceeded(on member: String, guardPending: Bool) {
         activeEntry = member
-        if guardPending && pendingModelSwitch { return }   // user's pick wins
+        if guardPending && pendingModelSwitch { return }
         binding = "group:" + member
     }
     mutating func loopHead() {
@@ -110,8 +82,8 @@ struct Session {
 
 print("\n▶️  B. group fallback must not overwrite a pick the user made mid-request")
 var unguarded = Session(binding: "group:A", activeEntry: "A")
-unguarded.binding = "X"; unguarded.pendingModelSwitch = true      // user picks X
-unguarded.fallbackSucceeded(on: "B", guardPending: false)         // A 429 → B
+unguarded.binding = "X"; unguarded.pendingModelSwitch = true
+unguarded.fallbackSucceeded(on: "B", guardPending: false)
 unguarded.loopHead()
 check("[model, shipping] user's pick X is erased from the binding", unguarded.binding == "group:B")
 check("[model, shipping] next request stays on fallback B, not X", unguarded.activeEntry == "B")
@@ -184,7 +156,6 @@ print("\n▶️  B. source: every fallback binding rewrite yields to a pending u
 let fbCode = code(fb)
 let bindingWrites = fbCode.components(separatedBy: "ProviderConfigStore.shared.setBinding(binding, for: sid)").count - 1
 check("fallback file still rewrites the binding (sticky fallback) — found \(bindingWrites) site(s)", bindingWrites >= 3)
-// Each write must be preceded, within its enclosing `if`, by a pendingModelSwitch check.
 var unguardedSites = 0
 var searchFrom = fbCode.startIndex
 while let hit = fbCode.range(of: "ProviderConfigStore.shared.setBinding(binding, for: sid)", range: searchFrom..<fbCode.endIndex) {

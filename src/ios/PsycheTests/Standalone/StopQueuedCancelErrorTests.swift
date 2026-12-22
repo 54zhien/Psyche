@@ -1,22 +1,9 @@
 #!/usr/bin/env swift
-// [T-stop-queued-cancel-error] Stop pressed before the first token, with a
-// prompt queued behind the turn, must not leave a permanent error + Retry on
-// screen. User report (iOS): "sent a candidate message before the first
-// character came back, tapped Stop so the candidate went in, it entered the
-// queue — but a persistent retry error appeared".
-//
-// Root cause: the stopped turn's error epilogue tested only the vm-wide
-// `userDidCancel`, which `resumeQueueAfterCancel` resets after 200 ms so the
-// queued turn can run. A turn stopped before its first token is still waiting
-// on HTTP, so its LLMError.cancelled usually lands after that reset and was
-// reported as a failure on the last assistant row — the drained turn's bubble.
-//
-// Run: swift StopQueuedCancelErrorTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -42,11 +29,10 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-struct CancelledRequest: Error {}   // stands in for LLMError.cancelled
+struct CancelledRequest: Error {}
 
-/// Model of the vm: one shared flag, one stopped turn whose request error
-/// arrives `errorDelayMs` after Stop, and the queue drain that resets the flag
-/// after 200 ms.
+/// Model of the vm: one shared flag, one stopped turn whose request error arrives `errorDelayMs` after
+/// Stop, and the queue drain that resets the flag after 200 ms.
 @MainActor
 final class VM {
     var userDidCancel = false
@@ -61,25 +47,20 @@ final class VM {
     func run(errorDelayMs: UInt64, queued: Bool) async {
         let turn = Task { @MainActor in
             do {
-                // The HTTP wait ignores cancellation until the transport
-                // reports it, like URLSession does before the first byte.
                 try? await Task.sleep(nanoseconds: 0)
                 let deadline = Date().addingTimeInterval(Double(errorDelayMs) / 1000)
                 while Date() < deadline { await Task.yield() }
                 throw CancelledRequest()
             } catch {
                 if self.turnWasStopped {
-                    // handleUserCancelledCleanup: nothing shown
                 } else {
                     self.shownError = "Request was cancelled"
                 }
             }
         }
-        // User taps Stop right away.
         userDidCancel = true
         turn.cancel()
         if queued {
-            // resumeQueueAfterCancel: 200 ms later the drained turn takes over.
             try? await Task.sleep(nanoseconds: 200_000_000)
             userDidCancel = false
         }

@@ -1,17 +1,6 @@
 //
 //  CodeBlockAttachment.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Attachments.
-//
-//  Fenced code block: a horizontally scrolling code view with a language
-//  header and copy button, sized by attachmentBounds. While a reply streams,
-//  each chunk swaps in a fresh attachment at the same character; its content
-//  fingerprint is folded into the text view's cell-size fingerprint
-//  (SelectableMarkdownTextView+CellSizing) so that growth is not deduplicated
-//  away.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -30,12 +19,7 @@ final class CodeBlockAttachment: NSTextAttachment {
     let quoteDepth: Int
     /// Sequential index for view reuse across re-renders (set by MarkdownNSRenderer).
     var blockIndex: Int = 0
-    /// [CodeGenDedup] Hash of (code, language), computed once by the renderer
-    /// at creation. Folded into the invalidateCellSizeIfNeeded dedupe
-    /// fingerprint so in-place code growth during streaming — which changes
-    /// neither textStorage.length nor width — still defeats [SKIP-DEDUPE]
-    /// and re-invalidates the host cell's height (the TableGenDedup
-    /// counterpart for code blocks).
+    /// [CodeGenDedup] Hash of (code, language), computed once by the renderer at creation.
     let contentFingerprint: Int
 
     /// Left inset for blockquote nesting (matches text indent).
@@ -48,7 +32,6 @@ final class CodeBlockAttachment: NSTextAttachment {
         self.quoteDepth = quoteDepth
         self.contentFingerprint = contentFingerprint
         super.init(data: nil, ofType: nil)
-        // Provide a transparent image so UIKit doesn't draw a default placeholder
         self.image = Self.transparentImage
     }
 
@@ -67,22 +50,21 @@ final class CodeBlockAttachment: NSTextAttachment {
     private static let maxCodeHeight = 400 - headerHeight - bottomPadding
     private var languageTitle: String { language?.lowercased() ?? "text" }
 
-    /// Associated-object key retaining the copy-tap gesture target
-    /// for the button's lifetime (see makeView).
+    /// Associated-object key retaining the copy-tap gesture target for the button's lifetime (see
+    /// makeView).
     static var copyTapHandlerKey: UInt8 = 0
 
-    /// Target object for the fallback tap gesture on the copy button —
-    /// UITapGestureRecognizer needs an @objc target/action pair.
+    /// Target object for the fallback tap gesture on the copy button - UITapGestureRecognizer needs an
+    /// @objc target/action pair.
     final class CodeCopyTapHandler: NSObject {
         private let perform: () -> Void
         init(perform: @escaping () -> Void) { self.perform = perform }
         @objc func handleTap() { perform() }
     }
 
-    /// [T-ios17-codeblock-copy-dead] Reference box for the double-fire guard:
-    /// with both the control event AND the fallback gesture bound (see
-    /// makeView), a version where the control path still works would invoke
-    /// the copy twice per tap without it.
+    /// Reference box for the double-fire guard: with both the control event AND the fallback gesture bound
+    /// (see makeView), a version where the control path still works would invoke the copy twice per tap
+    /// without it.
     final class CopyDebounce { var last = Date.distantPast }
 
     /// Cached content height from sizeThatFits, keyed by code hash + width.
@@ -120,22 +102,7 @@ final class CodeBlockAttachment: NSTextAttachment {
         return CGRect(x: 0, y: 0, width: width, height: height)
     }
 
-    /// [T-codeblock-hide-idle-scrollbars] Turn each scroll axis' indicator —
-    /// and its bounce — off when that axis has nothing to scroll.
-    ///
-    /// The scroll view is created with both indicators and both bounces on
-    /// unconditionally, so a 3-line snippet that fits entirely inside the box
-    /// still showed a vertical scrollbar and rubber-banded when dragged. Most
-    /// code blocks fit, so the common case was the wrong one.
-    ///
-    /// Compared against `scrollHeight`, NOT `bounds.height`: the frame is
-    /// `scrollHeight + bottomPadding` tall with a matching `contentInset.bottom`,
-    /// so the genuinely usable height is `scrollHeight`. Using the frame height
-    /// would count that padding as usable space and call a block scroll-free
-    /// when its last line is actually clipped.
-    ///
-    /// The 0.5pt tolerance absorbs sub-pixel noise from `sizeThatFits`, which
-    /// otherwise leaves a scrollbar on a block that fits exactly.
+    /// Turn each scroll axis' indicator - and its bounce - off when that axis has nothing to scroll.
     private static func syncScrollability(_ scrollView: UIScrollView,
                                           contentSize: CGSize,
                                           visibleWidth: CGFloat,
@@ -144,25 +111,9 @@ final class CodeBlockAttachment: NSTextAttachment {
         let canScrollH = contentSize.width > visibleWidth + 0.5
         scrollView.showsVerticalScrollIndicator = canScrollV
         scrollView.showsHorizontalScrollIndicator = canScrollH
-        // Bouncing on an axis that cannot scroll reads as a glitch, and the
-        // rubber-band also competes with the enclosing message list's pan.
         scrollView.alwaysBounceVertical = canScrollV
         scrollView.alwaysBounceHorizontal = canScrollH
-        // When NEITHER axis can move, stop scrolling entirely rather than
-        // leaving an inert scroll view in the way. Its pan recognizer would
-        // still claim the touch and then do nothing with it, which is what
-        // makes dragging the message list over a code block feel like it
-        // catches — the list only starts moving after the finger leaves the
-        // block. `isScrollEnabled = false` removes the recognizer from
-        // arbitration, so the pan reaches the list immediately.
-        //
-        // Text selection inside the block is unaffected: that is the
-        // UITextView's own long-press/selection gestures, not this pan.
         scrollView.isScrollEnabled = canScrollV || canScrollH
-        // [T-codeblock-offset-reset] A reused block (codeBlockViewCache /
-        // updateExistingView) can shrink to content that fits. Its old
-        // scroll position would then stay applied with scrolling switched
-        // off: the content shows clipped and cannot be scrolled back.
         var offset = scrollView.contentOffset
         if !canScrollH { offset.x = 0 }
         if !canScrollV { offset.y = 0 }
@@ -198,28 +149,12 @@ final class CodeBlockAttachment: NSTextAttachment {
         divider.isUserInteractionEnabled = false
         container.addSubview(divider)
 
-        // Scrollable code area (own the pan gesture here for reliable horizontal scroll)
         let scrollView = UIScrollView()
         scrollView.showsHorizontalScrollIndicator = true
         scrollView.showsVerticalScrollIndicator = true
         scrollView.alwaysBounceHorizontal = true
         scrollView.alwaysBounceVertical = true
         scrollView.clipsToBounds = true
-        // [T-chat-statusbar-scrolltotop-mistap] Opt OUT of the status-bar tap
-        // here, so that the message list can reliably opt IN.
-        //
-        // This looks like the setting that was reverted on the collection view,
-        // but it does the opposite job. UIKit scrolls NOTHING when more than
-        // one eligible (`scrollsToTop == true`) scroll view is visible — it
-        // cannot tell which one the user meant. Every rendered code block is
-        // its own scroll view, so leaving this at the default would make the
-        // gesture work only while no code block happened to be on screen, and
-        // silently do nothing otherwise.
-        //
-        // Keeping it off leaves the message list as the sole candidate, which
-        // is what makes "tap the status bar -> jump to the top of the chat"
-        // behave the same way every time. It costs nothing: a status-bar tap is
-        // never a request to scroll a code snippet.
         scrollView.scrollsToTop = false
 
         let codeTextView = UITextView()
@@ -242,7 +177,6 @@ final class CodeBlockAttachment: NSTextAttachment {
         )
         codeTextView.attributedText = codeAttr
 
-        // Measure content size (unconstrained width)
         let fitting = codeTextView.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         let contentHeight = fitting.height
         let fittingWidth = fitting.width
@@ -259,7 +193,6 @@ final class CodeBlockAttachment: NSTextAttachment {
                                visibleWidth: contentWidth,
                                scrollHeight: scrollHeight)
 
-        // Auto-scroll to bottom during streaming
         let bottomY = scrollView.contentSize.height - scrollView.bounds.height
         if bottomY > 0 {
             scrollView.contentOffset = CGPoint(x: 0, y: bottomY)
@@ -270,7 +203,6 @@ final class CodeBlockAttachment: NSTextAttachment {
         let totalHeight = Self.headerHeight + scrollHeight + Self.bottomPadding
         container.frame = CGRect(x: inset, y: 0, width: contentWidth, height: totalHeight)
 
-        // Copy button — 44x44 hit area per Apple HIG, icon stays small visually
         let copyButton = UIButton(type: .system)
         copyButton.setImage(PsycheIcon.uiImage(for: "doc.on.doc", pointSize: PsycheSpacing.mdPlus), for: .normal)
         copyButton.tintColor = PsycheUIColors.iconSecondary
@@ -287,15 +219,8 @@ final class CodeBlockAttachment: NSTextAttachment {
         copyButton.insertSubview(pill, at: 0)
         let debounce = CopyDebounce()
         let performCopy: () -> Void = { [weak codeTextView, weak copyButton] in
-            // [T-ios17-codeblock-copy-dead] Double-fire guard: on versions
-            // where the control event still works, a single tap now arrives
-            // through BOTH the control path and the fallback gesture below.
-            // The copy itself is idempotent, but guard anyway so the action
-            // runs exactly once per physical tap.
             guard Date().timeIntervalSince(debounce.last) > 0.3 else { return }
             debounce.last = Date()
-            // Read directly from the UITextView so we always copy the latest
-            // content, even after updateExistingView replaced the attributed text.
             UIPasteboard.general.string = codeTextView?.text
             copyButton?.setImage(PsycheIcon.uiImage(for: "checkmark", pointSize: PsycheSpacing.mdPlus), for: .normal)
             copyButton?.tintColor = PsycheCategoryTint.green.uiColor
@@ -305,25 +230,6 @@ final class CodeBlockAttachment: NSTextAttachment {
             }
         }
         copyButton.addAction(UIAction { _ in performCopy() }, for: .touchUpInside)
-        // [T-ios16-codeblock-copy-regression] [T-ios17-codeblock-copy-dead]
-        // ALWAYS also bind an independent tap gesture on the button, on every
-        // OS version. History of this line:
-        //   • iOS 16: .touchUpInside stopped firing (regressed between TF26
-        //     and TF28) — the host text view's gesture/interaction graph
-        //     cancels the control's touches. Fallback added, gated <17 on the
-        //     assumption "iOS 17+ button works".
-        //   • iOS 17: field report proved that assumption wrong — same dead
-        //     button. The likely toucher is visible one screen up:
-        //     addInteraction(_:) DROPS UIContextMenuInteraction on iOS 16 but
-        //     KEEPS it on 17+, so 17 is exactly the version where the
-        //     interaction's gesture graph exists AND no fallback was bound
-        //     (18+ reworked the text-interaction stack and doesn't cancel).
-        // A UITapGestureRecognizer attached to the button recognizes through
-        // the gesture system rather than the control-event path, so it
-        // survives the cancellation on every affected version. The version
-        // gate is gone for good: it encoded a per-version guess that has now
-        // been wrong twice, and the debounce in performCopy makes the
-        // double-bind harmless where the control path does work.
         let tapHandler = CodeCopyTapHandler(perform: performCopy)
         let tap = UITapGestureRecognizer(target: tapHandler, action: #selector(CodeCopyTapHandler.handleTap))
         tap.cancelsTouchesInView = false
@@ -360,23 +266,11 @@ final class CodeBlockAttachment: NSTextAttachment {
         codeTextView.frame.size = fitting
         scrollView.contentSize = fitting
 
-        // Recalculate heights to match attachmentBounds logic
         let scrollHeight = min(fitting.height, Self.maxCodeHeight)
         let newScrollFrame = CGRect(x: 0, y: Self.headerHeight, width: container.frame.width,
                                     height: scrollHeight + Self.bottomPadding)
         let totalHeight = Self.headerHeight + scrollHeight + Self.bottomPadding
 
-        // [CodeBlockGrow] Animate the visible code-frame growing taller as more
-        // lines stream in, instead of snapping. The wrapper's LOGICAL height is
-        // set immediately (synchronously) because the caller reads
-        // `view.frame.size.height` right after this returns to lay out the
-        // TextKit attachment slot + the enclosing cell — animating that would
-        // desync the code frame from the text flow. Only the wrapper's visible
-        // children (the rounded background container + its scroll view) animate
-        // their height, so the box smoothly extends while layout stays exact.
-        // [T-codeblock-hide-idle-scrollbars] Re-evaluate on every update: a block
-        // that fitted a moment ago starts scrolling once streaming pushes it past
-        // maxCodeHeight, and a re-render with less content goes back to fitting.
         Self.syncScrollability(scrollView,
                                contentSize: fitting,
                                visibleWidth: container.frame.width,
@@ -397,7 +291,6 @@ final class CodeBlockAttachment: NSTextAttachment {
             applyChildFrames()
         }
 
-        // Auto-scroll to bottom during streaming
         let bottomY = scrollView.contentSize.height - scrollView.bounds.height
         if bottomY > 0 {
             scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: bottomY)
@@ -440,8 +333,8 @@ private final class CodeBlockSurface: UIView {
 
 // MARK: - Lightweight Syntax Highlighter (GitHub Light / One Dark palette)
 
-/// Fast, bounded token highlighter using `PsycheSyntaxColors` (dynamic Light/Dark UIColors)
-/// so fenced code blocks render full syntax coloring with zero layout overhead and instant theme updates.
+/// Fast, bounded token highlighter using `PsycheSyntaxColors` (dynamic Light/Dark UIColors) so fenced
+/// code blocks render full syntax coloring with zero layout overhead and instant theme updates.
 private enum PsycheSyntaxHighlighter {
     private static let maxHighlightUTF16Length = 40_000
 

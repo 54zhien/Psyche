@@ -1,8 +1,7 @@
 import AppIntents
 import Foundation
 
-/// Represents a selectable model target in Shortcuts:
-/// either a ModelGroup (e.g. "Agent Loop") or a specific ModelEntry (e.g. "claude-opus-4-5").
+/// Represents a selectable model target in Shortcuts: either a ModelGroup.
 struct ModelSelectionEntity: AppEntity {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Default Model")
     static var defaultQuery = ModelSelectionEntityQuery()
@@ -60,23 +59,8 @@ struct ModelSelectionEntity: AppEntity {
 struct ModelSelectionEntityQuery: EntityQuery, EntityStringQuery {
     typealias Result = IntentItemCollection<ModelSelectionEntity>
 
-    /// [T-shortcuts-disabled-provider] Is this entry OFFERABLE in the Shortcuts
-    /// picker — i.e. not hidden, and owned by an ENABLED provider instance?
-    ///
-    /// Disabling a provider is the user saying "stop using this account". The
-    /// picker previously filtered on `!isHidden` alone, so every model of a
-    /// disabled provider stayed selectable in Shortcuts and the resulting
-    /// automation would fail at run time against a provider the user had
-    /// deliberately switched off. `chat.models.list` already applies exactly this
-    /// instance check (DebugRPCProviderChat ~857) — the intents surface simply
-    /// never got it.
-    ///
-    /// Deliberately applied ONLY to the two *offering* paths (`entities(matching:)`
-    /// and `suggestedEntities()`). `entities(for:)` / `resolveExact` resolve an id
-    /// the user ALREADY picked, and must keep resolving it: an existing shortcut
-    /// pointing at a temporarily-disabled provider should still display its name
-    /// and re-run once the provider is switched back on, rather than silently
-    /// becoming an unrecognised entity.
+    /// Is this entry OFFERABLE in the Shortcuts picker - i.e. not hidden, and owned by an ENABLED provider
+    /// instance?
     @MainActor
     private func isOfferable(_ entry: ModelEntry, store: ProviderConfigStore) -> Bool {
         guard !entry.isHidden else { return false }

@@ -1,7 +1,6 @@
 import Foundation
 
 /// Lightweight record of a tool call attached to an assistant message.
-/// Mirrors the fields OpenBot's recall tool reads from its conversation messages.
 struct BotRecallToolCall: Codable, Equatable, Sendable {
     let id: String
     let name: String
@@ -14,8 +13,7 @@ struct BotRecallToolCall: Codable, Equatable, Sendable {
     }
 }
 
-/// One conversation message as far as recall is concerned. A tool result is a
-/// message with `role == "tool"`, a `toolCallId`, and optionally a `toolName`.
+/// One conversation message as far as recall is concerned.
 struct BotRecallMessage: Codable, Equatable, Sendable {
     let role: String
     let content: String
@@ -93,8 +91,8 @@ struct BotRecallToolDefinition: Codable, Equatable, Sendable {
         parameters.filter(\.required).map(\.name)
     }
 
-    /// JSON Schema object (`{"type":"object","properties":...}`) for adapters
-    /// that register tools with a schema dictionary instead of typed metadata.
+    /// JSON Schema object (`{"type":"object","properties":...}`) for adapters that register tools with a
+    /// schema dictionary instead of typed metadata.
     var parameterSchema: [String: Any] {
         var properties: [String: Any] = [:]
         for parameter in parameters {
@@ -111,10 +109,7 @@ struct BotRecallToolDefinition: Codable, Equatable, Sendable {
     }
 }
 
-/// Pure recall implementation matching OpenBot's `recall_earlier_results`
-/// contract: lookup by `call_id` returns the whole earlier result (cut at
-/// 20,000 characters); lookup by `words` requires every token to appear in
-/// the tool name, arguments or result text, newest first, at most three hits.
+/// Pure recall implementation matching OpenBot's `recall_earlier_results` contract.
 enum BotRecallTool {
     static let name = "recall_earlier_results"
     static let maxCharacters = 20_000
@@ -151,8 +146,8 @@ enum BotRecallTool {
 
     // MARK: - Records
 
-    /// Earlier tool results, excluding recall's own results so the tool never
-    /// feeds itself back to the model.
+    /// Earlier tool results, excluding recall's own results so the tool never feeds itself back to the
+    /// model.
     static func records(from messages: [BotRecallMessage]) -> [BotRecallRecord] {
         var callsById: [String: BotRecallToolCall] = [:]
         for message in messages {
@@ -218,8 +213,6 @@ enum BotRecallTool {
             )
             if results.count >= cap { break }
         }
-        // Ties keep the newest-first discovery order; only strictly higher
-        // scores move ahead.
         return results.enumerated().sorted { lhs, rhs in
             if lhs.element.score != rhs.element.score {
                 return lhs.element.score > rhs.element.score
@@ -326,8 +319,7 @@ enum BotRecallTool {
     }
 }
 
-/// Coordinator-facing handler. The provider closure lets the caller hand over
-/// the live conversation whenever the model invokes the tool.
+/// Coordinator-facing handler.
 struct BotRecallToolHandler: Sendable {
     typealias MessagesProvider = @Sendable () -> [BotRecallMessage]
 

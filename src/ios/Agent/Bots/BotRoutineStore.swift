@@ -1,13 +1,6 @@
 //
 //  BotRoutineStore.swift
-//  Psyche - JSON persistence for Bot routines, runs, waits and undo records (Agent/Bots)
-//
-//  A resilient file actor: routines live in one JSON archive under the Psyche bot
-//  directory (injected by the app; `defaultFileURL()` is the standalone fallback).
-//  Writes are atomic. An unreadable archive is preserved as a `.corrupt-<time>`
-//  copy and the store becomes read-only rather than overwriting it.
-//
-//  Foundation only so the standalone routine checks can compile it directly.
+//  Psyche
 //
 
 import Foundation
@@ -52,8 +45,7 @@ actor BotRoutineStore {
 
     // MARK: Loading & saving
 
-    /// Loads the archive if it has not been loaded yet. Read errors never throw: they are
-    /// recorded in `readOnlyReason` and the store serves an empty database.
+    /// Loads the archive if it has not been loaded yet.
     func load() {
         ensureLoaded()
     }
@@ -281,7 +273,6 @@ actor BotRoutineStore {
     }
 
     /// Drops the oldest ended waits once more than `keepEnded` have finished.
-    /// Open waits are never touched; recent ended waits stay for inspection.
     func pruneEndedWaits(keepEnded: Int = 100) throws {
         ensureLoaded()
         guard keepEnded >= 0 else { return }

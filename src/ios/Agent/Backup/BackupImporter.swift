@@ -3,24 +3,12 @@ import Foundation
 private let logger = AppLogger(category: "Backup")
 
 /// Restores a `.psychebak` package (docs/backup-restore-design.md §8).
-///
-/// Stage 2 scope: **Merge mode only**, unencrypted packages, with integrity
-/// verification, preflight, and a staging rollback point. Replace / Skip
-/// existing are stage 5; credential restore is stage 3.
-///
-/// Flow (§8.1):
-///   read manifest → integrity check → preflight → staging snapshot →
-///   per-category import → store reloads → report
-/// A failure inside a category rolls that category back from the snapshot; the
-/// categories that already succeeded are kept (§8.3's transaction boundary).
 actor BackupImporter {
 
     struct Options {
         /// nil = every category present in the package.
         var categories: Set<BackupCategory>?
-        /// Skip the integrity pass. Only for diagnostics — normal restores must
-        /// verify, since a truncated package would otherwise be applied
-        /// half-way before anything noticed.
+        /// Skip the integrity pass.
         var skipIntegrityCheck = false
         /// §8.2's "keep both" option for session id collisions.
         var duplicateSessionsInsteadOfMerging = false
@@ -36,26 +24,18 @@ actor BackupImporter {
         var unreadable = 0
         var filesWritten = 0
         var bytesWritten: Int64 = 0
-        /// §3.4 tombstones found in the package: the export excluded these, so
-        /// the restore surfaces them rather than pretending the files exist.
+        /// §3.4 tombstones found in the package: the export excluded these, so the restore surfaces them rather
+        /// than pretending the files exist.
         var sizeSkippedInPackage = 0
-        /// [review S9] Tombstones for files that were in iCloud and not on the
-        /// exporting device. Distinct from the size cap because the remedy is
-        /// different: download the files and back up again.
+        /// [review S9] Tombstones for files that were in iCloud and not on the exporting device.
         var notDownloadedInPackage = 0
-        /// [review S7] Index entries whose content blob is MISSING from the
-        /// package — the export was not a snapshot, so a file added between the
-        /// index write and the blob copy can be referenced but absent.
-        ///
-        /// Previously a silent `continue`: the file just didn't appear and the
-        /// restore still reported success. Counted and surfaced now, because
-        /// "your backup was incomplete" is something the user must be told
-        /// while they still have the source device.
+        /// [review S7] Index entries whose content blob is MISSING from the package - the export was not a
+        /// snapshot, so a file added between the index write and the blob copy can be referenced but absent.
         var missingBlobs = 0
         /// Providers whose Keychain credentials were written back (§5.4).
         var credentialsRestored = 0
-        /// Credentials left alone because a local one already exists — an old
-        /// backup must not clobber a key the user has since rotated.
+        /// Credentials left alone because a local one already exists - an old backup must not clobber a key the
+        /// user has since rotated.
         var credentialsKept = 0
         var failed: String?
     }
@@ -92,7 +72,6 @@ actor BackupImporter {
             case .unreadablePackage(let m): return "Cannot read backup package: \(m)"
             case .missingManifest: return "Package has no manifest.json"
             case .incompatibleFormat(let f, let s):
-                // §2.2 rule 1: refuse rather than best-effort parse.
                 return "This backup was written in format \(f); this app supports \(s). Please update the app."
             case .integrityFailed(let paths):
                 return "Integrity check failed for \(paths.count) file(s): \(paths.prefix(3).joined(separator: ", "))"
@@ -110,9 +89,7 @@ actor BackupImporter {
 
     // MARK: - Entry point
 
-    /// [review I3] Serialised process-wide. Two concurrent restores share
-    /// mutable destinations (the same session directories, the same provider
-    /// config), so overlapping them corrupts state no rollback can describe.
+    /// [review I3] Serialised process-wide.
     func `import`(from packageURL: URL,
                   options: Options = Options(),
                   progress: (@Sendable (String) -> Void)? = nil) async throws -> Report {
@@ -126,9 +103,6 @@ actor BackupImporter {
                             progress: (@Sendable (String) -> Void)?) async throws -> Report {
         let started = Date()
 
-        // Unpack to a working directory. The package must be expanded before
-        // anything is applied — a half-applied restore from a corrupt archive
-        // is the worst possible outcome.
         progress?(AppLocalized("Opening package…"))
         let work = fm.temporaryDirectory
             .appendingPathComponent("psychebak-import-\(UUID().uuidString)", isDirectory: true)
@@ -143,12 +117,6 @@ actor BackupImporter {
                             createdAt: manifest.createdAt,
                             sourcePlatform: manifest.app.platform)
 
-        // Order matters and follows §8.1 exactly:
-        //   integrity (no passphrase needed — hashes are of the ciphertext)
-        //   → verifier (is the passphrase right? instant, touches no payload)
-        //   → manifest MAC → decrypt.
-        // Checking integrity first means a truncated package is rejected before
-        // the user is even asked for a passphrase.
         if !options.skipIntegrityCheck {
             progress?(AppLocalized("Verifying integrity…"))
             let (checked, failed) = verifyIntegrity(manifest: manifest, root: root)
@@ -169,14 +137,6 @@ actor BackupImporter {
             guard BackupCrypto.verifierMatches(encryption.verifier, keys: keys) else {
                 throw BackupCrypto.CryptoError.wrongPassphrase
             }
-            // Only meaningful once the passphrase is known good — otherwise a
-            // MAC mismatch would just be the wrong key and the error would
-            // misdirect the user toward "tampered" instead of "wrong password".
-            //
-            // Prefer the raw-bytes sidecar (`manifest.mac`): it authenticates
-            // manifest.json exactly as written, so a manifest with fields this
-            // build doesn't know about still verifies. The struct-based MAC is
-            // the fallback for packages that predate the sidecar.
             let sidecarURL = root.appendingPathComponent("manifest.mac")
             if let expected = try? String(contentsOf: sidecarURL, encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -191,12 +151,6 @@ actor BackupImporter {
             report.wasEncrypted = true
         }
 
-        // [review S4] Downgrade guard. Stripping the `encryption` block from the
-        // plaintext manifest used to make the importer skip decryption
-        // entirely; the members stayed `.enc`, readJSONL matched nothing, and
-        // every category reported 0 imported with NO error — a silent empty
-        // restore the user would read as success. If encrypted members are
-        // present, the manifest must say so.
         if manifest.encryption == nil, hasEncryptedMembers(in: root) {
             throw ImportError.unreadablePackage(
                 "This package contains encrypted content but its manifest declares none — it may have been modified.")
@@ -208,34 +162,16 @@ actor BackupImporter {
         let wanted = options.categories
             ?? Set(manifest.categories.keys.compactMap(BackupCategory.init(rawValue:)))
 
-        // Index the package's file tree once; every file-carrying category
-        // filters this rather than re-reading the index per category.
         let fileIndex = readFileIndex(at: root)
 
-        // [T-ios-backup-rollback-persistence] The rollback snapshot must NOT
-        // live under `work`, which the `defer` above deletes: on the one
-        // failure it exists for — the app being killed or jetsammed mid-restore
-        // (this copies GB on a device with a documented jetsam history) — the
-        // snapshot would be either deleted or orphaned in a purgeable tmp,
-        // while the live directories sit half-overwritten with no recovery
-        // path. Application Support is persistent and not purged.
-        // [review I3] Per-run staging id, so two overlapping restores cannot
-        // delete each other's rollback snapshots.
         let runId = UUID().uuidString.prefix(8).lowercased()
         let staging = BackupRestoreJournal.stagingRoot(runId: String(runId))
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         BackupRestoreJournal.begin(backupId: manifest.backupId,
                                    categories: orderedCategories(wanted).map(\.rawValue))
-        // Cleared only on a clean finish; if the process dies first the marker
-        // survives and the next launch reconciles.
         defer { BackupRestoreJournal.finish(runId: String(runId)) }
 
-        // Order matters: sessions must exist before messages/markers reference
-        // them, so chats runs as one unit internally.
         for category in orderedCategories(wanted) {
-            // [T-restore-progress-localized] These lines are shown verbatim on
-            // the restore button, so they are localized here at the source;
-            // this used the raw wire value ("Restoring shared_files…").
             progress?(String(format: AppLocalized("Restoring %@…"), category.localizedName))
             var snapshot: BackupRollbackSnapshot?
             do {
@@ -244,10 +180,6 @@ actor BackupImporter {
                                                    options: options)
                 cat.sizeSkippedInPackage = fileIndex
                     .filter { $0.category == category.rawValue && $0.skipped == "size" }.count
-                // [review S9] Same treatment for iCloud placeholders the export
-                // could not materialise — the content is missing either way, and
-                // the user needs to know which files before they wipe the old
-                // device.
                 cat.notDownloadedInPackage = fileIndex
                     .filter { $0.category == category.rawValue && $0.skipped == "not_downloaded" }.count
                 report.categories.append(cat)
@@ -259,7 +191,6 @@ actor BackupImporter {
                 if let snapshot, (try? rollback(snapshot)) != nil {
                     report.rolledBack.append(category.rawValue)
                 }
-                // §8.3: a failed category does not abort the ones already done.
                 continue
             }
         }
@@ -272,8 +203,8 @@ actor BackupImporter {
         return report
     }
 
-    /// Read a package's manifest without importing — powers the "show the user
-    /// what's in here before they commit" step of §8.1.
+    /// Read a package's manifest without importing - powers the "show the user what's in here before they
+    /// commit" step of §8.1.
     func inspect(packageURL: URL) throws -> BackupManifest {
         let work = fm.temporaryDirectory
             .appendingPathComponent("psychebak-peek-\(UUID().uuidString)", isDirectory: true)
@@ -284,9 +215,7 @@ actor BackupImporter {
 
     // MARK: - Package opening
 
-    /// Expand the ZIP. Uses the same NSFileCoordinator trick as the exporter in
-    /// reverse; the archive nests everything under `psychebak-<uuid>/`, so the
-    /// real root is that single child directory.
+    /// Expand the ZIP.
     private func unpack(_ packageURL: URL, to work: URL) throws -> URL {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         let dest = work.appendingPathComponent("unpacked", isDirectory: true)
@@ -297,7 +226,6 @@ actor BackupImporter {
             throw ImportError.unreadablePackage(error.localizedDescription)
         }
 
-        // Descend through the single wrapper directory if present.
         let children = (try? fm.contentsOfDirectory(at: dest, includingPropertiesForKeys: [.isDirectoryKey]))
             ?? []
         if children.count == 1,
@@ -308,9 +236,8 @@ actor BackupImporter {
         return dest
     }
 
-    /// Decrypt every `.enc` member in place, restoring its original name, so
-    /// the rest of the importer works on plaintext exactly as it does for an
-    /// unencrypted package (§5.3).
+    /// Decrypt every `.enc` member in place, restoring its original name, so the rest of the importer works
+    /// on plaintext exactly as it does for an unencrypted package (§5.3).
     private func decryptStagedMembers(in root: URL, keys: BackupCrypto.Keys) throws {
         var members: [URL] = []
         if let e = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) {
@@ -324,8 +251,6 @@ actor BackupImporter {
             let rel = String(url.path.dropFirst(root.path.count + 1))
             let plain = url.deletingPathExtension()
             let isSecrets = plain.lastPathComponent == "secrets.json"
-            // The AAD the exporter used is the shipped name (with `.enc`), so
-            // it must be reproduced exactly or every segment fails to open.
             try BackupCrypto.decryptFile(at: url, to: plain,
                                          key: isSecrets ? keys.secretsKey : keys.dataKey,
                                          path: rel)
@@ -358,13 +283,7 @@ actor BackupImporter {
         }
     }
 
-    /// §2.2 rule 1 — major version mismatch is a hard refusal.
-    ///
-    /// [review S3] The previous implementation took everything after the "/",
-    /// which is not the major version and got both directions wrong: it
-    /// ACCEPTED `otherformat/1` and a bare `1` (no prefix check at all), and
-    /// REFUSED `psychebak/1.1` even though §2.2 rule 2 says same-major must
-    /// import. Verified both by execution.
+    /// §2.2 rule 1 - major version mismatch is a hard refusal.
     private func checkFormat(_ manifest: BackupManifest) throws {
         guard Self.isFormatSupported(manifest.format) else {
             throw ImportError.incompatibleFormat(found: manifest.format,
@@ -372,10 +291,8 @@ actor BackupImporter {
         }
     }
 
-    /// The pure decision behind `checkFormat`, factored out so it can be tested
-    /// directly (the actor method needs a whole package to reach). Callers get
-    /// exactly the logic the importer runs — not a re-implementation that could
-    /// drift away from it and stop catching regressions.
+    /// The pure decision behind `checkFormat`, factored out so it can be tested directly (the actor method
+    /// needs a whole package to reach).
     static func isFormatSupported(_ format: String) -> Bool {
         func parse(_ s: String) -> (prefix: String, major: Int)? {
             let parts = s.split(separator: "/", maxSplits: 1)
@@ -394,9 +311,6 @@ actor BackupImporter {
     // MARK: - Integrity (§8.1)
 
     /// Streaming SHA-256 of every packaged file against `manifest.integrity`.
-    ///
-    /// Runs BEFORE any write, so a truncated or tampered package is rejected
-    /// while the device is still untouched.
     private func verifyIntegrity(manifest: BackupManifest, root: URL) -> (Int, [String]) {
         var checked = 0
         var failed: [String] = []
@@ -419,9 +333,6 @@ actor BackupImporter {
     // MARK: - Preflight (§8.1)
 
     private func preflight(manifest: BackupManifest, options: Options) throws {
-        // Disk space: the design calls this out because Chats and Shared Files
-        // can be GB-scale. Require the package's declared size plus 20% for the
-        // unpack + staging copies.
         let needed = Int64(Double(manifest.categories.values.reduce(0) { $0 + $1.bytes }) * 1.2)
         if needed > 0 {
             let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -434,20 +345,6 @@ actor BackupImporter {
     }
 
     private func orderedCategories(_ wanted: Set<BackupCategory>) -> [BackupCategory] {
-        // Deterministic order; chats early so its (larger) work fails fast if
-        // it is going to fail at all.
-        // Environment variables come AFTER providers on purpose: providers is
-        // where secrets.json is applied, and that is what puts env-var values
-        // into the Keychain. Running it first would create every entry with an
-        // empty value even though the package carried one.
-        //
-        // A category missing from this list is silently skipped, which is how
-        // this one would have failed had it simply been appended to the enum.
-        //
-        // Bots run before chats: a Bot's conversation segments are restored
-        // with `.chats` and only keep their Bot link when the Bot row already
-        // exists. Bot rows and files are small, so this costs the chats
-        // fail-fast property nothing worth keeping.
         let order: [BackupCategory] = [.bots, .chats, .sharedFiles, .skills, .memory,
                                        .providers, .environmentVariables,
                                        .mcpServers, .voiceCorrections]

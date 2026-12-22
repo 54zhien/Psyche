@@ -1,9 +1,6 @@
 //
 //  BotMainThreadTests.swift
-//  PsycheTests - WP-6B BotMainThread tests
-//
-//  1:1 port of OpenMausBot/server/main-thread.test.ts plus intro/refusal
-//  helper checks adapted from OpenMausBot/server/default-bot.ts.
+//  Psyche
 //
 
 import XCTest

@@ -13,12 +13,8 @@ private let logger = AppLogger(category: "BackgroundKeepAlive")
 // MARK: - Background behaviour profile (DEBUG) [T-bka-debug-profile]
 
 #if DEBUG
-/// One switchboard for every background-behaviour knob, so combinations can
-/// be tried on a device from the debug server without a rebuild
-/// (debug.bka.getProfile / debug.bka.setProfile). Setters go through the
-/// live @Published properties - not just UserDefaults - so a change applies
-/// at once (config.set on speech.backgroundEnabled only wrote UserDefaults,
-/// and the running keep-alive kept its old value until relaunch).
+/// One switchboard for every background-behaviour knob, so combinations can be tried on a device from
+/// the debug server without a rebuild (debug.bka.getProfile / debug.bka.setProfile).
 extension BackgroundKeepAliveManager {
     func debugProfile() -> [String: Any] {
         let d = UserDefaults.standard
@@ -51,7 +47,7 @@ extension BackgroundKeepAliveManager {
         ]
     }
 
-    /// Presets first, then explicit keys on top. Returns the new profile.
+    /// Presets first, then explicit keys on top.
     func debugApplyProfile(_ params: [String: Any]) throws -> [String: Any] {
         var p: [String: Any] = [:]
         if let preset = params["preset"] as? String {
@@ -90,12 +86,9 @@ extension BackgroundKeepAliveManager {
         if let v = p["liveActivityRelevance"] as? Double {
             d.set(v, forKey: AgentLiveActivityManager.relevanceScoreKey)
         }
-        // Keys of the removed kick / release experiments, so an old build's
-        // values cannot linger.
         for k in ["bka.continuedKickEnabled", "bka.continuedKickHoldSec", "bka.continuedReleaseAfterBgSec"] {
             d.removeObject(forKey: k)
         }
-        // Live settings last: their didSet re-evaluates with the modes above.
         if let v = p["enhancedBackground"] as? Bool, v != enhancedBackgroundEnabled { enhancedBackgroundEnabled = v }
         if let v = p["backgroundSpeak"] as? Bool, v != backgroundSpeakEnabled { backgroundSpeakEnabled = v }
         if let v = p["locationTracking"] as? Bool, v != locationTrackingEnabled { locationTrackingEnabled = v }

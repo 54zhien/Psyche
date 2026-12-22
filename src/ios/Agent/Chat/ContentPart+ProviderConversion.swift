@@ -1,11 +1,6 @@
 //
 //  ContentPart+ProviderConversion.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  [ContentPart] -> provider wire formats: Anthropic content blocks (with the
-//  JSON / media-type helpers, private to this file) and Gemini parts.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -17,8 +12,7 @@ import os.log
 // MARK: - Anthropic Conversion
 
 extension Array where Element == ContentPart {
-    /// Convert to Anthropic MessageParameter.Message.Content,
-    /// loading media files as base64 via the store.
+    /// Convert to Anthropic MessageParameter.Message.Content, loading media files as base64 via the store.
     func toAnthropicContent(store: ChatStore) async -> MessageParameter.Message.Content {
         var objects: [MessageParameter.Message.Content.ContentObject] = []
 
@@ -28,8 +22,6 @@ extension Array where Element == ContentPart {
                 objects.append(.text(s))
 
             case .mediaRef(let ref):
-                // [T-paste-mediaref] Same gate as toAgentMessage: pasted text
-                // is content, not an image, and must never be base64'd as one.
                 if PastePlaceholder.isPastedTextRef(ref) {
                     if let data = await store.loadMediaData(ref),
                        let s = String(data: data, encoding: .utf8) {
@@ -100,8 +92,7 @@ func parseJSONToDict(_ json: String) -> [String: Any] {
 // MARK: - Gemini Conversion
 
 extension Array where Element == ContentPart {
-    /// Convert to Gemini parts array [[String: Any]],
-    /// loading media files as base64 via the store.
+    /// Convert to Gemini parts array [[String: Any]], loading media files as base64 via the store.
     func toGeminiParts(store: ChatStore) async -> [[String: Any]] {
         var parts: [[String: Any]] = []
 
@@ -111,7 +102,6 @@ extension Array where Element == ContentPart {
                 parts.append(["text": s])
 
             case .mediaRef(let ref):
-                // [T-paste-mediaref] Pasted text inlines as a text part.
                 if PastePlaceholder.isPastedTextRef(ref) {
                     if let data = await store.loadMediaData(ref),
                        let s = String(data: data, encoding: .utf8) {

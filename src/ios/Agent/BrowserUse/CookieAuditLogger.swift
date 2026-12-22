@@ -3,30 +3,17 @@ import WebKit
 
 private let logger = AppLogger(category: "CookieAudit")
 
-/// Audits every mutation of the browser's shared cookie store
-/// (`WKWebsiteDataStore.default()`), so we can attribute cookie loss —
-/// page writes, agent `set_cookies`, and WebKit-initiated deletions (ITP)
-/// all fire the observer while the app is running.
-///
-/// Two layers:
-///   1. Live diff — `WKHTTPCookieStoreObserver.cookiesDidChange` fires on any
-///      store change; we diff against the last snapshot and log added /
-///      removed / modified cookies (name, domain, expiry, HttpOnly — never
-///      raw values).
-///   2. Offline diff — ITP cleanup usually runs while the app is NOT
-///      observing (or not running). The snapshot is persisted to disk after
-///      every diff; on launch we diff the persisted snapshot against the
-///      current store and log what changed since the previous run.
+/// Audits every mutation of the browser's shared cookie store (`WKWebsiteDataStore.default()`), so the
+/// implementation can attribute cookie loss - page writes, agent `set_cookies`.
 @MainActor
 final class CookieAuditLogger: NSObject {
     static let shared = CookieAuditLogger()
 
-    /// One audited cookie. Only metadata — the value itself is never stored
-    /// or logged, just its length (a length change reveals a rewrite).
+    /// One audited cookie.
     private struct CookieMeta: Codable, Equatable {
         var valueLength: Int
-        /// Unix seconds; nil = session cookie (lives only in the network
-        /// process's memory — lost on process teardown).
+        /// Unix seconds; nil = session cookie (lives only in the network process's memory - lost on process
+        /// teardown).
         var expires: Double?
         var httpOnly: Bool
     }
@@ -43,8 +30,7 @@ final class CookieAuditLogger: NSObject {
         return dir.appendingPathComponent("cookie_audit_snapshot.json")
     }
 
-    /// Call once at app launch. Registers the observer and runs the offline
-    /// diff against the snapshot persisted by the previous run.
+    /// Call once at app launch.
     func start() {
         guard !started else { return }
         started = true
@@ -79,8 +65,6 @@ final class CookieAuditLogger: NSObject {
     private func scheduleDiff(store: WKHTTPCookieStore) {
         pendingDiff?.cancel()
         pendingDiff = Task { @MainActor in
-            // Page loads fire cookiesDidChange in bursts; coalesce briefly so
-            // one navigation logs one diff instead of a dozen.
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
             let current = await Self.snapshot(of: store)
@@ -104,8 +88,6 @@ final class CookieAuditLogger: NSObject {
 
         logger.info("[\(label)] cookie store changed: +\(added.count) added, -\(removed.count) removed, ~\(modified.count) modified (total \(new.count))")
 
-        // Removals are what we're hunting (ITP wipes, expiries) — log every
-        // one. Adds/modifies are page-load noise; cap them per event.
         for key in removed {
             logger.info("[\(label)]   REMOVED \(Self.describe(key, old[key]))")
         }

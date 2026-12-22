@@ -1,25 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// `SubAgentRoster.merge` — cross-device roster convergence. [T-subagent-sync-dedupe]
-///
-/// Sub agents are addressed by NAME (the model emits a name; `resolve(name:)`
-/// matches on it) but stored under a per-device UUID. Two devices that each add
-/// "coding-agent" therefore produce two records that are distinct by id and
-/// identical to the model: the roster is injected every turn so the duplicate
-/// costs prompt budget on all of them, `resolve` can only reach the first, and
-/// both consume one of the ten `SubAgentLimits.maxCount` slots.
-///
-/// These run against the pure merge function rather than the async sync path,
-/// which is why it was factored out as a static.
-///
-/// [T-subagent-own-store] The CALL SITE moved: sub agents now sync as per-record
-/// `SubAgentV3` rather than inside the ProviderConfig blob, so this merge runs
-/// in `ChatStoreSyncHydrators.mergeSubAgentV3` — once per inbound record, with
-/// `remote` being that single definition — instead of once per whole-config
-/// merge. The guarantee is unchanged and is why these tests did not: a
-/// one-element `remote` still has to collapse against a same-named local record
-/// deterministically, or the two devices re-upload rival rosters forever.
+/// `SubAgentRoster.merge` - cross-device roster convergence.
 final class SubAgentRosterMergeTests: XCTestCase {
 
     private func agent(_ name: String,
@@ -46,9 +28,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
     }
 
     func testTheLoserIsDroppedWholeNotFieldMerged() {
-        // Whole-record replacement is a deliberate product decision: folding two
-        // independently authored agents together would synthesise a third that
-        // neither user wrote.
         let localA = agent("agent", id: "aaa", updatedAt: Date(timeIntervalSince1970: 100),
                            instructions: "LOCAL-ONLY")
         let remoteB = agent("agent", id: "bbb", updatedAt: Date(timeIntervalSince1970: 200),
@@ -73,9 +52,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
     }
 
     func testBothDevicesReachTheSameWinnerOnATie() {
-        // The two devices see mirrored inputs: what is "local" on one is
-        // "remote" on the other. If the merge were order-sensitive they would
-        // each keep a different record and re-upload rival rosters forever.
         let sameStamp = Date(timeIntervalSince1970: 500)
         let a = agent("dup", id: "aaa-111", updatedAt: sameStamp)
         let b = agent("dup", id: "bbb-222", updatedAt: sameStamp)
@@ -92,9 +68,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
         let older = agent("dup", id: "zzz", updatedAt: Date(timeIntervalSince1970: 100))
         let newer = agent("dup", id: "aaa", updatedAt: Date(timeIntervalSince1970: 900))
 
-        // Newer is the lexicographically SMALLER id here, and the LARGER one in
-        // the mirrored run — so a timestamp comparison, not the tie-break, has
-        // to be what decides both.
         XCTAssertEqual(custom(SubAgentRoster.merge(local: [older], remote: [newer])).first?.id, "aaa")
         XCTAssertEqual(custom(SubAgentRoster.merge(local: [newer], remote: [older])).first?.id, "aaa")
     }
@@ -121,8 +94,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
     }
 
     func testTheMergeAgreesWithResolve() {
-        // The invariant that makes this correct: anything the merge collapses is
-        // exactly what resolve() could not have told apart.
         let a = agent("Coding-Agent", id: "aaa", updatedAt: Date(timeIntervalSince1970: 100))
         let b = agent("coding-agent", id: "bbb", updatedAt: Date(timeIntervalSince1970: 200))
         let merged = SubAgentRoster.merge(local: [a], remote: [b])
@@ -136,8 +107,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
 
     func testTheBuiltInSurvivesARemoteNameCollision() {
         let builtIn = SubAgentDefinition.makeBuiltIn()
-        // A remote custom record claiming the built-in's name, with a much newer
-        // stamp — timestamp LWW alone would hand it the slot.
         let impostor = agent(builtIn.name, id: "zzz", updatedAt: Date(timeIntervalSince1970: 9_999_999))
 
         let merged = SubAgentRoster.merge(local: [builtIn], remote: [impostor])
@@ -148,7 +117,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
     }
 
     func testTheBuiltInIsRestoredEvenIfNeitherSideHasIt() {
-        // normalize() guarantees it; merge must not bypass that.
         let merged = SubAgentRoster.merge(local: [agent("x", id: "aaa")], remote: [])
         XCTAssertEqual(merged.first?.id, SubAgentDefinition.builtInId)
     }
@@ -175,7 +143,6 @@ final class SubAgentRosterMergeTests: XCTestCase {
     }
 
     func testTheCountBoundStillHoldsAfterMerging() {
-        // Two devices that each filled their roster: 2 * 9 custom + built-in.
         let local = (0..<9).map { agent("local-\($0)", id: "l\($0)") }
         let remote = (0..<9).map { agent("remote-\($0)", id: "r\($0)") }
 
@@ -194,8 +161,7 @@ final class SubAgentRosterMergeTests: XCTestCase {
                        "renumbering must be dense so the UI order is stable")
     }
 
-    /// [T-subagent-own-store] The exact shape `mergeSubAgentV3` passes: the
-    /// whole local roster against ONE inbound definition.
+    /// The exact shape `mergeSubAgentV3` passes: the whole local roster against ONE inbound definition.
     func testSingleInboundRecordCollapsesAgainstALocalSameNameAgent() {
         let localRoster = [agent("coding-agent", id: "local-uuid",
                                  updatedAt: Date(timeIntervalSince1970: 100)),
@@ -210,8 +176,8 @@ final class SubAgentRosterMergeTests: XCTestCase {
         XCTAssertTrue(merged.contains { $0.id == "keep-me" })
     }
 
-    /// An inbound record OLDER than the local one must not apply — the merger
-    /// compares the result against the prior roster and skips when unchanged.
+    /// An inbound record OLDER than the local one must not apply - the merger compares the result against
+    /// the prior roster and skips when unchanged.
     func testAnOlderInboundRecordLeavesTheRosterUnchanged() {
         let localRoster = SubAgentRoster.normalize([
             agent("coding-agent", id: "local-uuid", updatedAt: Date(timeIntervalSince1970: 900)),

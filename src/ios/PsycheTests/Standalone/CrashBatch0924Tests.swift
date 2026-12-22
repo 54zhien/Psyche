@@ -1,23 +1,12 @@
-// Guards for the fixes from the 2026-09-24 TestFlight crash batch (build 25).
 //
-//   [1] T-ios-crash-objectdestroy-composer-uaf
-//       `objectdestroy.89Tm` / `117Tm` under `destroy for PastableTextView`
-//       (iOS 16.0.3 stock, iOS 17.3.1) and `destroy for FloatingToolBar`
-//       (iOS 16.6). Same family as the DraggableFAB fixes (e3579b381,
-//       31cc74e1a): a child view's stored escaping closure captured a whole
-//       AIChatView copy. The closures must capture only class references.
-//   [2] T-messagelist-snapshot-unique-ids
-//       `dataSource.apply` aborted inside applySnapshot (iOS 16.0.3 stock);
-//       a duplicated item id is the usual cause. Items are de-duplicated,
-//       first occurrence wins, before the apply.
+//  CrashBatch0924Tests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift CrashBatch0924Tests.swift`
 
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -28,9 +17,8 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -82,9 +70,6 @@ check("onCaretChange routes through the channel",
 for name in ["onPasteImage", "onPasteFile", "onPasteLongText"] {
     check("\(name) captures `vm` explicitly", field.contains("\(name): { [vm] "))
 }
-// Every `vm.` use inside a closure of the call site must sit behind a [vm]
-// capture. Arguments evaluated at the call site (vm.contextUsageHint, …) are
-// fine: they are values, not closures.
 let closureBodies = field.components(separatedBy: "{ ").dropFirst().map { $0.components(separatedBy: "}").first ?? "" }
 let unguarded = closureBodies.filter { $0.contains("vm.") && !$0.hasPrefix("[vm]") }
 check("no closure body reads vm through self (found \(unguarded.count))", unguarded.isEmpty)
@@ -100,8 +85,8 @@ for call in ["handleReturnKey()", "handleArrowUp()", "handleArrowDown()", "handl
     check("wiring dispatches to \(call)", wire.contains(call))
 }
 
-/// Behavioural port of the channel: arrow/tab keys must return the handler's
-/// answer so the text view falls back to its default when nothing consumed it.
+/// Behavioural port of the channel: arrow/tab keys must return the handler's answer so the text view
+/// falls back to its default when nothing consumed it.
 final class Channel {
     enum Action { case returnKey, arrowUp, arrowDown, tab, caret(Int) }
     var handler: ((Action) -> Bool)?

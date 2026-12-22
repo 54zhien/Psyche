@@ -1,35 +1,15 @@
 //
 //  BotDirectoryLayout.swift
-//  Psyche - per-Bot persistent directory layout (Agent/Bots)
-//
-//  Every Bot owns an isolated subtree under the App Group container:
-//
-//      <psycheAppGroupRoot>/bots/<botId>/
-//          SOUL.md
-//          workspace/
-//          memory/BOT_MEMORY.md
-//          browser/
-//          private_shared/       (Private Bots only)
-//
-//  The layout is the single source of truth for both the Swift file tools
-//  (AIChatViewModel+FileTools / RequestBudget) and the iSH path router
-//  (PsycheFsRouter), so `psyche://` URLs, direct FileManager access and
-//  `shell_execute` all resolve to the same host path for a Bot session.
+//  Psyche
 //
 
 import Foundation
 
 enum BotDirectoryLayout {
 
-    /// A Bot id becomes one path component under `botsRootURL`. Reject
-    /// anything that could escape that component before it reaches the
-    /// filesystem.
+    /// A Bot id becomes one path component under `botsRootURL`.
     nonisolated static func isValidBotId(_ botId: String) -> Bool {
         guard PsycheURLScope.isSafeHostSegment(botId) else { return false }
-        // `isSafeHostSegment` already rejects "", ".", ".." and "/".
-        // Backslashes and control characters are never valid in an id either;
-        // `..` anywhere in the id is rejected too so a relative component can
-        // never be assembled by prefix/suffix tricks.
         guard !botId.contains("\\") else { return false }
         guard !botId.contains("..") else { return false }
         guard !botId.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
@@ -71,8 +51,7 @@ enum BotDirectoryLayout {
         botRoot(for: botId).appendingPathComponent("private_shared", isDirectory: true)
     }
 
-    /// Create the full directory skeleton for a Bot. Never touches a path
-    /// outside `botsRootURL/<botId>`.
+    /// Create the full directory skeleton for a Bot.
     nonisolated static func ensureDirectories(for botId: String) {
         guard isValidBotId(botId) else { return }
         let fm = FileManager.default
@@ -88,8 +67,7 @@ enum BotDirectoryLayout {
         }
     }
 
-    /// Delete a Bot's subtree. The default Main Bot is permanent and is
-    /// never removed here.
+    /// Delete a Bot's subtree.
     nonisolated static func removeDirectories(for botId: String) {
         guard isValidBotId(botId), botId != BotProfile.defaultMainId else { return }
         try? FileManager.default.removeItem(at: botRoot(for: botId))

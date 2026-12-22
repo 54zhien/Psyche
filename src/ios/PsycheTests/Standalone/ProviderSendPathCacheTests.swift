@@ -1,9 +1,7 @@
-// Tests for [T-ios-listsessions-perf] Phase 6 — provider-side send-path work
-// that was being redone every turn.
 //
-// Standalone (`swift ProviderSendPathCacheTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
+//  ProviderSendPathCacheTests.swift
+//  Psyche
+//
 
 import Foundation
 
@@ -39,9 +37,8 @@ func bodyMentionsTools(_ body: Data) -> Bool {
 
 print("\n▶️  bodyMentionsTools: never a false negative")
 
-/// The property that matters: if JSONSerialization would find a top-level
-/// "tools" key, the byte scan MUST say true — otherwise the patcher is skipped
-/// and a tool definition silently loses its cache_control / eager streaming.
+/// The property that matters: if JSONSerialization would find a top-level "tools" key, the byte scan
+/// must say true.
 func hasToolsKey(_ body: Data) -> Bool {
     guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return false }
     return json["tools"] != nil
@@ -76,7 +73,6 @@ for (name, raw) in bodies {
     }
 }
 
-// The tool-less request is the one this exists for: it must skip.
 check("a plain request with no tools skips the parse",
       !bodyMentionsTools(Data(#"{"model":"m","messages":[{"role":"user","content":"hi"}]}"#.utf8)))
 
@@ -88,11 +84,6 @@ check("partial needle only", !bodyMentionsTools(Data(#"{"tool":1}"#.utf8)))
 check("needle at offset 0", bodyMentionsTools(Data(#""tools":[]"#.utf8)))
 
 // MARK: - 2. The downscale cache's NSNull memo
-//
-// downscaleForAnthropic returns nil for "already small enough". Without a
-// distinct marker for that, every already-small image misses the cache forever
-// and pays a full UIImage decode on every turn — which is most of the cost the
-// cache is meant to remove.
 
 print("\n▶️  downscale cache: a nil result must still be memoized")
 
@@ -111,18 +102,15 @@ final class CacheModel {
 }
 
 let c = CacheModel()
-// A large image that DOES downscale.
 checkEq("first call computes", c.downscale(1) { "downscaled" }, "downscaled")
 checkEq("second call is cached", c.downscale(1) { "SHOULD NOT RUN" }, "downscaled")
 checkEq("one compute so far", c.computes, 1)
 
-// A small image that needs no downscale — the nil case.
 checkEq("small image computes once", c.downscale(2) { nil }, nil)
 checkEq("two computes", c.computes, 2)
 checkEq("small image is cached as nil", c.downscale(2) { "SHOULD NOT RUN" }, nil)
 checkEq("still two computes — the nil was memoized", c.computes, 2)
 
-// Over a 30-turn conversation carrying 3 images, one of them already small.
 let conv = CacheModel()
 for _ in 0..<30 {
     _ = conv.downscale(10) { "big-a" }
@@ -143,7 +131,6 @@ if let src = try? String(contentsOfFile: providerPath, encoding: .utf8),
     let encodes = body.components(separatedBy: "JSONEncoder().encode(parameter)").count - 1
     checkEq("JSONEncoder().encode(parameter) appears once", encodes, 1)
     check("and the result is reused via a local", body.contains("encodedParameter"))
-    // It must stay DEBUG-only: in Release none of this should exist at all.
     check("the function is still #if DEBUG gated",
           src.range(of: "#if DEBUG", range: src.startIndex..<start.lowerBound) != nil)
 } else {

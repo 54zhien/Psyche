@@ -23,57 +23,20 @@ enum ISHCoordinatorError: Error, LocalizedError {
     }
 }
 
-/// Global coordinator for iSH shell execution. Commands run concurrently
-/// — across sessions AND within the same session — because each
-/// `executeExecutable("/bin/sh", stdinData:…, fsContext:…)` call forks
-/// a fresh sh process with its own PID, its own stdin/stdout/stderr
-/// pipes, and a per-process fs_context routing token. There is no
-/// shared PTY or shell instance to serialize behind.
-///
-/// `perSessionInflight` is retained ONLY for stop / preempt bookkeeping
-/// (so the stop button can enumerate every live PID for the session and
-/// kill them). The historical FIFO wait-for-head logic was removed
-/// 2026-05-25 because it made concurrent tool dispatch (TaskGroup
-/// fan-out of N shell_execute calls) silently serialize at the
-/// coordinator, defeating the upper-layer parallelism.
+/// Global coordinator for iSH shell execution.
 actor ISHExecutionCoordinator {
     static let shared = ISHExecutionCoordinator()
 
-    /// [T-ish-killpg-main-thread-watchdog] Every `killProcessGroup` runs here,
-    /// never on the main thread.
-    ///
-    /// That call takes iSH's kernel-wide `pids_lock` and then scans all
-    /// MAX_PID (32768) slots, signalling matches. Whenever a guest task already
-    /// holds `pids_lock` — which is routine while commands are running — the
-    /// caller blocks until it is released. Doing that on the main thread is a
-    /// 0x8BADF00D waiting to happen: the scene-update watchdog allows 10s of
-    /// WALL CLOCK time and does not care that the app is idle. The field crash
-    /// (1.14(17), iOS 27) caught exactly that — main stuck in
-    /// `__psynch_mutexwait` under `killProcessGroup`, with the app having burnt
-    /// 0.069s of CPU, i.e. purely blocked.
-    ///
-    /// Serial on purpose: concurrent sweeps would contend on the same kernel
-    /// lock and multiply the wait rather than shorten it.
+    /// Every `killProcessGroup` runs here, never on the main thread.
     static let killQueue = DispatchQueue(label: "com.psyche.ish.killpg", qos: .userInitiated)
 
-    /// [T-ish-shell-timeout-preserve-output] Cap on the partial output a
-    /// timed-out command may hand back.
-    ///
-    /// Only bounds the in-memory mirror kept for the timeout path; the caller
-    /// (`AIChatViewModel+ISHCommand.runRaw`) still applies its own head+tail
-    /// truncation to whatever comes back, so this is not the model-facing
-    /// limit. Sized well above that one so the mirror never becomes the
-    /// binding constraint in practice, while still stopping a command that
-    /// prints in a tight loop for its entire timeout from growing this
-    /// without bound.
+    /// Cap on the partial output a timed-out command may hand back.
     static let kMaxPartialOutputChars = 256_000
 
     // MARK: - State
 
-    /// Tracks the most recently mounted session — kept for backward compat
-    /// with consumers that still rely on `mountedSessionIdSnapshot`. Once the
-    /// change-event tracker is fully migrated to fs_context based routing
-    /// this field can go away.
+    /// Tracks the most recently mounted session - kept for backward compat with consumers that still rely
+    /// on `mountedSessionIdSnapshot`.
     private(set) var mountedSessionId: String? {
         didSet {
             Self.mountedSidLock.lock()
@@ -82,16 +45,10 @@ actor ISHExecutionCoordinator {
         }
     }
 
-    /// Per-session ordered queue of in-flight execute() PIDs. The head is
-    /// the currently-running command for that session; the tail is the next
-    /// to run. A session can only have one shell at a time today; cross-
-    /// session commands run concurrently.
+    /// Per-session ordered queue of in-flight execute() PIDs.
     private struct InflightExec {
         let id: UUID
-        /// [T-shell-stop-owner] The session that ISSUED the command. A sub
-        /// agent runs in its parent's workspace, so its commands are filed
-        /// under the parent's `sessionId` key — without an owner, a Stop in
-        /// one agent killed every sibling's and the parent's shell too.
+        /// The session that ISSUED the command.
         let ownerId: String?
         var pid: Int32 = 0
         let startTime: Date
@@ -100,16 +57,11 @@ actor ISHExecutionCoordinator {
     }
     private var perSessionInflight: [String: [InflightExec]] = [:]
 
-    /// Set of sessions for which the static (memory/skills/shared/external)
-    /// mount layer has been initialized. The per-session 4 buckets are now
-    /// handled by PsycheFsRouter's hook, not by bind_mount, so they don't
-    /// need to be re-mounted on session switch.
+    /// Set of sessions for which the static (memory/skills/shared/external) mount layer has been
+    /// initialized.
     private var staticMountsInitialized: Set<String> = []
 
-    /// Maps linux mount paths (e.g. "/var/psyche/memory") to their host
-    /// persistent URLs. Holds only the static (global) mounts and external
-    /// folders today. Per-session buckets are no longer in this map; use
-    /// PsycheFsRouter to resolve their host paths.
+    /// Maps linux mount paths (e.g. "/var/psyche/memory") to their host persistent URLs.
     private var mountedPaths: [String: URL] = [:]
 
     // MARK: - Constants
@@ -119,11 +71,6 @@ actor ISHExecutionCoordinator {
     // MARK: - Public API
 
     /// Execute a shell command within a session's mount context.
-    /// Fully concurrent — both cross-session AND same-session calls fan
-    /// out in parallel. Each invocation forks an independent /bin/sh
-    /// process with its own pipes and fs_context token; there is no
-    /// shared PTY to serialize behind.
-    /// [T-concurrent-tools 2026-05-25]
     func execute(
         sessionId: String,
         command: String,
@@ -136,8 +83,6 @@ actor ISHExecutionCoordinator {
             throw ISHCoordinatorError.kernelNotBooted
         }
 
-        // Register ourselves in the in-flight table purely for
-        // stop/preempt visibility — we do NOT wait for prior entries.
         let myId = UUID()
         let head = InflightExec(id: myId, ownerId: ownerId, startTime: Date())
         perSessionInflight[sessionId, default: []].append(head)
@@ -151,7 +96,6 @@ actor ISHExecutionCoordinator {
         let fsContext = PsycheFsRouter.shared.context(for: sessionId)
 
         defer {
-            // Dequeue self. No waiters to wake — concurrent dispatch.
             if var queue = perSessionInflight[sessionId],
                let idx = queue.firstIndex(where: { $0.id == myId }) {
                 queue.remove(at: idx)
@@ -172,13 +116,8 @@ actor ISHExecutionCoordinator {
         )
     }
 
-    /// Called from loadSession() for UI readiness. Per-session buckets are
-    /// routed by PsycheFsRouter's hook now (no bind-mount swap needed), so
-    /// this just kicks off the one-time static mount layer and remembers
-    /// the most-recently-active session for backward-compat consumers.
+    /// Called from loadSession() for UI readiness.
     func mountForSession(_ sessionId: String) {
-        // [MOUNT-DIAG] So we can see the exact ordering between session load
-        // and the deferred external-mount snapshot apply.
         let booted = ISHKernel.shared.isBooted
         let snapCount = Self.getExternalMountSnapshot().count
         logger.info("MOUNT-DIAG mountForSession-entry sid=\(sessionId) booted=\(booted) externalSnapshotCount=\(snapCount) staticInit=\(self.staticMountsInitialized.count)")
@@ -192,8 +131,7 @@ actor ISHExecutionCoordinator {
         mountedSessionId = sessionId
     }
 
-    /// Ensure the static mount layer (memory/skills/shared + external folders)
-    /// is in place. Safe to call repeatedly; idempotent at the iSH kernel level.
+    /// Ensure the static mount layer (memory/skills/shared + external folders) is in place.
     func ensureMounted(for sessionId: String) {
         guard ISHKernel.shared.isBooted else {
             logger.warning("MOUNT ensureMounted(\(sessionId)) skipped — kernel not booted")
@@ -204,35 +142,20 @@ actor ISHExecutionCoordinator {
     }
 
     private func ensureStaticMountsInitialized(for sessionId: String) {
-        // Static mounts are session-independent, but performMount needs a sid
-        // to log against; once the first session has initialized them, all
-        // others are no-ops. The per-session buckets are NOT touched here —
-        // they're hooked by PsycheFsRouter.
         if !staticMountsInitialized.isEmpty { return }
         performMount(sessionId)
         staticMountsInitialized.insert(sessionId)
     }
 
     #if DEBUG
-    /// DEBUG-only snapshot of the current mount table, for diagnostic logging
-    /// from call sites that need to print mount state.
+    /// DEBUG-only snapshot of the current mount table, for diagnostic logging from call sites that need to
+    /// print mount state.
     func debugMountSnapshot() -> (sessionId: String?, paths: [String: URL]) {
         return (mountedSessionId, mountedPaths)
     }
     #endif
 
     /// Resolve a Linux path under /var/psyche/ to its current host URL.
-    ///
-    /// PsycheFsRouter is consulted FIRST, before the static bind-mount table:
-    ///  - For a legacy session with no Bot binding, the router returns nil for
-    ///    `/var/psyche/memory` and `/var/psyche/shared`, so those paths fall
-    ///    through to the global `mountedPaths` exactly as before.
-    ///  - For a Bot-bound session, the router returns that Bot's isolated
-    ///    `memory` / `workspace` / `browser` / `private_shared`, so
-    ///    `file_read` / `file_write` / `file_edit` see the same host paths as
-    ///    iSH `shell_execute` and can never read or write the global dirs.
-    /// Per-session lookups need a sessionId because the router routes by
-    /// fs_context; pass it via `sessionId` for those paths.
     func hostURL(for linuxPath: String, sessionId: String? = nil) -> URL? {
         if let sid = sessionId ?? mountedSessionId,
            let url = PsycheFsRouter.shared.hostURL(forGuest: linuxPath, sid: sid) {
@@ -250,16 +173,11 @@ actor ISHExecutionCoordinator {
         return nil
     }
 
-    /// Kill all currently-running commands across every session. Kept as the
-    /// "broad stop" used by emergency cancel paths.
+    /// Kill all currently-running commands across every session.
     func stopCurrentCommand() {
         for (sid, queue) in perSessionInflight {
             for entry in queue where entry.pid > 0 {
                 let pid = entry.pid
-                // [T-ish-killpg-main-thread-watchdog] Off the actor's executor:
-                // killProcessGroup can block on the kernel's pids_lock, and
-                // holding the coordinator actor for that stalls every other
-                // session's command dispatch behind it.
                 Self.killQueue.async {
                     logger.info("Coordinator stopping command pid=\(pid) sid=\(sid)")
                     ISHShellExecutor.killProcessGroup(pid)
@@ -268,13 +186,11 @@ actor ISHExecutionCoordinator {
         }
     }
 
-    /// Kill any in-flight command(s) for the given session only. Used by the
-    /// per-session cancel path.
+    /// Kill any in-flight command(s) for the given session only.
     func stopCurrentCommand(sessionId: String) {
         guard let queue = perSessionInflight[sessionId] else { return }
         for entry in queue where entry.pid > 0 {
             let pid = entry.pid
-            // [T-ish-killpg-main-thread-watchdog] See stopCurrentCommand().
             Self.killQueue.async {
                 logger.info("Coordinator stopping command pid=\(pid) sid=\(sessionId)")
                 ISHShellExecutor.killProcessGroup(pid)
@@ -282,9 +198,7 @@ actor ISHExecutionCoordinator {
         }
     }
 
-    /// Drop in-flight state when a session is deleted/cleared. Does not kill
-    /// processes — the caller should stopCurrentCommand(sessionId:) first if
-    /// it wants a hard stop.
+    /// Drop in-flight state when a session is deleted/cleared.
     func sessionDidTerminate(sessionId: String) {
         perSessionInflight[sessionId] = nil
         syncInflightPidSnapshot()
@@ -294,8 +208,8 @@ actor ISHExecutionCoordinator {
 
     // MARK: - Private
 
-    /// Kill the head command in `sessionId`'s queue if it has exceeded the
-    /// preempt timeout AND has at least one waiter queued behind it.
+    /// Kill the head command in `sessionId`'s queue if it has exceeded the preempt timeout AND has at least
+    /// one waiter queued behind it.
     @discardableResult
     private func preemptIfNeeded(sessionId: String) -> Bool {
         guard let queue = perSessionInflight[sessionId],
@@ -331,60 +245,17 @@ actor ISHExecutionCoordinator {
         lineCallback: @escaping (String) -> Void,
         pidCallback: @escaping (Int32) -> Void
     ) async throws -> ISHCommandResult {
-        let effectiveTimeout = timeout ?? 300 // 5 minute default
+        let effectiveTimeout = timeout ?? 300
 
-        // Load user-defined env vars (nonisolated, reads from disk + Keychain)
         let customEnv = EnvVarStore.allAsDict()
 
-        // Feed the command as a script via stdin pipe to /bin/sh.
-        // This avoids shell quoting issues with multi-line or special-char commands.
-        // The command runs inside a subshell with stdin redirected to /dev/null,
-        // so child processes (e.g. stdio MCP servers) get immediate EOF instead of
-        // inheriting the spent pipe and hanging forever. Pipe input within the
-        // command (e.g. echo "data" | cmd) still works because the shell creates
-        // new pipes that override the subshell's fd 0.
-        //
-        // The `{ exec 0</dev/null; } 2>/dev/null` form only silences stderr for the
-        // exec builtin itself (in case /dev/null is missing from meta.db), without
-        // persistently redirecting the subshell's fd 2 — the command's own stderr
-        // must still reach us so `--help` text and error messages are captured.
-        // [T-heredoc-trailing-newline] The command is wrapped in a subshell and
-        // must be followed by a NEWLINE before the closing `)`. Without it, a
-        // command ending in a heredoc terminator (…\nEOF) becomes `…\nEOF)` —
-        // the `)` glued onto the terminator line, so ash never recognises the
-        // terminator and fails deterministically with
-        // `unexpected end of file (expecting ")")`. A newline puts the closing
-        // `)` on its own line; it is a no-op for every other command.
         let scriptContent = "cd /root\n({ exec 0</dev/null; } 2>/dev/null || true; \(command)\n)\n"
         let stdinData = scriptContent.data(using: .utf8)
 
         return try await withCheckedThrowingContinuation { continuation in
-            // [T-ish-continuation-double-resume] `resumed` is read and written
-            // from up to four different threads, so a bare `var` cannot guard
-            // the continuation: the check and the set are separate operations
-            // and two racers can both pass the check. Resuming a
-            // CheckedContinuation twice is a fatalError — the EXC_BREAKPOINT
-            // (SIGTRAP) crash reported 2026-08-14 21:26 on iOS 27 under
-            // "github triggered action", i.e. a long command finishing right at
-            // its timeout boundary.
-            //
-            // The racing paths and their queues:
-            //   completion  — main queue, via processDidExit's dispatch_after
-            //   completion  — GLOBAL UTILITY queue, via sweepStaleContexts →
-            //                 finalizeContext (ISHShellExecutor.m:246); this is
-            //                 why "both are on main" is not true
-            //   pid < 0     — the calling thread, synchronously
-            //   timeout     — main queue, via asyncAfter
-            //
-            // The lock covers ONLY the test-and-set. `continuation.resume` is
-            // deliberately called OUTSIDE it: that hands control back to the
-            // suspended async function, and running it under a lock is exactly
-            // the "arbitrary caller code while holding a lock" hazard that
-            // ISHShellExecutor's own sweeper documents. Both the lock and the
-            // flag are per-call locals, so there is no cross-command contention.
             let resumeLock = NSLock()
             var resumed = false
-            /// True for exactly one caller — the one that owns the resume.
+            /// True for exactly one caller - the one that owns the resume.
             func claimResume() -> Bool {
                 resumeLock.lock()
                 defer { resumeLock.unlock() }
@@ -394,28 +265,12 @@ actor ISHExecutionCoordinator {
             }
             var timeoutWork: DispatchWorkItem?
 
-            // [T-ish-shell-timeout-preserve-output] Mirror every line the
-            // command emits, so a timeout can hand back what it actually
-            // printed instead of only announcing that it died.
-            //
-            // The timeout path cannot read the executor's own buffer: its
-            // `ISHShellExecutionResult` is built by the completion callback,
-            // which by definition never runs for a command we killed. But the
-            // line callback has already delivered every one of those lines, so
-            // keeping a copy here costs one append per line and needs no new
-            // plumbing through ISHShellExecutor.
-            //
-            // Locked, not a bare `var`: lines arrive on the MAIN queue
-            // (ISHShellExecutor dispatches them there) while the timeout body
-            // runs on `killQueue`, so the two genuinely race. The lock is a
-            // per-call local, so there is no cross-command contention.
             let partialLock = NSLock()
             var partialLines: [String] = []
-            /// Index of the oldest line still kept. Lines before it have been
-            /// evicted; the array is compacted lazily so eviction stays O(1).
+            /// Index of the oldest line still kept.
             var partialHead = 0
-            /// Total characters mirrored, tracked separately so the cap can be
-            /// enforced without re-measuring the whole array on every line.
+            /// Total characters mirrored, tracked separately so the cap can be enforced without re-measuring the
+            /// whole array on every line.
             var partialChars = 0
             /// True once the cap dropped at least one line.
             var partialTruncated = false
@@ -423,18 +278,6 @@ actor ISHExecutionCoordinator {
             func recordPartial(_ line: String) {
                 partialLock.lock()
                 defer { partialLock.unlock() }
-                // Bound the mirror. A runaway command (a tight loop printing
-                // for its whole timeout) would otherwise let this grow without
-                // limit in a path whose entire purpose is failure handling.
-                // The caller truncates for the model separately; this cap only
-                // stops the mirror itself becoming the problem.
-                //
-                // [T-ish-shell-timeout-keep-tail] Keep the TAIL, not the head.
-                // The line that explains a hang (the last error, the prompt it
-                // is waiting on) is printed right before it, so dropping new
-                // lines once full threw away exactly the part this mirror
-                // exists to preserve. Evict the oldest lines instead, always
-                // keeping at least the newest one.
                 partialLines.append(line)
                 partialChars += line.count + 1
                 while partialChars > Self.kMaxPartialOutputChars,
@@ -449,8 +292,7 @@ actor ISHExecutionCoordinator {
                 }
             }
 
-            /// Snapshot of the newest output the command printed before it
-            /// was killed.
+            /// Snapshot of the newest output the command printed before it was killed.
             func partialSnapshot() -> (text: String, truncated: Bool) {
                 partialLock.lock()
                 defer { partialLock.unlock() }
@@ -460,10 +302,6 @@ actor ISHExecutionCoordinator {
             let pid = ISHShellExecutor.executeExecutable(
                 "/bin/sh",
                 arguments: nil,
-                // [T-envvar-disable] Always the current set, even empty. The
-                // executor adds nothing for nil today (no fallback to the
-                // kernel's terminal environment), but an explicit dictionary
-                // keeps "exactly the enabled variables" independent of that.
                 environment: customEnv,
                 stdinData: stdinData,
                 fsContext: fsContext,
@@ -515,33 +353,19 @@ actor ISHExecutionCoordinator {
                 return
             }
 
-            // Track PID
             Task { await self.recordInflightPid(sessionId: sessionId, id: myId, pid: pid) }
             pidCallback(pid)
 
-            /// Hand back what the command printed, then why the transcript
-            /// stops. The notice goes AFTER the output: the model reads in
-            /// order, and the last thing it should see is why it ends.
-            /// [T-ish-shell-timeout-preserve-output]
+            /// Hand back what the command printed, then why the transcript stops.
             func outputEndingWith(_ notice: String, emptyNotice: String) -> String {
                 let snapshot = partialSnapshot()
                 if snapshot.text.isEmpty { return emptyNotice }
-                // The dropped part is the OLDEST output, so say so where it
-                // would have been: above what was kept.
                 let kept = snapshot.truncated
                     ? "[Earlier output beyond the last \(Self.kMaxPartialOutputChars) chars was dropped]\n\n" + snapshot.text
                     : snapshot.text
                 return kept + "\n\n" + notice
             }
 
-            // [T-shell-stop-abandon] Stop sends the kill, but a task blocked
-            // inside a host syscall (an iCloud / File Provider folder waiting
-            // to sync) cannot act on it until that call returns - possibly
-            // never. Waiting for its exit left the tool "running" with a
-            // Stop button that did nothing. Stop therefore also arms this:
-            // if the command has not exited `stopAbandonGrace` after the
-            // kill, the tool gets its result now and the process is left
-            // behind (its reader context is released so it does not leak).
             func abandon() {
                 guard claimResume() else { return }
                 timeoutWork?.cancel()
@@ -553,12 +377,6 @@ actor ISHExecutionCoordinator {
                 logger.warning("[ShellStop] abandoned pid=\(pid) sid=\(sessionId.prefix(8)) — no exit \(Self.stopAbandonGrace)s after stop")
                 continuation.resume(returning: ISHCommandResult(output: output, exitCode: -1))
                 Self.killQueue.async {
-                    // [T-shell-stop-pid-record-race] Stop's nonisolated sweep
-                    // can run before the spawn's `recordInflightPid` Task
-                    // lands, so it sees no pid and sends no signal; this is
-                    // then the only chance to stop the process. killProcessGroup
-                    // is idempotent and a no-op for an already-dead pid, so
-                    // sending it again after a Stop kill is safe.
                     ISHShellExecutor.killProcessGroup(pid)
                     ISHShellExecutor.finalizeTimedOutPid(pid)
                 }
@@ -569,13 +387,6 @@ actor ISHExecutionCoordinator {
             let work = DispatchWorkItem { [weak self] in
                 guard claimResume() else { return }
                 Self.unregisterAbandon(myId)
-                // [T-shell-stop-abandon] The tool gets its result FIRST; the
-                // kill follows on killQueue. killProcessGroup takes the
-                // kernel's pids_lock and can block for an unbounded time, and
-                // killQueue is serial - doing the kill before the resume (and
-                // scheduling this on killQueue at all) let one blocked kill
-                // hold every later timeout and Stop behind it, so a command
-                // stuck in host I/O outlived its own timeout.
                 Task { await self?.recordInflightPid(sessionId: sessionId, id: myId, pid: 0) }
                 pidCallback(0)
                 let notice = "[Command timed out after \(Int(effectiveTimeout))s"
@@ -585,21 +396,11 @@ actor ISHExecutionCoordinator {
                 logger.warning("Command timed out after \(effectiveTimeout)s — killing process group pid=\(pid), preserving \(timedOutput.count) chars of output")
                 continuation.resume(returning: ISHCommandResult(output: timedOutput, exitCode: -1))
                 Self.killQueue.async {
-                    // [T-ish-thread-leak] Reap the WHOLE process group, not
-                    // just the root pid: killProcessGroup sweeps pgid +
-                    // descendants with a SIGTERM -> SIGKILL escalation.
                     ISHShellExecutor.killProcessGroup(pid)
-                    // [T-ish-shell-timeout-leak] Release the execution context
-                    // ourselves instead of waiting for an exit notification
-                    // that never comes for an already-reaped zombie (its two
-                    // reader threads would poll a dead pipe forever). After
-                    // the kill, and a no-op if the command exited in time.
                     ISHShellExecutor.finalizeTimedOutPid(pid)
                 }
             }
             timeoutWork = work
-            // Not on killQueue (see above): a blocked kill there must not
-            // delay the timeout itself.
             DispatchQueue.global(qos: .utility).asyncAfter(
                 deadline: .now() + effectiveTimeout,
                 execute: work
@@ -613,8 +414,6 @@ actor ISHExecutionCoordinator {
         else { return }
         queue[idx].pid = pid
         perSessionInflight[sessionId] = queue
-        // The pid is only known here, so this is the sync that actually makes
-        // a running command killable from the nonisolated stop path.
         syncInflightPidSnapshot()
     }
 
@@ -627,25 +426,13 @@ actor ISHExecutionCoordinator {
 
         logger.info("MOUNT START for session \(sid)")
 
-        // [MOUNT-DIAG] Capture external-snapshot state as performMount sees it.
-        // If this prints 0 entries on a cold launch where the user has mounts
-        // configured, the cold-start race is confirmed: performMount ran
-        // before MountedFoldersManager.activateAll's resolve task pushed the
-        // snapshot. The subsequent applyExternalMountSnapshot() (kicked from
-        // pushExternalMountSnapshot once resolve finishes) should fix it up.
         let extSnap = Self.getExternalMountSnapshot()
         let booted = ISHKernel.shared.isBooted
         logger.info("MOUNT-DIAG performMount-entry sid=\(sid) booted=\(booted) snapshotCount=\(extSnap.count) staticInit=\(self.staticMountsInitialized.count)")
 
-        // Ensure parent dirs exist in meta.db
         ensureParentDirsInMetaDB(for: "\(AIChatViewModel.psycheLinuxBaseDir)/placeholder")
         ensureFakefsMetadata(for: AIChatViewModel.psycheLinuxBaseDir, isDirectory: true)
 
-        // Only the global (cross-session) directories are bind-mounted here.
-        // The per-session buckets (offloads/attachments/workspace/browser) are
-        // routed dynamically by PsycheFsRouter's path-translate hook based on
-        // the calling task's fs_context, so they don't need a static mount and
-        // don't need to be swapped on session change.
         let subdirs: [(persistDir: URL, linuxDir: String)] = [
             (AIChatViewModel.psycheMemoryPersistentDir, AIChatViewModel.psycheMemoryLinuxDir),
             (AIChatViewModel.psycheSkillsPersistentDir, AIChatViewModel.psycheSkillsLinuxDir),
@@ -661,23 +448,14 @@ actor ISHExecutionCoordinator {
             logger.info("MOUNT [\(idx)] persistDir      = \"\(persistDir.path)\"")
             logger.info("MOUNT [\(idx)] persistDir.count= \(persistDir.path.count)")
 
-            // Ensure persistent directory exists on host
             try? fm.createDirectory(at: persistDir, withIntermediateDirectories: true)
 
-            // Remove old data directory or stale symlink so fakefs_bind_mount can succeed.
-            // We must clear the path at data/<linuxDir> so that the C layer can create
-            // a symlink there pointing to persistDir.
             if let hostDir = resolveHostPath(linuxDir) {
                 logger.info("MOUNT [\(idx)] resolved hostDir = \"\(hostDir.path)\"")
-                // Use lstat (not stat) so we can distinguish symlinks from directories.
-                // FileManager.attributesOfItem follows symlinks, which breaks detection.
                 var lstatBuf = stat()
                 let lstatOk = lstat(hostDir.path, &lstatBuf) == 0
 
                 if lstatOk && (lstatBuf.st_mode & S_IFMT) == S_IFLNK {
-                    // It's a symlink — check if it resolves to the right place.
-                    // Use resolvingSymlinksInPath on both sides to normalize aliases
-                    // (e.g. GroupContainersAlias vs "Group Containers" on iOS).
                     let resolvedDest = hostDir.resolvingSymlinksInPath().standardized.path
                     let expectedDest = persistDir.resolvingSymlinksInPath().standardized.path
                     if resolvedDest != expectedDest {
@@ -687,7 +465,6 @@ actor ISHExecutionCoordinator {
                         logger.info("MOUNT [\(idx)] symlink already correct, skipping removal")
                     }
                 } else if lstatOk {
-                    // Real file or directory — migrate contents to persistent storage, then remove
                     let isDir = (lstatBuf.st_mode & S_IFMT) == S_IFDIR
                     if isDir {
                         logger.info("MOUNT [\(idx)] migrating real dir to persistDir")
@@ -702,9 +479,6 @@ actor ISHExecutionCoordinator {
                             }
                         }
                     }
-                    // Force-remove whatever is at hostDir (file, dir, or non-empty dir)
-                    // Safety: only remove paths under data/var/psyche/ to avoid accidentally
-                    // deleting other fakefs directories (e.g. data/dev/) due to path bugs.
                     let dataVarPsyche = RootfsManager.shared.dataPath.appendingPathComponent("var/psyche").path
                     guard hostDir.path.hasPrefix(dataVarPsyche) else {
                         logger.error("MOUNT [\(idx)] SAFETY: refusing removeItem outside var/psyche: \(hostDir.path)")
@@ -720,8 +494,6 @@ actor ISHExecutionCoordinator {
                 }
             }
 
-            // Bind mount: creates symlink in data/ pointing to persistDir
-            // Log files in the persistent directory before bind mount
             let persistContents = (try? fm.contentsOfDirectory(atPath: persistDir.path)) ?? []
             logger.info("MOUNT [\(idx)] persistDir has \(persistContents.count) items: \(persistContents.joined(separator: ", "))")
 
@@ -733,9 +505,7 @@ actor ISHExecutionCoordinator {
                 logger.info("MOUNT [\(idx)] bind mount OK: \(linuxDir) -> \(persistDir.path)")
                 mountedPaths[linuxDir] = persistDir
 
-                // Verify: list files visible via the host symlink path after mount
                 if let hostDir = resolveHostPath(linuxDir) {
-                    // Check what the symlink points to
                     var lstatBuf2 = stat()
                     if lstat(hostDir.path, &lstatBuf2) == 0 && (lstatBuf2.st_mode & S_IFMT) == S_IFLNK {
                         let symlinkTarget = try? fm.destinationOfSymbolicLink(atPath: hostDir.path)
@@ -747,7 +517,6 @@ actor ISHExecutionCoordinator {
                     logger.info("MOUNT [\(idx)] hostDir after mount has \(hostContents.count) items: \(hostContents.joined(separator: ", "))")
                 }
 
-                // Register existing files in meta.db so iSH fakefs can see them (recursive)
                 let metaStart = CFAbsoluteTimeGetCurrent()
                 let registered = registerFakefsMetadataRecursively(for: persistDir, linuxPrefix: linuxDir)
                 let metaMs = (CFAbsoluteTimeGetCurrent() - metaStart) * 1000
@@ -755,9 +524,6 @@ actor ISHExecutionCoordinator {
             }
         }
 
-        // After session-scoped mounts, also bind-mount every user-mounted
-        // external folder (see MountedFoldersManager) so iSH shell can read/write
-        // them just like /var/psyche/shared.
         mountExternalFoldersLocked()
 
         let elapsed = (CFAbsoluteTimeGetCurrent() - mountStart) * 1000
@@ -768,50 +534,26 @@ actor ISHExecutionCoordinator {
     struct ExternalMountSpec: Sendable {
         let linuxDir: String
         let hostPath: String
-        /// When true, iSH will expose this mount as a read-only directory
-        /// (mode 0555), so shell writes fail with EACCES.
+        /// When true, iSH will expose this mount as a read-only directory (mode 0555), so shell writes fail
+        /// with EACCES.
         let readOnly: Bool
     }
 
-    /// Thread-safe shared snapshot of external-folder mounts. Written by
-    /// MountedFoldersManager (main actor) and read by the coordinator actor
-    /// during `performMount`. Using a lock instead of actor-isolated state
-    /// avoids cross-actor hops during synchronous mount code.
+    /// Thread-safe shared snapshot of external-folder mounts.
     private static let externalMountLock = NSLock()
     nonisolated(unsafe) private static var externalMountSnapshotStorage: [ExternalMountSpec] = []
 
-    /// Lock-protected mirror of `mountedSessionId`, kept in sync by the
-    /// actor's `didSet` observer. Exposed via `mountedSessionIdSnapshot` so
-    /// callers running on other actors (e.g. `BrowserUseOffloadBridge` on the
-    /// main actor) can read the current mount owner without awaiting this
-    /// actor. Without this, every cross-actor peek was a suspension point
-    /// that serialized behind whatever was queued on the coordinator —
-    /// which, during shell execution, is a continuation parked on the
-    /// main-queue completion hop, starving the bridge's MainActor task.
+    /// Lock-protected mirror of `mountedSessionId`, kept in sync by the actor's `didSet` observer.
     private static let mountedSidLock = NSLock()
     nonisolated(unsafe) private static var mountedSidStorage: String?
 
-    /// [T-shell-stop-blocked-by-actor] Lock-protected mirror of the live PIDs
-    /// in `perSessionInflight`, so STOP can kill them without entering this
-    /// actor.
-    ///
-    /// The stop path used to be actor-isolated, which made it useless in the
-    /// exact situation it exists for: `Task { await stop… }` has to queue on
-    /// the coordinator, and when a guest process is wedged holding iSH's
-    /// global `pids_lock` the coordinator is precisely what is blocked. The
-    /// user pressed Stop and nothing happened — the field crash on
-    /// 2026-08-23 20:11 has no `Coordinator stopping command` line anywhere,
-    /// because the kill never got a turn to run.
-    ///
-    /// Killing is a plain `ISHShellExecutor` call that needs no actor state
-    /// beyond the pid, so it reads from here instead. Same rationale as
-    /// `mountedSidStorage` directly above.
+    /// Lock-protected mirror of the live PIDs in `perSessionInflight`, so STOP can kill them without
+    /// entering this actor.
     private static let inflightPidLock = NSLock()
     private struct OwnedPid { let pid: Int32; let ownerId: String? }
     nonisolated(unsafe) private static var inflightPidStorage: [String: [OwnedPid]] = [:]
 
     /// Mirror the actor's in-flight table into the lock-protected snapshot.
-    /// Called from every site that mutates `perSessionInflight`.
     private func syncInflightPidSnapshot() {
         var snap: [String: [OwnedPid]] = [:]
         for (sid, queue) in perSessionInflight {
@@ -825,8 +567,7 @@ actor ISHExecutionCoordinator {
 
     // MARK: - [T-shell-stop-abandon] Abandon handles
 
-    /// How long Stop waits for a killed command to exit before it gives the
-    /// tool its result anyway.
+    /// How long Stop waits for a killed command to exit before it gives the tool its result anyway.
     static let stopAbandonGrace: TimeInterval = 3
 
     private struct AbandonEntry {
@@ -850,9 +591,9 @@ actor ISHExecutionCoordinator {
         abandonLock.unlock()
     }
 
-    /// The running commands Stop may target: `sessionId` is the workspace key
-    /// commands are filed under, `ownerId` the session that issued them
-    /// (same rule as the kill: an entry without an owner belongs to the key).
+    /// The running commands Stop may target: `sessionId` is the workspace key commands are filed under,
+    /// `ownerId` the session that issued them (same rule as the kill: an entry without an owner belongs to
+    /// the key).
     nonisolated private static func abandonEntries(sessionId: String?, ownerId: String?) -> [AbandonEntry] {
         abandonLock.lock()
         defer { abandonLock.unlock() }
@@ -862,25 +603,20 @@ actor ISHExecutionCoordinator {
         }
     }
 
-    /// Whether Stop has anything to stop for this session, independent of the
-    /// view model's single pid slot (which concurrent tools overwrite and the
-    /// first Stop clears, leaving a second tap with nothing to act on).
+    /// Whether Stop has anything to stop for this session, independent of the view model's single pid slot
+    /// (which concurrent tools overwrite and the first Stop clears, leaving a second tap with nothing to
+    /// act on).
     nonisolated static func hasStoppableCommand(sessionId: String, ownerId: String?) -> Bool {
         !abandonEntries(sessionId: sessionId, ownerId: ownerId).isEmpty
     }
 
-    /// Kill every in-flight command, or just one session's, WITHOUT entering
-    /// the actor. Safe to call from any thread; returns how many pids it
-    /// signalled so the caller can log a real outcome.
+    /// Kill every in-flight command, or just one session's, WITHOUT entering the actor.
     @discardableResult
     nonisolated static func stopAllNonisolated(sessionId: String? = nil, ownerId: String? = nil) -> Int {
         inflightPidLock.lock()
         let snapshot = inflightPidStorage
         inflightPidLock.unlock()
 
-        // [T-shell-stop-owner] With an owner, only the commands that session
-        // issued. A command filed without one (MCP, on-demand bash) belongs to
-        // the workspace key itself, which is what it was killed as before.
         var targets: [(sid: String, pid: Int32)] = []
         for (sid, entries) in snapshot where sessionId == nil || sid == sessionId {
             for entry in entries where entry.pid > 0 {
@@ -889,60 +625,30 @@ actor ISHExecutionCoordinator {
             }
         }
 
-        // [T-ish-killpg-main-thread-watchdog] The sweep itself is handed to
-        // killQueue instead of running on the caller.
-        //
-        // [T-shell-stop-blocked-by-actor] is still honoured: the point of that
-        // note is that the kill must not queue behind the COORDINATOR ACTOR,
-        // because the actor is exactly what a wedged guest process blocks. It
-        // does not require the main thread. The pids are already snapshotted
-        // above under their own lock, so everything the sweep needs is in hand
-        // and no actor is involved either way.
-        //
-        // Stop stays responsive for the opposite reason to before: killing can
-        // block on the kernel's pids_lock, and this caller is @MainActor
-        // (AIChatViewModel.stopCurrentCommand), so running it inline froze the
-        // UI for as long as the lock was held — up to a 10s watchdog kill.
-        // Async here means the tap returns immediately and the signals still go
-        // out in order on a serial queue.
         for (sid, pid) in targets {
             Self.killQueue.async {
                 logger.info("Coordinator stopping command pid=\(pid) sid=\(sid) (nonisolated)")
                 ISHShellExecutor.killProcessGroup(pid)
             }
         }
-        // [T-shell-stop-abandon] Whatever has not exited by the grace period
-        // gets its result anyway (a no-op for a command that did exit: its
-        // completion already claimed the resume). Off killQueue, so a kill
-        // blocked there cannot hold this back.
         let pending = abandonEntries(sessionId: sessionId, ownerId: ownerId)
         if !pending.isEmpty {
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + stopAbandonGrace) {
                 for entry in pending { entry.abandon() }
             }
         }
-        // Count of commands SIGNALLED (dispatched) or armed to be abandoned,
-        // which is what every caller logs.
         return max(targets.count, pending.count)
     }
 
-    /// Read the current mount owner without an actor hop. Safe to call from
-    /// any thread. Returns nil when no session is mounted (kernel not booted
-    /// or session just terminated).
+    /// Read the current mount owner without an actor hop.
     nonisolated static var mountedSessionIdSnapshot: String? {
         mountedSidLock.lock()
         defer { mountedSidLock.unlock() }
         return mountedSidStorage
     }
 
-    /// [T-browser-pool-caller-session] The chat that issued an offloaded CLI
-    /// command, from the fs_context its task group was stamped with
+    /// The chat that issued an offloaded CLI command, from the fs_context its task group was stamped with
     /// (`noff_current_fs_context()` on the handler's guest thread).
-    ///
-    /// `mountedSessionIdSnapshot` is only the most recently mounted session:
-    /// shells from different chats run concurrently (see `execute`), so it
-    /// names whichever chat started a command last, not the caller. Falls back
-    /// to it only when the command carries no fs_context (interactive terminal).
     nonisolated static func callerSessionId(fsContext: UInt64) -> (sid: String?, source: String) {
         if let sid = PsycheFsRouter.shared.sid(for: fsContext) { return (sid, "fs_context") }
         return (mountedSessionIdSnapshot, fsContext == 0 ? "mounted (no fs_context)" : "mounted (unknown fs_context)")
@@ -960,19 +666,12 @@ actor ISHExecutionCoordinator {
         return externalMountSnapshotStorage
     }
 
-    /// Tracks the set of external-folder linux paths currently bind-mounted so
-    /// we can unbind stale ones when the user renames or removes a mount.
+    /// Tracks the set of external-folder linux paths currently bind-mounted so the implementation can
+    /// unbind stale ones when the user renames or removes a mount.
     private var externalMountLinuxPaths: Set<String> = []
 
     /// Apply the current shared snapshot to the kernel bind-mount table.
-    /// Called by MountedFoldersManager after it updates the shared snapshot.
-    /// No-op if kernel not booted (the snapshot will be applied on the next
-    /// performMount when shell execution begins).
     func applyExternalMountSnapshot() {
-        // [MOUNT-DIAG] Caller-side dump so we can see exactly what state the
-        // coordinator was in when MountedFoldersManager pushed a snapshot —
-        // particularly whether the kernel had booted by the time we got
-        // here (vs the push falling on deaf ears at cold start).
         let snapshot = Self.getExternalMountSnapshot()
         let booted = ISHKernel.shared.isBooted
         logger.info("MOUNT-DIAG apply-entry snapshotCount=\(snapshot.count) booted=\(booted) staticInit=\(self.staticMountsInitialized.count) currentLinuxPaths=\(self.externalMountLinuxPaths.sorted())")
@@ -987,15 +686,11 @@ actor ISHExecutionCoordinator {
     }
 
     /// Internal: actually perform the external-folder bind mounts.
-    /// Reconciles the bind-mount table against the shared snapshot —
-    /// unbinds stale ones, binds new ones, updates changed host paths.
-    /// Caller guarantees kernel is booted.
     private func mountExternalFoldersLocked() {
         let snapshot = Self.getExternalMountSnapshot()
         logger.info("MOUNT external: applying snapshot with \(snapshot.count) entries")
         let desiredPaths = Set(snapshot.map(\.linuxDir))
 
-        // Unbind any stale external mounts (renamed or removed entries).
         for stale in externalMountLinuxPaths.subtracting(desiredPaths) {
             let err = ISHKernel.shared.bindUnmountPath(stale)
             if err < 0 {
@@ -1009,21 +704,12 @@ actor ISHExecutionCoordinator {
 
         guard !snapshot.isEmpty else { return }
 
-        // Ensure the parent /var/psyche/mounts dir exists in meta.db so fakefs
-        // can list it.
         ensureParentDirsInMetaDB(for: "\(AIChatViewModel.psycheMountsLinuxDir)/placeholder")
         ensureFakefsMetadata(for: AIChatViewModel.psycheMountsLinuxDir, isDirectory: true)
 
         for (idx, entry) in snapshot.enumerated() {
             logger.info("MOUNT external [\(idx)] \(entry.linuxDir) -> \(entry.hostPath) (ro=\(entry.readOnly))")
 
-            // [MOUNT-DIAG] Verify the host path is reachable from this process
-            // BEFORE asking the kernel to bind it. Reports stat result + iCloud
-            // FileProvider container state — common failure shapes:
-            //   - ENOENT: bookmark resolved to a path that no longer exists
-            //   - EPERM: security scope wasn't acquired (or expired)
-            //   - EACCES: scope acquired but parent dir not readable yet (XPC
-            //             still warming up after cold start)
             var hostStat = stat()
             let statRC = stat(entry.hostPath, &hostStat)
             if statRC == 0 {
@@ -1048,15 +734,8 @@ actor ISHExecutionCoordinator {
             logger.info("MOUNT-DIAG bind [\(idx)] OK err=\(err) bindMs=\(String(format: "%.1f", bindMs))")
             mountedPaths[entry.linuxDir] = URL(fileURLWithPath: entry.hostPath)
 
-            // Register the top-level mount dir in meta.db. We deliberately do
-            // NOT enumerate + register every file recursively: external vaults
-            // can be huge, and fakefs auto-creates inodes on demand via
-            // bind_mount_ensure_inode() when the shell actually touches a path.
             ensureFakefsMetadata(for: entry.linuxDir, isDirectory: true)
 
-            // [MOUNT-DIAG] Post-bind verification: try to list one host-path
-            // entry. If this comes back empty/fails after a successful stat
-            // above, the security scope likely lapsed between resolve and bind.
             if let urls = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: entry.hostPath), includingPropertiesForKeys: nil) {
                 let names = urls.prefix(3).map { $0.lastPathComponent }
                 logger.info("MOUNT-DIAG host-post-check [\(idx)] readable, \(urls.count) entries — sample: \(names)")
@@ -1142,23 +821,15 @@ actor ISHExecutionCoordinator {
 
     // MARK: - Batch Fakefs Metadata
 
-    /// [T-ios-skill-backup-fakefs] Register `hostDir` itself and everything
-    /// under it (recursively, hidden files skipped) in meta.db as
-    /// `linuxPrefix[/relative]`, in one batched transaction. Returns the
-    /// number of entries handed to the batch (existing rows are skipped
-    /// inside it, so calling this twice is harmless).
-    ///
-    /// Extracted from performMount so that paths which write files into a
-    /// bind-mounted host directory OUTSIDE the mount pass — backup restore of
-    /// a skill's bundled scripts, for instance — can make them visible to the
-    /// guest immediately instead of after the next cold start's mount walk.
+    /// Register `hostDir` itself and everything under it (recursively, hidden files skipped) in meta.db as
+    /// `linuxPrefix[/relative]`, in one batched transaction.
     @discardableResult
     func registerFakefsMetadataRecursively(for hostDir: URL, linuxPrefix: String) -> Int {
         let fm = FileManager.default
         var metaEntries: [(path: String, isDirectory: Bool)] = [(linuxPrefix, true)]
         if let enumerator = fm.enumerator(at: hostDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
             while let itemURL = enumerator.nextObject() as? URL {
-                let relativePath = itemURL.path.dropFirst(hostDir.path.count + 1) // strip prefix + "/"
+                let relativePath = itemURL.path.dropFirst(hostDir.path.count + 1)
                 let linuxFilePath = "\(linuxPrefix)/\(relativePath)"
                 let isDir = (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 metaEntries.append((linuxFilePath, isDir))
@@ -1169,7 +840,6 @@ actor ISHExecutionCoordinator {
     }
 
     /// Register multiple paths in meta.db within a single SQLite connection and transaction.
-    /// Much faster than calling `ensureFakefsMetadata` per-file for large directories.
     private func batchEnsureFakefsMetadata(_ entries: [(path: String, isDirectory: Bool)]) {
         guard !entries.isEmpty else { return }
 
@@ -1179,7 +849,6 @@ actor ISHExecutionCoordinator {
               let db else { return }
         defer { sqlite3_close(db) }
 
-        // Prepare reusable statements
         var checkStmt: OpaquePointer?
         var insertStatStmt: OpaquePointer?
         var insertPathStmt: OpaquePointer?
@@ -1196,7 +865,6 @@ actor ISHExecutionCoordinator {
               let insertPathStmt else { return }
         defer { sqlite3_finalize(insertPathStmt) }
 
-        // Pre-compute stat blobs for file and directory
         func makeStatBlob(mode: UInt32) -> [UInt8] {
             var bytes: [UInt8] = Array(repeating: 0, count: 16)
             let le = mode.littleEndian
@@ -1208,25 +876,21 @@ actor ISHExecutionCoordinator {
         let dirStatBlob = makeStatBlob(mode: 0o040755)
         let fileStatBlob = makeStatBlob(mode: 0o100644)
 
-        // Begin transaction
         sqlite3_exec(db, "BEGIN TRANSACTION", nil, nil, nil)
 
         var inserted = 0
         for (path, isDir) in entries {
-            // Check if already exists
             sqlite3_reset(checkStmt)
             sqlite3_clear_bindings(checkStmt)
             bindPathBlob(checkStmt, index: 1, path: path)
             if sqlite3_step(checkStmt) == SQLITE_ROW { continue }
 
-            // Insert stat
             let statBlob = isDir ? dirStatBlob : fileStatBlob
             sqlite3_reset(insertStatStmt)
             sqlite3_clear_bindings(insertStatStmt)
             sqlite3_bind_blob(insertStatStmt, 1, statBlob, Int32(statBlob.count), Self.SQLITE_TRANSIENT)
             guard sqlite3_step(insertStatStmt) == SQLITE_DONE else { continue }
 
-            // Insert path
             sqlite3_reset(insertPathStmt)
             sqlite3_clear_bindings(insertPathStmt)
             bindPathBlob(insertPathStmt, index: 1, path: path)

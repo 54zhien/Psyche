@@ -1,32 +1,13 @@
-// [T25] Sub-agent lifecycle state table (iOS half).
 //
-// The rules that landed one commit at a time, gathered into one table so a
-// change to any of them shows up as a row flipping:
+//  SubAgentLifecycleTableTests.swift
+//  Psyche
 //
-//   59c1d7208  Stop on one card stops the whole sibling set; a sibling that
-//              finishes afterwards must not re-wake the stopped parent turn
-//              (AgentJobRegistry.siblingSessions / cancelSiblings, the
-//              delivery-time mute check in runThen, delegationResultMayDriveParent)
-//   4a1ddb032  resuming an interrupted delegation keeps the named sub agent
-//   671a12ce2  a steer reaches the child's NEXT turn: loop-end continue + idle nudge
-//   5a4c669b6  control calls (status/steer/cancel/resume) are classified by
-//              child_session_id FIRST, then by result shape — a resumed
-//              delegation (`resumed: true` + child_session_id) stays a card
-//   6110fa4ca → b56101f3b  batch callbacks: every completion wakes the parent
-//              once (the hold-until-last-sibling throttle was reverted)
-//   c21fa4b0d / 8d320582c / 140844023  the Android counterparts
-//
-// Standalone (`swift SubAgentLifecycleTableTests.swift`): deps/libs/libish_emu.a
-// is device-only arm64, so the app cannot link for a simulator and an XCTest
-// bundle has nowhere to run. The registry below is a small in-memory model of
-// AgentJobRegistry whose transitions are ported verbatim (file:line cited);
-// section [B] re-reads the shipping sources so the ports cannot drift.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -71,12 +52,12 @@ final class Job {
 final class ParentVM {
     var userDidCancel = false
     var delegationResultsMuted = false
-    var callbacksReceived: [String] = []          // job ids whose completion woke this parent
-    /// HelperRunner.swift — delegationResultsAreMuted / delegationResultMayDriveParent.
+    var callbacksReceived: [String] = []
+    /// HelperRunner.swift - delegationResultsAreMuted / delegationResultMayDriveParent.
     var delegationResultsAreMuted: Bool {
         !Registry.delegationResultMayDriveParent(parentCancelled: userDidCancel, delegationsMuted: delegationResultsMuted)
     }
-    /// HelperRunner.swift — muteDelegationResults(reason:)
+    /// HelperRunner.swift - muteDelegationResults(reason:).
     func muteDelegationResults() { guard !delegationResultsMuted else { return }; delegationResultsMuted = true }
 }
 
@@ -90,7 +71,7 @@ final class Registry {
         let p = ParentVM(); parents[id] = p; return p
     }
 
-    /// AgentJobRegistry.swift — siblingSessions(ofChild:children:) (verbatim).
+    /// AgentJobRegistry.swift - siblingSessions(ofChild:children:) (verbatim).
     static func siblingSessions(ofChild stopped: String,
                                 children: [(child: String, parent: String)]) -> [String] {
         guard let parent = children.first(where: { $0.child == stopped })?.parent else {
@@ -99,12 +80,12 @@ final class Registry {
         return children.filter { $0.parent == parent }.map(\.child)
     }
 
-    /// HelperRunner.swift — delegationResultMayDriveParent (verbatim).
+    /// HelperRunner.swift - delegationResultMayDriveParent (verbatim).
     static func delegationResultMayDriveParent(parentCancelled: Bool, delegationsMuted: Bool) -> Bool {
         !parentCancelled && !delegationsMuted
     }
 
-    /// AgentJobRegistry.swift — parentSession(ofChild:)
+    /// AgentJobRegistry.swift - parentSession(ofChild:).
     func parentSession(ofChild childSessionId: String) -> String? {
         for job in jobs.values where job.child == childSessionId { return job.parent }
         return nil
@@ -118,15 +99,15 @@ final class Registry {
         queuedDelegations.removeAll { $0.parent == parent }
     }
 
-    /// AgentJobRegistry.swift:664-673 — cancel(jobId:reason:silent:): a silent
-    /// cancel drops the parent callback of the job it cancels, then finishes it.
+    /// AgentJobRegistry.swift:664-673 - cancel(jobId:reason:silent:): a silent cancel drops the parent
+    /// callback of the job it cancels, then finishes it.
     func cancel(jobId: String, silent: Bool) {
         guard let job = jobs[jobId] else { return }
         if silent { job.then = .none }
         finish(job, state: .cancelled)
     }
 
-    /// AgentJobRegistry.swift:805-835 — cancelSiblings(ofChild:reason:) (verbatim shape).
+    /// AgentJobRegistry.swift:805-835 - cancelSiblings(ofChild:reason:) (verbatim shape).
     @discardableResult
     func cancelSiblings(ofChild childSessionId: String) -> Int {
         let live: [(child: String, parent: String)] = jobs.values.compactMap { job in
@@ -135,7 +116,6 @@ final class Registry {
         }
         let targets = Set(Self.siblingSessions(ofChild: childSessionId, children: live))
         guard let parent = parentSession(ofChild: childSessionId) else {
-            // Not owned by this registry: stop the one session we were given.
             let mine = jobs.values.filter { $0.child == childSessionId }
             for j in mine { cancel(jobId: j.id, silent: true) }
             return mine.count
@@ -149,8 +129,8 @@ final class Registry {
         return cancelled
     }
 
-    /// The card's Stop (HelperBlockView → HelperRunner): mute the parent FIRST,
-    /// then cancel the sibling set (59c1d7208 strategy step 3).
+    /// The card's Stop (HelperBlockView → HelperRunner): mute the parent FIRST, then cancel the sibling set
+    /// (59c1d7208 strategy step 3).
     func cardStop(childSessionId: String) {
         if let parent = parentSession(ofChild: childSessionId) {
             self.parent(parent).muteDelegationResults()
@@ -164,8 +144,8 @@ final class Registry {
         runThen(for: job)
     }
 
-    /// AgentJobRegistry.swift:900-965 — runThen: a completion is NEVER held
-    /// back (b56101f3b); the mute is checked at delivery time (59c1d7208).
+    /// AgentJobRegistry.swift:900-965 - runThen: a completion is never held back (b56101f3b); the mute is
+    /// checked at delivery time (59c1d7208).
     private func runThen(for job: Job) {
         switch job.then {
         case .none:
@@ -198,13 +178,13 @@ struct ChildLoop {
     var nudged = false
     var turnsRun = 0
 
-    /// AIChatViewModel.swift:7022-7027 — the loop-end decision when a turn
-    /// converged with no tool call and no queued prompt.
+    /// AIChatViewModel.swift:7022-7027 - the loop-end decision when a turn converged with no tool call and
+    /// no queued prompt.
     mutating func loopEndContinues() -> Bool {
         if isHelper, !pendingSteerMessages.isEmpty { return true }
         return false
     }
-    /// AIChatViewModel.swift:6013-6015 — the top-of-iteration consumption.
+    /// AIChatViewModel.swift:6013-6015 - the top-of-iteration consumption.
     mutating func consumeSteerAtTurnStart() -> [String] {
         guard isHelper, !pendingSteerMessages.isEmpty else { return [] }
         let steers = pendingSteerMessages
@@ -212,7 +192,7 @@ struct ChildLoop {
         turnsRun += 1
         return steers
     }
-    /// HelperRunner.swift:702-712 — executeAgentStatus's steer branch.
+    /// HelperRunner.swift:702-712 - executeAgentStatus's steer branch.
     mutating func steer(_ message: String) {
         pendingSteerMessages.append(message)
         if !isProcessing { nudged = true; isProcessing = true }
@@ -246,9 +226,9 @@ func isControlOnly(args: [String: Any]?, resultContent: String) -> Bool {
     }
     guard let obj = parseDelegateResult(resultContent) else { return false }
     if obj["child_session_id"] is String { return false }
-    if obj["agents"] != nil { return true }                  // action=status
-    if obj["child_session_ids"] != nil { return true }        // action=resume
-    if let s = obj["status"] as? String, s == "queued", obj["job_id"] != nil { return true }  // steer
+    if obj["agents"] != nil { return true }
+    if obj["child_session_ids"] != nil { return true }
+    if let s = obj["status"] as? String, s == "queued", obj["job_id"] != nil { return true }
     if let r = obj["reason"] as? String,
        ["already_finished", "child_not_running"].contains(r) { return true }
     return false
@@ -271,7 +251,6 @@ func fanOut(_ r: Registry, parent: String = "P1", n: Int) -> [Job] {
 }
 
 let rows: [Row] = [
-    // ---- Stop one → whole batch stops ---------------------------------------
     Row(name: "batch of 3, cancel the 1st from its card → all 3 cancelled", expected: true) {
         let r = Registry(); let jobs = fanOut(r, n: 3)
         r.cardStop(childSessionId: "child1")
@@ -299,15 +278,13 @@ let rows: [Row] = [
     },
     Row(name: "PRE-FIX: cancelling by child id alone left 2 of 3 running", expected: true) {
         let r = Registry(); let jobs = fanOut(r, n: 3)
-        r.cancel(jobId: "job1", silent: true)                 // the old card Stop
+        r.cancel(jobId: "job1", silent: true)
         return jobs.filter { $0.state == .running }.count == 2
     },
 
-    // ---- A finished sibling cannot re-wake a stopped parent -----------------
     Row(name: "parent stopped (card), sibling finishes 48ms later → parent NOT resumed", expected: true) {
         let r = Registry(); let jobs = fanOut(r, n: 3)
         r.cardStop(childSessionId: "child1")
-        // job2 was already closing on its own; it still holds a live `then`.
         jobs[1].then = .followUpParent
         r.finish(jobs[1], state: .done)
         return r.parent("P1").callbacksReceived.isEmpty
@@ -325,9 +302,8 @@ let rows: [Row] = [
         return p.delegationResultsMuted && !p.userDidCancel
     },
     Row(name: "PRE-FIX: only userDidCancel gated delivery, so the sibling drove the parent", expected: true) {
-        // The old gate: !parentCancelled alone.
         let parentCancelled = false, delegationsMuted = true
-        return !parentCancelled && delegationsMuted   // muted, yet delivered
+        return !parentCancelled && delegationsMuted
     },
     Row(name: "nothing stopped → an ordinary completion still drives the parent", expected: true) {
         let r = Registry(); let jobs = fanOut(r, n: 1)
@@ -335,7 +311,6 @@ let rows: [Row] = [
         return r.parent("P1").callbacksReceived == ["job1"]
     },
 
-    // ---- Resume keeps the name -----------------------------------------------
     Row(name: "interrupted → resume → name unchanged (LENS stays LENS)", expected: true) {
         let live = "◐ Agent · Investigate · running in background · 1:35"
         let persisted = json(["ok": true, "status": "running", "job_id": "j1", "child_session_id": "c1", "agent": "LENS"])
@@ -348,11 +323,10 @@ let rows: [Row] = [
     },
     Row(name: "a resumed run records its own name on the job for a 2nd interruption", expected: true) {
         let j = Job(id: "j", parent: "P", child: "c", state: .running)
-        j.subAgentName = "LENS"                                // set before startBackgroundHelper
+        j.subAgentName = "LENS"
         return j.subAgentName == "LENS"
     },
 
-    // ---- Steer reaches the next turn ---------------------------------------
     Row(name: "steer arrives while the child converges → loop continues one more turn", expected: true) {
         var c = ChildLoop(isHelper: true, isProcessing: true)
         c.steer("focus on the logs")
@@ -380,11 +354,10 @@ let rows: [Row] = [
     Row(name: "PRE-FIX: the steer stayed pending at loop end → reported as missed", expected: true) {
         var c = ChildLoop(isHelper: true, isProcessing: true)
         c.steer("x")
-        let oldLoopEndContinues = false                     // old code: break unconditionally
+        let oldLoopEndContinues = false
         return !oldLoopEndContinues && !c.pendingSteerMessages.isEmpty
     },
 
-    // ---- Classification: child_session_id first, then resumed -------------
     Row(name: "resumed=true + child_session_id → still a delegation card", expected: false) {
         isControlOnly(args: nil, resultContent: json(["ok": true, "status": "running", "resumed": true, "child_session_id": "c1", "job_id": "j"]))
     },
@@ -420,10 +393,9 @@ let rows: [Row] = [
     },
     Row(name: "PRE-FIX: keying on `resumed` hid the resumed delegation", expected: true) {
         let obj = parseDelegateResult(json(["resumed": true, "child_session_id": "c1"]))!
-        return obj["resumed"] != nil                          // the old test fired here
+        return obj["resumed"] != nil
     },
 
-    // ---- Batch callbacks: one per completion -------------------------------
     Row(name: "3 sub agents finish → 3 callbacks, not 1", expected: true) {
         let r = Registry(); let jobs = fanOut(r, n: 3)
         for j in jobs { r.finish(j, state: .done) }
@@ -472,7 +444,6 @@ let hbv = source("Views/Chat/HelperBlockView.swift")
 if [reg, hr, vm, hbv].contains(where: { $0.isEmpty }) {
     print("  ⏭  a source is not readable"); failures += 1
 } else {
-    // Stop siblings
     check("siblingSessions is the pure fan-out rule",
           reg.contains("static func siblingSessions(ofChild stopped: String,")
           && reg.contains("return children.filter { $0.parent == parent }.map(\\.child)"))
@@ -488,18 +459,15 @@ if [reg, hr, vm, hbv].contains(where: { $0.isEmpty }) {
           vm.contains("if cancelledDuringToolExecution || self.userDidCancel || self.delegationResultsMuted {"))
     check("a muted parent keeps the result for display but not for agentHistory",
           hr.contains("if delegationResultsAreMuted {") && hr.contains("kept for display, withheld from agentHistory"))
-    // Resume name
     check("the background-start payload carries the agent name", hr.contains("\"agent\": job.subAgentName ?? NSNull()"))
     check("resume falls back to the persisted tool_result for the name",
           hr.contains("agentName = await Self.persistedAgentName(toolUseId: toolUseId, sessionId: parentSid)"))
-    // Steer
     check("loop end continues on a pending steer",
           vm.contains("if helperConfig != nil, !pendingSteerMessages.isEmpty {\n                    logger.info(\"[subagent_task] steer arrived at loop end — continuing for another turn\")"))
     check("steer at the top of an iteration is consumed once",
           vm.contains("let steers = pendingSteerMessages\n                pendingSteerMessages.removeAll()"))
     check("an idle child is nudged through submitProgrammaticPrompt",
           hr.contains("if !child.isProcessing {") && hr.contains("_ = child.submitProgrammaticPrompt(Self.steerNudgePrompt,"))
-    // Classification order
     let cidIdx = hbv.range(of: "if obj[\"child_session_id\"] is String { return false }")!.lowerBound
     let agentsIdx = hbv.range(of: "if obj[\"agents\"] != nil { return true }")!.lowerBound
     let steerIdx = hbv.range(of: "s == \"queued\", obj[\"job_id\"] != nil { return true }")!.lowerBound
@@ -508,7 +476,6 @@ if [reg, hr, vm, hbv].contains(where: { $0.isEmpty }) {
           hbv.contains("let action = (args[\"action\"] as? String)?.lowercased() {\n            return action != \"delegate\""))
     check("isControlOnly is not keyed on `resumed`", !hbv.contains("obj[\"resumed\"] is Int") && !hbv.contains("obj[\"resumed\"] != nil"))
     check("the queue_lost scan skips control calls", hr.contains("!HelperBlockInfo.isControlOnly(block),"))
-    // Batch callbacks
     check("the batch hold is gone (pendingBatchResults removed)",
           !reg.contains("pendingBatchResults") && !reg.contains("flushBatchIfIdle"))
     check("every completion is delivered as-is", reg.contains("let payload = text"))

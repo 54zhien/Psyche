@@ -1,15 +1,13 @@
-// Regression test for GH#215 — SkillStore.loadSkills() stale-description rule.
 //
-// Mirrors the exact predicate from SkillStore.swift:1528 and the parse-failure
-// sentinel from rescanFromDisk (`parseFailed`). Standalone because the
-// PsycheTests target has a pre-existing compile break (ToolPreflightTests /
-// AgentToolDefinition), so `xcodebuild test` cannot run today.
+//  SkillDescriptionStaleTests.swift
+//  Psyche
+//
 
 import Foundation
 
 let defaultSkillName = "Untitled Skill"
 
-/// The predicate under test — copied verbatim from the fix.
+/// The predicate under test - copied verbatim from the fix.
 func descStale(dbDescription: String, parsedDescription: String) -> Bool {
     (dbDescription == "|" || dbDescription == ">" || dbDescription.isEmpty)
         && !parsedDescription.isEmpty
@@ -31,7 +29,6 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool) {
 }
 
 print("GH#215 — empty DB description must be treated as stale")
-// The reported bug: shell-created skill registered before `description:` existed.
 check("empty DB + real file desc → REFRESH", descStale(dbDescription: "", parsedDescription: "Fetch a web page"), true)
 
 print("\nPre-existing behaviour must be preserved (block-scalar indicators)")
@@ -39,11 +36,9 @@ check("\"|\" + real file desc → REFRESH", descStale(dbDescription: "|", parsed
 check("\">\" + real file desc → REFRESH", descStale(dbDescription: ">", parsedDescription: "Real"), true)
 
 print("\nSafety: a mid-edit / malformed SKILL.md must NEVER wipe good metadata (a720585db)")
-// A failed parse yields name=="Untitled Skill" && description=="".
 check("good DB + parse failure → KEEP", descStale(dbDescription: "Fetch a web page", parsedDescription: ""), false)
 check("empty DB + parse failure → KEEP (nothing to write)", descStale(dbDescription: "", parsedDescription: ""), false)
 check("\"|\" DB + parse failure → KEEP", descStale(dbDescription: "|", parsedDescription: ""), false)
-// Cross-check the sentinel itself so the guarantee is explicit.
 check("parse failure sentinel holds", parseFailed(parsedName: defaultSkillName, parsedDescription: ""), true)
 
 print("\nSafety: a user's deliberate description must never be overwritten")

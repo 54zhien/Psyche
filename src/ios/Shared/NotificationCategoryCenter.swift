@@ -2,13 +2,6 @@
 //  NotificationCategoryCenter.swift
 //  Psyche
 //
-//  [T-user-ask] `UNUserNotificationCenter.setNotificationCategories` REPLACES
-//  the whole set. Four features each registered only their own category
-//  (background task, Shortcut task / keep-alive guidance, config confirm), so
-//  every registration wiped the others' — harmless while none had actions,
-//  fatal for user_ask, whose per-request categories carry the answer buttons.
-//  Every caller now registers through here and the union is applied.
-//
 
 import UserNotifications
 

@@ -1,23 +1,8 @@
 import Foundation
 import Darwin
 
-/// [T-crash-breadcrumbs] Periodic resource sample for the crash breadcrumbs:
-/// every 15 s and on every foreground/background switch, one line of
-///   fp   phys_footprint (what jetsam judges), MB
-///   vm   virtual_size (address space in use, incl. iSH's reservation), MB
-///   thr  thread count
-///   gp   live iSH guest processes (-1 when the process table was busy)
-///   gmem iSH guest anonymous memory, MB
-/// into the ring and the fixed "res" slot.
-///
-/// On 2026-10-01 a crash came 11 s after the app returned from 37 s in the
-/// background with app memory up from 326 to 738 MB, and the log - sampled
-/// only on lifecycle switches - could not say whether the app or the guest
-/// (31 node threads) had grown. This answers that.
-///
-/// Cost: one task_info, one task_threads (ports released) and one non-blocking
-/// guest table scan per sample, on a utility queue - not on the main thread
-/// and nowhere near scrolling or streaming.
+/// Periodic resource sample for the crash breadcrumbs: every 15 s and on every foreground/background
+/// switch, one line of fp phys_footprint (what jetsam judges), MB vm virtual_size.
 final class ResourceSampler {
     static let shared = ResourceSampler()
 
@@ -71,8 +56,7 @@ final class ResourceSampler {
         return (info.phys_footprint, info.virtual_size)
     }
 
-    /// Thread count. Every port task_threads hands out is released, and the
-    /// array is freed - a leaked port per sample would add up over a day.
+    /// Thread count.
     static func threadCount() -> Int {
         var list: thread_act_array_t?
         var count: mach_msg_type_number_t = 0
@@ -86,26 +70,18 @@ final class ResourceSampler {
     }
 }
 
-/// [T-ios-chat-body-stack-erase] How much of the main thread's stack is left
-/// at a few deep SwiftUI body points, recorded only when it reaches a new low.
-///
-/// The main thread has 1MB of stack on iOS. The 2026-10-02 13:34 crash ran it
-/// out (stack-guard SIGSEGV) while the chat page's body was first evaluated
-/// during a push, with no log line pointing at it. A new low below
-/// `warnBelow` becomes a crash breadcrumb and a warning, so the next
-/// "how close was it" question has a number. Cost per call: a pthread field
-/// read and an integer compare; a breadcrumb only on a new 32KB step down.
+/// How much of the main thread's stack is left at a few deep SwiftUI body points, recorded only when it
+/// reaches a new low.
 enum MainStackHeadroom {
     private static let step = 32 * 1024
     private static let warnBelow = 384 * 1024
     private static let logger = AppLogger(category: "StackHeadroom")
-    /// Lowest headroom seen so far, rounded down to `step`. Main thread only.
+    /// Lowest headroom seen so far, rounded down to `step`.
     nonisolated(unsafe) private static var lowest = Int.max
 
     static func note(_ site: StaticString) {
         guard pthread_main_np() != 0 else { return }
         let thread = pthread_self()
-        // pthread_get_stackaddr_np is the HIGH end; the stack grows down.
         let top = Int(bitPattern: pthread_get_stackaddr_np(thread))
         let size = pthread_get_stacksize_np(thread)
         var marker = 0

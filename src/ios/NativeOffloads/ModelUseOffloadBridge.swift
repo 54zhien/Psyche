@@ -1,9 +1,6 @@
 //
 //  ModelUseOffloadBridge.swift
-//  PsycheApp
-//
-//  Swift bridge for psyche-model-use offload — lists, searches,
-//  and invokes LLM models using configured providers.
+//  Psyche
 //
 
 import Foundation
@@ -24,7 +21,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                                          modalityFilter: String?,
                                          showAll: Bool) -> NSDictionary {
         let store = ProviderConfigStore.shared
-        // Always restrict to agent loop models — showAll is accepted but ignored
         var entries = store.resolvedAgentLoopEntries
 
         if let modalityFilter, !modalityFilter.isEmpty {
@@ -50,7 +46,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
         let store = ProviderConfigStore.shared
         let q = query.lowercased()
 
-        // Always restrict to agent loop models — showAll is accepted but ignored
         let pool = store.resolvedAgentLoopEntries
             .filter { store.instance(for: $0.providerInstanceId)?.isEnabled == true }
 
@@ -74,14 +69,8 @@ private let logger = AppLogger(category: "ModelUseOffload")
         return result as NSDictionary
     }
 
-    /// Hint string appended to non-empty list/search results so the agent knows
-    /// exactly how to invoke a model. Three forms are supported by `run --model`:
-    ///   1. Plain `model_id` (e.g. `claude-sonnet-4-6`) — works when unique.
-    ///   2. `instance_label/model_id` (e.g. `deepseek/deepseek-v4-flash`) — required
-    ///      when the same model_id is configured under multiple provider instances.
-    ///   3. `--model <model_id> --provider <instance_label>` — equivalent to (2),
-    ///      preferred when the model_id itself contains slashes.
-    /// `entry_id` (UUID) also works but is opaque; prefer the human-readable forms.
+    /// Hint string appended to non-empty list/search results so the agent knows exactly how to invoke a
+    /// model.
     private static let usageHint =
         "To invoke a model, pass `--model <model_id>` to `psyche-model-use run`. " +
         "If multiple providers expose the same `model_id`, disambiguate either with " +
@@ -89,9 +78,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
         "or with `--model <model_id> --provider <instance_label>` " +
         "(e.g. `--model deepseek-v4-flash --provider deepseek`). " +
         "The opaque `entry_id` (UUID) is also accepted. " +
-        // [T-model-use-image-passthrough GH#62] Progressive-disclosure breadcrumbs:
-        // surface capability keywords up front so the model knows what's possible
-        // and which model's per-entry `hint` to read for the exact param shape.
         "Capabilities by modality (run without --model, or inspect a model's `hint` field, " +
         "for the exact JSON shape): text generation, image generation, image-to-image, " +
         "image editing, audio (TTS/STT), embeddings. " +
@@ -128,8 +114,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             "modalities": supported,
             "context_window": entry.model.contextWindowTokens,
         ]
-        // Surface the configured + resolved image endpoint for image-output models
-        // so the agent can see which path will be used (and which one already worked).
         if modality.contains(.imageOutput), let instance, instance.supportsImageEndpointSetting {
             dict["image_endpoint_mode"] = instance.imageEndpointMode.rawValue
             if let resolved = instance.imageEndpointResolved {
@@ -181,38 +165,9 @@ private let logger = AppLogger(category: "ModelUseOffload")
 
     // MARK: - Transient-error retry
 
-    /// [T-modeluse-transient-retry] Bounded exponential-backoff retry for
-    /// `LLMError.transientError` — the error providers already throw for
-    /// vendor-side temporary failures (Gemini marks 500/502/503/504/529 as
-    /// transient; other providers use the same case). The CLI previously
-    /// exited 1 on the FIRST 503 ("This model is currently experiencing high
-    /// demand"), forcing the calling agent to re-run the whole command by
-    /// hand — three manual re-runs over 21 minutes in the 8/17 device log.
-    /// Nothing above the CLI retries either: shell_execute just reports the
-    /// exit code, and the agent loop treats it as tool output, not an error.
-    ///
-    /// Only `.transientError` retries — a 400/`providerError` (bad input)
-    /// still fails fast on the first attempt. `canRetry` lets the streaming
-    /// path veto retries once output bytes have already been emitted to the
-    /// caller's fd (a retry there would duplicate visible text; transient
-    /// failures at that point surface immediately instead).
-    ///
-    /// Delays are 2s, 4s, 8s, 16s, 32s (maxRetries=5 → up to 6 attempts,
-    /// ~62s of total waiting). Fixed defaults rather than a --max-retries
-    /// flag: the CLI's contract is "behave like a well-configured client",
-    /// and a knob would push the retry decision back onto the agent this
-    /// exists to relieve.
-    ///
-    /// [T-modeluse-503-budget] The original budget (3 retries, 1s/2s/4s = 7s)
-    /// was too small for the case that actually reaches users: an
-    /// image-bearing request to gemini-3.7-flash. Reproduced OUTSIDE the app
-    /// with plain curl against generativelanguage.googleapis.com — 3 of 5
-    /// image requests answered 503 while 5 of 5 text-only requests in the same
-    /// window answered 200, and one sequence needed a 4th attempt to succeed.
-    /// So the congestion window for large multipart bodies routinely outlives
-    /// 7s. Gemini's 503 carries no `Retry-After` (verified), so the schedule
-    /// is a guess either way; starting at 2s instead of 1s stops the first
-    /// retry from being spent while the vendor is provably still saturated.
+    /// Bounded exponential-backoff retry for `LLMError.transientError` - the error providers already throw
+    /// for vendor-side temporary failures (Gemini marks 500/502/503/504/529 as transient; other providers
+    /// use the same case).
     static func withTransientRetry<T>(
         label: String,
         maxRetries: Int = 5,
@@ -249,14 +204,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                                        streamFd: Int32,
                                        fsContext: UInt64,
                                        completion: @escaping ([String: Any]?, String?) -> Void) {
-        // [T-offload-caller-session] The chat whose shell ran this command,
-        // from the calling task's fs_context (read by the ObjC handler on its
-        // guest thread). Used for the provider's session header and for where
-        // generated media is saved. It was mountedSessionIdSnapshot — the chat
-        // that started a shell command last — so with several chats running,
-        // images landed in another chat's attachments and the returned
-        // psyche:// link pointed at a file the caller does not have. Same root
-        // cause as the browser crosstalk fix (T-browser-pool-caller-session).
         let caller = ISHExecutionCoordinator.callerSessionId(fsContext: fsContext)
         logger.info("[ModelUse] run caller=\(caller.sid?.prefix(8) ?? "nil") via=\(caller.source)")
         Task {
@@ -283,9 +230,8 @@ private let logger = AppLogger(category: "ModelUseOffload")
         }
     }
 
-    /// If the target model is an image_output model, return a one-paragraph hint
-    /// listing the params it actually accepts. Empty string for non-image models
-    /// (or when resolution fails — we don't want to mask the original error).
+    /// If the target model is an image_output model, return a one-paragraph hint listing the params it
+    /// actually accepts.
     private static func imageParamHint(forModelIdOrName idOrName: String) async -> String {
         guard let entry = try? await resolveModelEntry(idOrName) else { return "" }
         guard entry.model.capabilities.supportedModalities.contains(.imageOutput) else {
@@ -356,22 +302,11 @@ private let logger = AppLogger(category: "ModelUseOffload")
                                     outputHostPath: String?,
                                     streamFd: Int32,
                                     callerSid: String?) async throws -> [String: Any] {
-        // 1. Resolve model entry
         let entry = try await resolveModelEntry(modelIdOrName, providerFilter: providerFilter)
-        // [T-opencode-session-header] A model_use call runs on behalf of the
-        // conversation whose shell invoked it; that session is already the
-        // source of truth elsewhere in this file (callerSid), so reuse it so an
-        // OpenCode request from a tool shares its parent conversation's id
-        // rather than silently omitting the header.
         let provider = try await LLMProviderFactory.makeProvider(
             for: entry,
-            // [T-opencode-every-entry] Outside any chat (no caller session) it
-            // is a one-off conversation rather than a request with no id.
             sessionId: OpenCodeChannel.normalizedSessionId(callerSid) ?? OpenCodeChannel.oneOffSessionId())
 
-        // [T-model-use-passthrough-mode] Explicit passthrough envelope — the
-        // raw-mode escape hatch. Parsed before message validation because
-        // body_mode=replace requests may carry no messages at all.
         let ptSpec = Self.parsePassthroughEnvelope(inputJSON)
         if ptSpec.active {
             guard let openAI = provider as? OpenAIProvider else {
@@ -387,24 +322,9 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 callerSid: callerSid)
         }
 
-        // 2. Parse OpenAI-format messages and optional generation config
         let messages = try parseOpenAIMessages(inputJSON, sessionId: callerSid)
         let generationConfig = Self.parseGenerationConfig(inputJSON)
 
-        // [T-model-use-chat-passthrough GH#72] Standard mode: promote the
-        // explicit `extra_body` / `extra_headers` envelope (previously image-
-        // path-only) to ALL OpenAI-compatible endpoints. Explicit envelope
-        // only — implicit unknown top-level keys stay image-path-only so the
-        // chat schema's top level keeps its OpenAI semantics. A custom
-        // endpoint address ("/..." via --endpoint / `endpoint` key) maps to
-        // the absolute-path override (baseline p03: legacy endpoint_path
-        // can't escape base prefixes like /compatible-mode/v1).
-        // [T-model-use-passthrough-warnings] Standard-mode call feedback:
-        // `callWarnings` collects every provided-but-ignored/downgraded field
-        // (starting with envelope-lookalike warnings from the passthrough
-        // parser); `appliedExtras` confirms which passthrough capabilities
-        // actually took effect. Both are appended to the final result so an
-        // AI caller can verify/self-correct without reading device logs.
         var callWarnings: [String] = ptSpec.warnings
         var appliedExtras: [String: Any] = [:]
         if let openAI = provider as? OpenAIProvider {
@@ -441,19 +361,10 @@ private let logger = AppLogger(category: "ModelUseOffload")
             if let customPath = Self.parseCustomEndpointPath(inputJSON) {
                 openAI.absoluteEndpointOverride = customPath
                 appliedExtras["custom_endpoint"] = customPath
-                // [T-log-noise-privacy 2026-07-18] Query stripped (can carry
-                // ?key=... credentials on custom endpoints).
                 logger.info("[ModelUseRoute] CUSTOM-ENDPOINT absolute path=\(customPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? customPath)")
             }
         } else if let data = inputJSON.data(using: .utf8),
                   let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            // [T-gemini37-flash-minimal-400 §2] extra_body / extra_headers only
-            // exist on the OpenAI-compatible path above. They used to be dropped
-            // SILENTLY for Gemini/Anthropic, so a caller passing
-            // `extra_body.generationConfig.thinkingConfig` believed it took
-            // effect. Say so, and point Gemini callers at the field that DOES
-            // work (top-level snake_case `generation_config`, applied below via
-            // parseGenerationConfig → GeminiProvider.extraGenerationConfig).
             if parsed["extra_body"] != nil {
                 let hint = provider is GeminiProvider
                     ? " For Gemini, use the top-level \"generation_config\" field (snake_case) instead — it is merged into the request's generationConfig."
@@ -465,16 +376,13 @@ private let logger = AppLogger(category: "ModelUseOffload")
             }
         }
 
-        // Apply generation_config to providers that support it
         if let genCfg = generationConfig, let gemini = provider as? GeminiProvider {
             gemini.extraGenerationConfig = genCfg
         }
 
-        // 3. Validate modality compatibility
         let modalities = entry.model.capabilities.supportedModalities
         let outputExt0 = outputHostPath.map { ($0 as NSString).pathExtension.lowercased() } ?? ""
 
-        // Check if input contains images but model doesn't support image input
         let hasImageInput = messages.contains { !$0.images.isEmpty }
         if hasImageInput && !modalities.contains(.imageInput) {
             throw ModelUseError.modalityNotSupported(
@@ -484,8 +392,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             )
         }
 
-        // [GH#67] Audio input needs a model that declares audio_input —
-        // explicit error instead of the historical silent drop.
         let hasAudioInput = messages.contains { !$0.audios.isEmpty }
         if hasAudioInput && !modalities.contains(.audioInput) {
             throw ModelUseError.modalityNotSupported(
@@ -494,10 +400,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 supported: Self.modalityList(modalities)
             )
         }
-        // [GH#67] input_audio serialization is implemented for the OpenAI
-        // chat/completions + responses paths only. Other provider types would
-        // drop the audio at their own serialization layer — fail loudly here
-        // instead.
         if hasAudioInput && !(provider is OpenAIProvider) {
             throw ModelUseError.invalidInput(
                 "input_audio is only supported for OpenAI-compatible providers "
@@ -505,7 +407,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 + "'\(type(of: provider))' would silently drop the audio.")
         }
 
-        // Check if --output requires a modality the model doesn't support
         if Self.isImageExtension(outputExt0) && !modalities.contains(.imageOutput) {
             throw ModelUseError.modalityNotSupported(
                 model: entry.model.displayName,
@@ -528,17 +429,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             )
         }
 
-        // 4. Image-output models route through /v1/images/generations or /v1/chat/completions.
-        //    The choice is controlled by the provider instance's `imageEndpointMode`:
-        //      - .imagesGenerations / .chatCompletions: forced by user
-        //      - .auto: try /images/generations first; on 4xx fall back to chat/completions
-        //               and persist the working endpoint to `imageEndpointResolved` so the
-        //               next request skips the probe.
-        //    Endpoint override CLI flag (`--endpoint`) is parsed from inputJSON below and
-        //    takes precedence over the persisted instance setting for this single call.
-        // When the chat-completions branch ends up serving an image-output model
-        // (forced, cached, or auto-fallback), we still want to surface which
-        // endpoint was used in the result.
         var imageEndpointForResult: ImageEndpointMode?
         let wantsImageOutput = modalities.contains(.imageOutput)
         if wantsImageOutput, let openAI = provider as? OpenAIProvider {
@@ -551,13 +441,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 ?? messages.last(where: { $0.role == .user })?.content ?? ""
             let inputImages = messages.flatMap { $0.images }
 
-            // [T-model-use-image-passthrough GH#62] Pass arbitrary provider-specific
-            // body fields, an endpoint-path override, and extra headers straight
-            // through to the /images/generations request. Lets users drive models
-            // our fixed schema never modeled (e.g. Volcengine Seedream image-to-image
-            // via the `image` body field) without any persisted config — fully
-            // per-call. Set on the provider so every image call site below picks
-            // them up without threading new params through each signature.
             let passthrough = Self.parseImagePassthrough(inputJSON)
             openAI.imageExtraBody = passthrough.body
             openAI.imagePathOverride = passthrough.path
@@ -567,40 +450,12 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 logger.info("[ModelUseRoute] PASSTHROUGH bodyKeys=[\(passthrough.body.keys.sorted().joined(separator: ","))] pathOverride=\(passthrough.path ?? "<nil>") extraHeaderKeys=[\(passthrough.headers.keys.sorted().joined(separator: ","))]")
             }
 
-            // [ModelUseRoute] Up-front dump of every input the image-routing
-            // decision will read, so we can grep one line and see exactly which
-            // branch SHOULD fire. Each branch below logs `route=<name>` so the
-            // pair (decision-inputs + chosen branch) is self-contained in logs.
-            // Keyword for grep: `[ModelUseRoute]`.
             let modalityList = Self.modalityList(modalities)
             let endpointModeStr = instance?.imageEndpointMode.rawValue ?? "<no-instance>"
             let endpointResolvedStr = instance?.imageEndpointResolved?.rawValue ?? "<nil>"
             let cliEndpointPreview = Self.parseEndpointOverride(inputJSON)?.rawValue ?? "<none>"
             logger.info("[ModelUseRoute] DECISION-INPUTS model=\(entry.model.id) modalities=[\(modalityList.joined(separator: ","))] instance=\(instance?.label ?? "<nil>") instanceCred=\(instance?.credentialType.rawValue ?? "<nil>") image_endpoint_mode=\(endpointModeStr) image_endpoint_resolved=\(endpointResolvedStr) cliEndpointOverride=\(cliEndpointPreview) providerIsOAuth=\(openAI.isOAuth) codexAccountIdPresent=\(openAI.codexAccountId != nil) customBaseURL=\(openAI.customBaseURL ?? "<nil>") forceResponsesAPI=\(openAI.forceResponsesAPI)")
 
-            // Codex OAuth image generation — STRICTLY scoped to the Codex OAuth
-            // image models (gpt-image-2 and the 2.5 variants; see
-            // LLMModel.allCodexOAuthImageModelIDs)
-            // so this is a pure additive branch with zero regression on
-            // normal OpenAI OAuth chat/responses flows (those models lack
-            // .imageOutput and never reach this block anyway; the explicit
-            // model-id gate makes the intent unambiguous). Generates via the
-            // image_generation tool on chatgpt.com/backend-api/codex/responses
-            // (NOT /v1/images/generations: a Codex OAuth token lacks the
-            // api.model.images.request scope on the public Images API, so that
-            // path 401s — see codex_oauth_image_generation_summary.md §11.1).
-            // Runs BEFORE the endpoint-mode probe so an OAuth instance never
-            // even considers the /images path. [T-gpt-image2-codex-backend-route]
-            //
-            // The earlier `codexAccountId != nil` gate was too strict — some
-            // OAuth tokens are valid Codex tokens but ship without the
-            // `chatgpt_account_id` claim, which would silently drop the request
-            // back to the (wrong) Images API path. Codex backend tolerates a
-            // missing Chatgpt-Account-Id header, so any OAuth instance is
-            // routed to codex for this model.
-            // [T-codex-gpt-image25-variants] Membership test rather than a
-            // single-id compare, so the 2.5 variants route exactly like
-            // gpt-image-2 does.
             let isCodexImage = LLMModel.allCodexOAuthImageModelIDs.contains(entry.model.id)
                 && openAI.isOAuth
                 && openAI.customBaseURL == nil
@@ -608,8 +463,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             if isCodexImage {
                 let topModel = await Self.resolveCodexTopLevelModel(
                     forInstance: entry.providerInstanceId, inputJSON: inputJSON)
-                // size/quality/n aren't supported by the codex image_generation
-                // shape (auto only) — log that we're ignoring them.
                 if imgConfig.size != nil || imgConfig.quality != nil || imgConfig.n != 1 {
                     logger.info("🖼️ codex image_generation ignores size/quality/n (backend is auto-only): size=\(imgConfig.size ?? "nil") quality=\(imgConfig.quality ?? "nil") n=\(imgConfig.n)")
                 }
@@ -619,11 +472,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                     prompt: prompt,
                     inputImages: inputImages,
                     topLevelModel: topModel,
-                    // [T-codex-gpt-image25-variants] Pass the selected image
-                    // model explicitly. It would default to the provider's bound
-                    // `model.id` (the same value today), but naming it here keeps
-                    // the tool object tied to the entry the user picked rather
-                    // than to however the provider happens to be constructed.
                     imageModel: entry.model.id,
                     size: imgConfig.size,
                     quality: imgConfig.quality
@@ -636,22 +484,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 ), warnings: callWarnings, extras: appliedExtras)
             }
 
-            // A pure image generator (image_output but NO text_output, e.g.
-            // gpt-image-2) can ONLY use the Images API — routing it to
-            // /v1/chat/completions fails with 401 "Missing scopes:
-            // api.model.images.request" because that endpoint can't serve image
-            // generation. So for such models force /v1/images/generations and
-            // never fall back to chat: a stale cached `.chatCompletions`
-            // resolution (or an auto-probe failure) must NOT pin them to the
-            // chat endpoint. Mixed text+image models keep the auto/probe/fallback
-            // behavior below. [T-gpt-image2-route-images-endpoint]
-            // Pure image generators on API-KEY instances (i.e. not OpenAI OAuth)
-            // are forced to /v1/images/generations — the standard Images API
-            // (gpt-image-1 etc.). OAuth instances must NEVER fall into this
-            // path: a Codex OAuth token lacks the api.model.images.request
-            // scope and would 401, and the gpt-image-2 case was already routed
-            // through the codex backend above by `isCodexImage`. Excluding
-            // OAuth here makes the two branches strictly disjoint.
             let isPureImageGenerator = modalities.contains(.imageOutput)
                 && !modalities.contains(.textOutput)
                 && !openAI.isOAuth
@@ -668,7 +500,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             }()
             logger.info("[ModelUseRoute] EFFECTIVE-MODE model=\(entry.model.id) isPureImageGenerator=\(isPureImageGenerator) (imageOutput=\(modalities.contains(.imageOutput)) textOutput=\(modalities.contains(.textOutput))) cliOverride=\(cliEndpointOverride?.rawValue ?? "<nil>") effectiveMode=\(effectiveMode.rawValue)")
 
-            // Forced or already-resolved → use that endpoint directly.
             if effectiveMode == .imagesGenerations {
                 logger.info("🖼️ image_endpoint=images_generations (forced/cached) for \(entry.model.id)")
                 logger.info("[ModelUseRoute] route=images-api method=POST url=\(openAI.customBaseURL ?? "https://api.openai.com")/v1/images/\(inputImages.isEmpty ? "generations" : "edits") model=\(entry.model.id) inputImages=\(inputImages.count)")
@@ -692,7 +523,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 ), warnings: callWarnings, extras: appliedExtras)
             }
 
-            // Auto mode without prior resolution: probe /images/generations, fall back on 4xx.
             if effectiveMode == .auto, let instance {
                 logger.info("🖼️ image_endpoint=auto, probing /v1/images/generations for \(entry.model.id)")
                 logger.info("[ModelUseRoute] route=images-api-auto-probe method=POST url=\(openAI.customBaseURL ?? "https://api.openai.com")/v1/images/\(inputImages.isEmpty ? "generations" : "edits") model=\(entry.model.id) inputImages=\(inputImages.count)")
@@ -725,7 +555,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                         ProviderConfigStore.shared.setImageEndpointResolved(
                             instanceId: instance.id, endpoint: .chatCompletions)
                     }
-                    // fall through to chat-completions branch below
                 } catch let LLMError.invalidAPIKey(detail) where Self.looksLikeEndpointMissing(detail) {
                     logger.info("🖼️ /images/generations rejected as 401-with-route-error — falling back to /chat/completions")
                     await MainActor.run {
@@ -733,21 +562,13 @@ private let logger = AppLogger(category: "ModelUseOffload")
                             instanceId: instance.id, endpoint: .chatCompletions)
                     }
                 }
-                // Any other error (real auth failure, network, etc.) propagates from the do-block above.
             }
 
-            // .chatCompletions branch (forced, cached, or auto-fallback): fall through to step 5.
             logger.info("🖼️ image_endpoint=chat_completions for \(entry.model.id) — using standard chat path")
             logger.info("[ModelUseRoute] route=chat-completions-for-image-output method=POST url=\(openAI.customBaseURL ?? "https://api.openai.com")/v1/chat/completions model=\(entry.model.id) — falls through to streamMessage path (THIS IS WHERE Missing scopes:api.model.images.request COMES FROM if it fires for a pure image generator)")
             imageEndpointForResult = .chatCompletions
         }
 
-        // 5. Send request via standard chat completions / streaming
-        // [ModelUseRoute] If we land here without an image route having fired,
-        // this is the catch-all standard chat path. For image-output models that
-        // means none of the image branches matched (e.g. wantsImageOutput=false
-        // because modalities lack imageOutput, or the provider isn't OpenAIProvider).
-        // Pair with the DECISION-INPUTS log above to see which condition failed.
         if let openAI = provider as? OpenAIProvider {
             logger.info("[ModelUseRoute] route=standard-streamMessage method=POST url=\(openAI.customBaseURL ?? "https://api.openai.com")/v1/chat/completions model=\(entry.model.id) wantsImageOutput=\(modalities.contains(.imageOutput)) isStreaming=\(streamFd >= 0)")
         } else {
@@ -757,20 +578,9 @@ private let logger = AppLogger(category: "ModelUseOffload")
 
         if isStreaming {
             var fullText = ""
-            // [T-modeluse-transient-retry] Retry covers stream OPEN and any
-            // failure before the first emitted byte (the Gemini 503 fires at
-            // request time, before any chunk). Once text has reached the
-            // caller's fd a retry would duplicate it — canRetry vetoes.
             var emittedOutput = false
             try await withTransientRetry(label: "run/stream \(entry.model.id)",
                                          canRetry: { !emittedOutput }) {
-                // [T-modeluse-503-budget] Reset the accumulator per attempt.
-                // A retry is only permitted while `emittedOutput == false`, so
-                // nothing has reached the caller's fd — but a partial `.text`
-                // chunk could still have landed in `fullText` before the
-                // failure (it is appended one statement before the flag is
-                // set). Without this reset that fragment would be prepended to
-                // the successful attempt's text and written to --output.
                 fullText = ""
                 let stream = try await provider.streamMessage(
                     messages: messages,
@@ -788,7 +598,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                             _ = write(streamFd, buf.baseAddress!, buf.count)
                         }
                     case .finished:
-                        // Write newline at end of stream
                         _ = write(streamFd, "\n", 1)
                     default:
                         break
@@ -796,7 +605,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 }
             }
 
-            // Write output file if specified
             if let outputHostPath {
                 try writeOutputFile(text: fullText, path: outputHostPath)
             }
@@ -809,9 +617,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 "output_file": outputHostPath.map { Self.toLinuxPath($0) } ?? NSNull(),
             ], warnings: callWarnings, extras: appliedExtras)
         } else {
-            // [T-modeluse-transient-retry] Non-streaming: nothing has been
-            // surfaced to the caller until sendMessage returns, so the whole
-            // request is always safe to retry.
             let response = try await withTransientRetry(label: "run/send \(entry.model.id)") {
                 try await provider.sendMessage(
                     messages: messages,
@@ -821,16 +626,10 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 )
             }
 
-            // Determine output format from --output extension
             let outputExt = outputHostPath.map { ($0 as NSString).pathExtension.lowercased() } ?? ""
             let outputIsStructured = ["json", "yaml", "yml"].contains(outputExt)
             let outputIsMedia = Self.isMediaExtension(outputExt)
 
-            // Save media attachments to files.
-            // Write directly to the session-specific persistent directory
-            // instead of through the /var/psyche/attachments symlink, which
-            // is racy under concurrent sessions (symlink target can change
-            // mid-write when another session's view appears).
             var mediaFiles: [[String: Any]] = []
             let callerSid = callerSid ?? ""
             let attachDir: String
@@ -852,29 +651,18 @@ private let logger = AppLogger(category: "ModelUseOffload")
 
                 let filePath: String
                 if idx == 0, let outputHostPath, response.text.isEmpty, outputIsMedia {
-                    // First attachment + media output path → write to --output with format conversion
                     let dir = (outputHostPath as NSString).deletingLastPathComponent
                     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                     filePath = outputHostPath
                 } else if let outputHostPath, !outputIsStructured {
-                    // Save alongside --output file (non-structured output only).
                     let dir = (outputHostPath as NSString).deletingLastPathComponent
                     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                     filePath = (dir as NSString).appendingPathComponent("model-use-\(sessionTag)\(modelSlug)-\(ts)-\(idx).\(nativeExt)")
                 } else {
-                    // No --output, or a STRUCTURED (.json/.yaml) --output whose
-                    // media belongs in attachments and is REFERENCED by the
-                    // structured file → /var/psyche/attachments/.
-                    // [T-model-use-media-path-mismatch] Aligns this save site
-                    // with buildMediaResult (which already guarded structured
-                    // output): previously a structured --output in workspace
-                    // dropped the image into workspace while the response path
-                    // claimed attachments/.
                     try? FileManager.default.createDirectory(atPath: attachDir, withIntermediateDirectories: true)
                     filePath = (attachDir as NSString).appendingPathComponent("model-use-\(sessionTag)\(modelSlug)-\(ts)-\(idx).\(nativeExt)")
                 }
 
-                // Convert media format if target extension differs from source
                 let targetExt = (filePath as NSString).pathExtension.lowercased()
                 let outputData = Self.convertMediaIfNeeded(
                     data: attachment.data,
@@ -883,9 +671,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 )
 
                 try outputData.write(to: URL(fileURLWithPath: filePath))
-                // [T-model-use-media-path-mismatch] Announce the path the file
-                // was ACTUALLY written to (attachments / workspace / --output
-                // dir), not a hardcoded attachments/ string.
                 let linuxPath = Self.guestLogicalPath(forSavedFile: filePath, callerSid: callerSid)
                 mediaFiles.append([
                     "type": attachment.type.rawValue,
@@ -896,22 +681,18 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 logger.info("Saved \(attachment.type.rawValue) attachment (\(outputData.count) bytes) → \(filePath)")
             }
 
-            // Write --output file based on extension
             if let outputHostPath {
                 if outputIsStructured {
-                    // JSON/YAML: structured output with text + media file references
                     try writeStructuredOutput(
                         text: response.text, mediaFiles: mediaFiles,
                         model: entry.model, usage: response.usage,
                         path: outputHostPath, format: outputExt
                     )
                 } else if !outputIsMedia || mediaFiles.isEmpty {
-                    // Text extension or no media → write text content
                     if !response.text.isEmpty {
                         try writeOutputFile(text: response.text, path: outputHostPath)
                     }
                 }
-                // Media extension with attachments: already written above
             }
 
             var result: [String: Any] = [
@@ -945,13 +726,9 @@ private let logger = AppLogger(category: "ModelUseOffload")
         let store = ProviderConfigStore.shared
         let q = idOrName.lowercased()
 
-        // Only resolve from agent loop models
         var agentEntries = store.resolvedAgentLoopEntries
             .filter { store.instance(for: $0.providerInstanceId)?.isEnabled == true }
 
-        // Optional --provider filter: match against instance label (case-insensitive)
-        // OR instance UUID. Applied before the lookup chain so the same model_id
-        // under multiple providers can be disambiguated explicitly.
         if let providerFilter, !providerFilter.isEmpty {
             let pf = providerFilter.lowercased()
             let filtered = agentEntries.filter { entry in
@@ -964,10 +741,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             agentEntries = filtered
         }
 
-        // 0. Qualified form `<instance_label>/<model_id>` — disambiguates when
-        //    the same model_id exists under multiple provider instances.
-        //    Match is case-insensitive on both halves; model_id may itself contain
-        //    '/' (e.g. "deepseek-ai/DeepSeek-V4-Flash"), so split on the FIRST '/' only.
         if let slashIdx = idOrName.firstIndex(of: "/") {
             let labelPart = idOrName[..<slashIdx].lowercased()
             let modelPart = idOrName[idOrName.index(after: slashIdx)...].lowercased()
@@ -982,27 +755,22 @@ private let logger = AppLogger(category: "ModelUseOffload")
             }
         }
 
-        // 1. Exact match by model ID
         if let entry = agentEntries.first(where: { $0.model.id.lowercased() == q }) {
             return entry
         }
 
-        // 2. Exact match by display name
         if let entry = agentEntries.first(where: { $0.model.displayName.lowercased() == q }) {
             return entry
         }
 
-        // 3. Prefix match by model ID
         if let entry = agentEntries.first(where: { $0.model.id.lowercased().hasPrefix(q) }) {
             return entry
         }
 
-        // 4. Contains match by display name
         if let entry = agentEntries.first(where: { $0.model.displayName.lowercased().contains(q) }) {
             return entry
         }
 
-        // 5. Try entry ID directly (must be in agent loop list)
         let allAgentEntryIds = Set(agentEntries.map(\.id))
         if allAgentEntryIds.contains(idOrName),
            let entry = store.entry(for: idOrName),
@@ -1029,16 +797,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
         }
 
         guard let rawMessages = parsed["messages"] as? [[String: Any]] else {
-            // [T-model-use-image-gen-top-level-prompt] The HELP_TEXT documents
-            // a top-level image-generation shape with no messages array:
-            //   {"prompt":"...","size":"1024x1024","quality":"hd","n":1}
-            // (matches OpenAI /v1/images/generations). Previously this threw
-            // "Missing 'messages' array" before the image-gen branch ever
-            // ran, so the documented format was rejected and callers had to
-            // fall back to --prompt or --endpoint images-gen. Tolerate it:
-            // if there's a top-level `prompt` string, synthesize a single
-            // user message. Image-gen reads imgConfig.prompt (top-level) and
-            // ignores the messages; text models get a usable user turn.
             if let topPrompt = parsed["prompt"] as? String, !topPrompt.isEmpty {
                 return [LLMMessage(role: .user, content: topPrompt)]
             }
@@ -1049,7 +807,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
         for msg in rawMessages {
             guard let roleStr = msg["role"] as? String else { continue }
 
-            // Skip tool-related messages
             if roleStr == "tool" || roleStr == "function" { continue }
 
             let role: LLMMessage.Role
@@ -1060,7 +817,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             default: continue
             }
 
-            // Extract content - handle both string and array forms
             var content = ""
             var images: [LLMMessage.ImageAttachment] = []
             var audios: [LLMMessage.AudioAttachment] = []
@@ -1076,22 +832,9 @@ private let logger = AppLogger(category: "ModelUseOffload")
                     } else if partType == "image_url",
                               let imgObj = part["image_url"] as? [String: Any],
                               let url = imgObj["url"] as? String {
-                        // [T-model-use-image-url-resolution] resolveImageURL
-                        // now throws on unresolvable URLs (psyche:// to a
-                        // missing file, file:// to nonexistent path, http(s)
-                        // not yet supported, unknown scheme). Previously it
-                        // returned nil silently, so the agent's call would
-                        // succeed with the image dropped and the model would
-                        // hallucinate ("unknown color"). Surface the failure
-                        // as a hard input error instead.
                         let img = try Self.resolveImageURL(url, sessionId: sessionId)
                         images.append(img)
                     } else if partType == "input_audio" {
-                        // [GH#67] input_audio was previously skipped with no
-                        // trace — the request went out text-only and the model
-                        // answered without ever seeing the audio. Parse the
-                        // official OpenAI shape; malformed blocks are a hard
-                        // input error, not a silent drop.
                         guard let audioObj = part["input_audio"] as? [String: Any],
                               let b64 = audioObj["data"] as? String, !b64.isEmpty else {
                             throw ModelUseError.invalidInput(
@@ -1126,16 +869,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
     // MARK: - Generation Config Passthrough
 
     /// Parse optional `generation_config` from the input JSON.
-    /// Allows callers to pass provider-specific generation parameters.
-    ///
-    /// Image config keys (mapped to Gemini `generationConfig.imageConfig`):
-    ///   - `aspect_ratio`: "1:1", "16:9", "9:16", "4:3", "3:4", etc.
-    ///   - `image_size`: "512px", "1K", "2K", "4K"
-    ///   - `number_of_images`: 1–4
-    ///   - `person_generation`: "DONT_ALLOW", "ALLOW_ADULT"
-    ///
-    /// Any other keys are passed through verbatim at the generationConfig level.
-    /// Unsupported providers silently ignore the entire config.
     private static func parseGenerationConfig(_ json: String) -> [String: Any]? {
         guard let data = json.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1144,7 +877,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             return nil
         }
 
-        // Keys that belong in generationConfig.imageConfig
         let imageConfigKeys: Set<String> = [
             "aspect_ratio", "aspectRatio",
             "image_size", "imageSize",
@@ -1157,7 +889,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
 
         for (key, value) in config {
             if imageConfigKeys.contains(key) {
-                // Map snake_case → camelCase for Gemini API
                 let mapped: String
                 switch key {
                 case "aspect_ratio": mapped = "aspectRatio"
@@ -1189,16 +920,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
     }
 
     /// Parse image generation parameters for the /images/generations endpoint.
-    /// Reads from both top-level input JSON fields and nested `generation_config`.
-    /// Top-level fields take precedence (closer to /images/generations native format).
-    ///
-    /// Supported input formats:
-    /// ```json
-    /// // Direct /images/generations format
-    /// { "prompt": "...", "n": 1, "size": "1024x1024", "quality": "hd" }
-    /// // OpenAI chat format with generation_config
-    /// { "messages": [...], "generation_config": { "n": 2, "size": "1024x1024" } }
-    /// ```
     private static func parseImageGenerationConfig(_ json: String) -> ImageGenConfig {
         var config = ImageGenConfig()
         guard let data = json.data(using: .utf8),
@@ -1206,7 +927,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             return config
         }
 
-        // Read from generation_config first (lower priority)
         if let genCfg = parsed["generation_config"] as? [String: Any] {
             if let n = genCfg["n"] as? Int ?? genCfg["number_of_images"] as? Int {
                 config.n = max(1, n)
@@ -1219,7 +939,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             }
         }
 
-        // Top-level fields override (native /images/generations format)
         if let prompt = parsed["prompt"] as? String, !prompt.isEmpty {
             config.prompt = prompt
         }
@@ -1235,19 +954,17 @@ private let logger = AppLogger(category: "ModelUseOffload")
         return config
     }
 
-    /// [T-model-use-image-passthrough GH#62] Provider-specific extras forwarded
     /// verbatim to the /images/generations request.
     private struct ImagePassthrough {
         var body: [String: Any] = [:]
         var headers: [String: String] = [:]
         var path: String? = nil
-        /// [T-model-use-passthrough-warnings] Type-mismatch feedback.
+        /// Type-mismatch feedback.
         var warnings: [String] = []
     }
 
-    /// Keys the bridge already interprets itself — never treated as implicit
-    /// passthrough body fields, so existing callers' structure/behavior is
-    /// unchanged. (Explicit `extra_body` can still re-introduce any of these.)
+    /// Keys the bridge already interprets itself - never treated as implicit passthrough body fields, so
+    /// existing callers' structure/behavior is unchanged.
     private static let imageReservedKeys: Set<String> = [
         "messages", "model", "chat_model", "prompt", "n", "number_of_images",
         "size", "image_size", "quality", "generation_config", "endpoint",
@@ -1255,25 +972,16 @@ private let logger = AppLogger(category: "ModelUseOffload")
         "stream", "temperature", "max_tokens",
     ]
 
-    /// Parse passthrough extras from the input JSON. Two complementary modes,
-    /// both fully optional and additive (absent → empty, old calls unaffected):
-    ///   • Explicit envelope: `extra_body` (object), `extra_headers` (string map),
-    ///     `endpoint_path` (string). Unambiguous; recommended in help.
-    ///   • Implicit: any TOP-LEVEL key not in `imageReservedKeys` is folded into
-    ///     the body — so `{"prompt":..,"image":"data:..","watermark":false}` just
-    ///     works for Seedream-style image-to-image without an envelope.
-    /// Explicit `extra_body` wins over implicit keys on conflict.
+    /// Parse passthrough extras from the input JSON.
     private static func parseImagePassthrough(_ json: String) -> ImagePassthrough {
         var result = ImagePassthrough()
         guard let data = json.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return result }
 
-        // Implicit: unknown top-level keys → body.
         for (k, v) in parsed where !imageReservedKeys.contains(k) {
             result.body[k] = v
         }
-        // Explicit envelope overrides/augments.
         if let extraRaw = parsed["extra_body"] {
             if let extra = extraRaw as? [String: Any] {
                 for (k, v) in extra { result.body[k] = v }
@@ -1304,9 +1012,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
     // MARK: - Call Feedback [T-model-use-passthrough-warnings]
 
     /// Append the collected `warnings` and `applied_extras` to a result dict.
-    /// Both are omitted when empty (no noise on clean calls). Warnings are
-    /// de-duplicated (the same type-mismatch can be detected by more than one
-    /// parser on the image path).
     private static func attachCallFeedback(
         _ result: [String: Any],
         warnings: [String],
@@ -1329,19 +1034,16 @@ private let logger = AppLogger(category: "ModelUseOffload")
 
     // MARK: - Passthrough Mode [T-model-use-passthrough-mode]
 
-    /// Explicit passthrough envelope: verbatim body/headers/endpoint, raw
-    /// (unparsed) response output. Activated by a top-level `passthrough`
-    /// object in the input JSON.
+    /// Explicit passthrough envelope: verbatim body/headers/endpoint, raw (unparsed) response output.
     private struct PassthroughSpec {
-        var endpoint: String? = nil          // "/abs/path?q" (absolute) or "rel/segment"
+        var endpoint: String? = nil
         var method: String = "POST"
         var headers: [String: String] = [:]
         var body: [String: Any] = [:]
-        var bodyMode: String = "merge"       // "merge" | "replace"
+        var bodyMode: String = "merge"
         var active: Bool = false
-        /// [T-model-use-passthrough-warnings] Fields the caller provided but
-        /// we ignored/downgraded — surfaced in the result's `warnings` array
-        /// so an AI caller can self-correct on the next attempt.
+        /// Fields the caller provided but the implementation ignored/downgraded - surfaced in the result's
+        /// `warnings` array so an AI caller can self-correct on the next attempt.
         var warnings: [String] = []
     }
 
@@ -1364,11 +1066,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
         else { return spec }
 
         guard let env = parsed["passthrough"] as? [String: Any] else {
-            // [T-model-use-passthrough-warnings] Exact key absent. Two silent
-            // failure shapes to surface: (a) `passthrough` present but not an
-            // object; (b) a lookalike top-level key — case/spelling variant,
-            // or an object that carries envelope-shaped keys. Deliberately
-            // simple heuristics (no edit-distance machinery).
             if let wrongType = parsed["passthrough"] {
                 spec.warnings.append("Top-level 'passthrough' is not a JSON object (actual type: \(Self.jsonTypeName(wrongType))) — it was ignored and this call ran in STANDARD mode. Expected shape: {\"passthrough\":{\"endpoint\":...,\"body\":{...}}}.")
                 return spec
@@ -1398,7 +1095,6 @@ private let logger = AppLogger(category: "ModelUseOffload")
             }
         }
         if let mRaw = env["method"] {
-            // PATCH added to the whitelist — provider-native update APIs use it.
             let allowed = ["GET", "POST", "PUT", "DELETE", "PATCH"]
             if let m = (mRaw as? String)?.uppercased(), allowed.contains(m) {
                 spec.method = m
@@ -1438,11 +1134,7 @@ private let logger = AppLogger(category: "ModelUseOffload")
         return spec
     }
 
-    /// Parse a CUSTOM endpoint address from `--endpoint` / top-level
-    /// `endpoint` / `image_endpoint` values. A value starting with "/" is an
-    /// absolute path replacing the entire URL path after scheme+host.
-    /// Symbolic values (auto/images-gen/chat/…) are handled by
-    /// `parseEndpointOverride` and return nil here.
+    /// Parse a CUSTOM endpoint address from `--endpoint` / top-level `endpoint` / `image_endpoint` values.
     private static func parseCustomEndpointPath(_ json: String) -> String? {
         guard let data = json.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1450,20 +1142,10 @@ private let logger = AppLogger(category: "ModelUseOffload")
                   ?? (parsed["endpoint"] as? String)
         else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A "/..." value arriving via `--endpoint` argv may have been rewritten
-        // by the offload layer's guest→host path translation (rootfs dataPath
-        // prefix prepended — observed on-device: URL contained
-        // /private/var/.../alpine-rootfs/data/api/v1/...). Strip it back to
-        // the guest-relative path before treating it as a URL path.
         return trimmed.hasPrefix("/") ? Self.toLinuxPath(trimmed) : nil
     }
 
     /// Execute a raw passthrough request and build the metadata result.
-    /// Output contract (user decision 2026-07-16): the response is NOT
-    /// parsed — full raw bytes go to --output (or, when text-decodable and
-    /// small, inline into the result); type detection and post-processing
-    /// belong to the agent / follow-up scripts. The fully-assembled URL is
-    /// always surfaced in the result.
     private static func performRawPassthrough(
         spec: PassthroughSpec,
         entry: ModelEntry,
@@ -1474,16 +1156,11 @@ private let logger = AppLogger(category: "ModelUseOffload")
         outputHostPath: String?,
         callerSid: String?
     ) async throws -> [String: Any] {
-        // Baseline body for merge mode: the standard OpenAI-shape conversion
-        // of the input (messages + system + max_tokens), so callers add ONLY
-        // their provider-specific extras. replace mode: spec.body verbatim.
         var warnings = spec.warnings
         var bodyObject: [String: Any]?
         if spec.bodyMode == "replace" {
             bodyObject = spec.body.isEmpty ? nil : spec.body
             if spec.body.isEmpty {
-                // Legit for GET-style calls, but a common symptom of body
-                // content accidentally nested at the wrong JSON level — say so.
                 warnings.append("body_mode=replace but body is empty or missing — this request was sent with NO body. If that is not what you intended, check that your fields are nested inside passthrough.body (not at the top level).")
             }
         } else {
@@ -1501,7 +1178,7 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 baseline["stream"] = false
             }
             for (k, v) in spec.body { baseline[k] = v }
-            baseline["model"] = entry.model.id   // merge mode locks model
+            baseline["model"] = entry.model.id
             bodyObject = baseline
         }
 
@@ -1528,18 +1205,12 @@ private let logger = AppLogger(category: "ModelUseOffload")
                 try result.data.write(to: URL(fileURLWithPath: outputHostPath))
                 out["output_file"] = Self.toLinuxPath(outputHostPath)
             } catch {
-                // Don't fail the whole call over an unwritable --output (e.g.
-                // a session bucket that no longer exists after reinstall) —
-                // the request already succeeded. Surface what happened and
-                // fall back to inline text when possible.
                 out["output_error"] = "Could not write --output at \(Self.toLinuxPath(outputHostPath)): \(error.localizedDescription)"
                 if let text = String(data: result.data, encoding: .utf8) {
                     out["response_text"] = text.count > 65536 ? String(text.prefix(65536)) + "…[truncated]" : text
                 }
             }
         } else if let text = String(data: result.data, encoding: .utf8) {
-            // No --output: inline text-decodable responses (truncated) so the
-            // caller still sees something without a file round-trip.
             let capped = text.count > 65536 ? String(text.prefix(65536)) + "…[truncated]" : text
             out["response_text"] = capped
             if text.count > 65536 { out["truncated"] = true }
@@ -1552,18 +1223,12 @@ private let logger = AppLogger(category: "ModelUseOffload")
         if !warnings.isEmpty {
             out["warnings"] = warnings
         }
-        // [T-log-noise-privacy 2026-07-18] Strip the query/fragment before
-        // logging: custom passthrough endpoints can carry credentials in the
-        // query (Gemini-style ?key=...). The full URL still reaches the agent
-        // via the result envelope's endpoint_url.
         let logURL = result.url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? result.url
         logger.info("[ModelUseRoute] raw-passthrough done status=\(result.status) bytes=\(result.data.count) url=\(logURL) warnings=\(warnings.count)")
         return out
     }
 
     /// Parse the optional `image_endpoint` override from the input JSON.
-    /// Accepts the same raw values as `ImageEndpointMode` (`auto`, `images_generations`,
-    /// `chat_completions`) plus a few common shorthands. Returns nil when absent or unknown.
     private static func parseEndpointOverride(_ json: String) -> ImageEndpointMode? {
         guard let data = json.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1612,17 +1277,15 @@ private let logger = AppLogger(category: "ModelUseOffload")
         return "gpt-5.5"
     }
 
-    /// Extract the first dotted-number run from a `gpt-` model id as a comparable
-    /// tuple, e.g. "gpt-5.5" → [5,5], "gpt-5.3-codex" → [5,3], "gpt-5" → [5].
+    /// Extract the first dotted-number run from a `gpt-` model id as a comparable tuple, e.g. "gpt-5.5" →
+    /// [5,5], "gpt-5.3-codex" → [5,3], "gpt-5" → [5].
     private static func gptVersionTuple(_ id: String) -> [Int] {
         let afterDigit = id.drop { !$0.isNumber }
         let run = afterDigit.prefix { $0.isNumber || $0 == "." }
         return run.split(separator: ".").compactMap { Int($0) }
     }
 
-    /// Heuristic: does this provider error indicate the route doesn't exist on this base URL?
-    /// We only fall back to /chat/completions when this returns true; real errors (auth,
-    /// content moderation, model-not-found) bubble up unchanged.
+    /// Heuristic: does this provider error indicate the route does not exist on this base URL?
     private static func looksLikeEndpointMissing(_ message: String) -> Bool {
         let m = message.lowercased()
         return m.contains("404")

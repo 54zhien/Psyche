@@ -1,18 +1,7 @@
-// Tests for [T-issue282-list-id] / [T-issue282-read-by-id] /
-// [T-issue282-fetch-timeout] (Psyche#282).
 //
-// apple-reminders could only pick a list by title: `--list Work` also matched
-// "Workout" when listing, two "Work" lists in different accounts could not be
-// told apart, empty lists were invisible, a reminder could not be read back by
-// id, and a timed-out EventKit fetch came back as ok:true with zero results.
+//  RemindersListIdTests.swift
+//  Psyche
 //
-//   [1] list resolution rules (port of noff_resolve_calendar_by_id_or_name)
-//   [2] `lists` output shape and `list`/`read` serialization (source guards)
-//   [3] timeout is an error, never an empty success (source guards)
-//   [4] routing and help
-//
-// The EventKit calls themselves are verified on a device; this pins the
-// decision logic and the wiring. Standalone: `swift RemindersListIdTests.swift`.
 
 import Foundation
 
@@ -38,7 +27,6 @@ func resolve(listId: String?, listName: String?, forWrite: Bool, store: [Cal]) -
         return (.list(cal.id), given)
     }
     if let listName, forWrite {
-        // noff_resolve_calendar_exact: exact, case-insensitive title.
         if let cal = store.first(where: { $0.reminders && $0.title.caseInsensitiveCompare(listName) == .orderedSame }) {
             return (.list(cal.id), given)
         }

@@ -1,21 +1,9 @@
 #!/usr/bin/env swift
-// Regression guard for T-stop-queued-cancel-error (7b70aba71) and
-// T-double-stop-empty-bubble (27e55237f): the flows those fixes did NOT mean
-// to change must still work — a plain Stop, Stop that keeps generated text,
-// Stop during a tool, Resume, an auto-retry that recovers, a single Stop with
-// a queued prompt, the model-switch cancel, the concurrency-gate cancel, and a
-// real failure in a turn nobody stopped.
-//
-// Behaviour sections mirror the production control flow with real Swift
-// concurrency (the app target cannot be imported from a script); the source
-// section pins the production lines those mirrors stand for.
-//
-// Run: swift StopFlowRegressionTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -149,8 +137,8 @@ print("\n══ [5] second Stop inside the settle wait ══")
 do {
     let vm = await DrainVM()
     let d1 = await vm.resumeQueueAfterCancel(settleMs: 50)
-    d1.cancel()                                             // Stop #2 cancels d1 …
-    let d2 = await vm.resumeQueueAfterCancel(settleMs: 50)  // … and spawns its own drain
+    d1.cancel()
+    let d2 = await vm.resumeQueueAfterCancel(settleMs: 50)
     _ = await d1.value; _ = await d2.value
     check("queued prompt drained exactly once", await vm.drained == 1)
     check("cleanup ran exactly once", await vm.cleanups == 1)

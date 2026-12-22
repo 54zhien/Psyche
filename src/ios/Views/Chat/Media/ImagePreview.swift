@@ -1,9 +1,6 @@
 //
 //  ImagePreview.swift
-//  PsycheApp
-//
-//  In-bubble zoomable image + fullscreen image preview with pinch/zoom/
-//  drag/save/share. Extracted from AIChatView.swift.
+//  Psyche
 //
 
 import Photos
@@ -165,13 +162,10 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
     private let imageView: UIImageView
     private let backdrop = UIView()
 
-    /// Translation applied to the scrollView during an in-progress
-    /// dismiss drag. Lives on `scrollView.transform` (not
-    /// contentOffset) so the scrollView's own clamping doesn't fight
-    /// us.
+    /// Translation applied to the scrollView during an in-progress dismiss drag.
     private var dismissTranslation: CGPoint = .zero
-    /// Lateral drift factor so horizontal motion during dismiss still
-    /// produces sideways movement (matches Photos.app feel).
+    /// Lateral drift factor so horizontal motion during dismiss still produces sideways movement (matches
+    /// Photos.app feel).
     private let lateralDriftFactor: CGFloat = 0.5
 
     private var singleFingerDismissPan: UIPanGestureRecognizer!
@@ -200,12 +194,7 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
 
-        // NOTE: imageView uses manual frame layout (not autolayout) so
-        // we can size it to the aspect-fitted rect within the scroll
-        // view's bounds every time layoutSubviews runs. Pinning it to
-        // the contentLayoutGuide instead would leave a tall image
-        // running off-screen and appear to the user as "already zoomed".
-        imageView.contentMode = .scaleToFill  // we compute the exact aspect-fit frame ourselves
+        imageView.contentMode = .scaleToFill
         imageView.isUserInteractionEnabled = false
         scrollView.addSubview(imageView)
 
@@ -221,9 +210,6 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
 
-        // Single-finger dismiss pan. `maximumNumberOfTouches = 1` so
-        // two-finger touches bypass this recognizer and reach the
-        // scrollView's pinch recognizer instead.
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
         pan.minimumNumberOfTouches = 1
         pan.maximumNumberOfTouches = 1
@@ -253,22 +239,14 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
         sizeAndCenterImageView()
     }
 
-    /// Compute the aspect-fitted rect for the image within the
-    /// scrollView's bounds and set the imageView's frame to it at
-    /// zoom 1.  Also drives `contentSize` so the scrollView knows
-    /// the true natural page size. When zoomed in, the imageView's
-    /// frame is grown by `zoomScale` via `scrollView.zoom(...)`'s
-    /// internal transform — we only re-center on layout changes.
+    /// Compute the aspect-fitted rect for the image within the scrollView's bounds and set the imageView's
+    /// frame to it at zoom 1.
     private func sizeAndCenterImageView() {
         let boundsSize = scrollView.bounds.size
         guard boundsSize.width > 0, boundsSize.height > 0 else { return }
         let imgSize = imageView.image?.size ?? .zero
         guard imgSize.width > 0, imgSize.height > 0 else { return }
 
-        // Only recompute the base (zoomScale == 1) frame when the
-        // scroll view is at its resting zoom. When zoomed in, the
-        // content size and imageView frame are already managed by the
-        // scroll view itself, and we just re-center via insets.
         if abs(scrollView.zoomScale - 1.0) < 0.01 {
             let ratio = min(boundsSize.width / imgSize.width,
                             boundsSize.height / imgSize.height)
@@ -278,9 +256,6 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
             scrollView.contentSize = fitted
         }
 
-        // Re-center content so it sits in the middle of the viewport
-        // when the content is smaller than the viewport (both at
-        // zoom 1 and while zooming out).
         let xInset = max((boundsSize.width - scrollView.contentSize.width) / 2, 0)
         let yInset = max((boundsSize.height - scrollView.contentSize.height) / 2, 0)
         scrollView.contentInset = UIEdgeInsets(top: yInset, left: xInset, bottom: yInset, right: xInset)
@@ -291,8 +266,6 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        // Re-center via contentInset as the content grows/shrinks
-        // relative to the viewport.
         let boundsSize = scrollView.bounds.size
         let xInset = max((boundsSize.width - scrollView.contentSize.width) / 2, 0)
         let yInset = max((boundsSize.height - scrollView.contentSize.height) / 2, 0)
@@ -363,9 +336,6 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
 
     // MARK: UIGestureRecognizerDelegate
 
-    // `UIView` has its own `gestureRecognizerShouldBegin(_:)` so this
-    // needs `override` even though the signature originates on the
-    // `UIGestureRecognizerDelegate` protocol.
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === singleFingerDismissPan else { return true }
         guard scrollView.zoomScale <= 1.01 else { return false }
@@ -385,11 +355,9 @@ final class ImagePreviewContentView: UIView, UIScrollViewDelegate, UIGestureReco
 // MARK: - Fullscreen Image Preview (single image + chrome)
 
 struct ImagePreviewView: View {
-    /// Decoded for DISPLAY (callers downsample). Exported only when `source`
-    /// is nil or its file cannot be read.
+    /// Decoded for DISPLAY (callers downsample).
     let image: UIImage
-    /// [T-image-save-original] Where the original file is, for Save / Copy /
-    /// Share / Print.
+    /// Where the original file is, for Save / Copy / Share / Print.
     var source: ImageExport.Source? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var saveStatus: SaveStatus = .idle
@@ -403,14 +371,6 @@ struct ImagePreviewView: View {
 
     var body: some View {
         ZStack {
-            // [T-image-preview-lightmode-bands] Full-bleed black backdrop.
-            // ImagePreviewContent draws its own black backdrop, but as a
-            // UIViewRepresentable it is laid out INSIDE the safe area — in
-            // light mode the fullScreenCover's white background showed through
-            // the top/bottom safe-area bands (invisible in dark mode, which is
-            // why it went unnoticed). Paint the whole cover black and let the
-            // zoom canvas extend edge-to-edge; the chrome VStack below stays
-            // safe-area-bound so buttons don't slide under the notch.
             Color.black.ignoresSafeArea()
             ImagePreviewContent(
                 image: image,
@@ -418,11 +378,8 @@ struct ImagePreviewView: View {
             )
             .ignoresSafeArea()
 
-            // Top bar overlay — inside ZStack to match PsycheVideoFullscreenPlayer
-            // zIndex ensures buttons sit above gesture layers on iPad
             VStack {
                 HStack {
-                    // Close button (left)
                     Button {
                         dismiss()
                     } label: {
@@ -436,7 +393,6 @@ struct ImagePreviewView: View {
 
                     Spacer()
 
-                    // Copy button
                     Button {
                         copyDone = true
                         Task {
@@ -454,7 +410,6 @@ struct ImagePreviewView: View {
                     }
                     .disabled(copyDone)
 
-                    // Save button
                     Button {
                         saveImageToPhotos()
                     } label: {
@@ -481,7 +436,6 @@ struct ImagePreviewView: View {
                     }
                     .disabled(saveStatus == .saving || saveStatus == .saved)
 
-                    // Print button
                     Button {
                         Task {
                             guard let printable = await ImageExport.printableImage(source: source, displayed: image) else { return }
@@ -495,7 +449,6 @@ struct ImagePreviewView: View {
                             .background(.ultraThinMaterial, in: Circle())
                     }
 
-                    // Share button
                     Button {
                         Task {
                             shareURL = await ImageExport.shareFile(source: source, displayed: image)
@@ -527,7 +480,6 @@ struct ImagePreviewView: View {
 
     private func saveImageToPhotos() {
         saveStatus = .saving
-        // [T-image-save-original] The original file, not the display bitmap.
         ImageExport.saveToPhotos(source: source, displayed: image) { success in
             saveStatus = success ? .saved : .failed
             if success {

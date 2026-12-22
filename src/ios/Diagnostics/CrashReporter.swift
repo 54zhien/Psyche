@@ -12,8 +12,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     private let maxReports = 20
 
     private var crashReportsDir: URL {
-        // Keep crash reports alongside running logs (LoggingManager.logDirectory)
-        // so the unified Logs UI can list both from one directory.
         let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
         return lib.appendingPathComponent("Logs", isDirectory: true)
     }
@@ -36,21 +34,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     // MARK: - Tool-execution breadcrumb (durable, DEBUG-only)
 
 #if DEBUG
-    /// Runtime switch for the breadcrumb, toggleable over the debug server
-    /// (`debug.toolExec.setEnabled`) so a device can be flipped mid-investigation
-    /// without a rebuild.
-    ///
-    /// Defaults to ON: the write is two lines per `shell_execute` and this is a
-    /// DEBUG-only build to begin with, so the diagnostic value outweighs the
-    /// cost — and a breadcrumb that is off by default is useless for the crash
-    /// it is meant to catch (the first occurrence would be missed).
-    ///
-    /// Persisted to UserDefaults. The reason to persist rather than keep it
-    /// process-local: the thing being diagnosed KILLS THE PROCESS. A
-    /// memory-only switch would reset to its default on every Jetsam/SIGKILL
-    /// relaunch, so an investigator who turned it OFF would silently get it
-    /// back on at the worst moment, and one who needs it across a crash-restart
-    /// cycle could not rely on it. Surviving the restart is the point.
+    /// Runtime switch for the breadcrumb, toggleable over the debug server (`debug.toolExec.setEnabled`) so
+    /// a device can be flipped mid-investigation without a rebuild.
     static var toolBreadcrumbEnabled: Bool {
         get {
             let d = UserDefaults.standard
@@ -61,44 +46,20 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     }
     private static let toolBreadcrumbDefaultsKey = "debug.toolExec.breadcrumbEnabled"
 
-    /// Rolling record of the tool invocations that were STARTED, written with
-    /// `O_SYNC` so each line is on disk before the call returns.
-    ///
-    /// [T-tool-exec-breadcrumb] Both 2026-07-28 crash families (09:12 SIGKILL,
-    /// 10:28 Jetsam + Signal 9) happened during dense `shell_execute` activity,
-    /// but the log could only show `[ToolLifecycle] COMPLETED … duration=Xs` —
-    /// emitted AFTER a tool finishes. A tool that never finished because the
-    /// process was killed mid-execution left no trace at all, so "which command
-    /// was running when we died?" was unanswerable.
-    ///
-    /// Why not the normal logger: `AppLogger` → `NSLog` → stderr pipe →
-    /// `LoggingManager`'s reader thread → `writerQueue.async`. That path is
-    /// asynchronous, and under exactly the condition we care about — a shell
-    /// flood — `LoggingManager` applies backpressure and DROPS chunks
-    /// (T-logging-writer-alloc-abort). The breadcrumb would be least reliable
-    /// precisely when it matters most. `flushSync()` would fsync the file but
-    /// cannot pull a line that is still sitting in the pipe. So this line
-    /// bypasses that pipeline and goes straight to its own fd.
+    /// Rolling record of the tool invocations that were STARTED, written with `O_SYNC` so each line is on
+    /// disk before the call returns.
     static var toolBreadcrumbURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support.appendingPathComponent("last_tool_exec.txt")
     }
 
-    /// Cap so a long-running session can't grow this file without bound. Small
-    /// on purpose: only the tail matters after a kill.
+    /// Cap so a long-running session cannot grow this file without bound.
     private static let toolBreadcrumbMaxBytes: off_t = 256 * 1024
 
     private static let breadcrumbLock = NSLock()
 
     /// Append one breadcrumb line, synchronously durable on return.
-    ///
-    /// Uses `O_SYNC` rather than write-then-fsync so the commit happens inside
-    /// the same syscall — there is no window where the line is written but not
-    /// yet durable. Deliberately does NOT go through `AppLogger`; see the note
-    /// on `toolBreadcrumbURL`.
     static func writeToolBreadcrumb(_ line: String) {
-        // Checked first: when off this is a single UserDefaults read and no
-        // file I/O at all.
         guard toolBreadcrumbEnabled else { return }
         let stamped = "[\(ISO8601DateFormatter().string(from: Date()))] \(line)\n"
         guard let bytes = stamped.data(using: .utf8) else { return }
@@ -106,15 +67,10 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         defer { breadcrumbLock.unlock() }
 
         let path = toolBreadcrumbURL.path
-        // O_APPEND keeps concurrent tool tasks from interleaving mid-line;
-        // O_SYNC makes the write durable before it returns.
         let fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_SYNC, 0o644)
         guard fd >= 0 else { return }
         defer { close(fd) }
 
-        // Truncate-and-restart when the cap is hit. Cheaper and more predictable
-        // than rewriting a ring, and losing older breadcrumbs is acceptable —
-        // only the last line before a kill is load-bearing.
         if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64,
            size > toolBreadcrumbMaxBytes {
             ftruncate(fd, 0)
@@ -124,9 +80,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    /// Current breadcrumb state for `debug.toolExec.getStatus`: whether the
-    /// switch is on, plus the file's path/size so a caller can decide whether a
-    /// `debug.readFile` is worth issuing.
+    /// Current breadcrumb state for `debug.toolExec.getStatus`: whether the switch is on, plus the file's
+    /// path/size so a caller can decide whether a `debug.readFile` is worth issuing.
     static func toolBreadcrumbStatus() -> [String: Any] {
         let path = toolBreadcrumbURL.path
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)
@@ -149,12 +104,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
     // MARK: - Run identity + heartbeat [T-crash-heartbeat]
 
-    /// Identifies THIS process's launch marker. The relaunched process used to
-    /// rewrite the dead run's marker (scenePhase → inactive fires before
-    /// `onAppLaunch` classifies it), so every SIGKILL report showed the new
-    /// process: "inactive since <relaunch time>", 16 MB, 0 sessions - and a
-    /// background CPU kill was filed as a FOREGROUND CRASH. Marker writes
-    /// after launch are now only made to a marker carrying this id.
+    /// Identifies this process's launch marker.
     let runId = UUID().uuidString
 
     static let heartbeatInterval: TimeInterval = 10
@@ -217,47 +167,25 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
     // MARK: - Crash-loop protection [T-ios-session-crash-loop]
 
-    /// A session that faults while loading kills the app, and the app then
-    /// re-opens that same session on the next launch — an unrecoverable loop the
-    /// user cannot escape from inside the app (they cannot reach Settings to
-    /// change the launch screen, or the session list to delete the bad session).
-    ///
-    /// `checkStaleMarker()` already classifies "the previous run died in the
-    /// foreground"; this turns that existing signal into an actual behaviour
-    /// change instead of only writing it into a report file.
+    /// A session that faults while loading kills the app, and the app then re-opens that same session on
+    /// the next launch.
     private static let crashLoopLastCrashAtKey = "crashLoop_lastCrashAt"
     private static let crashLoopTriggeredKey = "crashLoop_triggered"
 
-    /// Two foreground crashes inside this window count as a loop rather than two
-    /// unrelated incidents. Short on purpose: a genuine restore loop crashes
-    /// again within seconds of relaunching, whereas two crashes minutes apart
-    /// are far more likely to be independent and should not cost the user their
-    /// preferred launch screen.
+    /// Two foreground crashes inside this window count as a loop rather than two unrelated incidents.
     private static let crashLoopWindowSeconds: TimeInterval = 60
 
-    /// True when the previous two launches both died in the foreground within
-    /// `crashLoopWindowSeconds`. The launch path reads this to skip restoring
-    /// the last session and fall back to the session list.
-    ///
-    /// Self-evaluating: `onAppLaunch()` runs from a `scenePhase → .active`
-    /// observer, which is NOT guaranteed to fire before `ContentView.task`
-    /// reads this on a cold launch. Rather than depend on that ordering (a
-    /// stale read would silently disable the whole protection), force the
-    /// stale-marker evaluation here if it has not happened yet. Both paths are
-    /// idempotent — `checkStaleMarker()` is guarded by `launched`/`evaluated`
-    /// so whichever runs second is a no-op.
+    /// True when the previous two launches both died in the foreground within `crashLoopWindowSeconds`.
     var shouldBypassSessionRestore: Bool {
         evaluateCrashLoopIfNeeded()
         return UserDefaults.standard.bool(forKey: Self.crashLoopTriggeredKey)
     }
 
-    /// Guard so the stale-marker → crash-loop evaluation happens exactly once
-    /// per process, whichever caller gets there first.
+    /// Guard so the stale-marker → crash-loop evaluation happens exactly once per process, whichever caller
+    /// gets there first.
     private var crashLoopEvaluated = false
 
     /// Run the previous-run classification and update the crash-loop counter.
-    /// Safe to call repeatedly and from either the launch path or the first
-    /// `shouldBypassSessionRestore` read.
     private func evaluateCrashLoopIfNeeded() {
         guard !crashLoopEvaluated else { return }
         crashLoopEvaluated = true
@@ -267,24 +195,17 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    /// Clear the bypass flag once it has been acted on, so the NEXT launch
-    /// behaves normally. Deliberately does not clear the timestamp: if that
-    /// launch also dies in the foreground within the window we want to trip the
-    /// bypass again rather than restore the bad session a second time.
+    /// Clear the bypass flag once it has been acted on, so the NEXT launch behaves normally.
     func clearCrashLoopFlag() {
         UserDefaults.standard.removeObject(forKey: Self.crashLoopTriggeredKey)
         logger.info("[CrashLoop] bypass flag consumed and cleared")
     }
 
-    /// Record that the previous run ended in a foreground crash, and decide
-    /// whether that makes a loop. Called from `checkStaleMarker()`, which is the
-    /// one place that already knows the previous run's last phase.
+    /// Record that the previous run ended in a foreground crash, and decide whether that makes a loop.
     private func noteForegroundCrash() {
         let defaults = UserDefaults.standard
         let now = Date().timeIntervalSince1970
         let previous = defaults.double(forKey: Self.crashLoopLastCrashAtKey)
-        // `double(forKey:)` returns 0 for an absent key — treat that as "no
-        // prior crash recorded" rather than as the Unix epoch.
         let gap = previous > 0 ? now - previous : .infinity
         if gap < Self.crashLoopWindowSeconds {
             defaults.set(true, forKey: Self.crashLoopTriggeredKey)
@@ -296,9 +217,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         defaults.set(now, forKey: Self.crashLoopLastCrashAtKey)
     }
 
-    /// Forget the crash history after a launch that did NOT follow a foreground
-    /// crash — i.e. the app is healthy again, so an old timestamp must not
-    /// combine with some future crash to look like a loop.
+    /// Forget the crash history after a launch that did not follow a foreground crash - i.e. the app is
+    /// healthy again, so an old timestamp must not combine with some future crash to look like a loop.
     private func resetCrashLoopState() {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: Self.crashLoopLastCrashAtKey) != nil
@@ -314,27 +234,12 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         guard !launched else { return }
         launched = true
         CrashSignalHandler.install()
-        // [T-ios-session-crash-loop] Classifies the previous run and updates the
-        // crash-loop counter. May already have run if the launch path read
-        // `shouldBypassSessionRestore` first — it is idempotent either way.
         evaluateCrashLoopIfNeeded()
         try? FileManager.default.removeItem(at: Self.hangSnapshotURL)
         try? FileManager.default.removeItem(at: Self.crashStackURL)
-        // [T-crash-signal-refault] Consumed by the report above (if any); a
-        // stale one must not attach itself to a later, unrelated report.
-        // [T-crash-diag-export] Moved, not deleted: the last 5 stay listed under
-        // Settings > Logs > Crash Diagnostics and in its export.
         Self.archivePreviousCrashContext()
         writeLaunchMarker()
-        // [T-crash-heartbeat] After the previous run's heartbeat was read by
-        // the classification above - the first write replaces it.
         startHeartbeat()
-        // [T-crash-injected-dylib-tag] Scan + cache BEFORE registering the
-        // MetricKit subscriber: `didReceive` delivers on a background queue
-        // and its report writer reads the cache — priming it here (main
-        // thread, single writer) keeps the static cache race-free. Also
-        // gives one launch log line so injection is visible in the running
-        // log, not only in post-mortem reports.
         let foreign = Self.detectInjectedDylibs()
         if !foreign.isEmpty {
             logger.warning("⚠️ Injected tweak/hook dylibs detected in-process: \(foreign.joined(separator: ", "))")
@@ -343,14 +248,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         logger.info("CrashReporter initialized, signal handlers + MetricKit subscriber registered")
     }
 
-    /// [T-crash-injected-dylib-tag] Names of loaded images that match known
-    /// tweak/hook-framework markers (Substrate, Substitute, ElleKit, libhooker,
-    /// TweakInject, …). Detection only — no enforcement, no exit, no UI. The
-    /// marker list is matched against the full image path lowercased, so both
-    /// runtime-injected (/usr/lib/TweakInject/…) and repackaged-into-bundle
-    /// (Psyche.app/Frameworks/SomeTweak.dylib via CydiaSubstrate) variants hit.
-    /// Cached after the first scan: the loaded-image set relevant to this
-    /// check is fixed at process start.
+    /// Names of loaded images that match known tweak/hook-framework markers (Substrate, Substitute,
+    /// ElleKit, libhooker, TweakInject, …).
     private static var cachedInjectedDylibs: [String]?
     static func detectInjectedDylibs() -> [String] {
         if let cached = cachedInjectedDylibs { return cached }
@@ -368,10 +267,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                 found.append((path as NSString).lastPathComponent)
             }
         }
-        // A hook framework rarely rides alone — when one is present, also name
-        // its payload: any non-Apple image inside our own Frameworks dir that
-        // is not part of the shipped app (heuristic: .dylib files; our own
-        // embedded frameworks are .framework bundles).
         if !found.isEmpty {
             let bundleFrameworks = Bundle.main.bundlePath + "/Frameworks/"
             for i in 0..<_dyld_image_count() {
@@ -397,8 +292,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
     @MainActor
     func updateMarkerPhase(phase: String) {
-        // [T-crash-breadcrumbs] Every foreground/background switch lands here
-        // (active / inactive / background): one breadcrumb + an extra sample.
         CrashBreadcrumbs.record("life", detail: phase)
         ResourceSampler.shared.sampleNow(reason: phase)
         let url = launchMarkerURL
@@ -406,8 +299,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
               let data = try? Data(contentsOf: url),
               var marker = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return }
-        // [T-crash-heartbeat] Not our marker yet: it is the previous run's,
-        // still waiting to be classified by onAppLaunch. Leave it alone.
         guard (marker["runId"] as? String) == runId else {
             logger.info("[Heartbeat] phase \(phase) before launch classification - previous run's marker left intact")
             return
@@ -422,15 +313,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         marker["memoryFreeMB"] = systemFreeMB()
         marker["activeSessionCount"] = SessionActivityTracker.shared.activeSessions.count
         marker["runningShellCommand"] = ShellCommandRingBuffer.hasRunningCommand
-        // [T-ios-bgkeepalive-diag] Two DIFFERENT signals, previously
-        // conflated into one misleading "BG task active" line:
-        //   keepAliveIntent — BackgroundKeepAliveManager.isActive, i.e. "we WANT
-        //     to stay alive" (derived from SessionActivityTracker).
-        //   liveBackgroundTaskCount — how many real UIBackgroundTaskIdentifier
-        //     grants the OS has actually given us.
-        // The old field reported the intent flag under a name that reads as the
-        // OS grant, so every crash report looked like "background task healthy"
-        // regardless of the real grant state.
         marker["bgKeepAliveIntent"] = BackgroundKeepAliveManager.shared.isActive
         marker["bgTaskGrants"] = AIChatViewModel.liveBackgroundTaskCount
         marker["bgSilentAudioLeg"] = BackgroundKeepAliveManager.shared.silentAudioIsPlaying
@@ -438,8 +320,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         let remaining = UIApplication.shared.backgroundTimeRemaining
         marker["bgTaskRemaining"] = remaining > 99999 ? -1 : remaining
 
-        // [T-bg-keepalive-debounce] BackgroundKeepAlive snapshot — so a crash
-        // report shows the exact audio keep-alive state at the last phase change.
         let bka = BackgroundKeepAliveManager.shared
         marker["bkaSilentAudioPlaying"] = bka.silentAudioIsPlaying
         marker["bkaAudioSessionActive"] = bka.audioSessionIsActive
@@ -475,10 +355,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             ]
             if let code = entry.exitCode { d["exitCode"] = code }
             if let dur = entry.duration { d["duration"] = dur }
-            // [T-ios-shellring-counter-leak] `exitedAt` set with no exitCode
-            // means the command terminated WITHOUT a status (thrown / cancelled /
-            // killed). Distinguishing that from genuinely-still-running is what
-            // makes "Shell running: yes" trustworthy in a crash report.
             if entry.exitCode == nil, entry.exitedAt != nil { d["aborted"] = true }
             return d
         }
@@ -527,9 +403,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
     // MARK: - Launch Marker
 
-    /// [T-crash-install-false-positive] The app's data-container UUID — the
-    /// directory name iOS assigns per install. Stable for the life of an
-    /// install, rotated on every update/reinstall.
+    /// The app's data-container UUID - the directory name iOS assigns per install.
     static func currentContainerId() -> String {
         URL(fileURLWithPath: NSHomeDirectory()).lastPathComponent
     }
@@ -552,14 +426,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             "lastPhaseAt": now,
             "memoryMB": currentMemoryMB(),
             "memoryFreeMB": systemFreeMB(),
-            // [T-crash-install-false-positive] Data-container UUID of the run
-            // that wrote this marker. iOS re-homes the data container to a NEW
-            // UUID on every install/update (verified: four consecutive
-            // installs → four UUIDs, contents migrated). A stale marker whose
-            // UUID differs from the current run's therefore means "the process
-            // was replaced by an install", never "the app crashed".
             "containerId": Self.currentContainerId(),
-            // [T-crash-heartbeat] See `runId`.
             "runId": runId,
         ]
 
@@ -575,15 +442,11 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         try? FileManager.default.removeItem(at: launchMarkerURL)
     }
 
-    /// [T-ios-session-crash-loop] Set while `checkStaleMarker()` runs, so
-    /// `onAppLaunch()` can tell "previous run crashed in the FOREGROUND" from
-    /// "previous run crashed in the background / was jetsammed". Only the
-    /// foreground case feeds the crash-loop counter — a background jetsam does
-    /// not reproduce on relaunch and must not cost the user their launch screen.
+    /// Set while `checkStaleMarker()` runs, so `onAppLaunch()` can tell "previous run crashed in the
+    /// FOREGROUND" from "previous run crashed in the background / was jetsammed".
     private var lastRunWasForegroundCrash = false
 
-    /// Returns true when a stale launch marker was found, i.e. the previous run
-    /// did NOT exit cleanly.
+    /// Returns true when a stale launch marker was found, i.e. the previous run did not exit cleanly.
     @discardableResult
     private func checkStaleMarker() -> Bool {
         let url = launchMarkerURL
@@ -597,8 +460,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
         let markedPhase = (markerInfo?["lastPhase"] as? String) ?? "unknown"
         let lastPhaseAt = markerInfo?["lastPhaseAt"] as? String
-        // [T-crash-heartbeat] The dead run's last 10 s sample. Newer than the
-        // last phase change, so its app state wins when the two disagree.
         let heartbeat = Self.previousHeartbeat(matching: markerInfo)
         let heartbeatAt = (heartbeat?["at"] as? Double).map { Date(timeIntervalSince1970: $0) }
         let lastPhase: String = {
@@ -616,10 +477,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         let memoryFreeMB = markerInfo?["memoryFreeMB"] as? Int
         let markerBuild = markerInfo?["build"] as? String
         let runningShell = markerInfo?["runningShellCommand"] as? Bool ?? false
-        // [T-ios-bgkeepalive-diag] `bgTaskActive` was the old, misleadingly
-        // named field carrying the keep-alive INTENT flag. Read the new split
-        // fields, falling back to the legacy key so reports written by an older
-        // build still render.
         let bgKeepAliveIntent = (markerInfo?["bgKeepAliveIntent"] as? Bool)
             ?? (markerInfo?["bgTaskActive"] as? Bool) ?? false
         let bgTaskGrants = markerInfo?["bgTaskGrants"] as? Int
@@ -645,19 +502,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             return "normal"
         }()
 
-        // [T-crash-install-false-positive] Rule out the install/update case
-        // BEFORE any crash classification. Two independent hard signals, either
-        // of which is conclusive on its own:
-        //   • container UUID changed — iOS re-homes the data container on every
-        //     install/update, so the previous run literally cannot have been
-        //     this same install (markers written before this build ship without
-        //     the field, so a missing value is NOT treated as a match);
-        //   • build string changed — an update to a different version/build.
-        // Field evidence (iPhone10,2, 2026-08-01): five "FOREGROUND CRASH
-        // (SIGKILL)" reports in one day, all with 56-81MB footprint, 700MB+
-        // free, pressure=normal, clean didEnterBackground tails — and a
-        // different container UUID on every relaunch. All five were the
-        // installer replacing a running process, not crashes.
         let markerContainerId = markerInfo?["containerId"] as? String
         let currentContainerId = Self.currentContainerId()
         let currentBuild = { () -> String in
@@ -673,11 +517,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                 ? "data container re-homed (\(markerContainerId?.prefix(8) ?? "?")… → \(currentContainerId.prefix(8))…)"
                 : "build changed (\(markerBuild ?? "?") → \(currentBuild))"
             logger.info("Previous run ended because the app was installed/updated — \(why). Not a crash; no report written.")
-            // Deliberately NOT counted as a foreground crash: leaving
-            // `lastRunWasForegroundCrash` false also keeps the crash-loop
-            // detector (T-ios-session-crash-loop) from arming on two
-            // consecutive installs, which would wrongly suppress session
-            // restore for the user.
             resetCrashLoopState()
             removeLaunchMarker()
             return false
@@ -685,9 +524,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
         let crashType: String
         if lastPhase == "active" || lastPhase == "inactive" {
-            // [T-ios-session-crash-loop] The previous run died while the user
-            // was looking at it — the shape of the session-restore loop. Feed
-            // the counter that decides whether to skip restore next launch.
             lastRunWasForegroundCrash = true
             noteForegroundCrash()
             if runningShell {
@@ -699,16 +535,11 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             }
         } else if lastPhase == "background" {
             if let window = governorWindow, window >= 38 {
-                // [T-crash-heartbeat] iOS kills a background app that bills
-                // 48 CPU-s in 60 s, with no dialog and no stack. 38 is the
-                // governor's RED line: the brake was already on and losing.
                 let cpu = heartbeatCPU.map { ", CPU \($0)%" } ?? ""
                 crashType = "Background CPU limit kill (likely) — \(String(format: "%.1f", window)) of 48 CPU-s used in the last 60 s at the last heartbeat\(cpu)"
             } else if let cpu = heartbeatCPU, cpu >= 80 {
                 crashType = "Background CPU limit kill (possible) — CPU \(cpu)% at the last heartbeat"
             } else if let lost = BackgroundKillClassifier.keepAliveLost(heartbeat?["keepAlive"] as? [String: Any]) {
-                // [T-crash-keepalive-heartbeat] Background time was running out
-                // at the last heartbeat and nothing was holding the app.
                 crashType = lost
             } else if let rem = bgTaskRemaining, rem > 0 && rem < 5 {
                 crashType = "Background Task Timeout (task expired with \(String(format: "%.1f", rem))s left)"
@@ -717,20 +548,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             } else if let free = memoryFreeMB, free < 500 {
                 crashType = "Background Jetsam (system memory pressure)"
             } else if runningShell || (activeSessionCount ?? 0) > 0 {
-                // [T-ios-bgkeepalive-diag] Report the observable facts only —
-                // memory was not tight, work was tracked as in flight, and these
-                // keep-alive legs were recorded — WITHOUT asserting a cause. The
-                // earlier wording ("WITH WORK IN FLIGHT" + ⚠️) implied the kill
-                // was caused by keep-alive stopping too early; the three reports
-                // that prompted it never established that (their last BKA event
-                // predates the kill by 1-28 min, so the evaluation may simply not
-                // have run in that window). Keep this branch purely descriptive so
-                // it does not pre-commit a future investigation to one hypothesis.
-                //
-                // Note `shell=running` is only as trustworthy as the ring-buffer
-                // counter: it could latch high on builds before the didAbort fix,
-                // and could under-count on duplicate-terminal races before the
-                // liveStarts fix.
                 let legs = [
                     bgSilentAudioLeg == true ? "audio" : nil,
                     (bgTaskGrants ?? 0) > 0 ? "bgTask×\(bgTaskGrants ?? 0)" : nil,
@@ -742,7 +559,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                 ].compactMap { $0 }.joined(separator: ",")
                 crashType = "Background Termination (memory not tight; \(workBits); keep-alive legs: \(legStr)) — cause undetermined"
             } else {
-                // Idle + memory fine: the ordinary way iOS reclaims a suspended app.
                 crashType = "Background Termination (idle app reclaimed — normal)"
             }
         } else {
@@ -785,8 +601,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         return true
     }
 
-    /// [T-crash-diag-export] Moves last_crash_context.prev.txt (if any) to
-    /// Crumbs/contexts/context-<time>.txt and keeps the newest 5.
+    /// Moves last_crash_context.prev.txt (if any) to Crumbs/contexts/context-<time>.txt and keeps the
+    /// newest 5.
     static func archivePreviousCrashContext() {
         let fm = FileManager.default
         let prev = CrashSignalHandler.previousCrashContextPath()
@@ -808,8 +624,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
     // MARK: - MetricKit
 
-    /// [T-crash-breadcrumbs] Saves a MetricKit diagnostic's full JSON next to
-    /// the crash reports and returns the file name.
+    /// Saves a MetricKit diagnostic's full JSON next to the crash reports and returns the file name.
     @discardableResult
     private func saveMetricKitJSON(_ data: Data, kind: String) -> String? {
         let dir = crashReportsDir
@@ -826,9 +641,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    /// [T-crash-breadcrumbs] The breadcrumbs of the run a diagnostic belongs to:
-    /// by the pid in its metaData when present, else the newest earlier run
-    /// launched before the payload window ended (approximate - says so).
+    /// The breadcrumbs of the run a diagnostic belongs to: by the pid in its metaData when present, else
+    /// the newest earlier run launched before the payload window ended (approximate - says so).
     static func breadcrumbsForDiagnostic(_ json: Data, payloadEnd: Date) -> (text: String?, source: String?) {
         let dict = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
         let meta = dict?["diagnosticMetaData"] as? [String: Any] ?? dict?["metaData"] as? [String: Any]
@@ -866,12 +680,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                         stack = lines.joined(separator: "\n")
                     }
 
-                    // [T-crash-breadcrumbs] The diagnostic describes an EARLIER
-                    // run. Attaching THIS run's shell-command ring (as before)
-                    // paired that crash with unrelated commands - in raw text.
-                    // Instead keep MetricKit's full JSON and attach the
-                    // breadcrumbs of the run it belongs to: matched by pid when
-                    // the payload carries one, else by the payload's time window.
                     let diagJSON = diag.jsonRepresentation()
                     let crumbs = Self.breadcrumbsForDiagnostic(diagJSON, payloadEnd: payload.timeStampEnd)
                     let savedJSON = saveMetricKitJSON(diagJSON, kind: "crash")
@@ -978,7 +786,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         } else {
             crashDate = now
         }
-        // [T-crash-heartbeat] The last heartbeat is the closest known time to the death.
         if let at = heartbeat?["at"] as? Double, Date(timeIntervalSince1970: at) > crashDate, lastPhaseAt != nil {
             crashDate = Date(timeIntervalSince1970: at)
         }
@@ -1010,16 +817,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
         Device:  \(deviceModel)
         """
 
-        // [T-crash-injected-dylib-tag] Surface tweak/hook injection right in
-        // the header. Field case 2026-08-01 (1.11 build 14, iPhone14,3): five
-        // "launch crash" SIGABRTs burned hours of triage before the Apple-side
-        // .ips revealed ActionBarReborn.dylib + CydiaSubstrate injected into
-        // the app bundle — the tweak forwarded a nonexistent selector from a
-        // UIButton action (doesNotRecognizeSelector → NSInvalidArgumentException).
-        // Our own reports carried no hint of the injection. Detection is for
-        // the CURRENT run (injection is install-stable, so it describes the
-        // crashed run too); a report about a crash is exactly where the fact
-        // belongs — no enforcement, no user-facing behavior.
         let foreign = Self.detectInjectedDylibs()
         if !foreign.isEmpty {
             report += "\n⚠️ Injected: \(foreign.joined(separator: ", "))"
@@ -1044,7 +841,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             report += "\nMemory:      \(mem) MB"
         }
 
-        // Memory State section
         if memoryMB != nil || memoryFreeMB != nil || activeSessionCount != nil {
             report += "\n\n--- Memory State (at last phase change) ---"
             if let mem = memoryMB {
@@ -1060,18 +856,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                 report += "\nActive sessions:  \(sessions)"
             }
             report += "\nShell running:    \(runningShellCommand ? "yes" : "no")"
-            // [T-crash-heartbeat] The counters below are read now, in the
-            // relaunched process - they do not describe the crashed run (its
-            // own numbers are in the heartbeat section).
             report += "\n(next lines sampled at relaunch, not from the crashed run:)"
-            // [T-resource-diag] Port/thread-churn accounting. The 2026-09-15
-            // PORT_SPACE kills left no in-app trace at all: footprint was 18MB
-            // and pressure normal, so every existing field said "healthy".
-            // These are the numbers that would have named the cause.
             report += ResourceDiagnostics.crashReportLines()
-            // [T-ios-bgkeepalive-diag] Keep the INTENT and the real OS
-            // grant on separate lines — the single old "BG task active" line
-            // reported the intent flag and read as the grant.
             report += "\nKeep-alive intent: \(bgKeepAliveIntent)"
             if let grants = bgTaskGrants {
                 report += "\nBG task grants:   \(grants)\(grants == 0 ? "  ← no UIBackgroundTask held" : "")"
@@ -1081,16 +867,11 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             }
             if let rem = bgTaskRemaining {
                 if rem < 0 {
-                    // `unlimited` means backgroundTimeRemaining returned
-                    // .greatestFiniteMagnitude, which is what iOS reports while an
-                    // audio/location background mode is holding the process — it is
-                    // NOT evidence that a finite bgTask grant was alive.
                     report += "\nBG time remaining: unlimited (background mode active, not a bgTask guarantee)"
                 } else {
                     report += "\nBG time remaining: \(String(format: "%.1f", rem))s"
                 }
             }
-            // [T-bg-keepalive-debounce] BackgroundKeepAlive audio state at crash.
             if let playing = bkaSilentAudioPlaying {
                 report += "\nSilent audio playing: \(playing ? "yes" : "no")"
             }
@@ -1122,7 +903,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             report += "\n\n--- Last Heartbeat ---\n(none from the crashed run)"
         }
 
-        // WebView section
         report += "\n\n--- Active WebViews (at last phase change) ---\n"
         if let total = webViewTotalTabs, let cap = webViewGlobalCap {
             report += "Total tabs: \(total) / \(cap) (global cap)\n"
@@ -1167,7 +947,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                 if let code = entry["exitCode"] as? Int, let dur = entry["duration"] as? Double {
                     status = String(format: "+%.1fs  exit=%d", dur, code)
                 } else if (entry["aborted"] as? Bool) == true {
-                    // Terminated without a status (thrown / cancelled / killed).
                     if let dur = entry["duration"] as? Double {
                         status = String(format: "+%.1fs  ABORTED", dur)
                     } else {
@@ -1180,8 +959,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             }
         }
 
-        // [T-crash-heartbeat] The ring is this process's; the crashed run's
-        // tail comes from its heartbeat. Without one, say whose lines these are.
         let heartbeatLog = heartbeat?["logTail"] as? [String]
         let logLines = heartbeatLog ?? logRingSnapshot()
         if heartbeatLog != nil {
@@ -1205,7 +982,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             report += hangSnapshot + "\n"
         }
 
-        // [T-crash-breadcrumbs] What the crashed run was doing just before.
         if let breadcrumbs, !breadcrumbs.isEmpty {
             report += "\n--- Breadcrumbs (\(breadcrumbsSource ?? "?")) ---\n"
             report += breadcrumbs + "\n"
@@ -1220,8 +996,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             report += crashStack + "\n"
         }
 
-        // [T-crash-signal-refault] The fault address and registers the signal
-        // handler recorded, which the system report can lose.
         let signalContext = (try? String(contentsOfFile: CrashSignalHandler.previousCrashContextPath(),
                                          encoding: .utf8)) ?? ""
         if !signalContext.isEmpty {
@@ -1247,8 +1021,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     private func pruneOldReports() {
         let fm = FileManager.default
         let dir = crashReportsDir
-        // Only prune crash reports (crash-*.log). Running logs (psyche-*.log) now
-        // share this directory and are pruned by LoggingManager, not here.
         guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.creationDateKey])
             .filter({ $0.pathExtension == "log" && $0.lastPathComponent.hasPrefix("crash-") })
             .sorted(by: { ($0.lastPathComponent) < ($1.lastPathComponent) })
@@ -1266,19 +1038,6 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 // MARK: - Runtime heartbeat [T-crash-heartbeat]
 
 /// What the app was doing in the seconds before it died, for SIGKILL reports.
-///
-/// A SIGKILL leaves no stack and runs no code, and the launch marker is only
-/// rewritten on foreground/background switches - the background CPU kills of
-/// 2026-10-07/08 came ~50 s after the last switch, so the marker could not
-/// show the 100%+ CPU, the RED governor or the sub-agents that were running.
-/// Every 10 s (and on each switch) one small JSON file is rewritten with the
-/// numbers that decide a kill: footprint, CPU, threads, thermal state, the
-/// background CPU governor's window, the running agents and their current
-/// tool, the running shell commands and the last log lines. The next launch
-/// reads it into the crash report.
-///
-/// Cost: two task_info calls, one task_threads, one small atomic file write
-/// on a utility queue, plus a few property reads on the main thread.
 extension CrashReporter {
     func startHeartbeat() {
         guard heartbeatTimer == nil else { return }
@@ -1321,7 +1080,6 @@ extension CrashReporter {
             "sessions": sessions,
             "busyCount": tracker.resolvedBusySessionIds.count,
             "lowPower": ProcessInfo.processInfo.isLowPowerModeEnabled,
-            // [T-crash-keepalive-heartbeat]
             "keepAlive": BackgroundKeepAliveManager.shared.keepAliveHeartbeat,
         ]
         heartbeatQueue.async { [self] in
@@ -1344,7 +1102,6 @@ extension CrashReporter {
         if let last = lastHeartbeatCPU, cpu > 0 {
             let wall = now.timeIntervalSince(last.at)
             if wall > 0.5 {
-                // Percent of one core, as Instruments and the [CPUTop] log show it.
                 hb["cpuPercent"] = Int((cpu - last.cpuSeconds) / wall * 100)
             }
         }
@@ -1371,7 +1128,6 @@ extension CrashReporter {
     static func previousHeartbeat(matching marker: [String: Any]?) -> [String: Any]? {
         guard let data = try? Data(contentsOf: heartbeatURL),
               let hb = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        // Markers from builds before the run id: fall back to the pid.
         if let markerRun = marker?["runId"] as? String {
             return (hb["runId"] as? String) == markerRun ? hb : nil
         }
@@ -1417,8 +1173,6 @@ extension CrashReporter {
         let at = Date(timeIntervalSince1970: hb["at"] as? Double ?? 0)
         let tf = DateFormatter()
         tf.dateFormat = "HH:mm:ss"
-        // Written every 10 s while the process runs, so the death came after
-        // this - usually within ~10 s, later only if the app was suspended.
         var out = "\n\n--- Last Heartbeat of the crashed run (written \(tf.string(from: at)), every \(Int(heartbeatInterval))s while running) ---"
         out += "\nApp state:        \(hb["appState"] as? String ?? "?") (sample: \(hb["reason"] as? String ?? "?"))"
         out += "\nFootprint:        \(hb["footprintMB"] as? Int ?? -1) MB, system avail \(hb["availMB"] as? Int ?? -1) MB"
@@ -1453,15 +1207,14 @@ extension CrashReporter {
 }
 
 // BEGIN BackgroundKillClassifier
-/// [T-crash-keepalive-heartbeat] Reads the keep-alive state the heartbeat
-/// recorded (`BackgroundKeepAliveManager.keepAliveHeartbeat`).
+/// Reads the keep-alive state the heartbeat recorded (`BackgroundKeepAliveManager.keepAliveHeartbeat`).
 enum BackgroundKillClassifier {
-    /// Background time at or under this at the last heartbeat (written every
-    /// 10 s) means the app was inside its final ~30 s grant.
+    /// Background time at or under this at the last heartbeat (written every 10 s) means the app was inside
+    /// its final ~30 s grant.
     static let lowBackgroundTime = 20
 
-    /// The crash type when the app ran out of background time with nothing
-    /// holding it, or nil when the heartbeat does not show that.
+    /// The crash type when the app ran out of background time with nothing holding it, or nil when the
+    /// heartbeat does not show that.
     static func keepAliveLost(_ keepAlive: [String: Any]?) -> String? {
         guard let k = keepAlive,
               let remaining = k["bgRemaining"] as? Int, remaining >= 0, remaining <= lowBackgroundTime,

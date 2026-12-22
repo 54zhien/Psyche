@@ -1,14 +1,8 @@
-// Tests for [T-anthropic-sonnet55] — Claude Sonnet 5.5 (claude-sonnet-5-5),
-// from CLIProxyAPI registry commit 9a3b869f ("feat(models): add
-// claude-sonnet-5-5 model"): 1M context, 128K output, text + image in,
-// thinking levels low…max.
 //
-// Compiles the REAL ThinkingLevelCatalog and the REAL Claude version gates
-// (parseClaudeVersion + the three predicates, extracted from
-// AnthropicProvider.swift) and runs the new id through them, next to
-// claude-sonnet-5 whose wire behaviour it must share.
+//  ClaudeSonnet55Tests.swift
+//  Psyche
 //
-// Standalone: `swift ClaudeSonnet55Tests.swift` from this directory.
+
 import Foundation
 
 var failures = 0
@@ -56,7 +50,6 @@ func extract(_ text: String, from start: String, through endMarker: String) -> S
           let e = text.range(of: endMarker, range: s.upperBound..<text.endIndex) else { return nil }
     return String(text[s.lowerBound..<e.upperBound])
 }
-// parseClaudeVersion … offThinking(for:), as shipped.
 guard let gates = extract(provider, from: "    static func parseClaudeVersion(",
                           through: "        return .lowEffort\n    }") else {
     print("❌ could not extract the Claude version gates"); exit(1)
@@ -91,10 +84,6 @@ func line(_ id: String) -> String { o.split(separator: "\n").first { $0.hasPrefi
 let s55 = line("claude-sonnet-5-5"), s5 = line("claude-sonnet-5")
 check("Max is reachable: ceiling .max for claude-sonnet-5-5", s55.contains("ceiling=max"))
 check("…also for the dotted spelling (claude-sonnet-5.5)", line("claude-sonnet-5.5").contains("ceiling=max"))
-// Deliberately NOT for vendor-prefixed relay ids, like the claude-opus rules:
-// a rule can RAISE a ceiling above a model's declared tiers
-// (catalogMaxThinkingLevel), and an OpenRouter-style relay publishing
-// anthropic/claude-sonnet-5.5 speaks its own effort ladder.
 check("…but not for a vendor-prefixed relay id (anthropic/claude-sonnet-5.5)",
       line("anthropic/claude-sonnet-5.5").contains("ceiling=nil"))
 check("the rule is scoped to 5-5: claude-sonnet-5 keeps its catalog-derived ceiling (no rule)",
@@ -102,8 +91,6 @@ check("the rule is scoped to 5-5: claude-sonnet-5 keeps its catalog-derived ceil
 check("parsed as Claude 5.5", s55.contains("version=5.5"))
 check("Claude-5 wire path: no temperature, adaptive thinking",
       s55.contains("noTemp=true") && s55.contains("adaptive=true") && s5.contains("noTemp=true") && s5.contains("adaptive=true"))
-// [T-claude5-thinking-off] Per Anthropic's per-model table: Sonnet 5.5 400s on
-// `disabled` and takes `between_tools`; Sonnet 5 accepts `disabled`.
 check("thinking off: Sonnet 5.5 → between_tools", s55.contains("off=betweenTools"))
 check("thinking off: Sonnet 5 → disabled", s5.contains("off=disabled"))
 
@@ -111,9 +98,6 @@ print("▶️  models.dev snapshot")
 if let data = FileManager.default.contents(atPath: root + "Resources/models-dev-api.json"),
    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
    let anth = (json["anthropic"] as? [String: Any])?["models"] as? [String: Any] {
-    // The 2026-09-29 snapshot refresh added it. The explicit entry + rule stay:
-    // the rule is the ceiling's floor when a lookup misses (stale on-device
-    // catalog, relay spelling).
     let s55m = anth["claude-sonnet-5-5"] as? [String: Any]
     let s55efforts = ((s55m?["reasoning_options"] as? [[String: Any]]) ?? [])
         .compactMap { $0["values"] as? [String] }.flatMap { $0 }

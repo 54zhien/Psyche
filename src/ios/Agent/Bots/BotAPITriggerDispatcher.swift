@@ -1,36 +1,6 @@
 //
 //  BotAPITriggerDispatcher.swift
-//  Psyche - bridges the sync Bot API router to the async Bot runtime
-//
-//  `BotAPIRouter` is synchronous and wants `BotTriggerOutcome` back while the
-//  SwiftUI app runs Bot turns through `BotRuntime.sendTurn` (async stream on
-//  the MainActor). This class sits between the two:
-//
-//   * `dispatch(_:)` blocks the calling (background) queue until the turn is
-//     prepared and either finishes within `waitMilliseconds`, needs approval,
-//     or is still running (`.working(threadId:)`, which the client can poll).
-//   * `threadStatus(botId:threadId:)` serves `GET .../messages?thread=` from
-//     the persisted thread records written here, falling back to the live
-//     ChatStore session for threads created from the UI (which never pass
-//     through `dispatch`).
-//   * `BotThreadState.working` is reserved for the target thread before the
-//     turn starts, so two concurrent sends to one thread cannot interleave.
-//   * While a turn is waiting on `BotApprovalCenter`, the thread record
-//     becomes `.needsApproval` and a waiting `dispatch` returns that outcome
-//     immediately; once the pending approvals clear it returns to `.working`.
-//
-//  IMPORTANT: never call `dispatch` / `BotAPIRouter.handle` on the main
-//  thread. The router call must come from the HTTP host's queue (or any
-//  non-main thread); `dispatch` then hops to the MainActor for BotStore /
-//  runtime work inside a Task. Blocking the MainActor would deadlock.
-//
-//  The untrusted inbound text is only ever passed as `BotTriggerDispatch.prompt`,
-//  which the router already builds through `BotAPIPrompt.prompt(...)` with the
-//  untrusted-content fence. System instructions are never read from the request.
-//
-//  Image parts: `BotAPIImageInput` is decoded and written to an app-owned
-//  staging file via `BotAPIImageStaging`, forwarded as `BotTurnRequest.attachments`,
-//  and removed again once the turn (including any queued wait) is over.
+//  Psyche
 //
 
 import Foundation
@@ -60,14 +30,14 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let readyTimeout: TimeInterval
 
-    /// Turns being driven by this dispatcher instance, including the phase
-    /// while a turn is waiting for approval.
+    /// Turns being driven by this dispatcher instance, including the phase while a turn is waiting for
+    /// approval.
     private var inFlight: Set<ThreadKey> = []
-    /// Persisted working/needsApproval records loaded from disk whose live
-    /// status has not been verified against ChatStore/runtime yet.
+    /// Persisted working/needsApproval records loaded from disk whose live status has not been verified
+    /// against ChatStore/runtime yet.
     private var pendingValidation: Set<ThreadKey> = []
-    /// Last known ChatStore snapshot for Bot sessions (UI-created sessions and
-    /// dispatcher turns alike), readable synchronously by `threadStatus`.
+    /// Last known ChatStore snapshot for Bot sessions (UI-created sessions and dispatcher turns alike),
+    /// readable synchronously by `threadStatus`.
     private var sessionCache: [ThreadKey: SessionCacheEntry] = [:]
     private var validatingKeys: Set<ThreadKey> = []
     private var refreshingThreadIds: Set<String> = []
@@ -84,9 +54,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         let resolvedStore = store ?? BotAPIThreadStore(now: now)
         self.store = resolvedStore
 
-        // A persisted working/needsApproval record is only a hint after launch:
-        // verify it against the live runtime/ChatStore before reporting it, so
-        // a turn that died with the previous process never stays stuck.
         var staleKeys: Set<ThreadKey> = []
         for record in resolvedStore.allRecords() where record.state.isActive {
             staleKeys.insert(ThreadKey(botId: record.botId, threadId: record.threadId))
@@ -128,13 +95,7 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
     // MARK: - BotThreadStatusProvider
 
-    /// Looks up the latest known state for a Bot thread. Returns nil for
-    /// unknown or expired threads (the router maps that to 404).
-    ///
-    /// Reads only the lock-protected record store and session cache so the
-    /// synchronous HTTP polling path never touches the MainActor. Cache misses
-    /// schedule a ChatStore refresh on the MainActor; persisted `.completed`
-    /// records answer immediately even before the cache is warm.
+    /// Looks up the latest known state for a Bot thread.
     func threadStatus(botId: String, threadId: String) -> BotThreadState? {
         guard !botId.isEmpty, !threadId.isEmpty else { return nil }
         let key = ThreadKey(botId: botId, threadId: threadId)
@@ -155,15 +116,9 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
                 if inFlightNow {
                     outcome = .working
                 } else if trackerActive || cached?.isRunning == true {
-                    // A new turn is running in this session; the persisted
-                    // completed reply is stale until the loop ends.
                     refreshThread = true
                     outcome = .working
                 } else if let cached {
-                    // ChatStore is authoritative for the latest visible reply
-                    // once the cache is warm (UI follow-ups do not pass through
-                    // the dispatcher). Fall back to the persisted reply when
-                    // the session has no assistant text cached yet.
                     outcome = .completed(reply: cached.reply ?? reply)
                     if currentTime.timeIntervalSince(cached.fetchedAt) > 5 {
                         refreshThread = true
@@ -175,8 +130,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
                 if inFlightNow || trackerActive {
                     outcome = .working
                 } else if pendingValidation.contains(key) {
-                    // Stale-on-launch record: convert from ChatStore instead of
-                    // reporting a turn that is no longer running.
                     validationToSchedule = key
                 } else if let cached, cached.isRunning {
                     outcome = .working
@@ -214,8 +167,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
                     }
                 }
             } else if !inFlightNow && !trackerActive {
-                // No cache yet (cold launch or UI-created thread not observed
-                // yet): ask the MainActor to load/verify it from ChatStore.
                 refreshThread = true
             }
         }
@@ -232,16 +183,13 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
     // MARK: - BotTriggerDispatcher
 
-    /// Synchronous bridge. Blocks the calling non-main thread until the turn
-    /// is prepared, then waits up to `dispatch.waitMilliseconds` for the reply
-    /// or an approval request.
+    /// Synchronous bridge.
     func dispatch(_ dispatch: BotTriggerDispatch) -> BotTriggerOutcome {
         let waiter = TurnWaiter()
         Task { @MainActor [weak self] in
             await self?.perform(dispatch, waiter: waiter)
         }
 
-        // Phase 1: resolve bot + thread and reserve the thread.
         guard let ready = waiter.waitReady(timeout: readyTimeout) else {
             return .failed(reason: "Timed out preparing Bot turn")
         }
@@ -252,8 +200,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             return ready.outcome
         }
 
-        // Phase 2: the turn is running on the MainActor. Wait for it only if
-        // the caller asked for a synchronous reply.
         let waitMs = max(0, dispatch.waitMilliseconds)
         if waitMs == 0 {
             return .working(threadId: threadId)
@@ -299,10 +245,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             return
         }
 
-        // Stage the inbound image before reserving the thread: an invalid
-        // payload fails without leaving a working record behind. The file stays
-        // on disk for the whole turn (including any queued wait) and is removed
-        // once this function exits on every path.
         var stagedImageURL: URL?
         if let image = dispatch.image {
             switch BotAPIImageStaging.stage(image, botId: profile.id) {
@@ -321,8 +263,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
         let key = ThreadKey(botId: profile.id, threadId: thread.id)
         if let busy = reserveTurn(key: key) {
-            // Another turn is already running (or awaiting approval) on this
-            // thread: report its state instead of starting a second turn.
             _ = waiter.resolveReady(busy, willComplete: false)
             return
         }
@@ -334,8 +274,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             runtime = LocalSwiftBotRuntime.shared
         }
 
-        // `dispatch.prompt` was built by BotAPIRouter via BotAPIPrompt.prompt,
-        // which fences the untrusted message against overriding system rules.
         let request = BotTurnRequest(
             botId: profile.id,
             sessionId: thread.id,
@@ -346,17 +284,11 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         let stream = runtime.sendTurn(request)
         let accepted = waiter.resolveReady(.working(threadId: thread.id), willComplete: true)
         guard accepted else {
-            // Caller gave up while we were preparing: do not run a turn whose
-            // result nobody will read.
             runtime.cancel(sessionId: thread.id)
             removeTurn(key: key)
             return
         }
 
-        // Bridge the Bot approval gate into the thread record and the waiting
-        // HTTP call. While a tool waits for a human decision the runtime stream
-        // produces no events, so poll the MainActor-owned pending list and flip
-        // the thread between working and needsApproval as it changes.
         let sessionId = thread.id
         let approvalMonitor = Task { @MainActor [weak self] in
             var wasPending = false
@@ -426,8 +358,8 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
     // MARK: - ChatStore session fallback / warm cache
 
-    /// Populates the fallback cache for every Bot session in ChatStore and
-    /// verifies any persisted active records left over from a previous launch.
+    /// Populates the fallback cache for every Bot session in ChatStore and verifies any persisted active
+    /// records left over from a previous launch.
     @MainActor
     private func warmSessionCache() async {
         let sessions = await ChatStore.shared.listSessions()
@@ -452,10 +384,7 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         }
     }
 
-    /// Reads one persisted active record back from ChatStore/runtime: a live
-    /// turn stays active, while a stale `working`/`needsApproval` record turns
-    /// into `.completed` with the last assistant reply (or is removed when the
-    /// session no longer exists).
+    /// Reads one persisted active record back from ChatStore/runtime.
     @MainActor
     private func validateStaleRecord(_ key: ThreadKey) async {
         defer {
@@ -598,9 +527,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         lock.lock()
         let record = store.record(botId: botId, threadId: session.id)
         let hasInFlight = inFlight.contains(key)
-        // If the dispatcher wrote a newer state while this ChatStore read was
-        // in flight, the snapshot may predate the final assistant message.
-        // Keep the authoritative dispatcher state instead of regressing it.
         if !hasInFlight, let record, record.updatedAt > snapshotStartedAt {
             pendingValidation.remove(key)
             lock.unlock()
@@ -624,8 +550,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             } else if let existing = record,
                       case .completed(let existingReply) = existing.state,
                       existingReply != (reply ?? "") {
-                // Keep an existing persisted reply in sync with follow-up
-                // messages sent from the UI while the app was running.
                 _ = store.setState(
                     botId: botId,
                     threadId: session.id,
@@ -637,9 +561,8 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Called when ChatStore no longer has the session (or the row is not a
-    /// Bot session): drop cached fallbacks and any non-live persisted record so
-    /// `threadStatus` returns nil (router 404).
+    /// Called when ChatStore no longer has the session (or the row is not a Bot session): drop cached
+    /// fallbacks and any non-live persisted record so `threadStatus` returns nil (router 404).
     private func forgetThread(threadId: String) {
         lock.lock()
         let cacheKeys = sessionCache.keys.filter { $0.threadId == threadId }
@@ -692,18 +615,13 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
     // MARK: - Thread records
 
-    /// Reserves `key` as `.working`. Returns a non-nil outcome when the thread
-    /// already has an active turn (or pending approval), in which case no new
-    /// turn may start.
+    /// Reserves `key` as `.working`.
     private func reserveTurn(key: ThreadKey) -> BotTriggerOutcome? {
         lock.lock()
         defer { lock.unlock() }
         if let record = store.record(botId: key.botId, threadId: key.threadId) {
             let tracking = SessionActivityTracker.isActiveThreadSafe(key.threadId)
             let isPendingValidation = pendingValidation.contains(key)
-            // A record that survived a relaunch blocks only after the live
-            // runtime/tracker confirms it is still running; otherwise a new
-            // turn replaces it.
             let verifiedRunning = inFlight.contains(key)
                 || tracking
                 || !isPendingValidation
@@ -774,8 +692,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 // MARK: - TurnWaiter
 
 /// Coordinates the synchronous `dispatch` caller with the MainActor task.
-/// Signals a "ready" result (prepared / immediate outcome) and optionally a
-/// final "done" result for a turn that actually started.
 private final class TurnWaiter: @unchecked Sendable {
     struct ReadyResult {
         let outcome: BotTriggerOutcome

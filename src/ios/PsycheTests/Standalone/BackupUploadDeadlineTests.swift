@@ -50,9 +50,8 @@ func source(_ rel: String) -> String {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
-/// Strip `//` comment lines before matching, so a doc comment that QUOTES code
-/// is never mistaken for the code itself — a trap earlier guards in this code
-/// base fell into twice.
+/// Strip `//` comment lines before matching, so a doc comment that QUOTES code is never mistaken for
+/// the code itself - a trap earlier guards in this code base fell into twice.
 func codeOnly(_ src: String) -> String {
     src.components(separatedBy: "\n")
         .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -74,8 +73,6 @@ let dest   = codeOnly(destRaw)
 
 print("▶️  1. the response-header deadline is rclone's default, not 45s")
 do {
-    // Parse the literal rather than string-matching "300", so a change to a
-    // different number fails loudly instead of matching some other constant.
     let value: Int? = {
         guard let r = bridge.range(of: "static let ioTimeout: TimeInterval = ") else { return nil }
         let tail = bridge[r.upperBound...].prefix(while: { $0.isNumber })
@@ -84,16 +81,12 @@ do {
     checkEq("ioTimeout is 300s", value, 300)
     check("…and the 45s value is gone", !bridge.contains("ioTimeout: TimeInterval = 45"))
 
-    // connectTimeout is what actually bounds a dead server, so raising the
-    // response deadline must NOT have raised this one too.
     let connect: Int? = {
         guard let r = bridge.range(of: "static let connectTimeout: TimeInterval = ") else { return nil }
         return Int(bridge[r.upperBound...].prefix(while: { $0.isNumber }))
     }()
     checkEq("connectTimeout stays short (20s)", connect, 20)
 
-    // The options actually sent to rclone must still be derived from the
-    // constants — a literal here would silently decouple them.
     check("Timeout is wired from ioTimeout",
           bridge.contains("\"Timeout\": Int(Self.ioTimeout * 1_000_000_000)"))
     check("ConnectTimeout is wired from connectTimeout",
@@ -102,8 +95,6 @@ do {
 
 print("\n▶️  2. HTTP/2 is NOT disabled (the measured non-fix)")
 do {
-    // Experiment 3: HTTP/1.1 fails at the same 46.1s. Disabling HTTP/2 buys
-    // nothing here and costs multiplexing everywhere else.
     check("no DisableHTTP2 in the rclone options", !bridge.contains("DisableHTTP2"))
     check("…and none snuck into the upload path", !upload.contains("DisableHTTP2"))
 }
@@ -112,28 +103,20 @@ print("\n▶️  3. the upload runs as a cancellable async job")
 do {
     check("a dedicated job runner ships",
           upload.contains("private static func runUploadJob("))
-    // The load-bearing pair: without BOTH, Stop cannot reach the transfer.
     check("the copy is started async", upload.contains("\"_async\": true"))
     check("…and cancellation is asked of rclone by jobid",
           upload.contains("RcloneBridge.rpc(\"job/stop\", [\"jobid\": jobid])"))
     check("progress polls that job's status",
           upload.contains("RcloneBridge.rpc(\"job/status\", [\"jobid\": jobid])"))
-    // A _group is what keeps a concurrent transfer out of this progress bar.
     check("stats are read per-group, not process-wide",
           upload.contains("RcloneBridge.rpc(\"core/stats\", [\"group\": group])"))
     check("…and the job is tagged with that group", upload.contains("\"_group\": group"))
 
-    // Non-vacuous: the OLD shape was a bare blocking copyfile with no _async.
-    // Assert the upload path no longer contains one outside the documented
-    // no-jobid fallback, by checking the cancel check is INSIDE the poll loop.
     check("isCancelled is consulted during the transfer, not only between attempts",
           upload.contains("if !cancelled && isCancelled() {"))
     check("a cancelled job surfaces as .cancelled",
           upload.contains("if cancelled { throw TransferError.cancelled }"))
 
-    // The runner must be reached from the retry loop, or it is dead code —
-    // an earlier guard in this repo passed while a helper's call site was
-    // disabled, so assert the CALL, not just the definition.
     check("the retry loop actually calls it",
           upload.contains("try runUploadJob(srcDir:"))
 }
@@ -146,49 +129,33 @@ do {
     }()
     check("a backoff constant ships and is > 0", (backoff ?? 0) > 0)
     check("it is applied only before a LATER attempt", upload.contains("if attempt > 1 {"))
-    // The backoff must stay interruptible, or Stop appears to hang for its
-    // whole duration — the exact complaint this change set exists to fix.
     check("…and the wait itself is cancellable",
           upload.contains("while Date() < deadline {")
           && upload.contains("if isCancelled() { throw TransferError.cancelled }"))
-    // Cancelling is a decision, not a transient fault: retrying it would make
-    // Stop take two full attempts to take effect.
     check("a cancelled attempt is not retried",
           upload.contains("if case TransferError.cancelled = error { throw error }"))
 }
 
 print("\n▶️  5. syncToRclone no longer blocks the main thread")
 do {
-    // The store is @MainActor, so the blocking cgo work has to be explicitly
-    // nonisolated to be off-main.
     check("the rclone work is nonisolated",
           store.contains("private nonisolated static func applySyncToRclone("))
     check("…and it is dispatched off the main actor",
           store.contains("Task.detached(priority: .utility) {"))
-    // Main-actor state must be snapshotted BEFORE the hop: reading `remotes`
-    // or the Keychain from the detached task would not compile, and passing
-    // the values is what keeps it that way.
     check("remotes + secrets are snapshotted on the main actor",
           store.contains("private static func prepareForSync() -> [PreparedRemote]")
           && store.contains("PreparedRemote(remote: $0, secret: loadSecret(for: $0.name))"))
     check("the payload is Sendable", store.contains("private struct PreparedRemote: Sendable"))
-    // The pure helpers it calls must be nonisolated too, or the hop is illegal.
     check("secretNeedsObscuring is nonisolated",
           store.contains("private nonisolated static func secretNeedsObscuring("))
     check("secretKey is nonisolated",
           store.contains("private nonisolated static func secretKey("))
-    // The old main-thread Keychain reads inside the loop must be gone —
-    // they were the reason the function could not leave the main actor.
     check("…and the loop reads the snapshotted secret, not the Keychain",
           !store.contains("if let secret = loadSecret(for: r.name), !secret.isEmpty {"))
 }
 
 print("\n▶️  6. the upload path still waits for the config it depends on")
 do {
-    // Making sync fire-and-forget would race the transfer: the detached upload
-    // talks to rclone immediately and a half-written config fails it with a
-    // bogus "remote not found". This ordering is the one thing the async
-    // version must not lose.
     check("an awaiting variant ships",
           store.contains("static func syncToRcloneAndWait() async"))
     check("…and the backup delivery path awaits it",

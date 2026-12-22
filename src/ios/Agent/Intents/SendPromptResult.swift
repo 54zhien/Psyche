@@ -44,7 +44,7 @@ struct SendPromptResult: AppEntity {
     }
 }
 
-/// Minimal query — result entities are ephemeral, not persisted.
+/// Minimal query - result entities are ephemeral, not persisted.
 struct SendPromptResultQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [SendPromptResult] {
         []

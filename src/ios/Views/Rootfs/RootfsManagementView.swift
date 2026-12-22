@@ -1,8 +1,6 @@
 //
 //  RootfsManagementView.swift
-//  PsycheApp
-//
-//  UI for managing rootfs (reset, backup, restore)
+//  Psyche
 //
 
 import SwiftUI
@@ -15,11 +13,6 @@ struct RootfsManagementView: View {
         List {
             Section {
                 HStack {
-                    // The label used to be a hardcoded Text("Installed"), which
-                    // read as a claim rather than a field name: with no rootfs
-                    // present the row said "Installed ❌", contradicting both the
-                    // icon and the "Install Rootfs" action right below it. Use a
-                    // neutral field name and put the state in the value.
                     Text("Status")
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
@@ -89,12 +82,10 @@ struct RootfsManagementView: View {
                 MirrorsSectionView()
             }
 
-            // [T-ios-aojit] AOT-compiled JIT images for the Shell Container.
             if viewModel.isInstalled {
                 AOJITSettingsSection()
             }
 
-            // [T-container-network-dns GH#396]
             ContainerNetworkSection()
 
             Section {
@@ -365,10 +356,8 @@ class RootfsManagementViewModel: ObservableObject {
 
 // MARK: - Container Network [T-container-network-dns GH#396]
 
-/// DNS for the Shell Container: follow the system (Auto, default) or use the
-/// servers entered here (Custom). Parsing, validation and the resolv.conf
-/// content live in `ContainerDnsSettings` (NetworkMonitor.swift); this view
-/// only edits the two settings and applies them.
+/// DNS for the Shell Container: follow the system (Auto, default) or use the servers entered here
+/// (Custom).
 struct ContainerNetworkSection: View {
     @AppStorage(ContainerDnsSettings.modeKey) private var modeRaw = ContainerDnsSettings.Mode.auto.rawValue
     @AppStorage(ContainerDnsSettings.serversKey) private var savedServers = ""
@@ -454,8 +443,8 @@ struct ContainerNetworkSection: View {
         refreshInUse()
     }
 
-    /// The nameservers the container is using right now, read back from the
-    /// host file bind-mounted as /etc/resolv.conf.
+    /// The nameservers the container is using right now, read back from the host file bind-mounted as
+    /// /etc/resolv.conf.
     private func refreshInUse() {
         let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PsycheChat/dns/resolv.conf")

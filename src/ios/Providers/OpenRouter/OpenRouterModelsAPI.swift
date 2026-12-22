@@ -14,16 +14,10 @@ enum OpenRouterModelsAPI {
             return cached
         }
 
-        // [T-openrouter-voice-catalog] Psyche#280. The default list holds
-        // only chat models; speech and transcription models are listed solely
-        // by their output_modalities filters. Fetch all three at once and tag
-        // each model with the list it came from.
         async let defaultList = fetchList(path: "/models", apiKey: apiKey)
         async let speechList = fetchList(path: "/models?output_modalities=speech", apiKey: apiKey)
         async let transcriptionList = fetchList(path: "/models?output_modalities=transcription", apiKey: apiKey)
 
-        // The chat catalog is required, so its failure propagates exactly as
-        // before. A failed filter endpoint only costs its voice models.
         let chatModels = try await defaultList
         let speech: [LLMModel]
         let transcription: [LLMModel]
@@ -78,10 +72,6 @@ enum OpenRouterModelsAPI {
 
             let displayName = (item["name"] as? String) ?? modelDisplayName(from: id)
 
-            // Parse modalities from architecture if available. OpenRouter returns
-            // suffixed forms (`image_input`, `text_output`); models.dev returns bare
-            // forms. Normalize before matching so both shapes resolve to the same
-            // ModelModality bits.
             var modality: ModelModality = [.textInput, .textOutput]
             if let arch = item["architecture"] as? [String: Any] {
                 if let inputs = arch["input_modalities"] as? [String] {
@@ -100,14 +90,12 @@ enum OpenRouterModelsAPI {
             }
             let modalityOverride: ModelModality? = modality == [.textInput, .textOutput] ? nil : modality
 
-            // Context window and max output tokens
             let contextWindow = item["context_length"] as? Int
             var maxOutputTokens: Int? = nil
             if let topProvider = item["top_provider"] as? [String: Any] {
                 maxOutputTokens = topProvider["max_completion_tokens"] as? Int
             }
 
-            // Reasoning support: check if "reasoning" is in supported_parameters
             var supportsReasoning: Bool? = nil
             if let params = item["supported_parameters"] as? [String] {
                 supportsReasoning = params.contains("reasoning")
@@ -123,19 +111,7 @@ enum OpenRouterModelsAPI {
         }
     }
 
-    /// [T-openrouter-voice-catalog] Tag every model with the catalog it came
-    /// from and give voice models their exact dedicated shape. The filtered
-    /// lists declare `speech` / `transcription` rather than `audio`, so without
-    /// the shape they would show no audio at all.
-    ///
-    ///   default list         → voiceRole "none", modalities as declared
-    ///   speech filter        → voiceRole "tts",  text in → audio out
-    ///   transcription filter → voiceRole "stt",  audio in → text out
-    ///
-    /// The filtered lists win an id collision (none today): the filter IS the
-    /// authoritative "this is a voice model" signal. Order: chat catalog, then
-    /// TTS, then ASR, each as OpenRouter returned it. Mirrors Android
-    /// `OpenRouterModelsApi.mergeVoiceCatalogs`.
+    /// Tag every model with the catalog it came from and give voice models their exact dedicated shape.
     static func mergeVoiceCatalogs(defaultModels: [LLMModel],
                                    speech: [LLMModel],
                                    transcription: [LLMModel]) -> [LLMModel] {
@@ -159,9 +135,7 @@ enum OpenRouterModelsAPI {
         return order.compactMap { byId[$0] }
     }
 
-    /// Strip `_input` / `_output` suffix and lowercase. Provider APIs are inconsistent —
-    /// OpenRouter returns `image_input` / `text_output` while models.dev returns bare
-    /// `image` / `text`. Mirrors Android's `String.normalizeModalityName`.
+    /// Strip `_input` / `_output` suffix and lowercase.
     static func normalizeModality(_ raw: String) -> String {
         var s = raw.lowercased()
         if s.hasSuffix("_input") { s = String(s.dropLast("_input".count)) }
@@ -183,10 +157,6 @@ private enum OpenRouterModelsCache {
 
     private static var cacheDir: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            // [T-openrouter-voice-catalog] "-v2": entries saved before the
-            // speech / transcription catalogs were merged in hold no voice
-            // models and no voiceRole, and would otherwise be served for up to
-            // 7 more days — the fix would look like it did nothing.
             .appendingPathComponent("com.psyche.app.openrouter-models-cache-v2", isDirectory: true)
     }
 

@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-container-network-dns GH#396] Shell Container DNS: Auto (system, default)
-// or Custom (user's servers, kept across network changes).
-//
-// Compiles, from the shipping sources:
-//   - the `ContainerDnsSettings` block of Shared/NetworkMonitor.swift
-//     (parsing, IPv4/IPv6 validation, resolv.conf, auto/custom decision),
-//   - Shared/Config/ConfigField.swift, ConfigError.swift, Fields/ClosureField.swift,
-//   - the `registerNetwork` block of Shared/Config/ConfigRegistry+Builtins.swift,
-// with stubs for ConfigRegistry (collects fields) and ISHKernel (counts
-// refreshDns), then drives the fields exactly as `psyche-config get/set` does:
-// ConfigValue.decode(cliValue:for:) → normalizeForWrite → validateForWrite →
-// write → read.
-//
-// Run: swift ISHContainerNetworkDnsTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -152,7 +138,6 @@ let files: [(String, String)] = [
     ("ConfigField.swift", source("Shared/Config/ConfigField.swift")),
     ("ConfigError.swift", source("Shared/Config/ConfigError.swift")),
     ("ClosureField.swift", source("Shared/Config/Fields/ClosureField.swift")),
-    // [T-config-readable] ConfigField now requires a ConfigReadable.
     ("ConfigReadable.swift", source("Shared/Config/Readable/ConfigReadable.swift")),
     ("stubs.swift", stubs),
     ("main.swift", harness),

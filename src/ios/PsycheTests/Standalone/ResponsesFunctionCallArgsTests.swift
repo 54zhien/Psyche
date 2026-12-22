@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-ios-responses-empty-args] A tester on a Responses API provider kept
-// getting tool calls blocked by the preflight with empty `{}` arguments and
-// `chunkCount=0`. The stream took a call's arguments only from
-// `function_call_arguments.delta` events matched by `item_id`, so an upstream
-// that sends no deltas (full arguments only on `output_item.done`), or whose
-// deltas name another `item_id`, produced `{}`. Reproduced on device with a
-// mock Responses server before the fix.
-//
-//   [1] the shipping ResponsesFunctionCallAssembler (BEGIN/END block),
-//       compiled standalone and driven through wire event sequences
-//   [2] source guards on the provider wiring
-//
-// Run: swift ResponsesFunctionCallArgsTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -41,9 +28,6 @@ guard let block = between(provider, "// BEGIN ResponsesFunctionCallAssembler", "
     print("❌ ResponsesFunctionCallAssembler block not found"); exit(1)
 }
 
-// The harness mirrors the provider's dispatch: each wire event goes to the
-// same assembler method the stream loop calls, and every completed call is
-// printed as one `CALL` line (so duplicates are countable).
 let harness = #"""
 import Foundation
 \#(block)

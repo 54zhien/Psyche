@@ -37,7 +37,6 @@ final class BrowserBenchTestViewModel: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
 
-                // Navigate
                 let navStart = CFAbsoluteTimeGetCurrent()
                 let navInput = BrowserActionInput(
                     action: .navigate, url: testURL, selector: nil, text: nil,
@@ -64,7 +63,6 @@ final class BrowserBenchTestViewModel: ObservableObject {
 
                 if Task.isCancelled { break }
 
-                // Execute JS
                 let jsStart = CFAbsoluteTimeGetCurrent()
                 let jsInput = BrowserActionInput(
                     action: .executeJS, url: nil, selector: nil, text: nil,
@@ -91,7 +89,6 @@ final class BrowserBenchTestViewModel: ObservableObject {
 
                 if Task.isCancelled { break }
 
-                // Wait 3 seconds
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }

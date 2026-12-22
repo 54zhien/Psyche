@@ -1,21 +1,11 @@
 import XCTest
 @testable import Psyche
 
-// [T-gpt6-sol-luna, T-anthropic-opus55] Three models added from CLIProxyAPI
-// registry commit 2430354330af ("update model definitions and bump codex client
-// version to 0.155.0"): claude-opus-5-5, gpt-6-sol, gpt-6-luna.
-//
-// Same shape as GPT6AstraReasoningTests, which this mirrors deliberately — the
-// two GPT-6 ids carry the identical `supportsReasoning` hazard Astra did, and
-// the Opus entry adds a thinking-disabled hazard of its own.
 final class GPT6SolLunaOpus55Tests: XCTestCase {
 
     // MARK: - GPT-6 Sol / Luna
 
-    /// The load-bearing flag. A brand-new id is not in models-dev-api.json, so
-    /// `ModelsDevAPI.enrichModels()` leaves `supportsReasoning` nil, and
-    /// `reasoningEffort(for:)` guards on `supportsReasoning ?? false` — every
-    /// level the user picks would collapse to the Codex-OAuth fallback "low".
+    /// The load-bearing flag.
     func testStaticEntriesDeclareReasoning() {
         XCTAssertEqual(LLMModel.gpt6Sol.supportsReasoning, true)
         XCTAssertEqual(LLMModel.gpt6Luna.supportsReasoning, true)
@@ -36,11 +26,8 @@ final class GPT6SolLunaOpus55Tests: XCTestCase {
                        ThinkingLevelCatalog.declaredMaxLevel(for: "gpt-6-astra"))
     }
 
-    /// Sol's registry entry drops "ultra" from its declared levels because the
-    /// backend rejects that tier (as for gpt-5.6-sol). A `.max` ceiling IS that
-    /// exclusion: the picker stops at .max so .ultra is never offered, and the
-    /// shared wire clamp folds .max/.ultra to "max" regardless. Pinned so a
-    /// future ceiling raise cannot silently re-expose the rejected tier.
+    /// Sol's registry entry drops "ultra" from its declared levels because the backend rejects that tier
+    /// (as for gpt-5.6-sol).
     func testUltraIsNeverOfferedForSol() {
         let ceiling = ThinkingLevelCatalog.declaredMaxLevel(for: "gpt-6-sol")
         XCTAssertNotEqual(ceiling, .ultra)
@@ -61,7 +48,6 @@ final class GPT6SolLunaOpus55Tests: XCTestCase {
     }
 
     func testNilFlagWouldHaveCollapsedToNil() {
-        // The exact pre-fix shape: same ids, flag never enriched.
         for id in ["gpt-6-sol", "gpt-6-luna"] {
             let unenriched = LLMModel(id: id, displayName: id, provider: "OpenAI")
             XCTAssertNil(OpenAIAgentProvider.reasoningEffort(for: unenriched, level: .xhigh),
@@ -69,8 +55,7 @@ final class GPT6SolLunaOpus55Tests: XCTestCase {
         }
     }
 
-    /// Both ids declare `minimal_client_version: 0.155.0`. The header is a
-    /// floor, so this also has to keep clearing gpt-6-astra's 0.153.0.
+    /// Both ids declare `minimal_client_version: 0.155.0`.
     func testCodexClientVersionClearsBothGates() {
         func parts(_ v: String) -> [Int] { v.split(separator: ".").map { Int($0) ?? 0 } }
         func atLeast(_ v: String, _ floor: String) -> Bool {
@@ -107,8 +92,8 @@ final class GPT6SolLunaOpus55Tests: XCTestCase {
         XCTAssertFalse(LLMModel.allOpenAI.map(\.id).contains("gpt-6.1-sol"))
     }
 
-    /// "gpt-6-sol" is not a prefix of "gpt-6.1-sol": without its own catalog
-    /// rule the model had no declared ceiling.
+    /// "gpt-6-sol" is not a prefix of "gpt-6.1-sol": without its own catalog rule the model had no declared
+    /// ceiling.
     func testGPT61SolCeilingIsMax() {
         XCTAssertEqual(ThinkingLevelCatalog.declaredMaxLevel(for: "gpt-6.1-sol"), .max)
         XCTAssertEqual(ThinkingLevelCatalog.declaredMaxLevel(for: "gpt-6-1-sol"), .max)
@@ -137,22 +122,15 @@ final class GPT6SolLunaOpus55Tests: XCTestCase {
         XCTAssertTrue(LLMModel.allAnthropic.map(\.id).contains("claude-opus-5-5"))
     }
 
-    /// THE regression this file exists for. Opus 5.5 rejects
-    /// `thinking.type: "disabled"` with 400 "not supported for this model"
-    /// (thinking is always on), so "off" must be adaptive at the lowest effort.
+    /// THE regression this file exists for.
     func testOpus55NeverSendsThinkingDisabled() {
         XCTAssertEqual(AnthropicProvider.offThinking(for: "claude-opus-5-5"), .lowEffort)
-        // The version really does parse — a nil parse would answer `.omit`,
-        // which is wrong for a different reason (it would think at the default).
         let v = AnthropicProvider.parseClaudeVersion("claude-opus-5-5")
         XCTAssertEqual(v?.major, 5)
         XCTAssertEqual(v?.minor, 5)
     }
 
-    /// [T-claude5-thinking-off] The per-model table from Anthropic's
-    /// "Troubleshooting thinking" doc: each model gets the lowest setting it
-    /// accepts, never a literal it 400s on and never an absent field that
-    /// leaves Claude 5 thinking at its default effort.
+    /// The per-model table from Anthropic's "Troubleshooting thinking" doc.
     func testOffThinkingFollowsThePerModelTable() {
         XCTAssertEqual(AnthropicProvider.offThinking(for: "claude-opus-4-8"), .disabled)
         XCTAssertEqual(AnthropicProvider.offThinking(for: "claude-opus-4-6"), .disabled)
@@ -165,10 +143,8 @@ final class GPT6SolLunaOpus55Tests: XCTestCase {
         XCTAssertEqual(AnthropicProvider.offThinking(for: "gpt-5"), .omit)
     }
 
-    /// Anthropic gates `claude-opus-5-5` on `claude-cli >= 2.1.280`; an older
-    /// fingerprint is refused with a 400 that reads like a bad catalog entry
-    /// rather than a version gate. Monotonic, so Fable 5.1's own 2.1.251 floor
-    /// still clears.
+    /// Anthropic gates `claude-opus-5-5` on `claude-cli >= 2.1.280`; an older fingerprint is refused with a
+    /// 400 that reads like a bad catalog entry rather than a version gate.
     func testClaudeCLIUserAgentClearsOpus55Gate() {
         let ua = ClaudeCLIMimicry.headers["User-Agent"] ?? ""
         XCTAssertTrue(ua.hasPrefix("claude-cli/"), ua)

@@ -1,6 +1,6 @@
 //
 //  ProviderConfigDB+ThinkingRules.swift
-//  PsycheApp (split from ProviderConfigDB.swift)
+//  Psyche
 //
 
 import Foundation
@@ -13,15 +13,6 @@ private let logger = AppLogger(category: "ProviderConfigDB")
 extension ProviderConfigDB {
 
     /// User-authored rules for one provider instance, in evaluation order.
-    ///
-    /// Returns `[]` for "this instance has no custom rules" — the default state for every
-    /// existing user. Unlike `loadAgentLoopIds`, a read failure ALSO returns `[]` rather
-    /// than nil, and that is safe here for a specific reason: this list is only ever
-    /// PREPENDED to the built-in registry. An empty result degrades to "built-in
-    /// behaviour", which is exactly the pre-Phase-2 behaviour, so a failed read can
-    /// never erase anything or change a request shape. Nothing writes back what it read,
-    /// so there is no round-trip that could turn an empty read into a deletion — the
-    /// mechanism behind Psyche#98.
     func loadThinkingRules(instanceId: String) -> [ThinkingRule] {
         guard let db else { return [] }
         var stmt: OpaquePointer?
@@ -48,8 +39,6 @@ extension ProviderConfigDB {
             guard let data = json.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let fmt = ThinkingWireFormat.fromPersistedJSON(obj) else {
-                // A rule written by a NEWER build, or corrupted. Skip this ROW only —
-                // never fail the whole read, or one bad row would disable every rule.
                 logger.warning("[ThinkingRules] skipping unreadable rule id=\(id) json=\(json.prefix(120))")
                 continue
             }
@@ -133,9 +122,8 @@ extension ProviderConfigDB {
 
     // MARK: - V3 sync support (T-icloud-thinking-rules-sync)
 
-    /// The owning instance of a rule, needed by the delete path: `markDirty` is
-    /// keyed by rule id alone, but the caller must know which instance's cache to
-    /// refresh. Read BEFORE deleting the row.
+    /// The owning instance of a rule, needed by the delete path: `markDirty` is keyed by rule id alone, but
+    /// the caller must know which instance's cache to refresh.
     func thinkingRuleInstanceId(id: String) -> String? {
         guard let db else { return nil }
         var stmt: OpaquePointer?
@@ -147,13 +135,6 @@ extension ProviderConfigDB {
     }
 
     /// One rule as a raw column dictionary, for the sync builder.
-    ///
-    /// Returns `wire_format_json` as the STORED STRING rather than a decoded
-    /// `ThinkingWireFormat`. That is deliberate and is what makes the wire format
-    /// forward-compatible: a rule written by a newer build using a `kind` this build
-    /// has never heard of is copied through byte-for-byte instead of being dropped or
-    /// coerced. Decoding happens only where the rule is USED (`loadThinkingRules`),
-    /// which already skips unreadable rows one at a time.
     func thinkingRuleRow(id: String) -> [String: Any]? {
         guard let db else { return nil }
         var stmt: OpaquePointer?
@@ -183,13 +164,8 @@ extension ProviderConfigDB {
         return row
     }
 
-    /// LWW-guarded upsert from an inbound synced record, mirroring
-    /// `upsertInstanceFromInbound`: skip when the local row is newer or equal.
-    ///
-    /// Takes `wireFormatJson` as an opaque string for the forward-compatibility
-    /// reason described on `thinkingRuleRow`. `is_builtin` is hardcoded to 0 — built-in
-    /// rules are code constants that each device computes for itself and must never
-    /// arrive over the wire, so an inbound record can only ever create a custom rule.
+    /// LWW-guarded upsert from an inbound synced record, mirroring `upsertInstanceFromInbound`: skip when
+    /// the local row is newer or equal.
     @discardableResult
     func upsertThinkingRuleFromInbound(
         id: String, instanceId: String, sortOrder: Int,
@@ -247,8 +223,8 @@ extension ProviderConfigDB {
         return ok
     }
 
-    /// Every custom rule id across all instances — used to enumerate what needs
-    /// backfilling onto the sync queue for users who authored rules before sync existed.
+    /// Every custom rule id across all instances - used to enumerate what needs backfilling onto the sync
+    /// queue for users who authored rules before sync existed.
     func allCustomThinkingRuleIds() -> [String] {
         guard let db else { return [] }
         var stmt: OpaquePointer?

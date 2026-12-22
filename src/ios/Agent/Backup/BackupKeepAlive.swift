@@ -4,25 +4,6 @@ import UIKit
 private let logger = AppLogger(category: "Backup")
 
 /// Keeps a running backup alive when the app is not in the foreground.
-///
-/// `BackupBackgroundAssertion` (beginBackgroundTask) buys roughly 30 seconds
-/// after the user leaves — enough for a small export, nowhere near enough to
-/// push a multi-hundred-megabyte package to a NAS. A backup interrupted that
-/// way is not lost (staging is resumable), but it does mean a user who
-/// switches apps mid-backup comes back to an unfinished job every time.
-///
-/// The app already declares the `audio` background mode, so an active audio
-/// session keeps the process scheduled. This plays SILENCE on a loop — nothing
-/// audible, no ducking of anything else — purely to hold that session open.
-///
-/// Two deliberate restrictions:
-///
-///   - `.mixWithOthers` so the user's music, podcast or call is untouched.
-///     Without it, starting a backup would pause whatever they were listening
-///     to, which is a far worse surprise than a backup that pauses.
-///   - The session is torn down the moment the run ends. Holding an audio
-///     session longer than the work needs it is what gets an app rejected, and
-///     it also shows a stale "audio playing" indicator to the user.
 @MainActor
 enum BackupKeepAlive {
 
@@ -32,14 +13,11 @@ enum BackupKeepAlive {
     /// Whether the keep-alive session is currently held.
     static var isActive: Bool { activated }
 
-    /// Begin holding the app alive in the background. Idempotent.
+    /// Begin holding the app alive in the background.
     static func begin() {
         guard !activated else { return }
         do {
             let session = AVAudioSession.sharedInstance()
-            // .playback is the category that actually continues in the
-            // background; .ambient stops when the screen locks, which is
-            // exactly the case this exists to survive.
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
 
@@ -48,27 +26,23 @@ enum BackupKeepAlive {
                 return
             }
             let p = try AVAudioPlayer(data: data)
-            p.numberOfLoops = -1        // forever, until the run ends
-            p.volume = 0                // belt and braces: the samples are already silent
+            p.numberOfLoops = -1
+            p.volume = 0
             p.play()
             player = p
             activated = true
             logger.info("[Backup] keep-alive: audio session active — backup continues in the background")
         } catch {
-            // Not fatal. The backup still runs; it just loses its protection
-            // if the user leaves the app.
             logger.warning("[Backup] keep-alive: could not start audio session: \(error.localizedDescription)")
         }
     }
 
-    /// Release the session. Safe to call when not held.
+    /// Release the session.
     static func end() {
         guard activated else { return }
         player?.stop()
         player = nil
         activated = false
-        // Non-fatal on failure, and deliberately notifying others so a paused
-        // music app can resume.
         do {
             try AVAudioSession.sharedInstance().setActive(
                 false, options: [.notifyOthersOnDeactivation])
@@ -79,10 +53,6 @@ enum BackupKeepAlive {
     }
 
     /// A minimal valid WAV carrying one second of silence.
-    ///
-    /// Generated rather than shipped as an asset: it is ~88KB of zeros that
-    /// would otherwise sit in the bundle, and a file a future cleanup could
-    /// delete without realising the backup path depends on it.
     private static func silentLoopWAV() -> Data? {
         let sampleRate = 44100
         let channels = 1
@@ -101,8 +71,8 @@ enum BackupKeepAlive {
         u32(36 + dataBytes)
         d.append(contentsOf: Array("WAVE".utf8))
         d.append(contentsOf: Array("fmt ".utf8))
-        u32(16)                 // PCM header size
-        u16(1)                  // PCM
+        u32(16)
+        u16(1)
         u16(channels)
         u32(sampleRate)
         u32(byteRate)
@@ -110,30 +80,16 @@ enum BackupKeepAlive {
         u16(bitsPerSample)
         d.append(contentsOf: Array("data".utf8))
         u32(dataBytes)
-        d.append(Data(count: dataBytes))   // silence
+        d.append(Data(count: dataBytes))
         return d
     }
 }
 
-/// "Keep the screen awake so the backup can finish."
-///
-/// Separate from the audio keep-alive on purpose: that one runs for every
-/// backup and is invisible, while this is a user choice with a visible cost
-/// (the screen stays lit, the battery drains). Default OFF.
-///
-/// Why offer it at all when the audio session already extends background time:
-/// iOS can still suspend or jetsam a backgrounded app under memory pressure,
-/// and a large export moving hundreds of megabytes is exactly when that
-/// happens. Someone who wants a big backup to definitely finish can trade
-/// screen-on time for it.
+/// "Keep the screen awake so the backup can finish.".
 @MainActor
 enum BackupScreenAwake {
 
-    /// [T-idle-timer-lease] The backup's OWN lease. This used to read the
-    /// system flag, which is also on while Keep Screen Awake holds it during a
-    /// chat task: the toggle then showed ON for a choice the user never made,
-    /// and the end of the backup (BackupRunController) turned the flag off
-    /// under the chat task.
+    /// The backup's OWN lease.
     static var isEnabled: Bool { IdleTimerLease.isHeld(.backup) }
 
     static func set(_ on: Bool) {

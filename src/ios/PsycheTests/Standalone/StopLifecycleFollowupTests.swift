@@ -1,20 +1,9 @@
 #!/usr/bin/env swift
-// Deep-review follow-ups on the Stop / queue lifecycle (2026-09-27):
-//  [T-queue-drain-handover]         M1: a drain skipped by the reentrancy guard is
-//                                   re-offered when the guard is released.
-//  [T-stop-cleanup-before-new-turn] M6: a new turn runs a pending Stop's cleanup
-//                                   before it resets userDidCancel.
-//  [T-mute-reset-on-drain]          M7: a drained queued prompt is a new turn —
-//                                   a sub-agent stop's mute does not carry over.
-//  [T-preset-cleared-on-stop]       M4: Stop drops the armed preset of the fire
-//                                   it stopped; queued fires keep theirs.
-//
-// Run: swift StopLifecycleFollowupTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -65,10 +54,10 @@ print("M1. queued prompt after Stop on a drained turn")
 do {
     for handover in [false, true] {
         let q = Q(handover: handover)
-        q.isDraining = true              // stopped drained turn still unwinding
-        q.drainFromStopWhileHeld()       // D skipped by the guard
-        q.isProcessing = false           // D sets isProcessing = false
-        q.startDrainIfIdle()             // didSet rescue — also blocked by the guard
+        q.isDraining = true
+        q.drainFromStopWhileHeld()
+        q.isProcessing = false
+        q.startDrainIfIdle()
         q.stoppedTaskReleases()
         if handover { check("NEW: P2 drained after the guard is released", q.drained == ["P2"]) }
         else { check("OLD: reproduces — P2 stranded in the queue", q.queue == ["P2"] && q.drained.isEmpty) }
@@ -80,13 +69,11 @@ do {
 print("\nM6. Stop, then send before the stopped turn's late epilogue")
 do {
     struct Rows { var rows = ["user A", "assistant(empty placeholder A)"] }
-    // OLD: send() resets the flag; the late epilogue reads "superseded" and skips.
     var old = Rows(); var flag = true
     flag = false; old.rows += ["user B", "assistant(B)"]
     let lateEpilogueRunsCleanup = flag
     if lateEpilogueRunsCleanup { old.rows.remove(at: 1) }
     check("OLD: reproduces — A's empty placeholder stays", old.rows.contains("assistant(empty placeholder A)"))
-    // NEW: settlePendingStop runs the cleanup first.
     var new = Rows(); var flag2 = true
     if flag2 { new.rows.removeAll { $0 == "assistant(empty placeholder A)" }; flag2 = false }
     new.rows += ["user B", "assistant(B)"]

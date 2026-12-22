@@ -1,29 +1,7 @@
-// Tests for [T-provider-oauth-model-discovery] + [T-ios-refresh-models-empty-key]
-// (M06) — the three ways a model catalog gets a LIVE list instead of this
-// build's compiled-in guess.
 //
-//   1. Adding / re-authenticating an OAuth provider fires a one-shot refresh,
-//      gated on the declarative `ProviderType.oauthSupportsModelDiscovery` bit
-//      rather than on a hardcoded provider name (752056454, GH#265: xAI OAuth
-//      seeded a static catalog with no grok-4.6, and only a manual
-//      Settings → provider → Models → Refresh fixed it).
-//   2. A keyless self-hosted endpoint (ollama, LM Studio, LiteLLM, an internal
-//      gateway) can refresh. It stores NO Keychain entry at all, so every
-//      `guard let key … else { throw .noCredential }` aborted before a request
-//      was built and the user saw "No API key configured for this provider
-//      instance." from a server that wanted no key (2337c6562). The predicate
-//      already existed — `ProviderInstance.allowsEmptyAPIKey`, the same one that
-//      makes such an instance read as configured in `hasAnyCredential`; refresh
-//      was the one path that never consulted it.
-//   3. xAI's OAuth branch reaches the real /models endpoint rather than
-//      returning `XAIModelsAPI.allModels` (656a5f0b0 / f2be9a834, GH#265).
+//  CatalogRefreshTriggerTests.swift
+//  Psyche
 //
-// The predicates and the gate are ported verbatim from ProviderTypes.swift:76,
-// ProviderInstance.swift:260, ProviderConfigStore.addInstance (~830-895) and
-// fetchModelsForInstance / fetchModelsWithFallback (~2740-3050); section [6]
-// re-reads all four so the copies cannot drift.
-//
-// Standalone (`swift CatalogRefreshTriggerTests.swift`) like its neighbours.
 
 import Foundation
 
@@ -46,13 +24,13 @@ enum ProviderType: String, CaseIterable {
         switch self {
         case .anthropic, .gemini, .antigravity, .openRouter, .xAI, .kimiCode, .githubCopilot:
             return true
-        case .openAI:      return false   // fetchModelsOAuth() is compiled-in
+        case .openAI:      return false
         case .openAIResponses: return false
         case .unsupported: return false
         }
     }
 
-    /// Whether `builtInModels` is non-empty — only Copilot is deliberately empty.
+    /// Whether `builtInModels` is non-empty - only Copilot is deliberately empty.
     var hasBuiltInModels: Bool { self != .githubCopilot && self != .unsupported }
 }
 
@@ -78,9 +56,8 @@ struct Instance {
         }
     }
 
-    /// The `allowsEmptyAPIKey` short-circuit at the top of
-    /// computeHasAnyCredential — the reason these instances read as configured
-    /// everywhere else, which is what made refresh's disagreement a bug.
+    /// The `allowsEmptyAPIKey` short-circuit at the top of computeHasAnyCredential - the reason these
+    /// instances read as configured everywhere else, which is what made refresh's disagreement a bug.
     var hasAnyCredential: Bool {
         if allowsEmptyAPIKey { return true }
         if let k = storedAPIKey, !k.isEmpty { return true }
@@ -101,7 +78,6 @@ func legacyFetchAPIKey(for instance: Instance) -> String? { instance.storedAPIKe
 /// The `addInstance` OAuth-seed gate, verbatim.
 func firesOneShotRefresh(_ instance: Instance) -> Bool {
     guard instance.credentialType == .oauth else {
-        // Non-OAuth instances always refresh (the api-key / voice branches).
         return true
     }
     let hasManualToken = instance.manualOAuthToken != nil
@@ -114,7 +90,6 @@ func legacyFiresOneShotRefresh(_ instance: Instance) -> Bool {
     return instance.manualOAuthToken != nil || instance.providerType == .openRouter
 }
 
-// ---------------------------------------------------------------------------
 
 print("\n[1] OAuth sign-in fires a one-shot catalog refresh")
 
@@ -122,41 +97,29 @@ let xaiOAuth = Instance(providerType: .xAI, credentialType: .oauth)
 check("xAI OAuth refreshes after being added", firesOneShotRefresh(xaiOAuth))
 check("…which the OLD gate did not (this is GH#265)", legacyFiresOneShotRefresh(xaiOAuth), false)
 
-// All five providers the report named, plus Copilot which has no built-in list
-// at all and therefore MUST fetch.
 for t in [ProviderType.xAI, .kimiCode, .antigravity, .anthropic, .gemini, .githubCopilot] {
     check("\(t.rawValue) OAuth refreshes", firesOneShotRefresh(Instance(providerType: t, credentialType: .oauth)))
 }
-// The two that deliberately do NOT: their OAuth branch returns a compiled-in
-// list, so a refresh would spend a round-trip to arrive back at the seed.
 for t in [ProviderType.openAI, .openAIResponses] {
     check("\(t.rawValue) OAuth does NOT refresh (its branch is compiled-in)",
           firesOneShotRefresh(Instance(providerType: t, credentialType: .oauth)), false)
 }
-// …unless the user pasted a manual token, which is a real credential against a
-// real endpoint.
 check("a manual OAuth token forces a refresh even for openAI",
       firesOneShotRefresh(Instance(providerType: .openAI, credentialType: .oauth,
                                    manualOAuthToken: "sk-manual")))
-// An instance synced from a newer build has nothing to fetch with.
 check("an unsupported (future) provider type does not refresh",
       firesOneShotRefresh(Instance(providerType: .unsupported, credentialType: .oauth)), false)
-// API-key instances were never gated.
 check("an API-key instance always refreshes on add",
       firesOneShotRefresh(Instance(providerType: .xAI, credentialType: .apiKey, storedAPIKey: "k")))
 
 print("\n[2] The capability bit is declarative — every type must answer it")
 
-// The point of putting it on the TYPE: a provider added later has to answer,
-// rather than silently inheriting "no" at one call site. This iterates the whole
-// enum so a new case shows up here as an unreviewed answer.
 var discovery: [String: Bool] = [:]
 for t in ProviderType.allCases { discovery[t.rawValue] = t.oauthSupportsModelDiscovery }
 checkEq("every provider type has an explicit answer", discovery.count, ProviderType.allCases.count)
 checkEq("exactly three types answer false (openAI, openAIResponses, unsupported)",
         discovery.filter { !$0.value }.keys.sorted(),
         ["openAI", "openAIResponses", "unsupported"])
-// A type with NO built-in list must be able to discover, or its picker is empty.
 for t in ProviderType.allCases where !t.hasBuiltInModels && t != .unsupported {
     check("\(t.rawValue) has no built-in list, so it MUST support discovery",
           t.oauthSupportsModelDiscovery)
@@ -164,8 +127,6 @@ for t in ProviderType.allCases where !t.hasBuiltInModels && t != .unsupported {
 
 print("\n[3] Keyless self-hosted endpoint: an empty key does not block refresh")
 
-// The reported configuration: a custom base URL, API-key mode, and no Keychain
-// entry whatsoever.
 let ollama = Instance(providerType: .openAI, credentialType: .apiKey,
                       customBaseURL: "http://192.168.1.50:11434/v1", storedAPIKey: nil)
 check("the instance reads as configured everywhere else", ollama.hasAnyCredential)
@@ -173,7 +134,6 @@ checkEq("refresh gets an empty key and builds a request", modelFetchAPIKey(for: 
 checkEq("the OLD helper returned nil → .noCredential before any request",
         legacyFetchAPIKey(for: ollama), nil)
 
-// The same for the other two types allowsEmptyAPIKey covers.
 for t in [ProviderType.openAIResponses, .anthropic] {
     let inst = Instance(providerType: t, credentialType: .apiKey,
                         customBaseURL: "https://gateway.internal/v1", storedAPIKey: nil)
@@ -182,8 +142,6 @@ for t in [ProviderType.openAIResponses, .anthropic] {
 
 print("\n[4] …and the scope stays exactly as narrow as allowsEmptyAPIKey")
 
-// Official endpoint (no custom base URL): an empty key is a misconfiguration,
-// and saying so locally beats a confusing 401.
 let officialOpenAI = Instance(providerType: .openAI, credentialType: .apiKey,
                               customBaseURL: nil, storedAPIKey: nil)
 checkEq("official endpoint with no key → nil (.noCredential)",
@@ -195,24 +153,18 @@ checkEq("a whitespace-only base URL is not a custom base URL",
 checkEq("an empty-string base URL likewise",
         modelFetchAPIKey(for: Instance(providerType: .openAI, credentialType: .apiKey,
                                        customBaseURL: "", storedAPIKey: nil)), nil)
-// Types deliberately NOT extended — routing them through the helper would read
-// as support that does not exist.
 for t in [ProviderType.openRouter, .xAI, .kimiCode, .gemini, .antigravity, .githubCopilot] {
     let inst = Instance(providerType: t, credentialType: .apiKey,
                         customBaseURL: "https://relay.example/v1", storedAPIKey: nil)
     checkEq("\(t.rawValue) keeps its .noCredential guard", modelFetchAPIKey(for: inst), nil)
 }
-// OAuth mode is untouched: the credential is the token.
 checkEq("an OAuth instance with a custom base URL is still not keyless",
         modelFetchAPIKey(for: Instance(providerType: .openAI, credentialType: .oauth,
                                        customBaseURL: "https://relay.example/v1")), nil)
-// A real stored key always wins over the empty-key path.
 checkEq("a stored key is used verbatim",
         modelFetchAPIKey(for: Instance(providerType: .openAI, credentialType: .apiKey,
                                        customBaseURL: "http://localhost:1234/v1",
                                        storedAPIKey: "sk-real")), "sk-real")
-// An empty STRING in the Keychain behaves like no entry (the field deletes on
-// empty, but a legacy row could exist).
 checkEq("an empty stored string falls through to the keyless path",
         modelFetchAPIKey(for: Instance(providerType: .openAI, credentialType: .apiKey,
                                        customBaseURL: "http://localhost:1234/v1",
@@ -224,10 +176,6 @@ checkEq("…and to nil for a type that is not keyless-capable",
 
 print("\n[5] .noCredential short-circuits the fallback ladder — so it must not fire spuriously")
 
-// fetchModelsWithFallback rethrows ModelRefreshError immediately ("No
-// credential — don't attempt fallback"), which is why a spurious .noCredential
-// could not be rescued by models.dev or the built-in list either. Modelled so
-// the interaction is visible, not just the helper.
 enum Source: String, Equatable { case api, modelsDev = "models.dev", builtIn = "built-in" }
 enum Fallback: Equatable { case got(Source), threwNoCredential, threwNoMatch }
 
@@ -235,13 +183,11 @@ func fetchWithFallback(_ instance: Instance,
                        apiSucceeds: Bool,
                        modelsDevHasMatch: Bool,
                        isThirdParty: Bool) -> Fallback {
-    // Only the API-key branches consult modelFetchAPIKey; an OAuth branch's
-    // credential is its token, resolved by its own manager.
     if instance.credentialType == .apiKey, modelFetchAPIKey(for: instance) == nil {
         return .threwNoCredential
     }
     if apiSucceeds { return .got(.api) }
-    if isThirdParty { return .threwNoMatch }       // never invent GPT models for a local server
+    if isThirdParty { return .threwNoMatch }
     if modelsDevHasMatch { return .got(.modelsDev) }
     if instance.providerType.hasBuiltInModels { return .got(.builtIn) }
     return .threwNoMatch
@@ -258,8 +204,6 @@ checkEq("official endpoint with no key still short-circuits the whole ladder",
         .threwNoCredential)
 checkEq("the OLD helper made the keyless case unrescuable too",
         legacyFetchAPIKey(for: ollama) == nil, true)
-// The OAuth seed path relies on this ladder being non-destructive: a failed
-// one-shot refresh must land back on the seed that is already on screen.
 checkEq("a failed refresh for a discoverable OAuth provider falls back to built-in",
         fetchWithFallback(Instance(providerType: .xAI, credentialType: .oauth,
                                    manualOAuthToken: "t"),
@@ -289,7 +233,6 @@ check("ProviderInstance read", !inst.isEmpty)
 check("ProviderConfigStore read", !store.isEmpty)
 check("ProviderInstanceDetailView read", !detail.isEmpty)
 
-// 1 — the capability bit and its gate.
 check("oauthSupportsModelDiscovery is a property of the TYPE",
       types.contains("var oauthSupportsModelDiscovery: Bool"))
 check("its true-list names the seven discovering providers",
@@ -305,12 +248,8 @@ check("…and the refresh is fired after the seed is committed", {
 }())
 check("the refresh is fire-and-forget (does not block the sheet)",
       store.contains("Task { await refreshModels(for: instance) }"))
-// Re-authentication of an EXISTING instance, and the Kimi device-code sheet.
 checkEq("the detail view consults the same bit (re-auth + device-code paths)",
         detail.components(separatedBy: "oauthSupportsModelDiscovery").count - 1, 3)
-// [T-issue265-reauth-refresh-detached] Re-auth refreshes after a successful
-// login, fire-and-forget like the other two paths: awaiting it delayed the
-// "signed in" UI until the whole /models fetch finished.
 check("re-auth (oauthLogin) fires the refresh without awaiting it", {
     guard let a = detail.range(of: "private func oauthLogin(_ instance: ProviderInstance) async {"),
           let b = detail.range(of: "} catch {", range: a.upperBound..<detail.endIndex) else { return false }
@@ -323,7 +262,6 @@ check("re-auth (oauthLogin) fires the refresh without awaiting it", {
 checkEq("all three sign-in paths in the detail view refresh detached",
         detail.components(separatedBy: "Task { await store.refreshModels(for: instance) }").count - 1, 3)
 
-// 2 — the keyless helper and exactly which cases route through it.
 check("modelFetchAPIKey exists", store.contains("private static func modelFetchAPIKey(for instance: ProviderInstance) -> String?"))
 check("it returns \"\" only when allowsEmptyAPIKey", store.contains("return instance.allowsEmptyAPIKey ? \"\" : nil"))
 check("a non-empty stored key wins", store.contains("if let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id), !key.isEmpty {\n            return key\n        }"))
@@ -340,7 +278,6 @@ check("hasAnyCredential short-circuits on it (why refresh's disagreement was a b
 check(".noCredential still short-circuits the fallback ladder",
       store.contains("throw error  // No credential — don't attempt fallback"))
 
-// 3 — xAI OAuth reaches a real endpoint.
 check("the xAI OAuth branch calls OpenAIModelsAPI.fetchModels", {
     guard let r = store.range(of: "case (.xAI, .oauth):") else { return false }
     let branch = String(store[r.upperBound...]).prefix(900)

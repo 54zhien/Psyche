@@ -1,28 +1,9 @@
 #!/usr/bin/env swift
-// Guards for the auto-compaction and revert decisions that a later edit is
-// most likely to break without any other test noticing:
-//
-//   [1] the in-loop decision table (ContextPolicy.inLoopStep) and the
-//       "never wedge" properties it exists for;
-//   [2] an agent-loop model built only from the ported production functions,
-//       for the interactions (smoothing × valve × rejection × compaction);
-//   [3] the calibration replay a reload runs, and the same-session carry-over
-//       a revert depends on;
-//   [4] the warm-up trim's turn boundaries;
-//   [5] the view model routes its decisions through those functions.
-//
-// A bare `swift` script cannot import the app, so the functions under test
-// are copied into `Port` below — and [0] compares every copied function with
-// the production source text (comments and whitespace ignored). A copy that
-// drifts from production fails here instead of silently testing old code.
-//
-// Run: swift CompactionDecisionTests.swift
-// Android twin: app/src/test/java/com/psyche/app/data/CompactionDecisionTest.kt
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -131,9 +112,6 @@ enum Port {
     static func replayCalibration(_ samples: [CalibrationSample]) -> CalibrationState {
         var state = CalibrationState()
         for s in samples {
-            // [T-ctx-count-reasoning] A pair from an older estimator would
-            // replay its (too high) ratio onto an estimate that already
-            // contains what the ratio was compensating for.
             guard s.isCurrent else { continue }
             guard let sample = calibrationRatio(reported: s.reported, estimated: s.estimated) else { continue }
             state.samples += 1
@@ -180,7 +158,7 @@ enum Port {
     }
 }
 
-/// `func NAME(` … its matching `}`, with `//` comments and whitespace removed.
+/// `func NAME.
 func functionText(_ name: String, in text: String) -> String? {
     guard let start = text.range(of: "func \(name)(") else { return nil }
     var depth = 0, seenBrace = false
@@ -262,10 +240,8 @@ do {
 
 print("\n══ [2] agent loop: smoothing × valve × rejection × compaction ══")
 
-/// One session on one model. `realFactor` is how the provider actually counts
-/// our raw estimate; `floor` is what compaction can shrink the history to.
-/// Order mirrors the in-loop guard → dispatch → calibrateContextSize /
-/// noteContextOverflow.
+/// One session on one model. `realFactor` is how the provider actually counts our raw estimate; `floor`
+/// is what compaction can shrink the history to.
 final class LoopModel {
     var raw: Int; let realFactor: Double; var own: Double?; let borrowed: Double?; let floor: Int
     let rearmValveOnSuccess: Bool, rejectionSpendsValve: Bool
@@ -313,8 +289,6 @@ final class LoopModel {
 }
 
 do {
-    // Own ratio learned on image-heavy turns; content is now plain text that
-    // counts 1:1, and the history cannot be compacted any further.
     let m = LoopModel(raw: 100_000, realFactor: 1.0, own: 1.8)
     checkEq("a slowly falling ratio does not stop a loop the provider keeps accepting", m.loop(iterations: 6), "completed")
     checkEq("…with no rejections", m.rejected, 0)
@@ -387,9 +361,6 @@ do {
     checkEq("nothing to replay → empty state", Port.replayCalibration([]), Port.CalibrationState())
 }
 do {
-    // Measured on device before the fix: a rejection raised the ratio 1.29 →
-    // 1.97, revert reloaded the session, the reload reset it to 1.29 from the
-    // transcript, and the retry went out uncompacted and was rejected again.
     let inMemory = Port.CalibrationState(ratios: ["a": 1.97], lastLearned: 1.97, fixedTokens: 9_500)
     let reloaded = Port.replayCalibration([sample(129_000)]).carryingOver(inMemory)
     checkClose("revert keeps a ratio that exists only in memory", reloaded.ratios["a"]!, 1.97)
@@ -410,7 +381,6 @@ do {
 
 print("\n══ [4] warm-up trim keeps whole turns ══")
 do {
-    // user text, assistant tool_use, user tool_result, assistant, user text, assistant
     let starts = [true, false, false, false, true, false]
     let sizes = [100, 50, 20_000, 300, 100, 400]
     checkEq("the whole first round goes, tool result included",

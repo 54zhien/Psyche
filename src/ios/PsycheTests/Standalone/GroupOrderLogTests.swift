@@ -1,26 +1,4 @@
 #!/usr/bin/env swift
-// [T-group-order-log] A user reported (Telegram, iOS TestFlight) that the
-// member order of a model group "changes by itself over time": 1 used to be
-// before 2, later 2 was before 1. In a fallback group the order is the
-// priority, so that silently changes which model answers.
-//
-// Reading the code did not settle who does it. The strongest suspect is the
-// inbound iCloud merge (the side with the newer group updated_at decides the
-// member order) together with ProviderConfigDB.bulkReplace re-stamping a
-// group's updated_at when only its position in the group list moved. That is
-// a deduction, not a reproduction.
-//
-// So this change adds logging only - no merge rule, timestamp or order is
-// touched. Every path that can rewrite a group's member list reports under
-// one prefix, `[GroupOrder]`, with a fixed, greppable `reason=`.
-//
-// [1] compiles the two shipping blocks (the order diff, and bulkReplace's
-//     "why is this row re-stamped" note) and runs them.
-// [2] pins the wiring: the inbound-sync path cannot change an order without a
-//     line, every reason is attached to its path, no merge rule moved, and no
-//     writer of memberEntryIds exists outside the known files.
-//
-// Run: swift GroupOrderLogTests.swift
 import Foundation
 
 var failures = 0

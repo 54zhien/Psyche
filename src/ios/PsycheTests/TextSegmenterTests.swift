@@ -11,9 +11,6 @@ final class TextSegmenterTests: XCTestCase {
     }
 
     /// "他在Google工作了3年" is 6 Han chars out of 13 non-whitespace = 46.2%, i.e.
-    /// BELOW the 50% threshold, so it routes to NLTokenizer. (Latin model names and
-    /// digits dilute the Han ratio quickly; a longer Chinese sentence around the
-    /// same embedded English clears the bar — see `testIsMajorityChinese_mixedChineseWithEnglish`.)
     func testIsMajorityChinese_mixedBelowThreshold() {
         let seg = TextSegmenter.shared
         XCTAssertFalse(seg.isMajorityChinese("他在Google工作了3年"))
@@ -21,9 +18,7 @@ final class TextSegmenterTests: XCTestCase {
 
     func testIsMajorityChinese_mixedChineseWithEnglish() {
         let seg = TextSegmenter.shared
-        // 7/13 = 53.8% Han → jieba.
         XCTAssertTrue(seg.isMajorityChinese("苹果iPhone手机很好用"))
-        // 10/17 = 58.8% Han → jieba.
         XCTAssertTrue(seg.isMajorityChinese("这个API接口返回JSON格式数据"))
     }
 

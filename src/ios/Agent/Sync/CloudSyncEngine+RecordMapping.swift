@@ -16,8 +16,6 @@ extension CloudSyncEngine {
         }
         let recordName = "\(type):\(id)"
         let zoneID = CKRecordZone.ID(zoneName: DeviceIdentity.zoneName)
-        // CKRecord.ID throws NSException (not Swift Error) for invalid recordName —
-        // wrap in ObjC @try/@catch to prevent crash loop
         var recordID: CKRecord.ID?
         let ok = noff_try_objc {
             recordID = CKRecord.ID(recordName: recordName, zoneID: zoneID)
@@ -26,12 +24,10 @@ extension CloudSyncEngine {
             logger.error("[CloudSync] CKRecord.ID threw for recordName '\(recordName)' — skipping")
             return nil
         }
-        // Ensure per-session etag cache is loaded before lookup
         if Self.sessionRecordTypes.contains(type),
            let sessionId = Self.extractSessionId(from: recordName, type: type) {
             await MainActor.run { ensureSessionCacheLoaded(sessionId) }
         }
-        // Reuse cached server record (preserves etag) to avoid "record already exists" errors
         let record = serverRecordCache[recordID] ?? CKRecord(recordType: type, recordID: recordID)
 
         switch type {
@@ -43,15 +39,12 @@ extension CloudSyncEngine {
             record["modelId"] = session.modelId
             record["createdAt"] = session.createdAt
             record["updatedAt"] = session.updatedAt
-            // Sync additional session state
             let extras = await ChatStore.shared.getSessionExtras(id)
             record["memoryEnabled"] = extras.memoryEnabled ? 1 : 0
             record["modelBinding"] = extras.modelBinding
-            // pinnedAt: 0 = explicitly unpinned, nil = never set (old device), positive = pinned timestamp
             if let pinnedAt = session.pinnedAt {
                 record["pinnedAt"] = pinnedAt
             } else {
-                // Send 0 sentinel to propagate "not pinned" state
                 record["pinnedAt"] = Date(timeIntervalSince1970: 0)
             }
 
@@ -66,11 +59,9 @@ extension CloudSyncEngine {
             if let uiBoundary = marker.uiBoundarySortOrder {
                 record["uiBoundarySortOrder"] = uiBoundary
             }
-            // Legacy id field (pre-Phase A name). Send both for cross-version compat.
             if let bmId = marker.boundaryMessageId {
                 record["boundaryMessageId"] = bmId
             }
-            // Phase A: primary id-based boundary fields.
             if let fkmId = marker.firstKeptMessageId {
                 record["firstKeptMessageId"] = fkmId
             }
@@ -85,10 +76,8 @@ extension CloudSyncEngine {
             record["role"] = msg.role.rawValue
             record["createdAt"] = msg.createdAt
 
-            // Encode parts
             if let partsData = try? JSONEncoder().encode(msg.parts) {
                 let partsString = String(data: partsData, encoding: .utf8) ?? "[]"
-                // If >750KB, store as asset
                 if partsData.count > 750_000 {
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(msg.id)_parts.json")
                     try? partsData.write(to: tempURL)
@@ -108,7 +97,6 @@ extension CloudSyncEngine {
             record["updatedAt"] = await ChatStore.shared.messageUpdatedAt(id: id)
 
         case "SessionFile":
-            // id format: "sessionId:relativePath" (e.g. "ABC123:workspace/notes.md")
             let parts = id.split(separator: ":", maxSplits: 1)
             guard parts.count == 2 else { return nil }
             let sessionId = String(parts[0])
@@ -137,11 +125,10 @@ extension CloudSyncEngine {
 
             logger.info("[SkillSync] SEND begin: '\(skill.name)' id=\(id) version=\(skill.version) updatedAt=\(skill.updatedAt)")
 
-            // Skip if any file was modified within the last 60s (skill may still be installing).
             let isStable = await MainActor.run { SkillStore.shared.isSkillStable(id) }
             if !isStable {
                 logger.info("[SkillSync] SEND deferred: '\(skill.name)' has recently modified files — will retry next cycle")
-                return nil   // handled below: caller preserves dirty entry for Skill type
+                return nil
             }
 
             record["skillId"] = skill.id
@@ -152,9 +139,6 @@ extension CloudSyncEngine {
             record["isEnabled"] = skill.isEnabled ? 1 : 0
             record["installedAt"] = skill.installedAt
 
-            // Use the filesystem's max modification date if it's newer than the DB's
-            // updatedAt. This covers files created outside SkillStore (e.g. via iSH shell)
-            // that don't bump updatedAt in the DB.
             let fsMaxDate = await MainActor.run { SyncDirtyScanner.maxModDate(inSkill: id) }
             var effectiveUpdatedAt = skill.updatedAt
             if fsMaxDate > skill.updatedAt {
@@ -171,9 +155,6 @@ extension CloudSyncEngine {
                 logger.warning("[SkillSync] SEND warning: '\(skill.name)' has no SKILL.md content")
             }
 
-            // Pack all skill files (SKILL.md + scripts/references/assets) into a ZIP CKAsset
-            // [T-skill-zip-off-main] Built off the main thread and reused
-            // while the skill's files are unchanged (SkillZipPackager).
             let skillDir = await MainActor.run { SkillStore.shared.skillDirectoryURL(for: id) }
             if let zipURL = await SkillStore.skillZipFile(skillId: id, skillDir: skillDir) {
                 record["bundleAsset"] = CKAsset(fileURL: zipURL)
@@ -186,17 +167,6 @@ extension CloudSyncEngine {
             logger.info("[SkillSync] SEND ready: '\(skill.name)' record prepared for upload")
 
         case "ProviderConfig":
-            // Sync the provider config JSON (instances, model entries, groups, defaults).
-            //
-            // Upload filter: strip non-user-modified modelEntries before serializing
-            // for iCloud. API-truth entries (what the local `replaceEntries` fetched
-            // from each provider's API) are per-device and must not cross devices —
-            // letting them propagate produces ghost lists that disagree with what
-            // a local Refresh would produce. Only entries carrying actual user
-            // intent (custom additions, overrides, isHidden) are sent.
-            //
-            // The local on-disk `provider-config.json` is left untouched; we only
-            // re-serialize a filtered copy for the wire.
             let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
             let configURL = library.appendingPathComponent("PsycheChat/provider-config.json")
             guard let rawData = try? Data(contentsOf: configURL),
@@ -209,9 +179,7 @@ extension CloudSyncEngine {
             guard let data = try? JSONEncoder().encode(uploadConfig) else { return nil }
             let configJson = String(data: data, encoding: .utf8) ?? "{}"
             logger.info("[ModelList] buildCKRecord (upload): entries filtered \(beforeEntryCount) -> \(afterEntryCount) (dropped \(beforeEntryCount - afterEntryCount) API-truth entries)")
-            // Record hash so we can detect our own echo on receive
             Self.lastUploadedProviderConfigHash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            // If >750KB, store as asset
             if data.count > 750_000 {
                 let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("provider-config-sync.json")
                 try? data.write(to: tempURL)
@@ -220,21 +188,16 @@ extension CloudSyncEngine {
             } else {
                 record["configJson"] = configJson
             }
-            // Also export API keys as base64 so new devices get them immediately
-            // (iCloud Keychain sync can lag behind CloudKit by minutes/hours).
             record["secretsJson"] = Self.exportProviderSecrets(configJson: configJson)
             record["updatedAt"] = Date()
 
         case "EnvVar":
-            // Sync env var keys and base64-encoded values.
             let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
             let envURL = library.appendingPathComponent("PsycheChat/env-vars.json")
             guard let data = try? Data(contentsOf: envURL) else { return nil }
             let envJson = String(data: data, encoding: .utf8) ?? "[]"
-            // Record hash so we can detect our own echo on receive
             Self.lastUploadedEnvVarHash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             record["envVarsJson"] = envJson
-            // Also export env var values as base64 for immediate availability on new devices.
             record["envSecretsJson"] = Self.exportEnvVarSecrets(envJson: envJson)
             record["updatedAt"] = Date()
 

@@ -1,15 +1,7 @@
 import SwiftUI
 import SafariServices
 
-/// Minimal device-code login sheet for Kimi Code OAuth (RFC 8628). Presents the
-/// user code + verification URL while `KimiOAuthManager` polls the token
-/// endpoint in the background. Self-contained so the provider screens only need
-/// to present it — mirrors the state/error surface of the other OAuth flows.
-///
-/// Usage (once ProviderType.kimiCode is wired):
-///   .sheet(isPresented: $showKimiLogin) {
-///       KimiDeviceLoginSheet(instanceId: instance.id) { success in ... }
-///   }
+/// Minimal device-code login sheet for Kimi Code OAuth (RFC 8628).
 @available(iOS 16.0, *)
 struct KimiDeviceLoginSheet: View {
     let instanceId: String
@@ -78,16 +70,6 @@ struct KimiDeviceLoginSheet: View {
         }
         .interactiveDismissDisabled(phase == .starting)
         .onAppear { start() }
-        // [T-copilot-safari-cancels-poll] Same defect as the Copilot sheet, and
-        // the same fix. `presentSafari` presents on the TOP view controller,
-        // i.e. over this sheet, so opening the verification page covered the
-        // sheet, SwiftUI sent `onDisappear`, and the poll was cancelled at the
-        // precise moment the user left to authorize. Diagnosed on Copilot from a
-        // device log (a "polling START" line with no poll following it); this
-        // file has the identical structure, so it is corrected together rather
-        // than left as a known-broken twin.
-        //
-        // Real exits still cancel: `finish()` and `start()`'s retry.
         .onDisappear { }
     }
 
@@ -98,7 +80,6 @@ struct KimiDeviceLoginSheet: View {
             .foregroundStyle(PsycheColors.textSecondary)
             .multilineTextAlignment(.center)
 
-        // The user code — tap to copy.
         let codeShape = RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
         Button {
             UIPasteboard.general.string = userCode
@@ -149,7 +130,6 @@ struct KimiDeviceLoginSheet: View {
         loginTask = Task { @MainActor in
             do {
                 try await KimiOAuthManager.shared.login(instanceId: instanceId) { presentation in
-                    // Presentation callback fires once the device code is issued.
                     Task { @MainActor in
                         phase = .awaitingUser(userCode: presentation.userCode,
                                               url: presentation.verificationURL)
@@ -157,11 +137,9 @@ struct KimiDeviceLoginSheet: View {
                 }
                 if Task.isCancelled { return }
                 phase = .success
-                // Brief success flash, then dismiss.
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 finish(true)
             } catch is CancellationError {
-                // user cancelled — no error surface
             } catch {
                 if Task.isCancelled { return }
                 phase = .failed(error.localizedDescription)
@@ -171,16 +149,12 @@ struct KimiDeviceLoginSheet: View {
 
     private func finish(_ success: Bool) {
         loginTask?.cancel()
-        // [T-copilot-safari-cancels-poll] See the Copilot sheet: now that the
-        // poll survives Safari covering this sheet, authorization completes with
-        // Safari still on screen, so it has to be dismissed too.
         dismissPresentedSafari()
         onFinish(success)
         dismiss()
     }
 
     /// Dismiss the `SFSafariViewController` this sheet presented, if present.
-    /// Type-checked so an unrelated presentation is never torn down.
     private func dismissPresentedSafari() {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
@@ -193,10 +167,9 @@ struct KimiDeviceLoginSheet: View {
         }
     }
 
-    /// Open the verification page in an in-app SFSafariViewController — matching
-    /// how the other OAuth providers (Claude / Codex / Gemini) present their auth
-    /// pages, rather than jumping out to system Safari. Presented from the
-    /// top-most VC (which is this sheet) so it stacks over the login sheet.
+    /// Open the verification page in an in-app SFSafariViewController - matching how the other OAuth
+    /// providers (Claude / Codex / Gemini) present their auth pages, rather than jumping out to system
+    /// Safari.
     private func presentSafari(_ url: URL) {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,

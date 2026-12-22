@@ -1,15 +1,6 @@
 //
 //  FloatingMediaControls.swift
-//  Psyche - shared controls for the photo-library and camera bottom sheets
-//
-//  Every floating button, capsule and tag drawn over the media sheets uses
-//  Apple's native Liquid Glass on iOS 26 (`glassEffect(.regular.interactive(),
-//  in:)`, outside `MacOS27GlassWorkaround.isActive` and with Reduce
-//  Transparency off). Older systems / the workaround use `.ultraThinMaterial`
-//  with a hairline border and soft shadow; Reduce Transparency switches to an
-//  opaque elevated fill. The camera's `.onMedia` style adds a dark wash to the
-//  material fallback (and an opaque black fill under Reduce Transparency) so
-//  white glyphs stay legible over the live preview.
+//  Psyche
 //
 
 import SwiftUI
@@ -18,8 +9,8 @@ import SwiftUI
 enum FloatingGlassControlStyle: Equatable {
     /// Glass control resting on the photo-library sheet surface.
     case standard
-    /// Tinted primary action (Add, Open Settings); falls back to the solid
-    /// primary capsule on earlier systems, matching the home dock CTA.
+    /// Tinted primary action (Add, Open Settings); falls back to the solid primary capsule on earlier
+    /// systems, matching the home dock CTA.
     case prominent
     /// White-glyph control floating over the live camera preview.
     case onMedia

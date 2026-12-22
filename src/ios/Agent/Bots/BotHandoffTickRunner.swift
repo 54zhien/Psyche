@@ -20,9 +20,7 @@ import Foundation
 
 // MARK: - Timing Primitives
 
-/// Injectable timing primitives. Tests pass a fake `now` and a fake `sleep`
-/// (e.g. one that records the requested delay and returns immediately, or
-/// suspends on a gate to exercise kick/stop/cancellation).
+/// Injectable timing primitives.
 struct BotHandoffTickClock: Sendable {
     var now: @Sendable () -> TimeInterval
     var sleep: @Sendable (_ milliseconds: Int) async throws -> Void
@@ -46,23 +44,22 @@ struct BotHandoffTickClock: Sendable {
 
 // MARK: - Budget & Reports
 
-/// Limits for one tick session. All timeouts are wall-clock seconds.
+/// Limits for one tick session.
 struct BotHandoffTickBudget: Equatable, Sendable {
     /// Maximum handoffs the coordinator's advance step may act on in one tick.
     var maxActionsPerTick: Int
-    /// Absolute lifetime of a session from `start()`; when elapsed the loop
-    /// stops with `.sessionExpired`. `nil` never expires.
+    /// Absolute lifetime of a session from `start()`; when elapsed the loop stops with `.sessionExpired`.
+    /// `nil` never expires.
     var sessionExpiry: TimeInterval?
-    /// While the app is backgrounded, stop ticking once this many seconds
-    /// have elapsed since `enterBackground()`. Negative or `nil` = unlimited.
+    /// While the app is backgrounded, stop ticking once this many seconds have elapsed since
+    /// `enterBackground()`.
     var backgroundBudget: TimeInterval?
     /// While backgrounded, stop after this many ticks. `nil` = unlimited.
     var maxBackgroundTicks: Int?
-    /// Stop once the ledger has been idle for this many seconds. `0` stops
-    /// right after the first idle tick; `nil` keeps ticking hourly forever.
+    /// Stop once the ledger has been idle for this many seconds. `0` stops right after the first idle tick;
+    /// `nil` keeps ticking hourly forever.
     var idleStopAfter: TimeInterval?
-    /// Maximum ticks per session (tests use this for deterministic runs).
-    /// `nil` = unlimited.
+    /// Maximum ticks per session (tests use this for deterministic runs). `nil` = unlimited.
     var maxTicks: Int?
 
     static let standard = BotHandoffTickBudget()
@@ -84,8 +81,8 @@ struct BotHandoffTickBudget: Equatable, Sendable {
     }
 }
 
-/// What the coordinator did during one tick (counts only; the record rows are
-/// already persisted by the coordinator).
+/// What the coordinator did during one tick (counts only; the record rows are already persisted by the
+/// coordinator).
 struct BotHandoffTickAdvanceResult: Equatable, Sendable {
     /// Queued/resume handoffs dispatched or re-dispatched.
     var advanced: Int
@@ -157,11 +154,7 @@ struct BotHandoffTickState: Equatable, Sendable {
 
 // MARK: - Runner
 
-/// Actor-isolated scheduler. Exposes `start()`, `stop()`, `kick()`, and
-/// `tickOnce(now:)` so the coordinator and standalone tests can drive it
-/// deterministically. Reentrant `tickOnce` calls are skipped instead of
-/// overlapping; `stop()`/`start()` use a generation token so an old loop can
-/// never mutate the state of a newer session after resuming from a sleep.
+/// Actor-isolated scheduler.
 actor BotHandoffTickRunner {
     typealias LoadActive = @Sendable () async -> [BotHandoffRecord]
     typealias Advance = @Sendable (
@@ -205,8 +198,7 @@ actor BotHandoffTickRunner {
 
     // MARK: - Public control
 
-    /// Starts the adaptive loop. Idempotent while already running: the first
-    /// wait is the busy period (250ms), matching `handoff-ticks.ts start()`.
+    /// Starts the adaptive loop.
     func start(now: TimeInterval? = nil) {
         guard loopTask == nil else { return }
         let startedAt = now ?? clock.now()
@@ -226,9 +218,7 @@ actor BotHandoffTickRunner {
         loopTask = task
     }
 
-    /// Stops the loop and cancels any pending sleep. Safe to call repeatedly.
-    /// An in-flight tick may finish its awaited work but its result can no
-    /// longer write into a new session.
+    /// Stops the loop and cancels any pending sleep.
     func stop() {
         generation &+= 1
         kickPending = false
@@ -239,9 +229,8 @@ actor BotHandoffTickRunner {
         stopReason = .stoppedByCaller
     }
 
-    /// Mirrors `HandoffTicks.kick()`: when the loop is sleeping on a parked or
-    /// idle delay, wakes it immediately; during busy (delay <= 250ms) or while
-    /// a tick is running this is a no-op. Ignored before `start()`.
+    /// Mirrors `HandoffTicks.kick()`: when the loop is sleeping on a parked or idle delay, wakes it
+    /// immediately; during busy (delay <= 250ms) or while a tick is running this is a no-op.
     func kick() {
         guard loopTask != nil, !ticking else { return }
         let delay = lastScheduledDelayMs ?? BotHandoffPace.busy.tickIntervalMs
@@ -250,8 +239,7 @@ actor BotHandoffTickRunner {
         sleepTask?.cancel()
     }
 
-    /// Marks the app as backgrounded at `now` and resets the per-background
-    /// tick counter.
+    /// Marks the app as backgrounded at `now` and resets the per-background tick counter.
     func enterBackground(now: TimeInterval? = nil) {
         backgroundSince = now ?? clock.now()
         backgroundTicks = 0
@@ -263,8 +251,7 @@ actor BotHandoffTickRunner {
         backgroundTicks = 0
     }
 
-    /// Runs exactly one tick (tests and manual pumping). Reentrancy-safe: if a
-    /// tick is already awaited, returns a skipped report immediately.
+    /// Runs exactly one tick (tests and manual pumping).
     @discardableResult
     func tickOnce(now: TimeInterval? = nil) async -> BotHandoffTickReport {
         await performTick(now: now ?? clock.now())
@@ -283,8 +270,7 @@ actor BotHandoffTickRunner {
         )
     }
 
-    /// Awaits the current loop task (if any). Tests use this after `start()`
-    /// with a bounded budget to wait for a deterministic stop.
+    /// Awaits the current loop task (if any).
     func awaitCompletion() async {
         let task = loopTask
         await task?.value
@@ -425,8 +411,6 @@ actor BotHandoffTickRunner {
         let pace = BotHandoffLedger.pace(for: live)
         let advanceResult = await advance(live, now, budget)
 
-        // `stop()` or a restart bumps the generation: the awaited work may
-        // have finished, but its result must not leak into the new session.
         guard generation == startGeneration else {
             return BotHandoffTickReport(
                 tick: tickCount,

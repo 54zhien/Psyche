@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-session-skills-bulk-empty] [T-session-mcps-bulk-empty] The in-chat
-// per-session override sheets, "Skills in Session" and "MCPs in Session".
-//
-// Both had one top-left button whose title flipped between "Enable All" and
-// "Disable All" with the current state, so the user had to work out the state
-// to know what it would do; and iOS hides the navigation bar while the search
-// field is active, so the button was out of reach exactly when the list was
-// filtered. Both empty states were one grey line. Android's sheets have an
-// empty card with icon, title and subtitle. The two sheets now share
-// Views/Chat/AIChatView/SessionOverrideListParts.swift: two fixed buttons in
-// the section header, a footer stating the search scope, an empty card.
-//
-//   [1] SessionBulkToggleRules, compiled from the shipping file
-//   [2] the shared views
-//   [3] each sheet: uses the shared parts, keeps scope / draft / features
-//   [4] the keys cover every shipped locale
-//
-// Run: swift SessionOverrideSheetsTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

@@ -1,10 +1,6 @@
 //
 //  ChatColors.swift
-//  Psyche - chat page (AIChatView)
-//
-//  Design-system color names used by existing chat views.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI

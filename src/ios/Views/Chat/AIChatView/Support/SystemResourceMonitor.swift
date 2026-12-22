@@ -1,11 +1,6 @@
 //
 //  SystemResourceMonitor.swift
-//  Psyche - chat page (AIChatView)
-//
-//  SystemResourceMonitor: samples device CPU and app memory every 2 s for the
-//  tool sheets' resource readout (ToolLiveSheet).
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -23,14 +18,14 @@ import WebKit
 // MARK: - System Resource Monitor
 
 class SystemResourceMonitor: ObservableObject {
-    @Published var cpuUsage: Double = 0     // 0-100
-    @Published var memUsed: UInt64 = 0      // bytes
-    @Published var memTotal: UInt64 = 0     // bytes
+    @Published var cpuUsage: Double = 0
+    @Published var memUsed: UInt64 = 0
+    @Published var memTotal: UInt64 = 0
     private var timer: Timer?
     private var prevCPUTicks: (user: UInt32, system: UInt32, idle: UInt32, nice: UInt32)?
 
     func start() {
-        sampleCPU() // prime the previous ticks
+        sampleCPU()
         updateMemory()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             DispatchQueue.main.async {
@@ -70,8 +65,6 @@ class SystemResourceMonitor: ObservableObject {
     }
 
     private func updateMemory() {
-        // App memory: internal + compressed (excludes external mappings like mmap/IOKit)
-        // This matches Xcode's Memory Gauge more closely than phys_footprint
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { ptr in

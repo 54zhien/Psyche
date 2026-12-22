@@ -1,26 +1,7 @@
-// [Psyche#277] Hardware-keyboard Ctrl+key in the terminal.
 //
-// Report: on an iPad with a physical keyboard, typing into the Psyche terminal
-// works but every Control combination (Ctrl+C, Ctrl+D, Ctrl+Z, ...) does
-// nothing.
+//  PhysicalKeyboardControlKeyTests.swift
+//  Psyche
 //
-// Root cause, in TerminalKeyInputView (src/ios/iSH/Terminal/TerminalInputView.swift):
-//   * pressesBegan handled arrows/Tab/Esc/F-keys and sent every other press to
-//     super, i.e. into the text-input system, which inserts nothing for a Ctrl
-//     combination and drops it;
-//   * the keyCommands fallback computed `ascii - 'a' + 1`, a UInt8 subtraction
-//     that traps for upper-case input (Caps Lock);
-//   * no mapping at all for the non-letter control keys ([ \ ] ^ _ @ ?).
-//
-//   A. The shipping mapper (TerminalControlKeyMapper), compiled out of the
-//      source file and exercised: letters in both cases, symbols, digits, and
-//      keys that must NOT be mapped.
-//   B. Source invariants: pressesBegan intercepts Ctrl before super and skips
-//      Cmd; both paths go through the deduping emitControlCode; the old
-//      underflowing subtraction is gone from handleCtrlKey; ended/cancelled are
-//      symmetric.
-//
-// Standalone: `swift PhysicalKeyboardControlKeyTests.swift` (needs swiftc).
 
 import Foundation
 
@@ -54,8 +35,6 @@ let mapperSrc = between(file, "// [Psyche#277] BEGIN control-key-mapper",
 check("mapper found between markers", mapperSrc != nil)
 
 if let mapperSrc {
-    // Each probe prints `<key>=<code or nil>`; keys are written as unicode
-    // scalars so spaces and backslashes survive the round trip.
     let probes: [String] = ["a", "c", "d", "z", "A", "C", "D", "Z", "l", "e",
                             "@", "2", "[", "3", "\\", "4", "]", "5", "^", "6",
                             "_", "-", "/", "7", "?", "8",
@@ -110,13 +89,11 @@ if let mapperSrc {
         check("\(why): '\(p == " " ? "space" : p)' -> \(code.map { String(format: "0x%02X", $0) } ?? "nil") (got \(got[key(p)] ?? "?"))",
               got[key(p)] == want)
     }
-    // Letters, both cases — the upper-case rows are the ones the old code trapped on.
     expect("a", 0x01, "Ctrl+A line start"); expect("c", 0x03, "Ctrl+C SIGINT")
     expect("d", 0x04, "Ctrl+D EOF");        expect("z", 0x1A, "Ctrl+Z SIGTSTP")
     expect("e", 0x05, "Ctrl+E line end");   expect("l", 0x0C, "Ctrl+L clear")
     expect("A", 0x01, "upper-case A");      expect("C", 0x03, "upper-case C (Caps Lock)")
     expect("D", 0x04, "upper-case D");      expect("Z", 0x1A, "upper-case Z")
-    // Symbols and their xterm digit aliases.
     expect("@", 0x00, "NUL");  expect("2", 0x00, "NUL via 2")
     expect("[", 0x1B, "ESC");  expect("3", 0x1B, "ESC via 3")
     expect("\\", 0x1C, "FS");  expect("4", 0x1C, "FS via 4")
@@ -125,7 +102,6 @@ if let mapperSrc {
     expect("_", 0x1F, "US");   expect("-", 0x1F, "US via -")
     expect("/", 0x1F, "US via /"); expect("7", 0x1F, "US via 7")
     expect("?", 0x7F, "DEL");  expect("8", 0x7F, "DEL via 8")
-    // Must pass through to UIKit.
     expect(" ", nil, "Ctrl+Space left to iPadOS input-source switching")
     expect("1", nil, "unmapped digit"); expect("9", nil, "unmapped digit")
     expect("0", nil, "unmapped digit"); expect("=", nil, "unmapped symbol")

@@ -1,25 +1,7 @@
-// Tests for [T-ios-anthropic-boundary-pairing] — the two self-healing passes
-// AnthropicAgentProvider.convertMessages runs on EVERY outbound payload:
 //
-//   * injectMissingToolResults (04db20f01): a tool_use not answered in the
-//     very next user message gets a synthetic error tool_result spliced in
-//     right after its assistant turn — Anthropic 400s on
-//     `tool_use ids were found without tool_result blocks immediately after`.
-//   * stripOrphanToolResults (60b4603f0): a tool_result whose tool_use_id is
-//     not in the most recent assistant turn is dropped — Anthropic 400s on
-//     `unexpected tool_use_id … no corresponding tool_use block`.
+//  AnthropicConvertMessagesPairingTests.swift
+//  Psyche
 //
-// The point being protected: these run INSIDE convertMessages, i.e. on the
-// exact snapshot each request is built from. The startup-time orphan sweep
-// in runAgentLoop only sees the history as it was when the loop began; a
-// fallback re-send that re-snapshots a half-finished turn must still be
-// healed, or the second model gets the 400 the first one caused.
-//
-// Ported verbatim (minus logging) from
-// src/ios/Providers/Anthropic/AnthropicAgentProvider.swift (~572 / ~632);
-// section [4] re-reads the source so the copy cannot drift. Standalone
-// (`swift AnthropicConvertMessagesPairingTests.swift`) because the app cannot
-// link for a simulator.
 
 import Foundation
 
@@ -118,8 +100,8 @@ func stripOrphanToolResults(_ messages: [AgentMessage]) -> [AgentMessage] {
     return result.filter { !$0.parts.isEmpty }
 }
 
-/// convertMessages' pipeline, in its shipping order: inject first so anything
-/// it adds is then validated by strip.
+/// convertMessages' pipeline, in its shipping order: inject first so anything it adds is then validated
+/// by strip.
 func heal(_ messages: [AgentMessage]) -> [AgentMessage] {
     stripOrphanToolResults(injectMissingToolResults(messages))
 }
@@ -142,9 +124,9 @@ func syntheticIds(_ h: [AgentMessage]) -> [String] {
         if case .toolResult(let id, _, let c, let e) = $0, e, c == syntheticText { return id }; return nil
     } }
 }
-/// Anthropic's rule, as a checkable predicate: every assistant tool_use is
-/// answered by a tool_result in the IMMEDIATELY following user message, and
-/// every tool_result answers a tool_use in the most recent assistant message.
+/// Anthropic's rule, as a checkable predicate: every assistant tool_use is answered by a tool_result in
+/// the IMMEDIATELY following user message, and every tool_result answers a tool_use in the most recent
+/// assistant message.
 func anthropicPaired(_ h: [AgentMessage]) -> Bool {
     var live: Set<String> = []
     for (i, m) in h.enumerated() {
@@ -172,13 +154,9 @@ func anthropicPaired(_ h: [AgentMessage]) -> Bool {
 
 print("\n[1] fallback re-send: history gained a dangling tool_use after the loop started")
 do {
-    // First request: clean. The loop's startup sweep saw this and found nothing.
     let firstSend = [user("list the files"), calls(["toolu_1"]), results(["toolu_1"]), assistant("3 files.")]
     checkEq("clean history passes through untouched", heal(firstSend), firstSend)
 
-    // Mid-run the model called a tool, the stream died, and the group fell
-    // back to another model. The fallback re-snapshots the history — which now
-    // ends on an unanswered tool_use — and convertMessages sees THAT.
     let fallbackSnapshot = firstSend + [user("now delete them"), calls(["toolu_2"])]
     let out = heal(fallbackSnapshot)
     checkEq("a synthetic tool_result for toolu_2 is in the request body", syntheticIds(out), ["toolu_2"])
@@ -189,8 +167,6 @@ do {
     check("the caller's snapshot is a value copy — untouched",
           fallbackSnapshot.last == calls(["toolu_2"]))
 
-    // Same dangle, but the user had already typed again: the placeholder is
-    // PREPENDED to that user message so tool_result still leads it.
     let typedAfter = firstSend + [calls(["toolu_3"]), user("still there?")]
     let out2 = heal(typedAfter)
     checkEq("no extra message when a user message already follows", out2.count, typedAfter.count)
@@ -199,7 +175,6 @@ do {
     check("the user's text is preserved after it", out2.last?.parts.last == .text("still there?"))
     check("adjacency rule holds", anthropicPaired(out2))
 
-    // A result two messages later does NOT count (Anthropic only looks one ahead).
     let lateResult = [calls(["toolu_4"]), user("wait"), results(["toolu_4"])]
     let out3 = heal(lateResult)
     checkEq("late result: synthetic is injected for toolu_4", syntheticIds(out3), ["toolu_4"])
@@ -211,25 +186,20 @@ do {
 
 print("\n[2] tool_result with no matching tool_use → not in the request body")
 do {
-    // Compaction sliced the tool_use away but the result survived.
     let h = [user("hi"), results(["toolu_gone"]), assistant("ok")]
     let out = heal(h)
     check("orphan result is stripped", !resultIds(out).contains("toolu_gone"))
     checkEq("the emptied user message is dropped (empty content is a 400)", out, [user("hi"), assistant("ok")])
 
-    // The id must match the MOST RECENT assistant turn, not any earlier one.
     let stale = [calls(["a"]), results(["a"]), assistant("done"), results(["a"])]
     let out2 = heal(stale)
     checkEq("a second result for an already-consumed id is an orphan", resultIds(out2), ["a"])
 
-    // A result that matches a tool_use from an earlier assistant turn (with an
-    // intervening assistant) is an orphan too.
     let crossed = [calls(["x"]), results(["x"]), assistant("…"), user("more"), calls(["y"]), results(["y", "x"])]
     let out3 = heal(crossed)
     checkEq("cross-turn id is stripped, current-turn result kept", resultIds(out3), ["x", "y"])
     check("adjacency rule holds", anthropicPaired(out3))
 
-    // Mixed message: only the orphan part is removed, the user's text stays.
     let mixed = [user("hi"), AgentMessage(role: .user, parts: [.toolResult(id: "ghost", name: "t", content: "?", isError: false), .text("keep me")])]
     checkEq("text next to an orphan result survives", heal(mixed).last?.parts, [.text("keep me")])
 }
@@ -238,27 +208,19 @@ do {
 
 print("\n[3] inject then strip")
 do {
-    // Late-arriving results across consecutive user messages are all kept:
-    // the live set is consumed per id, not cleared per user message.
     let split = [calls(["a", "b"]), results(["a"]), AgentMessage(role: .user, parts: [.text("hurry"), .toolResult(id: "b", name: "t", content: "late", isError: false)])]
     let out = heal(split)
-    // inject: `b` is not in the immediately-following user message → synthetic
-    // prepended there; strip: the real late `b` is then a duplicate → dropped.
     checkEq("synthetic for the id missing from the next message", syntheticIds(out), ["b"])
     checkEq("real late result for b is dropped as a duplicate", resultIds(out), ["b", "a"])
     check("adjacency rule holds", anthropicPaired(out))
 
-    // Synthetic results survive the strip pass (they are validated by it).
     let dangling = [calls(["p", "q"]), results(["p"])]
     let out2 = heal(dangling)
     checkEq("injected placeholder survives stripping", syntheticIds(out2), ["q"])
     checkEq("ordering: placeholder first, then the real result", resultIds(out2), ["q", "p"])
 
-    // The pipeline is a fixed point.
     check("healing is idempotent", heal(out) == out && heal(out2) == out2)
 
-    // Random-ish sweep: every combination of {answered, dangling, orphan,
-    // duplicate} ends paired.
     var unpaired = 0
     let shapes: [[AgentMessage]] = [
         [calls(["1"]), user("t"), calls(["2"]), results(["1", "2"])],

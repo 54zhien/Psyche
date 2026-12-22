@@ -1,28 +1,12 @@
 //
 //  SubAgentRunDetail.swift
-//  Psyche - chat page (AIChatView)
-//
-//  [T-subagent-detail-rich] What the sub agent detail card (HelperDetailCard,
-//  in the "Psyche Computer" sheet) shows beyond status and model: the task it
-//  was given, how much it has done (tool calls, turns, tokens, time against
-//  its budget), its recent tool calls and what it last said - plus Stop and a
-//  course correction while it runs.
-//
-//  Nothing here is invented or estimated. Every figure is read from data the
-//  app already holds: the delegation's own arguments (the parent block's tool
-//  input), the sub agent's session (its tool blocks and token counters) and,
-//  while the app has not been restarted, the job registry's start / finish
-//  times. A fact that cannot be read is left out, not shown as a dash.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
 import UIKit
 
 // BEGIN SubAgentRunDigest
-// Pure (values in, values out): PsycheTests/Standalone/SubAgentRunDigestTests
-// compiles this block as it ships.
 
 /// What a sub agent's session says about the run so far.
 struct SubAgentRunDigest: Equatable {
@@ -100,8 +84,7 @@ struct SubAgentRunDigest: Equatable {
     }
 }
 
-/// The arguments a delegation was started with, as the parent's tool call
-/// recorded them.
+/// The arguments a delegation was started with, as the parent's tool call recorded them.
 struct SubAgentTaskArgs: Equatable {
     var task = ""
     var context = ""
@@ -112,8 +95,8 @@ struct SubAgentTaskArgs: Equatable {
     var progressReport: String?
     var agent: String?
 
-    /// nil when `json` is not the arguments of a delegation (a control call
-    /// - status / cancel / steer - carries no task).
+    /// nil when `json` is not the arguments of a delegation (a control call - status / cancel / steer -
+    /// carries no task).
     static func parse(_ json: String?) -> SubAgentTaskArgs? {
         guard let json, let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -137,9 +120,8 @@ struct SubAgentTaskArgs: Equatable {
 
 /// The run's wall-clock allowance.
 enum SubAgentTimeBudget {
-    /// The minutes actually granted: what the run's own start record says,
-    /// else what was asked for, clamped the way the runner clamps it; nil
-    /// when neither is known (no number is made up).
+    /// The minutes actually granted: what the run's own start record says, else what was asked for, clamped
+    /// the way the runner clamps it; nil when neither is known (no number is made up).
     static func minutes(recorded: Int?, requested: Int?, hasArgs: Bool,
                         defaultMinutes: Int, maxMinutes: Int) -> Int? {
         if let recorded, recorded > 0 { return recorded }
@@ -152,8 +134,8 @@ enum SubAgentTimeBudget {
         TimeInterval(budgetMinutes * 60) - now.timeIntervalSince(startedAt)
     }
 
-    /// "8m left", "45s left", or nil once nothing is left (the run is being
-    /// asked to wrap up; "0s left" would only look like a broken counter).
+    /// "8m left", "45s left", or nil once nothing is left (the run is being asked to wrap up; "0s left"
+    /// would only look like a broken counter).
     static func remainingLabel(_ seconds: TimeInterval) -> (minutes: Int, seconds: Int)? {
         guard seconds >= 1 else { return nil }
         let s = Int(seconds)
@@ -163,8 +145,7 @@ enum SubAgentTimeBudget {
 
 /// Long text shown short first.
 enum SubAgentTextPreview {
-    /// Whether `text` needs a "Show more": more lines or characters than fit
-    /// the collapsed block.
+    /// Whether `text` needs a "Show more": more lines or characters than fit the collapsed block.
     static func isLong(_ text: String, lines: Int = 4, characters: Int = 220) -> Bool {
         if text.count > characters { return true }
         return text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count > lines
@@ -215,9 +196,8 @@ extension SubAgentRunDigest {
     }
 }
 
-/// When the run started and ended, for as long as the app remembers: the job
-/// registry is in memory, so after a restart these are nil and the card shows
-/// the elapsed time the result recorded instead.
+/// When the run started and ended, for as long as the app remembers: the job registry is in memory, so
+/// after a restart these are nil and the card shows the elapsed time the result recorded instead.
 struct SubAgentRunClock: Equatable {
     var startedAt: Date?
     var finishedAt: Date?
@@ -233,20 +213,12 @@ struct SubAgentRunClock: Equatable {
             clock.finishedAt = job.finishedAt
             clock.jobIsLive = job.state == .running || job.state == .pending
         }
-        // The parent block's own start stamp covers a run with no job left.
         if clock.startedAt == nil { clock.startedAt = block.toolStartTime }
         return clock
     }
 }
 
-/// [T-subagent-detail-rich] A course correction typed by the user in the
-/// detail card.
-///
-/// The same delivery the parent model's `steer` action uses (HelperRunner):
-/// the message waits in the child's queue and is read at its next turn, so a
-/// tool call in flight is not interrupted; a child that is between turns is
-/// nudged to take one. Marked as coming from the user, because the child is
-/// otherwise told every correction comes from the delegating agent.
+/// A course correction typed by the user in the detail card.
 @MainActor
 enum SubAgentUserSteer {
     /// False when there is nothing live to steer.
@@ -269,8 +241,7 @@ enum SubAgentUserSteer {
 
 // MARK: - Summary chips
 
-/// A row of small facts under the header: tool calls, their outcome, turns,
-/// tokens, time left. Wraps onto more lines on a narrow screen.
+/// A row of small facts under the header: tool calls, their outcome, turns, tokens, time left.
 struct SubAgentStatChips: View {
     let digest: SubAgentRunDigest
     /// Seconds left of the time budget while the run is live.
@@ -318,8 +289,6 @@ struct SubAgentStatChips: View {
             PsycheIconView(systemName: symbol, size: 11, fallbackWeight: .semibold)
                 .foregroundStyle(tint ?? PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
-            // Proportional with fixed-width digits: a monospaced face spread
-            // "6 次工具调用" out with double-width gaps around the number.
             Text(text)
                 .font(PsycheTypography.labelSmall.weight(.medium))
                 .monospacedDigit()
@@ -429,8 +398,7 @@ struct SubAgentCollapsibleText: View {
 
 // MARK: - Task card
 
-/// What the sub agent was asked to do: the task, and the extra context when
-/// the delegation carried any.
+/// What the sub agent was asked to do: the task, and the extra context when the delegation carried any.
 struct SubAgentTaskCard: View {
     let args: SubAgentTaskArgs
 
@@ -452,8 +420,7 @@ struct SubAgentTaskCard: View {
 
 // MARK: - Tool timeline
 
-/// The sub agent's most recent tool calls, newest first, and how its calls
-/// split across tools.
+/// The sub agent's most recent tool calls, newest first, and how its calls split across tools.
 struct SubAgentToolTimelineCard: View {
     let digest: SubAgentRunDigest
     var limit = 8
@@ -647,10 +614,7 @@ struct SubAgentActionsCard: View {
 
     private var isBlank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    /// The same two steps as the Stop control on the block in the transcript
-    /// (HelperBlockView): through the registry, which also stops the sibling
-    /// set and drops the "cancelled" callback; and the loop itself when no
-    /// job is left behind it.
+    /// The same two steps as the Stop control on the block in the transcript (HelperBlockView).
     private func stop() {
         let stopped = AgentJobRegistry.shared.stopSubAgentByUser(
             childSessionId: childSessionId, reason: "user stopped this sub agent")

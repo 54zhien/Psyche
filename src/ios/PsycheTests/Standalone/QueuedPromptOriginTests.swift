@@ -1,30 +1,12 @@
-// [T24] Queued-prompt origin policy: a USER follow-up interrupts the running
-// plan at the next tool boundary, a PROGRAMMATIC job result waits for the loop
-// to converge, a programmatic prompt never touches the composer draft, and the
-// #579 interrupt note reaches the model without ever being shown.
-// [T-bridge-to-reminder] The note used to be an assistant "bridge" row; the
-// model learned to say it, so it is now a <system-reminder> part at the end of
-// the queued user message, and old bridge rows are hidden, kept out of
-// requests, and stripped when the model echoes them.
 //
-// Pins:
-//   d172f9acd  job results wait for the loop to converge (QueuedPrompt.deferUntilIdle,
-//              QueueInterrupt trigger = "at least one NON-deferred prompt")
-//   9f608639a  bridge wording extended to hint the model to resume the prior task
-//   4688e3168 / 1ad38e0cf  the Android ports this is the iOS counterpart of
-//   issues #201, #279
+//  QueuedPromptOriginTests.swift
+//  Psyche
 //
-// Standalone (`swift QueuedPromptOriginTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run. Sections [1]-[4] exercise
-// logic ported verbatim from the view model (file:line cited at each port);
-// section [5] re-reads the shipping sources so the copies cannot drift.
 
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -35,8 +17,8 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -53,9 +35,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -85,8 +67,6 @@ func knownGap(_ label: String, _ holds: Bool) {
 }
 
 // MARK: - Ported: origin → queue semantics
-// AIChatViewModel+ProgrammaticPrompt.swift:31-46 (ProgrammaticPromptOrigin)
-// AIChatViewModel+ProgrammaticPrompt.swift:134-135 (`gentle` = .job only)
 
 enum ProgrammaticPromptOrigin: Equatable {
     case cli
@@ -100,7 +80,6 @@ func deferUntilIdle(for origin: ProgrammaticPromptOrigin) -> Bool {
     return gentle
 }
 
-// AIChatViewModel+Misc.swift:69-100 (enqueuePrompt) — the parts that matter here.
 struct QueuedPrompt: Equatable {
     let id = UUID()
     let text: String
@@ -108,7 +87,6 @@ struct QueuedPrompt: Equatable {
     var deferUntilIdle: Bool = false
 }
 
-// AIChatViewModel.swift:7273 — the QueueInterrupt trigger at a tool-close boundary.
 func queueInterruptFires(_ promptQueue: [QueuedPrompt]) -> Bool {
     promptQueue.contains(where: { !$0.deferUntilIdle })
 }
@@ -122,7 +100,6 @@ struct ComposerState {
 }
 
 /// Verbatim port of the state transitions in enqueuePrompt (Misc.swift:69-100).
-/// Returns false when the guard declined the prompt.
 @discardableResult
 func enqueuePrompt(_ s: inout ComposerState, deferUntilIdle: Bool = false,
                    overrideText: String? = nil) -> Bool {
@@ -139,7 +116,6 @@ func enqueuePrompt(_ s: inout ComposerState, deferUntilIdle: Bool = false,
 }
 
 // MARK: - Ported: the bridge
-// ChatStore.swift:427-454 (RawMessage.internalBridgeText / isInternalBridgeText / isInternalBridge)
 
 enum Bridge {
     static let internalBridgeText =
@@ -152,10 +128,10 @@ enum Bridge {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return internalBridgeTexts.contains { trimmed == $0 }
     }
-    /// ChatStoreModels.swift — RawMessage.queuedInterruptReminderText.
+    /// ChatStoreModels.swift - RawMessage.queuedInterruptReminderText.
     static let queuedInterruptReminderText =
         "<system-reminder>This note is from the system, not something the user wrote. The user sent the message above while you were in the middle of a task. Decide from that message and the conversation so far whether the earlier task should continue; do not forget or abandon it unless the user explicitly asks you to stop or the message makes clear it is no longer needed. Do not repeat or mention this note.</system-reminder>"
-    /// ChatStoreModels.swift — RawMessage.strippingInternalBridgeEcho.
+    /// ChatStoreModels.swift - RawMessage.strippingInternalBridgeEcho.
     static func strippingInternalBridgeEcho(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         for bridge in internalBridgeTexts where trimmed.hasPrefix(bridge) {
@@ -180,7 +156,7 @@ struct AgentMessage: Equatable {
     }
 }
 
-/// ChatMessage.isInternalBridge (ChatModels.swift:154-163) — the UI row shape.
+/// ChatMessage.isInternalBridge (ChatModels.swift:154-163) - the UI row shape.
 struct UIMessage: Equatable {
     var role: Role
     var content: String
@@ -196,16 +172,15 @@ struct UIMessage: Equatable {
 }
 
 /// applySnapshot in Agent/MessageList/CollectionViewMessageListV3/Coordinator/
-/// MessageListV3Coordinator+Snapshot.swift — the single UI-collection sink filter.
+/// MessageListV3Coordinator+Snapshot.swift - the single UI-collection sink filter.
 func uiSink(_ rawMessages: [UIMessage]) -> [UIMessage] {
     rawMessages.contains(where: { $0.isInternalBridge })
         ? rawMessages.filter { !$0.isInternalBridge }
         : rawMessages
 }
 
-/// AIChatViewModel+Persistence.swift:300-325 — loadSession's split: every raw
-/// row goes to loadedHistory; the bridge and tool-result-only rows produce no
-/// UI message.
+/// AIChatViewModel+Persistence.swift:300-325 - loadSession's split: every raw row goes to
+/// loadedHistory; the bridge and tool-result-only rows produce no UI message.
 func loadSession(_ rows: [AgentMessage]) -> (history: [AgentMessage], ui: [UIMessage]) {
     var history: [AgentMessage] = []
     var ui: [UIMessage] = []
@@ -219,9 +194,7 @@ func loadSession(_ rows: [AgentMessage]) -> (history: [AgentMessage], ui: [UIMes
     return (history, ui)
 }
 
-/// AIChatViewModel+PromptQueue.swift — injectQueuedPromptsAsNewTurn: when the
-/// tail is a user row (a tool_result: the user interrupted between two tool
-/// steps) the note goes at the END of the queued message; no assistant row.
+/// AIChatViewModel+PromptQueue.swift - injectQueuedPromptsAsNewTurn.
 func injectQueuedPrompt(_ history: inout AgentMessage, into agentHistory: inout [AgentMessage]) {
     if agentHistory.last?.role == .user {
         history.parts.append(.text(Bridge.queuedInterruptReminderText))
@@ -229,7 +202,7 @@ func injectQueuedPrompt(_ history: inout AgentMessage, into agentHistory: inout 
     agentHistory.append(history)
 }
 
-/// AIChatViewModel+Persistence.swift — droppingLegacyBridgeRows.
+/// AIChatViewModel+Persistence.swift - droppingLegacyBridgeRows.
 func droppingLegacyBridgeRows(_ history: [AgentMessage]) -> [AgentMessage] {
     func isBridgePart(_ part: Part) -> Bool {
         if case .text(let s) = part { return Bridge.isInternalBridgeText(s) }
@@ -251,7 +224,7 @@ func reorderUserContent(_ m: AgentMessage) -> AgentMessage {
     return AgentMessage(role: .user, parts: results + rest)
 }
 
-/// AnthropicAgentProvider.swift:686 — mergeConsecutiveSameRole, reduced to roles + parts.
+/// AnthropicAgentProvider.swift:686 - mergeConsecutiveSameRole, reduced to roles + parts.
 func mergeConsecutiveSameRole(_ messages: [AgentMessage]) -> [AgentMessage] {
     var out: [AgentMessage] = []
     for m in messages {
@@ -266,10 +239,8 @@ func mergeConsecutiveSameRole(_ messages: [AgentMessage]) -> [AgentMessage] {
 
 // MARK: - A tiny replay of the agent loop's two injection sites
 
-/// Simulates one turn whose plan has `plannedTools` tool calls. `arrivals`
-/// maps "after tool N closes" → the prompt that lands then. Returns the number
-/// of tools that actually ran before the queued prompt started its own turn,
-/// and where the injection happened.
+/// Simulates one turn whose plan has `plannedTools` tool calls. `arrivals` maps "after tool N closes" →
+/// the prompt that lands then.
 enum InjectionSite: Equatable { case toolClose(afterTool: Int), finishBranch, none }
 func replayTurn(plannedTools: Int, arrivals: [Int: QueuedPrompt]) -> (toolsRun: Int, site: InjectionSite) {
     var queue: [QueuedPrompt] = []
@@ -277,10 +248,8 @@ func replayTurn(plannedTools: Int, arrivals: [Int: QueuedPrompt]) -> (toolsRun: 
     for tool in 1...plannedTools {
         toolsRun = tool
         if let p = arrivals[tool] { queue.append(p) }
-        // AIChatViewModel.swift:7273 — checked right after the tool call closes.
         if queueInterruptFires(queue) { return (toolsRun, .toolClose(afterTool: tool)) }
     }
-    // AIChatViewModel.swift:6993 — the finish branch drains whatever is queued.
     return (toolsRun, queue.isEmpty ? .none : .finishBranch)
 }
 
@@ -302,19 +271,14 @@ check("empty queue never interrupts", queueInterruptFires([]), false)
 
 print("\n[2] Replayed loop: where the queued prompt lands")
 do {
-    // USER follow-up arrives after tool 2 of a 5-tool plan → the plan is
-    // abandoned at that boundary and the prompt gets its own turn.
     let r = replayTurn(plannedTools: 5, arrivals: [2: userPrompt])
     checkEq("USER: injected at the tool-close boundary", r.site, .toolClose(afterTool: 2))
     checkEq("USER: the remaining 3 planned tools are abandoned", r.toolsRun, 2)
 
-    // The 15:53 device run: a helper result arrives while the parent's own
-    // shell plan is mid-flight. Pre-d172f9acd this abandoned the plan.
     let j = replayTurn(plannedTools: 5, arrivals: [2: jobPrompt])
     checkEq("PROGRAMMATIC: held until the finish branch", j.site, .finishBranch)
     checkEq("PROGRAMMATIC: every planned tool still runs", j.toolsRun, 5)
 
-    // Pre-fix trigger ("queue is non-empty") would have interrupted here.
     let preFixFires = ![jobPrompt].isEmpty
     check("PRE-FIX: a non-empty queue interrupted regardless of origin", preFixFires)
 
@@ -331,15 +295,9 @@ do {
           enqueuePrompt(&s, deferUntilIdle: true, overrideText: "helper finished"))
     checkEq("the queued text is the override, not the draft", s.promptQueue.last?.text, "helper finished")
     checkEq("inputText survives untouched", s.inputText, "half-typed sentence")
-    // The spec (and Android 1ad38e0cf) wants staged attachments to stay in the
-    // composer for a non-user prompt. iOS deliberately shares `attachments`
-    // with the CLI/Shortcut staging path (ProgrammaticPrompt.swift:121-124),
-    // so enqueuePrompt still takes AND clears them for every origin — a job
-    // result landing while files are staged walks off with them.
     knownGap("a job-origin prompt must not take the composer's staged attachments (expected: attachments still [\"photo.jpg\"], queued prompt carries none)",
              s.attachments == ["photo.jpg"] && s.promptQueue.last?.attachments.isEmpty == true)
 
-    // The user's own tap: draft is consumed, that is the one clearing case.
     var u = ComposerState(inputText: "  send this  ", attachments: ["a.png"], isProcessing: true)
     check("composer enqueue is accepted", enqueuePrompt(&u))
     checkEq("composer text is trimmed into the prompt", u.promptQueue.last?.text, "send this")
@@ -347,7 +305,6 @@ do {
     checkEq("composer attachments travel with the prompt", u.promptQueue.last?.attachments, ["a.png"])
     checkEq("composer attachments are cleared", u.attachments, [])
 
-    // The guard: enqueue is only for a busy loop.
     var idle = ComposerState(inputText: "x", attachments: [], isProcessing: false)
     check("idle vm declines enqueue (send() owns that path)", enqueuePrompt(&idle), false)
     var empty = ComposerState(inputText: "   ", attachments: [], isProcessing: true)
@@ -371,9 +328,6 @@ do {
     check("ordinary assistant text is NOT a bridge",
           AgentMessage(role: .assistant, parts: [.text("(Interrupted…) something else")]).isInternalBridge, false)
 
-    // Injection at a tool-close boundary: tail is user(tool_result).
-    // [T-bridge-to-reminder] No assistant bridge any more: the note rides at
-    // the end of the queued message.
     var hist: [AgentMessage] = [
         AgentMessage(role: .user, parts: [.text("run the sync")]),
         AgentMessage(role: .assistant, parts: [.toolUse("shell_execute")]),
@@ -390,14 +344,11 @@ do {
           && Bridge.queuedInterruptReminderText.hasSuffix("</system-reminder>")
           && Bridge.queuedInterruptReminderText.contains("not something the user wrote")
           && Bridge.queuedInterruptReminderText.contains("Do not repeat or mention this note."))
-    // Anthropic folds the two user rows into one, tool_result first, then the
-    // user's text, then the note — the tool_result row itself is untouched.
     let merged = mergeConsecutiveSameRole(hist).map(reorderUserContent)
     checkEq("Anthropic: one user turn, tool_result first, text, then the note",
             merged.last?.parts, [.toolResult("ok"), .text("how is it going?"), .text(Bridge.queuedInterruptReminderText)])
     checkEq("…and the tool_result row in history is unchanged", hist[2].parts, [.toolResult("ok")])
 
-    // Finish-branch injection: tail is already an assistant reply → no note.
     var finished: [AgentMessage] = [
         AgentMessage(role: .user, parts: [.text("hi")]),
         AgentMessage(role: .assistant, parts: [.text("done")]),
@@ -406,7 +357,6 @@ do {
     injectQueuedPrompt(&q2, into: &finished)
     checkEq("assistant tail → no note", finished.last?.parts, [.text("next")])
 
-    // Legacy rows from older builds: hidden in the UI, kept out of requests.
     let legacy: [AgentMessage] = [
         AgentMessage(role: .user, parts: [.text("run the sync")]),
         AgentMessage(role: .assistant, parts: [.toolUse("shell_execute")]),
@@ -431,7 +381,6 @@ do {
             outbound[2...3].map(\.role), [.user, .user])
     checkEq("request: nothing else is touched", droppingLegacyBridgeRows(hist), hist)
 
-    // Echo guard: the model writing a bridge itself.
     checkEq("echo: exactly a bridge → empty", Bridge.strippingInternalBridgeEcho(Bridge.internalBridgeText), "")
     checkEq("echo: old wording too", Bridge.strippingInternalBridgeEcho("  " + Bridge.internalBridgeTexts[1] + "\n"), "")
     checkEq("echo: bridge then real text → the real text",
@@ -439,7 +388,6 @@ do {
     checkEq("echo: ordinary text → untouched (nil)", Bridge.strippingInternalBridgeEcho("(Interrupted…) something else"), nil)
     checkEq("echo: a bridge quoted mid-reply is not an echo", Bridge.strippingInternalBridgeEcho("He said " + Bridge.internalBridgeText), nil)
 
-    // UI sink: every other path that pushes into the list is filtered too.
     let leaked: [UIMessage] = [
         UIMessage(role: .user, content: "run the sync"),
         UIMessage(role: .assistant, content: Bridge.internalBridgeText),
@@ -483,16 +431,12 @@ if [pp, vm, misc, store, models, cv3, persist].contains(where: { $0.isEmpty }) {
     check("the idle path sends the text as an argument, not via inputText",
           pp.contains("send(overrideText: text)")
               && !pp.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == "inputText = text" })
-    // [T-scheduled-preempt] The gap rule moved into QueueDeliveryPlanner: a
-    // non-deferred prompt still interrupts; a scheduled fire may enter only
-    // while the model continues; other job callbacks never do.
     check("QueueInterrupt keys off a NON-deferred prompt (or a scheduled fire while continuing)",
           vm.contains("let gapTake = planQueueTake(at: .toolGap)")
           && vm.contains("if let gapTake, gapTake.scheduledJobId == nil || stopReason == .toolUse {"))
     check("QueuedPrompt carries deferUntilIdle", models.contains("var deferUntilIdle: Bool = false"))
     check("enqueuePrompt clears the draft only for the composer's own send",
           misc.contains("let usingComposer = overrideText == nil") && misc.contains("if usingComposer { inputText = \"\" }"))
-    // [T-bridge-to-reminder]
     check("no assistant bridge row is written any more",
           !vm.contains("AgentMessage(role: .assistant, parts: [.text(bridgeText)])")
           && !vm.contains("? RawMessage.scheduledInsertBridgeText"))

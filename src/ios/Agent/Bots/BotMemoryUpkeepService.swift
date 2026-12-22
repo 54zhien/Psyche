@@ -1,17 +1,6 @@
 //
 //  BotMemoryUpkeepService.swift
-//  Psyche - App-level driver for Bot memory upkeep (tidy/organize/capture/dream)
-//
-//  Wires the pure `BotMemoryUpkeep` planner/workspace helpers into the app:
-//    - periodically ticks (and ticks immediately on foreground resume)
-//    - persists per-Bot last-run timestamps under Application Support
-//    - runs deterministic steps (tidy) locally
-//    - runs model-backed steps (organize/capture/dream) through a direct,
-//      isolated provider call (never the user's chat session), with a
-//      per-tick call budget, cooldowns, timeouts and safe degradation when no
-//      model/credential is configured or a call fails.
-//
-//  Foundation only so the app group can compile it without UI dependencies.
+//  Psyche
 //
 
 import Foundation
@@ -46,9 +35,7 @@ struct BotMemoryUpkeepState: Codable, Equatable {
     }
 }
 
-/// Small JSON-backed store for per-Bot upkeep timestamps. Kept in Application
-/// Support next to the other Bot runtime stores (not inside a Bot's workspace,
-/// so deleting a Bot's memory directory does not lose the schedule metadata).
+/// Small JSON-backed store for per-Bot upkeep timestamps.
 struct BotMemoryUpkeepStateStore {
     let fileURL: URL
     let fileManager: FileManager
@@ -106,8 +93,8 @@ private enum BotMemoryModelCallOutcome {
     case timeout
 }
 
-/// Resumes exactly once for whichever of the send/timeout tasks finishes first,
-/// so a slow provider request never keeps the tick waiting past its timeout.
+/// Resumes exactly once for whichever of the send/timeout tasks finishes first, so a slow provider
+/// request never keeps the tick waiting past its timeout.
 @MainActor
 private final class BotMemoryModelCallGate {
     private var pendingContinuation: CheckedContinuation<BotMemoryModelCallOutcome, Never>?
@@ -153,9 +140,7 @@ private final class BotMemoryModelCallGate {
 
 // MARK: - Background file work
 
-/// All filesystem/parse work for the upkeep service that may be called from a
-/// detached utility task. Pure Foundation + BotMemory helpers; never touches
-/// app singletons or the main actor.
+/// All filesystem/parse work for the upkeep service that may be called from a detached utility task.
 private enum BotMemoryUpkeepIO {
     struct CapturePrep {
         let said: String
@@ -415,9 +400,8 @@ final class BotMemoryUpkeepService {
     private var isTicking = false
     private var modelCallsThisTick = 0
 
-    /// botId -> kindName -> earliest retry/cooldown deadline (in-memory only;
-    /// prevents hot LLM loops when a task fails or stays scheduled while memory
-    /// remains over budget). Persisted timestamps carry the cross-launch state.
+    /// botId -> kindName -> earliest retry/cooldown deadline (in-memory only; prevents hot LLM loops when a
+    /// task fails or stays scheduled while memory remains over budget).
     private var blockedUntil: [String: [String: Date]] = [:]
     private var failureCounts: [String: [String: Int]] = [:]
     private var noModelLogged: Set<String> = []
@@ -441,7 +425,6 @@ final class BotMemoryUpkeepService {
     // MARK: - Lifecycle
 
     /// Starts the periodic loop (ticking immediately, then every `tickInterval`).
-    /// Idempotent: repeated foreground `start()` calls reuse the existing loop.
     func start() {
         guard loopTask == nil else { return }
         isRunning = true
@@ -463,8 +446,7 @@ final class BotMemoryUpkeepService {
         isRunning = false
     }
 
-    /// One serialized upkeep pass across the Bot roster. Called by the loop,
-    /// foreground resume, and tests. Never throws; individual failures back off.
+    /// One serialized upkeep pass across the Bot roster.
     func tick(now: Date = Date()) async {
         guard !isTicking else { return }
         isTicking = true
@@ -527,10 +509,6 @@ final class BotMemoryUpkeepService {
             if Task.isCancelled { break }
             let kind = task.kindName
             if let deadline = blockedUntil[botId]?[kind], deadline > now { continue }
-            // The planner intentionally reschedules organize every tick while
-            // memory is over budget; enforce the persisted minimum interval too
-            // so a relaunch does not redo an organize pass straight away. A new
-            // calendar day is allowed through so the daily organize still runs.
             if kind == "organize", let lastOrganize = botState.lastOrganize {
                 let dayChanged = !calendar.isDate(lastOrganize, inSameDayAs: now)
                 let elapsed = now.timeIntervalSince(lastOrganize)
@@ -816,9 +794,6 @@ final class BotMemoryUpkeepService {
             clearFailureCount(botId: botId, kind: kind)
             noModelLogged.remove(logKey)
             recordCompletion(botId: botId, kind: kind, at: now)
-            // A persisted lastOrganize timestamp plus the per-Bot cooldown guard
-            // above already keeps over-budget organize from looping; no extra
-            // in-memory block is needed (and none would survive a new day).
         case .unavailable:
             if noModelLogged.insert(logKey).inserted {
                 logger.warning("[BotMemoryUpkeep] bot=\(botId) \(kind) skipped: no usable model/credential configured; will retry later")
@@ -888,8 +863,8 @@ final class BotMemoryUpkeepService {
         }
     }
 
-    /// Exponential per-Bot backoff for repeated failures, capped so a broken
-    /// provider is retried a few times per hour at most instead of every tick.
+    /// Exponential per-Bot backoff for repeated failures, capped so a broken provider is retried a few
+    /// times per hour at most instead of every tick.
     private static func failureBackoff(kind: String, attempt: Int) -> TimeInterval {
         let base: TimeInterval
         let cap: TimeInterval

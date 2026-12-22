@@ -1,36 +1,13 @@
-// Edge-case guards for the iOS turn-lifecycle / wire-protocol fixes of the week
-// of 2026-09-16. Complements (does not duplicate) ErrorInfoTargetRowTests,
-// CodexEmptyResponseReproTests, ShellTimeoutPreserveOutputTests,
-// ResponsesToolPairingTests, ResponsesReasoningPassbackTests and
-// ClaudeOAuthTokenRequestTests.
 //
-// Guards, by commit / task id:
-//   [1] fd7ec79a2  T-error-persist-current-turn  vs  T-ios-error-banner-lost
-//       An early failure on turn >= 2 must still leave a durable error row.
-//   [2] 627f7c403  T-ios-reasoning-only-empty-turn  +  8d17198d6 T-openai-done-overwrite
-//       A `.toolUse` stop that produced NO tool entries is a stall, with or
-//       without reasoning.
-//   [3] 3092a9c4b  T-ish-shell-timeout-preserve-output
-//       Past the mirror cap, the TAIL (the error right before the hang) must
-//       survive, and the notice must name what was dropped.
-//   [4] bc142f750  T-responses-orphan-tool-output        (known gaps, warn only)
-//   [5] 0250ba32b / 04c80e68e  T-responses-echo-persist  (known gap, warn only)
-//   [6] bc142f750  T-responses-tool-id-normalize          (known gap, warn only)
-//   [7] 9b6a9910c  issue #360: the same Claude CLI headers are sent
-//       mimicry header set (the backend version-gates models on User-Agent).
+//  TurnLifecycleWireEdgeTests.swift
+//  Psyche
 //
-// [1]–[3] were real defects when this file was written; they are fixed
-// (T-error-persist-turn2-carrier, T-ios-tooluse-stop-no-entries,
-// T-ish-shell-timeout-keep-tail) and these sections now pin the fix.
-// Lines marked ⚠️ document RISK gaps and do not fail the run.
-//
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift TurnLifecycleWireEdgeTests.swift`
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -110,7 +87,7 @@ check("source: the last-row UPDATE is gated on this turn having a row",
 check("source: no early return left in the turn-scoping branch",
       persistFn.contains("[ErrorPersist] skip — this turn has no persisted row"), false)
 
-/// Port of persistErrorInfo's write path with `sessionId != nil`.
+/// Port of persistErrorInfo's write path with `sessionId .
 func persistWrite(_ h: [Msg]) -> Outcome {
     let start = currentTurnStartIndex(h)
     let thisTurnHasRow = h.indices.contains { $0 >= start && h[$0].role == .assistant && h[$0].db != nil }
@@ -125,8 +102,6 @@ do {
                  Msg(role: .user, parts: [.text("q2")])]
     let o = persistWrite(turn2)
     check("turn 2 early failure is never stamped on A1", o != .row("A1"))
-    // Was a bug: nothing was written, so a session switch / relaunch showed
-    // turn 2 as if nothing happened (T-ios-error-banner-lost, turn 2+ edition).
     check("turn 2 early failure is durable (carrier), not silently lost", o == .carrier)
     let turn2Partial = turn2 + [Msg(role: .assistant, parts: [.text("partial")], db: "A2")]
     check("turn 2 failure after output stamps turn 2's own row", persistWrite(turn2Partial) == .row("A2"))
@@ -148,19 +123,12 @@ func isEmptyResponse(_ r: R) -> Bool {
 }
 check("source: isEmptyResponse matches the port (no reasoning exemption)",
       vmSrc.contains("return r.assistantText.isEmpty && r.toolEntries.isEmpty\n                    && !r.isStreamInterrupted\n                    && r.stopReason != .maxTokens"))
-// Entries are attached DURING the stream (on .toolCallComplete), and every
-// provider emits toolCallComplete before its terminal .done, so at the point
-// isEmptyResponse runs a real tool call is always already in `toolEntries`.
-// The "entries not yet attached" rationale therefore does not apply.
 check("source: toolEntries are appended inside processStreamEvents",
       sseSrc.contains("result.toolEntries.append(StreamResult.ToolEntry(id: id, name: name, args: args"))
 check("source: the loop ends the run on empty toolEntries (no tool follows)",
       vmSrc.contains("guard !toolEntries.isEmpty else {\n                logger.info(\"Agent loop ending — no tool calls."))
 check("toolUse stop, no entries, no reasoning → empty (retry path)",
       isEmptyResponse(R(stop: .toolUse)))
-// Was a bug: finish_reason "tool_calls" whose deltas were all dropped (e.g. a
-// proxy omitting `index`) plus some reasoning was classified as a SUCCESS; the
-// loop saw no tools and the run ended with nothing visible.
 check("toolUse stop, no entries, WITH reasoning → empty too (same stall)",
       isEmptyResponse(R(reasoning: "picking a tool", stop: .toolUse)))
 check("regression guard: interleaved thinking with a real call is NOT empty",
@@ -199,15 +167,12 @@ do {
           m.lines.last == "FATAL: linker error in libfoo.a — hanging on retry")
 }
 do {
-    // Edge: one line larger than the whole cap must still be kept (never an
-    // empty snapshot for a command that did print).
     let m = Mirror()
     m.record("a"); m.record(String(repeating: "y", count: kMax + 10))
     check("a single oversized line is kept on its own", m.lines.count == 1 && m.lines[0].count == kMax + 10)
     check("…and the drop is reported", m.truncated)
 }
 do {
-    // Edge: output under the cap is untouched and not flagged.
     let m = Mirror()
     for i in 0..<10 { m.record("l\(i)") }
     check("small output is kept whole and not flagged", m.lines.count == 10 && !m.truncated)
@@ -240,8 +205,6 @@ func sanitize(_ items: [[String: String]]) -> [[String: String]] {
     }
 }
 do {
-    // The doc comment promises "a function_call with the same call_id EARLIER
-    // in the array"; an output that precedes its call passes untouched.
     let outOfOrder: [[String: String]] = [
         ["type": "function_call_output", "call_id": "call_A"],
         ["type": "function_call", "call_id": "call_A"],
@@ -249,7 +212,6 @@ do {
     let s = sanitize(outOfOrder)
     warn("an output BEFORE its call reaches the wire (doc says 'EARLIER')",
          s.first?["type"] == "function_call_output")
-    // [T-responses-dedupe-tool-output] Like Chat Completions, keep the first.
     let dup: [[String: String]] = [
         ["type": "function_call", "call_id": "call_A"],
         ["type": "function_call_output", "call_id": "call_A", "output": "first"],
@@ -273,11 +235,6 @@ print("\n▶️  5. cross-upstream reasoning echo still carries the minted id (0
 let echoBlock = slice(openaiSrc, from: "for item in echo.items {", to: "result.append(entry)")
 check("echo replay block located", !echoBlock.isEmpty)
 let idAlwaysSent = echoBlock.contains("\"id\": id,") && !echoBlock.contains("if sameUpstream {\n                            entry[\"id\"]")
-// 0250ba32b measured "well-formed but foreign id → 404" on store:false. Since
-// echoes are now PERSISTED, any session that moves from Responses upstream A to
-// Responses upstream B (group fallback, provider switch) replays A's rs_ id to
-// B on every request. Suggested fix: emit the id only when sameUpstream,
-// otherwise the id-less head (measured 200).
 warn("a cross-upstream hop replays upstream A's rs_ id to upstream B", idAlwaysSent)
 
 // MARK: - [6] pairingKey vs Chat Completions wire ids
@@ -287,9 +244,6 @@ check("source: dropOrphanedToolParts pairs on pairingKey",
       persistSrc.contains("case .toolUse(let id, _, _, _): toolUseIds.insert(Self.pairingKey(id))"))
 let chatUsesRaw = openaiSrc.contains("\"tool_call_id\": Self.capChatId(id),")
     && !openaiSrc.contains("capChatId(Self.splitResponsesAPIIds")
-// A mixed history ("call_x|fc_y" use, "call_x" result) is now "paired" in the
-// history layer, but the Chat Completions wire compares the raw capped ids, so
-// sanitizeToolCallAdjacency drops the real result and injects "unavailable".
 warn("mixed-form ids pass the history layer but split apart on Chat Completions", chatUsesRaw)
 
 // MARK: - [7] Claude CLI mimicry header parity

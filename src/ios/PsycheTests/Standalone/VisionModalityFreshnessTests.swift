@@ -1,31 +1,7 @@
-// Tests for [T-ios-vision-modality-freshness] (M09, issue #340) — Vision-Group
-// membership and `hasImageInput` are re-evaluated from the LIVE catalog entry
-// after a refresh, never from the snapshot taken when the model was added.
 //
-// The field case: DeepSeek V4.1 Flash gained image input, the user refreshed the
-// model list, and the app kept routing its images through the Vision Group and
-// kept emitting the "here is a path, use shell_execute" placeholder — because
-// the capability being consulted was the one frozen at add time.
+//  VisionModalityFreshnessTests.swift
+//  Psyche
 //
-// On iOS the freshness comes from three facts that have to hold TOGETHER, and
-// each is a separate way to reintroduce the bug:
-//
-//   1. `VisionGroupResolver.candidates()` (src/ios/Providers/VisionGroupResolver.swift
-//      ~120-137) looks the member up by id in the store on every call and reads
-//      `entry.model.capabilities` — no cached array, no captured list.
-//   2. `ProviderConfigStore.replaceEntries` (~1611-1690) rebuilds each entry's
-//      `baseModel` from the freshly fetched LLMModel while REUSING the prior
-//      `uuid`, so the new capability lands under the id the group already holds
-//      — membership survives a refresh without the user re-adding anything.
-//   3. `ModelEntry.model` layers user `overrides` over that fresh base, so a
-//      user's explicit choice still wins in both directions.
-//
-// This is the iOS twin of Android's VisionGroupResolverTest. The candidate
-// filter, replaceEntries' entry rebuild and the capability resolution are ported
-// verbatim (the real ones are @MainActor and read ProviderConfigStore.shared);
-// section [6] re-reads the shipping sources so the copies cannot drift.
-//
-// Standalone (`swift VisionModalityFreshnessTests.swift`) like its neighbours.
 
 import Foundation
 
@@ -54,8 +30,7 @@ struct LLMModel {
     var displayName: String
     var provider: String
     var modalityOverride: Modality?
-    /// Mirrors LLMModel.capabilities: an explicit modality wins, else the
-    /// provider table, else textOnly.
+    /// Mirrors LLMModel.capabilities: an explicit modality wins, else the provider table, else textOnly.
     var capabilities: Modality {
         if let o = modalityOverride { return o }
         return ["Anthropic": .vision, "Google": .vision, "OpenAI": .vision][provider] ?? .textOnly
@@ -75,7 +50,7 @@ struct ModelEntry {
 
     /// The composite id the group's memberEntryIds hold.
     var id: String { uuid }
-    /// Verbatim from ModelEntry.model — overrides layered over the fresh base.
+    /// Verbatim from ModelEntry.model - overrides layered over the fresh base.
     var model: LLMModel {
         guard !overrides.isEmpty else { return baseModel }
         var m = baseModel
@@ -119,9 +94,8 @@ final class Store {
     }
     var isConfigured: Bool { !candidates().isEmpty }
 
-    /// The part of ProviderConfigStore.replaceEntries that matters here: the
-    /// entry is REBUILT from the freshly fetched model, reusing the prior uuid,
-    /// overrides, isHidden and userModifiedAt.
+    /// The part of ProviderConfigStore.replaceEntries that matters here: the entry is REBUILT from the
+    /// freshly fetched model, reusing the prior uuid, overrides, isHidden and userModifiedAt.
     func replaceEntries(for instanceId: String, models: [LLMModel]) {
         let existing = entries.filter { $0.providerInstanceId == instanceId }
         var existingByModelId: [String: ModelEntry] = [:]
@@ -140,7 +114,6 @@ final class Store {
                               isCustom: false,
                               isHidden: prior?.isHidden ?? false)
         })
-        // Custom entries the refreshed list did not cover are kept as-is.
         entries.append(contentsOf: existing.filter { $0.isCustom && !refreshedIds.contains($0.baseModel.id) })
     }
 }
@@ -151,7 +124,6 @@ let instanceId = "inst-deepseek"
 func makeStore(flashSeesImages: Bool) -> Store {
     let s = Store()
     s.instances = [Instance(id: instanceId)]
-    // The reported model, catalogued as TEXT-ONLY when it was added.
     let flash = LLMModel(id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash",
                          provider: "DeepSeek",
                          modalityOverride: flashSeesImages ? .vision : .textOnly)
@@ -166,7 +138,6 @@ func makeStore(flashSeesImages: Bool) -> Store {
     return s
 }
 
-// ---------------------------------------------------------------------------
 
 print("\n[1] The reported case: a refresh that ADDS vision flips the resolver")
 
@@ -175,8 +146,6 @@ check("before the refresh, Flash is text-only", store.entry(for: "u-flash")!.has
 checkEq("…so it is not a Vision-Group candidate",
         store.candidates().map(\.uuid), ["u-claude"])
 
-// The vendor catalogues the new capability; the user taps Refresh. No group edit,
-// no re-adding the model.
 store.replaceEntries(for: instanceId, models: [
     LLMModel(id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash",
              provider: "DeepSeek", modalityOverride: .vision),
@@ -189,16 +158,11 @@ check("the user never touched the group", store.group(for: "g-vision")!.memberEn
 
 print("\n[2] Membership survives because the uuid is REUSED, not regenerated")
 
-// This is what makes (1) possible at all. A refresh that minted a new uuid would
-// leave the group pointing at a deleted entry — the capability would be fresh
-// and the member would be gone, which is the same user-visible symptom.
 checkEq("the entry keeps its uuid across a refresh", store.entry(for: "u-flash")?.uuid, "u-flash")
 check("…so the group's member id still resolves", store.entry(for: "u-flash") != nil)
 checkEq("the base model was genuinely replaced, not merged",
         store.entry(for: "u-flash")?.baseModel.modalityOverride, .vision)
 
-// A model the provider DROPS does leave a dangling member, and candidates()
-// skips it rather than trapping.
 let dropped = makeStore(flashSeesImages: true)
 dropped.replaceEntries(for: instanceId, models: [
     LLMModel(id: "claude-opus-5", displayName: "Claude Opus 5", provider: "Anthropic"),
@@ -210,8 +174,6 @@ check("the group still reads as configured thanks to the surviving member", drop
 
 print("\n[3] A refresh that REMOVES vision flips it back")
 
-// The reverse direction matters just as much: a model re-catalogued as text-only
-// must stop being a describer, or read_image silently sends pixels nowhere useful.
 let losing = makeStore(flashSeesImages: true)
 checkEq("initially both members are candidates",
         losing.candidates().map(\.uuid), ["u-flash", "u-claude"])
@@ -222,7 +184,6 @@ losing.replaceEntries(for: instanceId, models: [
 ])
 checkEq("after the refresh only the vision model remains",
         losing.candidates().map(\.uuid), ["u-claude"])
-// And when the LAST vision-capable member loses it, the group reads unconfigured.
 losing.replaceEntries(for: instanceId, models: [
     LLMModel(id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash",
              provider: "DeepSeek", modalityOverride: .textOnly),
@@ -234,8 +195,6 @@ checkEq("…and offers no candidates", losing.candidates().count, 0)
 
 print("\n[4] A user override still wins over the live catalog, in both directions")
 
-// Freshness must not trample explicit user intent: overrides are carried across
-// the refresh by replaceEntries and re-applied by ModelEntry.model.
 let overridden = makeStore(flashSeesImages: false)
 overridden.entries[0].overrides.modalityOverride = .vision
 check("a user-forced vision override makes a text-only model a candidate",
@@ -252,8 +211,6 @@ check("…and still wins over the refreshed text-only base",
 checkEq("…while the BASE still records what the catalog said",
         overridden.entry(for: "u-flash")?.baseModel.modalityOverride, .textOnly)
 
-// The other direction: a user who turned image input OFF keeps it off even after
-// the catalog starts claiming vision.
 let forcedOff = makeStore(flashSeesImages: true)
 forcedOff.entries[0].overrides.modalityOverride = .textOnly
 check("a user-forced text-only override excludes an otherwise vision model",
@@ -268,8 +225,6 @@ check("…and the refresh does not undo the user's choice",
 
 print("\n[5] The other filter conditions are also read live, not snapshotted")
 
-// Disabling the instance, or hiding the entry, must take effect on the very next
-// candidates() call — there is no cached member array to invalidate.
 let live = makeStore(flashSeesImages: true)
 checkEq("both members are candidates", live.candidates().count, 2)
 live.instances[0].isEnabled = false
@@ -282,8 +237,6 @@ live.entries[0].isHidden = true
 checkEq("hiding an entry removes just that member",
         live.candidates().map(\.uuid), ["u-claude"])
 live.entries[0].isHidden = false
-// Hidden survives a refresh too (prior?.isHidden is carried), so a user who hid
-// a model does not get it back as a describer on the next refresh.
 live.entries[0].isHidden = true
 live.replaceEntries(for: instanceId, models: [
     LLMModel(id: "deepseek-v4.1-flash", displayName: "F", provider: "DeepSeek", modalityOverride: .vision),
@@ -292,7 +245,6 @@ live.replaceEntries(for: instanceId, models: [
 check("isHidden survives the refresh", live.entry(for: "u-flash")?.isHidden == true)
 checkEq("…so the hidden member stays out", live.candidates().map(\.uuid), ["u-claude"])
 
-// Load-balance rotation reads the same live list.
 let lb = makeStore(flashSeesImages: true)
 lb.groups[0].strategy = .loadBalance
 checkEq("seed 0 keeps author order", lb.candidates(seed: 0).map(\.uuid), ["u-flash", "u-claude"])
@@ -300,7 +252,6 @@ checkEq("seed 1 rotates", lb.candidates(seed: 1).map(\.uuid), ["u-claude", "u-fl
 lb.entries[0].overrides.modalityOverride = .textOnly
 checkEq("a member that drops out changes the rotation base, not just the order",
         lb.candidates(seed: 1).map(\.uuid), ["u-claude"])
-// No group pointer → nothing, regardless of what the catalog says.
 let unbound = makeStore(flashSeesImages: true)
 unbound.visionGroupId = nil
 checkEq("no vision group pointer → no candidates", unbound.candidates().count, 0)
@@ -321,7 +272,6 @@ check("VisionGroupResolver read", !resolver.isEmpty)
 check("ProviderConfigStore read", !storeSrc.isEmpty)
 check("ModelEntry read", !entrySrc.isEmpty)
 
-// 1 — candidates() resolves live, per call.
 check("candidates() looks each member up in the store on every call",
       resolver.contains("guard let entry = store.entry(for: entryId),"))
 check("…and reads the EFFECTIVE model's modalities, not baseModel's",
@@ -334,23 +284,16 @@ check("there is no memoized candidate array",
       resolver.contains("cachedCandidates") || resolver.contains("private static var candidatesCache"), false)
 check("isConfigured is derived from candidates() every read",
       resolver.contains("let configured = !candidates().isEmpty"))
-// The one thing that IS cached is the cross-actor mirror of isConfigured, and it
-// is refreshed from the live value — worst case one turn stale, and only for
-// placeholder wording.
 check("the only cached value is the isConfigured mirror, set from the live read",
       resolver.contains("ConfiguredMirror.shared.set(configured)"))
 check("…and it is refreshable from a MainActor context",
       resolver.contains("static func refreshConfiguredMirror()"))
-// Credentials are deliberately NOT part of the capability question.
-// (The doc comment above candidates() explains at length why it must NOT, so
-// grep the function BODY rather than the file.)
 check("candidates()' body still does not probe the Keychain", {
     guard let r = resolver.range(of: "static func candidates(seed: Int = 0) -> [ModelEntry] {") else { return true }
     let body = String(resolver[r.upperBound...]).prefix(900)
     return body.contains("hasAnyCredential")
 }(), false)
 
-// 2 — replaceEntries rebuilds the base model under the SAME uuid.
 check("replaceEntries reuses the prior uuid", storeSrc.contains("uuid: prior?.uuid ?? UUID().uuidString"))
 check("…rebuilds the model from the freshly fetched one",
       storeSrc.contains("var resolved = model.withInferredModality()")
@@ -361,7 +304,6 @@ check("…and isHidden", storeSrc.contains("isHidden: prior?.isHidden ?? false,"
 check("the lookup that pairs old and new is by baseModel.id",
       storeSrc.contains("existingByModelId[entry.baseModel.id] = entry"))
 
-// 3 — ModelEntry.model layers overrides over the fresh base.
 check("ModelEntry.model applies the modality override over baseModel",
       entrySrc.contains("modalityOverride: overrides.modalityOverride ?? baseModel.modalityOverride"))
 check("…and short-circuits to baseModel when there are no overrides",

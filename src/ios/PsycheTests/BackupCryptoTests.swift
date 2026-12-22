@@ -3,15 +3,6 @@ import XCTest
 @testable import Psyche
 
 /// Tests for `psychebak-enc/1` (docs/backup-restore-design.md §5).
-///
-/// The review singled out the AAD binding as "the core anti-tampering claim,
-/// currently entirely unverified". That claim is what stops an attacker
-/// renaming one member of a package to impersonate another — swapping an old
-/// `sessions.jsonl.enc` in as `skills.jsonl.enc` — and nothing exercised it.
-/// A round-trip test alone would not have: encrypt-then-decrypt with the same
-/// path passes whether or not the AAD is bound at all. So the negative cases
-/// below are the point of this file, and the positive round-trips exist mainly
-/// to prove the negatives fail for the right reason.
 final class BackupCryptoTests: XCTestCase {
 
     private var dir: URL!
@@ -37,9 +28,6 @@ final class BackupCryptoTests: XCTestCase {
     }
 
     private func key(_ seed: String = "k") -> SymmetricKey {
-        // A fixed key: these tests are about the format's binding properties,
-        // not the KDF, and 600k PBKDF2 rounds per test would make the suite
-        // unusable. The KDF itself is covered separately below.
         SymmetricKey(data: Data(SHA256.hash(data: Data(seed.utf8))))
     }
 
@@ -63,8 +51,8 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertEqual(try roundTrip(plaintext), plaintext)
     }
 
-    /// Exactly one segment — the boundary where an off-by-one in the length
-    /// prefix or the read loop would show up.
+    /// Exactly one segment - the boundary where an off-by-one in the length prefix or the read loop would
+    /// show up.
     func testExactlyOneSegmentRoundTrips() throws {
         let plaintext = Data(repeating: 0xAB, count: BackupCrypto.segmentSize)
         XCTAssertEqual(try roundTrip(plaintext), plaintext)
@@ -75,8 +63,8 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertEqual(try roundTrip(plaintext), plaintext)
     }
 
-    /// Several segments, with non-uniform content so a segment swap can't be
-    /// masked by every segment being identical.
+    /// Several segments, with non-uniform content so a segment swap cannot be masked by every segment being
+    /// identical.
     func testMultiSegmentRoundTrips() throws {
         var plaintext = Data()
         for i in 0..<3 {
@@ -87,7 +75,6 @@ final class BackupCryptoTests: XCTestCase {
     }
 
     /// An empty file writes zero segments, so the ciphertext is the magic alone.
-    /// That is what marks it encrypted despite carrying no payload.
     func testEmptyFileCiphertextIsMagicOnly() throws {
         let src = try file("empty", Data())
         let enc = dir.appendingPathComponent("empty.enc")
@@ -97,11 +84,7 @@ final class BackupCryptoTests: XCTestCase {
 
     // MARK: - AAD path binding — the core anti-tampering claim
 
-    /// **The rename-replay attack.** Encrypt as one path, try to decrypt as
-    /// another. It must fail: the AAD binds every segment to its path, so a
-    /// member cannot be renamed to impersonate a different member of the
-    /// package. Without the binding this would succeed and the whole §5.3
-    /// guarantee would be decorative.
+    /// **The rename-replay attack.
     func testDecryptingUnderADifferentPathFails() throws {
         let src = try file("a", Data("secret sessions".utf8))
         let enc = dir.appendingPathComponent("a.enc")
@@ -119,15 +102,14 @@ final class BackupCryptoTests: XCTestCase {
         }
     }
 
-    /// The same path still works — proves the test above fails because of the
-    /// path, not because decryption is broken outright.
+    /// The same path still works - proves the test above fails because of the path, not because decryption
+    /// is broken outright.
     func testDecryptingUnderTheSamePathSucceeds() throws {
         let plaintext = Data("secret sessions".utf8)
         XCTAssertEqual(try roundTrip(plaintext, path: "data/sessions.jsonl"), plaintext)
     }
 
-    /// Even a one-character difference must be rejected — the AAD is compared
-    /// as bytes, not fuzzily.
+    /// Even a one-character difference must be rejected - the AAD is compared as bytes, not fuzzily.
     func testNearMissPathIsRejected() throws {
         let src = try file("b", Data("payload".utf8))
         let enc = dir.appendingPathComponent("b.enc")
@@ -137,8 +119,7 @@ final class BackupCryptoTests: XCTestCase {
             at: enc, to: dec, key: key(), path: "blobs/aa/ff02"))
     }
 
-    /// The AAD also carries the segment index, so segments cannot be reordered
-    /// within a member. Swap the two sealed segments and decryption must fail.
+    /// The AAD also carries the segment index, so segments cannot be reordered within a member.
     func testReorderingSegmentsIsDetected() throws {
         let seg = BackupCrypto.segmentSize
         var plaintext = Data(repeating: 0x01, count: seg)
@@ -147,8 +128,6 @@ final class BackupCryptoTests: XCTestCase {
         let enc = dir.appendingPathComponent("multi.enc")
         try BackupCrypto.encryptFile(at: src, to: enc, key: key(), path: "data/m")
 
-        // Layout: magic ‖ [len|body] ‖ [len|body]. Both segments seal the same
-        // number of bytes, so the two records have equal length — swap them.
         var bytes = try Data(contentsOf: enc)
         let magicLen = BackupCrypto.magic.count
         let recordLen = (bytes.count - magicLen) / 2
@@ -183,7 +162,7 @@ final class BackupCryptoTests: XCTestCase {
             key: key(), path: "data/c"))
     }
 
-    /// A file that isn't one of ours must be refused on the magic, not parsed.
+    /// A file that is not one of ours must be refused on the magic, not parsed.
     func testMissingMagicIsRejected() throws {
         let bogus = try file("bogus.enc", Data("not encrypted at all".utf8))
         XCTAssertThrowsError(try BackupCrypto.decryptFile(
@@ -191,8 +170,8 @@ final class BackupCryptoTests: XCTestCase {
             key: key(), path: "data/x"))
     }
 
-    /// A truncated member must fail rather than silently yielding a short file
-    /// — a restore that quietly drops the tail is worse than one that errors.
+    /// A truncated member must fail rather than silently yielding a short file - a restore that quietly
+    /// drops the tail is worse than one that errors.
     func testTruncatedCiphertextIsRejected() throws {
         let src = try file("d", Data(repeating: 0x7F, count: 4096))
         let enc = dir.appendingPathComponent("d.enc")
@@ -207,8 +186,7 @@ final class BackupCryptoTests: XCTestCase {
             key: key(), path: "data/d"))
     }
 
-    /// The wrong key must not decrypt. (In the real flow the verifier catches
-    /// this first; this asserts the payload itself is still protected.)
+    /// The wrong key must not decrypt.
     func testWrongKeyFails() throws {
         let src = try file("e", Data("payload".utf8))
         let enc = dir.appendingPathComponent("e.enc")
@@ -220,8 +198,7 @@ final class BackupCryptoTests: XCTestCase {
 
     // MARK: - Passphrase verifier (§5.2)
 
-    /// The verifier answers "is this passphrase right?" without touching the
-    /// payload. Right passphrase matches; wrong one doesn't.
+    /// The verifier answers "is this passphrase right?".
     func testVerifierAcceptsCorrectPassphraseAndRejectsWrongOne() throws {
         let kdf = BackupCrypto.currentKDF(salt: BackupCrypto.makeSalt())
         let good = try BackupCrypto.deriveKeys(passphrase: "correct horse", kdf: kdf)
@@ -238,13 +215,12 @@ final class BackupCryptoTests: XCTestCase {
         let keys = try BackupCrypto.deriveKeys(passphrase: "pw", kdf: kdf)
         XCTAssertFalse(BackupCrypto.verifierMatches("", keys: keys))
         XCTAssertFalse(BackupCrypto.verifierMatches("!!!not base64!!!", keys: keys))
-        // Right encoding, wrong length — must not match, must not crash.
         XCTAssertFalse(BackupCrypto.verifierMatches(
             Data([1, 2, 3]).base64EncodedString(), keys: keys))
     }
 
-    /// The same passphrase under a different salt must derive different keys,
-    /// which is what stops one package's verifier validating another's.
+    /// The same passphrase under a different salt must derive different keys, which is what stops one
+    /// package's verifier validating another's.
     func testSaltChangesTheDerivedKeys() throws {
         let a = try BackupCrypto.deriveKeys(
             passphrase: "same", kdf: BackupCrypto.currentKDF(salt: Data(repeating: 1, count: 16)))
@@ -253,9 +229,8 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertNotEqual(a.verifier, b.verifier)
     }
 
-    /// The four subkeys must be distinct — that separation is what makes
-    /// "strip the credentials from this package" a file removal rather than a
-    /// re-encrypt (§5.2).
+    /// The four subkeys must be distinct - that separation is what makes "strip the credentials from this
+    /// package" a file removal rather than a re-encrypt (§5.2).
     func testSubkeysAreDistinct() throws {
         let keys = try BackupCrypto.deriveKeys(
             passphrase: "pw", kdf: BackupCrypto.currentKDF(salt: Data(repeating: 9, count: 16)))
@@ -264,8 +239,7 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertEqual(Set(all).count, 4, "the four subkeys must all differ")
     }
 
-    /// An unknown KDF must be refused loudly. A silent fallback to PBKDF2 would
-    /// derive the wrong key and misreport as "wrong passphrase".
+    /// An unknown KDF must be refused loudly.
     func testUnknownKDFIsRejected() {
         let kdf = BackupManifest.Encryption.KDF(
             alg: "scrypt-but-not-really", mKib: nil, t: nil, p: nil,
@@ -277,8 +251,8 @@ final class BackupCryptoTests: XCTestCase {
         }
     }
 
-    /// argon2id is a declared-but-unimplemented future alg: it must throw the
-    /// same explicit error rather than being silently treated as PBKDF2.
+    /// argon2id is a declared-but-unimplemented future alg: it must throw the same explicit error rather
+    /// than being silently treated as PBKDF2.
     func testArgon2IsRejectedUntilImplemented() {
         let kdf = BackupManifest.Encryption.KDF(
             alg: "argon2id", mKib: 65536, t: 3, p: 4,
@@ -311,8 +285,8 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertNoThrow(try BackupCrypto.verifyManifestMAC(m, key: macKey))
     }
 
-    /// Editing the plaintext manifest must be detected — e.g. deleting the
-    /// `providers` entry to hide that credentials are present.
+    /// Editing the plaintext manifest must be detected - e.g. deleting the `providers` entry to hide that
+    /// credentials are present.
     func testTamperedManifestIsDetected() throws {
         let macKey = key("mac")
         var m = sampleManifest()
@@ -332,7 +306,7 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertThrowsError(try BackupCrypto.verifyManifestMAC(m, key: key("other")))
     }
 
-    /// Any changed field must move the MAC, not just the ones we thought of.
+    /// Any changed field must move the MAC, not just the ones the implementation thought of.
     func testMACChangesWithContent() throws {
         let macKey = key("mac")
         let a = try BackupCrypto.manifestMAC(sampleManifest(deviceName: "A"), key: macKey)
@@ -340,14 +314,7 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertNotEqual(a, b)
     }
 
-    /// **Canonical ordering.** The MAC is computed over JSON built from
-    /// dictionaries, whose iteration order is not stable across runs or
-    /// processes. If the encoder's `.sortedKeys` were dropped, the MAC would
-    /// verify most of the time and fail unpredictably — the worst kind of bug,
-    /// since it would look like tampering to the user.
-    ///
-    /// Dictionaries built by inserting the same pairs in different orders are
-    /// the practical way to vary internal layout; the MAC must be identical.
+    /// **Canonical ordering.
     func testManifestMACIsStableAcrossDictionaryOrdering() throws {
         let macKey = key("mac")
 
@@ -375,8 +342,8 @@ final class BackupCryptoTests: XCTestCase {
                        try BackupCrypto.manifestMAC(reversed, key: macKey))
     }
 
-    /// The MAC must also be stable when recomputed repeatedly in one process —
-    /// a cheap guard against any nondeterminism in the encoder configuration.
+    /// The MAC must also be stable when recomputed repeatedly in one process - a cheap guard against any
+    /// nondeterminism in the encoder configuration.
     func testManifestMACIsDeterministic() throws {
         let macKey = key("mac")
         let m = sampleManifest()
@@ -386,8 +353,8 @@ final class BackupCryptoTests: XCTestCase {
         }
     }
 
-    /// The MAC covers the manifest *without* `manifest_mac`, so an already-MACed
-    /// manifest must verify — i.e. the field is excluded, not folded in.
+    /// The MAC covers the manifest *without* `manifest_mac`, so an already-MACed manifest must verify -
+    /// i.e. the field is excluded, not folded in.
     func testMACExcludesTheMACFieldItself() throws {
         let macKey = key("mac")
         let m = sampleManifest()

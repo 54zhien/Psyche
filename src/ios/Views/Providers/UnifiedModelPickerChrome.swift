@@ -1,21 +1,21 @@
 //
 //  UnifiedModelPickerChrome.swift
-//  PsycheApp (split from UnifiedModelPicker.swift)
+//  Psyche
 //
 
 import SwiftUI
 
 // MARK: - Settings-style chrome
 
-/// Where a row sits inside its outlined Settings card, so each row can draw
-/// only its share of the 27pt capsule outline.
+/// Where a row sits inside its outlined Settings card, so each row can draw only its share of the 27pt
+/// capsule outline.
 enum SettingsCardPosition {
     case only, first, middle, last
 }
 
-/// The composer sheet's panel material is drawn by the system (the iOS 26
-/// floating Liquid Glass sheet), so its List must stay transparent rather than
-/// paint a second, square canvas over the panel's rounded corners.
+/// The composer sheet's panel material is drawn by the system (the iOS 26 floating Liquid Glass sheet),
+/// so its List must stay transparent rather than paint a second, square canvas over the panel's rounded
+/// corners.
 struct ModelPickerCanvasChrome: ViewModifier {
     let settings: Bool
 
@@ -32,9 +32,7 @@ struct ModelPickerCanvasChrome: ViewModifier {
     }
 }
 
-/// Rows use the Settings page's outlined capsule surface: pure card fill with a
-/// crisp hairline edge. The fill/stroke is drawn per row with only the outer
-/// edges of the section, so the card keeps its shape while the List stays lazy.
+/// Rows use the Settings page's outlined capsule surface: pure card fill with a crisp hairline edge.
 private struct ModelPickerRowChrome: ViewModifier {
     let settings: Bool
     var position: SettingsCardPosition = .only
@@ -51,8 +49,7 @@ private struct ModelPickerRowChrome: ViewModifier {
     }
 }
 
-/// One row's contribution to a Settings card. First/last rows round the outer
-/// corners; middle rows draw only the left and right hairline edges.
+/// One row's contribution to a Settings card.
 private struct SettingsCardRowBackground: View {
     let position: SettingsCardPosition
 

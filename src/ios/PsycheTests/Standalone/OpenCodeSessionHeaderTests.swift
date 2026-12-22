@@ -1,32 +1,13 @@
-// Tests for [T-opencode-dedicated-channel] — OpenCode Go is served by its own
-// dedicated channel, and every request of a conversation carries
-// `x-opencode-session`.
 //
-// What changed from [T-opencode-session-header] (the shape this replaces):
+//  OpenCodeSessionHeaderTests.swift
+//  Psyche
 //
-//   * Membership is a property of the INSTANCE (`isOpenCodeChannel`), not a
-//     base-URL sniff performed per request. Host matching survives only as the
-//     auto-tag seed, so a user's own relay in front of OpenCode Go stays in the
-//     channel.
-//   * The id is resolved PER REQUEST via `perRequestHeaders`, not captured into
-//     `extraHeaders` at construction. That is what fixes the first-turn hole: a
-//     provider is built while a new chat is still a draft (sessionId nil), and
-//     the real UUID only exists once `ensureSession()` persists the row. The
-//     old shape sent the first turn with no header — a hard 400 from OpenCode
-//     Go — and every later turn with one.
-//
-// Standalone (`swift OpenCodeSessionHeaderTests.swift`) for the same reason as
-// the neighbouring files: the PsycheTests target has a pre-existing compile
-// break and the shipping types pull in the whole app graph.
-//
-// The rules are reproduced here; the anti-drift section re-reads the shipping
-// source and fails if it changes, so this copy cannot drift.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -73,8 +54,8 @@ func normalizedSessionId(_ raw: String?) -> String? {
     return s
 }
 
-/// Mirrors the per-request hook OpenCodeChannel.attach installs: the id is read
-/// from a live resolver at request time, NOT captured when the provider is made.
+/// Mirrors the per-request hook OpenCodeChannel.attach installs: the id is read from a live resolver at
+/// request time, not captured when the provider is made.
 func openCodeHook(inChannel: Bool,
                   resolveSessionId: @escaping () -> String?,
                   existing: (() -> [String: String])? = nil) -> () -> [String: String] {
@@ -95,28 +76,27 @@ let realSession = "3F71FD1D-5374-4254-8786-02C9A06FB787"
 
 print("\n[1] Only OpenCode's own hosts match")
 for good in [
-    "https://opencode.ai/zen/go/v1",       // the documented endpoint
+    "https://opencode.ai/zen/go/v1",
     "https://opencode.ai",
-    "opencode.ai/zen/go/v1",               // user typed no scheme
-    "  https://opencode.ai/zen/go/v1  ",   // stray whitespace
-    "https://API.OpenCode.AI/zen/go/v1",   // case
-    "https://api.opencode.ai/v1",          // subdomain
-    "http://opencode.ai/v1",               // http
+    "opencode.ai/zen/go/v1",
+    "  https://opencode.ai/zen/go/v1  ",
+    "https://API.OpenCode.AI/zen/go/v1",
+    "https://api.opencode.ai/v1",
+    "http://opencode.ai/v1",
 ] { check("matches: \(good)", isOpenCodeBaseURL(good)) }
 
 print("\n[2] Look-alike hosts must NOT match (this is why substring is wrong)")
 for bad in [
-    "https://opencode.ai.mycorp.net/v1",   // suffix attack — .contains would fire
+    "https://opencode.ai.mycorp.net/v1",
     "https://my-opencode.ai-proxy.example/v1",
-    "https://notopencode.ai/v1",           // no label boundary
+    "https://notopencode.ai/v1",
     "https://opencode.aix/v1",
-    "https://relay.example.com/opencode.ai/v1", // in the PATH, not the host
-    "https://api.openai.com/v1",           // ordinary OpenAI
+    "https://relay.example.com/opencode.ai/v1",
+    "https://api.openai.com/v1",
     "https://openrouter.ai/api",
     nil, "", "   ",
 ] { check("does NOT match: \(bad ?? "<nil>")", isOpenCodeBaseURL(bad), false) }
 
-// Prove the substring approach actually differs — the reason for the stricter rule.
 print("\n[3] The stricter rule genuinely changes behaviour")
 let suffixAttack = "https://opencode.ai.mycorp.net/v1"
 check("substring test WOULD have matched the look-alike", suffixAttack.contains("opencode.ai"))
@@ -127,8 +107,6 @@ check("host test does not", isOpenCodeBaseURL(suffixAttack), false)
 // MARK: - [2] The channel decides, not the URL
 
 print("\n[2] Membership is the gate — a relay in the channel still gets the header")
-// This is the architectural change. A self-hosted relay does not look like
-// OpenCode, but if the instance is in the channel the header must still go.
 let relayHook = openCodeHook(inChannel: true, resolveSessionId: { realSession })
 checkEq("relay in channel → header present", relayHook()[openCodeSessionHeader], realSession)
 
@@ -139,13 +117,11 @@ check("an instance NOT in the channel never gets the header",
 // MARK: - [3] Per-request resolution (the first-turn fix)
 
 print("\n[3] A draft promoted mid-conversation is picked up with no rebuild")
-// The regression this whole refactor exists for. The provider is built once,
-// while the chat is still a draft; the real id appears later.
 var liveId: String? = nil
 let hook = openCodeHook(inChannel: true, resolveSessionId: { liveId })
 
 check("turn 1 while still a draft → omitted, never faked", hook()[openCodeSessionHeader] == nil)
-liveId = realSession                     // ensureSession() persists the row
+liveId = realSession
 checkEq("turn 2, same provider → header now present",
         hook()[openCodeSessionHeader], realSession)
 checkEq("turn 3 → still present and unchanged",
@@ -157,9 +133,6 @@ for _ in 0..<50 { seen.insert(hook()[openCodeSessionHeader] ?? "<missing>") }
 checkEq("one id for every request", seen, [realSession])
 
 print("\n[5] A draft placeholder is never sent")
-// Sending `__new__…` would be worse than sending nothing: OpenCode would key a
-// cache entry to an id that is about to be replaced, reading one conversation
-// as two.
 for placeholder in ["__new__ABC", "__new__\(realSession)"] {
     var v: String? = placeholder
     let h = openCodeHook(inChannel: true, resolveSessionId: { v })
@@ -180,8 +153,6 @@ let preset = openCodeHook(inChannel: true, resolveSessionId: { realSession },
 checkEq("pre-existing value preserved", preset()[openCodeSessionHeader], "explicitly-set")
 
 print("\n[8] The hook composes with an existing per-request hook")
-// Copilot installs its own perRequestHeaders; attaching the channel must merge
-// rather than replace it.
 let composed = openCodeHook(inChannel: true, resolveSessionId: { realSession },
                             existing: { ["x-other": "kept"] })
 checkEq("the other hook's header survives", composed()["x-other"], "kept")
@@ -207,9 +178,6 @@ check("header constant present",
       ch.contains("static let sessionHeader = \"x-opencode-session\""))
 check("host match is anchored, not a substring test",
       ch.contains("host == serviceHost || host.hasSuffix(\".\" + serviceHost)"))
-// Strip doc comments first: the shipping source deliberately QUOTES the
-// substring form in a comment explaining why it is wrong, and matching that
-// prose would fail this check for the very reason it exists.
 let chCode = ch.split(separator: "\n")
     .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
     .joined(separator: "\n")
@@ -220,20 +188,17 @@ check("(sanity) the comment explaining the pitfall is still there",
 check("the draft placeholder is rejected",
       ch.contains("!s.hasPrefix(Self.draftSessionPrefix)"))
 
-// The whole point: a PER-REQUEST hook, not a construction-time snapshot.
 check("attaches via perRequestHeaders", ch.contains("provider.perRequestHeaders = { body in"))
 check("resolves the id lazily", ch.contains("resolveSessionId: @escaping @Sendable () -> String?"))
 check("does NOT stamp extraHeaders (the bug being fixed)",
       chCode.contains("extraHeaders"), false)
 check("composes with an existing hook", ch.contains("existing?(body) ?? [:]"))
 
-// Membership is asked of the instance, not of the URL, at request time.
 let inst = sourceOf("Providers/ProviderInstance.swift")
 check("instances expose channel membership", inst.contains("var isOpenCodeChannel: Bool"))
 check("non-OpenAI families can never join",
       inst.contains("case .anthropic, .gemini, .antigravity, .unsupported:"))
 
-// The old API must be gone, or both shapes ship at once.
 let f = sourceOf("Providers/LLMProviderFactory.swift")
 check("old applyOpenCodeSession removed", f.contains("static func applyOpenCodeSession"), false)
 check("old isOpenCodeBaseURL removed", f.contains("static func isOpenCodeBaseURL"), false)
@@ -247,8 +212,6 @@ check("the instance path passes a LIVE resolver, not a captured value",
 check("the static path still offers the resolver form",
       vm.contains("resolveSessionId: @escaping @Sendable () -> String?"))
 
-// The mirror must be kept current at the single promotion choke point, or the
-// first turn stays broken for a different reason.
 let vmMain = chatViewModelSource()
 check("sessionId didSet updates the off-actor mirror",
       vmMain.contains("openCodeSessionBox.value = sessionId"))
@@ -258,7 +221,6 @@ let bridge = sourceOf("NativeOffloads/ModelUseOffloadBridge.swift")
 check("model_use passes its caller session",
       bridge.contains("OpenCodeChannel.normalizedSessionId(callerSid)"))
 
-// [T-quicktest-opencode-session] A Quick Test is its own conversation.
 let quick = sourceOf("Views/Providers/ModelQuickTestSheet.swift")
 check("quick test builds its provider with a fresh random session id",
       quick.contains("static func quickTestSessionId() -> String { UUID().uuidString }")
@@ -268,13 +230,6 @@ check("both the text and the image test go through it",
 check("no quick test path builds a provider without a session id",
       quick.contains("LLMProviderFactory.makeProvider(for: entry)"), false)
 
-// [T-opencode-every-entry] Every path that talks to a model must hand the
-// channel a session id. Before this, compaction built its provider through a
-// hand-written copy of the factory that never attached the channel at all
-// (user screenshot: "Compaction failed after retrying in segments: Provider
-// error: [400] Request is missing x-opencode-session"), and voice correction,
-// folder suggestion and Vision passed none, so each was a hard 400 on an
-// OpenCode Go instance.
 print("\n[10] Every entry point carries a session id")
 let compaction = sourceOf("Agent/Chat/AIChatViewModel+Compaction.swift")
 check("compaction builds through the shared factory with the LIVE session",
@@ -299,8 +254,6 @@ check("folder suggestion is its own one-off conversation",
 check("model_use with no caller session still gets an id",
       bridge.contains("sessionId: OpenCodeChannel.normalizedSessionId(callerSid) ?? OpenCodeChannel.oneOffSessionId()"))
 
-// The non-conversation request builders must run the per-request hook too,
-// or an id handed to the provider never reaches the wire.
 let oai = sourceOf("Providers/OpenAI/OpenAIProvider.swift")
 func body(of signature: String, in src: String) -> String {
     guard let r = src.range(of: signature) else { return "" }

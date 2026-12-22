@@ -1,6 +1,6 @@
 //
 //  PureBotModeTests.swift
-//  PsycheTests - Pure Bot Mode data-layer invariants (zero orphan sessions)
+//  Psyche
 //
 
 import XCTest

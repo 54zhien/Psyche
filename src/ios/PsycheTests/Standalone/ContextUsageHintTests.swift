@@ -1,21 +1,12 @@
-// Tests for [T-ios-context-usage-hint] — the composer's context-window usage
-// line and ambient glow.
 //
-// Pins the pure logic (tier thresholds, percent rounding, the shared token
-// formatter, locale-independent number-segment location) and greps the source
-// for the invariants the feature's safety depends on: the glow never
-// hit-tests, its interior is masked away from the glass, the placeholder
-// rotation yields to the transient line, and no timer/work item lives in
-// SwiftUI @State.
+//  ContextUsageHintTests.swift
+//  Psyche
 //
-// Standalone (`swift ContextUsageHintTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
+
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -27,9 +18,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -112,8 +103,6 @@ for (locale, template) in [("en", "Context %@ · %@"), ("zh-Hans", "上下文 %1
     checkEq("\(locale): first range is the percent", ns.substring(with: ranges[0]), pct)
     checkEq("\(locale): second range is the size", ns.substring(with: ranges[1]), size)
 }
-// A percent that also appears inside the size string must still resolve to
-// the percent segment first (range(of:) is leftmost; the size has no '%').
 let tricky = String(format: "Context %@ · %@", "20%", "20k/100k")
 checkEq("20% is not confused with 20k", (tricky as NSString).substring(with: highlightRanges(in: tricky, segments: ["20%"])[0]), "20%")
 
@@ -171,9 +160,6 @@ check("publishContextUsage is called where usage is written", vm.components(sepa
 check("source warning threshold is 0.7 (critical 0.8)", models.contains("static let warningFraction: Double = 0.7") && models.contains("static let criticalFraction: Double = 0.8"))
 check("localization key present", xc.contains("\"Context %@ · %@\" : {"))
 check("zh-Hans translation present", xc.contains("上下文 %1$@ · %2$@"))
-// [T-composer-hint-carousel] Context and quota take turns as separate lines,
-// so the wording T-composer-hint-compact trimmed is back: "used" and spaces
-// around the slash.
 check("hint uses the full key again", models.contains("AppLocalized(\"Context \\(pct) used · \\(size)\")")
       && !models.contains("AppLocalized(\"Context \\(pct) · \\(size)\")"))
 check("size has spaces around the slash", models.contains("TokenCountFormatter.short(usage.usedTokens)) / \\(TokenCountFormatter.short(usage.windowTokens))"))
@@ -185,7 +171,6 @@ check("the placeholder turns the pages every 5 s, only while the line is up and 
       && bar.contains("guard hintPageTimer == nil, hasUnconsumedTransientHint, transientHintApplied,\n                  !hintCarouselFinished,\n                  let hint = transientHint, hint.pages.count > 1,\n                  !UIAccessibility.isVoiceOverRunning, textView.window != nil else { return }")
       && bar.contains("RunLoop.main.add(timer, forMode: .common)")
       && bar.contains("transientPageIndex = (transientPageIndex + 1) % hint.pages.count"))
-// [T-composer-hint-carousel-rounds]
 check("after 3 full rounds the line settles on the context page and the carousel stops for these figures",
       bar.contains("static let hintCarouselRounds = 3")
       && bar.contains("hintPageTurns += 1\n")

@@ -1,10 +1,6 @@
 //
 //  MountedFoldersSettingsView.swift
-//  PsycheApp
-//
-//  Settings screen for managing user-mounted external folders. Lets the user
-//  pick a folder from iOS Files (e.g. an Obsidian vault in iCloud Drive),
-//  give it a custom name, and mount it at /var/psyche/mounts/<name>.
+//  Psyche
 //
 
 import SwiftUI
@@ -13,11 +9,8 @@ import UniformTypeIdentifiers
 
 private let mountUILogger = AppLogger(category: "MountedFoldersUI")
 
-/// Wrapper so we can drive the Add-Mount sheet via `.sheet(item:)`, which
-/// guarantees the URL is present when the sheet is constructed. Using two
-/// stacked `.sheet(isPresented:)` modifiers races on first pick: the
-/// AddMountSheet is built before `pendingPickedURL` has propagated, so its
-/// "Source path" section renders empty until the next attempt.
+/// Wrapper so the implementation can drive the Add-Mount sheet via `.sheet(item:)`, which guarantees
+/// the URL is present when the sheet is constructed.
 private struct PendingMount: Identifiable {
     let id = UUID()
     let url: URL
@@ -72,14 +65,6 @@ struct MountedFoldersSettingsView: View {
         }
         .sheet(isPresented: $showingPicker) {
             FolderPicker { url in
-                // `UIDocumentPickerViewController` fires its `didPickDocumentsAt`
-                // delegate *after* SwiftUI has already started dismissing the
-                // sheet, but we still need to wait until the dismissal fully
-                // finishes before presenting a second sheet — iOS refuses to
-                // stack two sheets, so assigning `pendingMount` synchronously
-                // here silently drops the presentation on first try.
-                // Hopping to the next run loop tick lets the picker sheet
-                // finish leaving the hierarchy first.
                 mountUILogger.info("FolderPicker onPick url=\(url.path)")
                 DispatchQueue.main.async {
                     let pm = PendingMount(
@@ -93,10 +78,6 @@ struct MountedFoldersSettingsView: View {
             }
         }
         .sheet(item: $pendingMount) { pending in
-            // IMPORTANT: read from the `pending` closure parameter, not from
-            // `pendingMount?.url` — the Optional state binding can be
-            // momentarily nil while SwiftUI re-routes the sheet, which blanks
-            // out the Source Path field.
             AddMountSheet(
                 sourceURL: pending.url,
                 name: Binding(
@@ -182,8 +163,6 @@ struct MountedFoldersSettingsView: View {
     }
 
     private func detailContext(for entry: MountedFolderEntry) -> MountDetailContext {
-        // Host URL for Browse Files goes through the fakefs symlink so the
-        // breadcrumb shows /var/psyche/mounts/<name>.
         let mountPath = RootfsManager.shared.dataPath
             .appendingPathComponent("var/psyche/mounts", isDirectory: true)
             .appendingPathComponent(entry.name)
@@ -204,47 +183,27 @@ struct MountedFoldersSettingsView: View {
         )
     }
 
-    /// Trivial / meaningless segments often appearing at the end of an iCloud
-    /// container identifier's reverse-DNS bundle ID (e.g. `iCloud~com~nssurge~inc`
-    /// where "inc" is just the company suffix). We skip these when picking a
-    /// friendly default mount name.
+    /// Trivial / meaningless segments often appearing at the end of an iCloud container identifier's
+    /// reverse-DNS bundle ID (e.g. `iCloud~com~nssurge~inc` where "inc" is just the company suffix).
     private static let trivialSuffixes: Set<String> = [
         "inc", "ltd", "llc", "app", "co", "corp", "gmbh"
     ]
 
     /// Default mount name suggestion.
-    ///
-    /// When the user picks an iCloud Drive app folder, `url.lastPathComponent`
-    /// is often literally "Documents" because Apple's ubiquity container
-    /// structure is:
-    ///     .../Mobile Documents/iCloud~<team>~<bundle-parts>/Documents/
-    ///
-    /// Using "Documents" as the mount name gives no hint about which app the
-    /// folder belongs to. We detect that case and instead derive the name
-    /// from the parent container, picking the most meaningful segment of the
-    /// reverse-DNS bundle ID (e.g. `iCloud~com~nssurge~inc` → `nssurge`, not
-    /// `inc`).
     private static func defaultMountName(for url: URL) -> String {
         let lastName = url.lastPathComponent
         let candidate: String
         if lastName == "Documents" {
-            // Walk up: parent is the ubiquity container directory.
             let parent = url.deletingLastPathComponent()
             let parentName = parent.lastPathComponent
             if parentName.hasPrefix("iCloud~") {
-                // Format: "iCloud~<team>~<bundle-component-1>~<bundle-component-2>..."
-                // Drop the "iCloud" prefix and the TLD-like team segment
-                // (index 1, usually "com" / "net" / "org" / "io" / "md").
                 let parts = parentName.split(separator: "~").map(String.init)
-                let remaining = Array(parts.dropFirst(2)) // drop "iCloud" + team
-                // Prefer the last segment that isn't a trivial corporate suffix.
+                let remaining = Array(parts.dropFirst(2))
                 let best = remaining.reversed().first { segment in
                     !Self.trivialSuffixes.contains(segment.lowercased())
                 } ?? remaining.last ?? parts.last ?? lastName
                 candidate = best
             } else if !parentName.isEmpty {
-                // Not an iCloud container but still called Documents —
-                // fall back to the parent name for disambiguation.
                 candidate = parentName
             } else {
                 candidate = lastName
@@ -307,10 +266,7 @@ private struct MountedFolderRow: View {
         .padding(.vertical, 2)
     }
 
-    /// Small pill reflecting the effective write state of this mount:
-    /// - "R/W": the OS allows writes AND the user allowed writes
-    /// - "Locked": the OS allows writes but the user set Allow Writes = off
-    /// - "Read-only": the OS itself does not allow writes (user choice n/a)
+    /// Small pill reflecting the effective write state of this mount.
     @ViewBuilder
     private var accessBadge: some View {
         if !entry.isWritable {
@@ -465,16 +421,13 @@ final class MountedFoldersViewModel: ObservableObject {
         states[id] ?? .failed("")
     }
 
-    /// Resolved host URL for a mount, if currently active. Exposed to row views
-    /// so they can display the underlying iOS filesystem path.
+    /// Resolved host URL for a mount, if currently active.
     func resolvedURL(for id: UUID) -> URL? {
         MountedFoldersManager.shared.resolvedURL(for: id)
     }
 
     @discardableResult
     func add(pickedURL: URL, customName: String, userAllowWrite: Bool) throws -> MountedFolderEntry {
-        // The document picker gives a URL with scope active; start it once more
-        // defensively so MountedFoldersManager's bookmarkData call inside succeeds.
         let started = pickedURL.startAccessingSecurityScopedResource()
         defer { if started { pickedURL.stopAccessingSecurityScopedResource() } }
         let entry = try MountedFoldersManager.shared.add(

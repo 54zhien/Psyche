@@ -1,23 +1,4 @@
 #!/usr/bin/env swift
-// [T-msglist-layout-cache-race] MessageListLayout's caches are read from
-// UIKit's async-render/layout thread while the main thread rewrites them.
-//
-// crash-20260722-100621 (Thread 15: SwiftUICore render → CoreFoundation
-// runloop → layout) faulted inside layout because a Swift Dictionary was
-// replaced wholesale on main while `prepare()` was reading it: the old heap
-// buffer was released under the reader. crash-...-100532 showed the matching
-// retain/release churn as AttributeGraph / objc_destroyWeak hangs.
-//
-// This test:
-//   1. compiles the SHIPPING lock helper (extracted block) and hammers shared
-//      dictionaries/sets the way prepare() and a snapshot apply do, checking a
-//      reader always sees a whole snapshot and an invalidation is visible;
-//   2. pins the threading model in the source: every cache that both threads
-//      touch is accessed inside `withLayoutCacheLock`, itemAttributes is
-//      published in one assignment, the turn-spacing set has no unlocked
-//      property left, and main-thread writers assert their thread in Debug.
-//
-// Run: swift MessageListLayoutCacheLockTests.swift   (needs swiftc / xcrun)
 import Foundation
 
 var failures = 0
@@ -59,7 +40,6 @@ guard let lockBlock = between(layout, "// BEGIN MessageListLayoutCacheLock", "//
     print("❌ MessageListLayoutCacheLock block not found"); exit(1)
 }
 
-// Compile the shipping lock helper with a stress harness.
 let harness = #"""
 import Foundation
 #if canImport(os)

@@ -1,16 +1,13 @@
-// Tests for [T-loop-reminder-scheduled-exempt] — a scheduled task that polls
-// with the same call on every fire must not trip the loop detector's
-// "identical arguments" warning (or its no-progress block); everything else
-// keeps the old behaviour.
 //
-// Compiles the REAL ToolLoopDetector.swift (plus the ToolTitleReminder it
-// references) and runs it, then checks the three fire entry points.
-// Standalone: `swift LoopReminderScheduledExemptTests.swift` from this directory.
+//  LoopReminderScheduledExemptTests.swift
+//  Psyche
+//
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

@@ -1,31 +1,10 @@
 import SwiftUI
 
 // MARK: - Voice Chat Provider templates (single source of truth)
-//
-// Voice-specialised vendors (MiniMax / Alibaba / Doubao / iFlytek) are NOT
-// distinct ProviderType cases — they ride on an OpenAI/Anthropic-compatible
-// instance identified by its base URL (see VoiceProviderFactory). A template:
-//   1. Preseeds the Add-Provider flow (underlying type + base URL).
-//   2. Carries a list of mock voice models (`mockModels`) tagged with
-//      audioInput / audioOutput modality. These vendors have no OpenAI-style
-//      /models endpoint, so addInstance seeds these entries directly instead
-//      of relying on an API fetch. Once seeded they are ordinary ModelEntry
-//      values — indistinguishable from a Whisper entry — so the Model Group
-//      voice pickers reuse the exact Agent-Loop selection + modality-badge UI.
-//
-// Lives in the data layer (not the View) because both ProviderConfigStore
-// (seeding) and AddProviderView (the picker) depend on it.
-//
-// [T-mimo-shadow-voice] A template's `baseURLMarkers` now serve TWO narrow roles
-// only: (1) seed the mock voice models at add-time, (2) route voice REQUESTS to
-// the right vendor adapter in VoiceProviderFactory. They no longer classify an
-// entire instance as "voice-only" (that misfiled mixed vendors like MiMo). Voice
-// visibility is per-model-modality; Voice Services shows a runtime SHADOW view of
-// any instance that has audio-modality models (ProviderConfigStore.shadowVoiceProviders()).
 
 struct VoiceProviderTemplate: Identifiable {
     let id: String
-    /// Display name in the picker (e.g. "MiniMax").
+    /// Display name in the picker.
     let name: String
     /// Underlying protocol the vendor's endpoint speaks.
     let providerType: ProviderType
@@ -35,12 +14,10 @@ struct VoiceProviderTemplate: Identifiable {
     let appendV1: Bool
     /// Short capability tag shown under the name.
     let capability: String
-    /// Substrings that, when present in an instance's base URL, identify it as
-    /// this template (mirrors VoiceProviderFactory's base-URL matching).
+    /// Substrings that, when present in an instance's base URL, identify it as this template (mirrors
+    /// VoiceProviderFactory's base-URL matching).
     let baseURLMarkers: [String]
-    /// Mock voice models seeded as ModelEntry on add. Each carries an
-    /// audioInput / audioOutput modalityOverride so the Group voice pickers and
-    /// modality badges treat them like any other multimodal model.
+    /// Mock voice models seeded as ModelEntry on add.
     let mockModels: [LLMModel]
     /// SF Symbol for the row icon.
     let symbol: String
@@ -70,7 +47,6 @@ struct VoiceProviderTemplate: Identifiable {
             capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
             baseURLMarkers: ["elevenlabs"],
             mockModels: [
-                // The model `id` is the ElevenLabs voice_id.
                 LLMModel(id: "21m00Tcm4TlvDq8ikWAM", displayName: "Rachel (EN, F)", provider: "elevenlabs", modalityOverride: .audioOutput),
                 LLMModel(id: "pNInz6obpgDQGcFmaJgB", displayName: "Adam (EN, M)", provider: "elevenlabs", modalityOverride: .audioOutput),
                 LLMModel(id: "EXAVITQu4vr4xnSDxMaL", displayName: "Bella (EN, F)", provider: "elevenlabs", modalityOverride: .audioOutput),
@@ -108,7 +84,6 @@ struct VoiceProviderTemplate: Identifiable {
             capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
             baseURLMarkers: ["tts.speech.microsoft.com"],
             mockModels: [
-                // Chinese (Mandarin)
                 LLMModel(id: "zh-CN-XiaoxiaoNeural", displayName: "Xiaoxiao (ZH, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-CN-YunxiNeural", displayName: "Yunxi (ZH, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-CN-YunyangNeural", displayName: "Yunyang (ZH, M)", provider: "azure-tts", modalityOverride: .audioOutput),
@@ -127,15 +102,12 @@ struct VoiceProviderTemplate: Identifiable {
                 LLMModel(id: "zh-CN-YunxiaNeural", displayName: "Yunxia (ZH, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-CN-YunyeNeural", displayName: "Yunye (ZH, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-CN-YunzeNeural", displayName: "Yunze (ZH, M)", provider: "azure-tts", modalityOverride: .audioOutput),
-                // Chinese (Cantonese)
                 LLMModel(id: "zh-HK-HiuMaanNeural", displayName: "HiuMaan (HK, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-HK-WanLungNeural", displayName: "WanLung (HK, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-HK-HiuGaaiNeural", displayName: "HiuGaai (HK, F)", provider: "azure-tts", modalityOverride: .audioOutput),
-                // Chinese (Taiwanese)
                 LLMModel(id: "zh-TW-HsiaoChenNeural", displayName: "HsiaoChen (TW, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-TW-YunJheNeural", displayName: "YunJhe (TW, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "zh-TW-HsiaoYuNeural", displayName: "HsiaoYu (TW, F)", provider: "azure-tts", modalityOverride: .audioOutput),
-                // English (US) — popular picks
                 LLMModel(id: "en-US-JennyNeural", displayName: "Jenny (EN, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "en-US-GuyNeural", displayName: "Guy (EN, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "en-US-AriaNeural", displayName: "Aria (EN, F)", provider: "azure-tts", modalityOverride: .audioOutput),
@@ -144,13 +116,11 @@ struct VoiceProviderTemplate: Identifiable {
                 LLMModel(id: "en-US-AndrewNeural", displayName: "Andrew (EN, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "en-US-EmmaNeural", displayName: "Emma (EN, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "en-US-BrianNeural", displayName: "Brian (EN, M)", provider: "azure-tts", modalityOverride: .audioOutput),
-                // Japanese
                 LLMModel(id: "ja-JP-NanamiNeural", displayName: "Nanami (JA, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "ja-JP-KeitaNeural", displayName: "Keita (JA, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "ja-JP-AoiNeural", displayName: "Aoi (JA, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "ja-JP-DaichiNeural", displayName: "Daichi (JA, M)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "ja-JP-ShioriNeural", displayName: "Shiori (JA, F)", provider: "azure-tts", modalityOverride: .audioOutput),
-                // Korean
                 LLMModel(id: "ko-KR-SunHiNeural", displayName: "SunHi (KO, F)", provider: "azure-tts", modalityOverride: .audioOutput),
                 LLMModel(id: "ko-KR-InJoonNeural", displayName: "InJoon (KO, M)", provider: "azure-tts", modalityOverride: .audioOutput),
             ],
@@ -206,7 +176,6 @@ struct VoiceProviderTemplate: Identifiable {
                 LLMModel(id: "bigmodel", displayName: "Doubao ASR (bigmodel)",
                          provider: "doubao", modalityOverride: .audioInput),
 
-                // Seed TTS 2.0 (big model, uranus)
                 LLMModel(id: "zh_female_cancan_uranus_bigtts", displayName: "灿灿 (通用, 女)",
                          provider: "doubao", modalityOverride: .audioOutput),
                 LLMModel(id: "zh_female_vv_uranus_bigtts", displayName: "Vivi (表现力, 女)",
@@ -216,7 +185,6 @@ struct VoiceProviderTemplate: Identifiable {
                 LLMModel(id: "zh_male_m191_uranus_bigtts", displayName: "云舟 (清爽, 男)",
                          provider: "doubao", modalityOverride: .audioOutput),
 
-                // Seed TTS 1.0 (big model, moon)
                 LLMModel(id: "zh_female_shuangkuaisisi_moon_bigtts", displayName: "爽快思思 (爽朗, 女)",
                          provider: "doubao", modalityOverride: .audioOutput),
                 LLMModel(id: "zh_female_sajiaonvyou_moon_bigtts", displayName: "撒娇女友 (撒娇, 女)",

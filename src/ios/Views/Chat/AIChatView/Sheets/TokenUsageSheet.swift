@@ -1,10 +1,6 @@
 //
 //  TokenUsageSheet.swift
-//  Psyche - chat page (AIChatView)
-//
-//  Token usage of this session (input / output / cache) and its StatRow.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -80,10 +76,6 @@ struct TokenUsageSheet: View {
                 Section {
                     StatRow(label: "Cache Read", value: formatted(s.cacheRead), icon: "arrow.triangle.2.circlepath")
                     StatRow(label: "Cache Write", value: formatted(s.cacheWrite), icon: "square.and.arrow.down")
-                    // [T-ios-token-usage-cache-hit-rate] Cache hit rate = cache read
-                    // over total input (incl. cache) — the same denominator as the
-                    // "Input (incl. cache)" row above (input + cacheRead + cacheWrite).
-                    // Shows how much of this session's input was served from cache.
                     let totalInput = s.input + s.cacheRead + s.cacheWrite
                     if totalInput > 0 && s.cacheRead > 0 {
                         let hitRate = Double(s.cacheRead) / Double(totalInput) * 100

@@ -1,31 +1,4 @@
 #!/usr/bin/env swift
-// [T-sched-pill-align] Renders the chat's scheduled-task pill without a device.
-//
-// Compiles the real `ScheduledPillFace` (between its markers in
-// ScheduledTaskDetailView.swift) on macOS with a stub `ScheduledAccent`, and
-// writes PNGs of the variants that matter for layout: no "+N", "+1", "+12",
-// the coarse clock, the running word, the Dynamic Type ring cap, dark.
-// For a full ring it also measures, from the pixels, how far the ring's stroke
-// starts from the pill's left edge (glyphInset 4 - half the 2.5 pt stroke =
-// 2.75 pt, the gap it leaves above and below) and the gap from the ring's
-// stroke to the clock's first glyph, so the hugging layout is checked rather
-// than eyeballed. It also checks the clock's width floor: the pill is as wide
-// at "00:48" as at "59:59".
-// [T-sched-pill-clock-big] With a run counter it measures, from the ink, the
-// gap from the clock's last glyph to the counter's first ("clock→count") and
-// from the counter's last glyph to the pill's right edge ("count→edge"; the
-// counter is trailing-aligned, so this is the trailing inset); without one,
-// "clock→edge".
-// [T-sched-pill-vcenter] For every text element ("+N", clock or status word,
-// counter) it measures the ink box's vertical centre against the pill's
-// middle line ("vΔ", pt, + = below; descender tails and accents excluded,
-// see below) and fails a variant off by more than
-// 0.5 pt; it also prints the height so Running <-> 00:14 can be compared.
-//
-// macOS renders the material flat and the fonts at macOS sizes, so this checks
-// geometry (alignment, segment width, overflow), not exact device rendering.
-//
-// Run: swift ScheduledPillSnapshot.swift [outDir]
 import Foundation
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

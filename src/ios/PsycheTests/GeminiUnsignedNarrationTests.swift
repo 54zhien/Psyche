@@ -1,25 +1,13 @@
 import XCTest
 @testable import Psyche
 
-/// [T-gemini-unsigned-narration] A Gemini 3.x request must carry a
-/// `thoughtSignature` on every `functionCall`. Calls with none — produced by
-/// another model before a switch (DeepSeek → Gemini), or by a run whose
-/// signatures we no longer hold — cannot be replayed structurally, so the
-/// converter renders them as history text.
-///
-/// That text used to be `[Called shell_execute with: {…}]` /
-/// `[Result of shell_execute: …]`. A bracketed pseudo-marker sitting in the
-/// transcript is a format the model imitates: it begins EMITTING `[Called …]`
-/// as literal output instead of calling the tool. Same in-context-learning
-/// failure that made the Responses-API encrypted-reasoning summary get stripped
-/// rather than echoed. These tests pin the replacement prose and, above all,
-/// that no imitable marker syntax comes back.
+/// A Gemini 3.x request must carry a `thoughtSignature` on every `functionCall`.
 final class GeminiUnsignedNarrationTests: XCTestCase {
 
     // MARK: - The anti-imitation property
 
-    /// The load-bearing assertion: nothing in the narration looks like a
-    /// callable/emittable marker the model could copy.
+    /// The load-bearing assertion: nothing in the narration looks like a callable/emittable marker the
+    /// model could copy.
     func testNarrationCarriesNoImitableMarkerSyntax() {
         let call = GeminiAgentProvider.narratedToolCall(
             name: "shell_execute", input: ["command": "ls -la", "tool_title": "List files"])
@@ -29,8 +17,6 @@ final class GeminiUnsignedNarrationTests: XCTestCase {
         for text in [call, result] {
             XCTAssertFalse(text.contains("[Called"), "the imitated marker must not return: \(text)")
             XCTAssertFalse(text.contains("[Result of"), "the imitated marker must not return: \(text)")
-            // No leading bracketed tag of any kind — that shape is the hazard,
-            // not the specific words inside it.
             XCTAssertFalse(text.hasPrefix("["), "narration must not open with a bracketed tag: \(text)")
         }
     }
@@ -54,9 +40,7 @@ final class GeminiUnsignedNarrationTests: XCTestCase {
         XCTAssertFalse(text.contains("..."), "no truncation marker when nothing was cut")
     }
 
-    /// The old cap was 500 chars, which reduced a 14k-char page fetch to its
-    /// first sentence. The new cap keeps 2000 and says plainly what was cut,
-    /// without inventing a marker for it.
+    /// The old cap was 500 chars, which reduced a 14k-char page fetch to its first sentence.
     func testLongResultKeepsMoreAndStatesTheTruncationInProse() {
         let out = String(repeating: "x", count: 14_284)
         let text = GeminiAgentProvider.narratedToolResult(name: "browser_use", content: out)
@@ -69,12 +53,11 @@ final class GeminiUnsignedNarrationTests: XCTestCase {
     func testEmptyResultIsStatedNotBlank() {
         let text = GeminiAgentProvider.narratedToolResult(name: "shell_execute", content: "")
         XCTAssertEqual(text, "It returned no output.")
-        // Gemini 400s on an empty text part — the narration must never be "".
         XCTAssertFalse(text.isEmpty)
     }
 
-    /// Args must serialise deterministically, or the same history would produce
-    /// a different prompt on each turn and defeat prompt caching.
+    /// Args must serialise deterministically, or the same history would produce a different prompt on each
+    /// turn and defeat prompt caching.
     func testArgumentSerialisationIsStable() {
         let input: [String: Any] = ["command": "ls", "tool_title": "List", "delay": 3]
         let a = GeminiAgentProvider.narratedToolCall(name: "shell_execute", input: input)

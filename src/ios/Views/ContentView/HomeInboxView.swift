@@ -1,9 +1,6 @@
 //
 //  HomeInboxView.swift
-//  Psyche - Home inbox: Bot approvals, pending replies, and model errors
-//
-//  Pushed from the Home bottom dock. Reads live stores directly and refreshes
-//  persisted turn errors from ChatStore while visible.
+//  Psyche
 //
 
 import SwiftUI

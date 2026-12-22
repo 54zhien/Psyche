@@ -1,28 +1,7 @@
-// Tests for [T-ish-shell-timeout-preserve-output] — a timed-out shell_execute
-// must hand back what the command PRINTED, not just the fact that it died.
 //
-// The bug: `ISHExecutionCoordinator.runCommand`'s timeout work item resumed
-// the continuation with a hardcoded string:
+//  ShellTimeoutPreserveOutputTests.swift
+//  Psyche
 //
-//     ISHCommandResult(output: "(command timed out after \(N)s)", exitCode: -1)
-//
-// Everything the command had already written to stdout/stderr was replaced by
-// that one line. For the model this is the worst possible answer: a build that
-// logged 200 lines and then hung is indistinguishable from one that hung
-// instantly, so it cannot tell how far the command got, read the error that
-// preceded the hang, or judge whether re-running would help.
-//
-// Why the fix mirrors lines rather than reading the executor's buffer: the
-// executor's `ISHShellExecutionResult` is assembled by the completion
-// callback, which by definition never fires for a command we killed. The line
-// callback, however, has already delivered every one of those lines. Note the
-// SYNC path (`ISHShellExecutor.executeCommandSync`) already did the right
-// thing — it recovers `timedOutCtx.result` — so preserving output is the
-// established intent, and only the async coordinator path had regressed.
-//
-// Standalone (`swift ShellTimeoutPreserveOutputTests.swift`) like its
-// neighbours: deps/libs/libish_emu.a is device-only arm64, so the app cannot
-// link for a simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
@@ -93,8 +72,6 @@ ck("the error the model actually needs survives", out.contains("error: missing s
 ck("the timeout is still reported", out.contains("timed out after 30s"))
 
 print("\n▶️  the notice comes AFTER the output, never before")
-// The model reads top-to-bottom; the last thing it should see is why the
-// transcript stops. A leading notice also invites it to stop reading there.
 let idxErr = out.range(of: "error: missing symbol foo")!.lowerBound
 let idxNotice = out.range(of: "[Command timed out")!.lowerBound
 ck("output precedes the notice", idxErr < idxNotice)
@@ -114,7 +91,6 @@ let emptyOut = empty.timedOutOutput(after: 5)
 ckEq("exactly the no-output notice", emptyOut,
      "[Command timed out after 5s with no output captured]")
 ck("no dangling separator", !emptyOut.hasPrefix("\n"))
-// The phrasing must not claim output is above when there is none.
 ck("does not promise partial output that isn't there",
    !emptyOut.contains("above is partial output"))
 
@@ -123,7 +99,7 @@ ck("does not promise partial output that isn't there",
 print("\n▶️  the mirror is bounded")
 let flood = TimeoutModel()
 let chunk = String(repeating: "x", count: 1000)
-for _ in 0..<1000 { flood.record(chunk) }   // ~1MB offered
+for _ in 0..<1000 { flood.record(chunk) }
 let snap = flood.snapshot()
 ck("the mirror stopped growing at the cap", snap.text.count <= kMaxPartialOutputChars + 1001)
 ck("truncation is recorded", snap.truncated)
@@ -138,10 +114,6 @@ ck("not truncated", !normal.snapshot().truncated)
 ck("no dropped-output notice", !normal.timedOutOutput(after: 30).contains("was dropped"))
 
 // MARK: - 4. Thread safety
-//
-// Lines arrive on the MAIN queue while the timeout body runs on `killQueue`,
-// so the accumulator is genuinely raced. Without the lock this loses lines or
-// crashes on concurrent array append.
 
 print("\n▶️  concurrent writers do not lose or corrupt lines")
 let raced = TimeoutModel()
@@ -177,30 +149,23 @@ guard let coord = read("../../Agent/ISH/ISHExecutionCoordinator.swift") else {
     print("  ❌ could not read ISHExecutionCoordinator.swift"); failures += 1; exit(1)
 }
 
-// The regression itself: the bare sentinel must be gone from the resume.
 ck("the output-discarding resume is gone",
    !coord.contains("ISHCommandResult(output: \"(command timed out after \\(Int(effectiveTimeout))s)\""))
 ck("the timeout resumes with the assembled output",
    coord.contains("continuation.resume(returning: ISHCommandResult(output: timedOutput, exitCode: -1))"))
 
-// The mirror must be fed from the line callback, or it is always empty.
 ck("the line callback feeds the mirror", coord.contains("recordPartial(line)"))
 ck("and still forwards the line to the caller",
    coord.range(of: "recordPartial(line)\n                lineCallback(line)") != nil)
 
-// Locked, because main queue and killQueue race.
 ck("the accumulator is lock-guarded", coord.contains("let partialLock = NSLock()"))
 ck("the cap exists", coord.contains("static let kMaxPartialOutputChars"))
 
-// Ordering: the notice must be appended to the output, not prepended.
 ck("notice is appended after the output",
    coord.contains("return kept + \"\\n\\n\" + notice"))
 
-// The pre-start failure branch has no output to preserve and must stay as-is.
 ck("the pid<0 branch is untouched", coord.contains("errorMsg = \"Command timed out\""))
 
-// The kill must still happen before finalize, or the pipes close before the
-// last writes are readable — the comment this fix depends on.
 let killIdx = coord.range(of: "ISHShellExecutor.killProcessGroup(pid)")?.lowerBound
 let finalIdx = coord.range(of: "ISHShellExecutor.finalizeTimedOutPid(pid)")?.lowerBound
 if let killIdx, let finalIdx {

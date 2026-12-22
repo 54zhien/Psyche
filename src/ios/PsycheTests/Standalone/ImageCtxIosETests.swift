@@ -1,38 +1,4 @@
 #!/usr/bin/env swift
-// [T-ctx-builder] iOS-E: the whole "build the model request" chain, unit-tested
-// with data built in code - no app host, no real data.
-//
-// The chain has one entry now: `RequestContextBuilder.build(_:)`
-// (AIChatViewModel+RequestBudget.swift). Its `Input` names everything it reads
-// (history, compaction marker, warm-up trim cache, the three history helpers,
-// session id, spillover root, image budget); its `Output` is the message list
-// the provider is handed plus the stage-1 history and the budget plan. The
-// view model builds the Input from its own state (`requestContextInput()`).
-// Its stages are the statics production already runs: effectiveAgentHistory()
-// = effectiveHistoryFilters(effectiveHistory(...)), applyRequestImageBudget =
-// budgetedRequestImages + log; the equivalence build proves builder == the
-// AgentLoop path value for value.
-// `AIChatViewModel.storedParts(for:...store:)` is buildRawMessage's
-// AgentMessage -> stored parts step with the store injected.
-//
-// This driver compiles, VERBATIM from the current sources, the builder and
-// both of its stages, the attachment intake, the tool-image seams, the
-// persistence conversion and its reload, and the five provider serializers
-// (iOS-D's extraction list), then runs the C01-C32 table (scenario
-// numbering shared with Android) on the live
-// turn and after a restart. It also builds the behaviour-unchanged evidence:
-// ImageCtxIosE/Equiv.swift compiled against the three files at the pinned base
-// commit and against the current files, at -Onone and -O, sha256 per message.
-//
-// Storage: every case runs in its own temp directory (ChatStore(baseURL:)); the
-// driver refuses to build if a lifted declaration reaches for the real
-// Library / Caches / app group.
-//
-// Built for Mac Catalyst. Cached by content hash.
-// Run: swift src/ios/PsycheTests/Standalone/ImageCtxIosETests.swift
-//   IOSE_ONLY=C04,C26      run a subset
-//   IOSE_UPDATE_GOLDEN=1   rewrite ImageCtxIosE/golden/ImageCtxIosE-Cxx.json
-//   IOSE_JSON=<path>       copy of the full results
 import Foundation
 import CryptoKit
 
@@ -129,7 +95,6 @@ func declText(_ src: String, _ signature: String, _ label: String) -> String {
         }
         else if c == "\n" && !opened && parens == 0 && i > 0 {
             let line = String(chars[0..<i])
-            // A signature continued on the next line (`-> T {`, `where`, `{`) is not a body-less declaration.
             let next = String(chars[(i + 1)...].prefix(80)).trimmingCharacters(in: .whitespaces)
             let continues = ["->", "{", "where ", "throws", "async"].contains { next.hasPrefix($0) }
             if !continues && !line.trimmingCharacters(in: .whitespaces).hasSuffix("=") && !line.hasSuffix(",") { return line }
@@ -256,9 +221,8 @@ func chatStoreShim() -> String {
     """
 }
 
-/// The view model stand-in: its state as plain vars, the statics and instance
-/// methods the chain and the intake use, lifted verbatim. `chain` carries the
-/// request-building code (old or new).
+/// The view model stand-in: its state as plain vars, the statics and instance methods the chain and the
+/// intake use, lifted verbatim. `chain` carries the request-building code (old or new).
 func viewModel(chain: String, persistImageParts: String, budget: String) -> String {
     var s = """
     final class AIChatViewModel {
@@ -338,7 +302,6 @@ func sharedReal() -> String {
     return s
 }
 func baseReal() -> String {
-    // What the equivalence builds need besides the chain.
     var s = "extension RawMessage {\n" + decl(CONV, "    func toAgentMessage(mediaResolver: (MediaRef) -> URL) -> AgentMessage {") + "\n}\n"
     s += block(CONV, "RebuildImageParts") + "\n"
     for (rel, sig) in [(ATT, "struct PastedText: Identifiable {"), (ATT, "enum PastePlaceholder {"), (MODELS, "struct AttachmentMeta: Identifiable, Equatable {"),
@@ -349,8 +312,8 @@ func baseReal() -> String {
     return s
 }
 
-/// iOS-D's provider extraction list (OpenAI Responses / Chat, Gemini,
-/// Antigravity, Anthropic requestBody + body patch chains).
+/// iOS-D's provider extraction list (OpenAI Responses / Chat, Gemini, Antigravity, Anthropic
+/// requestBody + body patch chains).
 func providers() -> String {
     var out = ""
     func emit(_ s: String) { out += s + "\n" }
@@ -434,7 +397,6 @@ func providers() -> String {
 
 let newPersistParts = block(PERS, "PersistImageParts")
 let newBudget = block(RB, "RequestImageBudget")
-// [T-image-gate] The request image stage runs every image through the gate first.
 let newGate = block(RB, "ModelImageGate")
 let scenarioReal = stubs + chatStoreShim()
     + viewModel(chain: newChain(), persistImageParts: newPersistParts, budget: newBudget)
@@ -453,7 +415,6 @@ if !drift.isEmpty {
     drift.forEach { print("     • \($0)") }
     exit(1)
 }
-// A7: nothing lifted may reach the real app containers.
 for (name, text) in [("scenario", scenarioReal), ("equivOld", equivOld), ("equivNew", equivNew)] {
     let code = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
     let hits = ["libraryDirectory", "cachesDirectory", "applicationSupportDirectory", "group.com.imzhien.psyche", "containerURL(forSecurityApplicationGroupIdentifier"]
@@ -552,10 +513,6 @@ var equivRows: [[String: Any]] = []
 for opt in ["-Onone", "-O"] {
     let old = equivOut["old\(opt)"] ?? [:], new = equivOut["new\(opt)"] ?? [:]
     let shared = old.keys.filter { new[$0] != nil }.sorted()
-    // Behaviour changed on purpose since the base, value by value. Each must
-    // DIFFER from the base (so a revert is caught); everything else must match.
-    //   [T-404-summary-after-tool-results] the #404 carrier now holds the
-    //   summary after its tool result instead of before it.
     let deliberate: Set<String> = ["compactToolCarrier404 request 4"]
     let same = shared.filter { old[$0] == new[$0] }
     let unstable = shared.filter { old[$0] == "UNSTABLE" || new[$0] == "UNSTABLE" }

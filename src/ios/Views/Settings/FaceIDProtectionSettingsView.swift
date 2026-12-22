@@ -1,13 +1,6 @@
 //
 //  FaceIDProtectionSettingsView.swift
-//  PsycheApp
-//
-//  Settings entry for per-session biometric protection. Surfaces the
-//  master toggle, an idle-timeout picker, and (when relevant) a count of
-//  currently-locked sessions with a "clear all" affordance.
-//
-//  Hidden in the parent settings list when the device lacks biometric
-//  capability — see `BiometricAuth.isAvailable`.
+//  Psyche
 //
 
 import SwiftUI
@@ -18,20 +11,14 @@ struct FaceIDProtectionSettingsView: View {
     @AppStorage(SessionLockDefaultsKey.idleSeconds) private var idleSeconds: Int = 300
     @AppStorage(SessionLockDefaultsKey.appLockEnabled) private var appLockEnabled: Bool = false
     @AppStorage(SessionLockDefaultsKey.appLockIdleSeconds) private var appLockIdleSeconds: Int = -1
-    /// [T-applock-toggle-intent] Guards against a second prompt while one is
-    /// already on screen; the binding's `get` keeps the switch on its stored
-    /// value until authentication succeeds.
+    /// Guards against a second prompt while one is already on screen; the binding's `get` keeps the switch
+    /// on its stored value until authentication succeeds.
     @State private var appLockAuthInFlight = false
 
     var body: some View {
         PsycheSettingsScrollPage {
             // MARK: - App Lock
             PsycheSettingsNovaSection(footer: "When enabled, \(BiometricAuth.biometryDisplayName) (or device passcode) is required every time you open the app.") {
-                // [T-applock-toggle-intent] The user's tap is the only caller of
-                // `set`; programmatic writes to `appLockEnabled` (@AppStorage) or
-                // `store.appLockEnabled` never route through here. Nothing is
-                // persisted until biometrics succeed, so a cancelled prompt
-                // leaves the stored value — and the switch — unchanged.
                 Toggle(isOn: Binding(
                     get: { appLockEnabled },
                     set: { handleAppLockToggle($0) }
@@ -141,9 +128,7 @@ struct FaceIDProtectionSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// [T-applock-toggle-intent] Apply a user tap on the "Lock App" switch.
-    /// The decision (prompt or not, write or not) is the pure
-    /// `AppLockPolicy.appLockValueAfterAuthentication`; this only runs it.
+    /// Apply a user tap on the "Lock App" switch.
     private func handleAppLockToggle(_ desired: Bool) {
         let current = appLockEnabled
         guard AppLockPolicy.appLockToggleRequiresAuthentication(desired: desired, current: current),
@@ -155,8 +140,6 @@ struct FaceIDProtectionSettingsView: View {
                 ? AppLocalized("Enable \(BiometricAuth.biometryDisplayName) app lock")
                 : AppLocalized("Turn off \(BiometricAuth.biometryDisplayName) app lock")
             let ok = await BiometricAuth.authenticate(reason: reason)
-            // Cancelled/failed → nil → nothing is written; the switch stays on
-            // its stored value.
             guard let value = AppLockPolicy.appLockValueAfterAuthentication(
                 desired: desired, current: current, authenticated: ok
             ) else { return }

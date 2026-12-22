@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-fg-touch-probe] Field report (iOS 26.6): after switching away and back,
-// long-press text selection and markdown-table horizontal scroll sometimes stop
-// working while the list still scrolls. Not reproduced on the vphone, so the
-// list now logs, ~1 s after every foreground return, where a touch on each
-// visible text block / table would land. These checks pin that diagnostic.
-//
-//   [1] the shipping ForegroundTouchProbe block, compiled standalone: an "ok"
-//       line when every target takes its own touch; one WARN per blocked
-//       target naming the view that took it, a stuck recognizer, an ancestor
-//       with interaction off, overflow below the cell, a presented sheet
-//   [2] source guards: wired to didBecomeActive, deferred off the
-//       notification, read-only (never changes view / gesture state), and
-//       not reporting recognizers UIKit disables by design
-//
-// Run: swift ForegroundTouchProbeTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

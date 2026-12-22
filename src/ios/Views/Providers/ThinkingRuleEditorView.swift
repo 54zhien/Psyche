@@ -1,25 +1,16 @@
 import SwiftUI
 
-/// Phase 2 §3 — add/edit sheet for one user-authored thinking rule (design §7.5/§7.6).
-///
-/// Deliberately narrow: it exposes the wire formats a user can meaningfully choose
-/// between, each with only the inputs that format actually needs. Formats that exist for
-/// built-in rules but are not useful to hand-author (the Gemini/Anthropic families, whose
-/// shapes are model-generation dependent) are not offered — a user picking
-/// "Gemini budget" for an OpenAI endpoint would only be able to build a broken rule.
+/// Phase 2 §3 - add/edit sheet for one user-authored thinking rule (design §7.5/§7.6).
 struct ThinkingRuleEditorView: View {
     let instanceId: String
     let existing: ThinkingRule?
     /// True when Save must MINT A NEW rule rather than update `existing` in place.
-    /// Tapping a built-in seeds the form from it with `createsNew: true`, which is the
-    /// "duplicate as a custom rule" affordance (design §7.4) — built-ins are read-only and
-    /// must never be mutated by an edit.
     var createsNew: Bool = false
     let onSave: (ThinkingRule) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
-    /// The formats offered in the picker. Order is "most likely to be useful" first.
+    /// The formats offered in the picker.
     private enum FormatChoice: String, CaseIterable, Identifiable {
         case omitEverything
         case reasoningEffort
@@ -47,8 +38,7 @@ struct ThinkingRuleEditorView: View {
             }
         }
 
-        /// One line explaining when this shape is the right answer, so the choice is not
-        /// guesswork. Each references the real situation that motivated it.
+        /// One line explaining when this shape is the right answer, so the choice is not guesswork.
         var explanation: String {
             switch self {
             case .omitEverything:
@@ -111,9 +101,6 @@ struct ThinkingRuleEditorView: View {
                         .psycheSectionHeaderText()
                 } footer: {
                     if !scopeIsAllModels {
-                        // The most likely user error is a pattern that matches nothing,
-                        // and its failure is silent (the rule just never fires), so say
-                        // plainly how matching works.
                         Text("“*” matches any characters. Matching ignores case and treats “.” and “-” as the same character.")
                     }
                 }
@@ -184,8 +171,6 @@ struct ThinkingRuleEditorView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
             } else {
-                // This is not a cosmetic choice: sending an off tier to a strict-enum
-                // backend killed whole requests on MiMo (c5efeb1e).
                 Text("The field is omitted entirely when thinking is off.")
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
@@ -237,8 +222,8 @@ struct ThinkingRuleEditorView: View {
         }
     }
 
-    /// Live preview of what this rule emits — the most direct correctness feedback a user
-    /// can get without sending a real request (design §7.6).
+    /// Live preview of what this rule emits - the most direct correctness feedback a user can get without
+    /// sending a real request (design §7.6).
     private var previewText: String {
         var body: [String: Any] = [:]
         let ctx = ThinkingResolveContext(
@@ -296,8 +281,6 @@ struct ThinkingRuleEditorView: View {
             wireFormat: wireFormat,
             reasoningEcho: existing?.reasoningEcho,
             label: label,
-            // Preserve identity only when editing an existing CUSTOM rule, so the row
-            // updates in place. A duplicate (or a built-in seed) must get a fresh id.
             id: createsNew ? nil : existing?.id
         )
         onSave(rule)

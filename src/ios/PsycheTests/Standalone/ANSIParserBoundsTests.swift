@@ -1,23 +1,4 @@
 #!/usr/bin/env swift
-// [T-ansi-parser-bounds] Guest output must not be able to overflow the escape
-// parser or grow its buffers without bound.
-//
-// Before the fix, `ESC[<4000 digits>m` computed `currentParam * 10 + digit`
-// with no ceiling: Int overflow traps in Release (this is a trap, not UB), and
-// the whole main-queue tty consumer dies. An OSC string with no BEL/ESC grew
-// `oscPayload` one Character per byte, and ISHTerminalView's pendingData grew
-// until main could drain it.
-//
-// This test compiles the SHIPPING ANSIParser.swift with a harness (the parser
-// is Foundation-only) and exercises:
-//   [1] ordinary CSI / OSC decoding is unchanged
-//   [2] a 5000-digit parameter saturates at the documented 65535 cap
-//   [3] an over-long parameter list is dropped whole and the parser recovers
-//   [4] an unterminated OSC is capped, dropped at the terminator, then recovers
-//   [5] invalid UTF-8 bytes do not crash and printing continues
-//   [6] the tty / pendingData call sites carry the same bounds
-//
-// Run: swift ANSIParserBoundsTests.swift   (needs swiftc / xcrun)
 import Foundation
 
 var failures = 0
@@ -49,7 +30,6 @@ guard !parserSource.isEmpty else {
     print("❌ ANSIParser.swift not found"); exit(1)
 }
 
-// The harness is compiled in the same module as the shipping parser.
 let harness = #"""
 import Foundation
 
@@ -199,8 +179,6 @@ try harness.write(to: tmp.appendingPathComponent("main.swift"), atomically: true
 let bin = tmp.appendingPathComponent("t")
 
 print("ANSIParser behaviour")
-// macOS CI has xcrun; a Linux Swift container only has swiftc. Both accept the
-// same flags after the tool prefix.
 let xcrun = "/usr/bin/xcrun"
 let useXcrun = FileManager.default.isExecutableFile(atPath: xcrun)
 let compiler = useXcrun ? xcrun : "/usr/bin/swiftc"

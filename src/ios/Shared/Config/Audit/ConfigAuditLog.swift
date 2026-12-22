@@ -4,18 +4,12 @@ import SQLite3
 private let auditLogger = AppLogger(category: "ConfigAudit")
 
 /// SQLite-backed rolling log of config changes.
-///
-/// Storage: a dedicated `psyche-config-audit.db` next to the chat db.
-/// Keeping it separate from `psyche.db` means the audit table never
-/// gets caught in sync-dirty queries and can be wiped independently
-/// if it ever corrupts. Capacity: most-recent **1000** rows; older
-/// rows are pruned in the same transaction as each insert.
 @MainActor
 final class ConfigAuditLog: ObservableObject {
     static let shared = ConfigAuditLog()
 
-    /// Bumped on every insert / status update / clear so SwiftUI views
-    /// observing the log refresh without needing per-entry @Published.
+    /// Bumped on every insert / status update / clear so SwiftUI views observing the log refresh without
+    /// needing per-entry @Published.
     @Published private(set) var revision: Int = 0
 
     private static let maxRows = 1000
@@ -29,8 +23,6 @@ final class ConfigAuditLog: ObservableObject {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         self.dbURL = base.appendingPathComponent("psyche-config-audit.db")
         openAndMigrate()
-        // [T-config-audit-wal-loss] See checkpoint(): a disappeared log and a
-        // never-used one look identical without this line.
         logRowCountForDiagnostics()
     }
 
@@ -58,15 +50,7 @@ final class ConfigAuditLog: ObservableObject {
                 caption       TEXT
             )
         """)
-        // Idempotent migration for databases created before `caption`
-        // existed. SQLite has no `ADD COLUMN IF NOT EXISTS`; the second
-        // run errors with "duplicate column name", which `exec` swallows
-        // by logging — that's the desired no-op.
         exec("ALTER TABLE config_audit ADD COLUMN caption TEXT")
-        // [T-config-readable] Same idempotent pattern. Nullable, no DEFAULT:
-        // NULL means "written before readable descriptions existed". Older
-        // builds name their columns explicitly in SELECT / INSERT, so they
-        // ignore this column and a downgrade stays safe.
         exec("ALTER TABLE config_audit ADD COLUMN readable TEXT")
         exec("CREATE INDEX IF NOT EXISTS idx_audit_at ON config_audit(at DESC)")
         exec("CREATE INDEX IF NOT EXISTS idx_audit_scope ON config_audit(scope, at DESC)")
@@ -84,9 +68,7 @@ final class ConfigAuditLog: ObservableObject {
 
     // MARK: Writes
 
-    /// Insert a new audit entry. Caller is responsible for filling
-    /// `confirmedAt` (if applicable) and the right `status`. Trim runs
-    /// in the same transaction so the table never exceeds `maxRows`.
+    /// Insert a new audit entry.
     func append(_ entry: ConfigAuditEntry) {
         guard db != nil else { return }
         exec("BEGIN")
@@ -135,9 +117,6 @@ final class ConfigAuditLog: ObservableObject {
         }
         sqlite3_finalize(stmt)
 
-        // Rolling cap: keep 1000 most-recent rows. The subquery picks
-        // the cutoff timestamp at row#1000; everything older gets
-        // dropped. Fast even at 1000 with the at-DESC index.
         exec("""
             DELETE FROM config_audit
             WHERE id NOT IN (
@@ -148,8 +127,7 @@ final class ConfigAuditLog: ObservableObject {
         revision &+= 1
     }
 
-    /// Mark an existing entry as `reverted` (set during a successful
-    /// revert flow). Does not delete the row — keeps the history visible.
+    /// Mark an existing entry as `reverted` (set during a successful revert flow).
     func markReverted(id: String) {
         guard db != nil else { return }
         let sql = "UPDATE config_audit SET status = ? WHERE id = ?"
@@ -163,29 +141,14 @@ final class ConfigAuditLog: ObservableObject {
         revision &+= 1
     }
 
-    /// Clear ALL entries. Surfaced via Logs UI as a manual action; not
-    /// callable through `psyche-config` (would let the agent erase its
-    /// own trail).
+    /// Clear ALL entries.
     func clearAll() {
         guard db != nil else { return }
         exec("DELETE FROM config_audit")
         revision &+= 1
     }
 
-    /// [T-config-audit-wal-loss] Fold the WAL back into the main DB file.
-    ///
-    /// This database is deliberately separate from `psyche.db` so the audit table
-    /// never lands in a sync-dirty query — but that also left it out of
-    /// `ICloudBackupManager.walCheckpoint`, which covers psyche.db and skills.db.
-    /// It runs in WAL mode with nothing ever checkpointing it, so a jetsam or
-    /// crash can drop history that was only in the `-wal` sidecar.
-    ///
-    /// This is the defensive half of Psyche#98 defect 3. The report's "audit
-    /// log was erased" could NOT be reproduced from code — no path in this tree
-    /// deletes the DB or bulk-deletes rows outside the 1000-row cap — so the two
-    /// surviving explanations are an uncheckpointed WAL (fixed here) or a
-    /// freshly-created DB after a container change (which this cannot address).
-    /// Called on background/terminate.
+    /// Fold the WAL back into the main DB file.
     func checkpoint() {
         guard let db else { return }
         var errMsg: UnsafeMutablePointer<CChar>?
@@ -198,9 +161,8 @@ final class ConfigAuditLog: ObservableObject {
         auditLogger.info("[Audit] wal_checkpoint(TRUNCATE) ok")
     }
 
-    /// [T-config-audit-wal-loss] Row count at open, so a log that vanishes
-    /// between launches is visible in the logs instead of being silently
-    /// indistinguishable from "never used".
+    /// Row count at open, so a log that vanishes between launches is visible in the logs instead of being
+    /// silently indistinguishable from "never used".
     func logRowCountForDiagnostics() {
         guard let db else { return }
         var stmt: OpaquePointer?
@@ -249,7 +211,7 @@ final class ConfigAuditLog: ObservableObject {
         return entry
     }
 
-    /// Total row count + capacity. UI shows "X / 1000 used".
+    /// Total row count + capacity.
     func usage() -> (count: Int, capacity: Int) {
         guard db != nil else { return (0, Self.maxRows) }
         var stmt: OpaquePointer?

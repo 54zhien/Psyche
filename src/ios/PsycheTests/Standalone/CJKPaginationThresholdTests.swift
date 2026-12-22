@@ -1,14 +1,7 @@
-// Regression test for the 2026-08-20 0x8BADF00D watchdog kill (crash
-// 6B7E545B) — CJK-heavy markdown previews must paginate at a LOWER
-// character threshold than Latin ones.
 //
-// Standalone (`swift CJKPaginationThresholdTests.swift`) because the
-// PsycheTests target has a pre-existing compile break — same rationale and
-// directory as SkillDescriptionStaleTests / InLoopCompactOrderTests.
+//  CJKPaginationThresholdTests.swift
+//  Psyche
 //
-// The two functions below are copied VERBATIM from
-// PaginatedMarkdownView.swift so this pins the shipped logic, not a
-// paraphrase of it.
 
 import Foundation
 
@@ -59,12 +52,10 @@ func checkPath(_ label: String, _ text: String, _ want: Path) {
     else { print("  ❌ \(label) — expected \(want.rawValue), got \(got.rawValue) [chars=\(text.count) cjk=\(pct)]"); failures += 1 }
 }
 
-// Builders. Each returns a string of a KNOWN character count.
 func chinese(_ n: Int) -> String { String(repeating: "中", count: n) }
 func latin(_ n: Int) -> String { String(repeating: "a", count: n) }
 /// Chinese prose carrying the usual markdown scaffolding + CJK punctuation.
 func mixedZh(_ n: Int) -> String {
-    // "## 标题\n\n这是一段中文内容，用于测试。\n\n" ≈ 30% syntax / 70% CJK
     let unit = "## 标题\n\n这是一段中文内容，用于测试。\n\n"
     var s = ""
     while s.count < n { s += unit }
@@ -79,12 +70,11 @@ check("empty string is 0", cjkRatio(of: "") == 0, true)
 check("Japanese kana > trigger", cjkRatio(of: String(repeating: "あア", count: 50)) > cjkRatioTrigger, true)
 check("Korean hangul > trigger", cjkRatio(of: String(repeating: "한글", count: 50)) > cjkRatioTrigger, true)
 check("CJK punctuation counts", cjkRatio(of: "、。「」（）") > cjkRatioTrigger, true)
-// 10% Chinese inside mostly-Latin prose must NOT trip the lower threshold.
 check("10% Chinese ≤ trigger", cjkRatio(of: latin(900) + chinese(100)) > cjkRatioTrigger, false)
 
 print("\nThe reported crash case: 40K Chinese now paginates")
-checkPath("40K pure Chinese", chinese(40_000), .paginated)          // was single-shot before the fix
-checkPath("40K Latin stays single-shot", latin(40_000), .single)    // unchanged
+checkPath("40K pure Chinese", chinese(40_000), .paginated)
+checkPath("40K Latin stays single-shot", latin(40_000), .single)
 
 print("\nBoundary case 1 — <20K all-Chinese must STILL be single-shot (no regression)")
 checkPath("5K Chinese", chinese(5_000), .single)

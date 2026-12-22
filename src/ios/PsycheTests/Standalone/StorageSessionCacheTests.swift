@@ -1,20 +1,9 @@
 #!/usr/bin/env swift
-// [T-storage-session-cache] Settings › Storage used to rescan the whole app
-// container on every onAppear (so also when a session's detail page was
-// popped) and again after each "clear files". The page now scans once per
-// visit and applies each session action to a SessionStorageLedger: only the
-// touched directories are re-measured, the row updates or leaves, the list
-// re-sorts, and the totals move by the measured difference.
-//
-// Compiles the shipping Agent/Chat/SessionDeletionSupport.swift with a
-// harness, so the real ledger is what's tested.
-//
-// Run: swift StorageSessionCacheTests.swift   (needs swiftc)
 import Foundation
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

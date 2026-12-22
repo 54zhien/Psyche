@@ -1,13 +1,6 @@
 //
 //  BotChatSearch.swift
-//  Psyche - Bot self-chat search (Agent/Bots)
-//
-//  Foundation-only on purpose: must compile standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotChatSearch.swift ...` without UIKit,
-//  SwiftUI, SQLite3, or LLMTypes.
-//
-//  DS-Bot parity: a Bot can search its own earlier parts and
-//  condensed messages through `read_own_chat`.
+//  Psyche
 //
 
 import Foundation
@@ -66,7 +59,7 @@ struct BotChatSearchHit: Equatable, Sendable {
 enum BotChatSearch {
     static let maxSnippetChars = 640
 
-    /// Lowercased query tokens. Whitespace and common Chinese/English punctuation split tokens.
+    /// Lowercased query tokens.
     static func tokenize(_ query: String) -> [String] {
         let separators = CharacterSet.whitespacesAndNewlines
             .union(CharacterSet(charactersIn: ",，、;；|/\\"))

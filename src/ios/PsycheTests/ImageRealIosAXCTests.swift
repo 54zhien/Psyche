@@ -4,26 +4,14 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Psyche
 
-/// [T-image-real-seams] iOS-A, slow layer: user-attachment images through the
-/// app's own code end to end — `AIChatViewModel.inlineAttachmentImage` (the
-/// function send() and processAttachments share), then the real persistence
-/// (`ChatStore.saveMedia`, the same call persistAgentMessage makes for an
-/// `.imageData` part), the real rebuild (`RawMessage.toAgentMessage` with the
-/// store's media resolver, after a JSON round trip of the parts as the DB
-/// stores them) and the real request path (`applyRequestImageBudget`, then the
-/// OpenAI Responses serializer). No network: the provider is only constructed.
-///
-/// The fast layer is PsycheTests/Standalone/ImageRealIosATests.swift; this one
-/// pins the "persist → rebuild → serialize" half that needs the app module.
-/// Writes media under a throw-away session id and deletes it in tearDown.
+/// iOS-A, slow layer: user-attachment images through the app's own code end to end -
+/// `AIChatViewModel.inlineAttachmentImage` (the function send() and processAttachments share).
 @MainActor
 final class ImageRealIosAXCTests: XCTestCase {
 
     private let sessionId = "image-real-iosA-\(UUID().uuidString)"
 
-    /// [T-ios-unit-test-infra] Every test gets its own media store under a temp dir.
-    /// `ChatStore.testOverride` points the app helpers that use `store`
-    /// internally (snapshot / browser media) at the same store.
+    /// Every test gets its own media store under a temp dir.
     private var storeRoot: URL!
     private var store: ChatStore!
 
@@ -77,9 +65,7 @@ final class ImageRealIosAXCTests: XCTestCase {
 
     private struct Wire { let mime: String; let data: Data }
 
-    /// Inline → persist → JSON round trip → rebuild → request budget →
-    /// Responses serializer. Returns the live bytes, the rebuilt part and what
-    /// the request body carries.
+    /// Inline → persist → JSON round trip → rebuild → request budget → Responses serializer.
     private func roundTrip(_ data: Data, ext: String, route: AttachmentInlineRoute)
         async throws -> (live: AttachmentInlineImage, rebuilt: (Data, String), wire: Wire) {
         let live = AIChatViewModel.inlineAttachmentImage(data, ext: ext, route: route)
@@ -142,9 +128,7 @@ final class ImageRealIosAXCTests: XCTestCase {
         }
     }
 
-    /// S4: a small HEIC is not resized at intake, so its HEIC bytes are stored
-    /// labelled image/jpeg. [T-image-gate] The request gate transcodes them:
-    /// the model gets a 1200x900 JPEG (was: the HEIC bytes as image/jpeg).
+    /// S4: a small HEIC is not resized at intake, so its HEIC bytes are stored labelled image/jpeg.
     func testSmallHEICIsTranscodedToJPEGAtTheRequest() async throws {
         let heic = encode(photo(1200, 900), .heic, quality: 0.8)
         let r = try await roundTrip(heic, ext: "heic", route: .send)
@@ -160,9 +144,8 @@ final class ImageRealIosAXCTests: XCTestCase {
 
     // MARK: - P-i5: the queue route's differences, end to end
 
-    /// S6: the queue route labels resized GIF output image/gif although the
-    /// bytes are JPEG, and the label is persisted. [T-image-gate] The request
-    /// gate keeps the bytes and sends them labelled image/jpeg (was image/gif).
+    /// S6: the queue route labels resized GIF output image/gif although the bytes are JPEG, and the label
+    /// is persisted.
     func testQueueRouteGIFLabelIsCorrectedAtTheRequest() async throws {
         let gif = encode(photo(2400, 1800), .gif)
         let queue = try await roundTrip(gif, ext: "gif", route: .queue)

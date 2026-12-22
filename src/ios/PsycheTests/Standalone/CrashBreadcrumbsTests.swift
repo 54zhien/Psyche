@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-crash-breadcrumbs] Tests for Diagnostics/CrashBreadcrumbs.{h,m} and the
-// breadcrumb wiring.
-//
-// Builds the SHIPPING CrashBreadcrumbs.m into a macOS program (temp home via
-// CFFIXED_USER_HOME) and runs it several times to cover:
-//   [1] record + render; fixed slots; the same kind within 250 ms coalesces
-//       with a repeat count, a different kind or a later one does not
-//   [2] the ring keeps the newest 512 lines; long / multi-byte details are cut
-//       on a character boundary
-//   [3] a crashed run's file survives (written through the mapping, process
-//       killed without any flush) and is rotated on the next start; only the
-//       last 5 runs are kept; lookup by pid and by time
-//   [4] hash8 is 8 hex characters and stable
-//   [5] source guards: start order, lifecycle + MetricKit wiring, no
-//       breadcrumbs on per-event streaming paths, the old live-command
-//       attachment is gone, ResourceSampler releases thread ports
-//
-// Run: swift CrashBreadcrumbsTests.swift
 import Foundation
 
 let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

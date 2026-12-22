@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-notsent-retry] A "Question not sent" row offers Retry: the app
-// sends the model one hidden note asking it to call user_ask again, and the
-// row turns into "Retried".
-//
-//   [1] the shipping UserAskRetryRule + UserAskRetryClaims (BEGIN/END block in
-//       UserAskCardView.swift), compiled standalone: when Retry shows, and
-//       that a run is claimed once
-//   [2] the hidden note: wording (app, not user; not an answer; no approval),
-//       hidden on reload, never rendered
-//   [3] source guards: the retry path (persist the note, then the existing
-//       unanswered-turn entry), the separate store keyed by toolUseId, no new
-//       field on AssistantBlock, the compact button
-//
-// Run: swift UserAskRetryTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -125,7 +111,7 @@ check("says what happened and what to do: call user_ask again with `questions` f
 check("not an answer, approves / authorizes nothing",
       nudge.contains("not an answer to any question") && nudge.contains("does not approve or authorize any action"))
 check("hidden: listed with the other internal user nudges (skipped on reload, never a bubble)",
-      models.contains("static let internalUserNudgeTexts: [String] = [scheduledResumeNudgeText, userAskTextAskNudgeText, userAskRetryNudgeText")) // [T-subagent-termination] the list grew a helper closing nudge
+      models.contains("static let internalUserNudgeTexts: [String] = [scheduledResumeNudgeText, userAskTextAskNudgeText, userAskRetryNudgeText"))
 
 print("\n4. Source guards")
 let userAsk = source("Agent/Chat/AIChatViewModel+UserAsk.swift")
@@ -153,9 +139,6 @@ check("the button is compact (no 44pt minimum), so the row keeps its height", ca
 check("Retry is offered after a load and whenever a run starts or ends",
       card.contains("let sub = vm.$isProcessing.removeDuplicates()") && userAsk.contains("UserAskRetryStore.shared.track(self)")
       && source("Agent/Chat/AIChatViewModel+Persistence.swift").contains("trackUserAskRetry()"))
-// A nested class + static tuple dictionary on AIChatViewModel crashed launch
-// (metadata stack overflow, Psyche-2026-10-02-131633.ips); the state lives in
-// UserAskRetryStore instead.
 check("no nested type or static state added to AIChatViewModel for this",
       !userAsk.contains("class WeakBox") && !userAsk.contains("static var userAskRetryTracking"))
 

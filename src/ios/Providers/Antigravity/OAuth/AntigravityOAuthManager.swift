@@ -17,9 +17,6 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
     private let tokenURL = "https://oauth2.googleapis.com/token"
     private let userInfoURL = "https://www.googleapis.com/oauth2/v1/userinfo"
     private let clientID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
-    // Placeholder. Google OAuth requires a client secret alongside the
-    // client id; supply your own from Google Cloud Console to use this
-    // sign-in. API-key providers are unaffected.
     private let clientSecret = "GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxxxxx"
     private let callbackPort: UInt16 = 8086
     private var redirectURI: String { "http://localhost:\(callbackPort)/oauth2callback" }
@@ -48,7 +45,7 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
     private var callbackServer: OAuthCallbackServer?
     private weak var safariVC: SFSafariViewController?
 
-    /// [T-oauth-refresh-race] Instance-level single-flight for token refresh.
+    /// Instance-level single-flight for token refresh.
     private let refreshSingleFlight = OAuthRefreshSingleFlight<AntigravityTokenStorage>()
 
     private override init() {
@@ -97,13 +94,11 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
         let state = generateState()
         let pkce = generatePKCE()
 
-        // 1. Start local HTTP server
         let server = OAuthCallbackServer(port: callbackPort, callbackPath: "/oauth2callback")
         self.callbackServer = server
         try server.start()
         logger.info("Callback server started on port \(self.callbackPort)")
 
-        // 2. Build authorization URL with PKCE (S256)
         var components = URLComponents(string: authURL)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -119,29 +114,23 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
         let authorizationURL = components.url!
         logger.info("Authorization URL: \(authorizationURL.absoluteString)")
 
-        // 3. Open in-app Safari
         presentSafariViewController(url: authorizationURL)
 
-        // 4. Wait for callback
         let result = try await server.waitForCallback(timeout: 300)
         logger.info("Callback received — code length: \(result.code.count)")
 
-        // 5. Validate state
         guard result.state == state else {
             logger.error("State mismatch!")
             throw LLMError.providerError(message: "OAuth state mismatch")
         }
 
-        // 6. Exchange code for token (with PKCE verifier)
         let token = try await exchangeCode(result.code, codeVerifier: pkce.verifier)
         ProviderKeychainHelper.saveOAuthToken(token, instanceId: instanceId)
 
-        // 7. Fetch user email
         if let email = try? await fetchUserEmail(token: token.accessToken) {
             ProviderKeychainHelper.saveOAuthString(email, instanceId: instanceId, account: "oauth-email")
         }
 
-        // 8. Discover project via Cloud Code Assist
         if let (project, baseURL) = try? await discoverCloudCodeProject(token: token.accessToken) {
             ProviderKeychainHelper.saveOAuthString(project, instanceId: instanceId, account: "oauth-gcp-project")
             ProviderKeychainHelper.saveOAuthString(baseURL, instanceId: instanceId, account: "oauth-base-url")
@@ -178,8 +167,7 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
         return token
     }
 
-    /// [T-oauth-refresh-race-classify] Structured classification via the shared
-    /// classifier — replaces the old body-substring match.
+    /// Structured classification via the shared classifier - replaces the old body-substring match.
     private func isRefreshTokenInvalid(_ error: LLMError) -> Bool {
         OAuthRefreshErrorClassifier.isTokenInvalid(
             error,
@@ -187,9 +175,8 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
         )
     }
 
-    /// [T-oauth-refresh-race] Refresh under instance-level single-flight, with a
-    /// compare-before-delete backstop on failure so a stale concurrent refresh
-    /// never wipes a token another caller just rotated. Mirrors ClaudeOAuthManager.
+    /// Refresh under instance-level single-flight, with a compare-before-delete backstop on failure so a
+    /// stale concurrent refresh never wipes a token another caller just rotated.
     private func refreshTokenGuarded(instanceId: String, existingStorage: AntigravityTokenStorage) async throws -> AntigravityTokenStorage {
         let staleRefreshToken = existingStorage.refreshToken!
         do {
@@ -303,7 +290,6 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
             #else
             logger.error("\(context) FAILED — status \(statusCode)")
             #endif
-            // [T-oauth-refresh-race-classify] Embed real HTTP status structurally.
             throw LLMError.providerError(message: "\(context) failed: " + OAuthRefreshErrorClassifier.makeErrorMessage(status: statusCode, body: responseBody))
         }
 
@@ -345,14 +331,12 @@ final class AntigravityOAuthManager: NSObject, ObservableObject {
 
     /// Returns (projectID, baseURL) on success.
     private func discoverCloudCodeProject(token: String) async throws -> (String, String)? {
-        // Try each Cloud Code base URL
         for baseURL in Self.cloudCodeBaseURLs {
             if let project = try? await loadCodeAssist(token: token, baseURL: baseURL) {
                 return (project, baseURL)
             }
         }
 
-        // Fallback: onboardUser on each base URL
         for baseURL in Self.cloudCodeBaseURLs {
             if let project = try? await onboardUser(token: token, baseURL: baseURL) {
                 return (project, baseURL)
@@ -502,19 +486,14 @@ struct AntigravityTokenStorage: Codable {
         return expire < Date()
     }
 
-    /// [T-antigravity-credential-routing] The single definition of "this
-    /// credential can be used right now": present, non-empty, and either not
-    /// expired or refreshable. `ProviderInstance.computeHasAnyCredential` and
-    /// `AntigravityOAuthManager.isAuthenticated` both ask this — before, the
-    /// routing probe answered `false` unconditionally for `.antigravity`, so a
-    /// signed-in instance was filtered out of groups, the default group and
-    /// sub-task resolution by `hasAnyCredential`.
+    /// The single definition of "this credential can be used right now": present, non-empty, and either not
+    /// expired or refreshable.
     static func isUsable(accessToken: String?,
                          refreshToken: String?,
                          expireDate: Date?,
                          now: Date = Date()) -> Bool {
         guard let token = accessToken, !token.isEmpty else { return false }
-        guard let expireDate else { return true } // no expiry recorded → usable
+        guard let expireDate else { return true }
         if expireDate > now { return true }
         return refreshToken?.isEmpty == false
     }

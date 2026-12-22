@@ -9,7 +9,6 @@ extension OpenAIAgentProvider {
         tools.map { tool in
             var properties: [String: [String: Any]] = [:]
             for (name, param) in tool.parameters {
-                // [T-user-ask] A structured param renders its nested schema.
                 if let schema = param.schema {
                     var prop = schema.jsonSchema()
                     prop["description"] = param.description
@@ -45,7 +44,6 @@ extension OpenAIAgentProvider {
         tools.map { tool in
             var properties: [String: [String: Any]] = [:]
             for (name, param) in tool.parameters {
-                // [T-user-ask] A structured param renders its nested schema.
                 if let schema = param.schema {
                     var prop = schema.jsonSchema()
                     prop["description"] = param.description

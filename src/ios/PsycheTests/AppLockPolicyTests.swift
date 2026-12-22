@@ -1,9 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-applock-cover-bypass] Pure decision rules for the app lock. The store's
-/// `evaluateAppLock()` and the lock screen's unlock path both delegate here, so
-/// these cover the security-relevant transitions without a UI or LocalAuthentication.
+/// Pure decision rules for the app lock.
 final class AppLockPolicyTests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

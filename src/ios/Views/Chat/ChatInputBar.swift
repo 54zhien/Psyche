@@ -7,8 +7,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 let pasteLog = AppLogger(category: "PastableTV")
-/// [T-ios-context-usage-hint] Diagnostic trail for the usage line: every
-/// hand-off point logs, so a missing line can be placed on a timeline.
+/// Diagnostic trail for the usage line: every hand-off point logs, so a missing line can be placed on a
+/// timeline.
 let hintLog = AppLogger(category: "ContextUsageHint")
 
 private let psycheLogger = AppLogger(category: "PsycheURL")
@@ -16,24 +16,15 @@ struct SwipeToSendHint: View {
     let progress: CGFloat
     let armFraction: CGFloat
     let location: CGPoint
-    /// When true, the capsule advertises "Release to queue" instead of
-    /// "Release to send" — used while the agent is mid-stream and the
-    /// gesture will be routed through `performEnqueue()`.
+    /// When true, the capsule advertises "Release to queue" instead of "Release to send" - used while the
+    /// agent is mid-stream and the gesture will be routed through `performEnqueue()`.
     var isEnqueue: Bool = false
 
     var body: some View {
         if progress > 0 {
-            // Capsule full opacity at `armFraction` (default 0.8). Linear
-            // from `armFraction - 0.4` → `armFraction`.
             let capsuleStart = max(0, armFraction - 0.4)
             let capsuleSpan = max(0.0001, armFraction - capsuleStart)
             let capsuleAlpha = max(0, min(1, (progress - capsuleStart) / capsuleSpan))
-            // `ChatColors.sendButton == UIColor.label` (auto-inverts:
-            // black in light, white in dark). For this floating hint we
-            // need a clearly-contrasting *glyph on top of the circle* and
-            // *text on top of the capsule* — both must use the inverse
-            // (`UIColor.systemBackground`), otherwise dark mode renders
-            // white-on-white and the indicator vanishes (bug 2026-05-18).
             let chipBg = ChatColors.sendButton
             let chipFg = Color(UIColor.systemBackground)
             HStack(spacing: 8) {
@@ -54,9 +45,6 @@ struct SwipeToSendHint: View {
             }
             .opacity(Double(min(1, progress * 1.4)))
             .scaleEffect(0.9 + 0.18 * progress, anchor: .leading)
-            // Anchor the HStack's top-leading corner so the arrow's *center*
-            // lands at (finger.x, finger.y - 60). Arrow glyph ~34pt, half
-            // = 17pt. ~60pt above the fingertip ≈ one thumb-tip away.
             .offset(x: location.x - 17, y: location.y - 60 - 17)
             .allowsHitTesting(false)
             .animation(.interactiveSpring(response: 0.18,
@@ -76,7 +64,6 @@ private struct FlowLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let result = arrange(proposal: proposal, subviews: subviews)
-        // Use the full proposed width so the layout fills its container.
         return CGSize(width: proposal.width ?? result.size.width, height: result.size.height)
     }
 
@@ -122,7 +109,6 @@ private struct FlowLayout: Layout {
         for (i, subview) in subviews.enumerated() {
             let size = subview.sizeThatFits(.unspecified)
             if x + size.width > maxWidth, x > 0 {
-                // Finish current row
                 rowWidths.append(x - hSpacing)
                 currentRow += 1
                 x = 0
@@ -137,7 +123,6 @@ private struct FlowLayout: Layout {
             x += size.width + hSpacing
             totalWidth = max(totalWidth, x - hSpacing)
         }
-        // Last row
         if !subviews.isEmpty {
             rowWidths.append(x - hSpacing)
         }
@@ -171,11 +156,7 @@ struct InputAttachmentGridView: View {
     var onMove: ((_ fromID: UUID, _ toID: UUID) -> Void)?
 
     @State private var draggingID: UUID?
-    /// [T-input-attachment-preview-index] The attachment whose preview is open.
-    /// One sheet for the whole strip, keyed by the tapped attachment's id:
-    /// each chip used to own a `.sheet(isPresented:)`, and with one sheet per
-    /// sibling the preview reported opening on the LAST chip regardless of
-    /// which one was tapped.
+    /// The attachment whose preview is open.
     @State private var previewTarget: AttachmentPreviewTarget?
 
     var body: some View {
@@ -202,7 +183,7 @@ struct InputAttachmentGridView: View {
             }
         }
         .padding(.horizontal, PsycheMetrics.Composer.paddingH)
-        .padding(.top, PsycheSpacing.sm)  // room for the remove button (also clears the capsule's 38pt corner)
+        .padding(.top, PsycheSpacing.sm)
         .sheet(item: $previewTarget) { target in
             AttachmentPreviewSheet(
                 attachments: attachments.filter { $0.loadState == .ready },
@@ -212,7 +193,7 @@ struct InputAttachmentGridView: View {
     }
 }
 
-/// [T-input-attachment-preview-index] Which attachment the preview opens on.
+/// Which attachment the preview opens on.
 struct AttachmentPreviewTarget: Identifiable, Equatable {
     let id: UUID
 }
@@ -299,8 +280,7 @@ private struct VideoLoadingChip: View {
 struct AttachmentChip: View {
     let attachment: InputAttachment
     let onRemove: () -> Void
-    /// [T-input-attachment-preview-index] Tap on a loaded chip; the grid
-    /// presents the preview.
+    /// Tap on a loaded chip; the grid presents the preview.
     let onPreview: () -> Void
     @State private var cachedImage: UIImage? = nil
 
@@ -343,8 +323,7 @@ struct AttachmentChip: View {
         .fixedSize()
     }
 
-    /// [T-ios-photo-pick-placeholder] Loading placeholder shown while the picked
-    /// photo's bytes load concurrently. No remove button — it resolves shortly.
+    /// Loading placeholder shown while the picked photo's bytes load concurrently.
     private var loadingChip: some View {
         ProgressView()
             .controlSize(.small)
@@ -353,8 +332,7 @@ struct AttachmentChip: View {
             .accessibilityLabel(Text("Loading attachment: \(attachment.fileName)"))
     }
 
-    /// [T-ios-photo-pick-placeholder] Error chip for a photo that failed to load.
-    /// Tappable × removes just this one; successfully-loaded siblings are kept.
+    /// Error chip for a photo that failed to load.
     private var failedChip: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 4) {
@@ -402,10 +380,9 @@ struct AttachmentChip: View {
         downsampleImage(fileURL: url, maxPixelSize: 256)
     }
 
-    /// URL-based downsample: lets ImageIO stream the source from disk, so
-    /// thumbnailing a very large image file (Files app allows 100MB+ picks)
-    /// never loads the full bytes into memory the way `Data(contentsOf:)` +
-    /// the data-based `downsampleImage` would.
+    /// URL-based downsample: lets ImageIO stream the source from disk, so thumbnailing a very large image
+    /// file (Files app allows 100MB+ picks) never loads the full bytes into memory the way
+    /// `Data(contentsOf:)` +.
     nonisolated private static func downsampleImage(fileURL: URL, maxPixelSize: CGFloat) -> UIImage? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, sourceOptions as CFDictionary) else {
@@ -418,7 +395,6 @@ struct AttachmentChip: View {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
-            // Fallback for formats ImageIO can't thumbnail directly.
             return UIImage(contentsOfFile: fileURL.path)
         }
         return UIImage(cgImage: cgImage)
@@ -497,12 +473,8 @@ struct AttachmentChip: View {
 
 // MARK: - Pasted-text chips [T-paste-placeholder]
 
-/// One row per stashed long paste: "📋 #N · chars · preview", with a remove
-/// button that also strips the `[Pasted#N]` literal from the draft (the vm's
-/// removePastedText does both). Tapping a chip opens a READ-ONLY full-text
-/// preview — the stash is immutable by design (editing it would silently
-/// change what an already-typed placeholder expands to), so the sheet is a
-/// selectable Text, never an editor.
+/// One row per stashed long paste: "📋 #N · chars · preview", with a remove button that also strips the
+/// `[Pasted#N]` literal from the draft (the vm's removePastedText does both).
 struct PastedTextChipRow: View {
     let pastedTexts: [PastedText]
     let onRemove: (Int) -> Void
@@ -511,10 +483,6 @@ struct PastedTextChipRow: View {
     @State private var previewEntry: PastedText?
 
     var body: some View {
-        // [T-paste-chip-square] Same 64x64 card as AttachmentChip.fileChip, in
-        // the same horizontal scroller as the attachment grid, so a paste and a
-        // file attachment read as the same kind of object in the composer. The
-        // old full-width capsule made a paste look like a stray line of text.
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(pastedTexts) { entry in
@@ -560,17 +528,6 @@ struct PastedTextChipRow: View {
         .sheet(item: $previewEntry) { entry in
             NavigationStack {
                 ScrollView {
-                    // Read-only by construction: selectable text (copyable),
-                    // deliberately NOT a TextEditor.
-                    //
-                    // [T-ios-paste-preview-watchdog] Rendered in chunks rather
-                    // than as one `Text(entry.text)`. A ScrollView does not
-                    // virtualize, so a single Text forced the main thread to
-                    // lay out the ENTIRE paste through CoreText in one pass,
-                    // and that cost is super-linear: 80K chars already measured
-                    // 9.4s, past the 5s watchdog, while a real 1.07M-char paste
-                    // never finished. That was the FRONTBOARD SIGKILL users hit
-                    // when tapping a "Pasted #N" chip.
                     LazyLongTextView(text: entry.text)
                         .padding()
                 }
@@ -588,10 +545,7 @@ struct PastedTextChipRow: View {
 
 // MARK: - Attachment Preview (QuickLook)
 
-/// [T-input-attachment-preview-index] Preview of the composer's attachments,
-/// opened on the one that was tapped. Every loaded attachment is in the
-/// preview, in strip order, so swiping moves to its neighbours; the title
-/// follows the item on screen.
+/// Preview of the composer's attachments, opened on the one that was tapped.
 struct AttachmentPreviewSheet: View {
     let attachments: [InputAttachment]
     let initialID: UUID
@@ -599,8 +553,8 @@ struct AttachmentPreviewSheet: View {
     @State private var index: Int?
 
     // BEGIN previewStartIndex
-    /// Position of the tapped attachment in the previewed list; 0 when it is
-    /// gone (removed while the sheet was opening).
+    /// Position of the tapped attachment in the previewed list; 0 when it is gone (removed while the sheet
+    /// was opening).
     static func previewStartIndex(of id: UUID, in ids: [UUID]) -> Int {
         ids.firstIndex(of: id) ?? 0
     }
@@ -653,8 +607,7 @@ private struct AttachmentPreviewView: UIViewControllerRepresentable {
             self.onIndexChange = onIndexChange
         }
 
-        /// Swiping changes `currentPreviewItemIndex`; report it so the title
-        /// follows the item on screen.
+        /// Swiping changes `currentPreviewItemIndex`; report it so the title follows the item on screen.
         func observe(_ controller: QLPreviewController) {
             indexObservation = controller.observe(\.currentPreviewItemIndex, options: [.new]) { [weak self] controller, _ in
                 let index = controller.currentPreviewItemIndex
@@ -691,15 +644,7 @@ private struct CodeBlockCopyButton: View {
     }
 }
 
-/// [T-ios-user-attach-estimate-mismatch] Single source of truth for the user
-/// bubble's attachment-tile geometry.
-///
-/// These used to live only inside `UserAttachmentList` while
-/// `measureUserBubbleHeight` / `estimateItemHeight` carried their own
-/// hard-coded `70`, so the height estimate for every image-attachment bubble
-/// was ~6pt per row too tall and the cell visibly shrank when the real measure
-/// landed. Both sides now read the same numbers; changing a tile's size here
-/// updates the estimator by construction.
+/// Single source of truth for the user bubble's attachment-tile geometry.
 enum UserAttachmentTileMetrics {
     /// Rendered tile edge length (square).
     static let tile: CGFloat = 64
@@ -709,15 +654,12 @@ enum UserAttachmentTileMetrics {
     static let vStackSpacing: CGFloat = 6
 
     /// How many tiles fit per row for a given collection-view width.
-    /// Mirrors FlowLayout packing: N tiles need N*tile + (N-1)*gap, i.e. the
-    /// LAST tile carries no trailing gap — which is why this is
-    /// `(avail + gap) / (tile + gap)` and not `avail / (tile + gap)`.
     static func tilesPerRow(availableWidth: CGFloat) -> Int {
         max(1, Int((availableWidth + gap) / (tile + gap)))
     }
 
-    /// Total height of the tile block (excluding the text bubble), including
-    /// the VStack spacing that separates it from the bubble.
+    /// Total height of the tile block (excluding the text bubble), including the VStack spacing that
+    /// separates it from the bubble.
     static func blockHeight(count: Int, availableWidth: CGFloat) -> CGFloat {
         guard count > 0 else { return 0 }
         let perRow = tilesPerRow(availableWidth: availableWidth)
@@ -728,16 +670,15 @@ enum UserAttachmentTileMetrics {
 
 struct UserAttachmentList: View {
     let attachments: [AttachmentMeta]
-    /// [T-in-chat-search] The message these tiles belong to, so a file name
-    /// can carry search highlights; nil where search does not apply.
+    /// The message these tiles belong to, so a file name can carry search highlights; nil where search does
+    /// not apply.
     var searchMessageId: UUID? = nil
     @Environment(\.openURL) private var openURL
     @Environment(\.openImageGallery) private var openImageGallery
 
     private let tileSize: CGFloat = UserAttachmentTileMetrics.tile
 
-    /// All image attachments in this message, in original order. Used to
-    /// populate the paged gallery when the user taps any single image tile.
+    /// All image attachments in this message, in original order.
     private var imageAttachments: [AttachmentMeta] {
         attachments.filter { $0.isImage }
     }
@@ -764,25 +705,19 @@ struct UserAttachmentList: View {
         }
     }
 
-    /// Build a `[GalleryItem]` from this message's image attachments and
-    /// present it with `tapped` as the starting page.
+    /// Build a `[GalleryItem]` from this message's image attachments and present it with `tapped` as the
+    /// starting page.
     private func openGallery(startingAt tapped: AttachmentMeta) {
         let all = imageAttachments
         guard let start = all.firstIndex(where: { $0.psycheURL == tapped.psycheURL }) else {
             return
         }
         let items: [GalleryItem] = all.map { meta in
-            // Fingerprint-keyed id so if the underlying file is rewritten
-            // between two opens of the gallery, TabView treats it as a
-            // different page and doesn't reuse the cached state/bitmap.
             let fpKey = psycheMediaCacheKey(for: meta.psycheURL)
             return GalleryItem(
                 id: fpKey,
                 title: meta.fileName,
                 load: {
-                    // Route through the shared NSCache using the same
-                    // fingerprint key so repeated paging doesn't re-decode
-                    // an unchanged file.
                     let cacheKey = "gallery:\(fpKey)"
                     if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
                         return cached
@@ -795,18 +730,14 @@ struct UserAttachmentList: View {
                     NativeMediaImageCache.shared.set(img, for: cacheKey)
                     return img
                 },
-                // [T-image-save-original] Save / Copy / Share read the file itself.
                 source: .markdown(meta.psycheURL)
             )
         }
         openImageGallery(GalleryPresentation(items: items, startIndex: start))
     }
 
-    /// [T-paste-live-bubble-card] Pasted-text reference card: same visual
-    /// language as the composer's PastedTextChipRow ("#N · n chars"), NOT the
-    /// generic file tile — a paste is a content reference the user should be
-    /// able to match to the `[Pasted#N]` marker in the bubble text, not a
-    /// file named by its storage UUID. Tap opens the stored text preview.
+    /// Pasted-text reference card: same visual language as the composer's PastedTextChipRow ("#N · n
+    /// chars"), not the generic file tile.
     private func pastedTile(_ meta: AttachmentMeta) -> some View {
         Button {
             if let url = URL(string: meta.psycheURL) { openURL(url) }
@@ -861,11 +792,6 @@ struct UserAttachmentList: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        // WebApp entry point — only for .html / .htm. Long-press → context
-        // menu → "Add to Home Screen". The sheet resolves the psyche://
-        // URL to a host URL via resolvePsycheFileURLCached and hands off
-        // to WebAppAddToHomeSheet for classification, icon extraction, and
-        // persistence.
         .modifier(WebAppAddToHomeMenuModifier(meta: meta))
     }
 
@@ -881,9 +807,7 @@ struct UserAttachmentList: View {
     }
 }
 
-/// Adds the WebApp "Add to Home Screen" long-press menu to a chat-rendered
-/// attachment file tile. Inert for non-HTML attachments. Resolves the
-/// psyche:// URL to a host URL on tap and presents `WebAppAddToHomeSheet`.
+/// Adds the WebApp "Add to Home Screen" long-press menu to a chat-rendered attachment file tile.
 private struct WebAppAddToHomeMenuModifier: ViewModifier {
     let meta: AttachmentMeta
     @State private var showAddSheet = false
@@ -921,7 +845,7 @@ private struct WebAppAddToHomeMenuModifier: ViewModifier {
     }
 }
 
-/// Async image tile — loads and decodes off the main thread, caches via NativeMediaImageCache.
+/// Async image tile - loads and decodes off the main thread, caches via NativeMediaImageCache.
 struct QueuedAttachmentPreview: View {
     let attachments: [InputAttachment]
 

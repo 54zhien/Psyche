@@ -3,27 +3,20 @@ import os.log
 
 private let logger = AppLogger(category: "GeminiProvider")
 
-/// [T-thinking-rules-phase2] Shared category with the OpenAI/Anthropic paths so one grep
-/// shows every provider's thinking resolution (design §8).
+/// Shared category with the OpenAI/Anthropic paths so one grep shows every provider's thinking
+/// resolution (design §8).
 private let thinkingLogger = AppLogger(category: "Thinking")
 
 /// URLSession with a long read timeout for SSE streaming.
-/// URLSession.shared uses a 60-second timeoutIntervalForRequest which can kill
-/// long-running streams (e.g. large file_write generation). This session gives
-/// the server 10 minutes of idle time before timing out.
 private let geminiStreamingSession: URLSession = {
     let config = URLSessionConfiguration.default
     config.timeoutIntervalForRequest = 600  // 10 minutes
     let session = URLSession(configuration: config)
-    // Evict this session's pooled (possibly stale) connections on network
-    // transitions — see LLMSessionRegistry / Android #740.
     LLMSessionRegistry.shared.register(session)
     return session
 }()
 
 /// LLMProvider implementation for Google Gemini models.
-/// Calls the Gemini REST API directly via URLSession (no SDK dependency).
-/// Supports both API key and OAuth Bearer token authentication.
 final class GeminiProvider: LLMProvider {
     let name = "Google"
     var model: LLMModel
@@ -33,11 +26,10 @@ final class GeminiProvider: LLMProvider {
     private let cloudCodeBase = "https://cloudcode-pa.googleapis.com/v1internal"
     private let authMode: GeminiAuthMode
 
-    /// GCP project ID for Cloud Code Assist routing. Set externally after OAuth + project discovery.
+    /// GCP project ID for Cloud Code Assist routing.
     var gcpProjectID: String?
 
     /// Extra generation config fields to merge into `generationConfig` (e.g. aspect ratio, resolution).
-    /// Set by callers like ModelUseOffloadBridge before calling sendMessage.
     var extraGenerationConfig: [String: Any]?
 
 
@@ -83,9 +75,6 @@ final class GeminiProvider: LLMProvider {
         logFullRequest(request)
         #endif
 
-        // Use the 600s session — image-generation models (e.g.
-        // gemini-3.1-flash-image-preview) routinely take 1–5 min, well past
-        // URLSession.shared's 60s timeoutIntervalForRequest.
         let (data, response) = try await geminiStreamingSession.data(for: request)
         try checkHTTPResponse(response, data: data)
 
@@ -167,7 +156,6 @@ final class GeminiProvider: LLMProvider {
     // MARK: - Tool-Use Streaming (for agent loop)
 
     /// Stream a Gemini API call with function calling support.
-    /// Returns events that the agent loop can process in the same pattern as Anthropic.
     func streamWithTools(
         contents: [[String: Any]],
         systemPrompt: String?,
@@ -237,7 +225,7 @@ final class GeminiProvider: LLMProvider {
         }
     }
 
-    /// Non-streaming call with tools — used when streaming is not needed.
+    /// Non-streaming call with tools - used when streaming is not needed.
     func generateWithTools(
         contents: [[String: Any]],
         systemPrompt: String?,
@@ -270,7 +258,6 @@ final class GeminiProvider: LLMProvider {
         logFullRequest(request)
         #endif
 
-        // Use the 600s session — same image-generation timeout rationale as sendMessage.
         let (data, response) = try await geminiStreamingSession.data(for: request)
         try checkHTTPResponse(response, data: data)
 
@@ -285,26 +272,8 @@ final class GeminiProvider: LLMProvider {
 
     // MARK: - Request Building
 
-    // Rules per model family:
-    //   Gemini 3.x Pro  — thinkingLevel, cannot disable, minimum "low"
-    //   Gemini 3.x Flash — thinkingLevel, "minimal" effectively disables
-    //   Gemini 2.5 Pro  — thinkingBudget, cannot disable, minimum 128
-    //   Gemini 2.5 Flash — thinkingBudget 0 disables
-    //   Gemini 2.5 Flash Lite — no thinking support
-    /// [T-thinking-rules-phase2] The per-family rules now live in
-    /// `ThinkingRuleResolver.geminiThinkingConfig` so every vendor's thinking contract is
-    /// described in ONE place. Behaviour is byte-for-byte unchanged — pinned by
-    /// ThinkingWireGeminiAnthropicSnapshotTests (182 rows generated from the previous
-    /// implementation of this method and committed before the migration).
-    /// True for models whose response modality is not text (TTS today; image/embedding
-    /// share the trait). The Gemini API rejects `systemInstruction` on these with
-    /// 400 "Developer instruction is not enabled for this model", exactly as it rejects
-    /// a thinking config.
-    ///
-    /// [T-gemini-tts-thinking-400 / Psyche#226] Keyed off the DECLARED MODALITY rather
-    /// than the model id, because that is the property actually responsible: the id-suffix
-    /// list in `ThinkingRuleResolver` exists only because the thinking rules are consulted
-    /// without a capability object in scope. Here we have one, so use it.
+    /// The per-family rules now live in `ThinkingRuleResolver.geminiThinkingConfig` so every vendor's
+    /// thinking contract is described in ONE place.
     private var rejectsSystemInstruction: Bool {
         model.capabilities.supportedModalities.contains(.audioOutput)
     }
@@ -316,9 +285,6 @@ final class GeminiProvider: LLMProvider {
     }
 
     /// Thinking config when user explicitly enables thinking mode.
-    /// Thinking config when the user explicitly enables thinking mode.
-    /// [T-thinking-rules-phase2] See `minimalThinkingConfig` — the family rules now live
-    /// in `ThinkingRuleResolver.geminiThinkingConfig`.
     private func elevatedThinkingConfig(level: ThinkingLevel) -> [String: Any] {
         let cfg = ThinkingRuleResolver.geminiThinkingConfig(modelId: model.id, level: level)
         thinkingLogger.info("[resolve] provider=gemini model=\(model.id) level=\(level.rawValue) keys=[\(cfg.keys.sorted().joined(separator: ","))]")
@@ -333,12 +299,10 @@ final class GeminiProvider: LLMProvider {
     ) -> [String: Any] {
         var body: [String: Any] = [:]
 
-        // Convert messages to Gemini format
         var contents: [[String: Any]] = []
         for msg in messages {
             let role = msg.role == .user ? "user" : "model"
             var parts: [[String: Any]] = []
-            // Add image parts first
             for img in msg.images {
                 parts.append([
                     "inlineData": [
@@ -354,9 +318,6 @@ final class GeminiProvider: LLMProvider {
         }
         body["contents"] = contents
 
-        // [Psyche#226] Audio-output models reject systemInstruction outright. Dropping
-        // it costs nothing here: the sub-agent preamble it carries is guidance for a text
-        // responder, and a TTS model's job is to speak `contents` verbatim.
         if let sys = systemPrompt, !sys.isEmpty, !rejectsSystemInstruction {
             body["systemInstruction"] = ["parts": [["text": sys]]]
         }
@@ -370,7 +331,6 @@ final class GeminiProvider: LLMProvider {
             config["thinkingConfig"] = thinkCfg
         }
 
-        // Set responseModalities based on model capabilities
         let modalities = model.capabilities.supportedModalities
         if modalities.contains(.audioOutput) {
             config["responseModalities"] = ["AUDIO"]
@@ -378,7 +338,6 @@ final class GeminiProvider: LLMProvider {
             config["responseModalities"] = ["TEXT", "IMAGE"]
         }
 
-        // Merge extra generation config (e.g. aspect ratio from psyche-model-use)
         if let extra = extraGenerationConfig {
             for (key, value) in extra {
                 config[key] = value
@@ -395,9 +354,6 @@ final class GeminiProvider: LLMProvider {
         let finalBody: [String: Any]
 
         if useCloudCode {
-            // Cloud Code Assist endpoint — `<base>:<method>` (Google method syntax,
-            // not a path segment). Pass the colon-form as a single trailing
-            // segment so URLBuilding.join doesn't tokenize it.
             urlString = URLBuilding.join(cloudCodeBase + ":" + path)
             finalBody = wrapCloudCodeBody(body)
         } else {
@@ -425,24 +381,18 @@ final class GeminiProvider: LLMProvider {
         }
 
         if useCloudCode {
-            // Cloud Code Assist (OAuth) requires the identity-locked GeminiCLI UA.
             applyGeminiCLIHeaders(&request)
         } else {
-            // Direct REST (api-key / manual-token) path sets no UA otherwise, so
-            // URLSession would send its build-number default. Use the app default
-            // (Psyche/<marketing>) instead. Never overrides the Cloud Code UA above.
             request.setValue(PsycheUserAgent.default, forHTTPHeaderField: "User-Agent")
         }
 
-        // sortedKeys: stable byte-level prefix so server-side prompt caches
-        // (Gemini implicit cache, disk-cached providers, etc.) can match across calls.
         request.httpBody = try JSONSerialization.data(withJSONObject: finalBody, options: [.sortedKeys])
         return request
     }
 
     // MARK: - Cloud Code Assist Helpers
 
-    /// Client metadata for Cloud Code Assist — matches Gemini CLI's enum values.
+    /// Client metadata for Cloud Code Assist - matches Gemini CLI's enum values.
     private let cloudCodeClientMetadata: [String: String] = [
         "ideType": "GEMINI_CLI",
         "platform": "DARWIN_ARM64",
@@ -450,7 +400,6 @@ final class GeminiProvider: LLMProvider {
     ]
 
     /// Apply Gemini CLI-compatible headers for Cloud Code Assist requests.
-    /// User-Agent + Client-Metadata are set — the OAuth2 Bearer token is added separately in buildRequest().
     private func applyGeminiCLIHeaders(_ request: inout URLRequest) {
         request.setValue("GeminiCLI/0.30.0/\(model.id) (darwin; arm64)", forHTTPHeaderField: "User-Agent")
         if let metadataJSON = try? JSONSerialization.data(withJSONObject: cloudCodeClientMetadata),
@@ -460,7 +409,7 @@ final class GeminiProvider: LLMProvider {
     }
 
     /// Generate a short random hex prompt ID matching Gemini CLI format:
-    /// `Math.random().toString(16).slice(2)` → e.g. "a1b2c3d4e5f67"
+    /// `Math.random().toString(16).slice(2)` → e.g. "a1b2c3d4e5f67".
     private func generatePromptId() -> String {
         let hex = String(UInt64.random(in: 0...UInt64.max), radix: 16)
         return String(hex.prefix(13))
@@ -481,7 +430,6 @@ final class GeminiProvider: LLMProvider {
     // MARK: - Response Parsing
 
     /// Unwrap Cloud Code Assist envelope if present.
-    /// Cloud Code wraps: `{ "response": { "candidates": [...] } }` instead of `{ "candidates": [...] }`.
     private func unwrapCloudCodeResponse(_ json: [String: Any]) -> [String: Any] {
         if useCloudCode, let inner = json["response"] as? [String: Any] {
             return inner
@@ -516,7 +464,6 @@ final class GeminiProvider: LLMProvider {
                 let thoughtSig = part["thoughtSignature"] as? String
                 functionCalls.append(ParsedFunctionCall(functionCall: fc, thoughtSignature: thoughtSig))
             }
-            // Gemini returns generated images/audio as inlineData parts
             if let inlineData = part["inlineData"] as? [String: Any],
                let mimeType = inlineData["mimeType"] as? String,
                let b64 = inlineData["data"] as? String,
@@ -525,7 +472,7 @@ final class GeminiProvider: LLMProvider {
                 if mimeType.hasPrefix("image/") { mediaType = .image }
                 else if mimeType.hasPrefix("audio/") { mediaType = .audio }
                 else if mimeType.hasPrefix("video/") { mediaType = .video }
-                else { mediaType = .image } // fallback
+                else { mediaType = .image }
                 media.append(LLMMediaAttachment(type: mediaType, mimeType: mimeType, data: data))
             }
         }
@@ -533,50 +480,22 @@ final class GeminiProvider: LLMProvider {
         return (text, functionCalls, media)
     }
 
-    /// Parse `usageMetadata` into `LLMUsage`. [GH#384]
-    ///
-    /// Google's shape is not the one the rest of the app assumes, in two ways:
-    ///
-    /// 1. `candidatesTokenCount` counts ONLY the visible answer. Gemini 3.x
-    ///    bills thinking separately in `thoughtsTokenCount`, and the invariant
-    ///    the API maintains is
-    ///        totalTokenCount = prompt + candidates + thoughts
-    ///    so reading `candidatesTokenCount` alone drops every thinking token.
-    ///    Captured on gemini-3.8-flash: prompt 11, candidates 20, thoughts 310
-    ///    — i.e. 94%% of the output went unreported.
-    ///
-    /// 2. `promptTokenCount` is the FULL input, cache included, whereas this
-    ///    app's convention (see `TokenUsage.add` and the OpenAI/Anthropic
-    ///    providers) is that `inputTokens` means the FRESH, uncached part and
-    ///    the cached part travels in `cacheReadInputTokens`. Passing the full
-    ///    prompt through as `inputTokens` while also reporting the cache would
-    ///    double-count it: the hit-rate denominator is `input + cacheRead`, so
-    ///    a real 91.8%% hit (45026 of 49016) would render as 47.8%%.
-    ///
-    /// `cachedContentTokenCount` is only present on the FINAL chunk of a
-    /// stream, so most chunks legitimately report no cache. nil (not 0) is used
-    /// for "this chunk said nothing about caching" so downstream can tell that
-    /// apart from a measured zero.
+    /// Parse `usageMetadata` into `LLMUsage`.
     private func extractUsage(_ json: [String: Any]) -> LLMUsage? {
         let effective = unwrapCloudCodeResponse(json)
         guard let usage = effective["usageMetadata"] as? [String: Any] else { return nil }
         return Self.parseUsageMetadata(usage)
     }
 
-    /// Shared so the parsing rules can be exercised directly by tests and reused
-    /// by every Gemini-protocol endpoint (relays and proxies forward this block
-    /// unchanged).
+    /// Shared so the parsing rules can be exercised directly by tests and reused by every Gemini-protocol
+    /// endpoint (relays and proxies forward this block unchanged).
     static func parseUsageMetadata(_ usage: [String: Any]) -> LLMUsage {
         let promptTokens = usage["promptTokenCount"] as? Int ?? 0
         let candidatesTokens = usage["candidatesTokenCount"] as? Int ?? 0
         let thoughtsTokens = usage["thoughtsTokenCount"] as? Int ?? 0
-        // Absent or 0 both mean "no cache to report" — keep nil so a cache-less
-        // chunk is distinguishable from a measured zero.
         let cachedTokens = (usage["cachedContentTokenCount"] as? Int).flatMap { $0 > 0 ? $0 : nil }
 
         let totalOutput = candidatesTokens + thoughtsTokens
-        // Clamped: a relay that reports a cache larger than the prompt must not
-        // produce a negative input count.
         let freshInput = cachedTokens.map { max(0, promptTokens - $0) } ?? promptTokens
 
         return LLMUsage(inputTokens: freshInput, outputTokens: totalOutput,
@@ -587,7 +506,6 @@ final class GeminiProvider: LLMProvider {
     private func parseStreamChunk(_ json: [String: Any]) -> [GeminiStreamEvent] {
         var events: [GeminiStreamEvent] = []
         let effective = unwrapCloudCodeResponse(json)
-        // [T-agent-model-identity] The served model, as the API names it.
         if let mv = effective["modelVersion"] as? String, !mv.isEmpty {
             events.append(.responseModel(mv))
         }
@@ -596,7 +514,6 @@ final class GeminiProvider: LLMProvider {
               let first = candidates.first,
               let content = first["content"] as? [String: Any],
               let parts = content["parts"] as? [[String: Any]] else {
-            // Could be usage-only chunk
             if let usage = extractUsage(json) {
                 events.append(.usage(usage))
             }
@@ -616,15 +533,12 @@ final class GeminiProvider: LLMProvider {
             }
         }
 
-        // Check finish reason
         if let finishReason = first["finishReason"] as? String {
             if finishReason == "STOP" {
                 events.append(.finishReason("end_turn"))
             } else if finishReason == "MAX_TOKENS" {
                 events.append(.finishReason("max_tokens"))
             }
-            // Note: Gemini doesn't have a "tool_use" finish reason; function calls
-            // come as parts in the same response chunk. We detect them from the events.
         }
 
         if let usage = extractUsage(json) {
@@ -638,7 +552,6 @@ final class GeminiProvider: LLMProvider {
         let (text, functionCalls, _) = extractResponseContent(json)
         let usage = extractUsage(json)
 
-        // Check finish reason
         let effective = unwrapCloudCodeResponse(json)
         var finishReason: String? = nil
         if let candidates = effective["candidates"] as? [[String: Any]],
@@ -656,12 +569,11 @@ final class GeminiProvider: LLMProvider {
 
     // MARK: - Helpers
 
-    /// Check streaming response — reads the byte stream to extract error body on non-2xx status.
+    /// Check streaming response - reads the byte stream to extract error body on non-2xx status.
     private func checkStreamHTTPResponse(_ response: URLResponse, bytes: URLSession.AsyncBytes) async throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard !(200..<300).contains(http.statusCode) else { return }
 
-        // Drain the stream to get the error body
         var bodyData = Data()
         for try await byte in bytes.lines {
             bodyData.append(contentsOf: byte.utf8)
@@ -753,7 +665,6 @@ final class GeminiProvider: LLMProvider {
     /// Log the full outgoing URLRequest (URL, headers, body as pretty JSON).
     private func logFullRequest(_ request: URLRequest) {
         var parts: [String] = ["📤 Gemini HTTP Request"]
-        // Mask `key=` query parameter to avoid logging API keys
         let urlDisplay: String = {
             guard let url = request.url,
                   var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -769,21 +680,15 @@ final class GeminiProvider: LLMProvider {
         parts.append("  URL: \(urlDisplay)")
         parts.append("  Method: \(request.httpMethod ?? "?")")
 
-        // Headers (mask Authorization token)
         if let headers = request.allHTTPHeaderFields {
             parts.append("  Headers:")
             for key in headers.keys.sorted() {
                 let value = headers[key] ?? ""
-                // [T-log-redaction] Covers x-goog-api-key etc., not only
-                // Authorization.
                 parts.append("    " + LogRedaction.headerLine(key, value))
             }
         }
 
-        // Body as pretty JSON
         if let body = request.httpBody {
-            // [T-log-redaction] The log line gets the size and a short head;
-            // the in-memory capture (debug.llmRequests) keeps the body.
             parts.append("  Body: \(LogRedaction.bodySummary(body))")
             if let json = try? JSONSerialization.jsonObject(with: body),
                let pretty = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]),
@@ -801,14 +706,12 @@ final class GeminiProvider: LLMProvider {
     private func logStreamChunk(_ json: [String: Any], events: [GeminiStreamEvent]) {
         var parts: [String] = ["📥 Gemini SSE Chunk"]
 
-        // Compact JSON preview
         if let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
            let str = String(data: data, encoding: .utf8) {
             let preview = String(str.prefix(500))
             parts.append("  raw: \(preview)" + (str.count > 500 ? "..." : ""))
         }
 
-        // Parsed events
         for event in events {
             switch event {
             case .textDelta(let text):
@@ -863,7 +766,7 @@ enum GeminiStreamEvent {
     case functionCall(name: String, args: [String: Any], thoughtSignature: String?)
     case finishReason(String)
     case usage(LLMUsage)
-    /// [T-agent-model-identity] `modelVersion` as reported by the API.
+    /// `modelVersion` as reported by the API.
     case responseModel(String)
     case done
 }
@@ -905,7 +808,6 @@ enum GeminiConversation {
     }
 
     /// Build a function call part for a model message.
-    /// Includes `thoughtSignature` when present (required by Gemini 3 models).
     static func functionCallPart(name: String, args: [String: Any], thoughtSignature: String? = nil) -> [String: Any] {
         var part: [String: Any] = ["functionCall": ["name": name, "args": args]]
         if let sig = thoughtSignature {

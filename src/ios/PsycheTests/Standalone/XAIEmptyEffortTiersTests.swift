@@ -1,20 +1,8 @@
-// Tests for [T-xai-empty-effort-tiers] — round-2 item M18, iOS half (#163).
 //
-// Pins 3ba3eb5c0: a grok id whose catalog entry AFFIRMATIVELY declares zero
-// effort tiers (`"reasoning": true, "reasoning_options": []`) must get no
-// `reasoning_effort` at all on api.x.ai — the server answers
-// "Model grok-build-0.1 does not support parameter reasoningEffort".
-// The skip is deliberately scoped: same shape on a relay, or a catalog that
-// is merely SILENT, keeps sending the field.
+//  XAIEmptyEffortTiersTests.swift
+//  Psyche
 //
-// Ports:
-//   ModelsDevModel.effortValues / declaresNoEffortTiers — ModelsDevAPI.swift ~L843-877
-//   LLMModel.declaresNoEffortTiers: Bool? (Codable)     — LLMTypes.swift ~L91
-//   OpenAIProvider.isXAI                                — OpenAIProvider.swift ~L350
-//   the generic `.reasoningEffort` branch incl. the xAI gate
-//                                                       — ThinkingRuleResolver.swift ~L520-560
-//
-// Standalone (`swift XAIEmptyEffortTiersTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -121,7 +109,6 @@ do {
     let declared = dev(#"{"id":"grok-4","reasoning":true,"reasoning_options":[{"type":"effort","values":["Low","High"]}]}"#)
     checkEq("declared tiers are lowercased and NOT affirmative-none", declared.effortValues, ["low", "high"])
     check("…", !declared.declaresNoEffortTiers)
-    // LLMModel persistence: absent field decodes as nil, never false.
     let legacy = try! JSONDecoder().decode(LLMModel.self, from: #"{"id":"grok-4"}"#.data(using: .utf8)!)
     checkEq("a model persisted before the field existed decodes as nil (unknown)", legacy.declaresNoEffortTiers, nil)
     let fresh = try! JSONDecoder().decode(LLMModel.self, from: #"{"id":"grok-build-0.1","declaresNoEffortTiers":true}"#.data(using: .utf8)!)
@@ -152,17 +139,11 @@ do {
     checkEq("xAI + catalog silent → sent (permissive)", json(emitGeneric(ctx(silent, base: "https://api.x.ai/v1", level: .high)).body), #"{"reasoning_effort":"high"}"#)
     let declared = LLMModel(id: "grok-4", supportsReasoning: true, reasoningEffortValues: ["low", "high"])
     checkEq("xAI + declared tiers → sent, clamped", json(emitGeneric(ctx(declared, base: "https://api.x.ai/v1", level: .xhigh)).body), #"{"reasoning_effort":"high"}"#)
-    // A model that persisted `nil` (pre-field build) must not be skipped.
     let legacy = LLMModel(id: "grok-build-0.1", supportsReasoning: true, declaresNoEffortTiers: nil)
     check("nil (unknown) is not affirmative → sent", !emitGeneric(ctx(legacy, base: "https://api.x.ai/v1", level: .high)).body.isEmpty)
-    // Ordering: the legacy family skip runs first and still owns relay-hosted deepseek.
     checkEq("family skip still fires before the xAI check", emitGeneric(Ctx(modelId: "deepseek-r1", declaresNoEffortTiers: true, isXAI: true, level: .high)).gate, "self-reasoning-family")
-    // Unified gateways are exempt (they own their model list).
     check("unified gateway exempt", !emitGeneric(Ctx(modelId: "grok-build-0.1", declaresNoEffortTiers: true, isXAI: true, unified: true, level: .high)).body.isEmpty)
-    // Off + no allowlisted off value → nothing either way, so the skip is only
-    // observable with thinking ON.
     check("off on xAI → nothing (no off value allowlisted for xAI)", emitGeneric(ctx(build, base: "https://api.x.ai/v1", level: .off)).body.isEmpty)
-    // The non-xAI same-shape universe is untouched (the "1292 entries" argument).
     let relayClaude = LLMModel(id: "anthropic/claude-opus-4-6", supportsReasoning: true, declaresNoEffortTiers: true)
     check("relay-hosted Claude with the same empty-tier shape is unchanged", !emitGeneric(ctx(relayClaude, base: "https://relay.example/v1", level: .high)).body.isEmpty)
 }

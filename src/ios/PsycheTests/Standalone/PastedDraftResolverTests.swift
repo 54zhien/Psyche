@@ -1,27 +1,12 @@
-// Tests for [T-paste-single-split] + [T-paste-mediaref] — `[Pasted#N]` is
-// expanded exactly ONCE, at the draft → AgentMessage boundary.
 //
-// History of the shape (f9faeaa4a): the paste used to be expanded at
-// request-build time by a wrapper (`resolveHistoryForOutbound`) that had to be
-// applied around every provider call site; three separate bugs came from a
-// call site the wrap missed, each time handing the model the literal
-// `[Pasted#N]` instead of the content. Now `consumePastedDraft`
-// (AIChatViewModel+Attachments.swift ~219) is the single consumer: it
-// produces `modelText` (what agentHistory stores — never a resolvable
-// literal) and `storedParts` (alternating .text / .mediaRef for parts_json),
-// and removes the consumed entries from the buffer. On reload,
-// `ChatStore.toAgentMessage` (ChatStore.swift ~5979) inlines a pasted
-// mediaRef back as `.text`, so every provider request, retry, fallback and
-// compaction summary reads history as-is.
+//  PastedDraftResolverTests.swift
+//  Psyche
 //
-// Pure pieces ported: PastePlaceholder.expand / isPastedTextRef /
-// idFromMediaRefFileName, consumePastedDraft (file write stubbed), and the
-// hydration gate. Standalone (`swift PastedDraftResolverTests.swift`).
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -38,9 +23,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -205,7 +190,6 @@ do {
           r.storedParts.allSatisfy { if case .text(let t) = $0 { return !t.contains("SELECT") }; return true })
     check("buffer entry was consumed", vm.pastedTexts.isEmpty)
 
-    // Two pastes, and a literal at the very start / end.
     let vm2 = DraftVM()
     vm2.pastedTexts = [PastedText(id: 1, text: "AAA"), PastedText(id: 2, text: "BBB")]
     let r2 = vm2.consumePastedDraft("[Pasted#1] and [Pasted#2]")!
@@ -224,12 +208,9 @@ do {
     let second = vm.consumePastedDraft("see [Pasted#1]")
     check("second call returns nil (buffer already drained)", second == nil)
     checkEq("only one media file was ever written", vm.savedFiles.count, 1)
-    // …and re-consuming the already-EXPANDED text is a no-op too: nothing in
-    // agentHistory can be expanded a second time.
     vm.pastedTexts = [PastedText(id: 1, text: "SHOULD NOT APPEAR")]
     check("expanded modelText has nothing to consume", vm.consumePastedDraft(first.modelText) == nil)
     checkEq("still one media file", vm.savedFiles.count, 1)
-    // Pasted CONTENT that itself looks like a placeholder is never re-scanned.
     let vm3 = DraftVM()
     vm3.pastedTexts = [PastedText(id: 1, text: "outer [Pasted#2] inner"), PastedText(id: 2, text: "INJECTED")]
     let r3 = vm3.consumePastedDraft("x [Pasted#1] y")!
@@ -248,12 +229,10 @@ do {
     let r = vm.consumePastedDraft("what does [Pasted#9] mean? also [Pasted#1]")!
     checkEq("unknown id kept verbatim, known id expanded", r.modelText, "what does [Pasted#9] mean? also real")
     checkEq("the literal stays inside the stored text part", r.storedParts.first, .text("what does [Pasted#9] mean? also "))
-    // Only unknown ids → nil, draft untouched, buffer untouched.
     let vm2 = DraftVM()
     vm2.pastedTexts = [PastedText(id: 1, text: "real")]
     check("draft with only unknown ids → nil (caller keeps plain .text)", vm2.consumePastedDraft("[Pasted#9]") == nil)
     check("buffer untouched", vm2.pastedTexts.count == 1)
-    // Lookalike spellings are not markers at all.
     for s in ["[pasted#1]", "[Pasted #1]", "[Pasted#]", "Pasted#1", "[Pasted#1"] {
         check("\(s) is not a marker", vm2.consumePastedDraft(s) == nil)
     }
@@ -274,15 +253,11 @@ do {
     check("no image part was fabricated from the UTF-8 bytes",
           !hydrated.contains { if case .imageData = $0 { return true }; return false })
     check("hydrated text carries no literal", !hydrated.contains { if case .text(let t) = $0 { return t.contains("[Pasted#") }; return false })
-    // Compaction reads effectiveAgentHistory() — i.e. this hydrated form —
-    // so the summariser sees content, never a marker.
     let compactInput = hydrated.compactMap { if case .text(let t) = $0 { return t }; return nil }.joined(separator: "\n")
     check("compaction input contains the paste body", compactInput.contains("SELECT * FROM logs"))
     check("compaction input contains no marker", !compactInput.contains("[Pasted#"))
-    // Missing file → explicit marker, never silent drop.
     checkEq("missing file → unavailable marker", hydrate([.mediaRef(ref)], fileExists: { _ in false }),
             [.text(PastePlaceholder.unavailableMarker)])
-    // A real upload keeps being an image.
     let img = MediaRef(id: "m2", mimeType: "image/png", originalFileName: "shot.png", subdir: "attachments", bytes: Data([0x89]))
     checkEq("image ref → imageData", hydrate([.mediaRef(img)]), [.imageData(mime: "image/png")])
 }

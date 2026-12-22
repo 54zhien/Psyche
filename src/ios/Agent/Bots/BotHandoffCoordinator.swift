@@ -1,10 +1,6 @@
 //
 //  BotHandoffCoordinator.swift
-//  Psyche - Live Bot-to-Bot Call & Return Coordinator (Agent/Bots)
-//
-//  Drives recipient Bots via `BotRuntimeRegistry.shared`, persists lifecycle
-//  state into `ChatStore` (`bot_handoffs`), and automatically resumes the
-//  requesting Bot when awaited teammates settle or ask a question.
+//  Psyche
 //
 
 import Combine
@@ -14,21 +10,19 @@ extension Notification.Name {
     static let botHandoffsDidChange = Notification.Name("PsycheBotHandoffsDidChange")
 }
 
-/// Expiry policy applied by the adaptive handoff tick (upstream `runtime.ts`
-/// defaults: queue 24h, input wait infinite unless configured, stall 4h).
+/// Expiry policy applied by the adaptive handoff tick (upstream `runtime.ts` defaults: queue 24h, input
+/// wait infinite unless configured, stall 4h).
 struct BotHandoffTickPolicy: Equatable, Sendable {
-    /// A queued handoff that never started (or a resume never delivered) fails
-    /// as expired after this window. `0` disables queue expiry.
+    /// A queued handoff that never started (or a resume never delivered) fails as expired after this
+    /// window. `0` disables queue expiry.
     var queueExpiry: TimeInterval = 24 * 60 * 60
-    /// A `needs_input` child whose person never answered expires after this
-    /// window. `nil` (upstream default: infinite) waits however long it takes.
+    /// A `needs_input` child whose person never answered expires after this window. `nil` (upstream
+    /// default: infinite) waits however long it takes.
     var inputExpiry: TimeInterval? = nil
-    /// Grace before an orphaned `.running` handoff (no in-flight task, no
-    /// active runtime turn, e.g. after the app was killed mid-turn) is failed
-    /// as interrupted. `0` checks immediately.
+    /// Grace before an orphaned `.running` handoff (no in-flight task, no active runtime turn, e.g. after
+    /// the app was killed mid-turn) is failed as interrupted. `0` checks immediately.
     var orphanGrace: TimeInterval = 5
-    /// Grace before a stalled `.running` handoff fails. Currently only orphan
-    /// detection is applied; kept for parity with upstream turnStallMs.
+    /// Grace before a stalled `.running` handoff fails.
     var turnStall: TimeInterval = 20 * 60
 
     init(
@@ -50,12 +44,12 @@ final class BotHandoffCoordinator: ObservableObject {
 
     @Published private(set) var changeRevision: Int = 0
 
-    /// Tracks the currently running handoff ID per Bot session ID so multi-hop
-    /// `coordinate_bots` calls link onto the active parent assignment.
+    /// Tracks the currently running handoff ID per Bot session ID so multi-hop `coordinate_bots` calls link
+    /// onto the active parent assignment.
     private(set) var activeHandoffIdBySession: [String: String] = [:]
     private var runningTasks: [String: Task<Void, Never>] = [:]
-    /// Parents currently being resumed by `maybeResumeParent`, so a concurrent
-    /// tick does not compose a second resume for the same parent.
+    /// Parents currently being resumed by `maybeResumeParent`, so a concurrent tick does not compose a
+    /// second resume for the same parent.
     private var resumingParentIds: Set<String> = []
     private var tickRunner: BotHandoffTickRunner?
     private var tickPolicy = BotHandoffTickPolicy()
@@ -79,9 +73,8 @@ final class BotHandoffCoordinator: ObservableObject {
 
     // MARK: - Adaptive Tick Driver (handoff-ticks.ts / runtime.ts)
 
-    /// Starts the adaptive tick loop if needed, or kicks it so the next tick
-    /// re-evaluates pace after a handoff changed state. Safe to call at any
-    /// lifecycle point; a lone idle tick stops itself (`idleStopAfter == 0`).
+    /// Starts the adaptive tick loop if needed, or kicks it so the next tick re-evaluates pace after a
+    /// handoff changed state.
     func ensureTicking(now: TimeInterval? = nil) async {
         if tickRunner == nil {
             tickRunner = makeTickRunner()
@@ -104,14 +97,14 @@ final class BotHandoffCoordinator: ObservableObject {
         await tickRunner?.stop()
     }
 
-    /// Background: the tick loop keeps running on the platform's background
-    /// execution budget (pass the remaining time when known).
+    /// the tick loop keeps running on the platform's background execution budget (pass the remaining time
+    /// when known).
     func handleAppDidEnterBackground(now: TimeInterval? = nil) async {
         await tickRunner?.enterBackground(now: now)
     }
 
-    /// Foreground: lift background throttling; the loop resumes its pace on
-    /// the next tick (call `ensureTicking()` if the app may have been killed).
+    /// Foreground: lift background throttling; the loop resumes its pace on the next tick (call
+    /// `ensureTicking()` if the app may have been killed).
     func handleAppWillEnterForeground() async {
         await tickRunner?.enterForeground()
     }
@@ -158,9 +151,8 @@ final class BotHandoffCoordinator: ObservableObject {
         }
     }
 
-    /// One tick step: advances queued work, rechecks waiting parents, expires
-    /// abandoned handoffs, and reports what it did. Bounded by
-    /// `budget.maxActionsPerTick` so a ticked turn never runslides forever.
+    /// One tick step: advances queued work, rechecks waiting parents, expires abandoned handoffs, and
+    /// reports what it did.
     private func advanceHandoffTick(
         records: [BotHandoffRecord],
         now: TimeInterval,
@@ -264,10 +256,6 @@ final class BotHandoffCoordinator: ObservableObject {
                             $0.reply == .resume && $0.status.isTerminal && $0.reportedAt == nil
                         }
                         if !hasUnreported {
-                            // The app may have been interrupted after the children
-                            // were marked reported but before the parent resumed.
-                            // Clear the markers so `maybeResumeParent` rebuilds the
-                            // resume report instead of returning early forever.
                             for var child in children where child.reply == .resume
                                 && child.status.isTerminal
                                 && child.reportedAt != nil {
@@ -332,8 +320,6 @@ final class BotHandoffCoordinator: ObservableObject {
         now: TimeInterval
     ) -> String? {
         guard let window = tickPolicy.inputExpiry, window > 0 else { return nil }
-        // Upstream: only a handoff with a parentId waits on the person; a root
-        // bot asking the person never expires.
         if record.status == .needsInput {
             guard record.parentId != nil else { return nil }
             let since = record.lastActivityAt
@@ -346,8 +332,6 @@ final class BotHandoffCoordinator: ObservableObject {
         let openAwaited = children.filter { $0.reply == .resume && !$0.status.isTerminal }
         let unansweredIds = Set(unanswered.map { $0.id })
         let openIds = Set(openAwaited.map { $0.id })
-        // Only expire when the person's unanswered question is the sole reason
-        // the parent is still parked; work still in flight gets its chance.
         guard openIds == unansweredIds else { return nil }
         guard let oldest = unanswered.map({ $0.lastActivityAt }).min() else { return nil }
         guard now - oldest >= window else { return nil }
@@ -362,8 +346,8 @@ final class BotHandoffCoordinator: ObservableObject {
         return "The bot stopped before finishing (app closed or turn interrupted); this handoff did not complete.\(suffix)"
     }
 
-    /// Re-evaluates roster reachability before a queued handoff starts, so a
-    /// bot that became private/hidden or was removed is refused at the next tick.
+    /// Re-evaluates roster reachability before a queued handoff starts, so a bot that became private/hidden
+    /// or was removed is refused at the next tick.
     private func handoffAccessRefusal(for record: BotHandoffRecord) async -> String? {
         guard let requester = await resolveBot(record.requesterBotId),
               let assignee = await resolveBot(record.assigneeBotId) else {
@@ -478,12 +462,10 @@ final class BotHandoffCoordinator: ObservableObject {
         _ req: CoordinateRequest,
         rosterMembers: [BotRosterMember]
     ) async -> CoordinateOutcome {
-        // 1. Private Bot isolation.
         if req.requesterBot.isPrivate {
             return .error("This is a Private Bot, so it cannot reach other bots.")
         }
 
-        // 2. Length validation (too-long.ts).
         if let lengthRefusal = BotHandoffLedger.validateLengths(
             message: req.message,
             doneWhen: req.doneWhen,
@@ -492,7 +474,6 @@ final class BotHandoffCoordinator: ObservableObject {
             return .error(lengthRefusal)
         }
 
-        // 3. Answering a parked `needs_input` handoff instead of dispatching new work.
         if let answersId = req.answersHandoffId?.trimmingCharacters(in: .whitespacesAndNewlines),
            !answersId.isEmpty {
             return await answerHandoff(
@@ -502,7 +483,6 @@ final class BotHandoffCoordinator: ObservableObject {
             )
         }
 
-        // 4. Atomic all-or-nothing target resolution & reachability checks.
         let selfMember = rosterMembers.first(where: { $0.id == req.requesterBot.id })
             ?? AIChatViewModel.rosterMember(for: req.requesterBot)
 
@@ -532,7 +512,6 @@ final class BotHandoffCoordinator: ObservableObject {
             return .error("Missing required 'bot_ids' parameter.")
         }
 
-        // 5. Find or create the active parent record for this requesting turn.
         let now = Date().timeIntervalSince1970
         var parentRecord: BotHandoffRecord
         if let activeId = activeHandoffIdBySession[req.requesterThreadId],
@@ -567,7 +546,6 @@ final class BotHandoffCoordinator: ObservableObject {
             parentRecord = root
         }
 
-        // 6. Load existing records (root tree + all live handoffs for crossed-handoff checks).
         let rootRecords = await ChatStore.shared.listHandoffs(rootId: parentRecord.rootId)
         let activeRecords = await ChatStore.shared.listActiveHandoffs()
         var mergedById: [String: BotHandoffRecord] = [:]
@@ -576,7 +554,6 @@ final class BotHandoffCoordinator: ObservableObject {
         mergedById[parentRecord.id] = parentRecord
         var existingRecords = Array(mergedById.values)
 
-        // 7 & 8. Resolve thread strategy and validate admission for ALL targets atomically.
         let mode: BotHandoffMode = req.consult
             ? .consult
             : (req.reply == .none ? .notify : .work)
@@ -623,7 +600,6 @@ final class BotHandoffCoordinator: ObservableObject {
             }
         }
 
-        // 9. Materialize threads, persist records, update parent state, and dispatch.
         var receipts: [CoordinateReceipt] = []
         var toDispatch: [(record: BotHandoffRecord, target: BotProfile)] = []
         var anyAwaited = false
@@ -741,7 +717,6 @@ final class BotHandoffCoordinator: ObservableObject {
             }
         }
 
-        // Reload in case cancelHandoff already finalized this row while awaiting.
         if let latest = await ChatStore.shared.getHandoff(current.id) {
             if latest.status.isTerminal {
                 return
@@ -795,9 +770,8 @@ final class BotHandoffCoordinator: ObservableObject {
         await resumeParent(after: child, parentId: parentId)
     }
 
-    /// Tick path: resume the parent on its own task so a long parent turn does
-    /// not hold the adaptive tick runner. The marker is set synchronously so
-    /// a following tick cannot compose a second resume for the same parent.
+    /// Tick path: resume the parent on its own task so a long parent turn does not hold the adaptive tick
+    /// runner.
     private func scheduleParentResumeFromTick(after child: BotHandoffRecord) {
         guard child.reply == .resume,
               let parentId = child.parentId,

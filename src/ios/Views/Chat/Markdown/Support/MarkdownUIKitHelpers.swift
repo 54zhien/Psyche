@@ -1,17 +1,6 @@
 //
 //  MarkdownUIKitHelpers.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Small extensions used across the module.
-//
-//  - UIFont.withTraits: bold / italic runs (renderer and table cells).
-//  - [InlineNode].plainText: flattens inline nodes for alt text and cells.
-//
-//  Both were `private` while the module was one file; internal now. The UIView
-//  responder-chain helpers that sat next to them stay `private` in
-//  Media/MediaPreviewPresentation.swift (see there why).
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation

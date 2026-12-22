@@ -1,37 +1,12 @@
-// [T-provider-quota] Upstream provider quota / balance: model, rules,
-// adapters, persistence.
 //
-//   A. QuotaModels / QuotaRules / QuotaAdapters / QuotaPersistence, compiled
-//      together as shipped:
-//      - Decimal parsing never turns junk into 0;
-//      - DeepSeek multi-currency parsing (one pool per currency, never summed,
-//        is_available → verdict);
-//      - Moonshot / SiliconFlow / OpenRouter parsing, including limit == null
-//        and partial failure;
-//      - percent derivation only with a reliable denominator, and never for a
-//        prepaid balance;
-//      - several windows reported side by side, never summed;
-//      - the 10-minute refresh gate, Retry-After, backoff, and the forced
-//        debounce;
-//      - the 24-hour capability gate;
-//      - shared-pool de-duplication across instances and models;
-//      - manual-mapping validity and evidence;
-//      - store-file round trip with Decimals as strings;
-//      - single flight;
-//      - vendor detection and the fixed-host request.
-//   B. App wiring:
-//      - the store persists outside backup and never logs a credential;
-//      - the detail section sits between Status and Thinking Rules;
-//      - the store starts at launch;
-//      - all files are in the target.
+//  ProviderQuotaTests.swift
+//  Psyche
 //
-// Standalone: `swift ProviderQuotaTests.swift` (needs swiftc).
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -43,9 +18,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -956,8 +931,6 @@ do {
     check("composer hint: every ContextUsageHint.make passes the quota part (3 call sites)",
           vmSrc.components(separatedBy: "quota: composerQuotaPart())").count - 1 == 3
           && !vmSrc.contains("generation: contextUsageHintGeneration)"))
-    // [T-composer-hint-carousel] The composer shows the quota as its own
-    // page after the context one; the voice panel keeps the joined line.
     check("composer hint: the quota is its own page after the context, and joined with ' · ' for the whole line",
           chatModelsSrc.contains("text += \" · \" + quota.text\n            pages.append(Page(text: quota.text, highlights: [quota.highlight], tier: quota.tier))"))
     check("composer hint: both renderers tint the quota figure by its own tier",

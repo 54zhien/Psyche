@@ -1,21 +1,4 @@
 #!/usr/bin/env swift
-// [T-subagent-detail-rich] The sub agent detail card in the "Psyche Computer"
-// sheet showed a title, a status, the model and the one tool running right
-// now - nothing about what the sub agent was asked to do or how far it had
-// got. It now adds, from data the app already holds: the task and context it
-// was given (collapsed when long), summary chips (tool calls and their
-// outcome, turns, tokens, time left of its budget), the last few tool calls
-// with status and duration, what it last wrote, start / finish times, how the
-// result is delivered, and - while it runs - a course correction and Stop.
-//
-// The rule this test guards: nothing is invented. A figure that cannot be
-// read is absent, not zero and not a dash.
-//
-// [1] compiles the shipping digest block and runs it.
-// [2] pins the wiring: where each fact is read from, and the order of the
-//     card's sections.
-//
-// Run: swift SubAgentRunDigestTests.swift
 import Foundation
 
 var failures = 0
@@ -196,10 +179,6 @@ check("actions only while it runs; a correction only while a job is live to rece
 check("the figures refresh every 3 s while it runs, from a loop in the view's task",
       body.contains(".task(id: childId) {\n            await loadChildFacts()\n            while !Task.isCancelled {\n                try? await Task.sleep(nanoseconds: 3_000_000_000)")
       && body.contains("if HelperBlockInfo.parse(block).isRunning { await loadChildFacts() }"))
-// Found on a device: the view is rebuilt every second while the block's clock
-// ticks, a Timer.publish property is re-created with it, and a 3 s timer that
-// is replaced every second never fires - the timeline froze at the moment the
-// card was opened.
 check("REGRESSION: no Timer held by the view struct drives the refresh",
       !bodyCode.contains("Timer.publish") && !bodyCode.contains(".onReceive("))
 check("... and they are read once more when the run ends",
@@ -238,7 +217,6 @@ if let data = catalog.data(using: .utf8),
     }
     check("all \(newKeys.count) new keys are in the catalog with en, zh-Hans and zh-Hant", untranslated.isEmpty)
     if !untranslated.isEmpty { print("     missing: \(untranslated)") }
-    // Every key the two files use exists in the catalog.
     var used = Set<String>()
     let pattern = try! NSRegularExpression(pattern: #"AppLocalized\("((?:[^"\\]|\\.)*)"\)"#)
     for text in [detail, between(card, "struct HelperDetailCard: View {", "struct AgentDetailCard<")] {

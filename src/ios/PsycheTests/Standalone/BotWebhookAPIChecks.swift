@@ -11,7 +11,6 @@
 
 import Foundation
 
-// Standalone compile shim for the app-localization helper used by BotWebhookStore.
 @_disfavoredOverload
 func AppLocalized(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String {
     String(localized: key)
@@ -1230,7 +1229,6 @@ enum BotWebhookAPIChecks {
             )
         }
 
-        // GET list returns 200 with snapshots and count.
         let list = send(path: "/hooks/api/bots/bot-1/approvals?thread=session-1")
         expect(list.status == 200, "approvals list returns 200")
         expect(list.intValue("count") == 2, "approvals list count")
@@ -1242,12 +1240,10 @@ enum BotWebhookAPIChecks {
         expect(approvals.listCalls.last?.botId == "bot-1", "approvals list passed bot id")
         expect(approvals.listCalls.last?.threadId == "session-1", "approvals list passed thread id")
 
-        // Query values are percent-decoded before reaching the provider.
         let encoded = send(path: "/hooks/api/bots/bot-1/approvals?thread=session%2D1")
         expect(encoded.status == 200, "approvals list decodes percent-encoded thread")
         expect(encoded.intValue("count") == 2, "approvals decoded thread matches session")
 
-        // Empty provider result is a valid 200 list, not an error.
         let emptyList = send(path: "/hooks/api/bots/bot-1/approvals?thread=session-empty")
         expect(emptyList.status == 200, "approvals empty list returns 200")
         expect(emptyList.intValue("count") == 0, "approvals empty list count")
@@ -1258,7 +1254,6 @@ enum BotWebhookAPIChecks {
         let blankThread = send(path: "/hooks/api/bots/bot-1/approvals?thread=%20%20")
         expect(blankThread.status == 400, "approvals list blank thread returns 400")
 
-        // Omitting approval_id is only allowed when exactly one prompt is pending.
         let ambiguous = send(
             method: "POST",
             body: "{\"thread\":\"session-1\",\"decision\":\"allow\"}"
@@ -1280,7 +1275,6 @@ enum BotWebhookAPIChecks {
         expect(allowCall?.approvalId == "approval-1", "approvals allow passed approval id")
         expect(allowCall?.allow == true, "approvals allow passed allow flag")
 
-        // One prompt left in session-1: omitting approval_id resolves it.
         let deny = send(
             method: "POST",
             body: "{\"thread\":\"session-1\",\"decision\":\"deny\"}"
@@ -1331,7 +1325,6 @@ enum BotWebhookAPIChecks {
         )
         expect(wrongType.status == 415, "approvals wrong Content-Type returns 415")
 
-        // Auth / policy / method behavior matches the existing routes.
         let missingAuth = router.handle(
             BotAPIRequest(
                 method: "GET",
@@ -1381,7 +1374,6 @@ enum BotWebhookAPIChecks {
             "approvals deny-all refusal message"
         )
 
-        // No injected closures: both approval routes report 404.
         let routerWithoutApprovals = BotAPIRouter(
             store: store,
             now: { clock.now() },

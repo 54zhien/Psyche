@@ -1,22 +1,13 @@
-// Tests for [T-idle-timer-lease]: UIApplication.isIdleTimerDisabled has one
-// writer, IdleTimerLease, and each feature holds its own lease.
 //
-// Before: Keep Screen Awake, the backup's screen-awake, the iCloud migration
-// sheet and the DEBUG menu each wrote the flag directly, so:
-//   - the migration sheet wrote false when it had no work, turning off a lock
-//     Keep Screen Awake held during a chat task;
-//   - the end of a backup cleared the flag if it was on for ANY reason
-//     (BackupRunController checked BackupScreenAwake.isEnabled, which read the
-//     system flag);
-//   - the backup toggle showed ON while a chat task held the flag.
+//  IdleTimerLeaseTests.swift
+//  Psyche
 //
-// Standalone: `swift IdleTimerLeaseTests.swift`.
 
 import Foundation
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -53,15 +44,14 @@ struct Direct { var flag = false; mutating func write(_ v: Bool) { flag = v } }
 print("▶️  1. owners no longer undo each other")
 do {
     var old = Direct(); var new = Lease()
-    old.write(true); new.set(.keepScreenAwake, held: true)       // chat task running
-    old.write(false); new.set(.syncMigration, held: false)       // migration sheet: no pending push
+    old.write(true); new.set(.keepScreenAwake, held: true)
+    old.write(false); new.set(.syncMigration, held: false)
     check("OLD: the migration sheet turned the chat task's lock off", old.flag == false)
     check("NEW: the chat task's lock stays on", new.flag)
 }
 do {
     var old = Direct(); var new = Lease()
-    old.write(true); new.set(.keepScreenAwake, held: true)       // chat task running
-    // backup ends: `if BackupScreenAwake.isEnabled { set(false) }`
+    old.write(true); new.set(.keepScreenAwake, held: true)
     let oldBackupOn = old.flag
     if oldBackupOn { old.write(false) }
     if new.isHeld(.backup) { new.set(.backup, held: false) }
@@ -99,7 +89,6 @@ let pbx = read("Psyche.xcodeproj/project.pbxproj")
 
 print("\n▶️  2. sources")
 check("sources found", !lease.isEmpty && !keep.isEmpty && !backup.isEmpty && !migration.isEmpty && !content.isEmpty)
-// Every direct write in the app, outside the lease itself.
 let fm = FileManager.default
 var writers: [String] = []
 if let e = fm.enumerator(at: ios, includingPropertiesForKeys: nil) {

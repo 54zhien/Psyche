@@ -1,8 +1,6 @@
 import UIKit
 
 /// Thread-safe thumbnail cache with async loading and downsampling.
-/// Used by tool capsule previews and browser screenshots to avoid
-/// synchronous UIImage(contentsOfFile:) on the main thread during scrolling.
 final class ThumbnailCache {
     static let shared = ThumbnailCache()
 
@@ -14,9 +12,8 @@ final class ThumbnailCache {
 
     private init() {
         cache.countLimit = 100
-        cache.totalCostLimit = 50 * 1024 * 1024 // ~50MB
+        cache.totalCostLimit = 50 * 1024 * 1024
 
-        // Auto-clear on memory warning
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil, queue: nil
@@ -24,7 +21,6 @@ final class ThumbnailCache {
             self?.removeAll()
         }
 
-        // Clear when app enters background — free memory for other apps
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil, queue: nil
@@ -43,9 +39,7 @@ final class ThumbnailCache {
 
     // MARK: - Async Load
 
-    /// Load a thumbnail asynchronously.  Returns immediately with a cached
-    /// image if available; otherwise loads + downsamples on a background
-    /// queue and calls `completion` on the main thread.
+    /// Load a thumbnail asynchronously.
     func loadThumbnail(
         for path: String,
         maxSize: CGFloat = 400,
@@ -53,17 +47,14 @@ final class ThumbnailCache {
     ) {
         let key = cacheKey(path: path, maxSize: maxSize)
 
-        // Check cache first
         if let cached = cache.object(forKey: key as NSString) {
             completion(cached)
             return
         }
 
-        // Check if already loading
         lock.lock()
         if inFlight.contains(key) {
             lock.unlock()
-            // Already loading — schedule a retry after a short delay
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 if let cached = self?.cache.object(forKey: key as NSString) {
                     completion(cached)
@@ -76,7 +67,6 @@ final class ThumbnailCache {
         inFlight.insert(key)
         lock.unlock()
 
-        // Load on background queue
         queue.async { [weak self] in
             guard let self else { return }
             let image = Self.loadAndDownsample(path: path, maxSize: maxSize)
@@ -143,7 +133,6 @@ final class ThumbnailCache {
     }
 
     /// Load image from disk and downsample to maxSize using ImageIO.
-    /// This avoids decoding the full image into memory.
     private static func loadAndDownsample(path: String, maxSize: CGFloat) -> UIImage? {
         let url = URL(fileURLWithPath: path)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -156,7 +145,6 @@ final class ThumbnailCache {
         ]
 
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            // Fallback: try loading full image (for formats ImageIO doesn't thumbnail)
             guard let data = try? Data(contentsOf: url),
                   let img = UIImage(data: data) else { return nil }
             return img

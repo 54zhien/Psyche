@@ -51,20 +51,17 @@ struct BrowserActionInput {
     var viewportWidth: Int? = nil
     /// Custom viewport height in CSS pixels for `set_viewport`.
     var viewportHeight: Int? = nil
-    /// When true with `set_viewport`, clear the session-level viewport
-    /// override and fall back to the global setting.
+    /// When true with `set_viewport`, clear the session-level viewport override and fall back to the global
+    /// setting.
     var viewportReset: Bool? = nil
-    /// When true with `screenshot`, capture the entire scrollable page by
-    /// temporarily resizing the WebView to `document.documentElement.scrollHeight`.
-    /// Default false captures only the current viewport.
+    /// When true with `screenshot`, capture the entire scrollable page by temporarily resizing the WebView
+    /// to `document.documentElement.scrollHeight`.
     var fullPage: Bool? = nil
-    /// Cookies to write (set_cookies). Each entry is a loosely-typed dict with
-    /// keys: name, value (required), and optional domain, path, secure,
-    /// http_only, expires (Unix seconds).
+    /// Cookies to write (set_cookies).
     var cookies: [[String: Any]]? = nil
-    /// The `user_agent` argument exactly as the caller sent it, kept so a
-    /// `set_user_agent` with a value `userAgent` could not be parsed from can
-    /// name that value in its error instead of silently picking a profile.
+    /// The `user_agent` argument exactly as the caller sent it, kept so a `set_user_agent` with a value
+    /// `userAgent` could not be parsed from can name that value in its error instead of silently picking a
+    /// profile.
     var userAgentRaw: String? = nil
 
     enum ScrollDirection: String {
@@ -115,10 +112,8 @@ struct BrowserActionInput {
         )
     }
 
-    /// `cookies` may arrive either as a real JSON array (`[[String: Any]]`) or —
-    /// because the tool schema can only type it as a string — as a JSON-encoded
-    /// STRING like `"[{\"name\":...}]"`. Accept both so a schema-faithful model
-    /// (which emits the string form) isn't silently dropped to empty.
+    /// `cookies` may arrive either as a real JSON array (`[[String: Any]]`) or - because the tool schema
+    /// can only type it as a string - as a JSON-encoded STRING like `"[{\"name\":...}]".
     private static func parseCookies(_ raw: Any?) -> [[String: Any]]? {
         if let arr = raw as? [[String: Any]] { return arr }
         if let str = raw as? String {
@@ -168,10 +163,7 @@ enum UserAgentProfile: String {
         }
     }
 
-    /// Logical viewport size for the profile. Only takes effect for headless
-    /// agent usage — once the WKWebView is embedded in SwiftUI its bounds are
-    /// driven by the container. Desktop rendering in the visible browser is
-    /// forced separately via a viewport-meta override script.
+    /// Logical viewport size for the profile.
     var viewportSize: (width: Int, height: Int) {
         switch self {
         case .desktopSafari: return (1280, 800)
@@ -183,12 +175,7 @@ enum UserAgentProfile: String {
 // MARK: - User Agent Profile: arguments and the panel icon
 
 extension UserAgentProfile {
-    /// Parse a `user_agent` argument. Accepts the raw values plus the short
-    /// aliases models reach for (`desktop`, `mobile`), ignoring case, outer
-    /// whitespace and `-` vs `_`. Returns nil for a missing or unknown value:
-    /// the caller reports an error, it does not fall back to a profile.
-    /// (An unknown value used to become mobile Safari without a word, so
-    /// `user_agent: "desktop"` switched the browser to MOBILE.)
+    /// Parse a `user_agent` argument.
     static func parse(_ raw: String?) -> UserAgentProfile? {
         guard let raw else { return nil }
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,16 +188,14 @@ extension UserAgentProfile {
         }
     }
 
-    /// Error text for a `set_user_agent` whose `user_agent` is missing or not
-    /// one of the accepted values.
+    /// Error text for a `set_user_agent` whose `user_agent` is missing or not one of the accepted values.
     static func invalidArgumentMessage(raw: String?) -> String {
         let got = raw.map { "\"\($0)\" is not a user agent profile" } ?? "user_agent is missing"
         return "set_user_agent: \(got). Use desktop_safari or mobile_safari (aliases: desktop, mobile). Nothing was changed."
     }
 
-    /// Which profile the browser panel's title icon stands for: the selected
-    /// tab's own profile, because that is what the page on screen was loaded
-    /// with; the global default only when no tab is open yet.
+    /// Which profile the browser panel's title icon stands for: the selected tab's own profile, because
+    /// that is what the page on screen was loaded with; the global default only when no tab is open yet.
     static func panelProfile(activeTab: UserAgentProfile?, globalDefault: UserAgentProfile) -> UserAgentProfile {
         activeTab ?? globalDefault
     }
@@ -231,13 +216,7 @@ struct BrowserActionResult {
     let fetchedFileName: String?
     /// The page URL at the time this action was executed.
     var pageURL: String?
-    /// The tab id this action actually ran on. Stamped by `BrowserTabPool.execute`
-    /// at the point of dispatch using the verified `targetId`, NOT the global
-    /// `selectedTabId` — which is overwritten when the fan-out branch spawns
-    /// a fresh tab for a concurrent navigate. Without this, the agent had to
-    /// guess tab_id for its follow-up reads/scrolls and routinely picked the
-    /// wrong one, sometimes surfacing as empty get_text results.
-    /// [T-ios-browser-result-tab-id]
+    /// The tab id this action actually ran on.
     var tabId: Int?
 
     init(text: String, success: Bool = true, base64Image: String? = nil, imageFilePath: String? = nil,

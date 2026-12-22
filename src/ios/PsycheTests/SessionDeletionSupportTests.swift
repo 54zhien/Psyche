@@ -1,12 +1,8 @@
 import XCTest
 @testable import Psyche
 
-// [T-child-delete-storage] Tree walking, root aggregation, and per-session
-// directory measurement / removal — the helpers every delete and storage
-// path relies on to cover hidden agent child sessions.
 final class SessionDeletionSupportTests: XCTestCase {
 
-    // parent → children, three levels deep plus an unrelated session.
     private let children: [String: [String]] = [
         "P": ["C1", "C2"],
         "C1": ["G1"],
@@ -81,8 +77,7 @@ final class SessionDeletionSupportTests: XCTestCase {
 
     // MARK: - Orphaned session directories  [T-storage-orphan-cleanup]
 
-    /// A `psyche` base with one of everything a clean-up can meet. Everything
-    /// is aged two days unless a test touches it again.
+    /// A `psyche` base with one of everything a clean-up can meet.
     private struct OrphanFixture {
         let fm = FileManager.default
         let base: URL
@@ -102,7 +97,7 @@ final class SessionDeletionSupportTests: XCTestCase {
             try Data("{}".utf8).write(to: base.appendingPathComponent("mounted-folders.json"))
             try Data("x".utf8).write(to: base.appendingPathComponent(looseUUIDFile))        // a FILE with a UUID name
             try fm.createSymbolicLink(at: base.appendingPathComponent(linkName),
-                                      withDestinationURL: base.appendingPathComponent("shared"))   // a LINK with a UUID name
+                                      withDestinationURL: base.appendingPathComponent("shared"))
             try age(base, by: 2 * 86_400)
         }
 
@@ -153,21 +148,19 @@ final class SessionDeletionSupportTests: XCTestCase {
     func testOrphanScanLeavesLiveBusyAndRecentAlone() throws {
         let f = try OrphanFixture()
         defer { f.cleanUp() }
-        try f.write(f.fresh, "attachments/second.png")          // touched now
+        try f.write(f.fresh, "attachments/second.png")
         let names = SessionStorageCleanup.sessionDirectoryNames(psycheBase: f.base)
         let scan = SessionStorageCleanup.orphanedSessionDirectories(
             among: names, psycheBase: f.base, knownSessionIds: [f.live], inUse: [f.busy.lowercased()])
         XCTAssertEqual(Set(scan.removable), [f.orphanA, f.orphanB])
         XCTAssertEqual(scan.recentlyChanged, [f.fresh])
 
-        // Past the grace period the fresh one is an ordinary orphan.
         let later = SessionStorageCleanup.orphanedSessionDirectories(
             among: names, psycheBase: f.base, knownSessionIds: [f.live], inUse: [f.busy],
             now: Date().addingTimeInterval(SessionStorageCleanup.orphanGracePeriod + 60))
         XCTAssertEqual(Set(later.removable), [f.orphanA, f.orphanB, f.fresh])
         XCTAssertEqual(later.recentlyChanged, [])
 
-        // A change deep inside, in a hidden folder, counts as a change.
         try f.write(f.orphanB, "offloads/.hidden/new.bin")
         let touched = SessionStorageCleanup.orphanedSessionDirectories(
             among: names, psycheBase: f.base, knownSessionIds: [f.live], inUse: [f.busy])
@@ -194,7 +187,6 @@ final class SessionDeletionSupportTests: XCTestCase {
         }
         XCTAssertNotNil(try? f.fm.destinationOfSymbolicLink(atPath: f.base.appendingPathComponent(f.linkName).path),
                         "the UUID-named symlink is still there, and so is what it points to")
-        // Nothing left to remove; a second pass is a no-op.
         let again = SessionStorageCleanup.orphanedSessionDirectories(
             among: SessionStorageCleanup.sessionDirectoryNames(psycheBase: f.base),
             psycheBase: f.base, knownSessionIds: [f.live], inUse: [f.busy])

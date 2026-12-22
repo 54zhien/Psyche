@@ -1,16 +1,8 @@
-// Tests for [T-ios-skill-backup-fakefs] — files restored into a skill's
-// directory by the backup importer (scripts, resources; anything but
-// SKILL.md) must be registered in iSH's fakefs meta.db right away, not on
-// the next cold-start mount walk. Also covers the sibling gap in
-// SkillStore.writeSkillFile.
 //
-// Pure logic (the path mapping the restore uses to find the skill dirs it
-// touched, and the linux-path derivation) is copied and exercised; the rest
-// are source greps for the wiring, since meta.db needs the device rootfs.
+//  SkillBackupFakefsTests.swift
+//  Psyche
 //
-// Standalone (`swift SkillBackupFakefsTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
+
 import Foundation
 
 var failures = 0

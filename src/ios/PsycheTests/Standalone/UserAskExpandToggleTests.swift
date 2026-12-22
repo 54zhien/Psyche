@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-expand-measured] The pending user_ask card folds its question to
-// 3 lines. The Show more / Show less toggle appeared only for
-// `question.count > 140`, so a confirm question of ~61-140 characters
-// (monospaced, in a padded box: ~60 mixed CJK/Latin chars fill 3 lines) was
-// cut to "…" with no way to open it; and the toggle was a bare ~26x15pt label
-// in the smallest font. Device screenshot 2026-10-06 15:06 ("高风险操作").
-//
-// Source guards (SwiftUI layout needs a device to run):
-//   - no character-count rule; the toggle depends on measured overflow
-//   - two hidden probes (3-line and full) share the visible text's font
-//   - the measurement does not depend on the expanded state (Show less stays)
-//   - the toggle is a full-height (minTapHeight) row with a hit shape and
-//     the secondary font; expand state is still cached per question
-//
-// Run: swift UserAskExpandToggleTests.swift
 import Foundation
 
 var failures = 0

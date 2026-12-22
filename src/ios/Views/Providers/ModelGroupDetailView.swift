@@ -9,20 +9,11 @@ struct ModelGroupDetailView: View {
 
     @State private var editingName = ""
     @State private var showAddModels = false
-    /// [T-quota-group-member-pill] Provider whose quota sheet a member's pill
-    /// opened; hosted at page level, not on the row.
+    /// Provider whose quota sheet a member's pill opened; hosted at page level, not on the row.
     @State private var quotaDetailProviderId: QuotaSheetTarget?
     @State private var showDeleteConfirm = false
-    /// Holding `EditMode` directly (rather than a `Bool` + a derived
-    /// `editMode` binding) lets SwiftUI own the same value the
-    /// ForEach internals read from the environment. The earlier
-    /// `Bool` + custom-binding combo passed through a getter/setter
-    /// pair whose `set` closure was only invoked when EditButton
-    /// (system-managed) toggled it — externally flipping the Bool
-    /// updated the getter, but the editing affordances inside the
-    /// ForEach rows (drag handle + minus button) kept their stale
-    /// `.active` state on iOS 26. Owning the `EditMode` directly
-    /// makes both sides agree.
+    /// Holding `EditMode` directly (rather than a `Bool` + a derived `editMode` binding) lets SwiftUI own
+    /// the same value the ForEach internals read from the environment.
     @State private var editMode: EditMode = .inactive
 
     private var group: ModelGroup? {
@@ -30,38 +21,13 @@ struct ModelGroupDetailView: View {
     }
 
     private func groupMaxThinkingLevel(_ group: ModelGroup) -> ThinkingLevel {
-        // [T-ios-group-thinking-picker-empty] The group's thinking-strength
-        // CEILING is the HIGHEST level any reasoning-capable member supports —
-        // `.max()`, not `.min()`. Using `.min()` was wrong twice over:
-        //   1. A non-reasoning member (GPT Image 2, effectiveMaxThinkingLevel ==
-        //      .off) dragged the ceiling to .off and emptied the Intensity picker
-        //      (`filter { $0 != .off && $0 <= maxLevel }` → zero rows), so the
-        //      "Enable Reasoning" toggle showed on with no strength selector.
-        //   2. Even among reasoning members it capped the group at the WEAKEST
-        //      model's ceiling — a group with [Opus .max, some .high model] would
-        //      only offer up to .high, hiding .max/.xhigh that Opus supports.
-        // Take the max over reasoning-capable members (exclude .off). The group's
-        // default level is later clamped per-model at request time
-        // (AgentProvider: min(thinkingLevel, model.catalogMaxThinkingLevel)), so
-        // offering the group's true ceiling here is safe. Fall back to .xhigh when
-        // no member reasons (the picker is only reached with reasoning enabled).
         let levels = group.memberEntryIds
             .compactMap { store.entry(for: $0)?.effectiveMaxThinkingLevel }
             .filter { $0 != .off }
         return levels.max() ?? .xhigh
     }
 
-    /// [T-thinking-levels-data-driven] The levels the group's Intensity picker
-    /// offers: the UNION of every reasoning member's selectable tiers, matching
-    /// the `.max()` ceiling policy above (offer what ANY member supports; the
-    /// per-model clamp at request time narrows it for the others).
-    ///
-    /// Each member contributes what IT can offer: its declared tiers, or — when
-    /// it declares none — the full ladder up to its own ceiling. Contributing
-    /// the ladder is load-bearing for MIXED groups: taking only declared tiers
-    /// would let one sparse member (glm-5.2, `["high","max"]`) erase Low/Med for
-    /// an un-catalogued member that genuinely supports them, since the
-    /// un-catalogued model contributes nothing to the union.
+    /// The levels the group's Intensity picker offers.
     private func groupThinkingLevels(_ group: ModelGroup) -> [ThinkingLevel] {
         let ceiling = groupMaxThinkingLevel(group)
         let union = Set(group.memberEntryIds.compactMap { store.entry(for: $0) }
@@ -212,9 +178,6 @@ struct ModelGroupDetailView: View {
                         .psycheSettingsFlatRow()
                 } else {
                     ForEach(group.memberEntryIds, id: \.self) { entryId in
-                        // System engine member ids ("__builtin_system_speech__/…")
-                        // are virtual — they never resolve via store.entry, so
-                        // check them first or they'd render as stale.
                         if let sysEntry = UnifiedModelPicker.systemEntry(for: entryId) {
                             systemMemberRow(entry: sysEntry)
                                 .psycheSettingsFlatRow()
@@ -262,7 +225,6 @@ struct ModelGroupDetailView: View {
 
             // MARK: Session Defaults
             Section {
-                // Thinking
                 Toggle(isOn: Binding(
                     get: { group.defaultThinkingLevel != nil },
                     set: { enabled in
@@ -285,12 +247,6 @@ struct ModelGroupDetailView: View {
                     let levels = groupThinkingLevels(group)
                     Picker("Intensity", selection: Binding(
                         get: {
-                            // [T-thinking-levels-data-driven] A stored level may
-                            // no longer be offered (the catalog now declares a
-                            // sparse set, or membership changed). A segmented
-                            // picker whose selection matches no tag renders with
-                            // NOTHING highlighted, so snap the displayed value
-                            // onto the nearest offered tier at or below it.
                             let current = group.defaultThinkingLevel ?? .medium
                             if levels.contains(current) { return current }
                             return levels.last(where: { $0 <= current })
@@ -311,20 +267,13 @@ struct ModelGroupDetailView: View {
                     .psycheSettingsFlatRow()
                 }
 
-                // Context Limit
                 Toggle(isOn: Binding(
                     get: { group.contextLimitTokens != nil },
                     set: { enabled in
                         var updated = group
                         if enabled {
-                            // Restore the user's last selection verbatim, defaulting
-                            // to 128K for first-time activation. The slider is fixed
-                            // 7-stop and accepts any value; we no longer cap by group
-                            // member context window because that field is noisy /
-                            // unreliable for image-output and "router"-style models.
                             updated.contextLimitTokens = updated.lastContextLimitTokens ?? 128_000
                         } else {
-                            // Remember the current value so the next ON restores it.
                             if let cur = updated.contextLimitTokens {
                                 updated.lastContextLimitTokens = cur
                             }
@@ -375,11 +324,6 @@ struct ModelGroupDetailView: View {
             }
         }
         .psycheSettingsFlatListCanvas()
-        // [T-ipad-sheet-keyboard-crash] `.immediately`, not `.interactively`:
-        // this page lives inside the Settings sheet, where an interactive
-        // keyboard drag and the sheet's drag-to-dismiss can share one gesture —
-        // the iPadOS 27 abort described at ModelEntryDetailSheet
-        // (ProviderInstanceDetailView.swift).
         .scrollDismissesKeyboard(.immediately)
         .environment(\.editMode, $editMode)
         .sheet(isPresented: $showAddModels) {
@@ -394,11 +338,7 @@ struct ModelGroupDetailView: View {
         }
     }
 
-    /// Multi-select picker for adding members to this group. `groupScope:
-    /// .single(groupId)` lets `effectivePreferModality` kick in automatically
-    /// when this group is bound as the global Voice Input / Voice Output group —
-    /// the candidate list narrows to audio-capable models (and the virtual
-    /// System voice entry becomes selectable).
+    /// Multi-select picker for adding members to this group.
     @MainActor
     private func addModelsConfig() -> ModelPickerConfig {
         let gid = groupId
@@ -445,8 +385,6 @@ struct ModelGroupDetailView: View {
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(providerDisabled ? PsycheColors.textSecondary : PsycheColors.textPrimary)
                         .alignmentGuide(.quotaCapCenter) { $0.quotaCapCenter }
-                    // [T-quota-group-member-pill] The model's (or its account's)
-                    // quota; this page has no other way to the provider's quota.
                     if !providerDisabled {
                         ModelQuotaMemberPill(instanceId: entry.providerInstanceId,
                                              modelId: entry.baseModel.id) {
@@ -470,11 +408,6 @@ struct ModelGroupDetailView: View {
 
             Spacer()
 
-            // Same reasoning as ModelEntryDetailSheet.providerDisplayName:
-            // `model.provider` is a denormalized display string whose content
-            // depends on which path created the model (vendor name / protocol
-            // type / instance UUID), so prefer the owning instance's label.
-            // `instance` is already resolved above for the disabled check.
             Text({
                 if let instance {
                     let label = instance.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -488,12 +421,8 @@ struct ModelGroupDetailView: View {
         }
     }
 
-    /// Row for the built-in System voice engine (virtual member — not in
-    /// store.modelEntries). Shown with its proper name + icon as a valid,
-    /// available model instead of the misleading "Model no longer available"
-    /// stale row. Deletion goes through Edit mode like any regular member.
+    /// Row for the built-in System voice engine (virtual member - not in store.modelEntries).
     private func systemMemberRow(entry: ModelEntry) -> some View {
-        // TTS = the auto default OR any concrete voice (audioOutput); ASR otherwise.
         let isTTS = entry.model.id == "system-tts"
             || (entry.model.modalityOverride?.contains(.audioOutput) ?? false)
         return HStack(spacing: PsycheSpacing.smPlus) {
@@ -517,8 +446,8 @@ struct ModelGroupDetailView: View {
         }
     }
 
-    /// Row for a memberEntryId that no longer resolves to a ModelEntry —
-    /// typically because the provider's model list changed and dropped this model.
+    /// Row for a memberEntryId that no longer resolves to a ModelEntry - typically because the provider's
+    /// model list changed and dropped this model.
     private func staleMemberRow(entryId: String, group: ModelGroup) -> some View {
         HStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(systemName: "exclamationmark.triangle.fill")
@@ -605,32 +534,14 @@ struct ModelGroupDetailView: View {
         }
     }
 
-    /// Largest context window across the group's resolvable members. Uses
-    /// `LLMModel.contextWindowTokens`, which falls back to a model-id heuristic
-    /// (Anthropic 200K / Gemini 1M / GPT-4o 128K …) when the API hasn't enriched
-    /// the field. Returns 64K only when the group has no resolvable members.
+    /// Largest context window across the group's resolvable members.
 }
 
 /// Discrete slider for context window limit selection.
-/// Lower steps are fixed (32K…1M). The final "Unlimited" step stores a concrete
-/// value — the largest member context window in the group — so the slider never
-/// collapses the binding to nil (which would dismiss the parent toggle).
 private struct ContextLimitSlider: View {
     @Binding var value: Int?
 
-    /// Fixed 7-stop ladder, always shown verbatim regardless of which models
-    /// (if any) are in the group. The previous behaviour clipped the ladder
-    /// to the largest member-declared context window, but model metadata is
-    /// unreliable (e.g. `google/nano-banana` reports no `gemini` substring
-    /// and falls through to the 128K default) and the per-model field is
-    /// already enforced at runtime by `effectiveContextWindow`. Keeping the
-    /// ladder fixed makes the UI a pure user-intent slider — "I want this
-    /// group to cap context at N" — and removes the entire family of bugs
-    /// where adding/removing a model would silently shrink the picker.
-    ///
-    /// The "Unlimited" stop maps to `Int.max` in the binding; the consumer
-    /// (`AIChatViewModel.effectiveContextWindow`) treats anything ≥ Int.max
-    /// as "no override, use the model's native window".
+    /// Fixed 7-stop ladder, always shown verbatim regardless of which models (if any) are in the group.
     private let steps: [(label: String, tokens: Int)] = [
         ("32K",  32_000),
         ("64K",  64_000),
@@ -643,8 +554,6 @@ private struct ContextLimitSlider: View {
 
     private var sliderIndex: Double {
         guard let v = value else { return Double(steps.count - 1) }
-        // Snap to nearest stop ≤ v (so a legacy saved 350K lands on 200K,
-        // not 400K). Values at or above Int.max snap to Unlimited.
         if v >= Int.max { return Double(steps.count - 1) }
         let idx = steps.lastIndex(where: { $0.tokens <= v }) ?? 0
         return Double(idx)

@@ -1,25 +1,7 @@
-// Tests for [T-ios-fp-mac-bootcrash] — the File Provider boot circuit breaker.
 //
-// The crash: on Macs running the iPhone build, the FP appex sometimes dies
-// PRE-MAIN (SIGILL at DYLD-STUB$$NSExtensionMain, only dyld +
-// libsystem_platform loaded). No line of our code runs, so nothing inside the
-// extension can defend against it. `fileproviderd` then relaunches it — 5
-// crashes in 8 seconds on one machine — and a REGISTERED DOMAIN is the only
-// reason it keeps trying.
+//  FileProviderBootBreakerTests.swift
+//  Psyche
 //
-// The blunt fix ("never register on Mac", c4669fca4) shipped and was reverted
-// (90803ceb3): Finder browsing works between bursts, so the extension boots
-// most of the time and withholding the domain outright disables a working
-// feature to silence a crash report.
-//
-// This breaker registers normally, watches whether the appex ever reports a
-// successful boot, and withdraws the domain only for a machine demonstrably
-// stuck in a boot loop. These tests pin the properties that make that safe to
-// ship without being able to reproduce the crash.
-//
-// Standalone (`swift FileProviderBootBreakerTests.swift`) like its neighbours:
-// the PsycheTests target has a pre-existing compile break and the shipping type
-// reaches for the App Group container.
 
 import Foundation
 
@@ -65,27 +47,25 @@ struct Breaker {
 }
 
 let genA = "2026-09-21T10:00:00Z"
-let genB = "2026-09-22T08:30:00Z"   // a new build / replaced bundle
+let genB = "2026-09-22T08:30:00Z"
 
 print("\n[1] The healthy machine — must never be affected")
 
 var ok = Breaker()
 for i in 1...10 {
     ok.noteRegistrationAttempt(generation: genA)
-    ok.recordSuccessfulBoot(generation: genA)      // appex boots every time
+    ok.recordSuccessfulBoot(generation: genA)
     check("launch \(i): domain still registered", ok.shouldWithhold(generation: genA), false)
 }
 
 print("\n[2] The transient — one bad launch must NOT trip it")
-// This is the bundle-replacement window the leading theory blames (d881875e1),
-// and the case the reverted blunt fix punished.
 
 var blip = Breaker()
-blip.noteRegistrationAttempt(generation: genA)      // launch fails to boot appex
+blip.noteRegistrationAttempt(generation: genA)
 check("after 1 failure: still registering", blip.shouldWithhold(generation: genA), false)
 blip.noteRegistrationAttempt(generation: genA)
 check("after 2 failures: still registering", blip.shouldWithhold(generation: genA), false)
-blip.recordSuccessfulBoot(generation: genA)         // heals on its own
+blip.recordSuccessfulBoot(generation: genA)
 check("after it finally boots: still registering", blip.shouldWithhold(generation: genA), false)
 blip.noteRegistrationAttempt(generation: genA)
 checkEq("a successful boot reset the count", blip.state?.pendingBoots, 1)
@@ -118,9 +98,6 @@ checkEq("new build's count starts at 1, not 6", stale.state?.pendingBoots, 1)
 check("and is not tripped", stale.shouldWithhold(generation: genB), false)
 
 print("\n[6] Real iOS devices are never withheld from")
-// The pre-main SIGILL has only ever been seen on iOS-app-on-Mac. A real device
-// that fails to boot the appex should keep retrying rather than silently lose
-// Files integration.
 
 var device = Breaker(); device.onMac = false
 for _ in 1...10 { device.noteRegistrationAttempt(generation: genA) }

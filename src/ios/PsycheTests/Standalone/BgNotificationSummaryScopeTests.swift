@@ -1,18 +1,7 @@
-// Tests for [T-bgnotif-current-turn] — GH#263: the background-completion
-// notification showed a complete answer while the bubble said "Model returned
-// an empty response".
 //
-// Root cause (AIChatViewModel+BackgroundTask.swift, endBackgroundProcessing):
-// `responseSummary` searched the WHOLE agentHistory for the last assistant
-// turn with text. A turn that failed with no text therefore fell back to the
-// PREVIOUS turn's reply, shown under a ❌ title — which on a lock screen reads
-// as "the model answered".
+//  BgNotificationSummaryScopeTests.swift
+//  Psyche
 //
-// Fix: candidates come only from the current turn (after the last message the
-// user actually sent; tool results do not count). With no text this turn, a
-// failed turn shows its error text; otherwise the existing fallbacks apply.
-//
-// Standalone: `swift BgNotificationSummaryScopeTests.swift`.
 
 import Foundation
 
@@ -71,7 +60,6 @@ do {
           summary(h, error: nil, scoped: true) == "Task completed.")
 }
 do {
-    // Early failure: no assistant row at all this turn.
     let h = [user("q1"), reply("Earlier answer"), user("q2")]
     check("early failure: error text, not the earlier answer",
           summary(h, error: "Provider error: Rate limited", scoped: true) == "Provider error: Rate limited")
@@ -88,7 +76,6 @@ do {
     check("earlier iteration's text in this turn is used", summary(h, error: emptyErr, scoped: true) == "Working on it")
 }
 do {
-    // A tool result that carries a screenshot must not move the boundary back.
     let h = [user("q1"), reply("old"), user("q2"), toolCall,
              Msg(role: .user, parts: [.toolResult, .image]), emptyReply]
     check("tool result with an image never reaches an earlier turn",
@@ -123,8 +110,6 @@ check("summary candidates are sliced from the turn start",
 check("no whole-history candidate list remains",
       !bg.contains("let allAssistantTurns = agentHistory.filter { $0.role == .assistant }"))
 check("a failed turn's error becomes the body before the generic fallbacks",
-      // [T-bgnotif-outcome] The error now comes from this turn's reply
-      // (currentTurnAssistantMessage), not messages.last.
       bg.contains("if hasError, let err = (turnError ?? errorMessage)?")
         && (bg.range(of: "source=turn-error")?.lowerBound ?? bg.endIndex)
             < (bg.range(of: "source=fallback-interrupted")?.lowerBound ?? bg.startIndex))

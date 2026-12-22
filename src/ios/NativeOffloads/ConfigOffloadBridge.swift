@@ -1,10 +1,6 @@
 //
 //  ConfigOffloadBridge.swift
-//  PsycheApp
-//
-//  Swift bridge for `psyche-config`.
-//  All registry / gate / audit logic lives here; the .m handler just
-//  parses argv and routes to one of the @objc entry points below.
+//  Psyche
 //
 
 import Foundation
@@ -15,9 +11,7 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     // MARK: - Top-level enable check
 
-    /// First-line check before doing anything else. Returns true when
-    /// `permissions.psycheConfig.enabled` is on (default). Off means
-    /// every CLI call short-circuits with exit 126.
+    /// First-line check before doing anything else.
     @objc public static func isEnabled() -> Bool {
         let sem = DispatchSemaphore(value: 0)
         var enabled = true
@@ -30,8 +24,6 @@ private let logger = AppLogger(category: "ConfigOffload")
     }
 
     /// JSON envelope for the "psyche-config is disabled" error path.
-    /// Includes the `user_message` so the agent relays guidance back
-    /// to the user instead of silently failing or retrying.
     @objc public static func disabledErrorEnvelope() -> NSDictionary {
         return [
             "ok": false,
@@ -41,9 +33,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         ]
     }
 
-    /// JSON envelope for a field whose feature does not exist on this
-    /// device / OS version. Distinct from permission_denied so the agent
-    /// knows retrying / asking the user to enable something won't help.
+    /// JSON envelope for a field whose feature does not exist on this device / OS version.
     private static func unavailableErrorEnvelope(path: String, reason: String) -> NSDictionary {
         return [
             "ok": false,
@@ -53,8 +43,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         ]
     }
 
-    /// `invalid_args` envelope for a malformed set-batch element. The CLI
-    /// maps it to exit code 1 like any other argument error.
+    /// `invalid_args` envelope for a malformed set-batch element.
     private static func invalidBatchEnvelope(_ problem: String) -> NSDictionary {
         return [
             "ok": false,
@@ -65,8 +54,7 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     // MARK: - Topic / list / help discovery
 
-    /// All visible topics in the registry. Sorted alphabetical. The CLI
-    /// prints these in `psyche-config --help`.
+    /// All visible topics in the registry.
     @objc public static func allTopics() -> [String] {
         let sem = DispatchSemaphore(value: 0)
         var topics: [String] = []
@@ -79,9 +67,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         return topics
     }
 
-    /// All visible field metadata for a topic. Each dict carries:
-    ///   path, displayName, description, schema, access, risk, revertable
-    /// — plenty for the per-topic `--help` renderer.
+    /// All visible field metadata for a topic.
     @objc public static func fieldsForTopic(_ topic: String) -> [NSDictionary] {
         let sem = DispatchSemaphore(value: 0)
         var out: [NSDictionary] = []
@@ -104,9 +90,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         return out
     }
 
-    /// [T-config-path-dotted-id] Psyche#390. For a collection topic, how to
-    /// write a child path — surfaced by `topic-help` next to the field list,
-    /// whose example paths now carry raw ids. nil for flat topics.
+    /// Psyche#390.
     @objc public static func pathNoteForTopic(_ topic: String) -> String? {
         let sem = DispatchSemaphore(value: 0)
         var note: String?
@@ -123,14 +107,12 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     // MARK: - Read
 
-    /// Read a single field's current value. Returns
-    ///   { ok: true, value: <ConfigValue JSON>, schema: ... }
-    /// or { ok: false, error: ..., reason: ..., user_message: ... }.
+    /// Read a single field's current value.
     @objc public static func readField(path: String) -> NSDictionary {
         return readField(path: path, filter: nil, page: 0, pageSize: 0)
     }
 
-    /// 2-arg compatibility shim — filter only, no pagination.
+    /// 2-arg compatibility shim - filter only, no pagination.
     @objc public static func readField(path: String,
                                        filter: String?) -> NSDictionary {
         return readField(path: path, filter: filter, page: 0, pageSize: 0)
@@ -138,20 +120,10 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     /// Default page size used when the caller passes 0 (unset).
     private static let defaultPageSize: Int = 20
-    /// Cap so a curious agent doesn't request the whole table in one
-    /// page. Matches the documented `--page-size` ceiling.
+    /// Cap so a curious agent does not request the whole table in one page.
     private static let maxPageSize: Int = 100
 
-    /// Read with optional filter and pagination. Filter runs first;
-    /// `pagination.total` reflects the post-filter count. Pagination
-    /// only kicks in when the value is a JSON array — scalar fields
-    /// pass through unchanged regardless of `page`/`pageSize`.
-    ///
-    /// Filter semantics: whitespace-split terms, case-insensitive AND
-    /// against `candidate.jsonString().lowercased()`.
-    /// Pagination: 1-based; out-of-range page returns an empty array
-    /// with correct meta (no error). `pageSize <= 0` → default 20.
-    /// `pageSize > 100` → clamped to 100.
+    /// Read with optional filter and pagination.
     @objc public static func readField(path: String,
                                        filter: String?,
                                        page: Int,
@@ -159,7 +131,6 @@ private let logger = AppLogger(category: "ConfigOffload")
         let base = Self.readFieldRaw(path: path)
         guard (base["ok"] as? Bool) == true else { return base }
 
-        // Apply filter (if any) — matches the prior --filter behavior.
         let filterText = (filter?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
         let terms: [String] = filterText.map { ft in
             ft.lowercased()
@@ -186,7 +157,6 @@ private let logger = AppLogger(category: "ConfigOffload")
             let postFilter = terms.isEmpty ? arr : arr.filter(matches)
             let postFilterCount = postFilter.count
 
-            // Filter telemetry (only when actually filtering).
             if !terms.isEmpty {
                 out["filtered"] = true
                 out["filter"] = filterText ?? ""
@@ -194,16 +164,11 @@ private let logger = AppLogger(category: "ConfigOffload")
                 out["matched"] = postFilterCount
             }
 
-            // Pagination: only attach meta when the caller asked for
-            // it (page > 0 or pageSize > 0). Otherwise return the full
-            // (possibly filtered) array unchanged for backward compat.
             let wantsPagination = page > 0 || pageSize > 0
             if wantsPagination {
                 let size = min(max(pageSize > 0 ? pageSize : Self.defaultPageSize, 1), Self.maxPageSize)
                 let totalPages = max(1, (postFilterCount + size - 1) / size)
                 let requestedPage = page > 0 ? page : 1
-                // Out-of-range pages return an empty slice with
-                // correct meta — spec calls for no error.
                 let pageSlice: [ConfigValue]
                 if requestedPage < 1 || requestedPage > totalPages || postFilterCount == 0 {
                     pageSlice = []
@@ -230,12 +195,9 @@ private let logger = AppLogger(category: "ConfigOffload")
                     pageCount: pageSlice.count
                 )
             } else if !terms.isEmpty {
-                // Filter only, no pagination — emit the filtered array as before.
                 out["value"] = ConfigValue.array(postFilter).jsonString()
             }
         } else {
-            // Scalar value — pagination ignored. Apply filter
-            // pass-or-null (preserves the prior --filter contract).
             if !terms.isEmpty {
                 let kept = matches(parsed) ? parsed : .null
                 out["value"] = kept.jsonString()
@@ -249,10 +211,8 @@ private let logger = AppLogger(category: "ConfigOffload")
         return out as NSDictionary
     }
 
-    /// Build the natural-language `agent_hint` shown to the agent so
-    /// it knows how to request the next page (or that there is no
-    /// next page). Echoes the filter so the next-page command is
-    /// self-contained.
+    /// Build the natural-language `agent_hint` shown to the agent so it knows how to request the next page
+    /// (or that there is no next page).
     private static func paginationHint(path: String,
                                        filter: String?,
                                        page: Int,
@@ -282,10 +242,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         return "Showing page \(page) of \(totalPages) (\(pageCount) of \(total) items). This is the last page."
     }
 
-    /// The unfiltered read implementation. Pulled out so the public
-    /// `readField(path:)` and `readField(path:filter:)` entry points
-    /// share the same semaphore-blocking + permission + access-check
-    /// path without duplication.
+    /// The unfiltered read implementation.
     @MainActor
     private static func readFieldSync(path: String) -> NSDictionary {
         ConfigRegistry.shared.registerBuiltinsIfNeeded()
@@ -296,7 +253,6 @@ private let logger = AppLogger(category: "ConfigOffload")
             return [
                 "ok": false,
                 "error": "unknown_path",
-                // [T-config-path-dotted-id] Says which part was wrong.
                 "reason": ConfigRegistry.shared.explainUnknownPath(path),
             ]
         }
@@ -340,19 +296,7 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     // MARK: - Write (single or batch)
 
-    /// Write one or more fields. Each item dict:
-    ///   { "path": "appearance.theme", "value_json": "\"dark\"" }
-    /// Returns the standard envelope including `applied[]`,
-    /// `audit_ids[]`, `audit_url`, and `user_message`.
-    ///
-    /// Blocks the caller until the user resolves the confirmation
-    /// sheet or the gate's 30 s timeout fires.
-    ///
-    /// `items` is typed `[Any]`, not `[NSDictionary]`: it arrives as an
-    /// NSArray parsed from the agent's stdin JSON, and a Swift array typed
-    /// `[NSDictionary]` over an NSArray traps on the first element that is
-    /// not a dictionary (`_getElementSlowPath`) - a one-device crash seen
-    /// in 1.15 (8). Every element is checked first (T-config-batch-item-trap).
+    /// Write one or more fields.
     @objc public static func writeFields(items: [Any],
                                          caption: String?,
                                          actorRaw: String,
@@ -381,14 +325,7 @@ private let logger = AppLogger(category: "ConfigOffload")
     }
 
     #if DEBUG
-    /// [T-config-debug-rpc] Same write batch, with the confirmation gate optionally
-    /// bypassed, for the `config.set` debug RPC.
-    ///
-    /// It is a SEPARATE, DEBUG-only overload rather than a defaulted parameter on
-    /// `writeFields` so the shipping CLI signature is untouched and no release build can
-    /// reach a bypass at all. `skip: false` (the RPC's default) goes through the real
-    /// on-device sheet — that is the honest path, and the one worth testing; `true`
-    /// exists only so an unattended run can still exercise apply/audit.
+    /// Same write batch, with the confirmation gate optionally bypassed, for the `config.set` debug RPC.
     @objc public static func writeFieldsForDebug(items: [NSDictionary],
                                                  caption: String?,
                                                  actorRaw: String,
@@ -421,10 +358,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                                           actorRaw: String,
                                           sessionId: String?,
                                           skipConfirmation: Bool = false) async -> NSDictionary {
-        // 1. Resolve every path; reject the entire batch on any unknown
-        //    or hidden path (fail fast before bothering the user).
-        // Resolved enum is hoisted to class scope (search for `enum Resolved`)
-        // so the audit/error helpers can pattern-match on it.
         var resolved: [Resolved] = []
         var resolvedItems: [PendingConfigChangeItem] = []
         // [T-config-readable] One user-facing description per resolved item,
@@ -437,15 +370,6 @@ private let logger = AppLogger(category: "ConfigOffload")
             let rawPath = (raw["path"] as? String) ?? ""
             let valueJSON = (raw["value_json"] as? String) ?? "null"
 
-            // `.append` / `.remove` virtual writes:
-            //   `<arrayPath>.append <element-json>` — append element.
-            //   `<arrayPath>.remove <element-json>` — drop every
-            //     occurrence of the matching element (by JSON
-            //     equality).
-            // Both resolve to the parent array field, read its current
-            // value, compute the new array, and write the whole array.
-            // The audit row is keyed off the underlying field path so
-            // revert restores the pre-op list.
             let isAppend = rawPath.hasSuffix(".append")
             let isAdd = !isAppend && rawPath.hasSuffix(".add")
             let isRemove = !isAppend && !isAdd && rawPath.hasSuffix(".remove")
@@ -460,14 +384,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 resolvePath = rawPath
             }
 
-            // Collection-level add/remove short-circuit. When the
-            // suffix is .add / .append / .remove AND the prefix is
-            // exactly a registered collection's basePath (no further
-            // dotted segments), dispatch to the ConfigCollection's
-            // add(_:)/remove(id:) instead of trying to resolve a field.
-            // This is how `psyche-config set models.append <json>` and
-            // `psyche-config set models.remove <entry-id>` reach
-            // ModelsCollection.add / .remove (T-psyche-config-models-add).
             if (isAppend || isAdd || isRemove),
                let collection = ConfigRegistry.shared.collection(basePath: resolvePath) {
                 guard let parsedValue = ConfigValue.decode(json: valueJSON) else {
@@ -483,16 +399,12 @@ private let logger = AppLogger(category: "ConfigOffload")
                             "reason": "Collection '\(resolvePath)' does not support remove.",
                         ]
                     }
-                    // For removes the payload is the child id (string).
                     guard case .string(let childId) = parsedValue, !childId.isEmpty else {
                         return [
                             "ok": false, "error": "invalid_value",
                             "reason": "'\(rawPath)' expects a JSON string child id (e.g. \"<uuid>\").",
                         ]
                     }
-                    // [T-config-path-dotted-id] A child may also be named in a
-                    // form `childIds()` does not list verbatim (the pre-#390
-                    // `~d`-escaped model id); `fields(for:)` accepts both.
                     guard collection.childIds().contains(childId)
                             || !collection.fields(for: childId).isEmpty else {
                         return [
@@ -500,8 +412,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                             "reason": "No '\(resolvePath)' child with id '\(childId)'.",
                         ]
                     }
-                    // Snapshot of the entry for audit (best-effort —
-                    // a JSON map of all its fields' current values).
                     let snapshot = collection.fields(for: childId).reduce(into: [String: ConfigValue]()) { acc, f in
                         if let v = try? f.read() { acc[f.path] = v }
                     }
@@ -526,19 +436,12 @@ private let logger = AppLogger(category: "ConfigOffload")
                             "reason": "Collection '\(resolvePath)' does not support add.",
                         ]
                     }
-                    // Validate payload shape against collection's schema.
                     do { try collection.addPayloadSchema.validate(parsedValue) } catch {
                         return [
                             "ok": false, "error": "validation_failed",
                             "reason": String(describing: error),
                         ]
                     }
-                    // [T-psyche-config-provider-add] Redact credential values
-                    // (apiKey / oauthToken) before they reach the audit log or
-                    // the confirmation sheet. The collection's add() still
-                    // receives the un-redacted `parsedValue` so it can write the
-                    // real secret to Keychain; only the persisted/displayed
-                    // copies are masked. A `$$ENV` reference passes through.
                     let auditedPayload = parsedValue.redactingSecrets()
                     resolved.append(.collectionAdd(collection: collection, payload: parsedValue, payloadJSON: auditedPayload.jsonString()))
                     let readable = ConfigReadableRenderer.forCollectionAdd(
@@ -561,14 +464,9 @@ private let logger = AppLogger(category: "ConfigOffload")
             guard let field = ConfigRegistry.shared.resolveField(path: resolvePath) else {
                 return [
                     "ok": false, "error": "unknown_path",
-                    // [T-config-path-dotted-id] Says which part was wrong.
                     "reason": ConfigRegistry.shared.explainUnknownPath(resolvePath),
                 ]
             }
-            // Feature-unavailable gate BEFORE access/validation and before the
-            // confirmation sheet — never ask the user to approve a write that
-            // cannot apply on this device/OS (e.g. sync.* on iOS 16,
-            // background.liveActivity on non-ActivityKit hardware).
             if let reason = field.unavailableReason {
                 return Self.unavailableErrorEnvelope(path: rawPath, reason: reason)
             }
@@ -580,9 +478,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                     "ok": false, "error": "permission_denied", "reason": reason,
                 ]
             }
-            // [T-container-network-dns] A bare word is accepted where a string
-            // is expected (`set network.dnsMode custom`); for .append/.remove
-            // that is the ELEMENT's type.
             let cliSchema: ConfigValueSchema = {
                 if isAppend || isRemove, case .array(let elem) = field.valueSchema { return elem }
                 return field.valueSchema
@@ -594,8 +489,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 ]
             }
 
-            // Read current value first — needed for both audit's old
-            // value and to compute the post-append array.
             let oldValue: ConfigValue
             do {
                 oldValue = try field.read()
@@ -657,9 +550,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 displayNew = ""
             } else {
                 do {
-                    // [T-container-network-dns] Normalize first (e.g. a
-                    // comma-separated list into an array), then the field's
-                    // full validation — both before the confirmation sheet.
                     newValue = try field.normalizeForWrite(parsedValue)
                     try field.validateForWrite(newValue)
                 } catch {
@@ -674,13 +564,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 displayNew = newValue.displayString
             }
 
-            // [T-psyche-config-provider-add] If this field holds a credential
-            // (path ends in a secret key, e.g. providers.<id>.apiKey), mask the
-            // value persisted to the audit and shown in the confirm sheet. The
-            // field's writer still receives the REAL `newValue` to store in
-            // Keychain (auditNewValue is the masked copy used only for
-            // audit/display). A `$$ENV` reference is a pointer, not a secret, so
-            // it passes through unmasked.
             let fieldLeaf = field.path.split(separator: ".").last.map(String.init) ?? ""
             var auditNewValue = newValue
             if ConfigValue.secretObjectKeys.contains(fieldLeaf),
@@ -691,9 +574,6 @@ private let logger = AppLogger(category: "ConfigOffload")
             }
 
             resolved.append(.fieldWrite(field: field, oldValue: oldValue, newValue: newValue, auditNewValue: auditNewValue))
-            // [T-config-readable] Both sides go through RedactedConfigValue —
-            // the same masking as auditNewValue — so no secret can reach the
-            // rendered text.
             let readable = ConfigReadableRenderer.forFieldWrite(
                 field,
                 old: RedactedConfigValue(fieldLeaf: fieldLeaf, value: oldValue),
@@ -711,12 +591,6 @@ private let logger = AppLogger(category: "ConfigOffload")
             ))
         }
 
-        // 2. Enqueue confirmation. Suspends until user acts or timeout.
-        // When `skipConfirmation` is true (user-initiated revert from the
-        // Logs sheet), bypass the gate — the user already confirmed via
-        // a local `.confirmationDialog` and stacking ConfigConfirmSheet
-        // on top of the open Logs sheet would either fail (iOS doesn't
-        // allow nested sheets) or queue silently behind it.
         let outcome: PendingConfigChange.Outcome
         if skipConfirmation {
             outcome = .approved(items: resolvedItems)
@@ -727,18 +601,13 @@ private let logger = AppLogger(category: "ConfigOffload")
         }
         logger.info("confirmation outcome=\(Self.describeOutcome(outcome)) resolved=\(resolved.count) caption=\(caption ?? "")")
 
-        // 3. Map outcome → audit + user_message.
         let actor = ConfigAuditActor(rawValue: actorRaw) ?? .agent
         let audit = ConfigAuditLog.shared
         switch outcome {
         case .pending:
-            // Should be unreachable (gate doesn't return .pending).
             return ["ok": false, "error": "internal_error"]
 
         case .timedOut:
-            // Record one row per item with status=timeout. Helps the
-            // user see what was attempted even if they missed the
-            // sheet.
             let now = Date()
             for (i, r) in resolved.enumerated() {
                 let a = auditFields(for: r)
@@ -777,14 +646,10 @@ private let logger = AppLogger(category: "ConfigOffload")
             ]
 
         case .approved(let approvedRows):
-            // Match the per-row toggle state back to our resolved list.
-            // Preserves order; rows with isApproved=false get audit-
-            // logged as `rejected` (not silently dropped).
             let now = Date()
             var applied: [[String: String]] = []
             var auditIds: [String] = []
             var writeErrors: [[String: String]] = []
-            // [T-envvar-disable] Start this batch's warnings from empty.
             _ = ConfigWriteWarnings.drain()
             if approvedRows.count != resolved.count {
                 logger.error("confirmation row count mismatch resolved=\(resolved.count) approvedRows=\(approvedRows.count) caption=\(caption ?? "")")
@@ -811,9 +676,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                     let finalKey: String
                     switch r {
                     case .fieldWrite(let field, let oldValue, let newValue, let auditNewValue):
-                        // Apply the REAL newValue; echo the masked auditNewValue
-                        // back so a credential write never surfaces the secret in
-                        // the response. [T-psyche-config-provider-add]
                         try field.write(newValue)
                         finalKey = field.path
                         appliedRow = [
@@ -853,11 +715,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                     auditIds.append(auditId)
                     applied.append(appliedRow)
                 } catch {
-                    // Write/add/remove failed AFTER user confirmed —
-                    // surface the underlying error verbatim. For
-                    // ConfigError cases this carries the precise
-                    // already_exists / permission_denied reason from
-                    // the collection.
                     let message = errorMessage(error)
                     let errorCode = errorCodeKey(error)
                     logger.error("op failed for \(a.key): \(message)")
@@ -874,14 +731,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 if !writeErrors.isEmpty {
                     logger.warning("write_failed resolved=\(resolved.count) approvedRows=\(approvedRows.count) approvedRowsOn=\(approvedRows.filter { $0.isApproved }.count) errors=\(writeErrors.count) caption=\(caption ?? "")")
                     let reason = writeErrors.map { "\($0["path"] ?? "?"): \($0["reason"] ?? "unknown error")" }.joined(separator: "; ")
-                    // [T-subagent-config-honesty] A DELIBERATE refusal lands in
-                    // this same branch — renaming or deleting the built-in sub
-                    // agent, for instance. "applying it failed" describes a
-                    // malfunction, so a working rule was reported as an internal
-                    // error. When every entry is a permission_denied, say it was
-                    // refused and carry the reason, which already explains what
-                    // to do instead. Mixed or other errors keep the original
-                    // wording: those really may be failures.
                     let allDenied = writeErrors.allSatisfy { $0["error"] == "permission_denied" }
                     return [
                         "ok": false,
@@ -929,8 +778,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 "audit_url": "psyche://settings/logs?tab=config-audit",
                 "user_message": "Settings updated. Review or revert at [Logs → Config Changes](psyche://settings/logs?tab=config-audit).",
             ]
-            // [T-envvar-disable] e.g. a $$NAME that resolved to empty because
-            // the variable is disabled - applied, but worth telling the user.
             if !warnings.isEmpty {
                 result["warnings"] = warnings
                 result["user_message"] = "Settings updated, with a warning: \(warnings.joined(separator: " ")) Review or revert at [Logs → Config Changes](psyche://settings/logs?tab=config-audit)."
@@ -941,18 +788,9 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     // MARK: - Resolved write item (shared by performWriteBatch + helpers)
 
-    /// Two flavours of write the batch pipeline handles:
-    ///   .fieldWrite — set/append/remove against a registered field.
-    ///   .collectionAdd / .collectionRemove — add/remove a whole child of
-    ///     a ConfigCollection (e.g. `models.add`, `models.remove`). These
-    ///     do not produce a revertable audit entry (ConfigCollection.swift
-    ///     :16-17 — collection adds/removes can't be re-minted under the
-    ///     original uuid, so revert would fail downstream lookups).
+    /// Two flavours of write the batch pipeline handles: .fieldWrite - set/append/remove against a
+    /// registered field.
     private enum Resolved {
-        // `newValue` is applied to the field's writer; `auditNewValue` is the
-        // (possibly secret-masked) copy persisted to the audit and shown in the
-        // confirm sheet. They differ only for credential fields.
-        // [T-psyche-config-provider-add]
         case fieldWrite(field: ConfigField, oldValue: ConfigValue, newValue: ConfigValue, auditNewValue: ConfigValue)
         case collectionAdd(collection: ConfigCollection, payload: ConfigValue, payloadJSON: String)
         case collectionRemove(collection: ConfigCollection, childId: String, snapshotJSON: String)
@@ -960,17 +798,11 @@ private let logger = AppLogger(category: "ConfigOffload")
 
     // MARK: - Resolved → audit/error helpers
 
-    /// Audit-row fields derived from a Resolved item. Field writes carry
-    /// the field's own scope/path/old/new JSON. Collection ops use the
-    /// collection's basePath as the scope, leave the key blank (callers
-    /// fill in the post-op `<basePath>.<id>` form), and serialize the
-    /// add payload / remove snapshot into the appropriate value slot.
+    /// Audit-row fields derived from a Resolved item.
     @MainActor
     private static func auditFields(for r: Resolved) -> (scope: String, key: String, oldJSON: String, newJSON: String, displayName: String) {
         switch r {
         case .fieldWrite(let f, let old, _, let auditNew):
-            // Persist the masked auditNewValue, never the raw secret.
-            // [T-psyche-config-provider-add]
             return (f.scope, f.path, old.jsonString(), auditNew.jsonString(), f.displayName)
         case .collectionAdd(let c, _, let json):
             return (c.basePath, "\(c.basePath).<new>", "", json, c.displayName)
@@ -979,17 +811,13 @@ private let logger = AppLogger(category: "ConfigOffload")
         }
     }
 
-    /// Best-effort human-readable error message. ConfigError already has
-    /// CustomStringConvertible; other Swift errors fall back to default
-    /// description.
+    /// Best-effort human-readable error message.
     private static func errorMessage(_ err: Error) -> String {
         if let ce = err as? ConfigError { return String(describing: ce) }
         return String(describing: err)
     }
 
-    /// Map specific failure modes to stable error codes the CLI/agent
-    /// can branch on. Returns nil when no specialized code applies (the
-    /// caller falls back to "write_failed").
+    /// Map specific failure modes to stable error codes the CLI/agent can branch on.
     private static func errorCodeKey(_ err: Error) -> String? {
         if let ce = err as? ConfigError {
             switch ce {
@@ -998,10 +826,6 @@ private let logger = AppLogger(category: "ConfigOffload")
             case .typeMismatch, .regexMismatch, .outOfRange:
                 return "validation_failed"
             case .invalidValue(let msg):
-                // ModelsCollection.add throws invalidValue("Entry already
-                // exists for this model") when the (instance,modelId)
-                // pair is a duplicate. Surface that as the stable
-                // `already_exists` code so the agent can branch.
                 if msg.lowercased().contains("already exists") {
                     return "already_exists"
                 }
@@ -1074,13 +898,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         return result
     }
 
-    /// The CLI / agent view of an audit row — an explicit allow-list.
-    ///
-    /// [T-config-readable] `e.readable` (the human-readable description) is
-    /// deliberately NOT emitted: it is for the user only (confirm sheet + Logs
-    /// → Config Changes) and must never reach the model. Keep this a field-by-
-    /// field list; never serialize the whole `ConfigAuditEntry` (it is Codable
-    /// and would carry `readable` along). Guarded by ConfigReadableLeakTests.
+    /// The CLI / agent view of an audit row - an explicit allow-list.
     @MainActor
     private static func auditEntryDict(_ e: ConfigAuditEntry) -> NSDictionary {
         let iso = ISO8601DateFormatter()
@@ -1100,19 +918,7 @@ private let logger = AppLogger(category: "ConfigOffload")
         return d as NSDictionary
     }
 
-    /// Revert a previous applied entry. Builds a synthetic write
-    /// operation that flips old↔new and routes through the same
-    /// confirmation path so the user sees what's about to roll back.
-    ///
-    /// `skipConfirmation` is for user-initiated reverts from the
-    /// in-app Logs UI: the user already saw the row and tapped a
-    /// `.confirmationDialog`-style speed bump before this call, so the
-    /// gate's full ConfigConfirmSheet would be a redundant second
-    /// confirmation. It also can't render correctly when Logs is
-    /// itself presented as a sheet (iOS won't stack two sheets), so
-    /// the gate's sheet would be queued behind the open Logs sheet.
-    /// The CLI / agent paths always pass `false` here so the gate
-    /// stays in place for agent-initiated writes.
+    /// Revert a previous applied entry.
     @objc public static func auditRevert(id: String,
                                          actorRaw: String,
                                          sessionId: String?,
@@ -1145,7 +951,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 sem.signal()
                 return
             }
-            // Build a single-item batch flipping back to oldValue.
             let revertItem: NSDictionary = [
                 "path": entry.key,
                 "value_json": entry.oldValueJSON,
@@ -1157,7 +962,6 @@ private let logger = AppLogger(category: "ConfigOffload")
                 sessionId: sessionId,
                 skipConfirmation: skipConfirmation
             )
-            // Mark original entry as reverted on success.
             if (res["ok"] as? Bool) == true {
                 ConfigAuditLog.shared.markReverted(id: entry.id)
             }
@@ -1170,12 +974,11 @@ private let logger = AppLogger(category: "ConfigOffload")
 }
 
 // BEGIN ConfigBatchItemRules
-/// Shape check for `psyche-config set-batch` elements, done before any element
-/// is used as a dictionary.
+/// Shape check for `psyche-config set-batch` elements, done before any element is used as a dictionary.
 enum ConfigBatchItemRules {
-    /// nil when every element is an object whose `path` is a non-empty string
-    /// and whose `value_json`, if present, is a string; otherwise a sentence
-    /// naming the first bad element (1-based, as a person counts).
+    /// nil when every element is an object whose `path` is a non-empty string and whose `value_json`, if
+    /// present, is a string; otherwise a sentence naming the first bad element (1-based, as a person
+    /// counts).
     static func firstProblem(_ items: [Any]) -> String? {
         for (offset, element) in items.enumerated() {
             let n = offset + 1

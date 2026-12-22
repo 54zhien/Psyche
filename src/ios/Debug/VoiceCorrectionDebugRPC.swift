@@ -1,24 +1,11 @@
 #if DEBUG
 import Foundation
 
-/// `debug.voiceCorrection.*` JSON-RPC methods (design §10).
-///
-/// The whole file is `#if DEBUG`, matching every other debug-server handler — so these
-/// methods simply do not exist in Release, which is what the task's constraint #4 asks
-/// for (the debug server is already a DEBUG-only subsystem; no extra gating needed).
-///
-/// Two hard rules from design §10.3, enforced here:
-///   • `dryRunCorrection` / `runCorrection` MUST NOT write capture data. Debugging must
-///     never feed synthetic text back in as if it were real user behavior — that would
-///     poison the very dictionary we're trying to evaluate.
-///   • Destructive methods (`clearTable`, `injectConfusionRecord`) are flagged as such
-///     in their registry descriptions so they can't be invoked casually.
+/// `debug.voiceCorrection.
 @MainActor
 enum VoiceCorrectionDebugRPC {
 
-    /// Local required-param helper. `DebugRPCProviderChat` has an identical one but it's
-    /// `private` to that file; duplicating three lines here is cheaper (and less
-    /// intrusive) than widening another file's access level.
+    /// Local required-param helper.
     private static func require<T>(_ value: T?, _ name: String) throws -> T {
         guard let v = value else { throw DebugRPCErr(-32602, "Missing required param: \(name)") }
         return v
@@ -49,8 +36,8 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// Cross-table history for one term, plus the phonetic key it hashes to — the fastest
-    /// way to answer "why didn't this get corrected?" (design §10.2a).
+    /// Cross-table history for one term, plus the phonetic key it hashes to - the fastest way to answer
+    /// "why didn't this get corrected?".
     static func lookup(params: [String: Any]) async throws -> [String: Any] {
         guard let db = VoiceCorrectionDB.shared else { throw DebugRPCErr(-32603, "voice-correction.db unavailable") }
         let term = try require(params["term"] as? String, "term")
@@ -66,8 +53,7 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// DB overview: row counts, schema version, file path/size. Doubles as the §11.5
-    /// compatibility-matrix probe (user_version + the columns actually present).
+    /// DB overview: row counts, schema version, file path/size.
     static func stats(params: [String: Any]) async throws -> [String: Any] {
         guard let db = VoiceCorrectionDB.shared else { throw DebugRPCErr(-32603, "voice-correction.db unavailable") }
         let path = await db.dbPath()
@@ -85,9 +71,7 @@ enum VoiceCorrectionDebugRPC {
 
     // MARK: (b) Replay / tuning — the highest-value pair (design §10.2b)
 
-    /// Retrieval + fusion + prompt assembly, WITHOUT calling the model. Answers "did the
-    /// lookup even find anything?" in one shot, instead of the speak→edit→accumulate
-    /// loop. Writes nothing (design §10.3).
+    /// Retrieval + fusion + prompt assembly, WITHOUT calling the model.
     static func dryRunCorrection(params: [String: Any]) async throws -> [String: Any] {
         let transcript = try require(params["transcript"] as? String, "transcript")
         let locale = (params["locale"] as? String) ?? "zh"
@@ -98,8 +82,6 @@ enum VoiceCorrectionDebugRPC {
                                                                locale: locale, context: context)
         let ms = Int(Date().timeIntervalSince(started) * 1000)
 
-        // Group candidates under the token that produced their phonetic key, which is how
-        // you actually read this output ("did 张山 find anything?").
         let normalizer = PhoneticNormalizerRegistry.normalizer(for: locale)
         var byToken: [[String: Any]] = []
         for token in result.tokens where token.count >= 2 {
@@ -126,9 +108,8 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// Full correction INCLUDING the model call. `persistEvent: false` — a debug run must
-    /// never write capture data, or we'd be training the system on our own test strings
-    /// (design §10.3).
+    /// Full correction INCLUDING the model call. `persistEvent: false` - a debug run must never write
+    /// capture data, or the implementation'd be training the system on our own test strings (design §10.3).
     static func runCorrection(params: [String: Any]) async throws -> [String: Any] {
         let transcript = try require(params["transcript"] as? String, "transcript")
         let locale = (params["locale"] as? String) ?? "zh"
@@ -150,15 +131,7 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// Two ways to supply context, in priority order:
-    ///
-    /// 1. `messages: [{role:"user"|"assistant", text}]` — runs the REAL
-    ///    `CorrectionContextBuilder`, so the rare-term digest, the rarity scores and the
-    ///    excerpt selection are all produced by the production code path. This is the one
-    ///    to use when tuning the mining algorithm; the legacy form below bypasses the
-    ///    builder entirely and therefore can never exercise it.
-    /// 2. `lastUserMessage` / `lastAgentReply` — the original two-field form, kept so
-    ///    existing scripts and the §10.2b examples keep working unchanged.
+    /// Two ways to supply context, in priority order:.
     private static func contextFromParams(_ params: [String: Any]) -> ConversationContext {
         if let raw = params["messages"] as? [[String: Any]], !raw.isEmpty {
             let source: [CorrectionSourceMessage] = raw.compactMap { m in
@@ -179,10 +152,8 @@ enum VoiceCorrectionDebugRPC {
             })
     }
 
-    /// Run the typed_vocabulary intake rules over arbitrary text and show, per candidate,
-    /// exactly why it was kept or dropped — WITHOUT writing anything. This replaces the
-    /// "send 20 messages and see what sticks" loop when tuning the stopword list or the
-    /// score threshold (design §10.2b).
+    /// Run the typed_vocabulary intake rules over arbitrary text and show, per candidate, exactly why it
+    /// was kept or dropped - WITHOUT writing anything.
     static func simulateVocabularyFilter(params: [String: Any]) async throws -> [String: Any] {
         let text = try require(params["text"] as? String, "text")
         var rows: [[String: Any]] = []
@@ -197,7 +168,6 @@ enum VoiceCorrectionDebugRPC {
                     "term": term, "rejected": false, "score": score,
                     "posTag": posTag ?? NSNull(), "occurrences": occurrences,
                     "backgroundRank": rank ?? NSNull(),
-                    // Straight from evaluate() — never recomputed here, or the two copies drift.
                     "breakdown": ["backgroundRank": b.backgroundRank, "posTag": b.posTag,
                                   "hasLatinOrDigit": b.hasLatinOrDigit, "lengthOk": b.lengthOk],
                 ])
@@ -222,8 +192,7 @@ enum VoiceCorrectionDebugRPC {
 
     // MARK: (d) Effect metrics (design §10.2d)
 
-    /// Acceptance rate over the window. This is the number that answers the product
-    /// question the whole feature rests on — "is it actually getting better with use?".
+    /// Acceptance rate over the window.
     static func metrics(params: [String: Any]) async throws -> [String: Any] {
         guard let db = VoiceCorrectionDB.shared else { throw DebugRPCErr(-32603, "db unavailable") }
         let sinceDays = (params["sinceDays"] as? Int) ?? 30
@@ -237,8 +206,6 @@ enum VoiceCorrectionDebugRPC {
             "suggestedCount": suggested,
             "acceptedCount": accepted,
             "revertedCount": reverted,
-            // Undecided suggestions (user just sent without touching them) are excluded
-            // from the denominator: "ignored" is not the same as "rejected".
             "acceptanceRate": decided > 0 ? Double(accepted) / Double(decided) : 0,
             "topConfusionPairs": (await db.allConfusion(orderBy: "confidence", locale: nil, limit: 10))
                 .map { ["original": $0.variants.first ?? $0.phoneticKey, "corrected": $0.correctedTerm,
@@ -246,15 +213,8 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// Aggregate shape of typed_vocabulary — the health check for the table that fills the
-    /// prompt's largest evidence block.
-    ///
-    /// `vocabularyList` can only show a page of rows, so answering "how much of this table
-    /// is noise?" meant pulling thousands of rows over RPC and bucketing them client-side.
-    /// The frequency histogram and the noise classes below are the numbers that decide
-    /// whether the intake filter needs tightening: `hexLike`/`urlEncoded` are pure
-    /// segmentation garbage, and a large `singleOccurrence` share means the table is mostly
-    /// terms seen once, which can never outrank real vocabulary for a prompt slot anyway.
+    /// Aggregate shape of typed_vocabulary - the health check for the table that fills the prompt's largest
+    /// evidence block.
     static func vocabularyStats(params: [String: Any]) async throws -> [String: Any] {
         guard let db = VoiceCorrectionDB.shared else { throw DebugRPCErr(-32603, "db unavailable") }
         let sample = (params["sample"] as? Int) ?? 5000
@@ -274,8 +234,6 @@ enum VoiceCorrectionDebugRPC {
             histogram[bucket, default: 0] += 1
         }
 
-        // Noise classes, each with examples so a threshold change can be sanity-checked
-        // against the actual terms it would drop.
         func isHexLike(_ t: String) -> Bool {
             t.count >= 4 && t.allSatisfy { $0.isHexDigit } && t.contains { $0.isNumber }
         }
@@ -284,8 +242,6 @@ enum VoiceCorrectionDebugRPC {
             return t.count <= 12 && (lower.hasPrefix("2f") || lower.hasPrefix("3a")
                 || lower.hasPrefix("3d") || lower.hasPrefix("3f") || lower.hasPrefix("5d"))
         }
-        // Path fragments repeatedly observed to enter via attachment markup rather than
-        // anything the user typed as prose.
         let pathish: Set<String> = ["image", "images", "var", "attachments", "uploads",
                                     "attached", "jpg", "jpeg", "png", "photo", "tmp",
                                     "documents", "library", "file", "files"]
@@ -311,8 +267,6 @@ enum VoiceCorrectionDebugRPC {
             "sampled": rows.count,
             "frequencyHistogram": histogram,
             "singleOccurrence": singleOccurrence,
-            // OOV against the background list is the signal the rarity scorer leans on —
-            // a very high share means the background list is too small to discriminate.
             "outOfBackgroundVocabulary": oov,
             "noiseClasses": classCounts,
             "noiseExamples": examples,
@@ -323,11 +277,6 @@ enum VoiceCorrectionDebugRPC {
     // MARK: (e) Run trace [T-voice-correction-debug-capture]
 
     /// Every REAL correction run, with the full evidence chain that produced it.
-    ///
-    /// This is the method to reach for when tuning the algorithm: unlike `dryRunCorrection`
-    /// (which corrects text you typed, with a context you supply) it reports what actually
-    /// happened on the device — which hotwords were mined out of the conversation, which
-    /// vocabulary rows won the 400-char budget, and what the model did with them.
     static func traceList(params: [String: Any]) async throws -> [String: Any] {
         let limit = (params["limit"] as? Int) ?? 10
         let sinceID = params["sinceID"] as? Int
@@ -340,12 +289,7 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// Spans the user fixed BY HAND — i.e. the cases the corrector missed.
-    ///
-    /// `admittedOnly:false` is the interesting filter: those are edits `CorrectionAdmission`
-    /// judged to be rewrites rather than ASR errors, so they never reached
-    /// confusion_dictionary. If a genuine fix shows up there, the admission thresholds are
-    /// what needs tuning — and that is invisible from the DB alone, since nothing was written.
+    /// Spans the user fixed BY HAND - i.e. the cases the corrector missed.
     static func traceManualEdits(params: [String: Any]) async throws -> [String: Any] {
         let limit = (params["limit"] as? Int) ?? 30
         let admittedOnly = params["admittedOnly"] as? Bool
@@ -392,8 +336,6 @@ enum VoiceCorrectionDebugRPC {
                      "fusedScore": $0.fusedScore, "evidence": $0.evidence] as [String: Any]
                 },
             ] as [String: Any],
-            // The conversation-mining half: what got pulled out of the user's messages
-            // and the AI's replies, with the rarity score that earned each term its slot.
             "contextMining": [
                 "scannedMessages": e.scannedMessageCount,
                 "buildMs": e.contextBuildMs,
@@ -409,13 +351,8 @@ enum VoiceCorrectionDebugRPC {
                      "chars": $0.chars, "text": $0.text] as [String: Any]
                 },
             ] as [String: Any],
-            // [T-voice-viewport-context] What was on screen when the user tapped, and the
-            // newest reply after deduplication against it — the exact text that went into
-            // the prompt's two on-screen blocks, plus how each row was chosen.
             "viewportContext": viewportDict(lines: e.viewportLines, latestReply: e.latestReply,
                                             report: e.viewport),
-            // What survived budget clamping into the prompt. Comparing `promptVocabTerms`
-            // against `retrieval.candidates` shows exactly which evidence got squeezed out.
             "promptEvidence": [
                 "vocabTerms": e.promptVocabTerms,
                 "confusionLines": e.promptConfusionLines,
@@ -430,12 +367,11 @@ enum VoiceCorrectionDebugRPC {
                 "totalMs": e.totalMs ?? NSNull(),
             ] as [String: Any],
         ]
-        // Off by default: a full prompt is ~2.5k chars and swamps a multi-run listing.
         if includePrompt { out["prompt"] = e.prompt }
         return out
     }
 
-    /// [T-voice-viewport-context] Shared by `traceList` and `viewportContext`.
+    /// Shared by `traceList` and `viewportContext`.
     static func viewportDict(lines: [String], latestReply: String?,
                              report: ViewportContextBuilder.Report?) -> [String: Any] {
         guard let r = report else {
@@ -462,9 +398,9 @@ enum VoiceCorrectionDebugRPC {
         ]
     }
 
-    /// [T-voice-viewport-context] Build the on-screen context for a session exactly as a
-    /// correction would right now, without running one — so what the extractor picks can
-    /// be checked against what is on the screen while scrolling around.
+    /// Build the on-screen context for a session exactly as a correction would right now, without running
+    /// one - so what the extractor picks can be checked against what is on the screen while scrolling
+    /// around.
     @MainActor
     static func viewportContext(params: [String: Any]) async throws -> [String: Any] {
         let sid = try require(params["sessionId"] as? String, "sessionId")
@@ -492,8 +428,8 @@ enum VoiceCorrectionDebugRPC {
 
     // MARK: (c) Admin / test-scaffolding (DESTRUCTIVE — see registry descriptions)
 
-    /// Insert a confusion row without going through a real speak→edit cycle, so a
-    /// correction scenario can be staged in one call (design §10.2c).
+    /// Insert a confusion row without going through a real speak→edit cycle, so a correction scenario can
+    /// be staged in one call (design §10.2c).
     static func injectConfusionRecord(params: [String: Any]) async throws -> [String: Any] {
         guard let db = VoiceCorrectionDB.shared else { throw DebugRPCErr(-32603, "voice-correction.db unavailable") }
         let original = try require(params["original"] as? String, "original")
@@ -512,10 +448,8 @@ enum VoiceCorrectionDebugRPC {
         return ["ok": true, "phoneticKey": key, "original": original, "corrected": corrected]
     }
 
-    /// [T-text-input-correction-source] Drive the FULL recordEdit pipeline
-    /// (diff → phonetic admission → consent gate → upsert with source tag) so
-    /// the text-input capture path can be verified end-to-end on device —
-    /// synthetic taps can't perform a real select-and-replace in the composer.
+    /// Drive the FULL recordEdit pipeline (diff → phonetic admission → consent gate → upsert with source
+    /// tag) so the text-input capture path can be verified end-to-end on device.
     static func recordManualEdit(params: [String: Any]) async throws -> [String: Any] {
         let before = try require(params["before"] as? String, "before")
         let after = try require(params["after"] as? String, "after")

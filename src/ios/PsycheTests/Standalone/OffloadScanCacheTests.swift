@@ -1,26 +1,13 @@
-// [T-offload-scan-cache] Typing froze for 7-9 s every few minutes in two long
-// chats (device log 2026-09-27: 14 main-thread hangs, all under
-// offloadContextIfNeeded → BPETokenizer.countPartTokens).
 //
-//   1. The scan ran over the RAW history (2252 msgs) although only 1104 reach
-//      the model after compact-v2 — now it starts after the anchor.
-//   2. It BPE-encoded all 578 candidates (~610k tokens) just to rank them —
-//      now it ranks and accounts with ContextSizeMeter's cheap estimate
-//      (calibrated like the context meter); no BPE at all. Not bytes: images
-//      are MBs but ~1-2k tokens, and CJK is 3 bytes per ~1 token.
-//   3. Every trigger re-judged the whole history — now per-part verdicts are
-//      cached (fingerprint-validated, LRU-bounded, rebuildable).
+//  OffloadScanCacheTests.swift
+//  Psyche
 //
-// The cache class below is copied from AIChatViewModel+Offloading.swift; the
-// drift check in section 4 fails if the shipping copy changes.
-//
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift OffloadScanCacheTests.swift`
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -47,7 +34,6 @@ let off = (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/AICha
 let thisFile = (try? String(contentsOfFile: #filePath, encoding: .utf8)) ?? ""
 check("source found", !off.isEmpty)
 
-// ---- copy of OffloadScanCache ----
 @MainActor
 final class OffloadScanCache {
     enum Verdict: UInt8 { case readback, alreadyOffloaded, tooSmall, candidate }
@@ -57,7 +43,7 @@ final class OffloadScanCache {
         var verdict: Verdict
         /// Candidates only (0 otherwise).
         var bytes: Int
-        /// ContextSizeMeter estimate, uncalibrated. Candidates only.
+        /// ContextSizeMeter estimate, uncalibrated.
         var tokens: Int
         /// Scan generation of the last use, for LRU eviction.
         var lastUsed: UInt32
@@ -105,8 +91,8 @@ final class OffloadScanCache {
 
     func removeAll() { entries.removeAll() }
 
-    /// Cheap: UTF-8 length (O(1) for native strings) plus the first and last
-    /// 32 bytes — an offload rewrite changes all of them.
+    /// Cheap: UTF-8 length (O(1) for native strings) plus the first and last 32 bytes - an offload rewrite
+    /// changes all of them.
     nonisolated static func fingerprint(content: String, extraBytes: Int, flag: Bool) -> Int {
         var h = Hasher()
         let utf8 = content.utf8
@@ -118,8 +104,7 @@ final class OffloadScanCache {
         return h.finalize()
     }
 
-    /// Size plus both ends: image headers (e.g. JPEG/JFIF) are often identical
-    /// across files, so the tail carries most of the distinction.
+    /// Size plus both ends: image headers.
     nonisolated static func fingerprint(data: Data) -> Int {
         var h = Hasher()
         h.combine(data.count)
@@ -128,7 +113,6 @@ final class OffloadScanCache {
         return h.finalize()
     }
 }
-// ---- end copy ----
 
 @MainActor func run() {
     print("\n▶️  1. hit / miss / fingerprint invalidation")
@@ -169,13 +153,11 @@ final class OffloadScanCache {
     l.endScan()
     check("at capacity: nothing evicted", l.count == OffloadScanCache.capacity)
     l.beginScan()
-    _ = l.lookup("old0", fingerprint: 0)          // touched this scan → recent
+    _ = l.lookup("old0", fingerprint: 0)
     for i in 0..<100 { l.store("new\(i)", fingerprint: i, verdict: .tooSmall, bytes: 0) }
     l.endScan()
     check("over capacity: trimmed to 3/4", l.count == OffloadScanCache.capacity * 3 / 4)
     check("recently used survive", l.lookup("old0", fingerprint: 0) != nil && l.lookup("new99", fingerprint: 99) != nil)
-    // All other "old" entries share one (older) generation, so which of them go
-    // is arbitrary — the property is that only that generation is evicted.
     let newSurvivors = (0..<100).filter { l.lookup("new\($0)", fingerprint: $0) != nil }.count
     let oldSurvivors = (1..<OffloadScanCache.capacity).filter { l.lookup("old\($0)", fingerprint: $0) != nil }.count
     check("evictions came only from the least recently used generation",
@@ -210,8 +192,6 @@ check("freed tokens use the context meter's calibration",
 let pers = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"].map { (try? String(contentsOf: root.appendingPathComponent("Agent/Chat/" + $0), encoding: .utf8)) ?? "" }.joined(separator: "\n")
 check("cache is emptied when the VM loads a session",
       pers.contains("func loadSession() async {\n        // [T-offload-scan-cache]") && pers.contains("offloadScanCache.removeAll()"))
-// An unfinished call (no tool_result yet) is neither offloaded nor cached: the
-// answered check comes before ANY cache access in the toolUse branch.
 func toolUseBranch(_ text: String) -> String {
     guard let a = text.range(of: "case .toolUse(let id, let name, let input, let isOffloadedArgument):"),
           let b = text.range(of: "case .imageData(let data, _, _):", range: a.upperBound..<text.endIndex) else { return "" }

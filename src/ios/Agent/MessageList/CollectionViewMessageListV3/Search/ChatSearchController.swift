@@ -1,25 +1,6 @@
 //
 //  ChatSearchController.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  [T-in-chat-search] State of "Search in Chat" for one conversation: the
-//  query, the results, the current one, and the work that keeps them fresh.
-//
-//  Owned by the conversation's AIChatViewModel (`vm.chatSearch`), so the
-//  search bar, the message list coordinator and every cell reach the same
-//  instance. Kept out of the view model's own @Published state on purpose:
-//  typing a query or stepping through results must redraw the search bar and
-//  two highlighted texts, not the whole chat page.
-//
-//  Flow:
-//    query edit --250 ms--> snapshot units (main) --> resolve + search (bg)
-//      --> results on main: newest match becomes current, list scrolls to it
-//    next / previous --> move current (wrapping), list scrolls
-//    content change while active --300 ms throttle--> re-search; the current
-//      match is kept by identity, nothing scrolls
-//    done --> highlights cleared, scroll position left as it is
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import SwiftUI
@@ -35,7 +16,7 @@ final class ChatSearchController: ObservableObject {
 
     /// The search bar is showing.
     @Published private(set) var isActive = false
-    /// What is typed in the field. Writing it schedules a search.
+    /// What is typed in the field.
     @Published var query: String = "" {
         didSet {
             guard query != oldValue, isActive, !suppressQueryObserver else { return }
@@ -56,7 +37,7 @@ final class ChatSearchController: ObservableObject {
     private(set) var matches: [ChatSearchMatch] = []
     let highlights = ChatSearchHighlightCenter()
 
-    /// Scrolls the list to a match. Set by the message list coordinator.
+    /// Scrolls the list to a match.
     var onNavigate: ((ChatSearchMatch) -> Void)?
     /// The conversation searched.
     weak var viewModel: AIChatViewModel?
@@ -71,8 +52,7 @@ final class ChatSearchController: ObservableObject {
     private var contentSub: AnyCancellable?
     private var contentRefreshScheduled = false
     private var noticeClear: DispatchWorkItem?
-    /// Search text of assistant text blocks, keyed by block id. Rebuilt for a
-    /// block only when its length or finalised state changes.
+    /// Search text of assistant text blocks, keyed by block id.
     private var textCache: [UUID: ChatSearchTextCacheEntry] = [:]
     private let logger = AppLogger(category: "ChatSearch")
 
@@ -85,10 +65,7 @@ final class ChatSearchController: ObservableObject {
 
     // MARK: - Open / close
 
-    /// Shows the search bar. A non-empty `prefill` (the text selected when
-    /// the user chose "Search in Chat") becomes the query and is searched at
-    /// once; otherwise the previous query, if the bar is reopened, is kept
-    /// empty and the field takes focus.
+    /// Shows the search bar.
     func activate(prefill: String? = nil) {
         let trimmed = prefill.map { ChatSearchMatcher.normalizedQuery($0) } ?? ""
         let wasActive = isActive
@@ -152,13 +129,9 @@ final class ChatSearchController: ObservableObject {
     }
 
     /// Runs a search after `delay`, replacing any search not yet finished.
-    /// `landOnNewest`: a new query moves to the newest match and scrolls; a
-    /// refresh after new content keeps the current match and does not scroll.
     private func scheduleSearch(delay: TimeInterval, landOnNewest: Bool) {
         pendingWork?.cancel()
         if landOnNewest {
-            // A new query invalidates whatever is in flight right away, so a
-            // slow old search can never land after the user typed on.
             searchTask?.cancel()
             generation += 1
             isSearching = !normalizedQuery.isEmpty
@@ -186,9 +159,6 @@ final class ChatSearchController: ObservableObject {
         generation += 1
         let gen = generation
         let started = CFAbsoluteTimeGetCurrent()
-        // Strings are copied here, on the main thread; the models are
-        // observable objects the UI keeps mutating, so the background task
-        // must never read them.
         let pending = ChatSearchUnitBuilder.snapshot(messages: vm.messages)
         searchedSignature = contentSignature()
         let cache = textCache
@@ -239,9 +209,7 @@ final class ChatSearchController: ObservableObject {
 
     // MARK: - Content changes (streaming)
 
-    /// While the bar is open, new or changed content re-runs the search at
-    /// most every 300 ms. The current match is kept by identity and the list
-    /// is not scrolled, so streaming never moves what the user is reading.
+    /// While the bar is open, new or changed content re-runs the search at most every 300 ms.
     private func observeContent() {
         guard let vm = viewModel else { return }
         contentSub = vm.objectWillChange
@@ -254,10 +222,7 @@ final class ChatSearchController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.streamingThrottle) { [weak self] in
             guard let self else { return }
             self.contentRefreshScheduled = false
-            // A query search still pending owns the next result; do not race it.
             guard self.isActive, self.pendingWork == nil, !self.isSearching else { return }
-            // The view model also publishes for scroll flags, focus and the
-            // like; only a change to what is shown is worth a search.
             let signature = self.contentSignature()
             guard signature != self.searchedSignature else { return }
             self.runSearch(landOnNewest: false)
@@ -267,9 +232,8 @@ final class ChatSearchController: ObservableObject {
     /// Signature of the content searched last.
     private var searchedSignature: Int?
 
-    /// Cheap fingerprint of everything the unit snapshot reads: lengths and
-    /// ids rather than the text itself, which is enough to notice streaming,
-    /// new messages, compaction, errors and expanded cards.
+    /// Cheap fingerprint of everything the unit snapshot reads: lengths and ids rather than the text
+    /// itself, which is enough to notice streaming, new messages, compaction, errors and expanded cards.
     private func contentSignature() -> Int {
         guard let vm = viewModel else { return 0 }
         var h = Hasher()

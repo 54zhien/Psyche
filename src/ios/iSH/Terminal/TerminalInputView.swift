@@ -1,31 +1,26 @@
 //
 //  TerminalInputView.swift
-//  PsycheApp
-//
-//  UIViewRepresentable keyboard input capture using UITextInput.
-//  Supports CJK (Chinese/Japanese/Korean) input methods by handling
-//  marked text (IME composition) properly. Each completed keystroke
-//  or committed text is sent directly to the TTY.
+//  Psyche
 //
 
 import SwiftUI
 import UIKit
 
-/// Invisible UIView that captures keyboard input and forwards to the terminal
+/// Invisible UIView that captures keyboard input and forwards to the terminal.
 struct TerminalInputView: UIViewRepresentable {
-    /// Called with raw bytes to send to the TTY
+    /// Called with raw bytes to send to the TTY.
     var onInput: (Data) -> Void
 
-    /// Whether application cursor key mode is active
+    /// Whether application cursor key mode is active.
     var applicationCursorKeys: Bool
 
-    /// Whether the keyboard should be visible
+    /// Whether the keyboard should be visible.
     @Binding var isActive: Bool
 
-    /// Whether Ctrl modifier is sticky (from accessory bar)
+    /// Whether Ctrl modifier is sticky (from accessory bar).
     @Binding var ctrlActive: Bool
 
-    /// Whether the terminal view is currently visible (not obscured by sheet)
+    /// Whether the terminal view is currently visible (not obscured by sheet).
     var isTerminalVisible: Bool = true
 
     func makeUIView(context: Context) -> TerminalKeyInputView {
@@ -34,7 +29,6 @@ struct TerminalInputView: UIViewRepresentable {
         view.applicationCursorKeys = applicationCursorKeys
         view.ctrlActive = ctrlActive
         view.onCtrlConsumed = { ctrlActive = false }
-        // Hide the predictive text bar iPadOS shows above a physical keyboard
         view.inputAssistantItem.leadingBarButtonGroups = []
         view.inputAssistantItem.trailingBarButtonGroups = []
         context.coordinator.view = view
@@ -48,10 +42,6 @@ struct TerminalInputView: UIViewRepresentable {
 
         let shouldBeFirstResponder = isActive && isTerminalVisible
         let coord = context.coordinator
-        // Edge-triggered: only act when shouldBeFirstResponder changed.
-        // Unrelated SwiftUI redraws (chat list sizing, etc.) re-run updateUIView
-        // often; unconditionally re-becoming first responder here makes the
-        // keyboard bounce whenever a sibling view redraws.
         let shouldBeChanged = coord.lastShouldBeFirstResponder != shouldBeFirstResponder
         coord.lastShouldBeFirstResponder = shouldBeFirstResponder
 
@@ -76,8 +66,6 @@ struct TerminalInputView: UIViewRepresentable {
 // MARK: - UITextInput View
 
 /// Custom UIView implementing UITextInput for terminal input with IME support.
-/// UITextInput (superset of UIKeyInput) is required for CJK input methods
-/// that use marked text (composition) before committing final characters.
 class TerminalKeyInputView: UIView, UITextInput {
     var onInput: ((Data) -> Void)?
     var applicationCursorKeys: Bool = false
@@ -86,7 +74,7 @@ class TerminalKeyInputView: UIView, UITextInput {
 
     // MARK: - Marked text state (IME composition)
 
-    /// Text currently being composed by IME (e.g. pinyin → Chinese)
+    /// Text currently being composed by IME (e.g. pinyin → Chinese).
     private var _markedText: String?
     private var _markedRange: NSRange = NSRange(location: NSNotFound, length: 0)
     private var _selectedRange: NSRange = NSRange(location: 0, length: 0)
@@ -97,21 +85,15 @@ class TerminalKeyInputView: UIView, UITextInput {
 
     func insertText(_ text: String) {
         let t0 = TerminalRedrawLog.nowMs()
-        // Stamp the pipeline entry time so the render side can log
-        // end-to-end "keystroke → pixels" latency. Only set if we're not
-        // already tracking an in-flight key (avoids overwriting when the
-        // user mashes keys faster than the render loop).
         if TerminalRedrawLog.pendingInputAt == nil {
             TerminalRedrawLog.pendingInputAt = t0
             TerminalRedrawLog.pendingInputChar = text.replacingOccurrences(of: "\n", with: "\\n")
         }
 
-        // Clear any remaining marked text state
         _markedText = nil
         _markedRange = NSRange(location: NSNotFound, length: 0)
 
         if ctrlActive {
-            // Convert to control character
             if let firstChar = text.lowercased().first,
                let ascii = firstChar.asciiValue,
                ascii >= Character("a").asciiValue!,
@@ -135,13 +117,11 @@ class TerminalKeyInputView: UIView, UITextInput {
     }
 
     func deleteBackward() {
-        // If there's marked text, just clear it (IME cancelled)
         if _markedText != nil {
             _markedText = nil
             _markedRange = NSRange(location: NSNotFound, length: 0)
             return
         }
-        // Send DEL (0x7F) for backspace
         sendBytes([0x7F])
     }
 
@@ -158,7 +138,6 @@ class TerminalKeyInputView: UIView, UITextInput {
     }
 
     func unmarkText() {
-        // IME committed — send the composed text to the terminal
         if let text = _markedText, !text.isEmpty,
            let data = text.data(using: .utf8) {
             onInput?(data)
@@ -191,7 +170,6 @@ class TerminalKeyInputView: UIView, UITextInput {
     }
 
     func replace(_ range: UITextRange, withText text: String) {
-        // For terminal, just send the replacement text
         if let data = text.data(using: .utf8) {
             onInput?(data)
         }
@@ -286,27 +264,20 @@ class TerminalKeyInputView: UIView, UITextInput {
     var smartDashesType: UITextSmartDashesType = .no
     var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
     var spellCheckingType: UITextSpellCheckingType = .no
-    // Use .default to allow all input methods including CJK
     var keyboardType: UIKeyboardType = .default
 
     // MARK: - Key Commands
-    // Ctrl+letter via UIKeyCommand — these override system shortcuts (Ctrl+C=copy,
-    // Ctrl+A=selectAll, etc.) because custom keyCommands take priority over
-    // the system's default key bindings.
     override var keyCommands: [UIKeyCommand]? {
         var commands: [UIKeyCommand] = []
         for c in "abcdefghijklmnopqrstuvwxyz" {
-            // Ctrl+letter → control code (0x01-0x1A)
             let ctrl = UIKeyCommand(input: String(c), modifierFlags: .control, action: #selector(handleCtrlKey(_:)))
             ctrl.wantsPriorityOverSystemBehavior = true
             commands.append(ctrl)
 
-            // Alt+letter → ESC + letter (Meta key mode)
             let alt = UIKeyCommand(input: String(c), modifierFlags: .alternate, action: #selector(handleAltKey(_:)))
             alt.wantsPriorityOverSystemBehavior = true
             commands.append(alt)
         }
-        // Alt+common non-letter keys
         for ch in "0123456789-=[]\\;',./`" {
             let cmd = UIKeyCommand(input: String(ch), modifierFlags: .alternate, action: #selector(handleAltKey(_:)))
             cmd.wantsPriorityOverSystemBehavior = true
@@ -315,10 +286,7 @@ class TerminalKeyInputView: UIView, UITextInput {
         return commands
     }
 
-    /// [Psyche#277] Kept as a second path for Ctrl+letter (see
-    /// `pressesBegan`). `lowercased()` + the shared mapper replace the old
-    /// `ascii - 'a' + 1`, which underflowed UInt8 (a runtime trap) whenever the
-    /// input arrived upper-case, e.g. with Caps Lock on.
+    /// [Psyche#277] Kept as a second path for Ctrl+letter (see `pressesBegan`).
     @objc private func handleCtrlKey(_ command: UIKeyCommand) {
         guard let input = command.input?.lowercased(),
               let code = TerminalControlKeyMapper.controlCode(for: input) else { return }
@@ -328,19 +296,14 @@ class TerminalKeyInputView: UIView, UITextInput {
     @objc private func handleAltKey(_ command: UIKeyCommand) {
         guard let input = command.input,
               let data = input.data(using: .utf8) else { return }
-        // Send ESC prefix + the key character
         var bytes: [UInt8] = [0x1B]
         bytes.append(contentsOf: data)
         sendBytes(bytes)
     }
 
     // MARK: - Physical Key Presses
-    // Arrow keys, Tab, and Escape are handled here instead of keyCommands
-    // because UITextInput intercepts them for cursor/text manipulation.
 
-    /// Presses consumed in `pressesBegan`. Their ended/cancelled phases are
-    /// consumed too, so UIKit never sees an end for a press whose begin it was
-    /// not given (Psyche#277 step 3).
+    /// Presses consumed in `pressesBegan`.
     private var consumedPresses: Set<ObjectIdentifier> = []
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -350,92 +313,81 @@ class TerminalKeyInputView: UIView, UITextInput {
             guard let key = press.key else { continue }
 
             switch key.keyCode {
-            // Arrow keys with modifier combos
-            // Modifier codes: 2=Shift, 3=Alt, 4=Shift+Alt, 5=Ctrl, 6=Ctrl+Shift
             case .keyboardUpArrow:
-                sendModifiedArrow(0x41, key.modifierFlags) // A
+                sendModifiedArrow(0x41, key.modifierFlags)
                 handled = true
             case .keyboardDownArrow:
-                sendModifiedArrow(0x42, key.modifierFlags) // B
+                sendModifiedArrow(0x42, key.modifierFlags)
                 handled = true
             case .keyboardRightArrow:
-                sendModifiedArrow(0x43, key.modifierFlags) // C
+                sendModifiedArrow(0x43, key.modifierFlags)
                 handled = true
             case .keyboardLeftArrow:
-                sendModifiedArrow(0x44, key.modifierFlags) // D
+                sendModifiedArrow(0x44, key.modifierFlags)
                 handled = true
-            // Escape
             case .keyboardEscape:
                 sendBytes([0x1B])
                 handled = true
-            // Tab
             case .keyboardTab:
                 sendBytes([0x09])
                 handled = true
             case .keyboardHome:
-                sendBytes([0x1B, 0x5B, 0x48]) // ESC[H
+                sendBytes([0x1B, 0x5B, 0x48])
                 handled = true
             case .keyboardEnd:
-                sendBytes([0x1B, 0x5B, 0x46]) // ESC[F
+                sendBytes([0x1B, 0x5B, 0x46])
                 handled = true
             case .keyboardPageUp:
-                sendBytes([0x1B, 0x5B, 0x35, 0x7E]) // ESC[5~
+                sendBytes([0x1B, 0x5B, 0x35, 0x7E])
                 handled = true
             case .keyboardPageDown:
-                sendBytes([0x1B, 0x5B, 0x36, 0x7E]) // ESC[6~
+                sendBytes([0x1B, 0x5B, 0x36, 0x7E])
                 handled = true
             case .keyboardDeleteForward:
-                sendBytes([0x1B, 0x5B, 0x33, 0x7E]) // ESC[3~
+                sendBytes([0x1B, 0x5B, 0x33, 0x7E])
                 handled = true
             case .keyboardF1:
-                sendBytes([0x1B, 0x4F, 0x50]) // ESC OP
+                sendBytes([0x1B, 0x4F, 0x50])
                 handled = true
             case .keyboardF2:
-                sendBytes([0x1B, 0x4F, 0x51]) // ESC OQ
+                sendBytes([0x1B, 0x4F, 0x51])
                 handled = true
             case .keyboardF3:
-                sendBytes([0x1B, 0x4F, 0x52]) // ESC OR
+                sendBytes([0x1B, 0x4F, 0x52])
                 handled = true
             case .keyboardF4:
-                sendBytes([0x1B, 0x4F, 0x53]) // ESC OS
+                sendBytes([0x1B, 0x4F, 0x53])
                 handled = true
             case .keyboardF5:
-                sendBytes([0x1B, 0x5B, 0x31, 0x35, 0x7E]) // ESC[15~
+                sendBytes([0x1B, 0x5B, 0x31, 0x35, 0x7E])
                 handled = true
             case .keyboardF6:
-                sendBytes([0x1B, 0x5B, 0x31, 0x37, 0x7E]) // ESC[17~
+                sendBytes([0x1B, 0x5B, 0x31, 0x37, 0x7E])
                 handled = true
             case .keyboardF7:
-                sendBytes([0x1B, 0x5B, 0x31, 0x38, 0x7E]) // ESC[18~
+                sendBytes([0x1B, 0x5B, 0x31, 0x38, 0x7E])
                 handled = true
             case .keyboardF8:
-                sendBytes([0x1B, 0x5B, 0x31, 0x39, 0x7E]) // ESC[19~
+                sendBytes([0x1B, 0x5B, 0x31, 0x39, 0x7E])
                 handled = true
             case .keyboardF9:
-                sendBytes([0x1B, 0x5B, 0x32, 0x30, 0x7E]) // ESC[20~
+                sendBytes([0x1B, 0x5B, 0x32, 0x30, 0x7E])
                 handled = true
             case .keyboardF10:
-                sendBytes([0x1B, 0x5B, 0x32, 0x31, 0x7E]) // ESC[21~
+                sendBytes([0x1B, 0x5B, 0x32, 0x31, 0x7E])
                 handled = true
             case .keyboardF11:
-                sendBytes([0x1B, 0x5B, 0x32, 0x33, 0x7E]) // ESC[23~
+                sendBytes([0x1B, 0x5B, 0x32, 0x33, 0x7E])
                 handled = true
             case .keyboardF12:
-                sendBytes([0x1B, 0x5B, 0x32, 0x34, 0x7E]) // ESC[24~
+                sendBytes([0x1B, 0x5B, 0x32, 0x34, 0x7E])
                 handled = true
             default:
-                // [Psyche#277] Hardware Ctrl+key. Handled here, before
-                // super, because on iPadOS the press otherwise travels on into
-                // the text-input system, which inserts nothing for a Ctrl
-                // combination and drops it: typing worked, Ctrl+C / Ctrl+D did
-                // nothing. Cmd combinations are left to the system (copy, paste,
-                // app shortcuts). Ctrl+arrows are handled by the cases above.
                 let flags = key.modifierFlags
                 guard flags.contains(.control), !flags.contains(.command),
                       let code = TerminalControlKeyMapper.controlCode(for: key.charactersIgnoringModifiers)
                 else { break }
                 if flags.contains(.alternate) {
-                    // Ctrl+Alt+key → Meta (ESC) prefix + control code.
                     sendBytes([0x1B, code])
                     lastControlEmit = (code, true, CACurrentMediaTime())
                 } else {
@@ -465,13 +417,6 @@ class TerminalKeyInputView: UIView, UITextInput {
     private var lastControlEmit: (code: UInt8, fromPress: Bool, at: CFTimeInterval)?
 
     /// [Psyche#277] Single exit for hardware Ctrl+key from both paths.
-    ///
-    /// Ctrl+letter can reach this view twice for ONE keystroke: through
-    /// `pressesBegan` and through the `keyCommands` action, depending on how a
-    /// given iPadOS version routes key commands for a text-input responder.
-    /// Sending both would double the byte, and a doubled Ctrl+D exits two
-    /// shells. So the same code arriving from the OTHER path within 50 ms is
-    /// dropped. Repeats from the same path (a held key) are never dropped.
     private func emitControlCode(_ code: UInt8, fromPress: Bool) {
         let now = CACurrentMediaTime()
         if let last = lastControlEmit, last.code == code, last.fromPress != fromPress,
@@ -485,21 +430,19 @@ class TerminalKeyInputView: UIView, UITextInput {
     // MARK: - Helpers
 
     private func sendArrow(_ direction: ArrowDirection) {
-        // Normal mode: ESC [ A/B/C/D
-        // Application mode: ESC O A/B/C/D
-        let prefix: UInt8 = applicationCursorKeys ? 0x4F : 0x5B // O or [
+        let prefix: UInt8 = applicationCursorKeys ? 0x4F : 0x5B
         let code: UInt8
         switch direction {
-        case .up:    code = 0x41 // A
-        case .down:  code = 0x42 // B
-        case .right: code = 0x43 // C
-        case .left:  code = 0x44 // D
+        case .up:    code = 0x41
+        case .down:  code = 0x42
+        case .right: code = 0x43
+        case .left:  code = 0x44
         }
         sendBytes([0x1B, prefix, code])
     }
 
-    /// Send arrow key with modifier: ESC[1;{mod}A/B/C/D
-    /// Modifier codes: 2=Shift, 3=Alt, 4=Shift+Alt, 5=Ctrl, 6=Ctrl+Shift, 7=Ctrl+Alt
+    /// Send arrow key with modifier: ESC[1;{mod}A/B/C/D Modifier codes: 2=Shift, 3=Alt, 4=Shift+Alt,
+    /// 5=Ctrl, 6=Ctrl+Shift, 7=Ctrl+Alt.
     private func sendModifiedArrow(_ arrowCode: UInt8, _ flags: UIKeyModifierFlags) {
         var mod = 1
         if flags.contains(.shift)     { mod += 1 }
@@ -507,10 +450,8 @@ class TerminalKeyInputView: UIView, UITextInput {
         if flags.contains(.control)   { mod += 4 }
 
         if mod == 1 {
-            // No modifier — send plain arrow
             sendBytes([0x1B, applicationCursorKeys ? 0x4F : 0x5B, arrowCode])
         } else {
-            // ESC [ 1 ; {mod} {A/B/C/D}
             let modChar = UInt8(0x30 + mod) // ASCII digit
             sendBytes([0x1B, 0x5B, 0x31, 0x3B, modChar, arrowCode])
         }
@@ -547,27 +488,20 @@ private class TerminalTextRange: UITextRange {
 
 // [Psyche#277] BEGIN control-key-mapper
 /// Maps the key pressed together with Control to the byte a terminal expects.
-/// Pure and UIKit-free so it can be unit-tested in isolation.
 enum TerminalControlKeyMapper {
     /// `characters` is the key WITHOUT modifiers (`UIKey.charactersIgnoringModifiers`).
-    /// Returns nil for keys that have no control meaning, which are left to UIKit.
     static func controlCode(for characters: String) -> UInt8? {
         guard characters.count == 1, let ch = characters.first, let ascii = ch.asciiValue else { return nil }
         switch ch {
         case "a"..."z", "A"..."Z":
-            // Masking the low five bits maps both cases (a=0x61, A=0x41) to
-            // 0x01...0x1A, with no subtraction to underflow.
             return ascii & 0x1F
-        // NUL. Deliberately not Ctrl+Space: iPadOS uses it to switch input
-        // sources, and consuming it here would strand CJK users in the
-        // terminal. Ctrl+@ / Ctrl+2 give NUL, as in xterm.
         case "@", "2":      return 0x00
-        case "[", "3":      return 0x1B   // ESC
-        case "\\", "4":     return 0x1C   // FS (SIGQUIT)
-        case "]", "5":      return 0x1D   // GS
-        case "^", "6":      return 0x1E   // RS
-        case "_", "-", "/", "7": return 0x1F   // US
-        case "?", "8":      return 0x7F   // DEL
+        case "[", "3":      return 0x1B
+        case "\\", "4":     return 0x1C
+        case "]", "5":      return 0x1D
+        case "^", "6":      return 0x1E
+        case "_", "-", "/", "7": return 0x1F
+        case "?", "8":      return 0x7F
         default:            return nil
         }
     }

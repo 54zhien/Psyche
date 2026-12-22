@@ -1,23 +1,13 @@
-// Tests for [T-vmcache-pools] / [T-vmcache-release] / [T-renderer-cache-bounded].
 //
-// Three coupled changes to session caching:
-//   1. eviction releases instead of cancelling, so it can never reach into
-//      AgentJobRegistry (the 761be79da failure);
-//   2. child (sub agent) VMs get their own LRU pool, so a fan-out cannot evict
-//      the conversations the user is working in;
-//   3. the per-message renderer cache is bounded and drainable.
+//  VMCachePoolTests.swift
+//  Psyche
 //
-// Standalone (`swift VMCachePoolTests.swift`) for the same reason as the
-// neighbouring files: the PsycheTests target has a pre-existing compile break
-// and the shipping types pull in the whole app graph. The pool/LRU algorithms
-// are reproduced and exercised here; section [5] re-reads the shipping sources
-// so the copies cannot drift.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -47,11 +37,11 @@ func checkEq<T: Equatable>(_ label: String, _ a: T, _ b: T) {
 enum PoolKind: String { case normal, child }
 
 final class Cache {
-    var cache: [String: Int] = [:]          // sessionId -> dummy VM
+    var cache: [String: Int] = [:]
     var lruOrder: [String] = []
     var poolKinds: [String: PoolKind] = [:]
     var evicted: [String] = []
-    var cancelled: [String] = []            // must stay empty for capacity evictions
+    var cancelled: [String] = []
     /// Sessions the guards refuse to evict.
     var processing: Set<String> = []
     var activeChildrenOf: Set<String> = []
@@ -63,8 +53,6 @@ final class Cache {
     func poolKind(_ s: String) -> PoolKind { poolKinds[s] ?? .normal }
 
     func getOrCreate(_ s: String, kind: PoolKind = .normal) {
-        // [T-vmcache-pool-sticky] Assign only when the session has no tag AND
-        // is not already cached — the tag belongs to whoever FIRST cached it.
         if kind == .child, poolKinds[s] == nil, cache[s] == nil { poolKinds[s] = .child }
         if cache[s] == nil { cache[s] = 1 }
         touch(s)
@@ -75,7 +63,7 @@ final class Cache {
     func isEvictable(_ s: String) -> Bool {
         if processing.contains(s) { return false }
         if s == foreground { return false }
-        if activeChildrenOf.contains(s) { return false }   // 761be79da guard
+        if activeChildrenOf.contains(s) { return false }
         return true
     }
     func evictIfOverCap() {
@@ -88,7 +76,6 @@ final class Cache {
         var overflow = members.count - cap
         for s in members where overflow > 0 {
             guard cache[s] != nil, isEvictable(s) else { continue }
-            // RELEASE, never cancel.
             evicted.append(s)
             cache.removeValue(forKey: s); poolKinds.removeValue(forKey: s)
             lruOrder.removeAll { $0 == s }
@@ -115,20 +102,19 @@ checkEq("4 oldest children evicted", b.evicted.count, 4)
 
 print("\n[3] Children never spend the normal budget (the point of the split)")
 let c = Cache()
-for i in 1...6 { c.getOrCreate("n\(i)") }          // fill the normal pool
+for i in 1...6 { c.getOrCreate("n\(i)") }
 checkEq("6 normals resident", c.normalCount, 6)
-for i in 1...10 { c.getOrCreate("c\(i)", kind: .child) }   // a big fan-out
+for i in 1...10 { c.getOrCreate("c\(i)", kind: .child) }
 checkEq("still 6 normals — none evicted by children", c.normalCount, 6)
 checkEq("no normal session was evicted", c.evicted.filter { $0.hasPrefix("n") }.count, 0)
 checkEq("children resident", c.childCount, 10)
-// …and the converse: opening more normals does not evict children.
 for i in 7...12 { c.getOrCreate("n\(i)") }
 checkEq("children untouched by normal churn", c.childCount, 10)
 
 print("\n[4] Guards still refuse — including the 761be79da one")
 let d = Cache()
 for i in 1...6 { d.getOrCreate("n\(i)") }
-d.activeChildrenOf.insert("n1")     // oldest, but has live sub agents
+d.activeChildrenOf.insert("n1")
 d.processing.insert("n2")
 d.foreground = "n3"
 for i in 7...9 { d.getOrCreate("n\(i)") }
@@ -141,40 +127,27 @@ check("still nothing cancelled", d.cancelled.isEmpty)
 print("\n[5] Re-entering a child does not promote it to the normal pool")
 let e = Cache()
 e.getOrCreate("c1", kind: .child)
-e.getOrCreate("c1")                       // e.g. a later default-kind lookup
+e.getOrCreate("c1")
 checkEq("c1 stays in the child pool", e.poolKind("c1").rawValue, "child")
 
 print("\n[5b] A normal session cannot be re-tagged into the child pool (FIND-01)")
-// Reachable for real: `debug.agent.openHelperSheet` takes an arbitrary
-// childSessionId from its caller, so a `.child` call can name an ordinary
-// conversation. Re-tagging it would move a session the user owns into the sub
-// agent pool — swept against a different cap, and released by HelperSheet's
-// disappear handler.
 let f = Cache()
-f.getOrCreate("n1")                       // opened normally first
-f.getOrCreate("n1", kind: .child)         // …then named by a child path
+f.getOrCreate("n1")
+f.getOrCreate("n1", kind: .child)
 checkEq("stays in the normal pool", f.poolKind("n1").rawValue, "normal")
 checkEq("still counted as a normal", f.normalCount, 1)
 checkEq("and not as a child", f.childCount, 0)
-// The reverse direction still holds (a child stays a child).
 f.getOrCreate("c1", kind: .child)
 f.getOrCreate("c1")
 checkEq("child not promoted to normal", f.poolKind("c1").rawValue, "child")
-// A genuinely new session named by a child path IS a child.
 f.getOrCreate("c2", kind: .child)
 checkEq("first-touch child tag applies", f.poolKind("c2").rawValue, "child")
-// Budgets stay honest after the mix-up attempt: n1 must still consume a
-// normal slot, so filling the normal pool evicts as if it were never touched.
 let g = Cache()
 for i in 1...6 { g.getOrCreate("n\(i)") }
-g.getOrCreate("n1", kind: .child)          // attempted re-tag on the oldest
-g.getOrCreate("n7")                        // pushes the normal pool over 6
+g.getOrCreate("n1", kind: .child)
+g.getOrCreate("n7")
 checkEq("normal pool still capped at 6", g.normalCount, 6)
 checkEq("no session leaked into the child pool", g.childCount, 0)
-// n1 survives because that lookup TOUCHED it (now most-recently-used), so the
-// next-oldest goes instead — the point being that the victim came from the
-// normal pool at all, i.e. n1 still occupies a normal slot rather than having
-// been quietly moved out of the user's budget.
 check("eviction victim is a normal session", g.evicted.allSatisfy { $0.hasPrefix("n") })
 checkEq("exactly one normal was evicted", g.evicted.count, 1)
 check("n1 still resident and still normal",
@@ -208,12 +181,10 @@ for _ in 0..<200 { let id = UUID(); ids.append(id); r.put(id) }
 checkEq("bounded at the cap (was unbounded)", r.map.count, 80)
 check("oldest entry evicted", r.map[ids[0]] == nil)
 check("newest entry resident", r.map[ids[199]] != nil)
-// Re-touching keeps an entry alive across further inserts.
 let keep = ids[150]
 r.touch(keep)
 for _ in 0..<40 { r.put(UUID()) }
 check("recently used entry survives churn", r.map[keep] != nil)
-// Explicit drops.
 r.drop(keep)
 check("dropping one entry works", r.map[keep] == nil)
 check("dropping an unknown id is a no-op", { r.drop(UUID()); return true }())
@@ -247,8 +218,6 @@ let sheet = source("Views/Chat/HelperSheet.swift")
 if life.isEmpty {
     print("  ⏭  sources not readable from this sandbox")
 } else {
-    // [T-limits-per-parent] Main cap = session slots (6) + 4 idle = 10, so six
-    // running conversations never evict the one being viewed.
     check("caps are slots+4 (=10) and 10",
           life.contains("static var softCap: Int { ConcurrencyLimits.sessionSlots + normalIdleHeadroom }")
           && life.contains("static let normalIdleHeadroom = 4")
@@ -272,12 +241,10 @@ if life.isEmpty {
     check("renderer drop-all exists", md.contains("static func dropAllRenderers() -> Int"))
     check("child VMs created in the child pool",
           helper.contains("getOrCreate(for: childId, kind: .child)"))
-    // FIND-01
     check("pool tag is sticky (guarded on both nil checks)",
           life.contains("if poolKinds[sessionId] == nil, cache[sessionId] == nil,\n           kind == .child || Self.isChildJobSession(sessionId) {"))
     check("unconditional re-tag is gone",
           life.contains("if kind == .child { poolKinds[sessionId] = .child }"), false)
-    // FIND-02
     check("child sheet schedules a deferred release, not an immediate one",
           sheet.contains("scheduleRenderStateRelease()"))
     check("immediate synchronous release is gone",

@@ -5,33 +5,17 @@ import os.log
 // MARK: - Responses API function-call assembly
 
 // BEGIN ResponsesFunctionCallAssembler
-/// [T-ios-responses-empty-args] Builds each Responses API `function_call`
-/// from its stream events.
-///
-/// The stream used to take a call's arguments ONLY from the
-/// `function_call_arguments.delta` events keyed by `item_id`. An upstream that
-/// never streams deltas (some relays and compatible endpoints send the full
-/// arguments only on `output_item.done`), or whose deltas name a different
-/// `item_id`, left the buffer empty, and the call went out as `{}` — which the
-/// tool preflight then blocks with `chunkCount=0`.
-///
-/// Arguments are now picked, first non-empty wins:
-///   1. `arguments` on the `output_item.done` item (authoritative full value),
-///   2. `arguments` on `function_call_arguments.done`,
-///   3. the concatenated deltas.
-/// Each item completes at most once; calls still open at `response.completed`
-/// are flushed from the response's `output` array. Pure value type (Foundation
-/// only) so a standalone test compiles this exact block.
+/// Builds each Responses API `function_call` from its stream events.
 struct ResponsesFunctionCallAssembler {
     struct Completed: Equatable {
         let itemId: String
         let callId: String
         let name: String
         let json: String
-        /// "item", "argumentsDone" or "deltas" — where `json` came from.
+        /// "item", "argumentsDone" or "deltas" - where `json` came from.
         let source: String
-        /// False when no `output_item.added` announced this call, so the caller
-        /// still owes the UI its block start.
+        /// False when no `output_item.added` announced this call, so the caller still owes the UI its block
+        /// start.
         let announced: Bool
     }
 
@@ -63,8 +47,8 @@ struct ResponsesFunctionCallAssembler {
         if let outputIndex { itemIdByOutputIndex[outputIndex] = itemId }
     }
 
-    /// The open call an event refers to: its own `item_id`, else the call at
-    /// its `output_index`, else the only open call.
+    /// The open call an event refers to: its own `item_id`, else the call at its `output_index`, else the
+    /// only open call.
     private func resolve(itemId: String?, outputIndex: Int?) -> String? {
         if let itemId, pending[itemId] != nil { return itemId }
         if let outputIndex, let id = itemIdByOutputIndex[outputIndex], pending[id] != nil { return id }
@@ -72,8 +56,8 @@ struct ResponsesFunctionCallAssembler {
         return nil
     }
 
-    /// Returns the call's name and arguments so far (for `.toolInputDelta`),
-    /// or nil when the delta matches no open call.
+    /// Returns the call's name and arguments so far (for `.toolInputDelta`), or nil when the delta matches
+    /// no open call.
     mutating func delta(itemId: String?, outputIndex: Int?, delta: String) -> (name: String, accumulated: String)? {
         guard let id = resolve(itemId: itemId, outputIndex: outputIndex), var entry = pending[id] else {
             notes.append("arguments delta for unknown item_id=\(itemId ?? "nil") output_index=\(outputIndex.map(String.init) ?? "nil") dropped (\(delta.utf8.count) bytes)")
@@ -97,8 +81,8 @@ struct ResponsesFunctionCallAssembler {
         pending[id]?.argumentsDone = arguments
     }
 
-    /// `output_item.done` for a function_call. `callId` / `name` from the item
-    /// let a call whose `output_item.added` never arrived still be delivered.
+    /// `output_item.done` for a function_call. `callId` / `name` from the item let a call whose
+    /// `output_item.added` never arrived still be delivered.
     mutating func itemDone(itemId: String, callId: String?, name: String?, arguments: String?) -> Completed? {
         guard !completedIds.contains(itemId) else {
             notes.append("duplicate output_item.done for \(itemId) ignored")
@@ -118,9 +102,8 @@ struct ResponsesFunctionCallAssembler {
         return finish(itemId: itemId, entry!, itemArguments: arguments)
     }
 
-    /// `response.completed`: deliver calls whose `output_item.done` never came,
-    /// in announcement order. `outputArguments` maps item id → `arguments` from
-    /// the response's `output` array.
+    /// `response.completed`: deliver calls whose `output_item.done` never came, in announcement order.
+    /// `outputArguments` maps item id → `arguments` from the response's `output` array.
     mutating func flush(outputArguments: [String: String]) -> [Completed] {
         let ids = order
         order.removeAll()
@@ -141,7 +124,6 @@ struct ResponsesFunctionCallAssembler {
         if let a = nonEmpty(itemArguments) { (json, source) = (a, "item") }
         else if let a = nonEmpty(entry.argumentsDone) { (json, source) = (a, "argumentsDone") }
         else { (json, source) = (entry.deltas, "deltas") }
-        // Only worth a line when the deltas alone would have produced a different call.
         if source != "deltas", json != entry.deltas {
             notes.append("call \(itemId) name=\(entry.name) arguments from \(source) (\(json.utf8.count) bytes); streamed deltas had \(entry.deltas.utf8.count) bytes")
         }

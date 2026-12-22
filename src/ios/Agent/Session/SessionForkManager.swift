@@ -9,10 +9,7 @@ final class SessionForkManager {
     static let shared = SessionForkManager()
     private init() {}
 
-    /// [ISS-038] Duplicate titles chosen but not yet written as a session. Two
-    /// quick "Duplicate" taps run as two tasks on the main actor; each one
-    /// picks its title and reserves it with no suspension point in between,
-    /// so the second one sees the first one's title as taken.
+    /// [ISS-038] Duplicate titles chosen but not yet written as a session.
     private var reservedDuplicateTitles: Set<String> = []
 
     // MARK: - Fork Remote Session
@@ -21,14 +18,12 @@ final class SessionForkManager {
     func forkSession(remoteSessionId: String, remoteDeviceId: String) async -> ChatSession? {
         let store = ChatStore.shared
 
-        // Load remote session
         let remoteSessions = await store.listRemoteSessions(deviceId: remoteDeviceId)
         guard let remoteSession = remoteSessions.first(where: { $0.id == remoteSessionId }) else {
             logger.error("[Fork] Remote session not found: \(remoteSessionId)")
             return nil
         }
 
-        // Create new local session
         let forkTitle = (remoteSession.title ?? "Untitled") + " (Fork)"
         let targetBotId = remoteSession.botId ?? BotProfile.defaultMainId
         let newSession = await store.createSession(
@@ -38,12 +33,10 @@ final class SessionForkManager {
             botId: targetBotId
         )
 
-        // Update category if present
         if let category = remoteSession.category {
             await store.updateSessionTitle(newSession.id, title: forkTitle, category: category)
         }
 
-        // Load and deep-copy messages
         let remoteMessages = await store.loadRemoteMessages(sessionId: remoteSessionId, deviceId: remoteDeviceId)
         for msg in remoteMessages {
             let newMsg = RawMessage(
@@ -76,10 +69,6 @@ final class SessionForkManager {
             return nil
         }
 
-        // [ISS-038] "Foo (Copy)", then "Foo (Copy 2)", "Foo (Copy 3)"…, never
-        // "Foo (Copy) (Copy)"; the word is localized ("副本"), and copies made
-        // under another language are recognized. Only titles are read (the
-        // cached session list), never messages. See SessionDuplicateTitle.
         let existingTitles = await store.listSessions().compactMap(\.title)
         let dupTitle = SessionDuplicateTitle.make(
             sourceTitle: session.title,
@@ -95,8 +84,6 @@ final class SessionForkManager {
             source: "bot-side",
             botId: targetBotId
         )
-        // createSession invalidates the session-list cache, so the title is
-        // visible to the next duplicate from here on.
         reservedDuplicateTitles.remove(dupTitle)
 
         if let category = session.category {
@@ -104,10 +91,6 @@ final class SessionForkManager {
         }
 
         let messages = await store.loadMessages(sessionId: sessionId)
-        // [T-session-duplicate-compact-marker-ios] Track old→new message id so
-        // copied compact markers (which reference DB message ids) can be
-        // remapped onto the freshly-minted duplicate messages. Without this the
-        // markers dangle and the compact divider/shadow is lost on the copy.
         var oldToNewMessageId: [String: String] = [:]
         for msg in messages {
             let newId = UUID().uuidString
@@ -125,27 +108,16 @@ final class SessionForkManager {
             await store.appendMessage(newMsg)
         }
 
-        // [T-session-duplicate-compact-marker-ios] Copy compact markers AFTER
-        // all messages are appended (so the new messages' sort_orders exist).
-        // Zero-marker sessions make this a no-op — the normal duplicate path is
-        // untouched. Each marker is remapped independently so multi-compact
-        // sessions copy all dividers, in createdAt order (compactMarkers ORDERs
-        // by created_at ASC; insertCompactMarker preserves each createdAt).
         let markers = await store.compactMarkers(sessionId: sessionId)
         if !markers.isEmpty {
-            // Authoritative new sort_orders, keyed by the new message id.
             let newMessages = await store.loadMessages(sessionId: newSession.id)
             let newSortOrderById = Dictionary(
                 uniqueKeysWithValues: newMessages.map { ($0.id, $0.sortOrder) }
             )
-            // Remap a referenced message id through the copy map. nil → nil.
             func remapId(_ id: String?) -> String? {
                 guard let id else { return nil }
                 return oldToNewMessageId[id]
             }
-            // Resolve a legacy sort_order fallback to the NEW message's
-            // sort_order via the remapped id; keep the original if the id
-            // can't be resolved (legacy markers whose id field is nil).
             func remapSortOrder(messageId: String?, original: Int) -> Int {
                 guard let newId = remapId(messageId),
                       let so = newSortOrderById[newId] else { return original }
@@ -153,9 +125,6 @@ final class SessionForkManager {
             }
             var copied = 0
             for marker in markers {
-                // All source messages are copied, so every non-nil id field
-                // MUST resolve. If one doesn't, the marker is corrupt/dangling
-                // already — skip it rather than write a dangling copy.
                 let firstKeptNew = remapId(marker.firstKeptMessageId)
                 let lastCompactedNew = remapId(marker.lastCompactedMessageId)
                 let boundaryNew = remapId(marker.boundaryMessageId)
@@ -208,7 +177,6 @@ final class SessionForkManager {
             return false
         }
 
-        // Build SKILL.md content from body
         let content = skill.body.isEmpty ? "---\nname: \(skill.name)\ndescription: \(skill.description)\nversion: \(skill.version)\n---\n" : skill.body
 
         do {
@@ -250,16 +218,14 @@ final class SessionForkManager {
 
 extension SessionForkManager {
     /// The copy word in the current (in-app) language: "Copy", "副本".
-    /// Its own key: the plain "Copy" key is the verb (复制) used elsewhere.
     static func copySuffixWord() -> String {
         AppLocalized("Copy (session duplicate suffix)",
                      comment: "Suffix word of a duplicated session's title: \"Foo (Copy)\", \"Foo (Copy 2)\". The word only.")
     }
 
-    /// The copy word in EVERY language the app ships, so a copy made under one
-    /// language is still recognized after the user switches language
-    /// ("Foo (Copy)" copied in Chinese gives "Foo (副本 2)", not
-    /// "Foo (Copy) (副本)"). Read once from each .lproj.
+    /// The copy word in every language the app ships, so a copy made under one language is still recognized
+    /// after the user switches language ("Foo (Copy)" copied in Chinese gives "Foo (副本 2)", not "Foo (Copy)
+    /// (副本)").
     static let allCopySuffixWords: [String] = {
         var words: [String] = ["Copy"]
         for code in Bundle.main.localizations {
@@ -273,24 +239,7 @@ extension SessionForkManager {
 }
 
 // BEGIN SessionDuplicateTitle
-/// [ISS-038] Title of a duplicated session. Pure (Foundation only) so the
-/// standalone tests compile it as shipped.
-///
-/// - Format: "<base> (<word>)" for the first copy, "<base> (<word> N)" for
-///   N >= 2, with ASCII parentheses and a space before them.
-/// - Base: the source title minus ONE trailing copy suffix, so copying
-///   "Foo (Copy 2)" never gives "Foo (Copy 2) (Copy)". A trailing suffix is
-///   "(" or "（", a known word in any shipped language (case-insensitive), an
-///   optional integer >= 2 without a leading zero, then ")" or "）", at the
-///   very end after trimming. Anything else is part of the title:
-///   "Foo (draft)", "Foo (Copy) notes", "Foo (Copy 2x)", "Foo (Copy 0)",
-///   "Foo (Copy 1)" (never produced, so read as the user's own text). A title
-///   that is nothing but a suffix ("(Copy)") keeps itself as the base.
-/// - Number: the SMALLEST free number among existing titles with the same
-///   base, in any language: deleting "Foo (Copy 2)" and copying again refills
-///   2, so numbers stay small and the list keeps no unexplained gap.
-/// - nil / blank source title: `untitledTitle` is the base.
-/// Linear in the number of existing titles (a set lookup per number).
+/// [ISS-038] Title of a duplicated session.
 enum SessionDuplicateTitle {
     static func make(sourceTitle: String?, existingTitles: [String], suffixWord: String,
                      knownSuffixWords: [String], untitledTitle: String) -> String {
@@ -322,8 +271,8 @@ enum SessionDuplicateTitle {
         return out
     }
 
-    /// (base, number) when `title` ends with a copy suffix; number 1 for a
-    /// suffix without a number. nil otherwise.
+    /// (base, number) when `title` ends with a copy suffix; number 1 for a suffix without a number. nil
+    /// otherwise.
     static func parse(_ title: String, words: [String]) -> (base: String, number: Int)? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = t.last, last == ")" || last == "）" else { return nil }

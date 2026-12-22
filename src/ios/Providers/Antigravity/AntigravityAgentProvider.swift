@@ -43,11 +43,6 @@ final class AntigravityAgentProvider: AgentProvider {
             let task = Task {
                 var emittedTextStart = false
                 var hasToolCalls = false
-                // [T-gemini-thinking-persist] Same gap as GeminiAgentProvider
-                // (shared GeminiStreamEvent): thoughts arrived only as
-                // `.thinkingDelta`, which paints the UI but never reaches the
-                // `reasoning_content` column, so the thinking block vanished on
-                // reload. Accumulate and emit once at the terminal event.
                 var reasoningAccumulator = ""
                 var emittedReasoning = false
 
@@ -104,7 +99,6 @@ final class AntigravityAgentProvider: AgentProvider {
                             continuation.yield(.done(stopReason: hasToolCalls ? .toolUse : .endTurn))
                         }
                     }
-                    // Stream closed with no terminal event — keep the thoughts.
                     flushReasoning()
                     continuation.finish()
                 } catch {
@@ -120,8 +114,6 @@ final class AntigravityAgentProvider: AgentProvider {
     /// Whether the current model is a Claude model (requires `id` on functionCall/functionResponse).
     private var isClaude: Bool { model.id.lowercased().contains("claude") }
 
-    // Internal rather than private ONLY so ToolResultImageWireTests can pin the
-    // tool-result image contract directly. See [T-openai-tool-result-image].
     func convertMessages(_ messages: [AgentMessage]) -> [[String: Any]] {
         var toolNameMap: [String: String] = [:]
         for msg in messages {
@@ -135,11 +127,6 @@ final class AntigravityAgentProvider: AgentProvider {
         let requiresSig = model.id.lowercased().contains("gemini-3")
         var unsignedToolCallIds: Set<String> = []
         if requiresSig {
-            // [T-gemini3-parallel-thoughtsig] Same rule as GeminiAgentProvider:
-            // Gemini emits one thoughtSignature per parallel batch, attached to
-            // the first functionCall, so the unit is the MESSAGE. A mixed batch
-            // must downgrade as a whole or Gemini rejects it with
-            // "Corrupted thought signature."
             for msg in messages {
                 var idsInMessage: [String] = []
                 var anyUnsigned = false
@@ -167,16 +154,12 @@ final class AntigravityAgentProvider: AgentProvider {
 
                 case .toolUse(let id, let name, let input, _):
                     if unsignedToolCallIds.contains(id) {
-                        // [T-gemini-unsigned-narration] Plain prose, not a
-                        // bracketed marker the model would imitate. Shared with
-                        // GeminiAgentProvider — same wire family, same hazard.
                         parts.append(["text": GeminiAgentProvider.narratedToolCall(name: name, input: input)])
                     } else {
                         let sig = toolCallMetadataMap[id]?.thoughtSignature
                         var fcPart = GeminiConversation.functionCallPart(
                             name: name, args: input, thoughtSignature: sig
                         )
-                        // Claude models require an `id` field on functionCall parts.
                         if isClaude, var fc = fcPart["functionCall"] as? [String: Any] {
                             fc["id"] = "\(name)-\(id)"
                             fcPart["functionCall"] = fc
@@ -196,7 +179,6 @@ final class AntigravityAgentProvider: AgentProvider {
                         var frPart = GeminiConversation.functionResponsePart(
                             name: resolvedName, response: ["result": content]
                         )
-                        // Claude models require an `id` field on functionResponse parts.
                         if isClaude, var fr = frPart["functionResponse"] as? [String: Any] {
                             fr["id"] = "\(resolvedName)-\(id)"
                             frPart["functionResponse"] = fr
@@ -228,8 +210,6 @@ final class AntigravityAgentProvider: AgentProvider {
         tools.map { tool in
             var properties: [String: [String: Any]] = [:]
             for (name, param) in tool.parameters {
-                // [T-user-ask] A structured param renders its nested schema in
-                // the Gemini dialect (upper-case types, no array bounds).
                 if let schema = param.schema {
                     var prop = schema.jsonSchema(uppercaseTypes: true, bounds: false)
                     prop["description"] = param.description

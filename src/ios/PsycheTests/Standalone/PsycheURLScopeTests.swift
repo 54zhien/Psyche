@@ -1,25 +1,4 @@
 #!/usr/bin/env swift
-// [T-ios-psycheurl-cross-session-isolation] A local HTML preview must only be
-// able to read files from the conversation that owns it.
-//
-// Before: WebPreviewSheet registered the process-wide `psyche://` handler and
-// set `allowUniversalAccessFromFileURLs`, so JS in a previewed file could
-// fetch any other session's attachments. The handler called
-// `resolvePsycheURL(url)` with no session, which fell back to the frontmost
-// session and then scanned EVERY session directory.
-//
-// Fix: each WebViewHolder / browser tab builds a handler bound to its session;
-// `resolvePsycheURL` requires explicit scope flags and rejects any candidate
-// outside the root (which is what stops `../`). The universal file-access
-// preference is gone; same-directory relative assets still load because
-// `loadFileRequest` is scoped with `allowingReadAccessTo:`.
-//
-// [T-psycheurl-symlink-scope] A prefix check on the spelled path was not enough:
-// a symlink inside SESSION-A pointing at SESSION-B passed it, and the reader
-// followed the link. Containment now standardizes AND resolves symlinks on
-// both sides, and the resolved URL is what callers get back.
-//
-// Run: swift PsycheURLScopeTests.swift
 import Foundation
 
 var failures = 0
@@ -89,12 +68,10 @@ let aSecret = aFiles.appendingPathComponent("secret.txt")
 let bSecret = bFiles.appendingPathComponent("secret.txt")
 _ = writeFile(aSecret, "A")
 _ = writeFile(bSecret, "B")
-// In-session link: SESSION-A/files/self -> SESSION-A/files/nested
 let aNested = aFiles.appendingPathComponent("nested", isDirectory: true)
 _ = writeFile(aNested.appendingPathComponent("x.txt"), "nested")
 let inSessionLink = aFiles.appendingPathComponent("self", isDirectory: true)
 try? fm.createSymbolicLink(at: inSessionLink, withDestinationURL: aNested)
-// Cross-session link: SESSION-A/files/link -> SESSION-B/files
 let crossSessionLink = aFiles.appendingPathComponent("link", isDirectory: true)
 try? fm.createSymbolicLink(at: crossSessionLink, withDestinationURL: bFiles)
 
@@ -112,7 +89,6 @@ check("traversal is still rejected on the resolved rule",
 check("absolute path outside the root is rejected",
       containedResolved(URL(fileURLWithPath: "/etc/passwd"), in: sessionA) == nil)
 
-// firstExisting / resolvedExisting: the returned URL is the resolved one.
 let attachmentsLink = sessionA.appendingPathComponent("attachments", isDirectory: true)
 try? fm.createSymbolicLink(at: attachmentsLink, withDestinationURL: aNested)
 func firstExisting(host: String, subPaths: [String], under root: URL) -> URL? {
@@ -131,7 +107,6 @@ check("firstExisting follows an in-session host link",
 check("firstExisting returns the resolved path, not the link",
       found?.path == aNested.appendingPathComponent("x.txt").resolvingSymlinksInPath().path)
 
-// firstExisting must also reject a host directory that links out of the session.
 let bAttachments = sessionB.appendingPathComponent("attachments", isDirectory: true)
 _ = writeFile(bAttachments.appendingPathComponent("secret.txt"), "B")
 try? fm.createSymbolicLink(at: sessionA.appendingPathComponent("leak", isDirectory: true),
@@ -139,7 +114,6 @@ try? fm.createSymbolicLink(at: sessionA.appendingPathComponent("leak", isDirecto
 check("firstExisting rejects a host link that leaves the session",
       firstExisting(host: "leak", subPaths: ["secret.txt"], under: sessionA) == nil)
 
-// sessionId attribution resolves links too: a link into B must not report A.
 func sessionId(containing fileURL: URL, under base: URL) -> String? {
     let basePath = base.standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL.path
     let filePath = fileURL.standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL.path

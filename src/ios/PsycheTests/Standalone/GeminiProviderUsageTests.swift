@@ -1,28 +1,4 @@
 #!/usr/bin/env swift
-// [T-gemini-usage-thoughts-cache] GH#384 — the Gemini `usageMetadata` parser
-// dropped thinking tokens and never read the prompt cache.
-//
-// Two defects, both in the same six lines, on both GeminiProvider.swift and the
-// copy-pasted AntigravityProvider.swift:
-//
-//  1. Only `candidatesTokenCount` was read as output. Gemini 3.x bills thinking
-//     separately in `thoughtsTokenCount` (the API keeps
-//     totalTokenCount = prompt + candidates + thoughts), so every thinking
-//     token was silently dropped.
-//  2. `cacheReadInputTokens` was hardcoded nil and `cachedContentTokenCount`
-//     never read, so the cache row never appeared — and because
-//     `promptTokenCount` (the FULL input) was passed straight through as
-//     `inputTokens`, reporting the cache as well would have double-counted it.
-//
-// The numbers below are real captures against gemini-3.8-flash, not invented
-// fixtures.
-//
-// Run: swift GeminiProviderUsageTests.swift
-//
-// Convention: a bare `swift` script like its neighbours — deps/libs/libish_emu.a
-// is device-arm64 only, so the app cannot link for the simulator. The parser is
-// ported verbatim from the shipping source and section [5] greps the real files
-// so a rewrite fails here rather than silently passing a stale copy.
 import Foundation
 
 var failures = 0
@@ -71,15 +47,12 @@ func parseUsageMetadataOLD(_ usage: [String: Any]) -> LLMUsage {
              cacheCreationInputTokens: nil, cacheReadInputTokens: nil)
 }
 
-/// Port of TokenUsage.add (Agent/Chat/ChatModels.swift:379) — how the UI folds
-/// each streamed chunk together. input/output take max(); the cache fields are
-/// ASSIGNED, so the last chunk to arrive decides them.
+/// Port of TokenUsage.add (Agent/Chat/ChatModels.swift:379) - how the UI folds each streamed chunk
+/// together.
 struct TokenUsage: Equatable {
     var inputTokens = 0, outputTokens = 0
     var cacheCreationTokens = 0, cacheReadTokens = 0, latestContextTokens = 0
     mutating func add(_ u: LLMUsage) {
-        // [GH#384] A chunk that newly reports a cache supersedes: its input and
-        // its cache are one split of one prompt.
         let cacheNewlyReported = (u.cacheReadInputTokens ?? 0) > cacheReadTokens
         inputTokens = cacheNewlyReported ? u.inputTokens : max(inputTokens, u.inputTokens)
         outputTokens = max(outputTokens, u.outputTokens)
@@ -99,7 +72,6 @@ func hitRate(_ t: TokenUsage) -> Double {
 
 print("\n══ [1] Gemini 3.x thinking tokens are counted ══")
 do {
-    // Real capture: prompt 11, candidates 20, thoughts 310, total 341.
     let chunk: [String: Any] = [
         "promptTokenCount": 11, "candidatesTokenCount": 20,
         "totalTokenCount": 341, "thoughtsTokenCount": 310,
@@ -108,7 +80,6 @@ do {
     checkEq("output = candidates + thoughts", u.outputTokens, 330)
     checkEq("input is the prompt (no cache in this capture)", u.inputTokens, 11)
     check("no cache reported", u.cacheReadInputTokens == nil)
-    // The API's own invariant must hold against what we report.
     checkEq("prompt + output reconstructs totalTokenCount",
             u.inputTokens + u.outputTokens, chunk["totalTokenCount"] as! Int)
 
@@ -122,7 +93,6 @@ do {
 
 print("\n══ [2] prompt-cache hits are reported, and not double-counted ══")
 do {
-    // Real capture, final chunk of the stream.
     let final: [String: Any] = [
         "promptTokenCount": 49016, "candidatesTokenCount": 7,
         "totalTokenCount": 49527, "cachedContentTokenCount": 45026,
@@ -135,14 +105,11 @@ do {
 
     var t = TokenUsage(); t.add(u)
     checkEq("the full prompt is still recoverable as context size", t.latestContextTokens, 49016)
-    // The point of subtracting: the denominator must be the full prompt, not
-    // prompt + cache.
     check("hit rate is ~91.8%", abs(hitRate(t) - 0.918) < 0.001)
 
     var tOld = TokenUsage(); tOld.add(parseUsageMetadataOLD(final))
     checkEq("OLD showed no cache at all", tOld.cacheReadTokens, 0)
     checkEq("OLD hit rate was 0%", hitRate(tOld), 0)
-    // And had the old code merely added the cache without subtracting it:
     var naive = TokenUsage()
     naive.add(LLMUsage(inputTokens: 49016, outputTokens: 511,
                        cacheCreationInputTokens: nil, cacheReadInputTokens: 45026))
@@ -154,7 +121,6 @@ do {
 
 print("\n══ [3] multi-chunk stream: the late cache field wins ══")
 do {
-    // Real capture: three usage-bearing chunks, only the LAST carrying the cache.
     let chunks: [[String: Any]] = [
         ["promptTokenCount": 49016, "candidatesTokenCount": 3, "totalTokenCount": 49523, "thoughtsTokenCount": 504],
         ["promptTokenCount": 49016, "candidatesTokenCount": 7, "totalTokenCount": 49527, "thoughtsTokenCount": 504],
@@ -168,10 +134,6 @@ do {
     checkEq("output settles on the max, not a sum", t.outputTokens, 511)
     checkEq("context size is the full prompt", t.latestContextTokens, 49016)
 
-    // This is the half the plan missed: parsing alone is not enough, because
-    // `add` folds with max() and the cache-less chunks report the FULL prompt.
-    // Without the supersede rule the fold keeps input=49016 AND cacheRead=45026,
-    // i.e. exactly the double-count the parser change set out to remove.
     var naiveFold = TokenUsage()
     for c in chunks {
         let u = parseUsageMetadata(c)
@@ -190,7 +152,6 @@ do {
 
 print("\n══ [4] older responses and malformed input ══")
 do {
-    // Gemini 1.5 / non-thinking: neither new field present.
     let legacy: [String: Any] = ["promptTokenCount": 100, "candidatesTokenCount": 40, "totalTokenCount": 140]
     let u = parseUsageMetadata(legacy)
     checkEq("input unchanged", u.inputTokens, 100)
@@ -198,27 +159,22 @@ do {
     check("no cache invented", u.cacheReadInputTokens == nil)
     checkEq("identical to the OLD parser for this shape", u, parseUsageMetadataOLD(legacy))
 
-    // A zero cache field means "no cache", not "a cache of zero" — otherwise the
-    // UI would show a 0% cache row on every uncached call.
     let zeroCache: [String: Any] = ["promptTokenCount": 100, "candidatesTokenCount": 40,
                                     "cachedContentTokenCount": 0]
     check("cachedContentTokenCount: 0 is treated as absent",
           parseUsageMetadata(zeroCache).cacheReadInputTokens == nil)
     checkEq("…so input is not altered", parseUsageMetadata(zeroCache).inputTokens, 100)
 
-    // A relay reporting a cache larger than the prompt must not go negative.
     let bogus: [String: Any] = ["promptTokenCount": 100, "candidatesTokenCount": 5,
                                 "cachedContentTokenCount": 250]
     checkEq("an over-large cache clamps input at 0", parseUsageMetadata(bogus).inputTokens, 0)
     checkEq("…and still reports the cache", parseUsageMetadata(bogus).cacheReadInputTokens, 250)
 
-    // Empty metadata must not crash or fabricate.
     let empty = parseUsageMetadata([:])
     checkEq("empty metadata yields zeros", empty, LLMUsage(inputTokens: 0, outputTokens: 0,
                                                           cacheCreationInputTokens: nil,
                                                           cacheReadInputTokens: nil))
 
-    // Thoughts with no candidates (all-thinking chunk).
     let onlyThoughts: [String: Any] = ["promptTokenCount": 11, "thoughtsTokenCount": 310]
     checkEq("a thoughts-only chunk still reports output", parseUsageMetadata(onlyThoughts).outputTokens, 310)
 }
@@ -242,9 +198,6 @@ do {
           gem.contains("cacheReadInputTokens: cachedTokens"))
     check("a zero cache is normalized to nil", gem.contains("$0 > 0 ? $0 : nil"))
 
-    // The duplicate is the reason this bug shipped twice; it must now share one
-    // implementation rather than be fixed twice and drift again.
-    // The aggregation half — without it the parser fix is undone downstream.
     let models = source("Agent/Chat/ChatModels.swift")
     check("TokenUsage.add lets a newly reported cache supersede the input",
           models.contains("let cacheNewlyReported = (u.cacheReadInputTokens ?? 0) > cacheReadTokens")

@@ -3,10 +3,7 @@ import Foundation
 private let logger = AppLogger(category: "AIChatVM")
 
 extension AIChatViewModel {
-    /// [T-ios-paused-badge-desync] Lightweight interrupted-loop tail check.
-    /// Called from both `loadSession()` (full reload) and the SKIP-LOAD branch
-    /// (cached VM re-enter) so the detail page's canResume/banner always
-    /// matches the list's .paused badge.
+    /// Lightweight interrupted-loop tail check.
     func recheckCanResumeFromHistory() {
         guard let sessionId, !isProcessing, let lastEntry = agentHistory.last else { return }
         let isInterrupted: Bool
@@ -21,45 +18,6 @@ extension AIChatViewModel {
                 }
                 return false
             }()
-            // [T-ios-orphan-user-tail GH#262/#263] Third interrupted shape: a
-            // plain-text user turn with NO reply after it at all.
-            //
-            // How it is produced: `send()` persists the user turn BEFORE the
-            // request goes out (AIChatViewModel ~2645). If the process dies
-            // between that write and the reply landing — iOS reclaiming a
-            // backgrounded app is the reported case, `BG task grants: 0` — the
-            // assistant side never reaches the store. And it cannot be
-            // reconstructed later, because ChatStore.appendMessages drops any
-            // assistant row with no echoable content (the ~2633 filter that
-            // exists to avoid `400 content or tool_calls must be set`). The
-            // same filter also swallows persistErrorInfo's empty-parts carrier
-            // row, so an early network failure lands here too.
-            //
-            // The result is a tail that looks finished but never got a reply,
-            // and — before this case existed — reported canResume=false: no
-            // PAUSED badge, no Resume, and `retry()` bailing at its own
-            // "last must be assistant" guard. The session had NO recovery
-            // affordance at all and the user could only start a new chat.
-            //
-            // Deliberately the LAST clause: the two shapes above describe a
-            // turn that was mid-flight, this one describes a turn that never
-            // started. Ordering keeps their (more specific) logging and
-            // semantics intact.
-            //
-            // False-positive safety — this must never fire on a turn that is
-            // simply still waiting. Four independent gates already hold:
-            //   1. `!isProcessing` (this function's guard) — send() sets it
-            //      true at ~2424, BEFORE persisting the user row at ~2645, and
-            //      only clears it in the task epilogue, so the entire in-flight
-            //      window is excluded in-process.
-            //   2. `SessionActivityTracker.isActive` (checked below) — covers a
-            //      second VM observing a session another VM is driving.
-            //   3. This function only runs from loadSession() / the SKIP-LOAD
-            //      re-enter — never mid-stream.
-            //   4. The list cell re-checks `!vm.isProcessing && !trackerActive`
-            //      before drawing the banner (CollectionViewMessageListV3 ~1462).
-            // A cold start after a kill satisfies all four precisely because
-            // the process that was processing no longer exists.
             let isUnansweredUserTurn = !allToolResults && !isContinueMessage
             isInterrupted = allToolResults || isContinueMessage || isUnansweredUserTurn
         } else if lastEntry.role == .assistant {
@@ -71,24 +29,11 @@ extension AIChatViewModel {
             isInterrupted = false
         }
         if isInterrupted {
-            // [T-ios-session-status-mismatch] Cross-check the tracker before
-            // declaring "interrupted" — a live loop's DB tail looks identical
-            // to a stopped one.
             if SessionActivityTracker.shared.isActive(sessionId) {
                 logger.info("[SessionLoad] \(sessionId.prefix(8)) — tail looks interrupted but tracker says active, skipping canResume=true")
             } else if UserAskCenter.shared.hasPendingAsk(inSession: sessionId) {
-                // [T-user-ask] The tail is a user_ask waiting for its answer
-                // (restored after a kill): the card resumes the run when it is
-                // answered — a Resume button would only race it.
                 logger.info("[SessionLoad] \(sessionId.prefix(8)) — tail is a pending user_ask, no Resume")
             } else if !canResume {
-                // [T-ios-group-pause-badge-restamp] This is a RE-DETECTION of an
-                // interruption that already happened (possibly days ago) — the
-                // persisted tail still looks unfinished. It is not a new entry
-                // into the paused state, so the badge must keep its original
-                // entry timestamp; otherwise merely opening or cold-start
-                // scanning an old chat resets the group card's 24h freshness
-                // window and a long-stale pause flags its group forever.
                 isRedetectingInterruptedTail = true
                 defer { isRedetectingInterruptedTail = false }
                 canResume = true
@@ -98,8 +43,6 @@ extension AIChatViewModel {
                 logger.info("[SessionLoad] \(sessionId.prefix(8)) — detected interrupted agent loop, canResume=true, committedBlocks=\(self.committedBlockCount)")
             }
         } else if canResume {
-            // Tail no longer looks interrupted (e.g. a normal turn completed
-            // while the VM was cached) — clear canResume so the badge drops.
             canResume = false
             logger.info("[SessionLoad] \(sessionId.prefix(8)) — tail NOT interrupted, clearing stale canResume")
         }
@@ -127,7 +70,6 @@ extension AIChatViewModel {
             return nil
         }
 
-        // Find unapplied tool blocks (those still showing placeholder content)
         var resultIdx = 0
         for block in assistant.blocks {
             guard resultIdx < toolResults.count else { break }
@@ -141,11 +83,6 @@ extension AIChatViewModel {
             }
             guard isToolBlock else { continue }
 
-            // A tool block "needs update" when its status is still a non-terminal
-            // seed (running / streaming) set by toChatMessage for a tool_use whose
-            // tool_result hasn't been applied yet. Terminal statuses (.success,
-            // .failed, .cancelled) mean the block was already finalized by an
-            // earlier apply pass and must not be overwritten.
             let needsUpdate: Bool = {
                 guard let status = block.toolStatus else { return false }
                 switch status {
@@ -157,8 +94,6 @@ extension AIChatViewModel {
 
             let tr = toolResults[resultIdx]
             resultIdx += 1
-            // [T-tool-title-reminder] The one-time title note is for the model;
-            // never show it on the card.
             let visibleOutput = ToolTitleReminder.stripForDisplay(tr.output)
 
             switch block.kind {
@@ -172,8 +107,6 @@ extension AIChatViewModel {
             default:
                 block.content = visibleOutput
             }
-            // Prefer the explicit persisted status (distinguishes cancelled from failed);
-            // fall back to the success bool for rows written before the status field existed.
             switch tr.status {
             case "cancelled":
                 block.toolStatus = .cancelled
@@ -187,12 +120,6 @@ extension AIChatViewModel {
                     : .failed(message: tr.output.components(separatedBy: "\n").first ?? "Failed")
             }
 
-            // [T-tool-duration-restore] Restore the capsule's execution time from
-            // the persisted snapshot. The live path stores it on the block
-            // (AIChatViewModel+ConcurrentTools), and ToolSnapshot.duration is
-            // persisted (ChatStore), but reload never copied it back — so the
-            // capsule's "耗时" vanished after a session reload. Seed it here, on
-            // the same finalize pass that sets status, so it survives reload.
             if let dur = tr.snapshot?.duration {
                 block.toolDuration = dur
             }

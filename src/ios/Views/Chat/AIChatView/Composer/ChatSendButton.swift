@@ -1,12 +1,6 @@
 //
 //  ChatSendButton.swift
-//  Psyche - chat page (AIChatView)
-//
-//  The composer's trailing send / stop button. Observes AgentJobRegistry so the
-//  conversation reads as busy while a background sub agent is still running,
-//  and offers the Return-key mode in its long-press menu.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -24,15 +18,7 @@ private let psycheLogger = AppLogger(category: "PsycheURL")
 
 // MARK: - Composer send / stop button  [T-sub-agents-busy]
 
-/// The composer's trailing button, in its own struct so it can observe
-/// `AgentJobRegistry` directly.
-///
-/// The state it renders is "is this conversation still busy", which is NOT the
-/// same as "is its own loop running". A background sub agent keeps working
-/// after the parent's turn ends and posts its result back as a new turn, so
-/// while one is alive the conversation is going to speak again — showing an
-/// idle composer there tells the user it is finished when it is not, and takes
-/// away the control that stops it.
+/// The composer's trailing button, in its own struct so it can observe `AgentJobRegistry` directly.
 struct ChatSendButton: View {
     nonisolated static let visualSize: CGFloat = PsycheMetrics.Composer.buttonVisualSize
 
@@ -40,55 +26,42 @@ struct ChatSendButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let canSend: Bool
     let canEnqueue: Bool
-    /// [T-voice-send-lock] Send was tapped while voice input still owed text:
-    /// the mic is stopping and recognition is finishing, then the message goes
-    /// out by itself. Until then the button is busy, not tappable.
+    /// Send was tapped while voice input still owed text: the mic is stopping and recognition is finishing,
+    /// then the message goes out by itself.
     var isWaitingToSendVoice: Bool = false
     let onSend: () -> Void
     let onEnqueue: () -> Void
-    /// Reports the full busy state (own loop, sub agents, scheduled follow-up)
-    /// upward so the composer can decide when the send ellipse must stay
-    /// visible even though the input is empty (Stop takes its place there).
+    /// Reports the full busy state (own loop, sub agents, scheduled follow-up) upward so the composer can
+    /// decide when the send ellipse must stay visible even though the input is empty (Stop takes its place
+    /// there).
     var onBusyChange: ((Bool) -> Void)? = nil
 
     @ObservedObject private var jobs = AgentJobRegistry.shared
-    /// [T-scheduled-active-session] The tracker's ACTIVE conversations — the
-    /// same set background keep-alive and the list spinner read.
+    /// The tracker's ACTIVE conversations - the same set background keep-alive and the list spinner read.
     @ObservedObject private var tracker = SessionActivityTracker.shared
 
-    /// [T-scheduled-stop-confirm] Confirmation before Stop takes this
-    /// conversation's timers down with the reply.
+    /// Confirmation before Stop takes this conversation's timers down with the reply.
     @State private var showScheduledStopConfirm = false
 
-    /// [T-stop-confirm] Settings > Appearance > Confirm Before Stopping.
-    /// [T-stop-mode-longpress] OFF by default (stop at once); a long-press
-    /// on the stop button switches it on the spot.
+    /// Settings > Appearance > Confirm Before Stopping.
     @AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue
     @State private var showStopConfirm = false
-    /// Whether the reply loop itself was running when the dialog opened. If
-    /// so, the dialog belongs to that turn and goes away when it ends.
+    /// Whether the reply loop itself was running when the dialog opened.
     @State private var stopConfirmOpenedWhileProcessing = false
-    /// Times the reply loop has stopped running since this button appeared,
-    /// and that count when the dialog opened: a different count means the
-    /// turn the dialog was about has ended, even if a queued one now runs.
+    /// Times the reply loop has stopped running since this button appeared, and that count when the dialog
+    /// opened: a different count means the turn the dialog was about has ended, even if a queued one now
+    /// runs.
     @State private var processingEndCount = 0
     @State private var stopConfirmEndCount = 0
 
-    /// [T-send-longpress-return-mode] Same key as Settings > Appearance >
-    /// Return Key (0 = newline, 1 = send) and the composer's Return handling,
-    /// so the long-press menu and Settings are one setting.
+    /// Same key as Settings > Appearance > Return Key (0 = newline, 1 = send) and the composer's Return
+    /// handling, so the long-press menu and Settings are one setting.
     @AppStorage("returnKeyBehavior") private var returnKeyBehavior: Int = 0
 
-    /// [T-send-menu-stale-primary-action] Holds the CURRENT tap action.
-    /// `Menu(primaryAction:)` on iOS 16-18 keeps the closure from the Menu's
-    /// first render and never picks up later ones. That first render has an
-    /// empty composer, so the captured `if canSend { … }` saw `false` forever
-    /// and tapping Send did nothing. The Menu calls through this box instead,
-    /// and every render stores the fresh closure in it.
+    /// Holds the CURRENT tap action.
     @State private var primaryActionBox = SendPrimaryActionBox()
-    /// [T-stop-mode-longpress] The stop button's own box, for the same reason:
-    /// its tap reads `hasLiveScheduled` and `confirmBeforeStopping`, which a
-    /// closure kept from the first render would see frozen.
+    /// The stop button's own box, for the same reason: its tap reads `hasLiveScheduled` and
+    /// `confirmBeforeStopping`, which a closure kept from the first render would see frozen.
     @State private var stopActionBox = SendPrimaryActionBox()
 
     /// True when this conversation owns a timer that will still fire.
@@ -103,22 +76,14 @@ struct ChatSendButton: View {
         return jobs.hasActiveChildren(parent: sid)
     }
 
-    /// Busy = own loop running, a sub agent still working for us, or — since
-    /// [T-scheduled-active-session] — a scheduled follow-up of ours still due:
-    /// the conversation is ACTIVE (`SessionActivityTracker.isBusy`), so it
-    /// keeps Stop, which also cancels those timers.
+    /// Busy = own loop running, a sub agent still working for us, or - since - a scheduled follow-up of
+    /// ours still due.
     private var isBusy: Bool {
         vm.isProcessing || hasRunningSubAgent || (vm.sessionId.map(tracker.isBusy) ?? false)
     }
 
     var body: some View {
         Group {
-            // [T-voice-send-lock] First, before every other state: while the send
-            // waits for recognition the button would otherwise still look like
-            // Send (or Queue) and take taps for seconds with nothing visible
-            // happening, which reads as "the tap did not register". Not a control:
-            // nothing to press, so nothing to press twice. Same footprint as
-            // the glyphs below, so the row does not move.
             if isWaitingToSendVoice {
                 ProgressView()
                     .controlSize(.small)
@@ -136,19 +101,7 @@ struct ChatSendButton: View {
                 .accessibilityLabel(Text("Add to queue", comment: "VoiceOver label for the send button while a reply is generating"))
                 .accessibilityHint(Text("Queues this message to send after the current reply finishes", comment: "VoiceOver hint for the queue button"))
             } else if isBusy && !canSend {
-                // Stop. When only a sub agent is running, cancelling stops it
-                // rather than a (non-existent) reply — vm.cancel() covers both,
-                // and the label says which one the user is stopping.
-                // [T-stop-mode-longpress] Tap stops; long-press picks between
-                // stopping at once and confirming first.
                 stopModeMenu(primaryAction: {
-                    // [T-scheduled-stop-confirm] Stop now also cancels this
-                    // conversation's scheduled tasks (see AIChatViewModel.cancel),
-                    // which is a bigger, less reversible action than stopping a
-                    // reply — a loop the user set up hours ago disappears, so that
-                    // stronger warning wins over the plain one below.
-                    // [T-stop-confirm] Otherwise the plain "Stop this task?"
-                    // confirmation, unless Confirm Before Stopping is off.
                     switch StopConfirmPolicy.onTap(hasLiveScheduled: hasLiveScheduled,
                                                    confirmEnabled: confirmBeforeStopping) {
                     case .confirmScheduled:
@@ -158,18 +111,11 @@ struct ChatSendButton: View {
                         stopConfirmEndCount = processingEndCount
                         showStopConfirm = true
                     case .stopNow:
-                        // [T-subagent-stop-from-own-page] On a sub agent's page this
-                        // stops it the way its card does, not with a raw cancel().
                         vm.stopByUser()
                     }
                 }) {
                     actionGlyph(.stop)
                 }
-                // Hosted here rather than on the chat root: this button owns the
-                // decision, and the existing "Task Running" alert up there belongs
-                // to a different action (New Chat from the "…" menu), so the two
-                // can never contend — they are driven by separate flags and
-                // separate user gestures.
                 .alert(AppLocalized("Scheduled Tasks Planned"), isPresented: $showScheduledStopConfirm) {
                     Button(AppLocalized("Stop All"), role: .destructive) { vm.stopByUser() }
                     Button(AppLocalized("Cancel"), role: .cancel) {}
@@ -178,8 +124,6 @@ struct ChatSendButton: View {
                 }
                 .alert(AppLocalized("Stop this task?"), isPresented: $showStopConfirm) {
                     Button(AppLocalized("Stop"), role: .destructive) {
-                        // The turn may have ended while the dialog was up; never
-                        // let this tap stop whatever runs next.
                         guard StopConfirmPolicy.confirmStillApplies(openedWhileProcessing: stopConfirmOpenedWhileProcessing,
                                                                     endCountAtOpen: stopConfirmEndCount,
                                                                     endCountNow: processingEndCount,
@@ -200,21 +144,12 @@ struct ChatSendButton: View {
                         : Text("Stop scheduled tasks", comment: "VoiceOver label for the stop button while the conversation only waits on its scheduled tasks"))
                 .accessibilityHint(Text("Stops the reply that is being generated", comment: "VoiceOver hint for the stop button"))
             } else {
-                // Typing while a sub agent runs must still be sendable: the user
-                // may want to redirect it, and the parent loop is free to answer.
                 returnModeMenu(primaryAction: { if canSend { onSend() } }) {
                     actionGlyph(.arrowUp, enabled: canSend)
                 }
                 .accessibilityLabel(Text("Send", comment: "VoiceOver label for the send button"))
             }
         }
-        // [T-stop-confirm] Close the confirmation when what it would stop
-        // is gone. Observed on the publisher rather than via onChange so a
-        // turn that ends and is immediately followed by a queued one
-        // (false then true in one transaction) still closes it: the dialog
-        // must never stop the next turn. Also clears the flags, which live
-        // on this struct and would otherwise re-present the alert the next
-        // time the stop button appears.
         .buttonStyle(ComposerSendPressStyle())
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: canSend)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: canEnqueue)
@@ -237,16 +172,8 @@ struct ChatSendButton: View {
         .onAppear { _ = onBusyChange?(isBusy) }
     }
 
-    /// [T-send-longpress-return-mode] The send control: tap = `primaryAction`,
-    /// long-press = a single-choice menu for what the Return key does, to
-    /// switch it on the spot instead of via Settings > Appearance.
-    ///
-    /// `Menu(primaryAction:)` is exactly that gesture split, and on iOS 26+
-    /// the system renders the menu as Liquid Glass that morphs out of the
-    /// button itself (the "grows from the send button" effect). Earlier iOS
-    /// uses a Button + context menu instead, because the Menu's tap is broken
-    /// there (see below). ⌘Return keeps sending: through a hidden button on
-    /// iOS 26, since a keyboard shortcut on a Menu would open the menu.
+    /// The send control: tap = `primaryAction`, long-press = a single-choice menu for what the Return key
+    /// does, to switch it on the spot instead of via Settings > Appearance.
     private func actionGlyph(_ icon: PsycheIcon, enabled: Bool = true) -> some View {
         ComposerSendIcon(icon: icon, enabled: enabled)
     }
@@ -267,12 +194,6 @@ struct ChatSendButton: View {
         if #available(iOS 26, *) {
             glassReturnModeMenu(primaryAction: primaryAction, label: label)
         } else {
-            // [T-send-menu-stale-primary-action] iOS 16-25: a plain Button for
-            // the tap plus a context menu for the long-press. On iOS 16 (seen
-            // on an iPhone 8 / 16.1) SwiftUI backs `Menu(primaryAction:)` with
-            // a UIKit button whose tap never reached the action — Send did
-            // nothing at all, even with a live action box. A Button always
-            // taps; `.contextMenu` still opens from the button on long-press.
             Button(action: primaryAction) { label() }
                 .keyboardShortcut(.return, modifiers: .command)
                 .contextMenu { returnModePicker }
@@ -292,8 +213,7 @@ struct ChatSendButton: View {
         .pickerStyle(.inline)
     }
 
-    /// iOS 26+: `Menu(primaryAction:)`, rendered as Liquid Glass that morphs
-    /// out of the button itself.
+    /// iOS 26+: `Menu(primaryAction:)`, rendered as Liquid Glass that morphs out of the button itself.
     @available(iOS 26, *)
     private func glassReturnModeMenu<Label: View>(primaryAction: @escaping () -> Void,
                                                   @ViewBuilder label: () -> Label) -> some View {
@@ -313,16 +233,13 @@ struct ChatSendButton: View {
                 .accessibilityHidden(true)
         )
         .accessibilityAction(named: Text("Return key options", comment: "VoiceOver action on the send button that opens the Return-key mode menu")) {
-            // VoiceOver users get the same switch without the long-press:
-            // flip to the other mode (the only other option).
             setReturnMode(returnKeyBehavior == 1 ? 0 : 1)
         }
     }
 
-    /// [T-stop-mode-longpress] The stop control: tap = `primaryAction`,
-    /// long-press = a single-choice menu for Confirm Before Stopping, the same
-    /// gesture split (and the same iOS 26 / iOS 16-25 split) as the send
-    /// button's Return-key menu above. No keyboard shortcut: Stop never had one.
+    /// The stop control: tap = `primaryAction`, long-press = a single-choice menu for Confirm Before
+    /// Stopping, the same gesture split (and the same iOS 26 / iOS 16-25 split) as the send button's
+    /// Return-key menu above.
     @ViewBuilder
     private func stopModeMenu<Label: View>(primaryAction: @escaping () -> Void,
                                            @ViewBuilder label: () -> Label) -> some View {
@@ -384,21 +301,18 @@ struct ChatSendButton: View {
 }
 
 // BEGIN StopConfirmPolicy
-/// [T-stop-confirm] What a tap on the composer's stop button does. Only that
-/// button asks: programmatic cancels (debug RPC, shortcuts, scheduled and sub
-/// agent internals, a sub agent card's Stop, New Chat's own "Task Running"
-/// alert) call `stopByUser()` / `cancel()` directly and never pass through here.
+/// What a tap on the composer's stop button does.
 enum StopConfirmPolicy {
     /// UserDefaults key of Settings > Appearance > Confirm Before Stopping.
     static let settingsKey = "chat.confirmBeforeStopping"
-    /// [T-stop-mode-longpress] OFF: the stop button stops at once unless the
-    /// user opts in (Settings, the stop button's long-press, or psyche-config).
+    /// OFF: the stop button stops at once unless the user opts in (Settings, the stop button's long-press,
+    /// or psyche-config).
     static let defaultValue = false
 
     enum TapAction: Equatable {
         /// Stopping would also cancel planned scheduled tasks: that warning.
         case confirmScheduled
-        /// Ask "Stop this task?" first.
+        /// Ask "Stop this task?".
         case confirmStop
         /// Stop at once (the setting is off).
         case stopNow
@@ -411,10 +325,6 @@ enum StopConfirmPolicy {
     }
 
     /// Whether the dialog's Stop still refers to the task it was opened for.
-    /// A dialog opened during a reply is void once that reply has ended
-    /// (`endCount` moved on), even if another turn (a queued prompt) is
-    /// already running. One opened while only sub agents or timers kept the
-    /// conversation busy applies while it is still busy.
     static func confirmStillApplies(openedWhileProcessing: Bool, endCountAtOpen: Int,
                                     endCountNow: Int, isBusy: Bool) -> Bool {
         guard isBusy else { return false }
@@ -425,12 +335,9 @@ enum StopConfirmPolicy {
 
 // MARK: - Shared send glyph
 
-/// Theme-colored horizontal ellipse for the send control, shared by the main
-/// chat composer and group chat rooms so send / queue / stop / round-stop all
-/// keep the same capsule shape instead of morphing circle ↔ ellipse.
-///
-/// Uses the interactive primary theme tokens: light mode = black ellipse with
-/// a white glyph, dark mode = white ellipse with a dark glyph.
+/// Theme-colored horizontal ellipse for the send control, shared by the main chat composer and group
+/// chat rooms so send / queue / stop / round-stop all keep the same capsule shape instead of morphing
+/// circle ↔ ellipse.
 struct ComposerSendIcon: View {
     let icon: PsycheIcon
     var enabled: Bool = true

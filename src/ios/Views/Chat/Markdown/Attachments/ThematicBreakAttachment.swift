@@ -1,12 +1,6 @@
 //
 //  ThematicBreakAttachment.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Attachments.
-//
-//  Horizontal rule (`---`): a one-point line drawn as an attachment view.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -34,7 +28,7 @@ final class ThematicBreakAttachment: NSTextAttachment {
         UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
     }()
 
-    /// Spacing controlled by RenderedBlock margins; no extra padding inside attachment
+    /// Spacing controlled by RenderedBlock margins; no extra padding inside attachment.
     static let verticalMargin: CGFloat = 0
 
     override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect, glyphPosition position: CGPoint, characterIndex charIndex: Int) -> CGRect {

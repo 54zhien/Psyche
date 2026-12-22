@@ -1,25 +1,7 @@
-// Tests for [T-vision-thinking-off-400] + [T-vision-silent-image-drop] +
-// [T-thinking-off-custom-provider] — an image routed through the Vision Group
-// with thinking OFF must neither 400 on a thinking field the model rejects nor
-// quietly lose the image.
 //
-// Two pieces of shipping logic, ported:
-//   * The OFF-tier guard in ThinkingRuleResolver.emit (Providers/Thinking/
-//     ThinkingRuleResolver.swift ~440-500, commits 4209a8dc1 → 5076e75ea →
-//     621b0f27c). The off tier (`reasoning_effort: "none"` etc.) is withheld
-//     only when the CATALOG says so: the model declares effort tiers, none of
-//     them is an off value, AND the declaration is authoritative (came from
-//     the model's own provider, not the cross-publisher fallback vote). The
-//     vendor family name is NOT the predicate — the first version keyed on
-//     deepseek/glm/kimi/minimax and silently took thinking-off away from 161
-//     catalog entries that document an off tier.
-//   * The modality gate in VisionGroupResolver.describeOnce (4209a8dc1): the
-//     request carries the image only if the PROVIDER's model record declares
-//     imageInput; otherwise the candidate throws into the failure path rather
-//     than asking a text-only model to describe pixels it never received.
+//  VisionThinkingOffInteractionTests.swift
+//  Psyche
 //
-// Standalone (`swift VisionThinkingOffInteractionTests.swift`); section [4]
-// greps the sources.
 
 import Foundation
 
@@ -43,12 +25,11 @@ struct Ctx {
     var usesUnifiedReasoningEffort = false
     var isXAI = false
     var declaresNoEffortTiers = false
-    var levelIsEnabled = false          // thinking OFF for every case here
-    var offEffort: String? = "none"     // explicitOffEffort's allowlist decision
+    var levelIsEnabled = false
+    var offEffort: String? = "none"
 }
 
 /// `.reasoningEffort` format, thinking OFF, generic (non OpenAI-native id) path.
-/// Returns the body fields the resolver would write.
 func emitOff(_ ctx: Ctx) -> [String: String] {
     var body: [String: String] = [:]
     let lid = ctx.modelId.lowercased()
@@ -64,7 +45,7 @@ func emitOff(_ ctx: Ctx) -> [String: String] {
     let declaresEffort = !(ctx.declaredEffortValues?.isEmpty ?? true)
     if !ctx.usesUnifiedReasoningEffort, !declaresEffort,
        ["deepseek", "glm", "kimi", "minimax"].contains(where: { lid.contains($0) }) {
-        return body   // self-reasoning family, catalog silent → emit nothing
+        return body
     }
     if ctx.isXAI, !ctx.usesUnifiedReasoningEffort, ctx.declaresNoEffortTiers, !declaresEffort { return body }
     guard ctx.supportsReasoning != false else { return body }
@@ -89,9 +70,8 @@ func buildVisionRequest(providerDeclaresImageInput: Bool, imageBytes: Int, mime:
     return [.text("Describe this image in detail…"), .imageData(bytes: imageBytes, mime: mime)]
 }
 
-/// The OpenAI serializer's user-part rule for `.imageData`: pixels iff the
-/// model declares imageInput, else a text placeholder. (What the gate above
-/// exists to pre-empt.)
+/// The OpenAI serializer's user-part rule for `.imageData`: pixels iff the model declares imageInput,
+/// else a text placeholder.
 func serializeUserPart(_ p: Part, modelDeclaresImageInput: Bool) -> String {
     switch p {
     case .text(let t): return "text:\(t.prefix(8))"
@@ -104,25 +84,19 @@ func serializeUserPart(_ p: Part, modelDeclaresImageInput: Bool) -> String {
 
 print("\n[1] image model, thinking off, authoritative tiers without an off value")
 do {
-    // fireworks' minimax-m3: reasoning_options effort values [low,medium,high]
     let ctx = Ctx(modelId: "minimax-m3", declaredEffortValues: ["low", "medium", "high"], effortDeclarationIsAuthoritative: true)
     let body = emitOff(ctx)
     check("no reasoning_effort in the body", body["reasoning_effort"] == nil)
     check("no thinking field of any kind", body.isEmpty)
-    // …and the image is still on the wire.
     let parts = try! buildVisionRequest(providerDeclaresImageInput: true, imageBytes: 120_000, mime: "image/jpeg")
     check("image part present", parts.contains(.imageData(bytes: 120_000, mime: "image/jpeg")))
     checkEq("serialized as image_url, not placeholder text",
             serializeUserPart(parts[1], modelDeclaresImageInput: true), "image_url:image/jpeg:120000B")
 
-    // Same catalog shape on a non-family id: the guard is about the catalog,
-    // not the vendor family.
     let other = Ctx(modelId: "acme-reasoner-7", declaredEffortValues: ["low", "high"], effortDeclarationIsAuthoritative: true)
     check("non-family id with the same declaration is suppressed too", emitOff(other).isEmpty)
-    // Case-insensitive on the declared values.
     let upper = Ctx(modelId: "minimax-m3", declaredEffortValues: ["LOW", "HIGH"], effortDeclarationIsAuthoritative: true)
     check("declared tiers compared case-insensitively", emitOff(upper).isEmpty)
-    // Strict-enum families are suppressed regardless of declaration.
     let mimo = Ctx(modelId: "mimo-v2.5", declaredEffortValues: ["none", "low"], effortDeclarationIsAuthoritative: true)
     check("mimo/agnes never receive an off tier", emitOff(mimo).isEmpty)
 }
@@ -131,20 +105,15 @@ do {
 
 print("\n[2] authoritative tiers that include an off value → explicit off sent")
 do {
-    // greenpt's glm-5.2 / kimi-k3 / minimax-m2.5: ["none","minimal","low","medium","high"]
     for id in ["glm-5.2", "kimi-k3", "minimax-m2.5"] {
         let ctx = Ctx(modelId: id, declaredEffortValues: ["none", "minimal", "low", "medium", "high"], effortDeclarationIsAuthoritative: true)
         checkEq("\(id): reasoning_effort=none", emitOff(ctx)["reasoning_effort"], "none")
     }
-    // The off value must be the one this vendor documents: a model declaring
-    // only "minimal" as its off tier gets nothing when our allowlist says "none"
-    // (deliberately NOT clamped — clampEffort walks UP and would invert intent).
     let minimalOnly = Ctx(modelId: "glm-5.2", declaredEffortValues: ["minimal", "high"], effortDeclarationIsAuthoritative: true, offEffort: "none")
     check("off tier declared but not OUR off value → field omitted, never clamped upward",
           emitOff(minimalOnly).isEmpty)
     let seed = Ctx(modelId: "doubao-seed-2.1", declaredEffortValues: ["minimal", "low", "high"], effortDeclarationIsAuthoritative: true, offEffort: "minimal")
     checkEq("Ark/seed: its own off value 'minimal' is sent", emitOff(seed)["reasoning_effort"], "minimal")
-    // No declaration at all on a non-family id: allowlist value passes through.
     let unknown = Ctx(modelId: "acme-reasoner-7", declaredEffortValues: nil)
     checkEq("no declaration → pass-through off value", emitOff(unknown)["reasoning_effort"], "none")
 }
@@ -153,34 +122,19 @@ do {
 
 print("\n[3] provenance: catalog beats family name; fallback-vote catalog never suppresses")
 do {
-    // Family says "forced reasoning", catalog (authoritative) says an off tier exists → send it.
     let familyButOff = Ctx(modelId: "minimax-m3", declaredEffortValues: ["none", "high"], effortDeclarationIsAuthoritative: true)
     checkEq("minimax id + documented off tier → sent", emitOff(familyButOff)["reasoning_effort"], "none")
-    // Custom relay: same tiers, but from the cross-provider vote → NOT
-    // authoritative → the catalog guard does not fire. The field is then
-    // omitted by the ordinary "our off value is not in the declared set" rule
-    // (device-verified in 621b0f27c: "MiniMax-M3 on a CUSTOM instance: off ->
-    // field omitted"). Either way no illegal enum reaches the relay.
     let relay = Ctx(modelId: "minimax-m3", declaredEffortValues: ["low", "medium", "high"], effortDeclarationIsAuthoritative: false)
     check("custom relay, non-authoritative vote: field omitted, no illegal off enum", emitOff(relay).isEmpty)
-    // …but when that non-authoritative vote DOES list our off value, it is sent.
     let relayWithOff = Ctx(modelId: "minimax-m3", declaredEffortValues: ["none", "low", "high"], effortDeclarationIsAuthoritative: false)
     checkEq("custom relay whose vote lists 'none' → sent", emitOff(relayWithOff)["reasoning_effort"], "none")
-    // Family id with NO declaration at all → the pre-existing family skip emits nothing.
     let silent = Ctx(modelId: "deepseek-v4-pro", declaredEffortValues: nil)
     check("family id, catalog silent → emit nothing (legacy self-reasoning skip)", emitOff(silent).isEmpty)
-    // An EMPTY declaration is not a suppression by the catalog guard (it
-    // needs a non-empty set), but `[]` still does not contain our off value,
-    // so the ordinary declared-set rule omits the field.
     let emptyDecl = Ctx(modelId: "acme-reasoner-7", declaredEffortValues: [], effortDeclarationIsAuthoritative: true)
     check("empty declared list → field omitted by the declared-set rule", emitOff(emptyDecl).isEmpty)
-    // A non-reasoning model never gets the field.
     let nonReasoning = Ctx(modelId: "acme-chat", supportsReasoning: false)
     check("supportsReasoning=false → nothing", emitOff(nonReasoning).isEmpty)
 
-    // The image never depends on any of the above: the modality gate is the
-    // only thing that can remove it, and it does so by THROWING, not by
-    // silently substituting a placeholder.
     let ok = try? buildVisionRequest(providerDeclaresImageInput: true, imageBytes: 10, mime: "image/png")
     check("image kept when the provider model declares imageInput", ok?.count == 2)
     var thrown: VisionError? = nil

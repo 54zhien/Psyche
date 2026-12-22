@@ -7,11 +7,6 @@ struct OffloadPermissionDialogModifier: ViewModifier {
         content
             .sheet(item: $manager.pendingRequest) { request in
                 OffloadPermissionDialogContent(request: request)
-                    // Both detents — long arg lists were getting pushed below
-                    // the medium detent's bottom edge with the Allow / Deny
-                    // buttons trailing them, leaving no way to respond. Allow
-                    // dragging up to .large; the content is scrollable in
-                    // either height.
                     .presentationDetents([.medium, .large])
                     .interactiveDismissDisabled()
             }
@@ -23,14 +18,8 @@ private struct OffloadPermissionDialogContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Scrollable content. Long argument lists previously stretched the
-            // outer VStack past the sheet height and pushed the Allow / Deny
-            // buttons below the bottom edge with no way to scroll to them.
-            // Pinning the buttons in a separate sibling and wrapping the rest
-            // in a ScrollView guarantees the action row is always visible.
             ScrollView {
                 VStack(spacing: 0) {
-                    // Header
                     VStack(spacing: 8) {
                         PsycheIconView(systemName: "shield.lefthalf.filled", size: 36)
                             .foregroundStyle(.orange)
@@ -46,7 +35,6 @@ private struct OffloadPermissionDialogContent: View {
                     .padding(.top, 24)
                     .padding(.bottom, 16)
 
-                    // Description
                     if !request.description.isEmpty {
                         Text(request.description)
                             .font(.footnote)
@@ -86,8 +74,6 @@ private struct OffloadPermissionDialogContent: View {
                 }
             }
 
-            // Buttons — pinned to the bottom of the sheet, outside the
-            // ScrollView, so they stay tappable even with very long arg lists.
             VStack(spacing: 10) {
                 Button {
                     OffloadPermissionManager.shared.respond(to: request.id, allowed: true)

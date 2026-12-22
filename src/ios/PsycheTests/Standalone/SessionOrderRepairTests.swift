@@ -1,26 +1,7 @@
-// [T-session-order-repair-prune] A session over ChatStore's 2048-row prune
-// threshold must not have its sort_orders rewritten on every open, and its list
-// preview must keep following new messages.
 //
-// Field case (FD704863 "GitHub Issue 回复与分类处理", 2026-10-04): the session
-// held 2048 rows; each append pruned the oldest, so its sort_orders ran
-// 35..2082, later 56..2103. The old repair check expected exactly 0..n-1, so the
-// first open after every launch rewrote all 2048 rows down to 0..2047
-// ("[Repair] sortOrderFixed=2048"). Nothing was out of order - the rewrite only
-// lowered every sort_order. The stored list preview remembers the sort_order
-// of the message it shows and only moves forward, so after the rewrite every
-// new message lost to it: the list kept showing an 11:50 reply ("6 分钟前")
-// while the chat had moved on to 12:35.
+//  SessionOrderRepairTests.swift
+//  Psyche
 //
-// This test compiles the production block `// BEGIN SessionOrderRules` from
-// Agent/Chat/ChatStore+Maintenance.swift verbatim and runs its SQL against an
-// in-memory SQLite database shaped like psyche.db. The pre-fix rules are kept
-// here as literals so the replay shows both behaviours. The append / prune /
-// repair steps around the rules are a minimal stand-in for ChatStore's (same
-// statements, no actor); section 5 checks the production files still wire the
-// rules in.
-//
-// Run: swift SessionOrderRepairTests.swift   (macOS; uses the system SQLite)
 
 import Foundation
 

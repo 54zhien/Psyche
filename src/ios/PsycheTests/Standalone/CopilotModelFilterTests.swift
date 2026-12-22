@@ -1,26 +1,7 @@
-// Tests for [T-copilot-model-filter] (M02) — the Copilot /models response is
-// filtered by EXACTLY TWO conditions and nothing else.
 //
-//   1. `model_picker_enabled == false`  → hidden by account policy.
-//   2. `capabilities.type` present and != "chat" → not a conversational model.
+//  CopilotModelFilterTests.swift
+//  Psyche
 //
-// Any other field — an unknown capability key, a missing `capabilities` object,
-// a missing `name`, `preview: true`, a policy block, an unfamiliar vendor — must
-// NOT remove the entry. Pins fe625d5fd: the field case was gpt-6-astra being
-// enabled for the account mid-day and never appearing; the risk when loosening
-// the refresh gate is that a *filter* eats the newly enabled model instead, and
-// that failure looks identical ("no new model") from the outside. There is no
-// fallback behind this filter: the built-in Copilot list is deliberately empty
-// and models.dev has no api.githubcopilot.com channel, so an over-eager drop is
-// a permanent "model missing".
-//
-// The filter body and the reasoning derivation are reproduced verbatim from
-// CopilotModelsAPI.fetchModels (src/ios/Providers/Copilot/CopilotModelsAPI.swift
-// ~84-197) because the shipping decode types are `private` and the enclosing
-// file pulls in the whole app graph. Section [6] re-reads the shipping source so
-// the copy cannot drift.
-//
-// Standalone (`swift CopilotModelFilterTests.swift`) like its neighbours.
 
 import Foundation
 
@@ -127,7 +108,6 @@ func decode(_ json: String) -> [Entry] {
     return parsed.data
 }
 
-// ---------------------------------------------------------------------------
 
 print("\n[1] The two drop conditions, and only those two")
 
@@ -146,8 +126,6 @@ checkEq("a non-chat type is recorded with its type", r1.droppedByType, ["text-em
 
 print("\n[2] Every other field shape must NOT drop the entry")
 
-// Each of these is a lone entry that must survive. They cover the shapes that
-// a future Copilot response change could plausibly introduce.
 let survivors: [(String, String)] = [
     ("model_picker_enabled absent (older response shape)",
      #"{"id":"a","name":"A","capabilities":{"type":"chat"}}"#),
@@ -170,7 +148,6 @@ for (label, entryJSON) in survivors {
     let r = filter(decode(#"{"data":["# + entryJSON + "]}"))
     check("survives: \(label)", r.models.count == 1)
 }
-// Every survivor above must be free of drop bookkeeping too.
 for (label, entryJSON) in survivors {
     let r = filter(decode(#"{"data":["# + entryJSON + "]}"))
     check("…and is not recorded as dropped: \(label)",
@@ -181,9 +158,6 @@ print("\n[3] type == \"chat\" is the only accepted type; others are named")
 
 for t in ["embeddings", "completions", "image", "moderation", "CHAT"] {
     let r = filter(decode(#"{"data":[{"id":"x","capabilities":{"type":"# + "\"\(t)\"}}]}"))
-    // Note: the comparison is case-SENSITIVE in the shipping code, so "CHAT"
-    // is dropped. Pinned deliberately — a case-insensitive loosening would be a
-    // behaviour change, not a refactor.
     check("type=\(t) is dropped", r.models.isEmpty)
 }
 let chatOK = filter(decode(#"{"data":[{"id":"x","capabilities":{"type":"chat"}}]}"#))
@@ -191,8 +165,6 @@ check("type=chat is kept", chatOK.models.count == 1)
 
 print("\n[4] gpt-6-astra — the field case — passes the filter unchanged")
 
-// Shape taken from the live payload the report was filed against: a brand new
-// id, chat type, adaptive thinking, an effort ladder including "max".
 let astra = """
 {"data":[{
   "id":"gpt-6-astra","name":"GPT-6 Astra","model_picker_enabled":true,
@@ -252,9 +224,6 @@ let dupes = """
 let r6 = filter(decode(dupes))
 checkEq("one entry per id", r6.models.count, 2)
 checkEq("the FIRST occurrence wins", r6.models.first?.displayName, "first")
-// The hidden duplicate is dropped before `seen` is touched, so the visible
-// twin later in the list still gets through. A dedup-before-policy ordering
-// would have swallowed it.
 check("a hidden duplicate does not poison the visible twin",
       r6.models.contains { $0.id == "dup2" && $0.displayName == "visible-dup" })
 
@@ -281,7 +250,6 @@ check("type drop is conditional on the key being PRESENT",
       src.contains("if let type = entry.capabilities?.type, type != \"chat\""))
 check("the type comparison is against the literal \"chat\"",
       src.contains("type != \"chat\""))
-// Exactly two `return nil` drops inside the compactMap, plus the dedup guard.
 let bodyRange = src.range(of: "let models: [LLMModel] = parsed.data.compactMap")
 let body = bodyRange.map { String(src[$0.lowerBound...]).prefix(2600) } ?? ""
 checkEq("exactly three early exits in the filter body (policy, type, dedup)",

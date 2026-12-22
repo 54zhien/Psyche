@@ -1,28 +1,9 @@
 #!/usr/bin/env swift
-// Edge cases around a provider's context-length REJECTION, the one piece of
-// ground truth the calibrated size meter learns from.
-//
-// Guards commits:
-//   df35445ee / 9aad0ffb5  T-ctx-measure-outbound (noteContextOverflow, ratioAfterOverflow)
-//   0e0a8b339              T-ctx-valve-rearm ("a rejection spends the valve")
-//   6a3f9e0da              T-ctx-overflow-no-cross-fallback (Android twin)
-//
-//   [0] the ported functions are the production ones (text compare);
-//   [1] classification: which rejection texts count as "too many TOKENS";
-//   [2] what a misclassified byte-size rejection does to the ratio;
-//   [3] the valve across a retry — the real iOS control flow, where a
-//       rejection always ends the loop and a retry starts a NEW loop;
-//   [4] requestedTokens on real provider wordings.
-//
-// Items marked "EXPECTED TO FAIL until fixed" document real bugs found in
-// review; they are kept failing on purpose (see the report).
-//
-// Run: swift ContextOverflowRejectionEdgeTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -62,7 +43,6 @@ enum Port {
         "reduce the length of the messages", "too many tokens", "prompt is too long",
         "request too large", "exceeds the maximum", "input is too long",
         "exceeds the context window", "input exceeds the context",
-        // Anthropic: "input length and `max_tokens` exceed context limit: A + B > W"
         "exceed context limit",
         "上下文长度", "超出最大长度", "内容过长",
     ]
@@ -126,7 +106,7 @@ enum Port {
     }
 }
 
-/// `func NAME(` … its matching `}`, with `//` comments and whitespace removed.
+/// `func NAME.
 func functionText(_ name: String, in text: String) -> String? {
     guard let start = text.range(of: "func \(name)(") else { return nil }
     var depth = 0, seenBrace = false
@@ -177,7 +157,6 @@ do {
 
 print("\n══ [1] which rejections are about TOKENS ══")
 do {
-    // Real token overflows (regression anchors).
     check("Anthropic 'prompt is too long'",
           Port.isContextOverflow("[invalid_request_error] prompt is too long: 210000 tokens > 200000 maximum"))
     check("Gemini 'exceeds the maximum number of tokens'",
@@ -185,18 +164,11 @@ do {
     check("a per-minute token rate limit is not an overflow",
           !Port.isContextOverflow("[429] too many tokens per minute"))
 
-    // Anthropic's 413 is a BYTE limit on the request body (images, PDFs),
-    // not a token count; iOS formats it from the body as `[request_too_large] …`.
-    // It matches the generic "exceeds the maximum" marker; fixed by T-ctx-byte-413-not-overflow.
     check("Anthropic byte-size 413 is not a token overflow",
           !Port.isContextOverflow("[request_too_large] Request exceeds the maximum allowed number of bytes."))
 
-    // Anthropic's input + max_tokens rejection names no marker in the list,
-    // so the ratio was never raised for it (now in the list).
     check("Anthropic 'input length and max_tokens exceed context limit' is an overflow",
           Port.isContextOverflow("[invalid_request_error] input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000, decrease input length or `max_tokens` and try again"))
-    // A group-exhausted error can mix a byte-size 413 with a genuine token
-    // rejection from another member; the token one must still count.
     check("byte 413 + a real token overflow in one group error is an overflow",
           Port.isContextOverflow("A: [413] Request exceeds the maximum allowed number of bytes. B: [400] prompt is too long: 210000 tokens > 200000 maximum"))
     check("Gemini token wording is not mistaken for bytes",
@@ -207,18 +179,13 @@ do {
 
 print("\n══ [2] a byte-size rejection must not pin the ratio ══")
 do {
-    // noteContextOverflow: isContextOverflow → ratioAfterOverflow(current, lastDispatchEstimate, requestedTokens, window).
     func afterRejection(_ text: String, current: Double, estimated: Int, window: Int) -> Double {
         guard Port.isContextOverflow(text) else { return current }
         return Port.ratioAfterOverflow(current: current, estimated: estimated,
                                        requested: Port.requestedTokens(inOverflowMessage: text), window: window)
     }
-    // An image-heavy request: 60K estimated tokens on a 200K model, rejected for bytes.
     let r = afterRejection("[request_too_large] Request exceeds the maximum allowed number of bytes.",
                            current: 1.0, estimated: 60_000, window: 200_000)
-    // Today: 1.02 × 200K / 60K = 3.4 → clamped 3.0; the session is then measured at
-    // 3x, compacts at ~60K, and the in-memory ratio survives reloads (carryingOver).
-    // Fixed by T-ctx-byte-413-not-overflow.
     check("ratio unchanged after a byte-size rejection (got \(r))", r == 1.0)
     let measured = Port.calibrated(60_000, ratio: r)
     check("…so a 60K request on a 200K window is not judged over it (measured \(measured))", measured < 200_000)
@@ -228,11 +195,6 @@ do {
 
 print("\n══ [3] a rejection's spent valve must survive into the retry ══")
 do {
-    // iOS control flow (verified from source below): a context-length rejection
-    // is never retried inside the loop — it throws out of runAgentLoopCore,
-    // runAgentLoop's catch calls noteContextOverflow (which sets
-    // sentPastExtrapolatedLimitThisLoop = true), and the retry is a NEW
-    // runAgentLoopCore, whose prologue resets the flag to false.
     let catchCallsNote = vm.contains("""
             let text = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             noteContextOverflow(errorText: text, modelId: nil)
@@ -245,9 +207,6 @@ do {
           catchCallsNote && noteCallSites == 1)
     check("source: noteContextOverflow spends the valve", noteSpendsValve)
 
-    // Model one retry after a rejection. History is 120K raw, the provider counts
-    // 1.3x (156K) on a 128K window, compaction cannot shrink it (one big part in
-    // the protected tail).
     let window = 128_000, raw = 120_000
     var ratio = 1.0
     var valveUsed = false
@@ -271,16 +230,13 @@ do {
                 rejected += 1
                 ratio = Port.ratioAfterOverflow(current: ratio, estimated: raw, requested: real, window: window)
                 if noteSpendsValve { valveUsed = true }
-                return   // the rejection ends the loop (throw)
+                return
             }
         }
     }
-    attempt()                  // first send: ratio 1.0 → sent, rejected
+    attempt()
     checkEq("first attempt costs one rejection", rejected, 1)
-    attempt()                  // user taps Retry
-    // With the loop prologue resetting the flag, the retry compacts (no
-    // progress) and then fires the valve on the request the provider just
-    // rejected. EXPECTED TO FAIL until fixed.
+    attempt()
     checkEq("the retry stops instead of re-sending the rejected request", rejected, 1)
     check("source: the loop prologue does not discard a rejection's spent valve", !prologueResets)
 }
@@ -295,7 +251,6 @@ do {
             Port.requestedTokens(inOverflowMessage: "maximum context length is 128,000 tokens, you requested 131,072 tokens"), 131_072)
     checkEq("no number → nil",
             Port.requestedTokens(inOverflowMessage: "Your input exceeds the context window of this model"), nil)
-    // A request id's digit run is huge; ratioAfterOverflow's plausibility band rejects it.
     let idOnly = Port.requestedTokens(inOverflowMessage: "prompt is too long (request req_20260923123456789)")
     let r = Port.ratioAfterOverflow(current: 1.1, estimated: 100_000, requested: idOnly, window: 128_000)
     check("an implausible stated count falls back to the window (ratio \(r))", abs(r - 1.3056) < 0.001)

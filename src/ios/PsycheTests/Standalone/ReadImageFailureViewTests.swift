@@ -1,21 +1,4 @@
 #!/usr/bin/env swift
-// [T-batch-read-after-write] [T-readimage-fail-visible] read_image failed on
-// device (2026-10-06 13:32:04, q-1.png, 0.0s) and the detail sheet showed only
-// "Reading image /var/psyche/workspace/tool_guide/q-1.png..." in bare text.
-//   - Cause: the model sent `shell_execute` (renders q-1.png) and
-//     `read_image q-1.png` in ONE batch; every call of a batch started at
-//     once, so the read ran 15 ms in, before the file existed.
-//   - The failure path never wrote its error into the block, so the sheet kept
-//     the progress line; and read_image without an image fell through to the
-//     generic text view, which has no card.
-//
-//   [1] BatchToolOrder (BEGIN/END block), compiled as shipped.
-//   [2] readImageFailureText (BEGIN/END block), compiled as shipped.
-//   [3] Source guards: the dispatcher waits for earlier writers before a
-//       reader, the failure writes the block content, the sheet renders the
-//       framed card in the live / snapshot / fallback paths.
-//
-// Run: swift ReadImageFailureViewTests.swift
 import Foundation
 
 var failures = 0

@@ -1,9 +1,6 @@
 //
 //  SessionsOffloadBridge.swift
-//  PsycheApp
-//
-//  Swift bridge for psyche-sessions-cli offload.
-//  Provides synchronous @objc entry points that query ChatStore.
+//  Psyche
 //
 
 import Foundation
@@ -14,9 +11,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - List / Search Sessions
 
-    /// Query sessions with optional filters. Returns NSDictionary with "sessions" array.
-    /// Thread-safe: uses Task.detached to call ChatStore actor, blocks caller until done.
-    /// Call from any thread EXCEPT main (semaphore would deadlock main).
+    /// Query sessions with optional filters.
     @objc public static func querySessions(
         sessionIds: [String]?,
         keywords: [String]?,
@@ -24,8 +19,6 @@ private let logger = AppLogger(category: "SessionsOffload")
         endDate: Date?,
         limit: Int
     ) -> NSDictionary {
-        // ChatStore is an actor — bridge into async via semaphore + Task.detached.
-        // Called from the iSH guest thread (never main), so blocking is safe.
         let sem = DispatchSemaphore(value: 0)
         var result: [[String: Any]] = []
 
@@ -65,7 +58,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - Search Messages
 
-    /// Search messages across sessions by keywords. Returns NSDictionary with "messages" array.
+    /// Search messages across sessions by keywords.
     @objc public static func searchMessages(
         sessionIds: [String]?,
         keywords: [String],
@@ -89,10 +82,6 @@ private let logger = AppLogger(category: "SessionsOffload")
             dateFmt.dateFormat = "yyyy-MM-dd HH:mm"
 
             result = matches.map { m in
-                // [T-search-cli-title] session_title mirrors SessionList row's
-                // `session.title ?? "Untitled"` fallback so CLI users can
-                // identify a hit's conversation by name instead of having to
-                // cross-reference the raw UUID against `list`.
                 [
                     "session_id": m.sessionId,
                     "session_title": m.sessionTitle ?? "Untitled",
@@ -114,21 +103,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - Load Messages by Session ID
 
-    /// Load a page of messages for a specific session. Returns NSDictionary with "messages" array and pagination info.
-    /// `full` switches the per-message text cap from 1000 to 50000 chars; messages whose
-    /// stored text exceeds the cap are still truncated and marked with "truncated": true.
-    /// [T-sessions-cli-messages-date-filter] (GH#200) `startDate`/`endDate`
-    /// forward the CLI's `--start`/`--end` down to ChatStore. They were absent
-    /// from this signature entirely, which is why the ObjC layer had nothing to
-    /// pass and the flags were silently dropped.
-    ///
-    /// [T-sessions-cli-tool-calls] `tools` adds `tool_calls` / `tool_results`
-    /// arrays to each message: the exact tool name, the full input JSON (as a
-    /// string, e.g. the real shell command) and the full output, each capped at
-    /// the same per-field `max_chars` as `text`. Purely additive: with
-    /// `tools == false` the output has exactly the previous keys and values
-    /// (the envelope's `tools` key is only added when it is true), and with it
-    /// on every pre-existing field keeps its name, type and meaning.
+    /// Load a page of messages for a specific session.
     @objc public static func loadMessages(
         sessionId: String,
         offset: Int,
@@ -153,8 +128,6 @@ private let logger = AppLogger(category: "SessionsOffload")
                 endDate: endDate,
                 includeTools: tools
             )
-            // Counted over the SAME range so `total` describes the filtered set
-            // the caller is paging through, not the whole session.
             totalCount = await ChatStore.shared.messageCount(sessionId: sessionId,
                                                              startDate: startDate,
                                                              endDate: endDate)
@@ -207,8 +180,6 @@ private let logger = AppLogger(category: "SessionsOffload")
             "count": result.count,
             "messages": result,
         ]
-        // Only present when asked for, so the default output keeps exactly
-        // its previous key set.
         if tools { envelope["tools"] = true }
         return envelope as NSDictionary
     }
@@ -216,7 +187,6 @@ private let logger = AppLogger(category: "SessionsOffload")
     // MARK: - Shared helpers
 
     /// Resolve a binding source to a readable model display name.
-    /// Returns nil when no matching entry is found.
     @MainActor
     private static func resolveBindingModelName(_ binding: SessionModelBinding) -> String? {
         let store = ProviderConfigStore.shared
@@ -229,7 +199,6 @@ private let logger = AppLogger(category: "SessionsOffload")
     }
 
     /// Wait for `vm.isProcessing` to flip to false OR a timeout to elapse.
-    /// Returns true if completed, false if timed out.
     @MainActor
     private static func waitForCompletion(vm: AIChatViewModel, timeoutSeconds: Int) async -> Bool {
         let effective = max(timeoutSeconds > 0 ? timeoutSeconds : 120, 1)
@@ -251,7 +220,6 @@ private let logger = AppLogger(category: "SessionsOffload")
     }
 
     /// Load attachment files from disk and stage them on the VM.
-    /// Returns the number of attachments successfully added.
     @MainActor
     private static func stageAttachments(paths: [String], on vm: AIChatViewModel) -> Int {
         var added = 0
@@ -269,29 +237,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - Send Prompt
 
-    /// Send a prompt to a new or existing session.
-    /// - Parameters:
-    ///   - sessionId: nil → create a new session; non-nil → follow up an existing session.
-    ///   - prompt: User message text.
-    ///   - attachmentPaths: Absolute file paths to attach. Bridge reads bytes itself.
-    ///   - modelEntryId: nil → leave the resolver alone (uses Agent Loop default).
-    ///                   non-nil → install a session-level directEntry binding before send().
-    ///   - source: Written to `vm.sessionSource` on new sessions (e.g. "cli").
-    ///
-    /// Returns immediately once the prompt has been dispatched. `status` is
-    /// the truthful outcome of `submitProgrammaticPrompt`: "Running" (a new
-    /// loop started), "Queued" (the session was busy — the prompt runs as a
-    /// fresh turn when its loop ends), or ok:false with `error` when the vm
-    /// declined it. The caller polls via `getSessionStatus` — the prior
-    /// `--wait` / `--timeout` blocking mode was removed because the iSH
-    /// shell is single-threaded and blocking it deadlocked agent loops that
-    /// dispatched prompts then tried to do further work.
-    ///
-    /// [T-p0-programmatic-prompt] This used to do `vm.inputText = prompt;
-    /// vm.send()` and answer `ok: true, status: Running` unconditionally.
-    /// `send()` silently returns while `isProcessing` is true, so a send into
-    /// a busy session — including an agent sending to ITSELF from a
-    /// shell_execute — reported success and did nothing.
+    /// Send a prompt to a new or existing session. - Parameters.
     @objc public static func sendPrompt(
         sessionId: String?,
         prompt: String,
@@ -303,7 +249,6 @@ private let logger = AppLogger(category: "SessionsOffload")
         var output: [String: Any] = [:]
 
         Task { @MainActor in
-            // Resolve / create the VM.
             let vm: AIChatViewModel
             let isNew: Bool
             if let sid = sessionId, !sid.isEmpty {
@@ -327,7 +272,6 @@ private let logger = AppLogger(category: "SessionsOffload")
                 return
             }
 
-            // Apply model override if requested.
             if let entryId = modelEntryId, !entryId.isEmpty {
                 let store = ProviderConfigStore.shared
                 guard store.entry(for: entryId) != nil else {
@@ -346,13 +290,10 @@ private let logger = AppLogger(category: "SessionsOffload")
                 store.setBinding(binding, for: sid)
             }
 
-            // Attachments.
             _ = stageAttachments(paths: attachmentPaths, on: vm)
 
-            // Send through the one programmatic channel.
             let outcome = vm.submitProgrammaticPrompt(prompt, origin: .cli, silent: true)
 
-            // Resolve model name for the response.
             var modelName = vm.selectedModel.displayName
             if let binding = ProviderConfigStore.shared.binding(for: sid),
                let resolved = resolveBindingModelName(binding) {
@@ -393,18 +334,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - Retry Message
 
-    /// Retry (re-run) from a specific user message in an existing session.
-    /// - Parameters:
-    ///   - sessionId: Session to operate on.
-    ///   - messageId: nil → retry from last user message; non-nil → match by UUID string.
-    ///   - attachmentPaths: Non-empty replaces original attachments; empty preserves them.
-    ///
-    /// Always returns immediately with status "Retrying" once the retry has
-    /// been dispatched. The 30-second pre-dispatch wait on the existing
-    /// `isProcessing` flag is preserved — that's a guard against racing an
-    /// active stream, not a `--wait` blocking mode. The post-dispatch
-    /// blocking behavior was removed for the same single-threaded-shell
-    /// reason as `sendPrompt`.
+    /// Retry (re-run) from a specific user message in an existing session. - Parameters.
     @objc public static func retryMessage(
         sessionId: String,
         messageId: String?,
@@ -417,13 +347,10 @@ private let logger = AppLogger(category: "SessionsOffload")
             let (vm, fresh) = ViewModelCache.shared.getOrCreate(for: sessionId)
             if fresh { await vm.loadSession() }
 
-            // If a prior run is still in flight, wait briefly (capped at 30s)
-            // so retry doesn't race the active stream.
             if vm.isProcessing {
                 _ = await waitForCompletion(vm: vm, timeoutSeconds: 30)
             }
 
-            // Locate the target user message.
             let target: ChatMessage?
             if let mid = messageId, !mid.isEmpty {
                 target = vm.messages.first { $0.role == .user && $0.id.uuidString == mid }
@@ -440,7 +367,6 @@ private let logger = AppLogger(category: "SessionsOffload")
                 return
             }
 
-            // Build replacement attachments (mirror RetryRunIntent's stage-then-detach pattern).
             var replacementAttachments: [InputAttachment]? = nil
             if !attachmentPaths.isEmpty {
                 let countBefore = vm.attachments.count
@@ -453,7 +379,6 @@ private let logger = AppLogger(category: "SessionsOffload")
 
             vm.retryFromMessage(targetMessage.id, replacementAttachments: replacementAttachments)
 
-            // Resolve model name.
             var modelName = vm.selectedModel.displayName
             if let binding = ProviderConfigStore.shared.binding(for: sessionId),
                let resolved = resolveBindingModelName(binding) {
@@ -478,12 +403,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - Open Session (navigate UI to a given session)
 
-    /// Routes the app UI to the given session, mirroring what
-    /// `psyche://sessions/<id>` does. Validates that the session exists
-    /// (via ChatStore) before posting the open-session notification so
-    /// a typo from the CLI doesn't leave the user staring at a stale
-    /// navigation. Returns immediately — UI navigation happens on the
-    /// main actor on the next runloop.
+    /// Routes the app UI to the given session, mirroring what `psyche://sessions/<id>` does.
     @objc public static func openSession(sessionId: String) -> NSDictionary {
         let sem = DispatchSemaphore(value: 0)
         var output: [String: Any] = [:]
@@ -521,9 +441,7 @@ private let logger = AppLogger(category: "SessionsOffload")
 
     // MARK: - Get Session Status
 
-    /// [T-subagent-termination] Last assistant text and last tool call of a
-    /// stored transcript. Tool results travel in user rows; the tool's name is
-    /// on the assistant row that called it.
+    /// Last assistant text and last tool call of a stored transcript.
     static func lastActivity(in raws: [RawMessage]) -> (message: String, tool: (name: String, status: String, result: String)?) {
         var message = ""
         for raw in raws.reversed() where raw.role == .assistant && !raw.isInternalBridge {
@@ -550,17 +468,14 @@ private let logger = AppLogger(category: "SessionsOffload")
         return (message, nil)
     }
 
-    /// Query session status — works whether or not the VM is in cache.
+    /// Query session status - works whether or not the VM is in cache.
     @objc public static func getSessionStatus(sessionId: String) -> NSDictionary {
         let sem = DispatchSemaphore(value: 0)
         var output: [String: Any] = [:]
 
         Task { @MainActor in
-            // SessionActivityTracker is the authoritative is-running signal —
-            // VM may have been evicted from cache but the tracker survives.
             let isRunning = SessionActivityTracker.shared.isActive(sessionId)
 
-            // Pull canonical session metadata from the DB.
             let session = await ChatStore.shared.getSession(sessionId)
             guard let session else {
                 output = [
@@ -572,14 +487,12 @@ private let logger = AppLogger(category: "SessionsOffload")
                 return
             }
 
-            // Resolve model display name via the session binding.
             var modelName = session.modelId
             if let binding = ProviderConfigStore.shared.binding(for: sessionId),
                let resolved = resolveBindingModelName(binding) {
                 modelName = resolved
             }
 
-            // lastMessage / lastTool: prefer live VM when cached, fall back to DB.
             var lastMessage = session.lastMessage ?? ""
             var lastTool = ""
             var lastToolStatus = ""
@@ -606,11 +519,6 @@ private let logger = AppLogger(category: "SessionsOffload")
                     lastToolResult = snap.summary
                 }
             }
-            // [T-subagent-termination] `getSession` does not select the last
-            // message, so with the VM evicted (any session not opened since
-            // launch) both fields used to come back "" - 68 of 72 sub agent
-            // sessions in the 2026-10-04 field report, normal endings
-            // included. Read them from the stored transcript instead.
             if lastMessage.isEmpty || lastTool.isEmpty {
                 let fromDB = Self.lastActivity(in: await ChatStore.shared.loadMessages(sessionId: sessionId))
                 if lastMessage.isEmpty { lastMessage = fromDB.message }
@@ -621,9 +529,6 @@ private let logger = AppLogger(category: "SessionsOffload")
                 }
             }
 
-            // [T-subagent-termination] How a sub agent run ended. A record still
-            // `running` with nothing alive behind it is reported (and stored) as
-            // `interrupted`.
             let jobAlive = AgentJobRegistry.shared.list().contains {
                 $0.runSessionId == sessionId && ($0.state == .running || $0.state == .pending)
             }
@@ -644,8 +549,6 @@ private let logger = AppLogger(category: "SessionsOffload")
                 "updated_at": dateFmt.string(from: session.updatedAt),
             ]
             if !lastToolStatus.isEmpty { data["last_tool_status"] = lastToolStatus }
-            // The last tool's result, summarised - what to read when the run
-            // ended without a final message.
             if !lastToolResult.isEmpty { data["last_tool_result"] = lastToolResult }
             if let parent = session.parentSessionId { data["parent_session_id"] = parent }
             if let termination {

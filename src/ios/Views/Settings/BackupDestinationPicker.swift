@@ -3,19 +3,6 @@ import SwiftUI
 private let logger = AppLogger(category: "Backup")
 
 /// Choose where backups go.
-///
-/// Replaces the earlier pair of buttons ("Add Folder…" / "Add Server…"), which
-/// asked the user to pick a MECHANISM before they knew what was on offer — and
-/// hid servers they had already configured behind the wrong one of the two.
-///
-/// This shows, in one place:
-///   1. servers already set up — the common case is reusing one, not making
-///      another
-///   2. add a new server (SMB / WebDAV / SFTP / S3 / FTP)
-///   3. add a local or Files-connected folder
-///
-/// Saved servers come first deliberately: someone who typed in a NAS address
-/// once should not have to re-enter it to point a second backup at it.
 struct BackupDestinationPicker: View {
 
     /// Called after anything is added or selected, so the caller can refresh.
@@ -142,9 +129,6 @@ struct BackupDestinationPicker: View {
                     }
                 }
                 .swipeActions(edge: .trailing) {
-                    // Drops it from the destination list only — the mount
-                    // itself may also be in use by the agent, and removing
-                    // that from a backup screen would be a surprise.
                     Button(role: .destructive) {
                         BackupDestinations.forget(f.id)
                         reload()
@@ -186,8 +170,6 @@ struct BackupDestinationPicker: View {
                     icon("folder.badge.plus", .indigo)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Add Folder…").foregroundStyle(.primary)
-                        // Names both cases, because "folder" alone reads as
-                        // on-device only and hides the more useful half.
                         Text("On this iPhone, iCloud Drive, or a server connected in Files")
                             .font(.caption)
                             .foregroundStyle(.secondary)

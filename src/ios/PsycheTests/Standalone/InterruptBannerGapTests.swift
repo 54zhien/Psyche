@@ -1,26 +1,4 @@
 #!/usr/bin/env swift
-// [T-interrupt-banner-gap] Session "产品官方X账号注册指南" (2026-10-08 11:11):
-// after Stop, the "Interrupted — tap Resume" banner sat ~2pt under the
-// next-step (user_ask) card above it; after reopening the session the gap was
-// the normal ~10pt (8pt itemSpacing + the footer's 2pt padding), the same as
-// every other pair of rows.
-//
-// The footer's "hug" policy (no itemSpacing above a quiet meta/usage footer,
-// full itemSpacing above a prominent one — typing row, error, resume banner)
-// was written only by the snapshot seed loop. The log shows the order:
-//   11:11:36.161 footer-shape active true→false   (turn ends)
-//   11:11:36.176 [footer] prominent=false + SKIP (items unchanged)
-//   11:11:36.538 Case 1 (tool cancel) … canResume=true
-//   11:11:36.570 footer-shape changed — height caches dropped, NO apply
-// so the banner kept the quiet-footer policy until a fresh apply on reopen
-// (`[footer] idx=136 seeded=48 prominent=true`).
-//
-// Source guards:
-//   - one prominence function, used by the snapshot seed and updateBridge
-//   - a footer shape flip re-applies the policy and re-lays out on change
-//   - setFooterHug reports a change against the layout's default (hug)
-//
-// Run: swift InterruptBannerGapTests.swift
 import Foundation
 
 var failures = 0

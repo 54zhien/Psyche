@@ -1,16 +1,13 @@
 //
 //  SkillsManagementView.swift
-//  PsycheApp
-//
-//  Settings-level skill management: list, import, edit, delete.
+//  Psyche
 //
 
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Sort options for the skills list. Mirrors the file browser's sort menu
-/// (FileSortKey) with the two keys that make sense for skills.
+/// Sort options for the skills list.
 enum SkillSortKey: String, CaseIterable, Identifiable {
     case name
     case modified
@@ -35,9 +32,8 @@ struct SkillsManagementView: View {
     @State private var toastMessage: String?
     /// Bumped per toast so an older toast's timer cannot clear a newer one.
     @State private var toastToken = 0
-    /// Subscribed mirror of `SyncV2Bootstrap.isEnabled` so the
-    /// Force-iCloud-Sync menu entry shows / hides reactively when
-    /// the user flips the toggle in Settings.
+    /// Subscribed mirror of `SyncV2Bootstrap.isEnabled` so the Force-iCloud-Sync menu entry shows / hides
+    /// reactively when the user flips the toggle in Settings.
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage("skillsList.sortKey") private var sortKeyRaw: String = SkillSortKey.name.rawValue
     @AppStorage("skillsList.sortAscending") private var sortAscending: Bool = true
@@ -132,8 +128,6 @@ struct SkillsManagementView: View {
         .onAppear { store.reload() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // Sort menu — same structure as the file browser's (sort-key
-                // picker + direction toggle), persisted via AppStorage.
                 Menu {
                     Picker(selection: $sortKeyRaw) {
                         ForEach(SkillSortKey.allCases) { key in
@@ -167,9 +161,6 @@ struct SkillsManagementView: View {
                     } label: {
                         PsycheLabel(AppLocalized("Psyche Skills"), icon: .globe)
                     }
-                    // Skill iCloud sync is wired through SyncV2; hide the
-                    // force-sync entry entirely when the user has the
-                    // feature off in Settings (no-op otherwise).
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
                         Button {
@@ -244,9 +235,7 @@ struct SkillsManagementView: View {
 
 // MARK: - Copy Source URL
 
-/// [T-skill-copy-source-url] Long-press "Copy Source URL" for a skill that was
-/// installed from a URL. With no URL the view is returned untouched — no empty
-/// context menu, so tap / swipe-to-delete / toggle behave exactly as before.
+/// Long-press "Copy Source URL" for a skill that was installed from a URL.
 struct SkillSourceURLContextMenu: ViewModifier {
     let url: String?
     /// Menu title; the in-chat MCP detail reuses this for "Copy URL".
@@ -421,7 +410,7 @@ private struct ImportSkillSheet: View {
                 case .paste:
                     _ = try SkillStore.shared.importSkill(content: pastedContent, source: .file)
                 case .file:
-                    break // handled by file picker
+                    break
                 }
                 dismiss()
             } catch {
@@ -445,7 +434,6 @@ private struct SkillFileDocumentPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         var types: [UTType] = [.plainText, .zip]
-        // .skill files are zip archives with a custom extension
         if let skillType = UTType(filenameExtension: "skill", conformingTo: .zip) {
             types.append(skillType)
         }
@@ -469,7 +457,6 @@ private struct SkillFileDocumentPicker: UIViewControllerRepresentable {
 
             let ext = url.pathExtension.lowercased()
             if ext == "zip" || ext == "skill" {
-                // Copy to temp so we can access after security scope ends
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
                 try? FileManager.default.removeItem(at: tmp)
                 if let _ = try? FileManager.default.copyItem(at: url, to: tmp) {
@@ -484,12 +471,8 @@ private struct SkillFileDocumentPicker: UIViewControllerRepresentable {
 
 // MARK: - Settings-style row icon
 
-/// A circular colored badge with a white SF Symbol centered inside, used for
-/// the skill detail action rows instead of a bare tinted glyph.
-/// [T-skill-detail-icons][T-skill-icon-circular] Spec is copied VERBATIM from
-/// the main Settings page rows (ContentView Agent Runtime / Appearance
-/// sections): 9pt default-weight white glyph in a 21×21 colored circle —
-/// keep the two surfaces identical; don't retune one without the other.
+/// A circular colored badge with a white SF Symbol centered inside, used for the skill detail action
+/// rows instead of a bare tinted glyph.
 private struct SettingsActionIcon: View {
     let systemImage: String
     let tint: PsycheCategoryTint
@@ -518,17 +501,15 @@ private struct SkillDetailView: View {
     @State private var showSourceURLCopied = false
     @State private var showDeleteConfirm = false
     @Environment(\.dismiss) private var dismiss
-    /// Mirrors `SyncV2Bootstrap.isEnabled` so the per-skill Force iCloud
-    /// Sync button shows / hides reactively when the user flips the
-    /// iCloud Sync toggle in Settings. Same gating predicate used by
-    /// the parent SkillsManagementView plus-menu (commit 47fd61ef).
+    /// Mirrors `SyncV2Bootstrap.isEnabled` so the per-skill Force iCloud Sync button shows / hides
+    /// reactively when the user flips the iCloud Sync toggle in Settings.
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
 
     private var skill: Skill? {
         store.skills.first(where: { $0.id == skillId })
     }
 
-    /// First 5 non-empty lines of the skill body (frontmatter already stripped)
+    /// First 5 non-empty lines of the skill body (frontmatter already stripped).
     private var bodyPreview: String {
         guard let skill else { return "" }
         let nonEmpty = skill.body
@@ -576,7 +557,6 @@ private struct SkillDetailView: View {
     var body: some View {
         List {
             if let skill {
-                // ── Meta ──────────────────────────────────────────────
                 Section {
                     HStack {
                         Text(AppLocalized("Name"))
@@ -638,9 +618,6 @@ private struct SkillDetailView: View {
                         }
                     }
                     .psycheSettingsFlatRow()
-                    // [T-skill-copy-source-url] Long-press the Source row; the
-                    // URL itself is truncated to one line, so copying is the
-                    // only way to get all of it.
                     .modifier(SkillSourceURLContextMenu(url: skill.importSource.copyableURL) {
                         withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
                             showSourceURLCopied = true
@@ -658,7 +635,6 @@ private struct SkillDetailView: View {
                     .psycheSettingsFlatRow()
                 }
 
-                // ── Update actions ────────────────────────────────────
                 Section {
                     if case .url = skill.importSource {
                         Button { updateFromURL() } label: {
@@ -722,10 +698,6 @@ private struct SkillDetailView: View {
                     .buttonStyle(PsychePressableButtonStyle())
                     .psycheSettingsFlatRow()
 
-                    // Same iCloud-toggle gate the parent SkillsManagementView
-                    // plus-menu uses (47fd61ef). Hide the button outright
-                    // when iCloud sync is disabled — the action would no-op
-                    // (markDirty + scheduleSend on a disabled engine).
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Button {
                             store.forceMarkDirty(skillId)
@@ -754,7 +726,6 @@ private struct SkillDetailView: View {
                     }
                 }
 
-                // ── Body preview ──────────────────────────────────────
                 if !bodyPreview.isEmpty {
                     Section {
                         Text(bodyPreview)
@@ -768,7 +739,6 @@ private struct SkillDetailView: View {
                     }
                 }
 
-                // ── File list ─────────────────────────────────────────
                 Section {
                     ForEach(skillFiles, id: \.self) { relativePath in
                         NavigationLink {
@@ -798,7 +768,6 @@ private struct SkillDetailView: View {
                     }
                 }
 
-                // ── Delete ───────────────────────────────────────────
                 Section {
                     Button(role: .destructive) {
                         showDeleteConfirm = true
@@ -919,22 +888,10 @@ private struct SkillDetailView: View {
     }
 
     private func cleanupShareZip() {
-        // [T-mac-share-save-race] Do NOT delete the exported zip here. On Mac
-        // (Designed for iPad) the share popover closes — firing BOTH this
-        // sheet-dismiss path and completionWithItemsHandler — BEFORE the
-        // out-of-process "Save" folder panel / "Copy" file-promise consumer
-        // has actually read the file. Deleting on dismissal raced that
-        // consumer: the user picked a folder and nothing landed (and pasting
-        // into a mounted folder failed), intermittently — small zips
-        // sometimes won the race. Exports live in per-share directories
-        // under tmp/ and are swept by sweepStaleSkillExports() after 24h
-        // (plus the system's own tmp purge), so nothing leaks.
         shareZipURL = nil
     }
 
-    /// [T-mac-share-save-race] Remove skill-export tmp directories older than
-    /// 24h. Called before each new export — by then any pending Save/Copy/
-    /// AirDrop consumer of an old export has long finished.
+    /// Remove skill-export tmp directories older than 24h.
     private static func sweepStaleSkillExports() {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
@@ -956,12 +913,8 @@ private struct SkillDetailView: View {
         let skillDir = store.skillDirectoryURL(for: skill.id)
         let fm = FileManager.default
         Self.sweepStaleSkillExports()
-        // [T-mac-share-save-race] Unique per-export directory so consecutive
-        // shares of the same skill never overwrite/delete a zip an earlier
-        // share's consumer might still be reading.
         let exportDir = fm.temporaryDirectory
             .appendingPathComponent("skill-export-\(UUID().uuidString)", isDirectory: true)
-        // Sanitize the name for a filesystem-safe, single-component zip name.
         let safeName = skill.name
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
@@ -976,8 +929,6 @@ private struct SkillDetailView: View {
         do {
             let coordinator = NSFileCoordinator()
             var error: NSError?
-            // Surface a copy failure instead of swallowing it with `try?` — a
-            // missing/empty zip is exactly what produced the empty save.
             var copyError: Error?
             coordinator.coordinate(readingItemAt: skillDir, options: [.forUploading], error: &error) { tempZipURL in
                 do {
@@ -988,8 +939,6 @@ private struct SkillDetailView: View {
             }
             if let error { throw error }
             if let copyError { throw copyError }
-            // Verify the zip materialized and is non-empty before presenting
-            // the share sheet, so we never vend an empty file.
             let attrs = try FileManager.default.attributesOfItem(atPath: zipURL.path)
             let size = (attrs[.size] as? Int64) ?? 0
             guard size > 0 else {
@@ -1097,7 +1046,6 @@ struct PsycheSkillsBrowserView: View {
                 SkillBrowserWebView(coordinator: coordinator)
                     .ignoresSafeArea(edges: .bottom)
 
-                // HUD overlay
                 if coordinator.hudState != .hidden {
                     VStack {
                         Spacer()
@@ -1194,12 +1142,10 @@ private class SkillBrowserCoordinator: ObservableObject {
 
     private func isSkillDirectoryURL(_ url: URL) -> Bool {
         let s = url.absoluteString
-        guard s.contains("github.com") else { return true } // Non-GitHub, let it try
+        guard s.contains("github.com") else { return true }
         if s.hasSuffix("SKILL.md") { return true }
-        // Must contain /tree/ or /blob/ with a path after the branch name
         let pattern = #"github\.com/[^/]+/[^/]+/(tree|blob)/[^/]+/.+"#
         if s.range(of: pattern, options: .regularExpression) != nil { return true }
-        // Reject known non-skill pages
         let nonSkill = ["/issues", "/pulls", "/pull/", "/actions", "/settings", "/wiki"]
         if nonSkill.contains(where: { s.contains($0) }) { return false }
         return false
@@ -1209,7 +1155,6 @@ private class SkillBrowserCoordinator: ObservableObject {
         guard let url = currentURL else { return }
         let urlString = url.absoluteString
 
-        // Check if URL points to a specific skill directory
         if !isSkillDirectoryURL(url) {
             hudState = .hint(AppLocalized("Select a skill folder first"))
             Task {
@@ -1223,10 +1168,8 @@ private class SkillBrowserCoordinator: ObservableObject {
 
         Task {
             do {
-                // Download and parse first to get the real skill name
                 let preflight = try await SkillStore.shared.preflightGitHubImport(urlString: urlString)
 
-                // Check if skill already exists
                 if SkillStore.shared.skills.contains(where: { $0.id == preflight.id }) {
                     hudState = .hidden
                     pendingImportURL = urlString
@@ -1236,7 +1179,6 @@ private class SkillBrowserCoordinator: ObservableObject {
                     return
                 }
 
-                // No conflict — import directly
                 let skill = try await SkillStore.shared.commitGitHubImport(urlString: urlString, content: preflight.content)
                 hudState = .success(skill.name)
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -1273,12 +1215,10 @@ private struct SkillBrowserWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        // Use mobile UA so GitHub serves mobile-friendly pages with standard URL routing
         config.applicationNameForUserAgent = "PsycheApp Mobile Safari"
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
         webView.allowsBackForwardNavigationGestures = true
-        // KVO to track URL changes (GitHub SPA uses pushState)
         context.coordinator.observe(webView)
         if let url = URL(string: "https://github.com/54zhien/Psyche") {
             webView.load(URLRequest(url: url))
@@ -1312,25 +1252,14 @@ private struct SkillBrowserWebView: UIViewRepresentable {
 
 // MARK: - File Activity Item Source
 
-/// Vends a local file (e.g. an exported skill `.zip`) to the share sheet with
-/// its concrete file URL **and** UTI declared up front.
-///
-/// Passing a bare `URL` to `UIActivityViewController` makes "Save to Files" on
-/// iPad try to fetch the file through a file-provider domain — which fails for
-/// an app-`tmp/` URL (`error fetching file provider domain … (null)`), and the
-/// archive UTI isn't handled by the pasteboard fallback (`CopyToPasteboard:
-/// Not handling archive UTI`), so the picker saved an empty file. Declaring the
-/// item as a file with `dataTypeIdentifierForActivityType` = the file's UTI
-/// (`public.zip`) lets the document picker copy the real bytes to the chosen
-/// destination. [T-ios-ipad-skill-export-file-empty-save]
+/// Vends a local file (e.g. an exported skill `.zip`) to the share sheet with its concrete file URL
+/// **and** UTI declared up front.
 private final class FileActivityItemSource: NSObject, UIActivityItemSource {
     private let fileURL: URL
     private let typeIdentifier: String
 
     init(fileURL: URL) {
         self.fileURL = fileURL
-        // Resolve a concrete UTI from the extension; fall back to public.zip
-        // (skill exports are always zip archives) then public.data.
         let ext = fileURL.pathExtension
         let resolved = UTType(filenameExtension: ext)
             ?? (ext.lowercased() == "skill" ? UTType.zip : nil)
@@ -1366,8 +1295,6 @@ private struct ActivityView: UIViewControllerRepresentable {
     var onDismiss: (() -> Void)?
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        // Wrap file URLs in a FileActivityItemSource so "Save to Files" gets a
-        // declared UTI and copies the real bytes (fixes empty saves on iPad).
         let items: [Any] = activityItems.map { item in
             if let url = item as? URL, url.isFileURL {
                 return FileActivityItemSource(fileURL: url)

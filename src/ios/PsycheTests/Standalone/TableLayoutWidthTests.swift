@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [T-table-layout-true-width] A markdown table must be laid out for the width it
-// renders at, and a cell height measured with one table layout must never be
-// seeded onto another.
-//
-// Report (2026-09-29, session 7976E595): a reply with a 4-row, 3-column table
-// had its last lines drawn under the next user bubble. The device log showed
-// the cell self-size at 1690pt while the precalc for the same content read
-// 1742pt, and the memo key ended in `:r0` (tables were not in the render
-// signal). The screenshot's line breaks showed the table planned with 280pt
-// columns, i.e. for ~401pt, although its text column is 369pt (258pt columns).
-// SwiftUI measures every markdown cell at the inner 370pt and the outer 402pt
-// width ([JitterFix]); the outer probe persisted a 401pt layout and the old
-// "reuse any cached layout within 25%" rule served it at 369pt.
-//
-// [1] compiles the real `TableLayoutWidthCache` and `TableColumnPlanner` blocks
-// out of Views/Chat/Markdown/Attachments/Table/TableLayoutPlanning.swift and
-// checks the reuse rule, the per-width
-// cache and why 32pt matters; [2] pins the wiring in the shipping sources.
-//
-// Run: swift TableLayoutWidthTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

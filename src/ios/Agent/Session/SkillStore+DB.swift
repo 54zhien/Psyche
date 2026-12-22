@@ -1,8 +1,6 @@
 //
 //  SkillStore+DB.swift
-//  PsycheApp
-//
-//  SQLite storage for SkillStore (split from SkillStore.swift).
+//  Psyche
 //
 
 import Foundation
@@ -44,10 +42,10 @@ extension SkillStore {
         migrateAddUseCount()
     }
 
-    /// Add use_count column if it doesn't exist (migration).
+    /// Add use_count column if it does not exist (migration).
     private func migrateAddUseCount() {
         let sql = "ALTER TABLE skills ADD COLUMN use_count REAL NOT NULL DEFAULT 0"
-        sqlite3_exec(db, sql, nil, nil, nil) // silently fails if column already exists
+        sqlite3_exec(db, sql, nil, nil, nil)
     }
 
     // MARK: - DB Operations
@@ -57,7 +55,6 @@ extension SkillStore {
     func dbInsertSkill(id: String, name: String, description: String, version: String,
                                importSource: SkillImportSource, isEnabled: Bool,
                                installedAt: Date, updatedAt: Date) {
-        // Use INSERT … ON CONFLICT to preserve use_count (local-only, not synced).
         let sql = """
         INSERT INTO skills (id, name, description, version, import_source, is_enabled, installed_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -99,7 +96,6 @@ extension SkillStore {
     }
 
     /// Bump only the updatedAt timestamp (in-memory + DB) without changing other metadata.
-    /// Called by CloudSyncEngine when filesystem files are newer than the DB timestamp.
     func bumpUpdatedAt(skillId: String, to date: Date) {
         if let idx = skills.firstIndex(where: { $0.id == skillId }) {
             skills[idx].updatedAt = date
@@ -131,7 +127,6 @@ extension SkillStore {
         sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, Self.SQLITE_TRANSIENT_DB)
         sqlite3_step(stmt)
 
-        // Also clean session overrides
         let sql2 = "DELETE FROM session_skill_overrides WHERE skill_id = ?"
         var stmt2: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql2, -1, &stmt2, nil) == SQLITE_OK else { return }

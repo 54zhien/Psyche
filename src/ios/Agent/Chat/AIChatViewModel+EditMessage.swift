@@ -1,12 +1,6 @@
 //
 //  AIChatViewModel+EditMessage.swift
-//  Psyche - chat view model (Agent/Chat)
-//
-//  AIChatViewModel, editing: append to the input text, edit / cancel editing a
-//  sent message, and locating / cutting at a user bubble (UserBubbleSpan,
-//  cutAtUserBubble) - the cut retry and edit share.
-//
-//  Map of the AIChatViewModel files: AIChatViewModel.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -21,40 +15,16 @@ import os.log
 private let logger = AppLogger(category: "AIChatVM")
 
 extension AIChatViewModel {
-    /// Append text to the chat input, separated by a single space on each side
-    /// of an existing draft so quoted snippets stay visually distinct. A
-    /// trailing space is always appended so the caret lands after a separator
-    /// when the input regains focus. Whitespace-only inserts are dropped.
-    ///
-    /// Wired up to the `chatInputAppendRequested` notification posted by the
-    /// long-press selection menu's "Add to Chat Input" action across markdown
-    /// bubbles, table cells, etc.
+    /// Append text to the chat input, separated by a single space on each side of an existing draft so
+    /// quoted snippets stay visually distinct.
     func appendToInputText(_ snippet: String) {
         let trimmed = snippet.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        // [T-ios-append-to-input-eats-draft] Trim the incoming SNIPPET only.
-        // The old code trimmed `inputText` too and assigned the trimmed copy
-        // back, so "Add to input" silently rewrote the user's existing draft:
-        // a deliberate trailing newline (paragraph break they had just typed)
-        // was swallowed and replaced by the separator space. The draft is the
-        // user's own text and must come back byte-for-byte.
-        //
-        // The emptiness test still runs on a trimmed view — a draft of only
-        // whitespace should be treated as empty rather than producing a
-        // leading blank run — but that trimmed value is used for the decision
-        // ONLY, never for the assignment.
-        // [T-selection-add-to-input-attachments] A snippet that opens or closes
-        // with a code fence must keep the fence on its own line, or the draft
-        // text glued onto it turns the block back into inline text.
         let startsWithFence = trimmed.hasPrefix("```")
         let tail = trimmed.hasSuffix("```") ? "\n" : " "
         if inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             inputText = trimmed + tail
         } else {
-            // Preserve the draft verbatim; only add a separator when it does
-            // not already end in whitespace (a trailing newline is already a
-            // separator, and appending a space after it would re-indent the
-            // new line).
             let separator: String
             if startsWithFence {
                 separator = inputText.hasSuffix("\n") ? "" : "\n"
@@ -66,8 +36,6 @@ extension AIChatViewModel {
     }
 
     /// Populate the input bar with the content of a user message for editing.
-    /// The next call to send() will truncate the conversation from this message
-    /// and re-run the agent loop with the edited content.
     func editMessage(_ messageId: UUID) {
         guard !isProcessing else { return }
         guard let idx = messages.firstIndex(where: { $0.id == messageId }),
@@ -75,33 +43,8 @@ extension AIChatViewModel {
 
         let msg = messages[idx]
 
-        // Strip <user-attached-files> XML from content to get clean user text
         let text = Self.editableText(of: msg.content)
 
-        // [T-paste-mediaref] Re-hydrate pasted content into the draft.
-        //
-        // Since the paste is stored as a `.mediaRef` and the `[Pasted#N]`
-        // literal is NOT kept in the stored `.text`, `msg.content` carries only
-        // the surrounding prose. Editing such a message would therefore drop
-        // the pasted content entirely — the user edits one sentence and
-        // silently loses the 8000 characters they pasted. Restore each ref into
-        // the buffer under a FRESH id (ids are per-vm-lifetime and the old one
-        // may now be taken) and append its literal so the placeholder chip
-        // reappears and send() can re-split it.
-        // [T-paste-mediaref] KNOWN GAP, deliberately not papered over.
-        //
-        // A paste is stored as a `.mediaRef` and its `[Pasted#N]` literal is not
-        // kept in the stored `.text`, so `msg.content` — the only thing this
-        // function can see — carries just the surrounding prose. Editing such a
-        // message therefore cannot re-hydrate the paste into the draft.
-        //
-        // ChatMessage has no link back to its RawMessage (no db id, no parts),
-        // and the candidates for guessing one are all unsound: matching "the
-        // longest history text part not in content" mis-fires on ordinary long
-        // messages, and index-mapping messages→agentHistory has no maintained
-        // correspondence. Rather than silently drop the user's pasted content
-        // or restore the wrong text, surface the gap and leave the original
-        // message intact until a real message↔parts link exists.
         if messageHasPastedRef(idx) {
             errorMessage = AppLocalized(
                 "This message contains pasted content that can't be edited yet. Send a new message instead."
@@ -114,8 +57,6 @@ extension AIChatViewModel {
         editingMessageId = msg.id
         editingOriginalText = text
 
-        // Restore attachments: convert AttachmentMeta back to InputAttachment
-        // by locating the files in the session uploads directory.
         if !msg.attachments.isEmpty, let sid = sessionId {
             let uploadsDir = Self.psycheUploadsDir(for: sid)
             var restored: [InputAttachment] = []
@@ -123,7 +64,6 @@ extension AIChatViewModel {
                 let fileName = (meta.path as NSString).lastPathComponent
                 let fileURL = uploadsDir.appendingPathComponent(fileName)
                 guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
-                // Copy to Caches so the normal send() flow works
                 let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                     .appendingPathComponent("InputAttachments")
                 try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
@@ -162,9 +102,8 @@ extension AIChatViewModel {
         editingOriginalText = nil
     }
 
-    /// A user bubble's text as the composer shows it when editing: the
-    /// `<user-attached-files>` block stripped. Shared by editMessage() and the
-    /// edit anchor check so both compare the same string.
+    /// A user bubble's text as the composer shows it when editing: the `<user-attached-files>` block
+    /// stripped.
     static func editableText(of content: String) -> String {
         guard let start = content.range(of: "<user-attached-files>") else { return content }
         let end = content.range(of: "</user-attached-files>")
@@ -173,10 +112,7 @@ extension AIChatViewModel {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// [T-bubble-span] Re-find the bubble being edited. By id first — the
-    /// stored index can shift between Edit and Send. A DB reload re-creates
-    /// rows with new ids, so the stored index is trusted only while that row
-    /// still holds the text the edit started from.
+    /// Re-find the bubble being edited.
     func resolveEditedBubbleIndex() -> Int? {
         if let id = editingMessageId, let i = messages.firstIndex(where: { $0.id == id }) {
             return i
@@ -188,16 +124,16 @@ extension AIChatViewModel {
         return nil
     }
 
-    /// [T-bubble-span] Where a user bubble lives in agentHistory.
+    /// Where a user bubble lives in agentHistory.
     enum UserBubbleSpan: Equatable {
         /// Linked by anchor: its entry is agentHistory[entry]; the bubbles at
-        /// messages[firstBubble...lastBubble] that share the anchor were merged
-        /// into that one entry by a queue drain (first == last otherwise).
+        /// messages[firstBubble...lastBubble] that share the anchor were merged into that one entry by a queue
+        /// drain (first == last otherwise).
         case linked(entry: Int, firstBubble: Int, lastBubble: Int)
         /// send() showed the bubble but has not appended its entry yet.
         case pending
-        /// No usable link: the ordinal rule (the n-th user bubble is the n-th
-        /// bubble entry). entry nil = not found.
+        /// No usable link: the ordinal rule (the n-th user bubble is the n-th bubble entry). entry nil = not
+        /// found.
         case unlinked(entry: Int?)
     }
 
@@ -254,14 +190,8 @@ extension AIChatViewModel {
     }
     // END cutPoints
 
-    /// [T-bubble-span] Cut the chat and agentHistory at the user bubble at
-    /// `idx`. keepBubble (retry) keeps the bubble and its entry — for a merged
-    /// entry, through the group's LAST bubble — and removes what follows.
-    /// Otherwise (delete, edit) the bubble and its entry go too — for a merged
-    /// entry, from the group's FIRST bubble — so the chat always shows exactly
-    /// what the model keeps. Returns the span and, for keepBubble, the index of
-    /// the kept entry (nil = pending, nothing of it in history yet).
-    /// The caller trims the DB (agentHistory.count is 1:1 with its rows).
+    /// Cut the chat and agentHistory at the user bubble at `idx`. keepBubble (retry) keeps the bubble and
+    /// its entry - for a merged entry, through the group's LAST bubble - and removes what follows.
     @discardableResult
     func cutAtUserBubble(_ idx: Int, keepBubble: Bool, site: String) -> (span: UserBubbleSpan, keptEntry: Int?) {
         let span = Self.locateUserBubble(
@@ -275,8 +205,6 @@ extension AIChatViewModel {
             logger.warning("[BubbleSpan] \(site): bubble idx=\(idx) is UNLINKED — ordinal fallback entry=\(entry.map(String.init) ?? "not found")")
         }
         if uiFrom < messages.count {
-            // A removed bubble whose send() has not landed its entry yet must
-            // not land it later, behind this cut.
             for msg in messages[uiFrom...] where msg.role == .user && msg.awaitingHistoryEntry {
                 abandonedPendingSendIds.insert(msg.id)
             }

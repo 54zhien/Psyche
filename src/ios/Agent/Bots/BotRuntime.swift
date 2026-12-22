@@ -1,18 +1,11 @@
 //
 //  BotRuntime.swift
-//  Psyche - bot execution seam (Agent/Bots)
-//
-//  One protocol every Bot run goes through, whatever executes it: the local
-//  Swift agent loop on iOS (Phase 1), the Phase 2 group-chat dispatcher, or the
-//  Phase 3 Windows `psyche-host`. Callers stream `BotRuntimeEvent` values and
-//  never learn which runtime served the turn.
+//  Psyche
 //
 
 import Foundation
 
-/// What caused a turn to run. Carried on the request so a runtime can apply
-/// the right delivery posture (a person waits; a handoff / routine is a
-/// background turn).
+/// What caused a turn to run.
 enum BotRunInitiator: String, Codable, Hashable, Sendable {
     case person
     case handoff
@@ -52,13 +45,10 @@ enum BotRuntimeEvent: Sendable {
     case cancelled
 }
 
-/// Execution seam. Implementations own their transport; the protocol only
-/// promises a streamed turn plus a way to cancel / inspect one session.
+/// Execution seam.
 @MainActor
 protocol BotRuntime: AnyObject {
-    /// "localIOS" or "remoteHost" — the registry key family this runtime
-    /// serves. Per-host remote runtimes keep this value and get a
-    /// `remoteHost:<hostId>` registry key instead.
+    /// "localIOS" or "remoteHost" - the registry key family this runtime serves.
     var targetKindKey: String { get }
 
     func sendTurn(_ request: BotTurnRequest) -> AsyncStream<BotRuntimeEvent>
@@ -66,14 +56,12 @@ protocol BotRuntime: AnyObject {
     func isRunning(sessionId: String) -> Bool
 }
 
-/// Target → runtime lookup. Local iOS is always present; remote runtimes are
-/// registered by Phase 3 as they connect.
+/// Target → runtime lookup.
 @MainActor
 final class BotRuntimeRegistry {
     static let shared = BotRuntimeRegistry()
 
-    /// Keys are "localIOS", "remoteHost:<hostId>", or the generic "remoteHost"
-    /// fallback.
+    /// Keys are "localIOS", "remoteHost:<hostId>", or the generic "remoteHost" fallback.
     private var runtimes: [String: any BotRuntime] = [:]
 
     private init() {

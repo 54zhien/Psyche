@@ -4,13 +4,6 @@ import os.log
 private let logger = AppLogger(category: "CacheKeepAlive")
 
 /// Sends lightweight warmup requests to keep Anthropic's prompt cache alive.
-///
-/// Anthropic's default cache TTL is 5 minutes. When the user pauses between
-/// interactions, the cache expires and the next request re-processes the entire
-/// context. This manager sends a `max_tokens:1` warmup request ~4 minutes after
-/// the last API call to refresh the TTL. It fires at most 2 times per idle
-/// period (total ~13 minutes of idle coverage). Skips when enhanced cache (1h
-/// TTL) is enabled or the agent is currently processing.
 @MainActor
 final class CacheKeepAliveManager {
     static let shared = CacheKeepAliveManager()
@@ -134,7 +127,6 @@ final class CacheKeepAliveManager {
                 logger.warning("🔥 cache keep-alive: LOW cache hit — cache_create(\(cacheCreate)) >= cache_read(\(cacheRead)). The prefix may have changed or cache already expired.")
             }
 
-            // Reschedule if we haven't hit the max
             if var state = sessions[sessionId], state.keepAliveCount < maxKeepAlives {
                 state.timer?.invalidate()
                 let nextFireDate = Date().addingTimeInterval(keepAliveDelay)

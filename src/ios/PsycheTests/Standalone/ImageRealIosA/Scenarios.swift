@@ -1,10 +1,8 @@
-// [T-image-real-seams] iOS-A scenarios. Every output below comes from the
-// shipping `AIChatViewModel.inlineAttachmentImage(_:ext:route:)` (compiled
-// verbatim from AIChatViewModel+Send.swift by the driver) and the real
-// `downsampledCameraJPEG` for the camera capture; nothing here re-implements
-// the pipeline. Results go to the JSON file named by argv[1].
 //
-// Guarded like Fixtures.swift; the driver's main.swift calls runScenarios().
+//  Scenarios.swift
+//  Psyche
+//
+
 #if IMAGE_REAL_IOS_A
 import Foundation
 import UIKit
@@ -39,15 +37,12 @@ func source(_ key: String, _ data: Data) {
 }
 
 func runScenarios() {
-    // S3: camera — the real downsampledCameraJPEG on a full-size capture, then
-    // the attached file through both routes.
     let capture = UIImage(cgImage: makeCGImage(w: 4032, h: 3024, pattern: .photo))
     let camera = AIChatViewModel.downsampledCameraJPEG(capture)!
     source("s3", camera)
     route("s3.send", camera, ext: "jpg", .send)
     route("s3.queue", camera, ext: "jpg", .queue)
 
-    // S4: photo-library picks (send route; queue route recorded too).
     let jpeg = encode(makeCGImage(w: 4032, h: 3024, pattern: .photo), type: .jpeg, quality: 0.9)
     let heic = encode(makeCGImage(w: 4032, h: 3024, pattern: .photo), type: .heic, quality: 0.8)
     let heicSmall = encode(makeCGImage(w: 1200, h: 900, pattern: .photo), type: .heic, quality: 0.8)
@@ -61,7 +56,6 @@ func runScenarios() {
         route("s4.\(name).queue", data, ext: ext, .queue)
     }
 
-    // S6: queue vs send on the same files.
     source("s6.jpeg", jpeg)
     let s6send = route("s6.jpeg.send", jpeg, ext: "jpg", .send)
     let s6queue = route("s6.jpeg.queue", jpeg, ext: "jpg", .queue)
@@ -76,7 +70,6 @@ func runScenarios() {
     route("s6.noisy.queue", noisy, ext: "jpg", .queue)
     R("ladderTargetRaw", AIChatViewModel.rawBytesForBase64Budget(AIChatViewModel.kPerImageMaxBytes))
 
-    // Per-message budget (send route only): the real decision at its edges.
     let cap = AIChatViewModel.kMessageImageMaxBytes
     R("budget.cap", cap)
     R("budget.atCap", AIChatViewModel.attachmentImageOverflowsMessage(cumulativeImageBytes: cap - 100, compressedB64: 100))

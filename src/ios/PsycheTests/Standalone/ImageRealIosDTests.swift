@@ -1,33 +1,4 @@
 #!/usr/bin/env swift
-// [T-image-real-seams] iOS-D: every provider's request body, from the REAL
-// serializers.
-//
-// Anthropic now has a callable "history -> final request body" entry:
-// `AnthropicAgentProvider.requestBody(messages:systemPrompt:tools:maxTokens:route:)`
-// (BEGIN/END AnthropicRequestBody, AnthropicAgentProvider.swift). It shares
-// conversion, cache breakpoints, `messageParameter` and `stageToolResultImages`
-// with streamAgentMessageClamped, and the body patch chains
-// `RequestBodyPatcher.applyOAuthBodyPatches` / `applyKeyAuthBodyPatches`
-// (BEGIN/END AnthropicBodyPatchChains, OAuthHTTPClient.swift) with the
-// URLProtocols. Both blocks are compiled VERBATIM here; the rest of
-// AnthropicAgentProvider's conversion (convertMessages and the helpers it
-// calls, convertTools, messagesWithCacheBreakpoints, the downscale) and the
-// whole RequestBodyPatcher enum are lifted by declaration into the same file.
-// The previous round re-implemented the Anthropic body here (encode + stamp +
-// one patch); that copy is gone.
-//
-// The other providers are not changed by iOS-D: OpenAI Responses / Chat
-// Completions, Gemini and Antigravity serializers are lifted by declaration
-// (their entries are internal) and called directly.
-//
-// Re-verifies the wire half of P-i2 (images in all five request bodies after a
-// reload vs the live turn), P-i6 (the gates are not idempotent), and records
-// what the Anthropic API-key / manual-token route sends.
-// ImageRealIosD/WireImages.swift is the reusable request-body image parser.
-//
-// Built for Mac Catalyst. Cached by content hash.
-// Run: swift src/ios/PsycheTests/Standalone/ImageRealIosDTests.swift
-// IOSD_JSON=<path> exports every measured value.
 import Foundation
 import CryptoKit
 
@@ -112,13 +83,11 @@ func decl(_ rel: String, _ signature: String) -> String {
         else if c == "}" {
             depth -= 1
             if opened && depth == 0 {
-                // a closure initializer `= { ... }()` keeps its call
                 if i + 2 < chars.count, chars[i + 1] == "(", chars[i + 2] == ")" { return String(chars[0...(i + 2)]) }
                 return String(chars[0...i])
             }
         }
         else if c == "\n" && !opened && parens == 0 && i > 0 {
-            // a declaration without a body (let / var / one-line) ends at the newline
             let line = String(chars[0..<i])
             if !line.trimmingCharacters(in: .whitespaces).hasSuffix("=") && !line.hasSuffix(",") { return line }
         }
@@ -246,7 +215,6 @@ emit(decl(AG, "    private var isClaude: Bool"))
 emit(decl(AG, "    func convertMessages(_ messages: [AgentMessage]) -> [[String: Any]] {"))
 emit("}")
 
-// Anthropic: provider shim with the two methods the parameter uses (real code).
 emit("""
 final class AnthropicProvider {
     let model: LLMModel
@@ -380,7 +348,6 @@ desired("after reload no provider is sent more than 2000 px", providers.allSatis
 
 print("Anthropic route: API key / manual token (EagerStreaming / DualAuth URLProtocol)")
 check("the OAuth route carries the tool image", int("p2.rebuilt.anthropic.count") == 1)
-// [T-anthropic-keyauth-toolimages] was KNOWN GAP: the key-auth chain now stamps the request token.
 check("a tool-result image reaches Anthropic in API-key mode too",
       int("p2.keyAuth.anthropic.count") == 1 && !bool("p2.keyAuth.toolResultIsText"))
 check("…the same bytes the OAuth route sends", str("p2.keyAuth.anthropic.sha") == str("p2.rebuilt.anthropic.sha"))

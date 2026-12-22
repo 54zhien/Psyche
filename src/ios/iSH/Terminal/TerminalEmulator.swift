@@ -1,31 +1,29 @@
 //
 //  TerminalEmulator.swift
-//  PsycheApp
-//
-//  Core terminal emulator: connects ANSIParser → TerminalBuffer, handles all sequences
+//  Psyche
 //
 
 import Foundation
 import Combine
 
-/// Core terminal emulator with primary + alternate screen buffers
+/// Core terminal emulator with primary + alternate screen buffers.
 final class TerminalEmulator: ObservableObject {
-    /// Incremented once per feed() call — drives SwiftUI redraw
+    /// Incremented once per feed() call - drives SwiftUI redraw.
     @Published var version: UInt64 = 0
 
-    /// Window/icon title from OSC sequences
+    /// Window/icon title from OSC sequences.
     @Published var title: String = ""
 
     // MARK: - Buffers
 
-    /// Primary screen buffer (normal shell)
+    /// Primary screen buffer (normal shell).
     private(set) var primaryBuffer: TerminalBuffer
-    /// Alternate screen buffer (vim, htop, etc.)
+    /// Alternate screen buffer (vim, htop, etc.).
     private(set) var alternateBuffer: TerminalBuffer
-    /// Whether alternate buffer is active
+    /// Whether alternate buffer is active.
     private(set) var isAlternateActive: Bool = false
 
-    /// Current active buffer
+    /// Current active buffer.
     var activeBuffer: TerminalBuffer {
         isAlternateActive ? alternateBuffer : primaryBuffer
     }
@@ -36,24 +34,23 @@ final class TerminalEmulator: ObservableObject {
 
     // MARK: - Terminal Modes
 
-    /// Application cursor key mode (DECCKM) — changes arrow key output
+    /// Application cursor key mode (DECCKM) - changes arrow key output.
     private(set) var applicationCursorKeys: Bool = false
-    /// Auto-wrap mode (DECAWM)
+    /// Auto-wrap mode (DECAWM).
     private(set) var autoWrap: Bool = true
-    /// Cursor visible (DECTCEM)
+    /// Cursor visible (DECTCEM).
     private(set) var cursorVisible: Bool = true
-    /// Bracketed paste mode
+    /// Bracketed paste mode.
     private(set) var bracketedPaste: Bool = false
-    /// Application keypad mode (DECKPAM/DECKPNM)
+    /// Application keypad mode (DECKPAM/DECKPNM).
     private(set) var applicationKeypad: Bool = false
-    /// Origin mode (DECOM)
+    /// Origin mode (DECOM).
     private(set) var originMode: Bool = false
 
-    /// Cursor shape
+    /// Cursor shape.
     private(set) var cursorShape: CursorShape = .block
 
-    /// Callback to send responses back to the TTY (e.g. DSR cursor position report).
-    /// Set by the view model that owns this emulator.
+    /// Callback to send responses back to the TTY.
     var onResponse: ((Data) -> Void)?
 
     // MARK: - Current SGR State
@@ -62,7 +59,7 @@ final class TerminalEmulator: ObservableObject {
 
     // MARK: - Scrollback Viewing
 
-    /// Lines scrolled back from live (0 = viewing live)
+    /// Lines scrolled back from live (0 = viewing live).
     var scrollOffset: Int = 0 {
         didSet {
             scrollOffset = max(0, min(scrollOffset, activeBuffer.scrollback.count))
@@ -86,32 +83,27 @@ final class TerminalEmulator: ObservableObject {
 
     // MARK: - Feed Data
 
-    /// Feed raw terminal output data. Thread-safe — dispatches to main for publishing.
+    /// Feed raw terminal output data.
     func feed(_ data: Data) {
         parser.feed(data) { [self] action in
             handleAction(action)
         }
-        // Single version bump per feed call (batched)
         version &+= 1
     }
 
     // MARK: - Visible Lines
 
     /// Returns the lines to display: scrollback slice + screen, adjusted by scroll offset.
-    /// Returns exactly `rows` lines.
     func visibleLines() -> [[TerminalCell]] {
         let buf = activeBuffer
 
         if scrollOffset == 0 {
-            // Live view — just the screen
             return buf.grid
         }
 
-        // Scrolled back: show lines from scrollback
         let scrollbackCount = buf.scrollback.count
         let totalLines = scrollbackCount + buf.grid.count
 
-        // The "viewport" starts at (totalLines - rows - scrollOffset)
         let viewStart = max(0, totalLines - rows - scrollOffset)
         var result: [[TerminalCell]] = []
         result.reserveCapacity(rows)
@@ -119,7 +111,6 @@ final class TerminalEmulator: ObservableObject {
         for i in viewStart..<(viewStart + rows) {
             if i < scrollbackCount {
                 var line = buf.scrollback[i]
-                // Pad or trim to current column count
                 if line.count < cols {
                     line.append(contentsOf: Array(repeating: TerminalCell.blank, count: cols - line.count))
                 } else if line.count > cols {
@@ -176,19 +167,19 @@ final class TerminalEmulator: ObservableObject {
     private func handleControlChar(_ byte: UInt8) {
         let buf = activeBuffer
         switch byte {
-        case 0x07: // BEL
-            break // Could trigger haptic/sound
-        case 0x08: // BS (Backspace)
-            buf.moveCursorBackward(1)
-        case 0x09: // HT (Tab)
-            buf.tabForward()
-        case 0x0A, 0x0B, 0x0C: // LF, VT, FF
-            buf.lineFeed()
-        case 0x0D: // CR
-            buf.carriageReturn()
-        case 0x0E: // SO (Shift Out) — G1 charset, ignored
+        case 0x07:
             break
-        case 0x0F: // SI (Shift In) — G0 charset, ignored
+        case 0x08:
+            buf.moveCursorBackward(1)
+        case 0x09:
+            buf.tabForward()
+        case 0x0A, 0x0B, 0x0C:
+            buf.lineFeed()
+        case 0x0D:
+            buf.carriageReturn()
+        case 0x0E:
+            break
+        case 0x0F:
             break
         default:
             break
@@ -200,13 +191,11 @@ final class TerminalEmulator: ObservableObject {
     private func handleCSI(params: [Int], intermediate: Character?, finalByte: Character) {
         let buf = activeBuffer
 
-        // DEC private modes (CSI ? ... h/l)
         if intermediate == "?" {
             handleDECPrivateMode(params: params, set: finalByte == "h")
             return
         }
 
-        // CSI > ... c — Secondary Device Attributes: respond as VT100
         if intermediate == ">" && finalByte == "c" {
             if let data = "\u{1b}[>0;0;0c".data(using: .utf8) {
                 onResponse?(data)
@@ -216,31 +205,30 @@ final class TerminalEmulator: ObservableObject {
         if intermediate == ">" { return }
 
         switch finalByte {
-        // -- Cursor Movement --
-        case "A": // CUU — Cursor Up
+        case "A":
             buf.moveCursorUp(max(1, params.first ?? 1))
 
-        case "B": // CUD — Cursor Down
+        case "B":
             buf.moveCursorDown(max(1, params.first ?? 1))
 
-        case "C": // CUF — Cursor Forward
+        case "C":
             buf.moveCursorForward(max(1, params.first ?? 1))
 
-        case "D": // CUB — Cursor Backward
+        case "D":
             buf.moveCursorBackward(max(1, params.first ?? 1))
 
-        case "E": // CNL — Cursor Next Line
+        case "E":
             buf.moveCursorDown(max(1, params.first ?? 1))
             buf.carriageReturn()
 
-        case "F": // CPL — Cursor Previous Line
+        case "F":
             buf.moveCursorUp(max(1, params.first ?? 1))
             buf.carriageReturn()
 
-        case "G": // CHA — Cursor Horizontal Absolute
+        case "G":
             buf.moveCursorToColumn(max(1, params.first ?? 1) - 1)
 
-        case "H", "f": // CUP — Cursor Position
+        case "H", "f":
             let row = max(1, params.count > 0 ? params[0] : 1)
             let col = max(1, params.count > 1 ? params[1] : 1)
             if originMode {
@@ -249,103 +237,89 @@ final class TerminalEmulator: ObservableObject {
                 buf.moveCursorTo(col: col - 1, row: row - 1)
             }
 
-        case "d": // VPA — Vertical Position Absolute
+        case "d":
             let row = max(1, params.first ?? 1)
             buf.moveCursorTo(col: buf.cursorCol, row: row - 1)
 
-        // -- Erase --
-        case "J": // ED — Erase in Display
+        case "J":
             buf.eraseInDisplay(params.first ?? 0)
 
-        case "K": // EL — Erase in Line
+        case "K":
             buf.eraseInLine(params.first ?? 0)
 
-        case "X": // ECH — Erase Characters
+        case "X":
             buf.eraseCharacters(max(1, params.first ?? 1))
 
-        // -- Insert/Delete --
-        case "L": // IL — Insert Lines
+        case "L":
             buf.insertLines(max(1, params.first ?? 1))
 
-        case "M": // DL — Delete Lines
+        case "M":
             buf.deleteLines(max(1, params.first ?? 1))
 
-        case "@": // ICH — Insert Characters
+        case "@":
             buf.insertCharacters(max(1, params.first ?? 1))
 
-        case "P": // DCH — Delete Characters
+        case "P":
             buf.deleteCharacters(max(1, params.first ?? 1))
 
-        // -- Scrolling --
-        case "S": // SU — Scroll Up
+        case "S":
             buf.scrollUp(max(1, params.first ?? 1))
 
-        case "T": // SD — Scroll Down
+        case "T":
             buf.scrollDown(max(1, params.first ?? 1))
 
-        // -- Scroll Region --
-        case "r": // DECSTBM — Set Scrolling Region
+        case "r":
             let top = params.count > 0 ? params[0] : 1
             let bottom = params.count > 1 ? params[1] : rows
             buf.setScrollRegion(top: top, bottom: bottom)
-            // DECSTBM also homes the cursor
             if originMode {
                 buf.moveCursorTo(col: 0, row: buf.scrollTop)
             } else {
                 buf.moveCursorTo(col: 0, row: 0)
             }
 
-        // -- SGR — Select Graphic Rendition --
         case "m":
             handleSGR(params: params.isEmpty ? [0] : params)
 
-        // -- Device Status Report --
         case "n":
             let code = params.first ?? 0
             if code == 6 {
-                // CPR — Cursor Position Report: respond with ESC[row;colR (1-based)
                 let row = buf.cursorRow + 1
                 let col = buf.cursorCol + 1
                 if let data = "\u{1b}[\(row);\(col)R".data(using: .utf8) {
                     onResponse?(data)
                 }
             } else if code == 5 {
-                // DSR — Device Status Report: respond "OK"
                 if let data = "\u{1b}[0n".data(using: .utf8) {
                     onResponse?(data)
                 }
             }
 
-        // -- Device Attributes --
-        case "c": // DA — Primary Device Attributes
+        case "c":
             if (params.first ?? 0) == 0 {
-                // Respond as VT220 with ANSI color
                 if let data = "\u{1b}[?62;22c".data(using: .utf8) {
                     onResponse?(data)
                 }
             }
 
-        // -- Cursor Save/Restore (ANSI) --
-        case "s": // SCP — Save Cursor Position
+        case "s":
             buf.saveCursor(style: cursorStyle)
 
-        case "u": // RCP — Restore Cursor Position
+        case "u":
             cursorStyle = buf.restoreCursor()
 
-        // -- Tab --
-        case "I": // CHT — Cursor Horizontal Tab
+        case "I":
             let count = max(1, params.first ?? 1)
             for _ in 0..<count {
                 buf.tabForward()
             }
 
-        // -- Cursor shape (DECSCUSR) --
         case "q":
             if intermediate == " " {
                 let p = params.first ?? 1
                 switch p {
                 case 0, 1: cursorShape = .block
-                case 2: cursorShape = .block // steady block
+                case 2: cursorShape = .block
                 case 3, 4: cursorShape = .underline
                 case 5, 6: cursorShape = .bar
                 default: break
@@ -362,38 +336,37 @@ final class TerminalEmulator: ObservableObject {
     private func handleDECPrivateMode(params: [Int], set: Bool) {
         for p in params {
             switch p {
-            case 1: // DECCKM — Application Cursor Keys
+            case 1:
                 applicationCursorKeys = set
 
-            case 6: // DECOM — Origin Mode
+            case 6:
                 originMode = set
-                // Origin mode change homes the cursor
                 if set {
                     activeBuffer.moveCursorTo(col: 0, row: activeBuffer.scrollTop)
                 } else {
                     activeBuffer.moveCursorTo(col: 0, row: 0)
                 }
 
-            case 7: // DECAWM — Auto-Wrap Mode
+            case 7:
                 autoWrap = set
 
-            case 12: // Cursor blink (att610) — ignore
+            case 12:
                 break
 
-            case 25: // DECTCEM — Cursor Visibility
+            case 25:
                 cursorVisible = set
 
-            case 47, 1047: // Alternate Screen Buffer
+            case 47, 1047:
                 switchBuffer(toAlternate: set)
 
-            case 1048: // Save/Restore Cursor (xterm)
+            case 1048:
                 if set {
                     activeBuffer.saveCursor(style: cursorStyle)
                 } else {
                     cursorStyle = activeBuffer.restoreCursor()
                 }
 
-            case 1049: // Alternate Screen Buffer with cursor save/restore
+            case 1049:
                 if set {
                     primaryBuffer.saveCursor(style: cursorStyle)
                     switchBuffer(toAlternate: true)
@@ -403,7 +376,7 @@ final class TerminalEmulator: ObservableObject {
                     cursorStyle = primaryBuffer.restoreCursor()
                 }
 
-            case 2004: // Bracketed Paste Mode
+            case 2004:
                 bracketedPaste = set
 
             default:
@@ -419,7 +392,7 @@ final class TerminalEmulator: ObservableObject {
         while i < params.count {
             let p = params[i]
             switch p {
-            case 0: // Reset
+            case 0:
                 cursorStyle = CursorStyle()
             case 1:
                 cursorStyle.attributes.insert(.bold)
@@ -437,9 +410,9 @@ final class TerminalEmulator: ObservableObject {
                 cursorStyle.attributes.insert(.hidden)
             case 9:
                 cursorStyle.attributes.insert(.strikethrough)
-            case 21: // Double underline → just underline
+            case 21:
                 cursorStyle.attributes.insert(.underline)
-            case 22: // Normal intensity (not bold, not dim)
+            case 22:
                 cursorStyle.attributes.remove(.bold)
                 cursorStyle.attributes.remove(.dim)
             case 23:
@@ -455,27 +428,23 @@ final class TerminalEmulator: ObservableObject {
             case 29:
                 cursorStyle.attributes.remove(.strikethrough)
 
-            // Foreground colors
             case 30...37:
                 cursorStyle.foreground = .indexed(UInt8(p - 30))
-            case 38: // Extended foreground
+            case 38:
                 i = parseSGRColor(params: params, index: i, isForeground: true)
             case 39:
                 cursorStyle.foreground = .default
 
-            // Background colors
             case 40...47:
                 cursorStyle.background = .indexed(UInt8(p - 40))
-            case 48: // Extended background
+            case 48:
                 i = parseSGRColor(params: params, index: i, isForeground: false)
             case 49:
                 cursorStyle.background = .default
 
-            // Bright foreground
             case 90...97:
                 cursorStyle.foreground = .indexed(UInt8(p - 90 + 8))
 
-            // Bright background
             case 100...107:
                 cursorStyle.background = .indexed(UInt8(p - 100 + 8))
 
@@ -486,14 +455,13 @@ final class TerminalEmulator: ObservableObject {
         }
     }
 
-    /// Parse SGR 38/48 extended color sequences
-    /// Returns the index of the last consumed parameter
+    /// Parse SGR 38/48 extended color sequences Returns the index of the last consumed parameter.
     private func parseSGRColor(params: [Int], index: Int, isForeground: Bool) -> Int {
         guard index + 1 < params.count else { return index }
 
         let mode = params[index + 1]
         switch mode {
-        case 5: // 256-color: 38;5;N
+        case 5:
             guard index + 2 < params.count else { return index + 1 }
             let colorIndex = UInt8(clamping: params[index + 2])
             let color = TerminalColor.indexed(colorIndex)
@@ -504,7 +472,7 @@ final class TerminalEmulator: ObservableObject {
             }
             return index + 2
 
-        case 2: // RGB: 38;2;R;G;B
+        case 2:
             guard index + 4 < params.count else { return index + 1 }
             let r = UInt8(clamping: params[index + 2])
             let g = UInt8(clamping: params[index + 3])
@@ -526,36 +494,35 @@ final class TerminalEmulator: ObservableObject {
 
     private func handleESC(_ char: Character) {
         switch char {
-        case "7": // DECSC — Save Cursor
+        case "7":
             activeBuffer.saveCursor(style: cursorStyle)
 
-        case "8": // DECRC — Restore Cursor
+        case "8":
             cursorStyle = activeBuffer.restoreCursor()
 
-        case "D": // IND — Index (move down, scroll if at bottom)
+        case "D":
             activeBuffer.lineFeed()
 
-        case "M": // RI — Reverse Index (move up, scroll if at top)
+        case "M":
             activeBuffer.reverseIndex()
 
-        case "E": // NEL — Next Line
+        case "E":
             activeBuffer.carriageReturn()
             activeBuffer.lineFeed()
 
-        case "c": // RIS — Full Reset
+        case "c":
             resetTerminal()
 
-        case "=": // DECKPAM — Application Keypad
+        case "=":
             applicationKeypad = true
 
-        case ">": // DECKPNM — Normal Keypad
+        case ">":
             applicationKeypad = false
 
-        case "H": // HTS — Horizontal Tab Set (ignored, we use fixed 8-col tabs)
+        case "H":
             break
 
         default:
-            // Charset designators (B, 0, etc.) — ignored for now
             break
         }
     }
@@ -564,17 +531,13 @@ final class TerminalEmulator: ObservableObject {
 
     private func handleOSC(command: Int, payload: String) {
         switch command {
-        case 0: // Set Icon Name + Window Title
+        case 0:
             title = payload
-        case 1: // Set Icon Name
+        case 1:
             break
-        case 2: // Set Window Title
+        case 2:
             title = payload
-        case 1337: // iTerm2 proprietary — used by /usr/local/bin/psyche-open
-            // Payload looks like `PsycheOpenURL=https://example.com`. Forward
-            // the URL to PsycheOpenURLBroker so the host can present the in-app
-            // WKWebView preview. ANSIParser already stripped the ESC]…BEL
-            // envelope, so `payload` is just `key=value` here.
+        case 1337:
             handleITermOSC(payload: payload)
         default:
             break
@@ -582,16 +545,10 @@ final class TerminalEmulator: ObservableObject {
     }
 
     private func handleITermOSC(payload: String) {
-        // Payload is `key=value` — we only recognise `PsycheOpenURL=<url>`,
-        // emitted by `/usr/local/bin/psyche-open` in the rootfs overlay.
         guard let eq = payload.firstIndex(of: "="),
               payload[..<eq] == "PsycheOpenURL" else { return }
         let urlString = String(payload[payload.index(after: eq)...])
         guard !urlString.isEmpty, let url = URL(string: urlString) else { return }
-        // The broker is @MainActor. `feed()` is already called on the main
-        // queue from ISHTerminalViewModel's output callback, but hopping
-        // through a `Task { @MainActor }` keeps the compiler happy without
-        // an explicit `DispatchQueue.main` dance.
         Task { @MainActor in
             guard PsycheOpenURLBroker.isSupportedScheme(url.scheme) else { return }
             PsycheOpenURLBroker.shared.offer(url)

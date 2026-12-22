@@ -2,14 +2,6 @@
 //  WebLoadError.swift
 //  Psyche
 //
-//  [T-ios-webview-error-ui] Shared Safari-style error model + overlay for the
-//  built-in WKWebViews. When a page fails to load (DNS not found, host
-//  unreachable, offline, timeout, TLS error, …) WKWebView is left showing a
-//  blank white/black page with no indication of what happened. This gives all
-//  three built-in web surfaces (chat link preview, markdown link preview, and
-//  the agent browser) a consistent icon + short message + Retry, mirroring what
-//  Safari shows.
-//
 
 import Foundation
 import SwiftUI
@@ -23,26 +15,16 @@ struct WebLoadError: Equatable {
     /// The URL that failed, so a Retry can reload exactly it.
     let failedURL: URL?
 
-    /// Build from a WebKit/Foundation navigation error. Returns nil for the
-    /// benign "cancelled" cases (e.g. a load superseded by another, or a
-    /// policy-cancelled non-http scheme handed off to the system) so the UI
-    /// doesn't flash an error for a normal in-flight cancellation.
+    /// Build from a WebKit/Foundation navigation error.
     init?(error: Error, failedURL: URL? = nil) {
         let ns = error as NSError
 
-        // NSURLErrorCancelled (-999) and WKError frame-load-interrupted (102)
-        // fire for superseded / policy-cancelled loads that are not real
-        // failures — e.g. a non-http scheme handed off to the system, or a
-        // load replaced by a newer one. Don't surface an error for those.
         if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return nil }
         if ns.domain == WKError.errorDomain, ns.code == 102 { return nil }
 
-        // Prefer the URL WebKit reports in the error, then the caller's hint.
         let urlFromError = ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL
         self.failedURL = urlFromError ?? failedURL
 
-        // Map the most common URLError codes to Safari-style copy. Anything
-        // else falls through to a generic message that still names the host.
         let host = self.failedURL?.host
         switch (ns.domain, ns.code) {
         case (NSURLErrorDomain, NSURLErrorCannotFindHost),

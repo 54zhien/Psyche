@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-anthropic-tool-input-lossless] A stored tool call's arguments are
-// replayed to Anthropic as the `input` of a `tool_use` block. The old
-// converter kept only strings and numbers: user_ask's `{"questions":[…]}`
-// went out as `{}`, and the model, seeing its own call with empty arguments
-// answered `approved`, began sending empty user_ask calls itself.
-//
-//   [1] the shipping AnthropicToolInputConverter (BEGIN/END block in
-//       AnthropicAgentProvider.swift), compiled against SwiftAnthropic's own
-//       MessageResponse.swift so the JSON comes from the real encoder:
-//       convert → encode → compare with the original input, semantically
-//   [2] source guards: the request path calls the converter
-//
-// Run: swift AnthropicToolInputConverterTests.swift   (needs swiftc and a
-// resolved SwiftAnthropic checkout under build/DerivedData or Xcode's
-// DerivedData)
 import Foundation
 
 var failures = 0
@@ -36,7 +21,6 @@ guard let block = between(provider, "// BEGIN AnthropicToolInputConverter", "// 
     print("❌ AnthropicToolInputConverter block not found"); exit(1)
 }
 
-// SwiftAnthropic's MessageResponse.swift compiles on its own; use the real one.
 func findMessageResponse() -> URL? {
     let fm = FileManager.default
     let rel = "SourcePackages/checkouts/SwiftAnthropic/Sources/Anthropic/Public/ResponseModels/Message/MessageResponse.swift"

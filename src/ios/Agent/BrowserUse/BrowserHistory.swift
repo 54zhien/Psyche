@@ -47,12 +47,10 @@ final class BrowserHistoryStore: ObservableObject {
         load()
     }
 
-    /// Record a page visit. Deduplicates consecutive visits to the same URL.
+    /// Record a page visit.
     func record(url: String, title: String) {
-        // Skip blank/empty URLs
         guard !url.isEmpty, url != "about:blank" else { return }
 
-        // Deduplicate: don't add if the most recent entry has the same URL
         if let last = entries.first, last.url == url { return }
 
         let entry = BrowserHistoryEntry(url: url, title: title)

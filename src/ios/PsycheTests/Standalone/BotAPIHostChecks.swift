@@ -71,7 +71,6 @@ enum BotAPIHostChecks {
         expect(request.headers["content-length"] == "\(body.utf8.count)", "content-length kept")
         expect(request.body == data(body), "body exact")
 
-        // HTTP/1.0 is accepted too.
         var parser10 = BotHTTPRequestParser()
         let outcome10 = feed(&parser10, data("GET /status HTTP/1.0\r\n\r\n"))
         if case .complete(let request10) = outcome10 {
@@ -94,7 +93,6 @@ enum BotAPIHostChecks {
             + body
         let bytes = Array(raw.utf8)
 
-        // Byte-by-byte delivery: never completes early, completes exactly once.
         var parser = BotHTTPRequestParser()
         var result: BotHTTPInboundRequest?
         var completionCount = 0
@@ -116,7 +114,6 @@ enum BotAPIHostChecks {
         expect(result?.headers["x-custom"] == "one, two", "duplicate headers joined")
         expect(result?.body == data(body), "byte-by-byte body exact")
 
-        // Split exactly between header terminator and body.
         let head = "POST /a HTTP/1.1\r\nContent-Length: 4\r\n\r\n"
         var splitParser = BotHTTPRequestParser()
         let first = feed(&splitParser, data(head))
@@ -130,7 +127,6 @@ enum BotAPIHostChecks {
             expect(false, "split body completes: \(third)")
         }
 
-        // CRLF split across chunks.
         var crlfParser = BotHTTPRequestParser()
         let part1 = feed(&crlfParser, data("GET / HTTP/1.1\r\nHost: x\r"))
         expect(part1 == .incomplete, "partial CRLF stays incomplete")
@@ -145,8 +141,6 @@ enum BotAPIHostChecks {
     // MARK: - Body framing
 
     static func checkMissingAndExtraBodyBytes() {
-        // No Content-Length: body is empty and any trailing bytes are ignored
-        // (connection is closed after one response).
         var parser = BotHTTPRequestParser()
         let outcome = feed(&parser, data("GET /status HTTP/1.1\r\nHost: x\r\n\r\nignored-bytes"))
         if case .complete(let request) = outcome {
@@ -155,7 +149,6 @@ enum BotAPIHostChecks {
             expect(false, "request without content-length completes: \(outcome)")
         }
 
-        // Content-Length: 0 completes with empty body.
         var zeroParser = BotHTTPRequestParser()
         let zero = feed(&zeroParser, data("POST /x HTTP/1.1\r\nContent-Length: 0\r\n\r\n"))
         if case .complete(let request) = zero {
@@ -164,7 +157,6 @@ enum BotAPIHostChecks {
             expect(false, "content-length 0 completes: \(zero)")
         }
 
-        // Duplicate identical Content-Length is accepted.
         var dupParser = BotHTTPRequestParser()
         let dup = feed(&dupParser, data("POST /x HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nhi"))
         if case .complete(let request) = dup {
@@ -173,7 +165,6 @@ enum BotAPIHostChecks {
             expect(false, "duplicate identical content-length: \(dup)")
         }
 
-        // Body longer than Content-Length is truncated to the declared length.
         var truncParser = BotHTTPRequestParser()
         let trunc = feed(&truncParser, data("POST /x HTTP/1.1\r\nContent-Length: 2\r\n\r\nabcdef"))
         if case .complete(let request) = trunc {
@@ -215,14 +206,12 @@ enum BotAPIHostChecks {
             }
         }
 
-        // Incomplete header block without terminator is just incomplete.
         var incompleteParser = BotHTTPRequestParser()
         expect(
             feed(&incompleteParser, data("GET / HTTP/1.1\r\nHost: x\r\n")) == .incomplete,
             "header block without terminator stays incomplete"
         )
 
-        // Tab in header value is allowed.
         var tabParser = BotHTTPRequestParser()
         let tab = feed(&tabParser, data("GET / HTTP/1.1\r\nX-Tab: a\tb\r\n\r\n"))
         if case .complete(let request) = tab {
@@ -235,7 +224,6 @@ enum BotAPIHostChecks {
     // MARK: - Limits
 
     static func checkLimits() {
-        // Header block over the limit.
         var bigHeaderParser = BotHTTPRequestParser(maxHeaderBytes: 128, maxBodyBytes: 1024)
         let bigHeaderOutcome = feed(
             &bigHeaderParser,
@@ -247,7 +235,6 @@ enum BotAPIHostChecks {
             expect(false, "oversized headers fail: \(bigHeaderOutcome)")
         }
 
-        // Never-terminated header block also trips 431 once over the limit.
         var unterminatedParser = BotHTTPRequestParser(maxHeaderBytes: 64)
         let unterminated = feed(&unterminatedParser, data(String(repeating: "a", count: 200)))
         if case .failure(let status, _) = unterminated {
@@ -256,7 +243,6 @@ enum BotAPIHostChecks {
             expect(false, "unterminated oversized headers fail: \(unterminated)")
         }
 
-        // Body over the limit is rejected before body arrives.
         var bigBodyParser = BotHTTPRequestParser(maxBodyBytes: 16)
         let bigBody = feed(&bigBodyParser, data("POST / HTTP/1.1\r\nContent-Length: 17\r\n\r\n"))
         if case .failure(let status, _) = bigBody {
@@ -265,7 +251,6 @@ enum BotAPIHostChecks {
             expect(false, "declared body over limit fails: \(bigBody)")
         }
 
-        // Body exactly at the limit is accepted.
         var exactParser = BotHTTPRequestParser(maxBodyBytes: 16)
         let exact = feed(&exactParser, data("POST / HTTP/1.1\r\nContent-Length: 16\r\n\r\n" + String(repeating: "b", count: 16)))
         if case .complete(let request) = exact {
@@ -274,7 +259,6 @@ enum BotAPIHostChecks {
             expect(false, "body at limit completes: \(exact)")
         }
 
-        // Oversized content-length digits are rejected as 413.
         var hugeParser = BotHTTPRequestParser()
         let huge = feed(&hugeParser, data("POST / HTTP/1.1\r\nContent-Length: 999999999999\r\n\r\n"))
         if case .failure(let status, _) = huge {
@@ -283,7 +267,6 @@ enum BotAPIHostChecks {
             expect(false, "huge content-length fails: \(huge)")
         }
 
-        // Over-long request target is 414 when the line budget is smaller.
         var targetParser = BotHTTPRequestParser(maxRequestLineBytes: 32)
         let target = feed(&targetParser, data("GET /" + String(repeating: "x", count: 64) + " HTTP/1.1\r\n\r\n"))
         if case .failure(let status, _) = target {
@@ -292,7 +275,6 @@ enum BotAPIHostChecks {
             expect(false, "long target fails: \(target)")
         }
 
-        // Default limit constants are what the host advertises.
         expect(BotHTTPLimits.maxBodyBytes == 1024 * 1024, "default body limit is 1 MB")
         expect(BotHTTPLimits.maxHeaderBytes == 32 * 1024, "default header limit is 32 KB")
         expect(BotHTTPLimits.maxHeaderCount == 64, "default header count limit")
@@ -317,7 +299,6 @@ enum BotAPIHostChecks {
         expect(text.hasSuffix("\r\nConnection: close\r\n\r\n" + #"{"ok":true}"#), "connection close and body")
         expect(text.components(separatedBy: "\r\n\r\n").count == 2, "single header/body separator")
 
-        // Content-Length, Connection and Transfer-Encoding from callers are ignored.
         let filtered = BotHTTPResponseSerializer.serialize(
             status: 200,
             headers: [
@@ -334,7 +315,6 @@ enum BotAPIHostChecks {
         expect(filteredText.contains("Content-Length: 3\r\n"), "computed content-length")
         expect(filteredText.contains("Connection: close\r\n"), "connection close")
 
-        // Default content type when none supplied, and header injection is stripped.
         let sanitized = BotHTTPResponseSerializer.serialize(
             status: 400,
             headers: ["X-Evil": "a\r\nInjected: b"],
@@ -345,7 +325,6 @@ enum BotAPIHostChecks {
         expect(!sanitizedText.contains("\r\nInjected:"), "CRLF stripped from header value")
         expect(sanitizedText.contains("Content-Length: 0\r\n"), "empty body content-length 0")
 
-        // Error response is JSON with the message.
         let errorOutput = BotHTTPResponseSerializer.errorResponse(status: 401, message: "Unauthorized")
         let errorText = String(decoding: errorOutput, as: UTF8.self)
         expect(errorText.hasPrefix("HTTP/1.1 401 Unauthorized\r\n"), "error status line")

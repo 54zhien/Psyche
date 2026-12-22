@@ -1,6 +1,6 @@
 //
 //  UserAskSummaryView.swift
-//  PsycheApp (split from UserAskCardView.swift)
+//  Psyche
 //
 
 import SwiftUI
@@ -9,14 +9,13 @@ import UIKit
 struct UserAskSummaryRow: Equatable {
     var topic: String
     var value: String
-    /// Not the user's own choice (timed out, skipped, cancelled, …): drawn
-    /// in a neutral colour instead of the accent.
+    /// Not the user's own choice (timed out, skipped, cancelled, …): drawn in a neutral colour instead of
+    /// the accent.
     var muted: Bool
 }
 
 enum UserAskSummary {
-    /// The tile is 100pt wide: a topic longer than a header chip (max 12)
-    /// pushes the answer off the line. The sheet has room for more.
+    /// The tile is 100pt wide: a topic longer than a header chip (max 12) pushes the answer off the line.
     static let tileTopicLimit = 14
     static let sheetTopicLimit = 80
 
@@ -47,8 +46,7 @@ enum UserAskSummary {
             + questions.map { UserAskSummaryRow(topic: topic($0, limit: topicLimit), value: "", muted: true) }
     }
 
-    /// Resolved: one row per question, in order. A question with no result
-    /// entry (a dismissal that recorded none) reads as skipped.
+    /// Resolved: one row per question, in order.
     static func resolvedRows(_ questions: [UserAskQuestion],
                              results: [(status: UserAskResultStatus, answer: [String])],
                              topicLimit: Int = tileTopicLimit) -> [UserAskSummaryRow] {
@@ -64,8 +62,8 @@ enum UserAskSummary {
         [UserAskSummaryRow(topic: title, value: "", muted: true)]
     }
 
-    /// How many rows fit under the title on the fixed tile, from the two
-    /// derived sizes; line height ≈ 1.25 × size plus 1pt row spacing.
+    /// How many rows fit under the title on the fixed tile, from the two derived sizes; line height ≈ 1.25
+    /// × size plus 1pt row spacing.
     static func capacity(tileHeight: Double, titleSize: Double, lineSize: Double) -> Int {
         let usable = tileHeight - 4 - 3 - (titleSize * 1.25 + 1)
         return max(1, Int(usable / (lineSize * 1.25 + 1)))
@@ -79,12 +77,7 @@ enum UserAskSummary {
     }
 }
 
-/// [T-user-ask-tile-rich] What the 100x65pt mini preview tile shows: a
-/// miniature of the card, not just a list of header chips. Pending: the
-/// question the user is on - card title with its header chip and progress,
-/// the question (the command, for a confirm), the impact line or the
-/// options with what is picked so far. Resolved: each question's text with
-/// its answer under it.
+/// What the 100x65pt mini preview tile shows: a miniature of the card, not just a list of header chips.
 struct UserAskTileLine: Equatable {
     enum Kind: Equatable {
         case question, command, impact, topic
@@ -105,7 +98,7 @@ struct UserAskTileContent: Equatable {
 }
 
 extension UserAskSummary {
-    /// The card's own title for question `q` ([T-user-ask-card] wording).
+    /// The card's own title for question `q` ( wording).
     static func cardTitle(_ q: UserAskQuestion) -> String {
         switch q.type {
         case .options: return AppLocalized("Needs your answer")
@@ -169,9 +162,8 @@ extension UserAskSummary {
         return UserAskTileContent(title: AppLocalized("Question for you"), trailing: "", lines: lines)
     }
 
-    /// Entries that fit `capacity` lines (each costs its maxLines; a
-    /// two-line entry squeezed into the last free line keeps one). What
-    /// does not fit becomes "+N", which needs a line of its own.
+    /// Entries that fit `capacity` lines (each costs its maxLines; a two-line entry squeezed into the last
+    /// free line keeps one).
     static func fitTile(_ lines: [UserAskTileLine], capacity: Int) -> (lines: [UserAskTileLine], more: Int) {
         let total = lines.reduce(0) { $0 + $1.maxLines }
         guard total > capacity else { return (lines, 0) }
@@ -190,13 +182,8 @@ extension UserAskSummary {
 // END UserAskSummary
 
 extension UserAskSummary {
-    /// [T-user-ask-notsent-merge] "Question not sent", or "Question not sent
-    /// (N times)" for a run of N > 1 rejected calls (UserAskNotSentGrouping).
-    /// The count goes through the catalog's plural variants, never string
-    /// concatenation, and the plural category follows the language the text
-    /// is in: AppLocalized resolves it with Locale.current, which is the
-    /// system's, so an in-app Russian on an English system would read
-    /// "5 раза" instead of "5 раз".
+    /// "Question not sent", or "Question not sent (N times)" for a run of N > 1 rejected calls
+    /// (UserAskNotSentGrouping).
     static func notSentTitle(count: Int) -> String {
         guard count > 1 else { return AppLocalized("Question not sent") }
         let bundle = AppBundle.current
@@ -207,8 +194,8 @@ extension UserAskSummary {
     }
 }
 
-/// The digest of one user_ask block, in its two places: the mini preview
-/// tile (`compact`) and the tool sheet's content area.
+/// The digest of one user_ask block, in its two places: the mini preview tile (`compact`) and the tool
+/// sheet's content area.
 struct UserAskSummaryView: View {
     @ObservedObject var block: AssistantBlock
     var compact: Bool
@@ -256,8 +243,8 @@ struct UserAskSummaryView: View {
 
     // MARK: Tile (always dark, like every other tool's tile)
 
-    /// [T-user-ask-tile-rich] The tile's content and the tint of the question
-    /// it shows (the card's blue / orange / red); nil = the list rows.
+    /// The tile's content and the tint of the question it shows (the card's blue / orange / red); nil = the
+    /// list rows.
     private var tileContent: (content: UserAskTileContent, tint: Color)? {
         let live = center.ask(forToolUseId: block.toolUseId)
         let request = UserAskCardModel.request(block)

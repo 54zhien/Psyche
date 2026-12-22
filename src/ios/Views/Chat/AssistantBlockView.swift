@@ -10,12 +10,12 @@ struct AssistantBlockView: View {
     var commandStartTime: Date?
     var onStop: (() -> Void)?
     var onTapBlank: ((CGPoint) -> Void)?
-    /// [#414] Asked at tap time whether this block is the text block the usage
-    /// capsule sits under; when set, blank taps only count in its last lines.
+    /// [#414] Asked at tap time whether this block is the text block the usage capsule sits under; when
+    /// set, blank taps only count in its last lines.
     var blankTapEligible: (() -> Bool)? = nil
     var onShareMessages: (() -> Void)?
-    /// [T-selection-menu-psyche-tts] Selection-menu read-aloud hooks, plumbed
-    /// down to SelectableMarkdownView (nil for non-text or streaming contexts).
+    /// Selection-menu read-aloud hooks, plumbed down to SelectableMarkdownView (nil for non-text or
+    /// streaming contexts).
     var onReadAloud: (() -> Void)?
     var onSpeakText: ((String) -> Void)?
     var browserPool: BrowserTabPool?
@@ -74,31 +74,14 @@ struct AssistantBlockView: View {
             UserAskCardView(block: block)
         case .delegateTool:
             if HelperBlockInfo.controlSummary(block) != nil {
-                // [T-subagent-control-capsule] A status / steer / cancel /
-                // resume call is the model operating on its own sub agents —
-                // a tool call like any other, so it gets the ordinary tool
-                // capsule rather than a bespoke row.
-                //
-                // The first cut was a centred grey line. It read as a section
-                // divider rather than an action, said nothing about WHAT was
-                // sent, could not be opened, and its own vertical padding made
-                // it taller than the capsules around it. The shared capsule
-                // fixes all four at once: same metrics as every other tool, a
-                // tappable detail sheet carrying the full arguments and result,
-                // and the sub agent accent so it still reads as agent work.
                 ToolCapsuleView(block: block, icon: "slider.horizontal.3",
                                 category: .purple,
                                 commandStartTime: commandStartTime, onStop: onStop,
                                 toolSnapshots: toolSnapshots, detailBlock: $detailBlock)
             } else {
-                // [T-p2-helper-block-render] Own view: status / tier / elapsed /
-                // summary instead of the generic capsule's raw content.
                 HelperBlockView(block: block, detailBlock: $detailBlock)
             }
         case .info:
-            // Reason lines (⚠️, the middle elided past nine) then the final
-            // switched line. [T-in-chat-search] Shared with the search, which
-            // must see exactly these lines.
             let lines = ChatSearchDisplayText.infoLines(block.content)
             let displayReasons = lines.reasons
             let switchedLine = lines.switched
@@ -167,77 +150,55 @@ struct ToolCapsuleView: View {
     var browserPool: BrowserTabPool?
     var toolSnapshots: [ToolSnapshotItem] = []
     @Binding var detailBlock: AssistantBlock?
-    /// [T-tool-bg-suspended-hint] Drives the background-suspension info alert.
+    /// Drives the background-suspension info alert.
     @State private var showBgHintAlert = false
-    /// [T-ios-memory-write-revoke] Confirmation + result alerts for undoing a
-    /// memory_write straight from the tool capsule's long-press menu.
+    /// Confirmation + result alerts for undoing a memory_write straight from the tool capsule's long-press
+    /// menu.
     @State private var showRevokeMemoryAlert = false
     @State private var revokeMemoryResult: String?
     @State private var showRevokeMemoryResultAlert = false
     @ObservedObject private var keepAlive = BackgroundKeepAliveManager.shared
 
-    /// Show the yellow ⓘ hint only when this tool was flagged as background-
-    /// suspended AND enhanced background isn't already effective (nothing to
-    /// suggest if it's on). Mirrors the BackgroundInterruptionTracker gate.
+    /// Show the yellow ⓘ hint only when this tool was flagged as background- suspended AND enhanced
+    /// background is not already effective (nothing to suggest if it is on).
     private var showBgSuspendedHint: Bool {
         block.wasBackgroundSuspended && !keepAlive.enhancedBackgroundEffective
     }
-    /// [T-bka-continued-hint] The ⓘ is about a slow continued-task period,
-    /// not a suspension (read when the published flag re-renders the view).
+    /// The ⓘ is about a slow continued-task period, not a suspension (read when the published flag
+    /// re-renders the view).
     private var bgHintRanSlowly: Bool {
         ContinuedRunHintStore.blockIds.contains(block.id)
     }
-    /// [T-ios-retry-hide-when-processing] Used to suppress the "Re-run From
-    /// Here" long-press menu item while the agent loop is busy — tapping it
-    /// mid-run would corrupt the in-flight processing state.
+    /// Used to suppress the "Re-run From Here" long-press menu item while the agent loop is busy - tapping
+    /// it mid-run would corrupt the in-flight processing state.
     @EnvironmentObject private var vm: AIChatViewModel
 
-    /// [T-ios-memory-write-revoke] Whether this block is a `memory_write` that
-    /// carries input args at all — the cheap check that decides whether the Undo
-    /// menu item is offered. Deliberately does NOT parse the JSON: this feeds
-    /// `ToolMenuKey`, which is rebuilt on every eager body pass, and re-running
-    /// `JSONSerialization` there is exactly the per-frame work the menu gate
-    /// exists to avoid. Other tools and `memory_get` never match.
+    /// Whether this block is a `memory_write` that carries input args at all - the cheap check that decides
+    /// whether the Undo menu item is offered.
     private var isRevocableMemoryWrite: Bool {
         guard case .memoryTool(let action) = block.kind, action == "memory_write" else { return false }
         guard let args = block.toolInputArgs else { return false }
         return !args.isEmpty
     }
 
-    /// The text this block wrote to memory. Parsed lazily — only when the menu
-    /// item is actually tapped — same treatment as `toolDetailsClipboard`.
-    /// Nil when the args carry no non-empty `content` (e.g. a malformed or
-    /// still-streaming tool call), which the confirm action treats as a no-op.
+    /// The text this block wrote to memory.
     private var memoryWriteContent: String? {
         guard case .memoryTool(let action) = block.kind, action == "memory_write" else { return nil }
         return MemoryWriteRevoker.writtenContent(fromToolInputArgs: block.toolInputArgs)
     }
 
     /// Display text: prefer LLM-generated toolSummary, fall back to toolDescription.
-    /// [T-subagent-control-capsule] A control call describes itself from the
-    /// action it performed ("Resumed 2 sub agent(s)"), which is the whole
-    /// point of the row. Its `tool_title` names the RUN it acted on, so
-    /// preferring the summary here would label three different operations
-    /// on the same sub agent identically.
-    /// [T-in-chat-search] Defined once in ChatSearchDisplayText, which the
-    /// search reads too.
     private var displayText: String {
         ChatSearchDisplayText.toolCapsule(block)
     }
 
-    /// [T-in-chat-search] The message this capsule belongs to (set by the
-    /// list cell), so its line can carry search highlights.
+    /// The message this capsule belongs to (set by the list cell), so its line can carry search highlights.
     @Environment(\.chatSearchMessageId) private var searchMessageId
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
-    /// [T-ios-tool-bubble-longpress-menu] Human-readable, paste-back-able
-    /// dump of this tool call + its result for the "Copy Tool Details"
-    /// menu action. Pulls tool name from the block kind, the input JSON
-    /// from toolInputArgs (pretty-printed when it parses), and the result
-    /// text + status from the block's content / toolStatus (with the
-    /// snapshot text as a fallback source).
+    /// Human-readable, paste-back-able dump of this tool call + its result for the "Copy Tool Details" menu
+    /// action.
     private var toolDetailsClipboard: String {
-        // Tool name from the block kind.
         let toolName: String
         switch block.kind {
         case .shellTool:     toolName = "shell_execute"
@@ -252,7 +213,6 @@ struct ToolCapsuleView: View {
         case .text, .thinking, .info: toolName = "unknown"
         }
 
-        // Pretty-print the input JSON when possible; otherwise emit raw.
         let inputBlock: String
         if let raw = block.toolInputArgs, !raw.isEmpty {
             if let data = raw.data(using: .utf8),
@@ -267,8 +227,6 @@ struct ToolCapsuleView: View {
             inputBlock = "(no input captured)"
         }
 
-        // Result text: prefer the live block content, fall back to the
-        // snapshot text matched by toolUseId.
         var resultText = block.content
         if resultText.isEmpty, let tuId = block.toolUseId,
            let snap = toolSnapshots.first(where: { $0.id == tuId }) {
@@ -277,7 +235,6 @@ struct ToolCapsuleView: View {
         let hasScreenshot = block.imageFilePath != nil
             || (block.toolUseId.flatMap { tuId in toolSnapshots.first(where: { $0.id == tuId }) }?.snapshot.type == .image)
 
-        // Status string.
         let statusStr: String
         switch block.toolStatus {
         case .success:   statusStr = "success"
@@ -324,25 +281,16 @@ struct ToolCapsuleView: View {
                 }
                 .lineLimit(1)
 
-                // Execution duration (shown after completion). The HH:mm:ss
-                // start time is surfaced inside the detail view's bottom bar
-                // (ToolLiveSheet.bottomBar) instead of here — the inline
-                // pill list stays clean.
                 if let dur = durationText {
                     Text(dur)
                         .font(.system(size: 11, weight: .regular, design: .monospaced))
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
 
-                // Stop button for running commands
                 if case .running = block.toolStatus {
                     Button {
                         onStop?()
                     } label: {
-                        // Visual: 10×10 red square unchanged. Hit area enlarged to
-                        // 24×24 via an expanded contentShape, while the negative
-                        // padding pins the *layout* footprint back to 18×18 so the
-                        // capsule width/height is identical to before.
                         RoundedRectangle(cornerRadius: 2)
                             .fill(PsycheColors.statusErrorText)
                             .frame(width: 10, height: 10)
@@ -366,29 +314,17 @@ struct ToolCapsuleView: View {
                 detailBlock = block
             }
             .contextMenu {
-                // [T-ios-msg-contextmenu-recursion-crash] Gate the eager menu
-                // tree behind an Equatable key so this tool cell's body churn
-                // during `gh`/shell streaming doesn't rebuild + re-diff the menu
-                // subtree every frame (part of the deep ContextMenuModifier
-                // recursion in incident 98E8805F). `toolDetailsClipboard` is read
-                // lazily at TAP time, so the key only tracks structure: the tool
-                // (blockId), whether the Re-run branch is shown (isProcessing),
-                // and whether the memory-Undo branch is shown. All three are
-                // cheap reads — the expensive payloads (clipboard dump, written
-                // memory text) are built at tap time, never in the key.
                 EquatableMenuGate(key: ToolMenuKey(
                     blockId: block.id,
                     isProcessing: vm.isProcessing,
                     canRevokeMemoryWrite: isRevocableMemoryWrite,
                     canSearchInChat: searchHighlights?.openSearch != nil
                 )) {
-                    // [T-ios-tool-bubble-longpress-menu]
                     Button {
                         UIPasteboard.general.string = toolDetailsClipboard
                     } label: {
                         PsycheLabel(AppLocalized("Copy Tool Details"), icon: .copy)
                     }
-                    // [T-in-chat-search] Read at tap time, like the clipboard dump.
                     if let open = searchHighlights?.openSearch {
                         Button {
                             open(nil)
@@ -396,21 +332,9 @@ struct ToolCapsuleView: View {
                             PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
                         }
                     }
-                    // [T-ios-retry-hide-when-processing] Only expose the
-                    // destructive Re-run action when the agent loop is idle.
-                    // Re-running mid-stream would tear down an in-flight turn
-                    // and confuse downstream state — hide both the divider and
-                    // the button as a group so the menu doesn't leave a
-                    // trailing separator with nothing under it.
                     if !vm.isProcessing {
                         Divider()
                         Button(role: .destructive) {
-                            // Re-run the whole assistant turn that owns this
-                            // tool_use. Routed via notification so we don't have
-                            // to thread a vm closure through the 4-layer cell
-                            // hosting chain — AIChatView's RerunFromToolBlockListener
-                            // maps blockId → owning assistant msg → preceding user
-                            // msg → vm.retryFromMessage.
                             NotificationCenter.default.post(
                                 name: .rerunFromToolBlock,
                                 object: nil,
@@ -420,10 +344,6 @@ struct ToolCapsuleView: View {
                             PsycheLabel(AppLocalized("Re-run From Here"), icon: .refresh)
                         }
                     }
-                    // [T-ios-memory-write-revoke] Undo the daily-log entry this
-                    // memory_write produced, without a detour through
-                    // Memories in Session → detail sheet. Only appears for a
-                    // memory_write that carries input args.
                     if isRevocableMemoryWrite {
                         Divider()
                         Button(role: .destructive) {
@@ -435,10 +355,6 @@ struct ToolCapsuleView: View {
                 }
                 .equatable()
             }
-            // [T-tool-bg-suspended-hint] Yellow ⓘ just outside the capsule's
-            // trailing edge when this tool was likely suspended by the OS in the
-            // background. Tapping shows an alert offering to enable enhanced
-            // background (deep-links to Settings → Permissions → Background).
             if showBgSuspendedHint {
                 Button {
                     showBgHintAlert = true
@@ -459,11 +375,6 @@ struct ToolCapsuleView: View {
             isPresented: $showBgHintAlert
         ) {
             Button(AppLocalized("Go Enable")) {
-                // Deep-link to Settings → Permissions → Background, nudging the
-                // recommended rows ON — they highlight only while still OFF
-                // (= psyche://settings/background?focus=…:true,…:true). Location
-                // Tracking is included too: it is the background heartbeat that
-                // keeps the Live Activity refreshing.
                 DeepLinkCoordinator.shared.setFocus(
                     rawQueryValue: BackgroundInterruptionTracker.enableFocusQuery)
                 DeepLinkCoordinator.shared.pendingSettingsTarget = .background
@@ -471,24 +382,15 @@ struct ToolCapsuleView: View {
             Button(AppLocalized("Maybe Later"), role: .cancel) {}
         } message: {
             Text(bgHintRanSlowly
-                 // Deliberately mechanism-free (no audio / continued-task
-                 // wording): App Review reads this text.
                  ? AppLocalized("This tool ran slowly in the background. Turning on Enhanced Background helps background tasks run faster.")
                  : AppLocalized("This tool may have been paused by the system while running in the background. Enable enhanced background execution to improve background task reliability."))
         }
-        // [T-ios-memory-write-revoke] Mirrors the Revoke Memory confirmation in
-        // SessionMemoryView: confirm, then report the outcome in place — the
-        // user stays in the transcript, no navigation. The bubble itself is
-        // left alone; only the underlying daily-log file changed.
         .alert(
             AppLocalized("Revoke Memory"),
             isPresented: $showRevokeMemoryAlert
         ) {
             Button(AppLocalized("Cancel"), role: .cancel) {}
             Button(AppLocalized("Revoke"), role: .destructive) {
-                // The menu item is gated on the cheap enum+args check, so the
-                // `content` parse can still come back empty here (malformed or
-                // still-streaming args). Report that rather than failing silently.
                 if let written = memoryWriteContent {
                     revokeMemoryResult = MemoryWriteRevoker.revoke(writtenContent: written)
                 } else {
@@ -514,12 +416,9 @@ struct ToolCapsuleView: View {
     }
 
     /// True for a status / steer / resume / cancel call on a sub agent.
-    /// `isControlOnly`, not `controlSummary`: same answer, and this is read on
-    /// every body pass of every tool capsule — no point building a localized
-    /// label only to compare it against nil.
     private var isSubAgentControl: Bool { HelperBlockInfo.isControlOnly(block) }
 
-    /// Formatted execution duration (e.g. "1.2s", "45s", "2m 10s").
+    /// Formatted execution duration.
     private var durationText: String? {
         guard let dur = block.toolDuration else { return nil }
         if dur < 1 { return String(format: "%.1fs", dur) }
@@ -532,30 +431,21 @@ struct ToolCapsuleView: View {
 }
 
 
-
 // MARK: - Tool Group Row (folded run of tool calls)
 
-/// [T-fold-consecutive-tools] The one line that stands in for a folded run of
-/// tool calls: "› Ran 5 tools", then a red "1 failed" / grey "1 cancelled"
-/// when any member ended that way. Deliberately light — no fill, border or
-/// icons — so it reads as a quiet summary between two replies rather than
-/// another capsule. Type breakdown and durations live on the member capsules,
-/// visible once the row is expanded.
-///
-/// Tapping posts `.toolGroupToggled` (object: `firstBlockId`) instead of
-/// calling back into the list: the list owns the expanded state and the
-/// height invalidation, the same split the thinking block uses.
+/// The one line that stands in for a folded run of tool calls: "› Ran 5 tools", then a red "1 failed" /
+/// grey "1 cancelled" when any member ended that way.
 struct ToolGroupRowView: View {
     let firstBlockId: UUID
     let toolCount: Int
     let failedCount: Int
     let cancelledCount: Int
-    /// [T-fold-tool-duration] Summed execution time of the folded calls.
+    /// Summed execution time of the folded calls.
     var duration: TimeInterval? = nil
     let isExpanded: Bool
 
-    /// Fixed so the list can estimate the row exactly (see
-    /// `estimateItemHeight`), with no first-measure correction.
+    /// Fixed so the list can estimate the row exactly (see `estimateItemHeight`), with no first-measure
+    /// correction.
     static let rowHeight: CGFloat = 28
 
     private var title: String { AppLocalized("Ran \(toolCount) tools") }
@@ -563,8 +453,8 @@ struct ToolGroupRowView: View {
     private var cancelledText: String { AppLocalized("\(cancelledCount) cancelled") }
     private var durationText: String? { duration.map(Self.durationText) }
 
-    /// The tool capsule's own duration format ("0.4s", "45s", "2m 10s"), so
-    /// the total reads like the per-call times it adds up.
+    /// The tool capsule's own duration format ("0.4s", "45s", "2m 10s"), so the total reads like the
+    /// per-call times it adds up.
     static func durationText(_ dur: TimeInterval) -> String {
         if dur < 1 { return String(format: "%.1fs", dur) }
         if dur < 60 { return String(format: "%.0fs", dur) }
@@ -621,41 +511,21 @@ struct ToolGroupRowView: View {
 
 extension Notification.Name {
     static let thinkingBlockToggled = Notification.Name("thinkingBlockToggled")
-    /// [T-fold-consecutive-tools] Posted by `ToolGroupRowView` on tap.
-    /// `object` is the group's first folded block id (UUID); the message list
-    /// flips that group's expanded state and re-lays it out.
+    /// Posted by `ToolGroupRowView` on tap. `object` is the group's first folded block id (UUID); the
+    /// message list flips that group's expanded state and re-lays it out.
     static let toolGroupToggled = Notification.Name("toolGroupToggled")
-    /// Posted when a long-press selection menu's "Add to Chat Input" action
-    /// fires. userInfo["text"] is the selected text to append. The active
-    /// chat's AIChatView listens and forwards to `vm.appendToInputText`.
+    /// Posted when a long-press selection menu's "Add to Chat Input" action fires. userInfo["text"] is the
+    /// selected text to append.
     static let chatInputAppendRequested = Notification.Name("chatInputAppendRequested")
-    /// Posted when an inline media attachment (image / video thumbnail /
-    /// audio waveform) finishes async loading and its intrinsic content
-    /// size changes. The collection view listens and invalidates self-sizing
-    /// caches so cells re-measure. notification.object is the source URL
-    /// string (for logging only — handler invalidates all visible cells).
-    /// [T-attachment-size-invalidate 2026-05-21]
+    /// Posted when an inline media attachment (image / video thumbnail / audio waveform) finishes async
+    /// loading and its intrinsic content size changes.
     static let psycheAttachmentSizeChanged = Notification.Name("psycheAttachmentSizeChanged")
-    /// Posted from a tool capsule's long-press menu "Re-run from here".
-    /// userInfo["blockId"] is the AssistantBlock.id (UUID) of the tapped
-    /// tool_use. The active AIChatView listens, maps the block to its
-    /// owning assistant message, finds the preceding user message, and
-    /// re-runs the agent loop from there. [T-ios-tool-bubble-longpress-menu]
+    /// Posted from a tool capsule's long-press menu "Re-run from here". userInfo["blockId"] is the
+    /// AssistantBlock.id (UUID) of the tapped tool_use.
     static let rerunFromToolBlock = Notification.Name("rerunFromToolBlock")
 }
 
-/// Listens for `.rerunFromToolBlock` and drives the re-run. Extracted into
-/// its own ViewModifier (like ChatInputAppendListener) to keep AIChatView's
-/// body within the Swift type-checker budget. [T-ios-tool-bubble-longpress-menu]
-///
-/// "Re-run from here" semantics (block boundary —
-/// T-ios-rerun-from-tool-block-position): re-run from the exact point this
-/// tool_use was about to be issued. retryFromToolBlock keeps the blocks
-/// BEFORE the target tool_use within its assistant turn, drops the target
-/// block + later blocks in that turn + all later messages (rewriting the
-/// trimmed assistant row in the DB), then re-runs the agent loop. If the
-/// target is the first block with nothing preceding it, that path degrades
-/// to a preceding-user-message truncation automatically.
+/// Listens for `.rerunFromToolBlock` and drives the re-run.
 struct RerunFromToolBlockListener: ViewModifier {
     let vm: AIChatViewModel
 
@@ -669,15 +539,6 @@ struct RerunFromToolBlockListener: ViewModifier {
 }
 
 /// View-modifier wrapper around the `chatInputAppendRequested` listener.
-/// Extracted out of AIChatView.body because that body sits at the Swift
-/// type-checker's expression budget and inlining another `.onReceive` block
-/// trips the "compiler unable to type-check this expression in reasonable
-/// time" diagnostic.
-/// Listens for `.dismissAllImmersivePresentations` and calls the host
-/// view's clear method. Extracted into its own modifier so AIChatView's
-/// body type stays demangleable — adding the onReceive directly to body
-/// trips the Swift type-checker timeout (same class of issue as the
-/// 2026-04-17 inputBar / 2026-05-24 attachmentMenu blow-ups).
 struct DismissImmersiveCoversListener: ViewModifier {
     let onDismiss: () -> Void
 
@@ -696,17 +557,6 @@ struct ChatInputAppendListener: ViewModifier {
         content.onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
             guard let text = note.userInfo?["text"] as? String else { return }
             vm.appendToInputText(text)
-            // Focus the composer + pop the keyboard so the user can
-            // immediately continue typing after a long-press → Add to Chat
-            // Input. Independent of the post-reply auto-pop Settings
-            // toggle (#354 / eb6d8164) — that gate is for *passive*
-            // moments (reply finished, scroll, etc.); this is a direct
-            // user gesture and should always focus. (T-add-to-input-focus)
-            //
-            // Async hop so the inputText `didSet` settles into the
-            // composer's TextField before the focus binding flips —
-            // without it the keyboard occasionally pops first and the
-            // text appears mid-animation.
             DispatchQueue.main.async {
                 inputFocused = true
             }
@@ -716,33 +566,7 @@ struct ChatInputAppendListener: ViewModifier {
 
 // MARK: - Thinking Block View
 
-/// [T-thinkperf-release-displaylink] Retired hitch monitor.
-///
-/// This was a CADisplayLink that ticked at 60fps for the entire life of an
-/// expanded, streaming thinking block, logging frame gaps > 100ms plus a
-/// per-second frame summary. It was pure instrumentation for
-/// T-thinking-stream-jank: nothing ever read it but its own log lines.
-///
-/// It has been removed rather than `#if DEBUG`-gated, for two reasons:
-///
-///  1. It shipped. The originating commit (7573e28b8) called it "cheap enough
-///     to stay on in Debug" but never gated it, so every Release build ran the
-///     display link in the field. A 60fps timer's cost is not its tick body
-///     (85ms of main-thread CPU across a 209s Time Profiler trace, 2026-08-11)
-///     but the main-thread wake-up it forces every frame, which keeps the CPU
-///     out of idle. `stop()` only began a 25s grace window, so it kept ticking
-///     for 18s after the stream ended — observed at 172-190s while the app was
-///     otherwise idle at ~15ms/s. That is the shape of a battery complaint,
-///     and a CPU-percentage view hides it.
-///  2. A display link perturbs exactly what it claims to measure: holding the
-///     frame pipeline active changes the frame timing being sampled.
-///
-/// The jank it was built to investigate was diagnosed and fixed (the follow
-/// trigger moved from per-delta to flush pace). Should that work resume, prefer
-/// Instruments over a permanent in-app probe on a per-frame path.
-///
-/// The type is kept as an inert stub so call sites stay put and no behaviour
-/// depends on whether a probe happens to be compiled in.
+/// Retired hitch monitor.
 @MainActor
 final class ThinkingHitchMonitor {
     static let shared = ThinkingHitchMonitor()
@@ -755,31 +579,25 @@ final class ThinkingHitchMonitor {
     func stop(owner: UUID) {}
 }
 
-/// [T-thinking-autoexpand-toggle-longpress] "Expand Thinking While Streaming"
-/// (Settings > Appearance > Deep Thinking), also offered on a thinking block's
-/// long-press menu. One owner for the key and its default.
+/// "Expand Thinking While Streaming" (Settings > Appearance > Deep Thinking), also offered on a
+/// thinking block's long-press menu.
 enum ThinkingAutoExpand {
     static let key = "chat.autoExpandThinking"
     static var isOn: Bool { (UserDefaults.standard.object(forKey: key) as? Bool) ?? true }
 
-    /// Menu toggle. `get` runs when the menu opens, so the checkmark is never
-    /// stale and no cell has to observe the setting. `liveBlock` is asked at
-    /// tap time for the thinking block streaming right now (nil otherwise).
+    /// Menu toggle. `get` runs when the menu opens, so the checkmark is never stale and no cell has to
+    /// observe the setting.
     static func binding(liveBlock: @escaping () -> AssistantBlock?) -> Binding<Bool> {
         Binding(get: { isOn }, set: { set($0, liveBlock: liveBlock()) })
     }
 
-    /// Saves the setting and applies it to the block streaming right now, so
-    /// the change is visible at once — unless the user already opened or
-    /// closed that block by hand, which always wins (same rule as the
-    /// auto-expand and auto-collapse in ThinkingBlockView).
+    /// Saves the setting and applies it to the block streaming right now, so the change is visible at once
+    /// - unless the user already opened or closed that block by hand.
     static func set(_ on: Bool, liveBlock: AssistantBlock?) {
         UserDefaults.standard.set(on, forKey: key)
         guard let b = liveBlock, !b.thinkingUserToggled, b.isThinkingExpanded != on else { return }
         if on { b.flushThinkingBuffer() }
         b.isThinkingExpanded = on
-        // The cell caches its height by width; re-measure for the new state
-        // (the post the auto-collapse path needs too — see below).
         NotificationCenter.default.post(name: .thinkingBlockToggled, object: b.id)
     }
 }
@@ -789,13 +607,10 @@ struct ThinkingBlockView: View {
     let isStreaming: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // [T-thinking-scroll-followback GH#125] Per-view follow state. Reset on
-    // cell reuse / re-entry is fine — a fresh view simply follows again.
     @State private var thinkingUserScrolledAway = false
     @State private var lastThinkingDragAt: Date = .distantPast
     @State private var frozenThinkingContent: String? = nil
-    /// [T-thinking-expand-stuck-height] Body height (capped like the
-    /// ScrollView) last reported to the list, so a streaming expanded block
+    /// Body height (capped like the ScrollView) last reported to the list, so a streaming expanded block
     /// asks for a re-measure once per line of growth, not per flush.
     @State private var lastReportedBodyHeight: CGFloat = 0
 
@@ -815,12 +630,6 @@ struct ThinkingBlockView: View {
     init(block: AssistantBlock, isStreaming: Bool) {
         self.block = block
         self.isStreaming = isStreaming
-        // Auto-expand-on-stream is handled in `.onAppear` (gated by block.id)
-        // rather than from `init`. Mutating @Published from a SwiftUI view
-        // initializer fires for every cell-reuse pass and was reaching the
-        // wrong block when the cell was being recycled between an earlier
-        // (frozen) thinking block and the currently-streaming one — manifesting
-        // as "tap an old thinking block, see the streaming block's content."
     }
 
     var body: some View {
@@ -829,7 +638,6 @@ struct ThinkingBlockView: View {
             style: .continuous
         )
         VStack(alignment: .leading, spacing: 0) {
-            // Header
             HStack(spacing: PsycheSpacing.xsPlus) {
                 PsycheIconView(systemName: "brain.head.profile")
                     .font(.system(size: 12, weight: .medium))
@@ -847,15 +655,6 @@ struct ThinkingBlockView: View {
                 }
                 .font(PsycheTypography.sectionHeader.weight(.semibold))
                 Spacer()
-                // [T-thinking-count-beside-chevron] The character count sits at
-                // the RIGHT end, tight against the chevron, matching Android
-                // (ChatAssistantMessageUI.kt: weight(1f) → count → 4dp → icon).
-                //
-                // It used to sit immediately after the title, on the left of the
-                // spacer, so the two platforms disagreed. The 4pt gap is the
-                // HStack's own `spacing: 6` overridden locally — the enclosing
-                // spacing would otherwise put 6pt here and the number would not
-                // read as belonging to the chevron.
                 HStack(spacing: 4) {
                     if block.content.count > 0 || block.thinkingContentBuffer.count > 0 {
                         let charCount = max(block.content.count, block.thinkingContentBuffer.count)
@@ -872,12 +671,6 @@ struct ThinkingBlockView: View {
             .padding(.vertical, 10)
             .contentShape(Rectangle())
             .onTapGesture {
-                // Mark before flipping so any concurrent stream-end collapse
-                // observer in this view sees `thinkingUserToggled = true`
-                // and bails out instead of stomping the user's choice.
-                // The collection view's cached height is invalidated by the
-                // `onChange(of: isThinkingExpanded)` observer below — single
-                // source of truth so the auto-collapse path stays in sync.
                 AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] tap block=\(block.id.uuidString.prefix(8)) wasExpanded=\(isExpanded.wrappedValue) streaming=\(isStreaming) contentLen=\(block.content.count)")
                 block.thinkingUserToggled = true
                 if !isExpanded.wrappedValue {
@@ -890,28 +683,11 @@ struct ThinkingBlockView: View {
             .accessibilityHint(Text(AppLocalized(isExpanded.wrappedValue ? "Show less" : "Show more")))
             .accessibilityAddTraits(.isButton)
 
-            // Content — only visible when expanded, windowed to the tail
-            // to prevent UI freeze on very long thinking (T-thinking-render-perf-ios).
             if isExpanded.wrappedValue, !block.content.isEmpty {
-                // [T-thinking-stream-window] While STREAMING, shrink the tail
-                // window 8000 → 2000: every flush re-lays-out the whole Text
-                // on the main thread, and an 8K plain-text relayout per flush
-                // is the reported "5K starts to lag, 10K unusable" jank (the
-                // hitch cost scales with the WINDOW, not the total). Reading
-                // the live tail only needs the recent context; the full 8K
-                // window comes back the moment streaming ends.
                 let windowSize = isStreaming ? 2000 : 8000
                 let total = block.content.count
                 let isTruncated = total > windowSize
                 let displayContent: String = frozenThinkingContent ?? {
-                    // [T-thinkperf-release-displaylink] The slice timing and
-                    // body-eval counter that used to wrap this closure are gone.
-                    // It runs on EVERY body evaluation of an expanded thinking
-                    // block, so it paid two CFAbsoluteTimeGetCurrent calls per
-                    // eval to feed a counter only ThinkPerf's own log lines read.
-                    // The question it existed to answer — do body re-evals track
-                    // per-token contentUpdateSeq rather than the flush? — was
-                    // answered (they did) and fixed.
                     guard isTruncated else { return block.content }
                     let startIdx = block.content.index(block.content.endIndex, offsetBy: -windowSize)
                     let cleanStart = block.content[startIdx...].firstIndex(of: "\n")
@@ -929,11 +705,6 @@ struct ThinkingBlockView: View {
                                     .padding(.horizontal, 12)
                                     .padding(.bottom, 4)
                             }
-                            // [T-thinking-stream-jank] textSelection(.enabled)
-                            // makes SwiftUI Text substantially more expensive
-                            // per layout; selecting text that is actively
-                            // moving is useless anyway — enable it only once
-                            // streaming finished.
                             let thinkingText = Text(displayContent)
                                 .font(.system(size: 13))
                                 .foregroundStyle(ChatColors.tertiaryText)
@@ -950,8 +721,6 @@ struct ThinkingBlockView: View {
                                 .padding(.bottom, 10)
                                 .id("thinkingBottom")
                         }
-                        // [T-thinking-expand-stuck-height] Report the body's
-                        // natural height so the list can grow the cell with it.
                         .background(GeometryReader { g in
                             Color.clear.preference(key: ThinkingBodyHeightKey.self, value: g.size.height)
                         })
@@ -960,19 +729,6 @@ struct ThinkingBlockView: View {
                     .onPreferenceChange(ThinkingBodyHeightKey.self) { height in
                         remeasureIfGrown(height)
                     }
-                    // [T-thinking-scroll-followback GH#125] User-intent gate,
-                    // Android parity (ChatAssistantMessageUI.kt): mark
-                    // scrolled-away ONLY when a real finger drag moved the view
-                    // off the bottom — programmatic scrollTo offsets must not
-                    // set it, or follow would permanently disarm. Deployment
-                    // target is iOS 16 (no onScrollPhaseChange), so "real drag"
-                    // = a simultaneous DragGesture seen within the last 350ms.
-                    // A downward drag inside the box means "show me earlier
-                    // text" — that IS the scrolled-away intent, and unlike a
-                    // geometry probe it cannot be spoofed by our own
-                    // programmatic scrollTo (which fires no gesture). An
-                    // upward drag (heading back toward the tail) re-arms
-                    // following, as does the stream ending.
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 6)
                             .onEnded { value in
@@ -998,14 +754,6 @@ struct ThinkingBlockView: View {
                     // pace is ~3-4/s for the same visual result.
                     .onChange(of: block.content.count) { len in
                         guard isStreaming, !thinkingUserScrolledAway else { return }
-                        // [T-thinkperf-release-displaylink] Removed: this fired on
-                        // every content flush of a streaming thinking block, and
-                        // building the interpolated string cost more than the log
-                        // call. The two scroll-gesture lines above stay — they
-                        // fire once per user drag, not per flush.
-                        // Animated follow only for short content — animating a
-                        // long text's scroll re-lays-out every frame of the
-                        // 0.15s animation; a jump is one layout.
                         if len > 3000 {
                             proxy.scrollTo("thinkingBottom", anchor: .bottom)
                         } else {
@@ -1023,11 +771,6 @@ struct ThinkingBlockView: View {
                 }
             }
         }
-        // [T-thinking-stream-jank] Hitch monitor runs while this block is
-        // EXPANDED — streaming or static. The refined report says the jank is
-        // tied to the expanded state itself (collapse instantly recovers), so
-        // the monitor must also capture expanded-static interactions (list
-        // scrolling, new messages arriving) to compare against collapsed.
         .task(id: isExpanded.wrappedValue) {
             if isExpanded.wrappedValue {
                 ThinkingHitchMonitor.shared.contentLenProvider = { [weak block] in
@@ -1048,47 +791,14 @@ struct ThinkingBlockView: View {
                 .allowsHitTesting(false)
         }
         .task(id: block.id) {
-            // One-shot per-block auto-expand. Runs when this cell first hosts
-            // a given thinking block (block.id is stable across content
-            // updates) and only flips state if the user hasn't taken control.
-            // [T-thinking-auto-expand-toggle] Gated on the Appearance setting
-            // (default ON = historical behavior). When the user turned it off,
-            // new streaming thinking blocks stay collapsed; a manual tap still
-            // expands them (and sets thinkingUserToggled, so nothing here
-            // fights the user either way).
             if ThinkingAutoExpand.isOn, isStreaming, !block.thinkingUserToggled, !block.isThinkingExpanded {
                 block.isThinkingExpanded = true
             }
         }
         .onChange(of: isStreaming) { streaming in
-            // Auto-collapse when streaming for THIS block ends, but only if
-            // the user hasn't manually toggled it. Without the user-touched
-            // gate, the streaming-end transition stomped a tap the user did
-            // on an earlier thinking block while a later one was still live.
             if !streaming, !block.thinkingUserToggled {
                 AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] auto-collapse block=\(block.id.uuidString.prefix(8)) streaming→false userToggled=false contentLen=\(block.content.count)")
                 block.isThinkingExpanded = false
-                // [T-ios-thinking-autocollapse-no-post] Post the invalidation
-                // HERE rather than relying on the `.onChange(of:)` below.
-                //
-                // Field evidence (2026-08-13 device log): `auto-collapse` fired
-                // 6 times while `[ThinkingCollapse] post` fired 0 times. The
-                // observer never ran, because this write happens inside another
-                // `onChange` handler in the same view update — SwiftUI compares
-                // `isThinkingExpanded` before and after that update as a whole,
-                // and the write is not observed as a transition. A manual tap is
-                // its own update, which is why tapping to collapse always worked
-                // and only the stream-end auto-collapse left a gap.
-                //
-                // Without the post, `SelfSizingCell`'s width-keyed dedup keeps
-                // answering with the EXPANDED height (the cache the
-                // `.thinkingBlockToggled` receiver exists to clear), so the pill
-                // draws collapsed inside a frame still sized for the expanded
-                // body — the blank strip under the first thinking block.
-                //
-                // Posting from both places is safe: the receiver only clears
-                // caches and reconfigures, and a duplicate notification
-                // re-measures to the same height.
                 NotificationCenter.default.post(name: .thinkingBlockToggled,
                                                 object: block.id)
             } else if !streaming {
@@ -1096,16 +806,7 @@ struct ThinkingBlockView: View {
             }
         }
         .onChange(of: block.isThinkingExpanded) { newValue in
-            // [T-thinking-expand-stuck-height] A fresh expansion re-arms the
-            // growth reporting below.
             if !newValue { lastReportedBodyHeight = 0 }
-            // Single source of truth for cell-height invalidation: fires
-            // for BOTH manual taps and the stream-end auto-collapse path
-            // above. Previously only the tap gesture posted this, so when
-            // a long thinking block auto-collapsed at stream end, the
-            // UICollectionView kept the expanded cell height (~300pt) and
-            // rendered a tall empty gap below the pill — see 2026-05-17
-            // screenshot bug.
             AppLogger(category: "ThinkingCollapse").info("[ThinkingCollapse] post block=\(block.id.uuidString.prefix(8)) expanded=\(newValue) userToggled=\(block.thinkingUserToggled) streaming=\(isStreaming)")
             NotificationCenter.default.post(name: .thinkingBlockToggled,
                                             object: block.id)
@@ -1114,27 +815,7 @@ struct ThinkingBlockView: View {
 }
 
 extension ThinkingBlockView {
-    /// [T-thinking-expand-stuck-height] Grow the list cell with a STREAMING,
-    /// expanded thinking body.
-    ///
-    /// Field report: with "Expand Thinking While Streaming" on, a new thinking
-    /// block looked collapsed — chevron up, no text. Reproduced on device
-    /// (log: `post … expanded=true streaming=true`, then `POST … frameH=40.0
-    /// delta=0.0`): the auto-expand fires as the block appears, when its text
-    /// is still empty, so the body is not rendered and the cell measures at
-    /// the 40pt header height. The list then serves that cached height — the
-    /// only re-measure trigger was `.thinkingBlockToggled`, sent on
-    /// expand/collapse — so the body stayed clipped while the text streamed
-    /// in, until the user collapsed and re-expanded it. A block expanded by
-    /// hand while its text was still short froze the same way.
-    ///
-    /// So while streaming, report the body's natural height and request a
-    /// re-measure (the same notification, which clears both height caches and
-    /// reconfigures the cell) whenever it has grown by about a line, and once
-    /// more when it reaches the ScrollView cap. After the cap the cell no
-    /// longer changes, so the requests stop; a long block costs ~15 of them.
-    /// Not while static: a finished block's height only changes on a toggle,
-    /// which already posts.
+    /// Grow the list cell with a STREAMING, expanded thinking body.
     func remeasureIfGrown(_ naturalHeight: CGFloat) {
         guard isStreaming, isExpanded.wrappedValue,
               let shown = Self.remeasureHeight(natural: naturalHeight, lastReported: lastReportedBodyHeight)
@@ -1145,9 +826,8 @@ extension ThinkingBlockView {
 
     // Kept byte-identical with PsycheTests/Standalone/ThinkingExpandHeightTests.swift.
     // BEGIN remeasureHeight
-    /// The capped body height to report, or nil when the cell need not be
-    /// re-measured: the first visible height, each ~line of growth, and the
-    /// moment the cap is reached — never again once capped.
+    /// The capped body height to report, or nil when the cell need not be re-measured: the first visible
+    /// height, each ~line of growth, and the moment the cap is reached - never again once capped.
     static func remeasureHeight(natural: CGFloat, lastReported: CGFloat,
                                 cap: CGFloat = bodyMaxHeight, step: CGFloat = bodyRemeasureStep) -> CGFloat? {
         let shown = min(natural, cap)
@@ -1159,8 +839,7 @@ extension ThinkingBlockView {
     // END remeasureHeight
 }
 
-/// [T-thinking-expand-stuck-height] Natural height of an expanded thinking
-/// body (inside its ScrollView), read by `ThinkingBlockView`.
+/// Natural height of an expanded thinking body (inside its ScrollView), read by `ThinkingBlockView`.
 private struct ThinkingBodyHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -1169,9 +848,8 @@ private struct ThinkingBodyHeightKey: PreferenceKey {
 // MARK: - Typing Indicator
 
 struct TypingIndicator: View {
-    /// Live Soul name so the indicator reads "<custom name> is thinking…" when
-    /// the user has renamed the assistant in Soul settings. Updates via
-    /// `.soulMdChanged` Notification — same wiring used by `AssistantSoulName`.
+    /// Live Soul name so the indicator reads "<custom name> is thinking…" when the user has renamed the
+    /// assistant in Soul settings.
     @State private var soulName: String = {
         let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? "Psyche" : n

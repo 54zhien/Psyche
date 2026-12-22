@@ -1,5 +1,3 @@
-// [T-image-repro] Generated test images and request-body image extraction.
-// Every fixture is drawn in code at run time; nothing is checked in.
 import Foundation
 import UIKit
 import ImageIO
@@ -9,9 +7,8 @@ import UniformTypeIdentifiers
 
 enum Pattern { case page, photo, noise, flat, halves }
 
-/// RGBA bitmap with deterministic content. `page` imitates a web page (white
-/// with text-like grey bars), `photo` a smooth gradient with mild texture,
-/// `noise` incompressible pixels, `flat` a solid colour.
+/// RGBA bitmap with deterministic content. `page` imitates a web page (white with text-like grey bars),
+/// `photo` a smooth gradient with mild texture, `noise` incompressible pixels, `flat` a solid colour.
 func makeCGImage(w: Int, h: Int, pattern: Pattern, alpha: Bool = false) -> CGImage {
     let cs = CGColorSpaceCreateDeviceRGB()
     let info = alpha ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
@@ -46,12 +43,10 @@ func makeCGImage(w: Int, h: Int, pattern: Pattern, alpha: Bool = false) -> CGIma
         ctx.setFillColor(UIColor(red: 0.2, green: 0.6, blue: 0.4, alpha: 1).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
     case .halves:
-        // stored left half red, right half blue — tells upright / rotated / squashed apart
         ctx.setFillColor(UIColor.red.cgColor); ctx.fill(CGRect(x: 0, y: 0, width: w / 2, height: h))
         ctx.setFillColor(UIColor.blue.cgColor); ctx.fill(CGRect(x: w / 2, y: 0, width: w - w / 2, height: h))
     }
     if alpha {
-        // Transparent bands at the top and bottom edges.
         ctx.setBlendMode(.clear)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h / 8))
         ctx.fill(CGRect(x: 0, y: h - h / 8, width: w, height: h / 8))
@@ -70,9 +65,8 @@ func encode(_ img: CGImage, type: UTType, quality: Double = 0.85, orientation: I
     return out as Data
 }
 
-/// What BrowserUseManager.screenshot does with the WKWebView snapshot: a UIImage
-/// at screen scale, `jpegData(compressionQuality: 0.8)`, and `image.size` for
-/// the metadata line. Here the snapshot is drawn at the same point size / scale.
+/// What BrowserUseManager.screenshot does with the WKWebView snapshot: a UIImage at screen scale,
+/// `jpegData(compressionQuality: 0.8)`, and `image.size` for the metadata line.
 func screenshotLike(pointW: Int, pointH: Int, scale: CGFloat = 3) -> (data: Data, size: CGSize) {
     let cg = makeCGImage(w: Int(CGFloat(pointW) * scale), h: Int(CGFloat(pointH) * scale), pattern: .page)
     let image = UIImage(cgImage: cg, scale: scale, orientation: .up)
@@ -105,8 +99,6 @@ func probe(_ data: Data) -> Probe {
     case UTType.gif.identifier: p.fmt = "gif"
     default: p.fmt = t
     }
-    // top-left pixel, decoded small (the corner of a 3000px image is inside the
-    // transparent band of the fixture)
     if let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                                                 kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary) {
         let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
@@ -118,13 +110,8 @@ func probe(_ data: Data) -> Probe {
     return p
 }
 
-/// How an EXIF-6 `.halves` fixture came out, judged on the STORED pixels plus
-/// the orientation tag (what a provider that ignores EXIF would show):
-///   upright  — portrait, red on top, blue at the bottom (correctly rotated)
-///   tagged   — still landscape with orientation 6 kept (viewer must rotate)
-///   squashed — landscape, no tag, red on top / blue at the bottom: portrait
-///              content drawn into a landscape canvas (distorted)
-///   sideways — landscape, no tag, red left / blue right: rotation dropped
+/// How an EXIF-6 `.halves` fixture came out, judged on the STORED pixels plus the orientation tag (what
+/// a provider that ignores EXIF would show).
 func orientationVerdict(_ data: Data) -> String {
     guard let src = CGImageSourceCreateWithData(data as CFData, nil),
           let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return "undecodable" }
@@ -134,7 +121,7 @@ func orientationVerdict(_ data: Data) -> String {
                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.draw(img, in: CGRect(x: 0, y: 0, width: n, height: n))
     let px = ctx.data!.bindMemory(to: UInt8.self, capacity: n * n * 4)
-    func colour(_ x: Int, _ yTop: Int) -> String {   // bitmap memory row 0 is the top row
+    func colour(_ x: Int, _ yTop: Int) -> String {
         let o = (yTop * n + x) * 4
         return px[o] > px[o + 2] ? "red" : "blue"
     }
@@ -155,9 +142,7 @@ struct WireImage {
     let b64Length: Int
 }
 
-/// Every image a serialized request carries, in document order. Understands
-/// OpenAI Responses (`input_image`), Chat Completions (`image_url`), Gemini /
-/// Antigravity (`inlineData`) and Anthropic (`image` + `source`).
+/// Every image a serialized request carries, in document order.
 func wireImages(_ json: Any) -> [WireImage] {
     var found: [WireImage] = []
     func dataURL(_ s: String) -> WireImage? {

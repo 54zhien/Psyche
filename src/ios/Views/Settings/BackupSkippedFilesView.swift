@@ -1,14 +1,6 @@
 import SwiftUI
 
 /// The files a backup left out, and which conversation each came from.
-///
-/// The summary could only say "64 file(s)". That answers "how many" and never
-/// "which ones" — so a user could not tell whether the cap had quietly dropped
-/// something they cared about or a pile of incidental scratch files. Deciding
-/// whether to raise the limit needs the names and the sizes.
-///
-/// Grouped by conversation because that is how the files are organised in the
-/// user's head; a flat list of 500 filenames is not browsable.
 struct BackupSkippedFilesView: View {
     let record: BackupHistory.Record
 
@@ -19,9 +11,7 @@ struct BackupSkippedFilesView: View {
         var bytes: Int64 { entries.reduce(0) { $0 + $1.size } }
     }
 
-    /// Conversations first (ordered by how much they contributed), then
-    /// everything else. Sorting by total bytes puts the reason the package is
-    /// incomplete at the top.
+    /// Conversations first (ordered by how much they contributed), then everything else.
     private var groups: [Group] {
         var byKey: [String: [BackupHistory.SkippedEntry]] = [:]
         for e in record.skippedEntries {
@@ -50,8 +40,6 @@ struct BackupSkippedFilesView: View {
                     fromByteCount: record.skippedEntries.reduce(0) { $0 + $1.size },
                     countStyle: .file))
             } footer: {
-                // Say so when the list is partial rather than letting the
-                // numbers quietly disagree with the rows below.
                 if shownCount < record.skippedFiles {
                     Text("Showing the \(shownCount) largest of \(record.skippedFiles) excluded files. Their contents are not in the backup — the backup records that they existed.")
                 } else {

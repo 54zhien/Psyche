@@ -1,10 +1,6 @@
 //
 //  ChatStore+Rooms.swift
-//  Psyche - Multi-Bot group room SQLite persistence (Agent/Bots)
-//
-//  SQLite CRUD & queries for `bot_rooms`, `bot_room_members`, and
-//  `bot_room_messages` (extension on `ChatStore` living inside the
-//  synchronized `Agent/Bots/` group).
+//  Psyche
 //
 
 import Foundation
@@ -21,7 +17,6 @@ extension ChatStore {
         """
 
     /// Adds the nullable advanced-settings column to pre-existing databases.
-    /// Old rows keep NULL and decode with model defaults.
     private func ensureRoomSettingsColumn() {
         var infoStmt: OpaquePointer?
         var hasColumn = false
@@ -47,8 +42,7 @@ extension ChatStore {
         mentioned_bot_ids_json, pass_index, created_at, attachments_json
         """
 
-    /// Adds the attachments column to pre-existing databases. Old rows keep the
-    /// `'[]'` default and decode with an empty attachment list.
+    /// Adds the attachments column to pre-existing databases.
     private func ensureRoomMessageAttachmentsColumn() {
         var infoStmt: OpaquePointer?
         var hasColumn = false
@@ -182,7 +176,6 @@ extension ChatStore {
         }
         sqlite3_finalize(stmt)
 
-        // Replace member roster atomically within the same savepoint.
         var delStmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "DELETE FROM bot_room_members WHERE room_id = ?", -1, &delStmt, nil) == SQLITE_OK {
             bindText(delStmt, index: 1, value: room.id)
@@ -231,8 +224,8 @@ extension ChatStore {
         BotRoomAttachmentStorage.removeRoomDirectory(forRoomId: id)
     }
 
-    /// Evicts `botId` from every room's member roster, holds, and default
-    /// responder pointer (called when a Bot is deleted or marked Private).
+    /// Evicts `botId` from every room's member roster, holds, and default responder pointer (called when a
+    /// Bot is deleted or marked Private).
     func removeBotFromAllRooms(_ botId: String) {
         exec("SAVEPOINT remove_bot_from_rooms")
 
@@ -425,9 +418,9 @@ extension ChatStore {
 
     // MARK: - Room Execution Session
 
-    /// Ensures a dedicated per-(room, bot) execution session (`source = "room"`)
-    /// so each Bot keeps its own continuous context inside `roomId` without
-    /// colliding with other room members or overwriting its Main thread.
+    /// Ensures a dedicated per-(room, bot) execution session (`source = "room"`) so each Bot keeps its own
+    /// continuous context inside `roomId` without colliding with other room members or overwriting its Main
+    /// thread.
     @discardableResult
     func ensureBotRoomSession(
         botId: String,

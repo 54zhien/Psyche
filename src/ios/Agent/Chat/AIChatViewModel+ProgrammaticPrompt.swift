@@ -26,8 +26,7 @@ private let logger = AppLogger(category: "ProgrammaticPrompt")
 //     an unconditional "ok".
 //  4. `silent` suppresses the tap + completion haptics for a turn nobody tapped.
 
-/// Who is injecting the prompt. Recorded for logs; P2's job machinery will
-/// key completion hooks and notification identifiers off it.
+/// Who is injecting the prompt.
 enum ProgrammaticPromptOrigin: Equatable {
     /// `psyche-sessions-cli send` from inside the sandbox.
     case cli
@@ -35,9 +34,7 @@ enum ProgrammaticPromptOrigin: Equatable {
     case shortcut
     /// An `AgentJobRegistry` job (scheduled trigger, helper completion, …).
     case job(jobId: String)
-    /// [T-user-ask-deferred] The user's answer to a deferred user_ask card,
-    /// sent as their next message. The user is there: with the app in the
-    /// foreground the run that answers it can ask again normally.
+    /// The user's answer to a deferred user_ask card, sent as their next message.
     case userAskAnswer
 
     var logLabel: String {
@@ -54,45 +51,18 @@ enum ProgrammaticPromptOrigin: Equatable {
 enum ProgrammaticSubmitOutcome: Equatable {
     /// No loop was running; a new turn started immediately.
     case sent
-    /// A loop was running; the prompt is in `promptQueue` and will run as a
-    /// fresh turn when that loop ends (or via the idle-drain rescue).
+    /// A loop was running; the prompt is in `promptQueue` and will run as a fresh turn when that loop ends
+    /// (or via the idle-drain rescue).
     case queued
-    /// The vm declined it. `reason` is a stable snake_case token for callers
-    /// that surface it to a script or a Shortcut result.
+    /// The vm declined it. `reason` is a stable snake_case token for callers that surface it to a script or
+    /// a Shortcut result.
     case rejected(reason: String)
 }
 
 extension AIChatViewModel {
 
-    /// Inject `text` (plus any attachments already staged on `attachments`)
-    /// into this session as a user turn, atomically choosing between starting
-    /// a loop and queueing behind the running one.
-    ///
-    /// Must be called on the main actor and must not be preceded by an
-    /// `await` that read `isProcessing` — the whole point is that the check
-    /// and the hand-off happen in the same synchronous step.
-    ///
-    /// - Parameters:
-    ///   - text: the prompt. Trimmed; an empty prompt with no ready
-    ///     attachment is rejected rather than silently dropped.
-    ///   - origin: who is asking (logs only in P0).
-    ///   - silent: suppress the send/enqueue haptic and, for a `.sent` turn,
-    ///     the completion haptic. A `.queued` prompt drains inside the user's
-    ///     own loop, whose completion haptic is theirs and is kept.
-    ///   - presetToolCall: [T-scheduled-preset-tool] a scheduled fire's preset
-    ///     first step. Kept on the vm until the request that answers this
-    ///     fire's envelope, which it then replaces (see `takePresetToolStream`).
-    ///   - bypassContextPrompt: [T-user-ask-deferred-delivery] start the turn
-    ///     even when the context is near capacity, instead of parking the text
-    ///     behind the "Context Near Capacity" alert. A parked programmatic
-    ///     prompt is dropped when that alert is cancelled (or never seen and
-    ///     cleared by the next loadSession). The agent loop's in-loop guard
-    ///     compacts on its own, so nothing is lost by skipping the alert.
-    ///   - attachmentURLs: local files to attach to this turn (e.g. Bot API
-    ///     images staged by `BotAPIImageStaging`). Read into the attachment
-    ///     cache before the empty-prompt guard; an unreadable URL rejects the
-    ///     prompt with `attachments_not_ready` instead of sending the text
-    ///     alone. The source files are left untouched for the caller to clean up.
+    /// Inject `text` (plus any attachments already staged on `attachments`) into this session as a user
+    /// turn, atomically choosing between starting a loop and queueing behind the running one.
     @MainActor
     @discardableResult
     func submitProgrammaticPrompt(_ text: String,
@@ -107,11 +77,6 @@ extension AIChatViewModel {
             logger.warning("\(tag) REJECTED — read-only remote session")
             return .rejected(reason: "read_only_remote_session")
         }
-        // Stage caller-supplied file URLs into the shared attachment cache
-        // BEFORE the empty-prompt guard, so a prompt with only an attachment
-        // passes the ready-attachment check. Loading is synchronous (reads the
-        // file into the caches directory as a `.ready` InputAttachment), which
-        // keeps this method's atomic check-and-hand-off contract intact.
         if !attachmentURLs.isEmpty {
             var loaded: [(data: Data, name: String)] = []
             loaded.reserveCapacity(attachmentURLs.count)
@@ -131,8 +96,6 @@ extension AIChatViewModel {
             }
             let added = Array(attachments.dropFirst(before))
             guard added.count == loaded.count, added.allSatisfy({ $0.loadState == .ready }) else {
-                // Roll back any partly cached files so a failed load never leaves
-                // orphan chips on the shared draft.
                 for attachment in added { removeAttachment(attachment) }
                 logger.warning("\(tag) REJECTED — failed to cache \(loaded.count) attachment(s)")
                 return .rejected(reason: "attachments_not_ready")
@@ -140,18 +103,12 @@ extension AIChatViewModel {
             logger.info("\(tag) staged \(added.count) attachment URL(s) for this turn")
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // send() prunes non-ready attachments before its own guard, so a
-        // pure-attachment prompt whose files never loaded would pass a naive
-        // check here and still vanish inside send(). Mirror that pruning.
         let readyAttachments = attachments.filter { $0.loadState == .ready }
         guard !trimmed.isEmpty || !readyAttachments.isEmpty else {
             logger.warning("\(tag) REJECTED — empty prompt and no ready attachment (staged=\(self.attachments.count))")
             return .rejected(reason: attachments.isEmpty ? "empty_prompt" : "attachments_not_ready")
         }
         if isCompacting {
-            // compactAndSend has its own queue + post-compact drain; a foreign
-            // prompt landing mid-compaction would be rolled back or double
-            // drained. Refuse rather than guess.
             logger.warning("\(tag) REJECTED — session is compacting")
             return .rejected(reason: "session_compacting")
         }
@@ -178,12 +135,6 @@ extension AIChatViewModel {
         // SessionsOffloadBridge.stageAttachments / SendPromptIntent), and the
         // doc comment above promises they are included.
 
-        // Registered before the hand-off: once send()/enqueuePrompt() accept
-        // the prompt, the turn that carries it may be requested at any later
-        // main-actor hop. Matching is by the envelope's job id, so it does not
-        // matter which path (send, drain, finish-branch injection) runs it.
-        // A rejection below restores what was there before (an earlier fire of
-        // the same job may still be queued with its own preset).
         let displacedPreset = presetToolCall.flatMap { pendingPresetToolCalls[$0.jobId] }
         func undoPresetRegistration() {
             guard let preset = presetToolCall else { return }
@@ -197,10 +148,6 @@ extension AIChatViewModel {
         if isProcessing {
             // Busy: hand to the queue.
             let before = promptQueue.count
-            // A job result is delivered gently: it never interrupts the
-            // running plan, it waits for the loop to converge (fix: the
-            // device run 15:53 showed a helper result abandoning the parent's
-            // remaining plan at the next tool boundary).
             let gentle: Bool = { if case .job = origin { return true } else { return false } }()
             enqueuePrompt(silent: silent, deferUntilIdle: gentle, overrideText: text)
             guard promptQueue.count == before + 1 else {
@@ -212,27 +159,17 @@ extension AIChatViewModel {
                 silentQueuedPromptIds.insert(queuedId)
             }
             logger.info("\(tag) QUEUED — position \(self.promptQueue.count), loop still running")
-            // Defensive: if the loop flipped idle in the same runloop turn
-            // (it cannot have, we hold the main actor, but the guard is free).
             startDrainIfIdle(reason: "programmatic-enqueue")
             return .queued
         }
 
-        // Idle: start a loop. send() flips isProcessing synchronously before
-        // it spawns its Task, so the flip is the acceptance signal — every
-        // other exit from send() is a silent return.
         programmaticSilentTurn = silent
-        programmaticTurnOrigin = origin  // [T-user-ask] no one to ask in this run
-        // [T-loop-reminder-scheduled-exempt] A scheduled fire starting a turn
-        // on an idle session: its poll is an expected repeat, not a loop. (A
-        // queued fire is exempted where it is taken off the queue instead.)
+        programmaticTurnOrigin = origin
         if Self.scheduledCallback(inQueuedText: text) != nil {
             toolLoopDetector.exemptNextCallForScheduledFire()
         }
         if bypassContextPrompt { skipCompactCheck = true }
         send(overrideText: text)
-        // send() consumes the flag at its context check; an earlier return
-        // must not leave it armed for the user's next message.
         if bypassContextPrompt { skipCompactCheck = false }
         guard isProcessing else {
             programmaticSilentTurn = false
@@ -251,30 +188,8 @@ extension AIChatViewModel {
 
 extension AIChatViewModel {
 
-    /// The local response that replaces a model request when the turn about to
-    /// be requested is a scheduled fire with a preset tool call: the preset's
-    /// tool_use, then `stop_reason: tool_use`. nil otherwise — the caller then
-    /// asks the provider as usual.
-    ///
-    /// Fed to `processStreamEvents` like a provider stream, so the tool card,
-    /// the committed assistant tool_use, the real execution and the
-    /// tool_result are exactly what a model-issued call produces.
-    ///
-    /// A preset runs only when its own envelope is in the trailing user
-    /// messages (see `ScheduledPresetToolCall.jobIdsToRun`), and is consumed on
-    /// use. A preset whose tool this turn does not offer is dropped, and the
-    /// turn runs as a plain scheduled prompt: a tool_use for an undeclared tool
-    /// is rejected by some providers.
-    /// [T-preset-cleared-on-stop] Drop presets whose scheduled fire the user
-    /// just stopped.
-    ///
-    /// A preset is consumed only when its turn is requested. A fire stopped
-    /// before that (waiting for a concurrency slot, or before its first
-    /// request) left the preset armed while its envelope stayed in history as
-    /// a trailing user message — so the user's NEXT typed turn matched it and
-    /// ran the stopped task's shell command instead of answering. Fires still
-    /// waiting in `promptQueue` keep theirs: Stop drains the queue afterwards,
-    /// and their envelope promises the model the step's output.
+    /// The local response that replaces a model request when the turn about to be requested is a scheduled
+    /// fire with a preset tool call: the preset's tool_use, then `stop_reason: tool_use`.
     @MainActor
     func dropPresetsOfStoppedTurn() {
         guard !pendingPresetToolCalls.isEmpty else { return }
@@ -338,33 +253,14 @@ extension AIChatViewModel {
 
 extension AIChatViewModel {
 
-    /// The id of the prompt `submitProgrammaticPrompt` just queued, or nil when
-    /// the outcome was not `.queued`. Read it IMMEDIATELY after the submit, on
-    /// the main actor, before anything else can touch the queue.
+    /// The id of the prompt `submitProgrammaticPrompt` just queued, or nil when the outcome was not
+    /// `.queued`.
     func lastQueuedProgrammaticPromptId(for outcome: ProgrammaticSubmitOutcome) -> UUID? {
         guard outcome == .queued else { return nil }
         return promptQueue.last?.id
     }
 
     /// Suspends until the turn carrying a programmatic prompt has finished.
-    ///
-    /// Callers used to do `for await p in $isProcessing.values { if !p { break } }`
-    /// directly. That is right for `.sent` — send() flips isProcessing before it
-    /// returns, so the first value the publisher replays is `true` — but wrong for
-    /// `.queued`: the session was busy with an EARLIER turn, and the first `false`
-    /// is that turn ending, before the queued prompt has even started. A "Wait for
-    /// Result" Shortcut then returned the previous answer as if it were its own.
-    ///
-    /// Completion is therefore defined as: the queued prompt (if any) has left
-    /// `promptQueue` (the drain took it) AND `isProcessing` is false. Both are
-    /// watched together so a flip in either re-evaluates the pair, and the
-    /// current values are replayed on subscription, so a turn that already
-    /// finished resolves immediately rather than waiting for a change that will
-    /// never come.
-    ///
-    /// Returns `false` if the task was cancelled before the turn finished
-    /// (Shortcuts cancels perform() when its own time limit expires or the user
-    /// stops the run); the caller decides what partial result to hand back.
     @discardableResult
     func awaitProgrammaticTurn(queuedPromptId: UUID?) async -> Bool {
         let states = Publishers.CombineLatest($isProcessing, $promptQueue)
@@ -376,8 +272,8 @@ extension AIChatViewModel {
         return await Self.awaitTurnCompletion(in: states)
     }
 
-    /// The pure part of `awaitProgrammaticTurn`, over any state sequence, so the
-    /// completion rule is unit-testable without a view model.
+    /// The pure part of `awaitProgrammaticTurn`, over any state sequence, so the completion rule is
+    /// unit-testable without a view model.
     nonisolated static func awaitTurnCompletion<S: AsyncSequence>(in states: S) async -> Bool
     where S.Element == ProgrammaticTurnState {
         do {
@@ -388,8 +284,6 @@ extension AIChatViewModel {
         } catch {
             return false
         }
-        // The sequence ended without a finished state: the publisher completed
-        // (vm deallocated) or the task was cancelled mid-await.
         return false
     }
 }
@@ -397,8 +291,7 @@ extension AIChatViewModel {
 /// One observation of the pair `awaitTurnCompletion` decides on.
 struct ProgrammaticTurnState: Equatable, Sendable {
     let processing: Bool
-    /// Only meaningful for a `.queued` submit: true while the drain has not yet
-    /// picked the prompt up. Always false for `.sent`.
+    /// Only meaningful for a `.queued` submit: true while the drain has not yet picked the prompt up.
     let stillQueued: Bool
 
     /// Finished = nothing left to run for this prompt AND the loop is idle.
@@ -406,30 +299,11 @@ struct ProgrammaticTurnState: Equatable, Sendable {
 }
 
 // MARK: - Which queued prompts a delivery point takes  [T-scheduled-preempt]
-//
-// A scheduled fire that lands while its session is busy used to wait for the
-// whole running turn to converge, and every prompt queued meanwhile was then
-// folded into ONE user message — three fires of a 1-minute loop arrived as a
-// single turn after a 4-minute task (device run 2026-09-27). Now:
-//
-//  * a scheduled fire enters at the next TOOL GAP (this batch's tool_results
-//    are committed and the model wants to continue), as its own user turn
-//    behind a bridge, with a reminder that it was inserted and that the task
-//    in progress must be finished afterwards;
-//  * at most one job per gap; several fires of the same job that piled up are
-//    coalesced into the newest one, and the reminder says how many;
-//  * a user's own follow-up keeps its existing interrupt, but no longer drags
-//    queued scheduled fires along;
-//  * at the end of a turn (or when the session is idle) each scheduled job's
-//    fire is still its own turn instead of being merged with the others.
-//
-// Sub-agent callbacks (finished / progress) are NOT scheduled fires: they keep
-// waiting for the end of the turn ([T-p2-gentle-job-injection]).
 
 /// Where the running loop is when it looks at `promptQueue`.
 enum QueueDeliveryPoint: Equatable {
-    /// Between two tool steps: the batch's tool_results are committed and the
-    /// model asked to continue (stop reason tool_use).
+    /// Between two tool steps: the batch's tool_results are committed and the model asked to continue (stop
+    /// reason tool_use).
     case toolGap
     /// The turn converged (a reply without tool calls), or the session is idle.
     case turnEnd
@@ -439,8 +313,8 @@ enum QueueDeliveryPoint: Equatable {
 struct QueueTake: Equatable {
     /// Delivered, in queue order, together as ONE user turn.
     let deliver: [UUID]
-    /// Taken out WITHOUT being delivered: older fires of the same scheduled
-    /// job, superseded by the newest one in `deliver`.
+    /// Taken out WITHOUT being delivered: older fires of the same scheduled job, superseded by the newest
+    /// one in `deliver`.
     let coalesced: [UUID]
     /// Set when this take is one scheduled job's fire.
     let scheduledJobId: String?
@@ -450,8 +324,8 @@ struct QueueTake: Equatable {
 enum QueueDeliveryPlanner {
     struct Item: Equatable {
         let id: UUID
-        /// The user's own follow-up (or a CLI / Shortcut prompt): interrupts
-        /// the running plan at the next tool boundary.
+        /// The user's own follow-up (or a CLI / Shortcut prompt): interrupts the running plan at the next tool
+        /// boundary.
         let interruptsAtToolGap: Bool
         /// The job id when the prompt is a scheduled fire's envelope.
         let scheduledJobId: String?
@@ -467,21 +341,16 @@ enum QueueDeliveryPlanner {
         }
         switch point {
         case .toolGap:
-            // The user's follow-up first, exactly as before — but only theirs.
             let typed = items.filter(\.interruptsAtToolGap)
             if !typed.isEmpty {
                 return QueueTake(deliver: typed.map(\.id), coalesced: [], scheduledJobId: nil)
             }
-            // Then the scheduled job that has waited longest. Other jobs wait
-            // for the next gap; sub-agent callbacks wait for the turn to end.
             if let jobId = items.first(where: { $0.scheduledJobId != nil })?.scheduledJobId {
                 return scheduledTake(jobId)
             }
             return nil
         case .turnEnd:
             if let jobId = items[0].scheduledJobId { return scheduledTake(jobId) }
-            // Everything else still arrives together, as it always has; the
-            // scheduled fires behind it get their own turns afterwards.
             let rest = items.filter { $0.scheduledJobId == nil }
             return QueueTake(deliver: rest.map(\.id), coalesced: [], scheduledJobId: nil)
         }
@@ -489,8 +358,6 @@ enum QueueDeliveryPlanner {
 }
 
 /// The model-facing text added after an inserted scheduled fire's envelope.
-/// Wrapped in <system-reminder>, so the chat (which strips reminders from user
-/// rows) keeps showing just the fire's card.
 enum ScheduledInsertText {
     /// For a fire inserted between two tool steps of a running task.
     static func midTaskReminder(title: String, hasPreset: Bool, coalescedCount: Int) -> String {
@@ -501,14 +368,12 @@ enum ScheduledInsertText {
         if coalescedCount > 0 {
             s += " It also fired \(coalescedCount) more time\(coalescedCount == 1 ? "" : "s") while busy; only this latest is shown."
         }
-        // [T-bridge-to-reminder] Also carries what the old assistant bridge
-        // row said, now that no bridge precedes the fire.
         s += " Handle briefly, then resume your unfinished prior task.</system-reminder>"
         return s
     }
 
-    /// For a fire delivered at the end of a turn (or to an idle session) after
-    /// earlier fires of the same job piled up. nil when nothing was coalesced.
+    /// For a fire delivered at the end of a turn (or to an idle session) after earlier fires of the same
+    /// job piled up. nil when nothing was coalesced.
     static func coalescedNote(title: String, coalescedCount: Int) -> String? {
         guard coalescedCount > 0 else { return nil }
         return "<system-reminder>Scheduled task \"\(title)\" also fired \(coalescedCount) more time\(coalescedCount == 1 ? "" : "s") while busy; only the latest is shown above.</system-reminder>"
@@ -517,8 +382,7 @@ enum ScheduledInsertText {
 
 extension AIChatViewModel {
 
-    /// [T-queued-callback-reminder] Candidates for `QueuedCallbackReminder`
-    /// from the live queue.
+    /// Candidates for `QueuedCallbackReminder` from the live queue.
     @MainActor
     func queuedCallbackReminderCandidates() -> [QueuedCallbackReminder.Candidate] {
         promptQueue.map { prompt in
@@ -534,11 +398,7 @@ extension AIChatViewModel {
         }
     }
 
-    /// [T-queued-callback-reminder] Marks the listed queued callbacks as
-    /// reminded. Called only once the request carrying the reminder has been
-    /// dispatched, so a request that fails before that re-lists the same jobs
-    /// (same text) on its retry. A prompt already taken out of the queue
-    /// meanwhile is simply not found. In memory only.
+    /// Marks the listed queued callbacks as reminded.
     @MainActor
     func markQueuedCallbacksReminded(_ promptIds: [UUID]) {
         guard !promptIds.isEmpty else { return }
@@ -548,17 +408,8 @@ extension AIChatViewModel {
         }
     }
 
-    /// [T-queued-callback-reminder] `history` (an outbound request copy) with
-    /// `reminder` appended to the tail of its last message, or nil when that
-    /// message cannot carry it.
-    ///
-    /// Same placement as the empty-response nudges
-    /// (`historyWithEmptyToolResultReminder` /
-    /// `historyWithEmptyCallbackReminder`): inside the last tool result's
-    /// content when the tail is a tool_result turn — so the tool_result block
-    /// structure, and what `mergeConsecutiveSameRole` later merges, stay
-    /// exactly as they were — otherwise onto the last text part of a user
-    /// message. Never written to `agentHistory` or `messages`.
+    /// `history` (an outbound request copy) with `reminder` appended to the tail of its last message, or
+    /// nil when that message cannot carry it.
     static func historyAppendingRequestReminder(_ reminder: String,
                                                 to history: [AgentMessage]) -> [AgentMessage]? {
         guard let lastIdx = history.indices.last, history[lastIdx].role == .user else { return nil }
@@ -608,8 +459,8 @@ extension AIChatViewModel {
         return QueueDeliveryPlanner.take(items, at: point)
     }
 
-    /// Takes `take` out of the queue: returns the prompts to deliver (queue
-    /// order) and drops the coalesced fires together with their queued bubbles.
+    /// Takes `take` out of the queue: returns the prompts to deliver (queue order) and drops the coalesced
+    /// fires together with their queued bubbles.
     @MainActor
     func removeQueueTake(_ take: QueueTake) -> [QueuedPrompt] {
         let delivered = promptQueue.filter { take.deliver.contains($0.id) }
@@ -624,8 +475,8 @@ extension AIChatViewModel {
         return delivered
     }
 
-    /// The reminder text that goes after a delivered scheduled fire's envelope,
-    /// or nil (not a scheduled take, or nothing to say at a turn end).
+    /// The reminder text that goes after a delivered scheduled fire's envelope, or nil (not a scheduled
+    /// take, or nothing to say at a turn end).
     @MainActor
     func scheduledReminder(for take: QueueTake, delivered: [QueuedPrompt],
                            at point: QueueDeliveryPoint) -> String? {
@@ -643,29 +494,12 @@ extension AIChatViewModel {
 }
 
 // BEGIN QueuedCallbackReminder
-/// [T-queued-callback-reminder] Tells the parent model, on the NEXT request of
-/// its running loop, that a sub agent it delegated has finished and the
-/// result is sitting in `promptQueue`.
-///
-/// Delivery itself is unchanged: a finished callback is queued with
-/// `deferUntilIdle`, the tool gap never takes it, and it only becomes a real
-/// message at the turn end. Until then the parent cannot see it at all and
-/// keeps working blind on a long plan. This adds awareness only — the model
-/// decides whether to wrap up or carry on.
-///
-/// Rules (pure, so they are unit-tested as written):
-/// - only `kind="finished"` callbacks that a background job queued
-///   (`deferUntilIdle`) count — not progress reports, not scheduled fires,
-///   not the user's own queued follow-ups;
-/// - each queued callback is listed once (`reminderSent`); a later request
-///   carries a reminder only when NEW finished callbacks have arrived, and
-///   lists only those;
-/// - nothing pending → no reminder.
+/// Tells the parent model, on the NEXT request of its running loop, that a sub agent it delegated has
+/// finished and the result is sitting in `promptQueue`.
 enum QueuedCallbackReminder {
     struct Candidate: Equatable {
         let promptId: UUID
-        /// `AgentCallback.Kind.rawValue` of the queued text, nil when it is
-        /// not a callback envelope.
+        /// `AgentCallback.Kind.rawValue` of the queued text, nil when it is not a callback envelope.
         let callbackKind: String?
         let jobId: String
         let title: String

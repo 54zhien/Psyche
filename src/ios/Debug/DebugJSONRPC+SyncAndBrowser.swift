@@ -7,7 +7,7 @@ import AVFoundation
 import SQLite3
 
 extension DebugJSONRPC {
-    /// debug.sync.transports — list registered transports + capabilities.
+    /// debug.sync.transports - list registered transports + capabilities.
     func handleSyncTransports() async -> Any {
         if #available(iOS 17.0, *) {
             let core = await MainActor.run { SyncCore.shared }
@@ -30,7 +30,7 @@ extension DebugJSONRPC {
         return ["status": "unavailable"] as [String: Any]
     }
 
-    /// debug.sync.tombstones — current tombstoned session ids.
+    /// debug.sync.tombstones - current tombstoned session ids.
     func handleSyncTombstones(params: [String: Any]) async -> Any {
         if #available(iOS 17.0, *) {
             if let sid = params["sessionId"] as? String, !sid.isEmpty {
@@ -43,9 +43,7 @@ extension DebugJSONRPC {
         return ["status": "unavailable"] as [String: Any]
     }
 
-    /// debug.sync.providerV3.status — report the v3 per-record provider
-    /// sync state. Used by both manual debugging and the audit script
-    /// that compares two devices' provider-config state.
+    /// debug.sync.providerV3.status - report the v3 per-record provider sync state.
     func handleProviderV3Status() async -> Any {
         let enabled = await MainActor.run { ProviderV3Bootstrap.isEnabled }
         let migrated = UserDefaults.standard.bool(forKey: "cloudSync.providerV3.migrationCompleted")
@@ -68,20 +66,15 @@ extension DebugJSONRPC {
         ] as [String: Any]
     }
 
-    /// debug.sync.providerV3.setEnabled — kill-switch for v3. Off resumes
-    /// V2-merge inbound + stops V3 outbound apply behaviors so a faulty
-    /// v3 rollout can be reverted in the field without a code change.
-    /// Takes effect immediately for inbound; outbound V3 records already
-    /// in the dirty queue will still drain on the next send cycle
-    /// (harmless — peers on v3 will just LWW them).
+    /// debug.sync.providerV3.setEnabled - kill-switch for v3.
     func handleProviderV3SetEnabled(params: [String: Any]) async -> Any {
         let enable = (params["enabled"] as? Bool) ?? true
         await MainActor.run { ProviderV3Bootstrap.setEnabled(enable) }
         return ["enabled": enable] as [String: Any]
     }
 
-    /// debug.sync.dirtyByType — same shape as the existing dump.dirty
-    /// section but standalone (no sessionId required).
+    /// debug.sync.dirtyByType - same shape as the existing dump.dirty section but standalone (no sessionId
+    /// required).
     func handleSyncDirtyByType() async -> Any {
         let summary = await ChatStore.shared.countDirtyRecords()
         return [
@@ -90,30 +83,7 @@ extension DebugJSONRPC {
         ] as [String: Any]
     }
 
-    /// Run an ad-hoc CKQuery against the iCloud private database for
-    /// experimentation. Lets us probe which predicates / sorts the
-    /// container's current schema actually accepts without needing to
-    /// rebuild the app for each variant.
-    ///
-    /// Params:
-    ///   recordType  (string, default "MessageV2")
-    ///   zone        (string, default "psyche-shared")
-    ///   predicate   (string, default "TRUEPREDICATE")
-    ///   predicateArgs (array of strings, optional — passed positionally
-    ///                  via NSPredicate(format:argumentArray:); each
-    ///                  string parsed as ISO8601 date if it looks like one,
-    ///                  otherwise as raw string)
-    ///   sortKey     (string, optional — e.g. "modificationDate",
-    ///                "creationDate", "___modTime", "title")
-    ///   sortAscending (bool, default false)
-    ///   limit       (int, default 5)
-    ///   desiredKeys (array of strings, optional — narrow the fetched
-    ///                fields to keep response small; pass [] for ALL)
-    ///
-    /// Returns one of:
-    ///   { "ok": true, "count": N, "records": [{ "name": ..., "type": ...,
-    ///     "modificationDate": "...", "creationDate": "...", "fields": {...} }, ...] }
-    ///   { "ok": false, "errorCode": Int, "ckCode": Int, "description": "..." }
+    /// Run an ad-hoc CKQuery against the iCloud private database for experimentation.
     func handleSyncCKQuery(params: [String: Any]) async -> Any {
         let recordType = (params["recordType"] as? String) ?? "MessageV2"
         let zoneName = (params["zone"] as? String) ?? "psyche-shared"
@@ -128,8 +98,6 @@ extension DebugJSONRPC {
         if predicateArgs.isEmpty {
             predicate = NSPredicate(format: predicateString)
         } else {
-            // Parse ISO date-like strings into Date so the predicate
-            // can compare date fields properly.
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             let parsed: [Any] = predicateArgs.map { s in
@@ -193,10 +161,7 @@ extension DebugJSONRPC {
         }
     }
 
-    /// List all CKRecordZone IDs in the user's private database. Used to
-    /// diagnose v1 zone presence (device-<id>) and confirm v2 zones
-    /// (psyche-shared / psyche-devices / psyche-secrets) when migration
-    /// counters look suspect.
+    /// List all CKRecordZone IDs in the user's private database.
     func handleSyncAllZones() async -> Any {
         let container = CKContainer(identifier: "iCloud.com.imzhien.psyche")
         do {
@@ -218,9 +183,8 @@ extension DebugJSONRPC {
         }
     }
 
-    /// Return this device's stable identifier — used as the zone-name
-    /// suffix for v1 ("device-<id>") and the device record key for
-    /// SyncDevice records.
+    /// Return this device's stable identifier - used as the zone-name suffix for v1 ("device-<id>") and the
+    /// device record key for SyncDevice records.
     func handleSyncDeviceId() async -> Any {
         return [
             "ok": true,
@@ -228,38 +192,18 @@ extension DebugJSONRPC {
         ] as [String: Any]
     }
 
-    /// Per-zone record + asset-byte rollup. Walks the user's private
-    /// database zones, counts each known record type via paginated
-    /// `desiredKeys=["fileSize"]` queries, and reports the totals.
-    ///
-    /// CloudKit does NOT expose a per-zone "used storage" API, so this
-    /// is the closest we can get to "how much space does X zone hold".
-    /// Each recordType run is one CKQuery + cursor pagination capped at
-    /// 200 pages × 400 results = 80k records per type. Body bytes
-    /// (record fields other than the asset) are NOT included — we only
-    /// sum `fileSize` because that's the dominant cost for media-heavy
-    /// types like SessionFile/SessionFileV2.
-    ///
-    /// Params:
-    ///   zone (optional): single zone name. Defaults to all v2 zones
-    ///     + the caller's own v1 zone.
-    ///   recordTypes (optional): override the default per-zone type
-    ///     list. Useful for ad-hoc probes.
+    /// Per-zone record + asset-byte rollup.
     func handleSyncZoneStats(params: [String: Any]) async -> Any {
         let containerId = "iCloud.com.imzhien.psyche"
         let container = CKContainer(identifier: containerId)
         let db = container.privateCloudDatabase
 
-        // Resolve zone list.
         let requestedZone = params["zone"] as? String
         var zonesToScan: [(name: String, types: [String])] = []
         if let z = requestedZone {
-            // Caller supplied a zone — let them also pass recordTypes
-            // explicitly, otherwise we guess by zone name.
             let userTypes = params["recordTypes"] as? [String]
             zonesToScan.append((z, userTypes ?? Self.guessRecordTypes(forZone: z)))
         } else {
-            // Default: all v2 zones + own v1 zone.
             let myDeviceId = DeviceIdentity.deviceId
             zonesToScan = [
                 ("psyche-shared", ["SessionV2", "MessageV2", "CompactMarkerV2", "SessionFileV2", "SkillV2"]),
@@ -295,7 +239,6 @@ extension DebugJSONRPC {
                     break
                 } catch let error as CKError where error.code == .unknownItem
                                                 || error.code == .invalidArguments {
-                    // Schema doesn't have this type in this zone — skip.
                     continue
                 } catch {
                     perType[type] = TypeStat(count: -1, assetBytes: -1)
@@ -331,10 +274,7 @@ extension DebugJSONRPC {
         ] as [String: Any]
     }
 
-    /// Fallback recordType list when a caller asks for a single zone
-    /// without specifying types. Matches the v2 zone layout (see
-    /// ICloudSharedZoneTransport.zoneByRecordType) and treats anything
-    /// matching `device-*` as a v1 zone.
+    /// Fallback recordType list when a caller asks for a single zone without specifying types.
     static func guessRecordTypes(forZone zone: String) -> [String] {
         switch zone {
         case "psyche-shared":
@@ -351,10 +291,7 @@ extension DebugJSONRPC {
         }
     }
 
-    /// Paginated scan of one (recordType, zone) tuple. Predicate uses a
-    /// queryable field appropriate to each known type so CK doesn't
-    /// reject the query with "field not queryable" (recordName is the
-    /// default but isn't marked queryable on these schemas).
+    /// Paginated scan of one (recordType, zone) tuple.
     static func scanZoneTypeStats(
         type: String, zoneID: CKRecordZone.ID, db: CKDatabase
     ) async throws -> (count: Int, assetBytes: Int64) {
@@ -363,7 +300,6 @@ extension DebugJSONRPC {
         let assetField: String?
         switch type {
         case "SessionFile":
-            // No createdAt/updatedAt — use sessionId.
             predicate = NSPredicate(format: "sessionId != %@", "__none__" as NSString)
             assetField = "fileSize"
         case "SessionFileV2":
@@ -373,8 +309,6 @@ extension DebugJSONRPC {
             predicate = NSPredicate(format: "updatedAt > %@", epoch)
             assetField = "assetSize"
         case "ProviderConfigV2", "EnvVarV2", "EnvVarItem", "SyncDeviceV2":
-            // Singletons / device records carry only updatedAt — there
-            // is no createdAt to anchor on.
             predicate = NSPredicate(format: "updatedAt > %@", epoch)
             assetField = nil
         default:
@@ -473,7 +407,6 @@ extension DebugJSONRPC {
             return (wv, dict)
         }
         var result = info
-        // Get viewport/scroll info via async JS
         let jsSource = "JSON.stringify({scrollX:window.scrollX,scrollY:window.scrollY,pageWidth:document.documentElement.scrollWidth,pageHeight:document.documentElement.scrollHeight,viewportWidth:window.innerWidth,viewportHeight:window.innerHeight,readyState:document.readyState})"
         if let raw = try? await webView.evaluateJavaScript(jsSource) as? String,
            let data = raw.data(using: .utf8),
@@ -483,21 +416,8 @@ extension DebugJSONRPC {
         return result
     }
 
-    /// [T-browser-bg-stuck-diag] Probe whether a WKWebView whose WebContent JS
-    /// thread is pinned (via a page with an infinite loop) can be recovered, and
-    /// whether the tab is reusable afterwards. Answers the load-bearing question
-    /// for the fix design: once we detect a stuck browser op, can we actually
-    /// cancel it and re-issue, or is the tab poisoned?
-    ///
-    /// Params:
-    ///   url    — page to load (should pin the JS thread). Required.
-    ///   method — "stopLoading" | "loadBlank" | "reload" | "closeReopen" | "none"
-    ///   tabId  — optional; else current tab.
-    ///
-    /// Sequence: fire a bounded evaluateJavaScript against the (pinned) page and
-    /// confirm it hangs; apply the cancel `method`; then try a fresh
-    /// evaluateJavaScript ("1+1") with a short bound and report whether it
-    /// returns — i.e. whether the WebContent is responsive again.
+    /// Probe whether a WKWebView whose WebContent JS thread is pinned (via a page with an infinite loop)
+    /// can be recovered, and whether the tab is reusable afterwards.
     func handleBrowserCancelTest(params: [String: Any]) async throws -> Any {
         guard let url = params["url"] as? String, !url.isEmpty else {
             throw RPCError(code: -32602, message: "Invalid params: 'url' is required")
@@ -505,7 +425,6 @@ extension DebugJSONRPC {
         let method = params["method"] as? String ?? "stopLoading"
         let pool = try await getBrowserPool()
 
-        // Bounded JS eval helper (wall-clock GCD timer, mirrors the manager's).
         func boundedEval(_ webView: WKWebView, _ js: String, _ timeout: TimeInterval) async -> (ok: Bool, ms: Int, value: String) {
             let start = Date()
             let done = NSLock()
@@ -529,7 +448,6 @@ extension DebugJSONRPC {
             }
         }
 
-        // 1. Load the pinning page (don't await full navigation — it may hang).
         let webView: WKWebView = try await MainActor.run {
             let tab = try resolveTab(pool: pool, params: params)
             if let u = URL(string: url) {
@@ -537,13 +455,10 @@ extension DebugJSONRPC {
             }
             return tab.manager.webView
         }
-        // Give the page a moment to start its busy loop.
         try? await Task.sleep(nanoseconds: 2_000_000_000)
 
-        // 2. Confirm it's pinned: a trivial eval should time out (3s bound).
         let before = await boundedEval(webView, "1+1", 3)
 
-        // 3. Apply the cancel method.
         var methodNote = method
         await MainActor.run {
             switch method {
@@ -554,7 +469,6 @@ extension DebugJSONRPC {
             case "reload":
                 webView.reload()
             case "closeReopen":
-                // Close the tab (drops the WKWebView) and open a fresh one.
                 if let tab = try? resolveTab(pool: pool, params: params) {
                     _ = pool.closeTab(id: tab.id)
                 }
@@ -565,18 +479,14 @@ extension DebugJSONRPC {
                 methodNote = "unknown:\(method)"
             }
         }
-        // Let the cancel take effect.
         try? await Task.sleep(nanoseconds: 2_000_000_000)
 
-        // 4. Probe recovery. For closeReopen, open a fresh tab + simple page.
         let after: (ok: Bool, ms: Int, value: String)
         var identityNote = ""
         if method == "closeReopen" {
             let oldPtr = ObjectIdentifier(webView)
             let freshWV: WKWebView? = await MainActor.run {
                 _ = pool.newTab(url: "about:blank")
-                // newTab sets selectedTabId to the new tab — resolve THAT, not
-                // tabs.first (which may still be the pinned tab).
                 let sel = pool.selectedTabId
                 return pool.tabs.first(where: { $0.id == sel })?.manager.webView
             }
@@ -603,12 +513,8 @@ extension DebugJSONRPC {
         ]
     }
 
-    /// [T-browser-bg-stuck-diag] Fire N concurrent navigate actions through the
-    /// REAL agent path (`execute(singleTab:false)`, exactly what
-    /// AIChatViewModel+ConcurrentTools does) and report which tab each landed on.
-    /// Directly measures the concurrent-navigate tab race: if fan-out works, each
-    /// gets a distinct tab; if the race bites, they pile onto one tab and
-    /// serialize.
+    /// Fire N concurrent navigate actions through the REAL agent path (`execute(singleTab:false)`, exactly
+    /// what AIChatViewModel+ConcurrentTools does) and report which tab each landed on.
     func handleBrowserConcurrentTest(params: [String: Any]) async throws -> Any {
         let url = params["url"] as? String ?? "about:blank"
         let count = min(max(params["count"] as? Int ?? 2, 2), 4)

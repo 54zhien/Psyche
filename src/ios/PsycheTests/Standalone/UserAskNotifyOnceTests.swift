@@ -1,21 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-notify-once] [T-user-ask-deferred-ttl] One unanswered deferred
-// user_ask (req F4BEDF2B, scheduled-job run) kept posting "Needs your answer"
-// with sound on every trip to the background (20:45:51, 20:46:09, 20:46:30,
-// 20:47:33, 20:57:49 on 2026-10-06) and was restored on every activation
-// ("RECOVER awaiting"), long after the conversation had moved on: a deferred
-// ask had no expiry at all, and nothing remembered that its question had
-// already been notified.
-//
-// Source guards (the timing rules themselves are compiled and exercised in
-// UserAskCoreTests 6b):
-//   - postNotification skips an expired ask and a question already notified,
-//     reading the live ask; records the notified index after posting
-//   - notifiedIndex is optional (old records decode)
-//   - deferred asks expire after UserAskDeferred.lifetime; recovery times an
-//     expired one out instead of restoring it
-//
-// Run: swift UserAskNotifyOnceTests.swift
 import Foundation
 
 var failures = 0

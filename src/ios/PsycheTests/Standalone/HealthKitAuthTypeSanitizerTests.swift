@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [GH#393] `apple-healthkit log-blood-pressure` always failed with
-// authorization_denied: it passed the blood-pressure CORRELATION type to
-// requestAuthorizationToShareTypes:, HealthKit raised NSInvalidArgumentException
-// while validating the request, and the @catch around the call dressed that up
-// as HKErrorAuthorizationDenied — "enable it in Settings", which can never work.
-//
-// 1. Compiles the real sanitizer block (between `// BEGIN HKTypeSanitizers` and
-//    `// END HKTypeSanitizers` in NativeOffloads/HealthKitOffload.m) against the
-//    macOS HealthKit SDK and checks which real HealthKit types it keeps or drops.
-// 2. Pins the call-site fixes in the shipping source.
-//
-// Run: swift HealthKitAuthTypeSanitizerTests.swift   (needs clang + macOS SDK)
 import Foundation
 
 var failures = 0

@@ -1,6 +1,6 @@
 //
 //  ProviderInstanceDetailSheets.swift
-//  PsycheApp (split from ProviderInstanceDetailView.swift)
+//  Psyche
 //
 
 import SwiftUI
@@ -122,7 +122,7 @@ struct AddCustomModelSheet: View {
         guard let instance else { return }
         let defaultModality = instance.providerType.defaultModality
         imageInput = defaultModality.contains(.imageInput)
-        pdfInput = false  // Default off for custom models — most don't support PDF
+        pdfInput = false
         audioInput = defaultModality.contains(.audioInput)
         videoInput = defaultModality.contains(.videoInput)
         imageOutput = defaultModality.contains(.imageOutput)
@@ -133,16 +133,6 @@ struct AddCustomModelSheet: View {
         guard let instance else { return }
         let trimmedId = modelId.trimmingCharacters(in: .whitespaces)
         guard !trimmedId.isEmpty else { return }
-        // [T-custom-model-name-trailing-space] The DISPLAY NAME keeps the user's
-        // spacing verbatim; only a whitespace-ONLY entry collapses to empty (which
-        // then falls back to the id downstream, as before).
-        //
-        // The model ID above is still trimmed, deliberately: it goes on the wire as
-        // the `model` field, where a stray space is a request failure rather than a
-        // styling choice. The display name is pure presentation, so trimming it was
-        // overreach — a user naming a model "GPT-5 " (padding it to align with a
-        // neighbour, or to mark a variant) had the space silently eaten on save and
-        // could never reproduce what they typed.
         let rawName = displayName
         let name = rawName.trimmingCharacters(in: .whitespaces).isEmpty ? "" : rawName
 
@@ -156,10 +146,6 @@ struct AddCustomModelSheet: View {
 
         let parsedContextWindow = Int(contextWindowText.trimmingCharacters(in: .whitespaces))
 
-        // Store the INSTANCE's label, not the protocol type's name: a provider
-        // the user labelled "Zhipu AI" but configured over the OpenAI-compatible
-        // protocol would otherwise record (and, before the detail row started
-        // resolving this live, display) "OpenAI".
         let instanceLabel = instance.label.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = LLMModel(
             id: trimmedId,
@@ -185,25 +171,8 @@ struct ModelEntryDetailSheet: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    /// Human-readable owner of this model, resolved from the entry's OWNING
-    /// INSTANCE rather than from `entry.model.provider`.
-    ///
-    /// `LLMModel.provider` is a free-form denormalized string with no single
-    /// writer, so what it holds depends on which code path created the model:
-    ///   - built-in catalogues write a vendor name ("OpenAI", "Anthropic");
-    ///   - the in-app "Add Custom Model" form writes the PROTOCOL type's
-    ///     display name, so a provider the user labelled "Zhipu AI" showed
-    ///     "OpenAI" — right shape, wrong provider;
-    ///   - `models.add` (config / RPC surface) writes the instance UUID, which
-    ///     is what surfaced as the reported "A6FC13AE-…" in this row.
-    /// Reading it back for display therefore renders whatever that writer
-    /// happened to store.
-    ///
-    /// `entry.providerInstanceId` is the authoritative link (it is half of
-    /// `compositeKey`, the cross-device identity), so resolve the live
-    /// instance and use its user-facing label. Falls back to the stored
-    /// string only when the instance is genuinely gone — better a stale
-    /// vendor name than a blank row.
+    /// Human-readable owner of this model, resolved from the entry's OWNING INSTANCE rather than from
+    /// `entry.model.provider`.
     private var providerDisplayName: String {
         if let instance = store.config.instances.first(where: { $0.id == entry.providerInstanceId }) {
             let label = instance.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -224,7 +193,7 @@ struct ModelEntryDetailSheet: View {
     @State private var contextWindowText: String = ""
     @State private var supportsThinking: Bool = false
     @State private var maxTokensText: String = ""
-    /// [T-ios-model-quick-test] Presents the modality-matched Quick Test sheet.
+    /// Presents the modality-matched Quick Test sheet.
     @State private var showQuickTest: Bool = false
     @State private var showForceThinkingAlert: Bool = false
     @State private var showResetAlert: Bool = false
@@ -238,10 +207,6 @@ struct ModelEntryDetailSheet: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                         Spacer()
                         if entry.isCustom {
-                            // axis: .vertical lets long IDs wrap so the cursor
-                            // stays visible while editing. Single-line +
-                            // trailing alignment lost the cursor past the row
-                            // edge with no horizontal autoscroll.
                             TextField("model-id", text: $modelId, axis: .vertical)
                                 .font(PsycheTypography.code)
                                 .multilineTextAlignment(.trailing)
@@ -412,9 +377,6 @@ struct ModelEntryDetailSheet: View {
                     }
                 }
 
-                // [T-ios-model-quick-test] Quick Test button at the bottom —
-                // standard tinted Section-row style (matches Add Custom Model /
-                // Delete Provider), fires a modality-matched smoke test.
                 Section {
                     Button {
                         AppLogger(category: "QuickTest").info("[QuickTest] button tapped model=\(entry.model.id)")
@@ -441,23 +403,6 @@ struct ModelEntryDetailSheet: View {
             .psycheSettingsFlatListCanvas()
             .navigationTitle("Model Details")
             .navigationBarTitleDisplayMode(.inline)
-            // [T-ipad-sheet-keyboard-crash] `.immediately`, NOT `.interactively`.
-            // Field crash, iPadOS 27.0 (iPad13,4, 1.15 build 5): editing Context
-            // Window, then dragging this sheet down, aborted in UIKit with an
-            // NSGenericException from +[NSLayoutConstraint _addOrRemoveConstraints:
-            // activate:] under -[UIInputWindowControllerHostingItem
-            // updateViewConstraints], reached from -[UIKeyboardImpl
-            // presentationControllerShouldDismiss:] → showKeyboardWithoutSuppression
-            // Policy → -[UIKeyboard setMinimized:] → maximize. No app frames.
-            //
-            // Interactive keyboard dismissal is what MINIMIZES the keyboard: in a
-            // sheet, the same pull that drags the keyboard down at the top of the
-            // form also drives the sheet's own drag-to-dismiss. The sheet's
-            // shouldDismiss hook then re-shows (maximizes) the keyboard while the
-            // sheet's hierarchy is mid-transition, and re-installing the input
-            // views activates constraints across hierarchies. `.immediately`
-            // hides the keyboard outright on the first scroll, so it is never
-            // left minimized for that path to resurrect.
             .scrollDismissesKeyboard(.immediately)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -476,10 +421,6 @@ struct ModelEntryDetailSheet: View {
             }
             .onAppear { loadFromEntry() }
             .sheet(isPresented: $showQuickTest) {
-                // [T-quicktest-stale-session] Fresh identity per model — this
-                // detail view's entry is fixed, but keep the same pattern as
-                // the list-driven sites so a reused sheet identity can never
-                // pin a stale TestSession.
                 ModelQuickTestSheet(entry: entry)
                     .id(entry.id)
                     .presentationDetents([.medium, .large])
@@ -510,15 +451,14 @@ struct ModelEntryDetailSheet: View {
         }
     }
 
-    /// [T-ipad-sheet-keyboard-crash] Put the keyboard away BEFORE the sheet
-    /// starts dismissing, so no keyboard state is left to be re-shown into a
-    /// hierarchy that is being torn down.
+    /// Put the keyboard away BEFORE the sheet starts dismissing, so no keyboard state is left to be
+    /// re-shown into a hierarchy that is being torn down.
     private static func endEditing() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
                                         to: nil, from: nil, for: nil)
     }
 
-    /// Format token count into a human-readable string (e.g. "200K tokens", "1M tokens").
+    /// Format token count into a human-readable string.
     private static func formatContextWindow(_ tokens: Int) -> String {
         if tokens >= 1_000_000 && tokens % 1_000_000 == 0 {
             return "\(tokens / 1_000_000)M tokens"
@@ -531,8 +471,8 @@ struct ModelEntryDetailSheet: View {
         return "\(tokens) tokens"
     }
 
-    /// Placeholder text for the Max Output Tokens field — shows the API-reported value
-    /// if one exists so users know what they'd get by leaving the field empty.
+    /// Placeholder text for the Max Output Tokens field - shows the API-reported value if one exists so
+    /// users know what they'd get by leaving the field empty.
     private var maxTokensPlaceholder: String {
         if let apiMax = entry.baseModel.maxOutputTokens {
             return "\(apiMax)"
@@ -541,8 +481,6 @@ struct ModelEntryDetailSheet: View {
     }
 
     /// True when the user has typed a value that exceeds the API-reported maximum.
-    /// UI-only check: the data layer accepts any value. Only meaningful for non-custom
-    /// entries where `baseModel.maxOutputTokens` reflects real API truth.
     private var maxTokensExceedsApiLimit: Bool {
         guard !entry.isCustom,
               let apiMax = entry.baseModel.maxOutputTokens,
@@ -579,15 +517,9 @@ struct ModelEntryDetailSheet: View {
     }
 
     private func loadFromEntry() {
-        // Show the effective (user-visible) name — this is `baseModel.displayName` overlaid
-        // with any existing displayName override.
         displayName = entry.model.displayName
         modelId = entry.baseModel.id
         isHidden = entry.isHidden
-        // Use `entry.model` (overrides overlaid on baseModel) so the sheet shows the user's
-        // last-saved values for every editable field — modality, contextWindow, supportsReasoning.
-        // Reading straight from baseModel hid prior overrides and made the sheet appear to
-        // "revert" right after save.
         let effective = entry.model
         let base = entry.baseModel
         let modality = effective.modalityOverride
@@ -602,8 +534,6 @@ struct ModelEntryDetailSheet: View {
             contextWindowText = "\(ctx)"
         }
         supportsThinking = effective.supportsReasoning ?? false
-        // Max tokens text is populated only from the user override — leaving empty
-        // means "follow the API/provider default" (shown as placeholder).
         if let mt = entry.overrides.maxOutputTokens {
             maxTokensText = "\(mt)"
         } else {
@@ -636,11 +566,6 @@ struct ModelEntryDetailSheet: View {
     }
 
     private func save() {
-        // [T-custom-model-name-trailing-space] Keep the user's spacing verbatim in
-        // the display NAME (see addModel for the full reasoning). Only a
-        // whitespace-only entry counts as empty, which still falls back to the base
-        // model's name at `effectiveTypedName` below. The model ID stays trimmed —
-        // it is wire data, not presentation.
         let trimmedName = displayName.trimmingCharacters(in: .whitespaces).isEmpty
             ? "" : displayName
         let trimmedId = modelId.trimmingCharacters(in: .whitespaces)
@@ -655,15 +580,6 @@ struct ModelEntryDetailSheet: View {
         if imageOutput { modality.insert(.imageOutput) }
         if audioOutput { modality.insert(.audioOutput) }
 
-        // Every user-edited field flows through `overrides`. baseModel is left as API truth
-        // (or, for custom entries, as the user-authored skeleton) and is never updated here.
-        // Reason: replaceEntries() runs `withInferredModality()` → models.dev `applyDevData`
-        // on EVERY refresh, including the custom-entry path, and that pass overwrites
-        // baseModel's contextWindow / maxOutputTokens / supportsReasoning / modality from
-        // models.dev whenever the model ID is recognized. Anything written into baseModel
-        // by save() therefore survived only until the next refresh hit a known ID. Routing
-        // through `overrides` (which replaceEntries preserves verbatim) is the only durable
-        // place to put user intent.
         let finalId = entry.isCustom && !trimmedId.isEmpty ? trimmedId : entry.baseModel.id
         let trimmedContextWindow = contextWindowText.trimmingCharacters(in: .whitespaces)
         let typedContextWindow: Int? = trimmedContextWindow.isEmpty ? nil : Int(trimmedContextWindow)
@@ -679,24 +595,6 @@ struct ModelEntryDetailSheet: View {
             interleavedReasoningField: entry.baseModel.interleavedReasoningField
         )
 
-        // Build overrides.
-        //
-        // [T-model-override-silent-drop] Record a field when the USER FILLED IT IN,
-        // not when it happens to differ from today's API value.
-        //
-        // The old rule compared the typed value against `entry.baseModel`, while the
-        // sheet LOADS from `entry.model` (= overrides overlaid on baseModel). That
-        // asymmetry silently discards intent: a user who types a number equal to the
-        // current auto-detected value writes no override at all, so the next refresh
-        // that moves the vendor value simply shows the new one through. Reproduced on
-        // device: typing 1000000 into a field whose auto value was already 1000000 and
-        // pressing Save left `overrides.contextWindow` null.
-        //
-        // "Equal to the current auto value" and "has no opinion" are not the same
-        // thing. The UI already states the real rule — "leave empty to use the
-        // auto-detected value" — so EMPTY is the way back to auto, and a filled field
-        // is a choice that must persist. baseModel stays API truth either way (see the
-        // comment above): overrides is the only place a refresh preserves verbatim.
         var newOverrides = ModelOverrides()
 
         let effectiveTypedName = trimmedName.isEmpty ? updatedBaseModel.displayName : trimmedName
@@ -706,24 +604,12 @@ struct ModelEntryDetailSheet: View {
 
         newOverrides.maxOutputTokens = parsedMaxTokens
 
-        // All three fields below are loaded from `effective` (see loadFromEntry) and so
-        // must be recorded against what the sheet SHOWED, never against baseModel.
-        //
-        // Toggles have no empty state, so "the user filled it in" is not expressible for
-        // them; what IS expressible is "this still differs from the API's own value".
-        // Compare against the value the sheet displayed — i.e. keep an existing override
-        // alive when the vendor later catches up to it, instead of silently dropping it.
-        // Worked example of the old behaviour: base=false + override=true, a refresh sets
-        // base=true, the user re-saves unchanged, `true == true` clears the override, and
-        // a later vendor flip back to false loses the user's choice entirely.
         let baselineModality = entry.model.modalityOverride
             ?? entry.baseModel.capabilities.supportedModalities
         if modality != baselineModality || entry.overrides.modalityOverride != nil {
             newOverrides.modalityOverride = modality
         }
 
-        // Filled → record it, even when equal to the current auto value. Empty → nil,
-        // which is the documented way back to auto-detection.
         newOverrides.contextWindow = typedContextWindow
 
         let baselineThinking = entry.model.supportsReasoning ?? false
@@ -758,8 +644,8 @@ struct ProviderShareSheet: UIViewControllerRepresentable {
 
 // MARK: - [T-ios-model-refresh-visible] Refresh result line
 
-/// The line under the Models header after a tap on Refresh: what was found,
-/// or why the list did not change. Same three cases as Android's Refresh row.
+/// The line under the Models header after a tap on Refresh: what was found, or why the list did not
+/// change.
 struct ModelRefreshSummary {
     let text: String
     /// True when the provider's own list was not used.
@@ -772,9 +658,6 @@ struct ModelRefreshSummary {
         case .vendor:
             var line = String(format: AppLocalized("Found %lld models (%lld new, %lld removed)"),
                               outcome.diff.total, outcome.diff.added, outcome.diff.removed)
-            // A model the provider stopped listing is not deleted at once (its
-            // overrides would go with it); say so, or it looks like the
-            // refresh ignored the provider.
             if outcome.diff.unlisted > 0 {
                 let days = Int(ProviderConfigStore.modelAbsenceGracePeriod / 86_400)
                 line += " " + String(format: AppLocalized("%lld no longer listed by the provider; kept for %lld days, then removed."),

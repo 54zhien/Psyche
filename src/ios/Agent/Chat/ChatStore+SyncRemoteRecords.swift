@@ -1,12 +1,6 @@
 //
 //  ChatStore+SyncRemoteRecords.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, the other synced records: sync devices, remote media, skills,
-//  memories, provider configs and env vars, clearing remote tables, single
-//  message lookup for sync, and size estimates per sync category.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -62,19 +56,11 @@ extension ChatStore {
         for d in devices {
             iCloudLogger.info("[iCloud]   device: id=\(d.id) name=\(d.deviceName) zone=\(d.zoneName)")
         }
-        // DIAG: when zero devices, dump enough surrounding state to tell at
-        // a glance WHY peer discovery isn't surfacing the other side. Three
-        // common causes — sync not initialized (zoneEmpty), user disabled
-        // upload categories in Settings, no dirty rows queued — each
-        // produces a distinctly identifiable footprint here.
         if devices.isEmpty {
             let zoneState = syncZoneName.isEmpty ? "EMPTY(syncNotInitialized)" : syncZoneName
             let categoryStates = UploadPolicy.Category.allCases.map { cat in
                 "\(cat.rawValue)=\(UploadPolicy.isEnabled(cat))"
             }.joined(separator: " ")
-            // Count any pending dirty rows so we can tell if writes are
-            // backing up (sync running but push failing) vs no writes
-            // happening at all (markDirty skipped at the source).
             var dirtyCount = 0
             var dirtyByType: [String: Int] = [:]
             var dStmt: OpaquePointer?
@@ -328,14 +314,12 @@ extension ChatStore {
     // MARK: - Clear Remote Tables
 
     /// Clear all remote reference tables AND pending dirty records.
-    /// Used only by full state reset flows.
     func clearAllRemoteTables() {
         clearRemoteReferenceTables()
         exec("DELETE FROM sync_dirty_records")
     }
 
     /// Clear remote reference/mirror tables only.
-    /// Preserves sync_dirty_records so pending local changes still get pushed.
     func clearRemoteReferenceTables() {
         exec("DELETE FROM remote_sessions")
         exec("DELETE FROM remote_messages")
@@ -399,9 +383,6 @@ extension ChatStore {
                 let reasoningContent = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
                 let streamInterruptCount = Int(sqlite3_column_int(stmt, 7))
                 let sortOrder = Int(sqlite3_column_int64(stmt, 8))
-                // [T-token-attribution-snapshot] SyncedMessage.from reads these
-                // off RawMessage; omitting them silently sent nil attribution
-                // on every outbound MessageV2 record.
                 let modelId = sqlite3_column_text(stmt, 9).map { String(cString: $0) }
                 let modelDisplayName = sqlite3_column_text(stmt, 10).map { String(cString: $0) }
                 let providerType = sqlite3_column_text(stmt, 11).map { String(cString: $0) }
@@ -436,14 +417,12 @@ extension ChatStore {
     /// Estimated size of all sessions + messages in the database.
     func estimateSessionsSize() -> Int64 {
         var total: Int64 = 0
-        // Sessions table size (rough: count * avg row ~200 bytes)
         let sessionCount = queryInt64("SELECT COUNT(*) FROM sessions")
         total += sessionCount * 200
 
-        // Messages: sum of parts_json lengths + overhead
         let partsSize = queryInt64("SELECT COALESCE(SUM(LENGTH(parts_json)), 0) FROM messages")
         let msgCount = queryInt64("SELECT COUNT(*) FROM messages")
-        total += partsSize + msgCount * 100 // overhead per row
+        total += partsSize + msgCount * 100
         return total
     }
 

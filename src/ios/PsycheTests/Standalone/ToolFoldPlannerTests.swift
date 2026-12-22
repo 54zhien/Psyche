@@ -1,14 +1,12 @@
-// Tests for [T-fold-consecutive-tools] — which runs of tool calls the message
-// list folds into one "Ran N tools" row. Compiles the REAL ToolFoldPlanner out
-// of Agent/MessageList/ToolFoldPlanner.swift and runs it, then checks the list,
-// settings and localization wiring in source.
 //
-// Standalone: `swift ToolFoldPlannerTests.swift` from this directory.
+//  ToolFoldPlannerTests.swift
+//  Psyche
+//
+
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -19,9 +17,9 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -36,9 +34,9 @@ func chatViewModelSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -65,11 +63,6 @@ guard let s = plannerSrc.range(of: "enum ToolFoldPlanner {"),
 }
 let planner = String(plannerSrc[s.lowerBound..<e.lowerBound])
 
-// Block notation: T = succeeded tool, F = failed, C = cancelled, R = unfinished
-// (running/streaming), K = thinking, t = non-empty multi-line text, o = non-empty
-// ONE-line text, e = empty text, B = barrier (info / delegate). Output: one
-// "lo-hi:tools/failed/cancelled" per group, or "none". Like the list, `show`
-// runs `markingNotes` first ([T-fold-tool-notes]).
 let harness = "import Foundation\n" + planner + #"""
 func parse(_ s: String) -> [ToolFoldPlanner.Input] {
     s.map { c -> ToolFoldPlanner.Input in
@@ -360,8 +353,6 @@ check("the request-end trigger is the vm's separator signal",
 check("only the loop's running message is planned up to its fold horizon; every other message whole",
       plan.contains("let isRunning = message.id == runningId")
       && plan.contains("let runningId = vm.toolFoldRunningMessageId")
-      // [T-share-fold-tools] The horizon rule moved into ToolFoldPlanner,
-      // shared with the share export.
       && plan.contains("let horizon = ToolFoldPlanner.foldHorizon(for: message, runningMessageId: runningId,")
       && plan.contains("separators: vm.toolFoldSeparators)")
       && plannerSrc.contains("guard message.id == runningMessageId else { return message.blocks.count }")

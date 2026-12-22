@@ -1,23 +1,4 @@
 #!/usr/bin/env swift
-// [T-config-readable] Human-readable descriptions of psyche-config changes.
-//
-//   [1] pure logic, compiled from the SHIPPING sources (ConfigField.swift,
-//       ConfigError.swift, Readable/ConfigReadable.swift) with swiftc:
-//       list diff, placeholder counting, rendering + bad-translation fallback,
-//       secret / image masking, URL scrubbing, line deltas, number formats,
-//       ReadableSummary JSON round trip
-//   [2] old audit rows: the app's real SQL on in-memory SQLite — a table from
-//       before the `readable` column migrates, keeps its rows (NULL readable),
-//       migrating twice is a no-op, and an older build's SELECT / INSERT still
-//       work on the new table (downgrade)
-//   [3] model-side leak guards: the CLI's audit serialization and every
-//       bridge response stay free of the readable text
-//   [4] fallback + enforcement: `readable` is a requirement without a default,
-//       the renderer falls back to the generic sentence, `.generic(reason:)`
-//       uses are allow-listed
-//   [5] localization: every label / sentence key has zh-Hans and zh-Hant
-//
-// Run: swift ConfigReadableTests.swift   (needs swiftc)
 import Foundation
 import SQLite3
 
@@ -226,7 +207,6 @@ let createSQL = between(auditSrc, "exec(\"\"\"\n", "\"\"\")")
 let alterSQL = matches(#"exec\("(ALTER TABLE config_audit ADD COLUMN [a-z_]+ TEXT)"\)"#, in: auditSrc)
 let insertSQL = "INSERT OR REPLACE INTO config_audit" + between(auditSrc, "INSERT OR REPLACE INTO config_audit", "\"\"\"")
 let selectSQL = matches(#""(SELECT id, at, actor[^"]*FROM config_audit)""#, in: auditSrc).first ?? ""
-// What the build before this change ran, verbatim.
 let oldInsert = """
     INSERT OR REPLACE INTO config_audit
       (id, at, actor, session_id, scope, key, old_value, new_value,
@@ -269,11 +249,9 @@ func selectRows(_ sql: String) -> [[String?]] {
     return rows
 }
 
-// A database as the previous build left it: CREATE + the caption ALTER only.
 exec(createSQL)
 exec("ALTER TABLE config_audit ADD COLUMN caption TEXT")
 check("legacy row inserted by the OLD insert", insert(oldInsert, id: "legacy", readable: nil))
-// This build's migration, twice (the second run must be a harmless no-op).
 for sql in alterSQL { exec(sql) }
 for sql in alterSQL { exec(sql) }
 let afterMigrate = selectRows(selectSQL)
@@ -344,8 +322,6 @@ check("an unknown shape falls back to the generic sentence, never an error",
 check("launch validation runs after registration", source("Shared/Config/ConfigRegistry.swift")
       .contains("Self.registerBuiltins(into: self)\n        ConfigReadableRenderer.validateRegistry(self)"))
 
-// Every `.generic(reason:)` on a writable field is listed here on purpose. The
-// list may only shrink: a new setting needs a real template.
 let genericAllowList: [String] = []
 let configSources = ["Shared/Config/ConfigRegistry+Builtins.swift"]
     + ["Groups", "Models", "Providers", "EnvVars", "ThinkingRules", "SubAgents"].map { "Shared/Config/Collections/\($0)Collection.swift" }
@@ -381,18 +357,14 @@ for rel in keySources {
     keys.formUnion(matches(#"\b(?:label|on|off|zero|empty|zeroLabel|firstKey):\s*"# + str, in: s))
     keys.formUnion(matches(#"\b(?:on|off|zero|empty): String\??\s*=\s*"# + str, in: s))
     keys.formUnion(matches(#"readableSubjectFormat = "# + str, in: s))
-    // Keys held in constants (`static let primaryFirstKey = "…"`) or looked up
-    // directly — both were missed once and shipped untranslated.
     keys.formUnion(matches(#"\b\w+Key(?:\s*:\s*String)?\s*=\s*"# + str, in: s))
     keys.formUnion(matches(#"localize\("# + str + #"\)"#, in: s))
     let dictBlocks = matches(#"(?:[Ll]abels(?::\s*\[String: String\])?\s*=\s*|valueLabels:\s*|\.enumLabels\(|merging\()\[(.*?)\]"#,
                              in: s, options: [.dotMatchesLineSeparators])
     for block in dictBlocks { keys.formUnion(matches(#""[^"]*":\s*"# + str, in: block)) }
-    // Default field labels: the displayName of every writable registration.
     keys.formUnion(matches(#"(?:ClosureField|AppStorage\w+Field|fontScaleField)\(\s*path:[^\n]*\n\s*displayName:\s*"# + str, in: s)
         .filter { !$0.contains("\\(") })
 }
-// SwiftUI literals added for this feature.
 keys.formUnion(["Summary of approved changes", "Status", "Changed by", "Requested", "Resolved", "Note from the assistant",
                 "What changed", "This record predates readable descriptions, so only the raw change is shown.",
                 "Raw change", "Setting", "Before", "After", "Revert This Change", "Reverted", "Change Details",

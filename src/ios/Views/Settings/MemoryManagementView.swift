@@ -1,8 +1,6 @@
 //
 //  MemoryManagementView.swift
-//  PsycheApp
-//
-//  Settings-level memory management: unified file list with edit/delete.
+//  Psyche
 //
 
 import SwiftUI
@@ -12,11 +10,7 @@ struct MemoryManagementView: View {
     @State private var forceSyncToast: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
-    /// [T-memory-global-toggle-settings-ui-ios] Global default for whether
-    /// a NEW session starts with memory enabled. Default true preserves
-    /// today's behavior. Already-created sessions keep their own per-
-    /// session memoryEnabled value (toggled via the /memory slash command)
-    /// and are not affected when this global is changed.
+    /// Global default for whether a NEW session starts with memory enabled.
     @AppStorage("memory.global.enabled") private var memoryGlobalEnabled: Bool = true
 
     var body: some View {
@@ -56,10 +50,6 @@ struct MemoryManagementView: View {
         .navigationTitle("Global Shared Memory")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // The iOS 17 check lives in `showsForceSync`, not here: an
-            // `if #available` inside a ToolbarContentBuilder needs
-            // buildLimitedAvailability, which the Xcode 27.1 SDK marks iOS
-            // 17.5+, so it no longer compiles for the 16.0 target.
             if showsForceSync {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -92,9 +82,6 @@ struct MemoryManagementView: View {
         }
         .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: forceSyncToast)
         .onAppear { loadFiles() }
-        // Refresh when an inbound iCloud merge / memory_write tool / another
-        // view writes a memory file. Cheap operation (directory list +
-        // per-file mtime/size attrs), safe to run on every notification.
         .onReceive(NotificationCenter.default.publisher(for: .memoryFilesDidChange)) { _ in
             loadFiles()
         }
@@ -122,7 +109,6 @@ struct MemoryManagementView: View {
         let memDir = AIChatViewModel.psycheMemoryPersistentDir
         try? fm.createDirectory(at: memDir, withIntermediateDirectories: true)
 
-        // GLOBAL.md always first
         let globalURL = memDir.appendingPathComponent("GLOBAL.md")
         var items: [MemoryFileItem] = []
 
@@ -132,7 +118,6 @@ struct MemoryManagementView: View {
         let globalSize = (try? fm.attributesOfItem(atPath: globalURL.path)[.size] as? Int) ?? 0
         items.append(MemoryFileItem(name: "GLOBAL.md", isGlobal: true, modifiedDate: formatDate(globalModDate), fileSize: formatFileSize(globalSize), preview: globalPreview))
 
-        // Daily logs sorted by name descending
         if let files = try? fm.contentsOfDirectory(at: memDir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
             let dailyFiles = files
                 .filter { $0.pathExtension == "md" && $0.lastPathComponent != "GLOBAL.md" }
@@ -221,9 +206,8 @@ private struct MemoryFileEditView: View {
     @State private var content: String = ""
     @State private var hasChanges = false
     @State private var saveError: String?
-    /// One-shot suppression flag so `content = …` driven by external
-    /// refreshes (onAppear / inbound sync) doesn't trip the
-    /// `onChange { hasChanges = true }` and leave the Save button stuck.
+    /// One-shot suppression flag so `content = …` driven by external refreshes (onAppear / inbound sync)
+    /// does not trip the `onChange { hasChanges = true }` and leave the Save button stuck.
     @State private var suppressNextChange = false
 
     private var fileURL: URL {
@@ -265,25 +249,11 @@ private struct MemoryFileEditView: View {
                     }
                 }
         }
-        // Daily-log path renders only the TextEditor inside the VStack —
-        // without an explicit container max-height the TextEditor's
-        // intrinsic content size collapses to 0 on iOS 26 and the file
-        // body never appears (user screenshot 2026-05-23 17:02 — fully
-        // blank pane under "2026-05-21.md" nav title). Anchor the VStack
-        // to the available space so the TextEditor has somewhere to live.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // [T-global-memory-save-always-visible] Save is ALWAYS visible
-            // once the editor is open. Previously it was gated on `hasChanges`,
-            // which only flips via `onChange(of: content)`. On macOS a paste
-            // (and some drag/IME inserts) doesn't reliably fire that onChange
-            // until the next keystroke, so the button stayed hidden and the
-            // user had to press Return to reveal it. Keeping it always present
-            // sidesteps every input-source quirk. `save()` is a harmless
-            // no-op rewrite when nothing changed.
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Save") { save() }
             }
@@ -299,13 +269,6 @@ private struct MemoryFileEditView: View {
             content = raw
             hasChanges = false
         }
-        // Inbound sync / tool writes may update this file while the user is
-        // viewing it. Re-read from disk so the editor doesn't stay stuck on
-        // a stale snapshot. If the user has unsaved local edits we skip the
-        // refresh to avoid clobbering their typing — they keep editing the
-        // pre-merge text and can decide later whether to overwrite. The
-        // post on .save() will fire this listener too, but hasChanges is
-        // already false at that point so re-reading is a harmless no-op.
         .onReceive(NotificationCenter.default.publisher(for: .memoryFilesDidChange)) { _ in
             guard !hasChanges else { return }
             let fresh = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
@@ -323,12 +286,7 @@ private struct MemoryFileEditView: View {
             try content.data(using: .utf8)?.write(to: fileURL)
             hasChanges = false
             saveError = nil
-            // [T-toast-feedback] Confirm the save succeeded — the screen
-            // doesn't dismiss or change, so without this the user gets no
-            // signal that the write landed.
             PsycheToast.show(AppLocalized("Saved"))
-            // Enqueue for iCloud v2 sync. GLOBAL.md uses its own singleton
-            // record; per-day logs use the dateKey from the filename.
             if isGlobal {
                 Task {
                     await ChatStore.shared.markDirty(recordType: "MemoryGlobalV2",
@@ -349,9 +307,7 @@ private struct MemoryFileEditView: View {
 }
 
 extension Notification.Name {
-    /// Posted after a memory file (GLOBAL.md or daily log) is written
-    /// locally — either by the user editing in MemoryManagementView, by
-    /// memory_write tool, or by an inbound iCloud sync merge. Observers
-    /// can use this to refresh their in-memory snapshot of memory files.
+    /// Posted after a memory file (GLOBAL.md or daily log) is written locally - either by the user editing
+    /// in MemoryManagementView, by memory_write tool, or by an inbound iCloud sync merge.
     static let memoryFilesDidChange = Notification.Name("com.psyche.app.memoryFilesDidChange")
 }

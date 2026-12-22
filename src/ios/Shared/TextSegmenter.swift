@@ -1,13 +1,6 @@
 import NaturalLanguage
 
-/// Unified tokenizer facade. Routes by script: text whose non-whitespace content is
-/// ≥50% CJK (U+4E00–U+9FFF, sampled over the first 200 characters) goes through
-/// jieba (CppJieba via `JiebaWrapper`); everything else uses `NLTokenizer`.
-///
-/// `Sendable`: the type holds no stored state — `NLTokenizer` is created per call,
-/// and the jieba dictionary lives behind `JiebaWrapper.shared`, which is loaded once
-/// under `dispatch_once` and only read afterwards. So `shared` is safe to touch from
-/// any thread/actor.
+/// Unified tokenizer facade.
 public final class TextSegmenter: Sendable {
 
     public static let shared = TextSegmenter()
@@ -31,11 +24,8 @@ public final class TextSegmenter: Sendable {
         return segmentWithNLTokenizer(trimmed)
     }
 
-    /// Part-of-speech tags as (token, tag) pairs — jieba's tag set: nr=person, ns=place,
-    /// nz=other proper noun, nt=organisation, eng=latin, m=number…
-    ///
-    /// Chinese only: this is jieba's tagger and there is no NLTokenizer equivalent, so
-    /// non-Chinese text returns [] rather than something misleading.
+    /// Part-of-speech tags as (token, tag) pairs - jieba's tag set: nr=person, ns=place, nz=other proper
+    /// noun, nt=organisation, eng=latin, m=number….
     public func posTag(_ text: String) -> [(token: String, tag: String)] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, isMajorityChinese(trimmed) else { return [] }
@@ -50,21 +40,11 @@ public final class TextSegmenter: Sendable {
     // MARK: - Private
 
     /// True when the sampled text should be segmented by jieba.
-    ///
-    /// Rule: over the first 200 characters, the share of Han ideographs
-    /// (U+4E00–U+9FFF) among non-whitespace characters must be ≥ 50%.
-    ///
-    /// Japanese exception: kanji live in the SAME Unicode block as Chinese hanzi,
-    /// so a pure Han-ratio test cannot tell the two apart — "東京は日本の首都です"
-    /// is 60% Han and would otherwise be handed to a Chinese dictionary. Any
-    /// Hiragana/Katakana (U+3040–U+30FF) is a reliable "this is Japanese, not
-    /// Chinese" signal, so its presence routes the text to NLTokenizer instead.
     internal func isMajorityChinese(_ text: String) -> Bool {
         let sample = text.prefix(200)
         var cjk = 0
         var nonWhitespace = 0
         for scalar in sample.unicodeScalars {
-            // Hiragana (U+3040–U+309F) or Katakana (U+30A0–U+30FF) ⇒ Japanese.
             if scalar.value >= 0x3040 && scalar.value <= 0x30FF { return false }
             if scalar.properties.isWhitespace { continue }
             nonWhitespace += 1

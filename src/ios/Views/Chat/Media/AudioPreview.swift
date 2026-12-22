@@ -1,10 +1,6 @@
 //
 //  AudioPreview.swift
-//  PsycheApp
-//
-//  Standalone audio preview sheet with artwork, scrubber, controls,
-//  export to document picker, and PiP activation. Extracted from
-//  AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -43,16 +39,12 @@ struct PsycheAudioPreviewView: View {
             }
         }
         .onAppear {
-            // If not already playing this file, start playback
             if !player.isActive(url: fileURL) {
                 player.play(url: fileURL)
             }
             loadArtwork()
         }
         .onDisappear {
-            // Playback continues; the floating PiP capsule is shown
-            // automatically whenever audio is loaded. The capsule's close
-            // button is the user-facing way to stop playback.
         }
         .sheet(isPresented: $showShareSheet) {
             PsycheShareSheet(url: fileURL)
@@ -183,19 +175,15 @@ struct PsycheAudioPreviewView: View {
 
     private var progressSection: some View {
         VStack(spacing: 8) {
-            // Custom progress bar
             GeometryReader { geo in
                 let progress = player.duration > 0 ? player.currentTime / player.duration : 0
                 ZStack(alignment: .leading) {
-                    // Background track
                     RoundedRectangle(cornerRadius: 3)
                         .fill(artworkImage != nil ? Color.white.opacity(0.3) : Color(UIColor.tertiarySystemFill))
                         .frame(height: 5)
-                    // Played portion
                     RoundedRectangle(cornerRadius: 3)
                         .fill(artworkImage != nil ? Color.white : Color.accentColor)
                         .frame(width: max(0, geo.size.width * CGFloat(progress)), height: 5)
-                    // Drag handle
                     Circle()
                         .fill(artworkImage != nil ? Color.white : Color.accentColor)
                         .frame(width: 14, height: 14)
@@ -213,7 +201,6 @@ struct PsycheAudioPreviewView: View {
             }
             .frame(height: 14)
 
-            // Time labels
             HStack {
                 Text(formatTime(player.currentTime))
                 Spacer()
@@ -254,7 +241,6 @@ struct PsycheAudioPreviewView: View {
 
     private var bottomBar: some View {
         HStack {
-            // Playback speed menu
             Menu {
                 ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0] as [Float], id: \.self) { r in
                     Button {

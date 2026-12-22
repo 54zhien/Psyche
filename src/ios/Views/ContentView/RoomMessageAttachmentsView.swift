@@ -1,12 +1,6 @@
 //
 //  RoomMessageAttachmentsView.swift
-//  Psyche - Attachment tiles for group-room message bubbles
-//
-//  Renders the `BotRoomAttachment` metadata stored on a `BotRoomMessage`:
-//  image/video thumbnails (downsampled off the main actor, cached in
-//  `PsycheMediaCache`), a play/duration badge for videos, and file rows with
-//  a type icon, truncated name and size. Tapping any tile opens the shared
-//  `AttachmentPreviewSheet` (QuickLook) over the message's attachment files.
+//  Psyche
 //
 
 import AVFoundation

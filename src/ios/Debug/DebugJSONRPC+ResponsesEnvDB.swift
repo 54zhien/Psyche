@@ -34,15 +34,6 @@ extension DebugJSONRPC {
     }
 
     func jsonString(_ obj: Any) -> String {
-        // [T-ios-debugrpc-json-nsexception-abort] `try?` only catches the
-        // Swift-error path. NSJSONSerialization ALSO raises ObjC exceptions —
-        // NSInvalidArgumentException for non-serializable values (NaN/Inf,
-        // arbitrary objects) and NSMallocException when _convertJSONString's
-        // CFString reallocation fails on a huge payload (device crash
-        // 2026-07-23 20:58, Build 1.11(1): shell RPC stdout large enough that
-        // __CFStringHandleOutOfMemory raised → abort on thread "sh-2").
-        // Swift can't catch those; run the writer under the @try/@catch
-        // bridge and fall back to a fixed error envelope.
         var data: Data?
         var reason: NSString?
         let ok = PsycheCatchObjCException({
@@ -59,8 +50,7 @@ extension DebugJSONRPC {
 
     // MARK: - Env Var Handlers
 
-    /// Serialize an EnvVarEntry for RPC. Includes hasValue (Keychain probe);
-    /// optionally includes the decoded plaintext value when includeValues=true.
+    /// Serialize an EnvVarEntry for RPC.
     @MainActor
     func encodeEnvVarEntry(_ entry: EnvVarEntry, includeValue: Bool) -> [String: Any] {
         let iso = ISO8601DateFormatter()
@@ -71,8 +61,6 @@ extension DebugJSONRPC {
             "key": entry.key,
             "note": entry.note,
             "createdAt": iso.string(from: entry.createdAt),
-            // EnvVarEntry has no per-row updatedAt yet — mirror createdAt so
-            // callers can rely on the field being present.
             "updatedAt": iso.string(from: entry.createdAt),
             "hasValue": hasValue,
             "enabled": EnvVarStore.shared.isEnabled(id: entry.id),  // [T-envvar-disable]
@@ -83,8 +71,7 @@ extension DebugJSONRPC {
         return dict
     }
 
-    /// debug.envvar.list — return all env-var entries. With
-    /// `includeValues=true`, also includes the decoded Keychain value.
+    /// debug.envvar.list - return all env-var entries.
     func handleEnvVarList(params: [String: Any]) async -> Any {
         let includeValues = (params["includeValues"] as? Bool) ?? false
         return await MainActor.run { () -> [String: Any] in
@@ -94,9 +81,7 @@ extension DebugJSONRPC {
         }
     }
 
-    /// debug.envvar.set — create or update an entry. Update by `id` first,
-    /// else by `key`, else create new. Routes through EnvVarStore so the
-    /// dirty-marking / sync push behaves identically to user edits.
+    /// debug.envvar.set - create or update an entry.
     func handleEnvVarSet(params: [String: Any]) async -> Any {
         let key = (params["key"] as? String) ?? ""
         let value = params["value"] as? String
@@ -106,7 +91,6 @@ extension DebugJSONRPC {
 
         return await MainActor.run { () -> [String: Any] in
             let store = EnvVarStore.shared
-            // Resolve target entry: explicit id, then matching key, else new.
             let existing: EnvVarEntry?
             if let idParam, !idParam.isEmpty {
                 existing = store.entry(id: idParam)
@@ -119,7 +103,6 @@ extension DebugJSONRPC {
 
             if let existing {
                 let newKey = key.isEmpty ? existing.key : key
-                // Use existing value when caller passed nil (note-only update).
                 let newValue: String
                 if let value {
                     newValue = value
@@ -147,8 +130,7 @@ extension DebugJSONRPC {
         }
     }
 
-    /// debug.envvar.delete — delete by `id` or by `key`. Routes through
-    /// EnvVarStore so the entry's per-key sync record is queued for delete.
+    /// debug.envvar.delete - delete by `id` or by `key`.
     func handleEnvVarDelete(params: [String: Any]) async -> Any {
         let idParam = params["id"] as? String
         let keyParam = params["key"] as? String
@@ -186,8 +168,6 @@ extension DebugJSONRPC {
         }
         let (entry, requestedKinds) = try await MainActor.run {
             let store = ProviderConfigStore.shared
-            // Built-in System voices/ASR are virtual entries (no store record) —
-            // reconstruct the per-voice entry so Quick Test works on them too.
             guard let entry = store.entry(for: entryId) ?? UnifiedModelPicker.systemEntry(for: entryId) else {
                 throw RPCError(code: -32602, message: "No model entry found for id '\(entryId)'.")
             }
@@ -255,15 +235,8 @@ extension DebugJSONRPC {
 
     // MARK: - DB inspection (read-only SQL over the app's SQLite files)
 
-    /// The app's SQLite databases, keyed by a short logical name. Paths resolved
-    /// at call time so a not-yet-created db (e.g. voice-correction before first
-    /// use) simply reports exists=false rather than erroring. This is the
-    /// allow-list: `name` params for the other db.* methods must be one of these,
-    /// so no arbitrary filesystem path can be opened.
+    /// The app's SQLite databases, keyed by a short logical name.
     func knownDatabases() -> [(name: String, url: URL)] {
-        // Every app SQLite db lives under Library/PsycheChat/ (verified against
-        // ChatStore, ProviderConfigDB, VoiceCorrectionDB, AlarmOffloadBridge),
-        // except the rootfs meta.db which lives inside the iSH rootfs.
         let fm = FileManager.default
         let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
         let chatBase = library.appendingPathComponent("PsycheChat", isDirectory: true)
@@ -289,8 +262,7 @@ extension DebugJSONRPC {
         return entry.url
     }
 
-    /// Open a database strictly read-only. Uses a file: URI with mode=ro so we
-    /// can never mutate the live db a running actor also holds open.
+    /// Open a database strictly read-only.
     func openReadOnly(_ url: URL) throws -> OpaquePointer {
         var handle: OpaquePointer?
         let uri = "file:\(url.path)?mode=ro&immutable=0"
@@ -301,22 +273,16 @@ extension DebugJSONRPC {
             handle.map { sqlite3_close($0) }
             throw RPCError(code: -32000, message: "Failed to open db read-only: \(msg)")
         }
-        // 5s busy timeout so a concurrent writer's lock doesn't fail us outright.
         sqlite3_busy_timeout(handle, 5000)
         return handle
     }
 
-    /// Reject anything that isn't a single read-only statement. Defence in depth:
-    /// the connection is already opened read-only (writes fail at the engine),
-    /// but this gives a clear error instead of a cryptic SQLITE_READONLY and
-    /// blocks multi-statement smuggling.
+    /// Reject anything that is not a single read-only statement.
     func assertReadOnlySQL(_ sql: String) throws {
         let trimmed = sql.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw RPCError(code: -32602, message: "Empty sql.")
         }
-        // Disallow statement separators that would allow a second statement.
-        // A trailing semicolon is fine; an interior one is not.
         let withoutTrailing = trimmed.hasSuffix(";") ? String(trimmed.dropLast()) : trimmed
         if withoutTrailing.contains(";") {
             throw RPCError(code: -32602, message: "Only a single statement is allowed (no ';' inside the query).")
@@ -328,9 +294,7 @@ extension DebugJSONRPC {
         }
     }
 
-    /// Run a prepared read-only statement and materialise up to `limit` rows as
-    /// [[column: value]]. NULL → NSNull, INTEGER/FLOAT → Number, TEXT → String,
-    /// BLOB → {"__blob__": byteCount} (never inlined — could be huge/binary).
+    /// Run a prepared read-only statement and materialise up to `limit` rows as [[column: value]].
     func runQuery(dbURL: URL, sql: String, limit: Int) throws -> [String: Any] {
         let db = try openReadOnly(dbURL)
         defer { sqlite3_close(db) }
@@ -418,7 +382,6 @@ extension DebugJSONRPC {
             throw RPCError(code: -32602, message: "Invalid params: 'name' is required.")
         }
         let url = try resolveDatabase(name)
-        // Optional 'table' → column layout via PRAGMA; else the full DDL dump.
         if let table = params["table"] as? String, !table.isEmpty {
             guard table.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
                 throw RPCError(code: -32602, message: "Invalid table name.")

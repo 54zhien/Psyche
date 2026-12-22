@@ -1,24 +1,8 @@
 #!/usr/bin/env swift
-// [T-user-ask-notsent-merge] A model that sends user_ask with empty or invalid
-// arguments tends to do it several times in a row. Each rejected call drew its
-// own "could not ask" row; a run of them now shows as ONE row,
-// "Question not sent (N times)".
-//
-//   [1] the shipping UserAskNotSentGrouping (BEGIN/END block in
-//       UserAskCardView.swift), compiled standalone: runs of 1/2/3, a run
-//       broken by an asked user_ask / real text / another tool, thinking and
-//       empty text inside a run, several runs in one message
-//   [2] the committed catalog: the three new keys in all 18 locales, the
-//       count key as plural variants with every category each language uses
-//   [3] source guards: display only (the list leaves members out, nothing
-//       touches the stored blocks or the tool results), live / reload paths
-//
-// Run: swift UserAskNotSentGroupingTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

@@ -2,12 +2,6 @@ import SwiftUI
 import UIKit
 
 /// SF Symbol → Keyline Icons mapping and asset resolution.
-///
-/// Glyphs are from the Keyline Icons stroke style (24×24 grid, 2px rounded strokes)
-/// stored as template vector SVGs in `Assets.xcassets/KeylineIcons`
-/// (`keyline_<slug>`). Template rendering lets them inherit `foregroundStyle` /
-/// tint exactly like SF Symbols; symbols without a Keyline counterpart keep
-/// rendering the SF Symbol fallback.
 enum PsycheKeylineIcons {
     /// SF Symbol name → Keyline stroke icon slug.
     static let symbolToSlug: [String: String] = [

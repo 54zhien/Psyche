@@ -1,26 +1,7 @@
 import Foundation
 
-/// [T-mcp-oauth-dcr] Discovery + Dynamic Client Registration for remote MCP
-/// servers — the half of the MCP authorization spec that lets a user connect
-/// WITHOUT pasting a Client ID (issue #315 / #319).
-///
-/// Everything downstream of a `client_id` already existed
-/// (`MCPOAuthController`: PKCE/S256, ASWebAuthenticationSession + loopback,
-/// RFC 8707 `resource`, Keychain tokens, refresh). What was missing is how to
-/// obtain that `client_id` automatically. This file adds exactly that and then
-/// hands a filled-in `MCPOAuthConfig` back to the existing flow, so the manual
-/// path is untouched and remains the fallback.
-///
-/// Chain (MCP authorization spec, 2025-06-18):
-///   1. unauthenticated request → 401 + `WWW-Authenticate: Bearer
-///      resource_metadata="…"`                                    (RFC 9728 §5.1)
-///   2. GET that URL → `authorization_servers[]`                   (RFC 9728)
-///   3. GET `<AS>/.well-known/oauth-authorization-server`          (RFC 8414)
-///   4. if it advertises `registration_endpoint` → POST it        (RFC 7591)
-///      else → report `.dcrUnsupported` so the UI can fall back to manual
-///
-/// Deliberately NOT doing token work here: that would duplicate logic that
-/// already exists and can drift. This type's only output is a config.
+/// Discovery + Dynamic Client Registration for remote MCP servers - the half of the MCP authorization
+/// spec that lets a user connect WITHOUT pasting a Client ID (issue #315 / #319).
 enum MCPOAuthDiscovery {
 
     private static let logger = AppLogger(category: "MCPOAuthDCR")
@@ -29,7 +10,6 @@ enum MCPOAuthDiscovery {
 
     enum DiscoveryError: LocalizedError {
         /// The AS metadata parsed fine but advertises no `registration_endpoint`.
-        /// This is the documented fallback branch, not a failure of ours.
         case dcrUnsupported(issuer: String)
         /// Server answered, but not in a way the spec allows.
         case notProtected
@@ -55,7 +35,7 @@ enum MCPOAuthDiscovery {
 
     // MARK: - Wire types
 
-    /// RFC 9728 protected resource metadata (only the fields we act on).
+    /// RFC 9728 protected resource metadata (only the fields the implementation act on).
     private struct ResourceMetadata: Decodable {
         let resource: String?
         let authorizationServers: [String]?
@@ -65,7 +45,7 @@ enum MCPOAuthDiscovery {
         }
     }
 
-    /// RFC 8414 authorization server metadata (only the fields we act on).
+    /// RFC 8414 authorization server metadata (only the fields the implementation act on).
     struct ASMetadata: Decodable {
         let issuer: String?
         let authorizationEndpoint: String?
@@ -95,15 +75,8 @@ enum MCPOAuthDiscovery {
 
     // MARK: - Registered-client cache
 
-    /// [T-mcp-oauth-dcr] DCR results are cached BY AS ISSUER, not by MCP
-    /// server, because that is the identity the registration actually belongs
-    /// to: two MCP servers behind one authorization server should reuse a
-    /// single registration rather than each burning a new one (TC-06).
-    ///
-    /// UserDefaults is the right store here — a `client_id` from an
-    /// unauthenticated `/register` is a public identifier, not a secret. Any
-    /// `client_secret` goes to the Keychain via the existing
-    /// `MCPOAuthController.setClientSecret`, which is where secrets already live.
+    /// DCR results are cached BY AS ISSUER, not by MCP server, because that is the identity the
+    /// registration actually belongs.
     private static let cacheKey = "mcp.oauth.dcr.clients.v1"
 
     private static func cachedClientId(issuer: String) -> String? {
@@ -117,9 +90,8 @@ enum MCPOAuthDiscovery {
         UserDefaults.standard.set(map, forKey: cacheKey)
     }
 
-    /// Drop a cached registration — used when an AS rejects a `client_id` it
-    /// once issued (server-side wipe), so the next attempt re-registers
-    /// instead of failing forever on a dead id.
+    /// Drop a cached registration - used when an AS rejects a `client_id` it once issued (server-side
+    /// wipe), so the next attempt re-registers instead of failing forever on a dead id.
     static func forgetClientId(issuer: String) {
         var map = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
         map[issuer] = nil
@@ -129,9 +101,7 @@ enum MCPOAuthDiscovery {
 
     // MARK: - Step 1: 401 → WWW-Authenticate
 
-    /// Parse `resource_metadata="…"` out of a `WWW-Authenticate` header
-    /// (RFC 9728 §5.1). Tolerates parameter order, extra parameters, and
-    /// unquoted values, which real servers vary on.
+    /// Parse `resource_metadata="…"` out of a `WWW-Authenticate` header (RFC 9728 §5.1).
     static func resourceMetadataURL(fromWWWAuthenticate header: String) -> URL? {
         guard let range = header.range(of: "resource_metadata", options: .caseInsensitive) else { return nil }
         var rest = header[range.upperBound...].drop(while: { $0 == " " })
@@ -156,53 +126,36 @@ enum MCPOAuthDiscovery {
         var config: MCPOAuthConfig
         /// AS issuer, for cache bookkeeping and for the confirmation card.
         var issuer: String
-        /// True when the client_id came from cache rather than a fresh POST
-        /// (TC-06 asserts this).
+        /// True when the client_id came from cache rather than a fresh POST (TC-06 asserts this).
         var reusedCachedClient: Bool
     }
 
-    /// Run the whole chain for `serverURL`, returning a config with a
-    /// `client_id` filled in.
-    ///
-    /// Throws `.dcrUnsupported` when the AS advertises no registration
-    /// endpoint — the caller is expected to present the existing manual form
-    /// rather than treat it as an error (TC-08).
+    /// Run the whole chain for `serverURL`, returning a config with a `client_id` filled in.
     static func discover(serverURL: String, redirectURI: String) async throws -> Outcome {
         guard let mcpURL = URL(string: serverURL), mcpURL.scheme?.hasPrefix("http") == true else {
             throw DiscoveryError.malformed(AppLocalized("The server URL is not valid."))
         }
 
-        // 1. Unauthenticated probe. A 401 is the EXPECTED answer here.
         logger.info("[DCR] probing \(mcpURL.absoluteString)")
         let resourceMetaURL = try await probeForResourceMetadata(mcpURL)
 
-        // 2. RFC 9728 → authorization_servers[]
         let resourceMeta: ResourceMetadata = try await getJSON(resourceMetaURL, label: "protected-resource")
         guard let asBase = resourceMeta.authorizationServers?.first, !asBase.isEmpty else {
             throw DiscoveryError.malformed(AppLocalized("The server did not name an authorization server."))
         }
-        // Multiple authorization servers are allowed; we take the first, which
-        // is the spec's own ordering hint (TC-04). Logged so a surprise is
-        // visible rather than silent.
         if (resourceMeta.authorizationServers?.count ?? 0) > 1 {
             logger.info("[DCR] \(resourceMeta.authorizationServers?.count ?? 0) authorization servers offered — using the first: \(asBase)")
         }
 
-        // 3. RFC 8414 (with the OIDC path as a documented fallback — some
-        //    servers only publish there).
         let meta = try await fetchASMetadata(asBase: asBase)
         let issuer = meta.issuer ?? asBase
         guard let authEndpoint = meta.authorizationEndpoint, let tokenEndpoint = meta.tokenEndpoint else {
             throw DiscoveryError.malformed(AppLocalized("The authorization server's metadata is incomplete."))
         }
-        // PKCE S256 is mandatory under OAuth 2.1. If a server explicitly lists
-        // its methods and S256 is absent, say so plainly rather than starting a
-        // flow that cannot succeed.
         if let methods = meta.codeChallengeMethodsSupported, !methods.contains("S256") {
             throw DiscoveryError.malformed(AppLocalized("This authorization server does not support PKCE (S256), which is required."))
         }
 
-        // 4. DCR, or the documented fallback.
         guard let registration = meta.registrationEndpoint, !registration.isEmpty else {
             logger.info("[DCR] issuer=\(issuer) advertises no registration_endpoint — manual fallback")
             throw DiscoveryError.dcrUnsupported(issuer: issuer)
@@ -234,9 +187,7 @@ enum MCPOAuthDiscovery {
 
     // MARK: - Steps
 
-    /// Send an unauthenticated request and read the challenge. Falls back to
-    /// the well-known path when a server 401s without the header — some
-    /// deployments omit it even though RFC 9728 §5.1 says MUST.
+    /// Send an unauthenticated request and read the challenge.
     private static func probeForResourceMetadata(_ mcpURL: URL) async throws -> URL {
         var req = URLRequest(url: mcpURL)
         req.httpMethod = "POST"
@@ -295,9 +246,8 @@ enum MCPOAuthDiscovery {
         throw DiscoveryError.malformed(AppLocalized("Could not read the authorization server's metadata."))
     }
 
-    /// RFC 7591. `token_endpoint_auth_method: "none"` marks us a PUBLIC client
-    /// — a mobile app cannot hold a client secret, and PKCE is what actually
-    /// protects the exchange.
+    /// RFC 7591. `token_endpoint_auth_method: "none"` marks us a PUBLIC client - a mobile app cannot hold a
+    /// client secret, and PKCE is what actually protects the exchange.
     private static func register(endpoint: String, redirectURI: String) async throws -> String {
         guard let url = URL(string: endpoint) else {
             throw DiscoveryError.malformed(AppLocalized("The registration endpoint is not valid."))
@@ -328,8 +278,6 @@ enum MCPOAuthDiscovery {
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...201).contains(code) else {
-            // Surface the AS's own error code — "invalid_redirect_uri" is
-            // actionable, "registration failed" is not (TC-09).
             let detail = (try? JSONSerialization.jsonObject(with: respData) as? [String: Any])
                 .flatMap { ($0?["error_description"] as? String) ?? ($0?["error"] as? String) }
             throw DiscoveryError.registrationRejected(

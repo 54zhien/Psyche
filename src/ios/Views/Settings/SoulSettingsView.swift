@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Settings page for SOUL.md — Psyche's persistent personality file.
-/// Opened by the identity card in Settings.
+/// Settings page for SOUL.md - Psyche's persistent personality file.
 struct SoulSettingsView: View {
     let botId: String?
 
@@ -20,9 +19,8 @@ struct SoulSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var loadedRef = LoadedFileRef()
-    /// Mirrors `SyncV2Bootstrap.isEnabled` so the Force iCloud Sync row
-    /// shows / hides reactively when the user toggles iCloud sync in
-    /// Settings. Same pattern as SkillDetailView (#440 / 3a4fe546).
+    /// Mirrors `SyncV2Bootstrap.isEnabled` so the Force iCloud Sync row shows / hides reactively when the
+    /// user toggles iCloud sync in Settings.
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
 
     private static var langOptions: [(label: String, value: String)] {
@@ -104,10 +102,6 @@ struct SoulSettingsView: View {
         .navigationTitle(AppLocalized("Soul"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
-        // Using .alert (not .confirmationDialog) so the dialog stays
-        // centered on iPad / Mac. confirmationDialog without a source
-        // rect renders as a popover anchored to the screen's top edge
-        // on regular-width size classes.
         .alert(
             AppLocalized("Restore Default"),
             isPresented: $showRestoreConfirm
@@ -163,10 +157,6 @@ struct SoulSettingsView: View {
                 .font(.system(.body, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .accessibilityLabel(Text(AppLocalized("Personality Prompt")))
-            // SwiftUI's TextEditor has no native placeholder. We render
-            // a greyed hint on top when the body is empty + not being
-            // typed into. allowsHitTesting(false) so taps fall through
-            // to the editor below.
             if bodyText.isEmpty {
                 Text(AppLocalized("Describe the personality and voice you want for your agent"))
                     .font(.system(.body, design: .monospaced))
@@ -179,9 +169,7 @@ struct SoulSettingsView: View {
         }
     }
 
-    /// Footer under the personality editor. Renders a green count when the
-    /// body is within budget and a red over-limit message when it isn't.
-    /// Save is disabled in the over-limit branch.
+    /// Footer under the personality editor.
     private var bodyLengthFooter: some View {
         let check = SoulStore.isOverLimit(bodyText)
         return HStack(spacing: 6) {
@@ -261,23 +249,12 @@ struct SoulSettingsView: View {
         }
     }
 
-    /// Bidirectional Soul sync: push local SOUL.md up and pull the
-    /// latest remote SoulV2 down. Mirrors `ProviderInstancesView`'s
-    /// Force iCloud Sync entry (which uses the same `bidirectionalSync`
-    /// helper). iOS-17 gated because the v2 sync surface is.
+    /// Bidirectional Soul sync: push local SOUL.md up and pull the latest remote SoulV2 down.
     @available(iOS 17.0, *)
     @MainActor
     private func forceSyncSoul() async {
-        // 1. Re-mark local SOUL.md dirty (if present) so the upload
-        //    side ships our copy.
         _ = await ForceSyncHelper.markSoulDirty()
-        // 2. Run a full sendNow + fullFetchAndReconcile cycle so any
-        //    peer-newer SoulV2 lands and the merger overwrites local
-        //    via SoulStore.applyRemoteContent (LWW by mtime).
         await ForceSyncHelper.bidirectionalSync(recordTypes: ["SoulV2"])
-        // 3. Re-read the on-disk file in case the merger just replaced
-        //    it with a peer's newer copy — otherwise the form stays
-        //    showing the pre-sync values.
         reload()
         showForceSyncDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { showForceSyncDone = false }

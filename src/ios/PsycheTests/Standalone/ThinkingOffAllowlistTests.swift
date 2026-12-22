@@ -1,20 +1,8 @@
-// Tests for [T-thinking-off-allowlist] — round-2 item M17, iOS half.
 //
-// Pins ff60c818a (explicit off values are an ALLOWLIST: official OpenAI →
-// "none", Volcano Ark / seed / doubao → "minimal", everyone else omits),
-// c5efeb1ed (MiMo / Agnes strict enum: never an off tier, even on the
-// official base), 4a89f5caf (fallback pre-clamps the requested level to the
-// family ceiling) and 72968c4f2 (the ceiling matches the MiMo FAMILY —
-// `mimo-2.5` AND `mimo-v2.5` — so xhigh is clamped to high for both).
+//  ThinkingOffAllowlistTests.swift
+//  Psyche
 //
-// Ports:
-//   explicitOffEffort                — OpenAIAgentProvider.swift ~L1005
-//   strictEffortEnum + the off path of the generic / openai-native branches
-//                                    — ThinkingRuleResolver.emit ~L440-560
-//   ThinkingLevelCatalog.declaredMaxLevel — ThinkingLevelCatalog.swift
-//   clampEffort / wireEffort          — OpenAIAgentProvider.swift ~L1139-1180
-//
-// Standalone (`swift ThinkingOffAllowlistTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -68,9 +56,8 @@ func clampEffort(_ effort: String, to values: [String]?) -> String {
     return declared[0].1
 }
 
-/// The `.reasoningEffort` emitter, reduced to what decides the OFF field.
-/// (`isOpenAINative` mirrors the resolver's prefix set; the unified / xAI gates
-/// are pinned elsewhere and omitted here.)
+/// The `.reasoningEffort` emitter, reduced to what decides the OFF field. (`isOpenAINative` mirrors the
+/// resolver's prefix set; the unified / xAI gates are pinned elsewhere and omitted here.).
 func emitReasoningEffort(model: Model, level: ThinkingLevel, ctxOffEffort: String?) -> [String: Any] {
     var body: [String: Any] = [:]
     let lid = model.id.lowercased()
@@ -132,7 +119,6 @@ do {
     checkEq("xAI → nil", explicitOffEffort(provider: xai, model: Model(id: "grok-4.20"), level: .off), nil)
     checkEq("a custom base that IS api.openai.com is still custom → nil", explicitOffEffort(provider: Provider(customBaseURL: "https://api.openai.com/v1"), model: Model(id: "gpt-5.5"), level: .off), nil)
     check("thinking ON → nil everywhere", [official, ark, relay].allSatisfy { explicitOffEffort(provider: $0, model: Model(id: "seed-2.0"), level: .low) == nil })
-    // The pre-ff60c818a shape sent "minimal" to EVERY custom base.
     func preFix(_ p: Provider) -> String { p.customBaseURL == nil && !p.isAzure ? "none" : "minimal" }
     checkEq("PRE-FIX: a generic relay got minimal (MiMo 400'd on it)", preFix(mimoHost), "minimal")
 }
@@ -167,15 +153,12 @@ do {
         checkEq("\(id) xhigh request pre-clamps to high", preclamp(.xhigh, model: Model(id: id)), .high)
         checkEq("…and the wire string is high, not xhigh", wireEffort(preclamp(.xhigh, model: Model(id: id))), "high")
     }
-    // The bug 72968c4f2 fixed: the old substring was "mimo-2.5", which the live
-    // API's "mimo-v2.5" ids never contained.
     check("PRE-FIX substring \"mimo-2.5\" missed the live id", !"mimo-v2.5-pro".contains("mimo-2.5"))
     checkEq("seed family also caps at high", preclamp(.max, model: Model(id: "seed-2.1-turbo")), .high)
     checkEq("bytedance-seed/… (OpenRouter spelling) caps at high", preclamp(.xhigh, model: Model(id: "bytedance-seed/seed-2.0")), .high)
     checkEq("non-reasoning family member caps at off (mimo-v2.5-tts)", preclamp(.high, model: Model(id: "mimo-v2.5-tts", supportsReasoning: false)), .off)
     checkEq("levels below the ceiling pass through", preclamp(.low, model: Model(id: "mimo-v2.5")), .low)
     checkEq("unruled model is not clamped", preclamp(.max, model: Model(id: "glm-5.2")), .max)
-    // Belt and braces: the wire-side clamp against a declared set walks DOWN.
     checkEq("clampEffort xhigh → high on [low,medium,high]", clampEffort("xhigh", to: ["low", "medium", "high"]), "high")
 }
 

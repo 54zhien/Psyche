@@ -9,13 +9,11 @@ import UserNotifications
 import os.log
 
 // BEGIN ContinuedCardStatus
-/// [T-bka-continued-card-status] The continued-processing card's subtitle,
-/// from one session's tool info (SessionActivityTracker.SessionToolInfo).
-/// Foundation only, with localization injected, so the standalone test can
-/// compile this block.
+/// The continued-processing card's subtitle, from one session's tool info
+/// (SessionActivityTracker.SessionToolInfo).
 enum ContinuedCardStatus {
-    /// Longest tool title kept; the card truncates anyway, this just keeps the
-    /// tool name in view and the update small.
+    /// Longest tool title kept; the card truncates anyway, this just keeps the tool name in view and the
+    /// update small.
     static let maxDetailLength = 60
 
     static func text(toolName: String, toolStatus: String, localize: (String) -> String) -> String {
@@ -26,7 +24,6 @@ enum ContinuedCardStatus {
         switch toolName {
         case "": return localize("Working…")
         case "thinking": return localize("Thinking deeply…")
-        // The status of a text block is the token "streaming", never prose.
         case "text": return localize("Replying…")
         default:
             guard let label = toolLabel(toolName) else {
@@ -41,8 +38,8 @@ enum ContinuedCardStatus {
         return String(format: localize("%lld sessions · %@"), sessionCount, status)
     }
 
-    /// Catalog keys for the tools the Live Activity names
-    /// (AgentLiveActivityManager.displayName); nil = show the title alone.
+    /// Catalog keys for the tools the Live Activity names (AgentLiveActivityManager.displayName); nil =
+    /// show the title alone.
     static func toolLabel(_ toolName: String) -> String? {
         switch toolName {
         case "browser", "browser_use": return "Browser"

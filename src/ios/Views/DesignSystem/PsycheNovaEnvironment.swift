@@ -2,8 +2,8 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// Tools that can be browsed on the Explore ("More") screen and long-press pinned
-/// directly onto the customizable Nova bottom icon bar.
+/// Tools that can be browsed on the Explore ("More") screen and long-press pinned directly onto the
+/// customizable Nova bottom icon bar.
 enum PsycheNovaPinnedTool: String, CaseIterable, Identifiable, Hashable, Codable {
     case files
     case terminal
@@ -93,7 +93,8 @@ enum PsycheNovaPinnedTool: String, CaseIterable, Identifiable, Hashable, Codable
     }
 }
 
-/// Active destination in the Nova root shell: fixed Home (Chat), user-pinned custom tools, or fixed More (Explore).
+/// Active destination in the Nova root shell: fixed Home (Chat), user-pinned custom tools, or fixed
+/// More (Explore).
 enum PsycheNovaDestination: Hashable, Identifiable {
     case home
     case tool(PsycheNovaPinnedTool)
@@ -118,7 +119,6 @@ enum PsycheNovaTab: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Persistent store for the user's customizable Nova bottom-bar pinned tools.
-/// Supports long-press pin/unpin from the Explore ("More") grid (up to 4 custom icons between Home and More).
 @MainActor
 final class PsycheNovaTabStore: ObservableObject {
     static let maxPinnedCount = 4
@@ -196,8 +196,7 @@ final class PsycheNovaTabStore: ObservableObject {
     }
 }
 
-/// Keeps the native drag session separate from SwiftUI view identity. All hit
-/// tests, previews and flight endpoints use the drag session's UIWindow.
+/// Keeps the native drag session separate from SwiftUI view identity.
 @MainActor
 final class PsycheNovaPinDragState: ObservableObject {
     private final class CardSurface {
@@ -403,17 +402,16 @@ final class PsycheNovaPinDragState: ObservableObject {
     }
 }
 
-/// Hardware display corner geometry helper used to align bottom Liquid Glass capsules
-/// concentrically with the physical iPhone display corners.
+/// Hardware display corner geometry helper used to align bottom Liquid Glass capsules concentrically
+/// with the physical iPhone display corners.
 @MainActor
 enum PsycheDisplayGeometry {
-    /// Active screen's physical display corner radius in points (e.g. ~55pt on iPhone Pro,
-    /// ~47pt on standard Face ID iPhones, 0pt on Home-button devices).
+    /// Active screen's physical display corner radius in points (e.g. ~55pt on iPhone Pro, ~47pt on
+    /// standard Face ID iPhones, 0pt on Home-button devices).
     static var displayCornerRadius: CGFloat {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         let screen = activeScene?.screen ?? UIScreen.main
-        // Runtime hardware radius lookup with selector check and safe fallback.
         let radiusKey = ["_", "display", "Corner", "Radius"].joined()
         if screen.responds(to: NSSelectorFromString(radiusKey)),
            let value = screen.value(forKey: radiusKey) as? CGFloat, value > 0 {
@@ -442,9 +440,8 @@ enum PsycheDisplayGeometry {
         return window?.safeAreaInsets.bottom ?? 0
     }
 
-    /// Current active window's top safe area inset (status bar height only; excludes any visible
-    /// navigation bar). Used by pages that ignore the container top safe area to draw their own
-    /// top chrome while the system navigation bar stays present but transparent.
+    /// Current active window's top safe area inset (status bar height only; excludes any visible navigation
+    /// bar).
     static var topSafeAreaInset: CGFloat {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
@@ -464,8 +461,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Value snapshot of the software keyboard, reported only to the home dock
-/// while home itself owns the keyboard.
+/// Value snapshot of the software keyboard, reported only to the home dock while home itself owns the
+/// keyboard.
 struct HomeKeyboardReading: Equatable {
     var isVisible: Bool
     var overlapHeight: CGFloat
@@ -480,7 +477,8 @@ struct HomeKeyboardReading: Equatable {
     )
 }
 
-/// Tracks the software keyboard height, live window top Y, and animation duration for bottom dock clearance.
+/// Tracks the software keyboard height, live window top Y, and animation duration for bottom dock
+/// clearance.
 @MainActor
 final class PsycheKeyboardObserver: ObservableObject {
     @Published private(set) var isVisible: Bool = false

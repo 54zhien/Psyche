@@ -1,13 +1,6 @@
 //
 //  AIChatView+Banners.swift
-//  Psyche - chat page (AIChatView)
-//
-//  AIChatView, banners and overlays above the content: the kernel boot overlay,
-//  the stacked top banners under the navigation bar (scheduled task, error
-//  card, transient notice), the error card and its DEBUG "copy session data"
-//  action, and the DEBUG fork (read-only) banner.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -33,10 +26,6 @@ extension AIChatView {
                 ChatColors.background
                     .ignoresSafeArea()
                 VStack(spacing: 16) {
-                    // Same three-dot language as SessionLoadingCard — this
-                    // overlay can appear right after the loading card on a
-                    // cold entry, so a system spinner here read as "the old
-                    // spinner came back".
                     LoadingDotsView(dotSize: 9, color: ChatColors.secondaryText)
                         .frame(height: 20)
                     Text("Booting Kernel")
@@ -68,14 +57,7 @@ extension AIChatView {
 
     // MARK: - Top banners  [T-error-banner-under-navbar]
 
-    /// Everything pinned under the navigation bar, top to bottom:
-    /// 1. the scheduled task's next run — it persists while the task lives,
-    ///    so it stays put on top and nothing transient pushes it around;
-    /// 2. the error banner — transient, dismissable, next to the content it
-    ///    is about;
-    /// 3. the transient notice (~4 s).
-    /// One stack, one measured height, so the list's top inset covers them
-    /// all and they can never overlap each other.
+    /// Everything pinned under the navigation bar, top to bottom: 1.
     @ViewBuilder
     var topBanners: some View {
         VStack(spacing: 0) {
@@ -85,16 +67,12 @@ extension AIChatView {
             if vm.activeBotId != nil, let sid = vm.sessionId {
                 BotHandoffBanner(sessionId: sid)
             }
-            // [T-in-chat-search] Right under the navigation bar (below the
-            // scheduled-task banner when the chat has one).
             if isChatSearchActive {
                 ChatSearchBar(search: vm.chatSearch, onDone: {})
             }
             if let error = vm.errorMessage {
                 errorBanner(error)
             }
-            // Transient notice (e.g. request-level image budget
-            // elision). Auto-dismisses after ~4s.
             if let notice = vm.transientNotice {
                 Text(notice)
                     .font(.system(size: 12))
@@ -117,13 +95,6 @@ extension AIChatView {
     // MARK: - Error Banner
 
     private func errorBanner(_ error: String) -> some View {
-        // [T-error-detail-visible issue #368] `.top` alignment and lineLimit(8),
-        // was a centered HStack with lineLimit(2). The banner shows the same
-        // composed string as the bubble error — a "⚠️ <model> (<instance>):
-        // <reason>" line per attempted group entry, then the real upstream
-        // description last — so two lines only ever showed the trail and clipped
-        // the reason. With a multi-line body the icon and the dismiss button must
-        // sit at the top rather than float against the vertical centre.
         HStack(alignment: .top, spacing: 6) {
             PsycheIconView(systemName: "exclamationmark.triangle.fill")
                 .font(.caption)
@@ -139,12 +110,8 @@ extension AIChatView {
                 PsycheIconView(systemName: "xmark")
                     .font(.caption)
                     .foregroundStyle(ChatColors.secondaryText)
-                    // [T-error-card] A ~14 pt glyph was the whole target. The
-                    // hit shape grows 16 pt on every side (≈ 46 x 45 pt, past
-                    // the 44 pt minimum) while layout and look stay the same.
                     .contentShape(Rectangle().inset(by: -16))
             }
-            // [T-ios-voiceover-labels] Otherwise announced as "xmark".
             .accessibilityLabel(Text("Dismiss error", comment: "VoiceOver label for the button that dismisses the error banner"))
         }
         .contentShape(Rectangle())
@@ -153,11 +120,6 @@ extension AIChatView {
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
         }
-        // [T-error-card] Same card as the scheduled-task banner it stacks
-        // with (ScheduledTaskBanner): 12 pt side margins, 14 pt continuous
-        // corners, material, hairline, soft shadow — in red instead of amber.
-        // The material also keeps list text from showing through on iOS 26,
-        // where the list scrolls under the top banners.
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background {
@@ -191,7 +153,6 @@ extension AIChatView {
                     case .text(let text):
                         partsJson.append(["type": "text", "text": text])
                     case .toolUse(let tu):
-                        // Parse input JSON string back to dict for clean output
                         let inputObj = (try? JSONSerialization.jsonObject(
                             with: Data(tu.input.utf8))) ?? tu.input
                         partsJson.append(["type": "tool_use", "id": tu.toolUseId,
@@ -247,7 +208,6 @@ extension AIChatView {
                         if let forked = await SessionForkManager.shared.forkSession(
                             remoteSessionId: sid, remoteDeviceId: devId
                         ) {
-                            // Navigate to the forked session
                             NotificationCenter.default.post(
                                 name: .sessionDidCreate,
                                 object: forked.id,

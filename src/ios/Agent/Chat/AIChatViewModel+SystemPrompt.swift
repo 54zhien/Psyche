@@ -1,13 +1,6 @@
 //
 //  AIChatViewModel+SystemPrompt.swift
-//  Psyche - chat view model (Agent/Chat)
-//
-//  AIChatViewModel, system prompt: the base system prompt (time, memory
-//  status, environment fragments) and ensureContextFixedTokens, which measures
-//  its fixed token cost for the send-time capacity check. The cached time
-//  string it reuses is stored in AIChatViewModel.swift.
-//
-//  Map of the AIChatViewModel files: AIChatViewModel.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -32,13 +25,8 @@ extension AIChatViewModel {
         return _cachedTimeString
     }
 
-    /// [T-ctx-measure-outbound] The send-time capacity check runs before any
-    /// agent loop has built this turn's system prompt, and a transcript written
-    /// before calibration pairs existed seeds no fixed share. Without one the
-    /// check would judge history alone and under-read by the whole system
-    /// prompt + tool schemas. The base prompt and default tools are the bulk of
-    /// it; the loop replaces this with the exact figure (skills, MCP and memory
-    /// fragments included) before its first request.
+    /// The send-time capacity check runs before any agent loop has built this turn's system prompt, and a
+    /// transcript written before calibration pairs existed seeds no fixed share.
     func ensureContextFixedTokens() {
         guard contextFixedTokens == 0 else { return }
         contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: baseSystemPrompt,
@@ -46,15 +34,6 @@ extension AIChatViewModel {
     }
 
     var baseSystemPrompt: String {
-        // [T-soul-md] Layer 1 is rendered by SystemPromptBuilder, which
-        // owns the "You are <name>, a capable AI assistant running on an
-        // iOS device ..." identity sentence (parametric on SOUL.md's
-        // `name` field) and optionally appends a clearly-labeled
-        // Personality section from SOUL.md's body. The original wording
-        // is preserved inside SystemPromptBuilder.identityTemplate so we
-        // don't regress model behavior that depended on it.
-        // [WP-4] A Bot's tool policy gates the capability text exactly like
-        // makeAgentTools() gates the schema: no tool, no advertised ability.
         let shellIntro: String = effectiveShellToolEnabled
             ? "You should proactively use shell commands to accomplish the user's tasks — installing packages (apk add), "
                 + "writing and running scripts, managing files, networking, and any other operations a Linux terminal can perform.\n\n"
@@ -67,16 +46,6 @@ extension AIChatViewModel {
             + "Use `which <cmd>` to check if a tool is already installed before running apk add — many packages persist across sessions. "
             + "When you need to wait before checking results (e.g. polling, waiting for a process), use the `delay` parameter instead of `sleep` in the command — "
             + "delay blocks the agent flow without occupying the iSH shell, so other concurrent tasks can use it during the wait. This avoids resource contention. "
-            // [T-agent-prompt-no-phantom-checkins] Device log 2026-07-17: the agent
-            // promised "I'll check every 1-2 minutes" after dispatching a long task,
-            // then went silent — it assumed some scheduler would wake it. Recurred
-            // 2026-07-20 in a variant the old wording didn't name: one status check,
-            // then "let's keep waiting" and the turn ended. Rewritten borrowing
-            // Hermes Agent's execution-discipline phrasing (act immediately instead
-            // of describing intentions / keep working until complete / never end a
-            // turn with a promise of future action), plus an HONEST off-ramp —
-            // Psyche has no in-app scheduler (see 'Scheduled tasks'), so the only
-            // truthful alternatives are poll-now or tell-the-user-nothing-runs.
             + "Execution discipline for long-running or dispatched work: make tool calls immediately instead of describing intentions, and keep working until the task is complete. "
             + "Within a turn, `delay` is your wait mechanism — to follow up on something still running, chain delay-then-check calls at a task-appropriate interval until you have the result or hit a sensible retry cap. For a check that should happen AFTER this turn ends, register it by running `psyche-scheduled create …` via shell_execute (see the CLI list) — it fires a new turn later, best effort while the app is alive. "
             + "NEVER end a turn with a promise of future action: 'I'll keep monitoring', 'will sync the result later', and ending right after a single still-running status check with 'let's keep waiting' are all the same violation — once your turn ends, NOTHING runs until the user's next message. "
@@ -89,19 +58,11 @@ extension AIChatViewModel {
             + "- file_read: Read file contents (faster than cat).\n"
             + "- file_write: Create new files or overwrite existing files (faster than echo/tee).\n"
             + "- file_edit: Edit existing files with exact string replacement (old_string → new_string). Preferred over file_write for modifications — always file_read first.\n"
-            // [T-tools-master-switch] Settings › Tools off ⇒ neither bullet:
-            // the tool is not in the schema, so the prompt must not claim it.
             + (!effectiveBrowserToolEnabled ? "" :
                "- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, etc.). "
                + "Starts with a desktop Safari user agent. Use screenshot to see the page.\n")
-            // [T-p1-delegate-task] Only the parent tier sees helpers; the bullet
-            // ships in the same build as the tool (the 2026-07-17/20 lesson:
-            // a capability the prompt does not describe honestly gets misused).
             + ((isHelper || !effectiveSubAgentsToolEnabled) ? "" :
                "- subagent_task: Delegate a self-contained task to a sub agent that runs its own tool loop in an isolated hidden session, and inspect or stop the ones you started. Full contract in the tool schema. Two things it does not say: the `<agent_callback>` result and progress messages are written by the system, not typed by the user; and while a sub agent runs the user sees it in the tool bar and can watch or stop it.\n")
-            // [T-sub-agents-v1] The roster the model chooses from, same gate as
-            // the bullet above. Generated from the same list the tool schema's
-            // enumValues use, so a name can never appear in one and not the other.
             + ((isHelper || !effectiveSubAgentsToolEnabled) ? "" : Self.subAgentRosterSection())
             + (effectiveMemoryEnabled
                ? "- memory_write: Save a memory entry to today's daily log (YYYY-MM-DD.md). Use proactively to note user preferences, project patterns, and important context.\n"
@@ -111,9 +72,6 @@ extension AIChatViewModel {
                ? "- read_own_chat: " + BotPromptBuilder.threadsPrompt + "\n"
                : "")
             + botManagementPromptBullets
-            // [T-user-ask-prompt-consolidated] The only user_ask text in the
-            // system prompt, and only when the tool is in this run (switch on,
-            // not a sub agent). Everything else travels with the tool itself.
             + UserAskPromptText.systemPromptText(exposed: userAskExposed)
             + "\n"
             + "Current time (approximate): \(approximateTimeString) (\(TimeZone.current.identifier)). "
@@ -134,7 +92,6 @@ extension AIChatViewModel {
             + "  psyche://attachments/file.png  →  /var/psyche/attachments/file.png\n"
             + "  psyche://workspace/data.csv    →  /var/psyche/workspace/data.csv\n"
             + "  psyche://shared/project/f.txt  →  /var/psyche/shared/project/f.txt\n\n"
-            // [T-tools-master-switch] browser_use guidance only when the tool exists.
             + (!effectiveBrowserToolEnabled ? "IMPORTANT: psyche:// URLs are app-internal — they are NOT web URLs; psyche:// action URLs (open_terminal, views, settings) are app deep links, use Markdown links in chat. "
                : "IMPORTANT: psyche:// URLs are app-internal — they are NOT web URLs. Do NOT pass psyche:// action URLs (open_terminal, views, settings) to browser_use — those are app deep links, use Markdown links in chat instead. "
                + "However, psyche:// resource URLs CAN be opened in browser_use with navigate. All directories under /var/psyche/ are accessible: workspace, attachments, offloads, shared, etc. ")
@@ -173,13 +130,6 @@ extension AIChatViewModel {
             + "When starting a background server (e.g. `python3 -m http.server &`), you MUST redirect stdout/stderr to avoid SIGPIPE when the shell exits: "
             + "`python3 -m http.server 8765 > /dev/null 2>&1 &`. "
             + "Without redirection the server dies silently after the command finishes.\n"
-            // [T-prompt-file-search-rg] One bullet for finding files and searching
-            // their contents. Measured on an iPhone 11 (2026-09-25, 32 MB Python
-            // stdlib tree): busybox `grep -r` took 85-174 s per search, `rg` 1.5-2.9 s.
-            // rg is not in the default rootfs, hence the install-once step.
-            // [T-prompt-search-neutral] No grep/find fallback is named: a
-            // concrete `grep -rn` here was the form models copied instead of
-            // installing rg (field trace 2026-09-26: 12 grep calls, 0 rg).
             + "- File search & text scanning: use ripgrep (`rg`) for EVERY scan of files — finding names, keyword/regex search, field extraction, log analysis — on one file or a whole tree. Never use grep/awk/sed/find here, rg is far faster. "
             + "Contents: `rg -n 'pattern' <dir>` (`-i` ignore case, `-w` whole word, `-F` literal, `-l` file names only, `-t py` or `-g '*.md'` to filter files). "
             + "File names: `rg --files <dir> -g '*.pdf'`, or `rg --files <dir> | rg 'name'`. "
@@ -221,10 +171,6 @@ extension AIChatViewModel {
             + "`search <query>` to filter by name/provider. "
             + "`run --model <id_or_name>` sends an OpenAI Chat Completions request; pass input via --input <json_file> or stdin, "
             + "output goes to stdout or --output <path>. "
-            // [T-agent-prompt-consistency-pass] Synced with the passthrough-era CLI
-            // (T-model-use-passthrough-mode): the old unconditional "Never hand-write
-            // provider-native bodies" predated extra_body/--endpoint/passthrough and
-            // blocked the model from ever discovering them via --help.
             + "The input JSON is OpenAI Chat Completions shape — a `messages` array — as the PRIMARY input for every model and modality; standard params are auto-converted to the underlying provider, so do not hand-write provider-native bodies as the primary input. "
             + "For provider-specific extras the standard schema doesn't model (web-search plugins, image-to-image fields, TTS/video or other custom endpoints), escape hatches exist for OpenAI-compatible providers (they error or are ignored on Anthropic/Gemini models): `extra_body` (object merged verbatim into the request body), `--endpoint <kind|/custom/path>`, and a top-level `passthrough` envelope for fully verbatim requests with RAW (unparsed) responses. "
             + "Results may carry `warnings` (fields that were ignored/downgraded and why) and `applied_extras` (which extras actually took effect) — read them to self-correct. Run --help for the full contract before using these. "
@@ -233,7 +179,6 @@ extension AIChatViewModel {
             + "Example: {\"messages\":[{\"role\":\"user\",\"content\":\"<prompt>\"}],\"generation_config\":{\"size\":\"1024x1024\",\"n\":1}}. "
             + "IMPORTANT: image generation is SLOW (typically 1-5 min) — a single long blocking call with a large timeout (e.g. timeout: 600) is correct here (one render, one wait); use `delay` chains only when repeatedly CHECKING on something, not for one slow command. "
             + "Run with --help for full usage.\n"
-            // [T-tools-master-switch] The CLI is the same capability; hidden with the tool.
             + (!effectiveBrowserToolEnabled ? ""
                : "psyche-browser-use: a shell command that accepts the same actions and parameters as the browser_use tool, exposed as `<action> --flag value` pairs (or `--json '<obj>'`). "
                + "Run `psyche-browser-use` with no arguments (or --help) for the full action list. "
@@ -275,17 +220,7 @@ extension AIChatViewModel {
             + "(Waiting or polling WITHIN the current turn is different — that is what shell_execute `delay` chains are for, per the shell_execute notes above.)"
     }
 
-    /// [T-memory-toggle-gates-injection-and-tools-ios]
-    /// One-paragraph addendum that tells the model the current memory
-    /// gate state. Appended to baseSystemPrompt at every assemble site.
-    ///
-    /// When memory is OFF, the earlier "Available tools" and "Memory system"
-    /// sections in baseSystemPrompt still describe memory_get / memory_write
-    /// as if they existed. We don't surgically rewrite those (a giant
-    /// string concat that's already on the type-checker's edge); instead
-    /// we land an authoritative override at the end of the prompt so the
-    /// model knows the tools won't be registered, the memory files won't
-    /// be injected, and what to tell the user if they ask about memory.
+    /// One-paragraph addendum that tells the model the current memory gate state.
     var memoryStatusFragment: String {
         if effectiveMemoryEnabled {
             if let bot = activeBotProfile {
@@ -308,10 +243,9 @@ extension AIChatViewModel {
         }
     }
 
-    /// [WP-6A] Assemble a Bot's full system prompt through `BotPromptBuilder`
-    /// with strict stable-first ordering (`cacheOrderedText = stable + volatile`)
-    /// so provider prompt caches stay warm across turns while per-turn volatile
-    /// sections (skills, MCP servers, memory, status) trail at the end.
+    /// [WP-6A] Assemble a Bot's full system prompt through `BotPromptBuilder` with strict stable-first
+    /// ordering (`cacheOrderedText = stable + volatile`) so provider prompt caches stay warm across turns
+    /// while per-turn.
     func assembleBotSystemPrompt(base: String, model: LLMModel, bot: BotProfile) -> String {
         var parts: [BotPromptPart] = [
             BotPromptPart(id: "base-system", label: "Base system prompt", text: base)
@@ -322,12 +256,6 @@ extension AIChatViewModel {
         if let behaviorFragment = model.agentBehaviorPromptFragment {
             parts.append(BotPromptPart(id: "model-behavior", label: "Model behavior", text: "\n\n" + behaviorFragment))
         }
-        // [T-bot-prompt-guidance] OpenBot-parity guidance (asking, grounding,
-        // sources, answer format, read_guide pointer, dates/state, GPT context
-        // gathering, subagents, unattended routine mode). Stable prefix; gated
-        // on the Bot's tool policy, user_ask exposure, run mode and model.
-        // The legacy "Current time (approximate)" fragment above stays in the
-        // base prompt unchanged so non-bot chats and tests keep their behavior.
         let guidanceRunMode: BotPromptGuidance.RunMode =
             sessionSource == "scheduled" ? .routine : .attended
         parts.append(contentsOf: BotPromptBuilder.guidanceParts(

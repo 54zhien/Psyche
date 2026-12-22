@@ -1,27 +1,13 @@
 //
 //  ScheduledPresetToolCall.swift
-//  PsycheApp
-//
-//  [T-scheduled-preset-tool] A tool call fixed when a scheduled task is
-//  created (`psyche-scheduled create … --command "<shell>"`), executed as the first step of every
-//  fire instead of asking the model to decide on it.
-//
-//  Without it a fire costs at least two model requests: one to decide on the
-//  (always identical) tool call, one to summarise its result. With it the
-//  agent loop feeds this call to `processStreamEvents` as a synthetic first
-//  response, so the card, the assistant tool_use, the real tool execution and
-//  the tool_result are all produced by the unchanged code path, and the only
-//  model request is the summary.
-//
-//  Foundation only: the standalone tests compile this file directly.
+//  Psyche
 //
 
 import Foundation
 
 struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
 
-    /// One case per supported tool, with typed arguments. Add a case (and its
-    /// `toolName` / `toolArguments` mapping) to support another tool.
+    /// One case per supported tool, with typed arguments.
     enum Kind: Codable, Equatable, Sendable {
         case shell(command: String, timeoutSeconds: Int?)
     }
@@ -38,14 +24,12 @@ struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
         }
     }
 
-    /// The arguments exactly as a model would send them. `title` fills the
-    /// required `tool_title` (shown on the card).
+    /// The arguments exactly as a model would send them. `title` fills the required `tool_title` (shown on
+    /// the card).
     func toolArguments(title: String) -> [String: Any] {
         switch kind {
         case .shell(let command, let timeout):
             var args: [String: Any] = ["tool_title": title, "command": command]
-            // NSNumber: the shell executor reads `timeout` as NSNumber, as it
-            // arrives from a model's JSON.
             if let timeout { args["timeout"] = NSNumber(value: timeout) }
             return args
         }
@@ -61,8 +45,8 @@ struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
         }
     }
 
-    /// Extra envelope line, present only for jobs with a preset — jobs without
-    /// one keep a byte-identical envelope.
+    /// Extra envelope line, present only for jobs with a preset - jobs without one keep a byte-identical
+    /// envelope.
     var envelopeNote: String {
         "[This task's first step already ran for you: \(toolName) — its call and output follow. Work from that output; re-run only if it failed.]\n"
     }
@@ -75,10 +59,6 @@ struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
     // MARK: - CLI parsing
 
     /// Builds the preset from `psyche-scheduled create` flags.
-    /// - `command`: `--command "<sh>"` (alias `--shell`), the shell shorthand
-    /// - `timeout`: `--command-timeout <duration>`, already parsed to seconds
-    /// - `tool` / `toolArgs`: generic `--tool <name> --tool-args '<json>'`
-    /// Returns `.success(nil)` when no preset flag was given.
     static func fromCLI(command: String?, timeoutSeconds: Double?, tool: String?,
                         toolArgs: String?) -> Result<ScheduledPresetToolCall?, PresetError> {
         guard command != nil || tool != nil || toolArgs != nil || timeoutSeconds != nil else {
@@ -93,9 +73,6 @@ struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
         }
 
         var cmd = command
-        // [T-scheduled-duration-finite] Range-check the Double BEFORE the Int
-        // conversion: Int(_: Double) traps on inf / nan / > Int.max, and this
-        // runs inside the app process (psyche-scheduled is an in-process offload).
         if let t = timeoutSeconds, !(t.isFinite && t >= Double(timeoutRange.lowerBound) - 0.5
                                      && t <= Double(timeoutRange.upperBound) + 0.5) {
             return .failure(.invalid("--command-timeout must be between 1s and 1h"))
@@ -154,19 +131,6 @@ struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
     // MARK: - Which pending presets belong to the turn about to be requested
 
     /// Job ids whose preset should run now.
-    ///
-    /// A preset runs only when its OWN scheduled envelope is part of the
-    /// trailing user messages — the user turn the next request answers. That
-    /// ties the preset to the fire that created it regardless of how the
-    /// envelope got there (sent at once, drained from the queue, injected at
-    /// the finish branch, batched with other queued prompts), and a turn that
-    /// died before its request can never leak the command into the user's next
-    /// typed turn: that turn's tail carries no matching envelope.
-    ///
-    /// - `trailingUserTexts`: text parts of the user messages after the last
-    ///   assistant message (tool_result-only messages contribute nothing).
-    /// - `scheduledJobId`: returns the job id of a `kind="scheduled"` envelope
-    ///   in a text, or nil.
     static func jobIdsToRun(trailingUserTexts: [String], pending: Set<String>,
                             scheduledJobId: (String) -> String?) -> [String] {
         guard !pending.isEmpty else { return [] }
@@ -179,8 +143,8 @@ struct ScheduledPresetToolCall: Codable, Equatable, Sendable {
     }
 }
 
-/// One fire's preset, handed from `ScheduledJobRunner.fire` to the session's
-/// view model and kept there until the fire's turn is requested.
+/// One fire's preset, handed from `ScheduledJobRunner.fire` to the session's view model and kept there
+/// until the fire's turn is requested.
 struct ScheduledPresetToolCallRequest: Equatable, Sendable {
     let jobId: String
     let call: ScheduledPresetToolCall

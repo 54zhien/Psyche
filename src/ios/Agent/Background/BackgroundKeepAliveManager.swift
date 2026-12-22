@@ -17,25 +17,19 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     static let shared = BackgroundKeepAliveManager()
 
     /// True when there are active sessions and enhanced background is enabled.
-    /// Used by `waitIfBackgroundSuspended()` to skip suspension.
     @Published var isActive = false
 
-    /// [T-keepalive-survival-tier] Background-survival capability shown in
-    /// Settings → Background → Status. Independent of whether a task is
-    /// running right now — it answers "if the app backgrounds at this moment,
-    /// how long can it keep working": every iOS app gets only the standard
-    /// ~30s grace window unless one of the long-lived legs is enabled.
+    /// survival capability shown in Settings → Background → Status.
     enum BackgroundSurvivalTier: Equatable {
         /// Only the standard iOS background grace window (~30 seconds).
         case short
-        /// Long-lived, via whichever legs are currently enabled:
-        /// location = enhanced background (coarse-location heartbeat, needs
-        /// permission); audio = background audio session (TTS / playback).
+        /// Long-lived, via whichever legs are currently enabled: location = enhanced background
+        /// (coarse-location heartbeat, needs permission); audio = background audio session (TTS / playback).
         case extended(location: Bool, audio: Bool)
     }
 
-    /// Reactive: all inputs are @Published on this ObservableObject, so the
-    /// Settings row re-renders on toggle/permission changes automatically.
+    /// Reactive: all inputs are @Published on this ObservableObject, so the Settings row re-renders on
+    /// toggle/permission changes automatically.
     var survivalTier: BackgroundSurvivalTier {
         let locationLeg = enhancedBackgroundEnabled
             && (locationAuthStatus == .authorizedAlways || locationAuthStatus == .authorizedWhenInUse)
@@ -49,14 +43,6 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     @Published var enhancedBackgroundEnabled: Bool = UserDefaults.standard.bool(forKey: "enhancedBackgroundExecution") {
         didSet {
             UserDefaults.standard.set(enhancedBackgroundEnabled, forKey: "enhancedBackgroundExecution")
-            // Turning on the master switch also opts the user into
-            // Background Speak — without it, TTS narration cuts off the
-            // instant the app backgrounds, which defeats the typical
-            // "enable enhanced background so my long task can keep
-            // narrating" intent users have when flipping this from the
-            // interruption banner. Off → on only; flipping the master
-            // back off leaves Background Speak alone so the user's
-            // own choice isn't clobbered (T-enhanced-bg-auto-speak).
             if enhancedBackgroundEnabled && !backgroundSpeakEnabled {
                 backgroundSpeakEnabled = true
             }
@@ -67,18 +53,12 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         didSet { UserDefaults.standard.set(locationTrackingEnabled, forKey: "locationTrackingEnabled") }
     }
 
-    /// [T-live-activity-toggle] User switch for the agent-progress Live
-    /// Activity (Lock Screen / Dynamic Island). Defaults to ON — the key is
-    /// absent until the user first flips it, so read via object(forKey:).
-    /// AgentLiveActivityManager gates its start/update entry points on this;
-    /// flipping OFF also tears down any currently-displayed activity so the
-    /// Lock Screen doesn't keep a stale card.
+    /// User switch for the agent-progress Live Activity (Lock Screen / Dynamic Island).
     @Published var liveActivityEnabled: Bool = (UserDefaults.standard.object(forKey: "liveActivityEnabled") as? Bool) ?? true {
         didSet {
             guard liveActivityEnabled != oldValue else { return }
             UserDefaults.standard.set(liveActivityEnabled, forKey: "liveActivityEnabled")
             if liveActivityEnabled {
-                // Re-enabled mid-task: restore the activity for any running sessions.
                 updateLiveActivityIfNeeded(source: "liveActivityToggleOn")
             } else {
                 AgentLiveActivityManager.shared.endActivity()
@@ -89,25 +69,17 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     @Published var backgroundSpeakEnabled: Bool = UserDefaults.standard.bool(forKey: "backgroundSpeakEnabled") {
         didSet {
             UserDefaults.standard.set(backgroundSpeakEnabled, forKey: "backgroundSpeakEnabled")
-            // Turning audio on mid-run ends the continued-task fallback; off starts it.
             evaluateContinuedProcessing(caller: "backgroundSpeakToggle")
         }
     }
 
-    /// True only when the configuration can actually keep the app alive in the
-    /// background. The master switch alone is not enough: silent-audio
-    /// keep-alive (the mechanism that prevents background-task expiry) only
-    /// plays when Background Speak is also on (see `evaluateSilentAudio`).
-    /// So "master on but Background Speak off" still gets interrupted — and
-    /// must be treated as "enhanced background NOT effective" everywhere we
-    /// decide whether to count interruptions / surface the reminder banner.
+    /// True only when the configuration can actually keep the app alive in the background.
     var enhancedBackgroundEffective: Bool {
         enhancedBackgroundEnabled && backgroundSpeakEnabled
     }
 
     /// When enabled, posts local notifications when agent tasks start and complete.
     @Published var backgroundNotificationsEnabled: Bool = {
-        // Default to true if key hasn't been set
         UserDefaults.standard.object(forKey: "backgroundNotificationsEnabled") == nil
             ? true
             : UserDefaults.standard.bool(forKey: "backgroundNotificationsEnabled")
@@ -115,29 +87,14 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         didSet { UserDefaults.standard.set(backgroundNotificationsEnabled, forKey: "backgroundNotificationsEnabled") }
     }
 
-    /// [T-ios-live-activity-privacy-mode] When enabled, the Live Activity, the
-    /// Dynamic Island and background task notifications stop surfacing session
-    /// content — no session title, tool status/icon or reply summary. They
-    /// degrade to a neutral progress report: completed/total task count plus the
-    /// elapsed timer.
-    ///
-    /// Deliberately NOT related to the pre-existing `envvars.privacyMode`
-    /// (ConfigRegistry / EnvVarPrivacyStore), which masks environment-variable
-    /// values in the config UI — different concept, hence the distinct
-    /// `liveActivityPrivacyMode` key to avoid conflation.
-    ///
-    /// Defaults to OFF so existing installs keep their current behavior.
+    /// When enabled, the Live Activity, the Dynamic Island and background task notifications stop surfacing
+    /// session content - no session title, tool status/icon or reply summary.
     @Published var liveActivityPrivacyMode: Bool =
         UserDefaults.standard.bool(forKey: "liveActivityPrivacyMode") {
         didSet { UserDefaults.standard.set(liveActivityPrivacyMode, forKey: "liveActivityPrivacyMode") }
     }
 
-    /// [T-bka-continued-setting] Settings › Background: "Prefer Continued
-    /// Background Processing (iOS 26+)". Off (default): the location keep-alive
-    /// refreshes the Live Activity, no continued task. On: every run started in
-    /// the foreground gets a BGContinuedProcessingTask, which keeps the Live
-    /// Activity refreshing instead of location (see continuedMode). Toggling
-    /// it mid-run completes / submits the task and re-evaluates location.
+    /// Settings › Background: "Prefer Continued Background Processing (iOS 26+)".
     static let continuedPreferredKey = "continuedProcessingPreferred"
     @Published var continuedProcessingPreferred: Bool =
         (UserDefaults.standard.object(forKey: BackgroundKeepAliveManager.continuedPreferredKey) as? Bool) ?? false {
@@ -152,19 +109,17 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
 
     // MARK: - Speech Settings
 
-    /// Speech rate (0.0–1.0). Default is AVSpeechUtteranceDefaultSpeechRate (0.5).
+    /// Speech rate (0.0 - 1.0).
     @Published var speechRate: Float = UserDefaults.standard.object(forKey: "speechRate") as? Float ?? AVSpeechUtteranceDefaultSpeechRate {
         didSet { UserDefaults.standard.set(speechRate, forKey: "speechRate") }
     }
 
-    /// Pitch multiplier (0.5–2.0). Default is 1.0.
+    /// Pitch multiplier (0.5 - 2.0).
     @Published var speechPitch: Float = UserDefaults.standard.object(forKey: "speechPitch") as? Float ?? 1.0 {
         didSet { UserDefaults.standard.set(speechPitch, forKey: "speechPitch") }
     }
 
-    /// Volume (0.0–1.0). Default is 1.0. [T-readaloud-volume] The read-aloud
-    /// volume (`ReadAloudVolume`, same key); kept in step with the read-aloud
-    /// capsule's slider (`VoiceOutputState.readAloudVolume`).
+    /// Volume (0.0 - 1.0).
     @Published var speechVolume: Float = ReadAloudVolume.read(UserDefaults.standard) {
         didSet {
             ReadAloudVolume.write(speechVolume, to: UserDefaults.standard)
@@ -210,45 +165,36 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     /// Mac only: whether Psyche is frontmost (see `observeMacFrontmost`).
     var macAppIsFrontmost = true
     var cancellables = Set<AnyCancellable>()
-    /// [T-ios-scene-create-watchdog-corelocation] `lazy`, not a stored `let`:
-    /// allocating a CLLocationManager opens a connection to locationd, so a
-    /// plain stored property would drag that IPC into this singleton's `init()`
-    /// — i.e. into whatever thread first touches `.shared`. Created on first
-    /// real use (from `configureLocationManager()` onward), never at init.
+    /// `lazy`, not a stored `let`: allocating a CLLocationManager opens a connection to locationd, so a
+    /// plain stored property would drag that IPC into this singleton's `init()` - i.e.
     lazy var locationManager = CLLocationManager()
     var locationUpdating = false
     var locationTimer: Timer?
     var appIsInBackground = false
 
     // MARK: - Continued processing (iOS 26+) [T-bka-continued-processing]
-    /// The running BGContinuedProcessingTask (iOS 26+), as Any so the stored
-    /// property needs no availability.
+    /// The running BGContinuedProcessingTask (iOS 26+), as Any so the stored property needs no
+    /// availability.
     var continuedTask: Any?
     /// Identifier of a submitted request whose task has not started yet.
     var continuedPendingId: String?
     var continuedProgressTimer: Timer?
-    /// Released when the continued task is completed; the launch handler's
-    /// thread waits on it, so the handler does not return while the task runs.
+    /// Released when the continued task is completed; the launch handler's thread waits on it, so the
+    /// handler does not return while the task runs.
     var continuedHandlerHold: DispatchSemaphore?
-    /// Set when this run's continued task could not be submitted or expired:
-    /// no second request is made for the rest of the run. Reset per run.
+    /// Set when this run's continued task could not be submitted or expired: no second request is made for
+    /// the rest of the run.
     var continuedUnavailableThisRun = false
-    /// [T-bka-continued-retry-foreground] The request was skipped only because
-    /// the app was not in the foreground (the system refuses it there). Unlike
-    /// `continuedUnavailableThisRun` this is not a failure: ask again the next
-    /// time the app becomes active while the run is still going.
+    /// The request was skipped only because the app was not in the foreground (the system refuses it
+    /// there).
     var continuedAwaitingForeground = false
-    /// Whether any session is busy - a "run" for the continued task, which
-    /// (unlike isActive) does not depend on Enhanced Background being on.
+    /// Whether any session is busy - a "run" for the continued task, which (unlike isActive) does not
+    /// depend on Enhanced Background being on.
     var continuedBusy = false
-    /// One-shot callbacks for when the continued task ends before the run
-    /// does (expired, stopped by the user, or no longer needed). See
-    /// onContinuedTaskEndedMidRun.
+    /// One-shot callbacks for when the continued task ends before the run does (expired, stopped by the
+    /// user, or no longer needed).
     var continuedEndCallbacks: [() -> Void] = []
-    /// [T-bka-continued-hint] Last progress tick at which the continued task
-    /// was holding the app in the background. A foreground return compares it
-    /// with its own background-entry time to tell whether the period that just
-    /// ended ran on the (slow) continued task.
+    /// Last progress tick at which the continued task was holding the app in the background.
     var continuedLastBackgroundTick: Date?
 
     // MARK: - CLBackgroundActivitySession (iOS 17+)
@@ -260,23 +206,13 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     var backgroundEnteredAt: Date?
     static let locationLAMinInterval: TimeInterval = 5.0
 
-    /// [T-ios-bg-location-arm-delay] Gate for background location keep-alive.
-    /// Location updates + the CLBackgroundActivitySession only start once this
-    /// is true, which happens `backgroundLocationArmDelay` seconds AFTER the app
-    /// enters the background — so a brief background blip (or normal foreground
-    /// use) never spins up location at all. Reset to false on foreground return.
+    /// Gate for background location keep-alive.
     var backgroundLocationArmed = false
     var backgroundLocationArmTimer: Timer?
     /// How long to wait after backgrounding before arming location keep-alive.
     static let backgroundLocationArmDelay: TimeInterval = 15.0
 
-    /// [T-ios-scenephase-active-sigkill] True between a `willEnterForeground`
-    /// notification and its deferred (yielded) handler running. Replaces the
-    /// `applicationState != .background` guard, which was unreliable because
-    /// `.inactive` is ambiguous — it can mean "entering foreground" OR "entering
-    /// background". A synchronous `didEnterBackground` clears this flag, so a
-    /// rapid bg→fg→bg blip cancels the in-flight foreground work cleanly. Also
-    /// gates `reevaluate`'s @Published writes off the transition tick.
+    /// True between a `willEnterForeground` notification and its deferred (yielded) handler running.
     var pendingForegroundTransition = false
 
     // MARK: - Silent Audio Keep-Alive
@@ -284,49 +220,34 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     var silentPlayerNode: AVAudioPlayerNode?
     var silentAudioActive = false
 
-    /// [T-bg-keepalive-debounce] Pending debounced stop of silent audio. When
-    /// the app receives a transient `foreground` signal (e.g. a call ending →
-    /// Psyche briefly foregrounds → immediately backgrounds again), stopping the
-    /// keep-alive audio synchronously releases the audio session right before
-    /// we go back to background, and iOS then kills the process. While sessions
-    /// are active we instead DELAY the stop; if a `background` signal arrives
-    /// within the window we cancel it and keep the audio running. nil when no
-    /// stop is pending.
+    /// Pending debounced stop of silent audio.
     var pendingSilentAudioStop: DispatchWorkItem?
     /// Debounce window for a foreground-triggered stop while sessions are active.
     static let silentAudioStopDebounce: TimeInterval = 1.5
 
-    /// [T-bg-keepalive-debounce] How many consecutive `setActive(true)` failures
-    /// we've retried for the current start attempt. Reset on success / when the
-    /// budget is exhausted.
+    /// How many consecutive `setActive(true)` failures the implementation've retried for the current start
+    /// attempt.
     var silentAudioActivationRetries = 0
     static let maxActivationRetries = 3
     static let activationRetryDelay: TimeInterval = 0.5
 
-    /// Wall-clock when the current debounced stop was scheduled, for logging the
-    /// remaining window. nil when no stop is pending.
+    /// Wall-clock when the current debounced stop was scheduled, for logging the remaining window. nil when
+    /// no stop is pending.
     var pendingStopScheduledAt: Date?
 
-    /// [T-ios-bg-idle-grace] One-shot timer holding keep-alive briefly after the
-    /// last session ends. Non-nil ONLY while that window is open. A
-    /// `DispatchSourceTimer` (not `Timer`) so it still fires with the run loop
-    /// suspended in the background, and deliberately non-repeating so a missed
-    /// cleanup can fire at most once. See `beginIdleGraceIfNeeded` for the full
-    /// list of paths that clear it.
+    /// One-shot timer holding keep-alive briefly after the last session ends.
     var idleGraceTimer: DispatchSourceTimer?
     /// When the current idle grace was armed, for log/diagnostic elapsed times.
     var idleGraceStartedAt: Date?
-    /// How long keep-alive survives after going idle. Distinct from — and much
-    /// longer than — `silentAudioStopDebounce` (1.5s), which covers a transient
-    /// foreground blip while sessions are STILL active. The two never overlap.
+    /// How long keep-alive survives after going idle.
     static let idleGracePeriod: TimeInterval = 60.0
 
     // MARK: - [BKA] Diagnostic snapshot state (read by CrashReporter)
 
-    /// Last `[BKA][...]` action recorded, e.g. "Stop(reason=foreground,debounce=pending)".
+    /// Last `[BKA][...]` action recorded, e.g.
     var lastBKAEvent: String?
     var lastBKAEventAt: Date?
-    /// Last lifecycle transition, e.g. "Background" / "Foreground".
+    /// Last lifecycle transition, e.g.
     var lastLifecycle: String?
     var lastLifecycleAt: Date?
     /// Audio-interruption state: "none" / "began" / "ended", with timestamp.
@@ -354,9 +275,8 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         return left > 0 ? "pending(\(String(format: "%.1f", left))s left)" : "pending(firing)"
     }
 
-    /// One structured snapshot line covering every signal that decides whether
-    /// the process survives in the background. Emitted on every lifecycle change.
-    /// [BKA][Lifecycle]
+    /// One structured snapshot line covering every signal that decides whether the process survives in the
+    /// background.
     func logLifecycleSnapshot(_ transition: String) {
         lastLifecycle = transition
         lastLifecycleAt = Date()
@@ -369,12 +289,9 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     }
 
     /// When > 0, silent audio is suspended so media playback gets full volume.
-    /// Multiple callers can nest suspend/resume via this counter. Readable
-    /// from outside for diagnostic logging at suspend/resume call sites.
     var silentAudioSuspendCount = 0
 
     /// Temporarily suspend silent audio for media playback (full volume).
-    /// Each call must be balanced by a matching `resumeSilentAudioForMedia()`.
     func suspendSilentAudioForMedia(caller: String = #function) {
         let before = silentAudioSuspendCount
         silentAudioSuspendCount += 1
@@ -384,8 +301,7 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         }
     }
 
-    /// Resume silent audio after media playback ends. Only restarts if all
-    /// suspenders have called resume and keep-alive conditions are still met.
+    /// Resume silent audio after media playback ends.
     func resumeSilentAudioForMedia(caller: String = #function) {
         let before = silentAudioSuspendCount
         silentAudioSuspendCount = max(0, silentAudioSuspendCount - 1)
@@ -395,22 +311,13 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         }
     }
 
-    // [T-ios-scene-create-watchdog-corelocation] `init()` deliberately does NO
-    // CoreLocation work. Every CLLocationManager touch — the allocation itself
-    // and `authorizationStatus` — is a synchronous XPC round-trip to locationd.
-    // This is a `static let` singleton, so its init runs inside a dispatch_once
-    // on whichever thread first reads `.shared`; that turned out to be the main
-    // thread during SwiftUI's scene-create body evaluation, where a slow
-    // locationd blocks the watchdog's 10s budget. See `configureLocationManager()`.
     private override init() {
         super.init()
     }
 
     var didSetup = false
 
-    /// Wire up the CLLocationManager. Split out of `init()` so no CoreLocation
-    /// IPC can ever run as a side effect of merely touching `.shared`; callers
-    /// reach this only from `setup()`, which runs after the scene exists.
+    /// Wire up the CLLocationManager.
     func configureLocationManager() {
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
@@ -418,11 +325,8 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         locationAuthStatus = locationManager.authorizationStatus
     }
 
-    /// Read the current authorization status on demand, for UI that displays it
-    /// without having necessarily gone through `setup()` first. Safe to call
-    /// from a settings screen (the user is deep in the app by then, nowhere near
-    /// the scene-create watchdog window) but NEVER from a view-body/init path
-    /// that can run during launch — this performs synchronous locationd IPC.
+    /// Read the current authorization status on demand, for UI that displays it without having necessarily
+    /// gone through `setup()` first.
     func refreshLocationAuthStatus() {
         locationAuthStatus = locationManager.authorizationStatus
     }

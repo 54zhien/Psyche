@@ -135,7 +135,6 @@ enum MarkdownMathExtractor {
     }
 
     /// Extract math expressions, replacing them with placeholders.
-    /// Returns the cleaned markdown and the list of extracted spans.
     static func extract(from markdown: String) -> (String, [MathSpan]) {
         var spans: [MathSpan] = []
         var result = ""
@@ -143,25 +142,13 @@ enum MarkdownMathExtractor {
         let count = chars.count
         var i = 0
 
-        // [issue #117-3] Positions that live inside a fenced block or an inline
-        // code span. The main loop below already refuses to *open* a formula
-        // inside code, but the closing-delimiter searches used to be blind
-        // scans: one bare `$$` in prose would happily pair with a `$$` sitting
-        // inside a later ``` fence and swallow every paragraph in between —
-        // including the fence's own opening line, which then left the closing
-        // ``` to start a *new* fence and turn the rest of the document into a
-        // code block. Precomputing the mask once keeps the searches O(n) and
-        // lets every finder reject a closer that isn't in the same plain-text
-        // region as its opener.
         let codeMask = buildCodeMask(chars: chars)
 
-        // Track code fences and inline code to skip them
         var inFencedCode = false
         var fenceChar: Character = "`"
         var fenceLen = 0
 
         while i < count {
-            // Check for fenced code blocks (``` or ~~~)
             if !inFencedCode && (i == 0 || chars[i - 1] == "\n" || (i > 0 && chars[i - 1] == "\r")) {
                 let fc = chars[i]
                 if fc == "`" || fc == "~" {
@@ -172,25 +159,22 @@ enum MarkdownMathExtractor {
                         inFencedCode = true
                         fenceChar = fc
                         fenceLen = fl
-                        // Copy the fence line
                         while i < count && chars[i] != "\n" {
                             result.append(chars[i]); i += 1
                         }
-                        if i < count { result.append(chars[i]); i += 1 } // newline
+                        if i < count { result.append(chars[i]); i += 1 }
                         continue
                     }
                 }
             }
 
             if inFencedCode {
-                // Look for closing fence
                 if (i == 0 || chars[i - 1] == "\n") && chars[i] == fenceChar {
                     var fl = 0
                     var j = i
                     while j < count && chars[j] == fenceChar { fl += 1; j += 1 }
                     if fl >= fenceLen {
                         inFencedCode = false
-                        // Copy through the rest of the fence line
                         while i < count && chars[i] != "\n" {
                             result.append(chars[i]); i += 1
                         }
@@ -202,19 +186,16 @@ enum MarkdownMathExtractor {
                 continue
             }
 
-            // Skip inline code spans
             if chars[i] == "`" {
                 var backtickLen = 0
                 var j = i
                 while j < count && chars[j] == "`" { backtickLen += 1; j += 1 }
-                // Find matching closing backticks
                 var found = false
                 var k = j
                 while k <= count - backtickLen {
                     var matchLen = 0
                     while k + matchLen < count && chars[k + matchLen] == "`" { matchLen += 1 }
                     if matchLen == backtickLen {
-                        // Copy everything from i through k + matchLen - 1
                         for idx in i..<(k + matchLen) {
                             result.append(chars[idx])
                         }
@@ -225,32 +206,28 @@ enum MarkdownMathExtractor {
                     if matchLen > 0 { k += matchLen } else { k += 1 }
                 }
                 if found { continue }
-                // No matching close — just output the backticks
                 for idx in i..<j { result.append(chars[idx]) }
                 i = j
                 continue
             }
 
-            // Escaped dollar sign
             if chars[i] == "\\" && i + 1 < count && chars[i + 1] == "$" {
                 result.append(chars[i]); result.append(chars[i + 1])
                 i += 2
                 continue
             }
 
-            // Check for \[ ... \] (display math)
             if chars[i] == "\\" && i + 1 < count && chars[i + 1] == "[" {
                 if let end = findClosingBracket(chars: chars, from: i + 2, close: "\\]", codeMask: codeMask) {
                     let latex = stripBlockquoteMarkers(String(chars[(i + 2)..<end]))
                     let placeholder = "\u{FFFC}MATH\(spans.count)\u{FFFC}"
                     spans.append(MathSpan(placeholder: placeholder, latex: latex, isBlock: true))
                     result.append(placeholder)
-                    i = end + 2 // skip past \]
+                    i = end + 2
                     continue
                 }
             }
 
-            // Check for \( ... \) (inline math)
             if chars[i] == "\\" && i + 1 < count && chars[i + 1] == "(" {
                 if let end = findClosingBracket(chars: chars, from: i + 2, close: "\\)", codeMask: codeMask) {
                     let latex = String(chars[(i + 2)..<end])
@@ -262,17 +239,9 @@ enum MarkdownMathExtractor {
                 }
             }
 
-            // Check for $$ ... $$ (display math)
             if chars[i] == "$" && i + 1 < count && chars[i + 1] == "$" {
                 if let end = findDoubleDollar(chars: chars, from: i + 2, codeMask: codeMask) {
                     let latex = stripBlockquoteMarkers(String(chars[(i + 2)..<end]))
-                    // [issue #117-3] A model that forgets to close `$$`, or prose
-                    // that merely mentions `$$`, used to pair with whatever `$$`
-                    // came next and swallow the paragraphs in between into one
-                    // giant "formula" that fails to parse and renders as an
-                    // unbounded wall of text. Display math is legitimately
-                    // multi-line, so we can't just ban newlines — instead
-                    // require the captured body to still look like a formula.
                     if isPlausibleDisplayMath(latex) {
                         let placeholder = "\u{FFFC}MATH\(spans.count)\u{FFFC}"
                         spans.append(MathSpan(placeholder: placeholder, latex: latex, isBlock: true))
@@ -283,19 +252,9 @@ enum MarkdownMathExtractor {
                 }
             }
 
-            // Check for $ ... $ (inline math)
             if chars[i] == "$" && i + 1 < count && chars[i + 1] != "$" && chars[i + 1] != " " {
                 if let end = findSingleDollar(chars: chars, from: i + 1, codeMask: codeMask) {
                     let latex = String(chars[(i + 1)..<end])
-                    // Heuristic: skip plain currency like $5, $10.
-                    // [T-ios-table-cell-katex-false-positive] Also skip a span
-                    // that is really a table-cell artifact: a row like
-                    // `| 月付 | $20|$ **3** |` lets the `$` at `$20` pair with a
-                    // later `$` and capture `20|` (a number + the column pipe)
-                    // as a fake formula — rendered serif-italic with the bold
-                    // `**3**` lost. See isTablePipeArtifact for the rule
-                    // (whitespace-adjacent or unbalanced bars), which preserves
-                    // real absolute-value formulas like $|x|$ / $\|v\|$.
                     if looksLikeMath(latex) && !isTablePipeArtifact(latex) {
                         let placeholder = "\u{FFFC}MATH\(spans.count)\u{FFFC}"
                         spans.append(MathSpan(placeholder: placeholder, latex: latex, isBlock: false))
@@ -322,27 +281,9 @@ enum MarkdownMathExtractor {
     // MARK: - Private Helpers
 
     /// Strip blockquote markers from a multi-line math body.
-    ///
-    /// Math is extracted before block-level parsing, so a display formula
-    /// written inside a blockquote carries the continuation lines' `> `
-    /// markers straight into the LaTeX string:
-    ///
-    ///     > $$
-    ///     > E = mc^2
-    ///     > $$
-    ///
-    /// used to yield latex `"\n> E = mc^2\n> "` and render a literal `>`.
-    /// Only strip when *every* non-blank line after the first carries a
-    /// `^ {0,3}> ?` marker — that proves the whole span really sits inside a
-    /// quote, and protects legitimate formula content that merely starts a
-    /// line with `>` (comparison / matrix rows).
-    /// Single-line spans contain no newline and return untouched.
     static func stripBlockquoteMarkers(_ latex: String) -> String {
         guard latex.contains("\n") else { return latex }
 
-        // The opening `$$`/`\[` is consumed by the caller, so the first
-        // segment is the remainder of the marker line and never carries a
-        // marker of its own — validate and strip only lines 2…n.
         var lines = latex.components(separatedBy: "\n")
         var sawMarker = false
         for idx in 1..<lines.count {
@@ -353,8 +294,8 @@ enum MarkdownMathExtractor {
                 cursor = line.index(after: cursor)
                 spaces += 1
             }
-            guard cursor < line.endIndex else { continue } // blank line: neutral
-            guard line[cursor] == ">" else { return latex } // a bare line — not a quote
+            guard cursor < line.endIndex else { continue }
+            guard line[cursor] == ">" else { return latex }
             sawMarker = true
             cursor = line.index(after: cursor)
             if cursor < line.endIndex, line[cursor] == " " { cursor = line.index(after: cursor) }
@@ -364,17 +305,8 @@ enum MarkdownMathExtractor {
         return lines.joined(separator: "\n")
     }
 
-    /// [issue #117-3] Mark every character that sits inside a fenced code block
-    /// or an inline code span, so closing-delimiter searches can refuse to pair
-    /// across a code boundary.
-    ///
-    /// The scan mirrors the fence / backtick handling in `extract` exactly —
-    /// same "fence must start a line and be >= 3 chars" rule, same
-    /// "closing run must be at least as long as the opening run" rule, same
-    /// backtick-run matching for inline spans — so a delimiter the main loop
-    /// considers "inside code" is precisely the one this mask marks. Fence
-    /// lines and the backticks themselves are marked too: a `$$` fused to a
-    /// fence marker belongs to the code region either way.
+    /// [issue #117-3] Mark every character that sits inside a fenced code block or an inline code span, so
+    /// closing-delimiter searches can refuse to pair across a code boundary.
     private static func buildCodeMask(chars: [Character]) -> [Bool] {
         let count = chars.count
         var mask = [Bool](repeating: false, count: count)
@@ -436,7 +368,6 @@ enum MarkdownMathExtractor {
                     if matchLen > 0 { k += matchLen } else { k += 1 }
                 }
                 if found { continue }
-                // Unmatched backtick run: not a code span, leave it unmasked.
                 i = j
                 continue
             }
@@ -472,33 +403,18 @@ enum MarkdownMathExtractor {
     private static func findSingleDollar(chars: [Character], from start: Int, codeMask: [Bool]) -> Int? {
         var i = start
         while i < chars.count {
-            if chars[i] == "\\" && i + 1 < chars.count { i += 2; continue } // skip escaped
+            if chars[i] == "\\" && i + 1 < chars.count { i += 2; continue }
             if chars[i] == "$" && (i == 0 || chars[i - 1] != " ") && !codeMask[i] { return i }
-            if chars[i] == "\n" { return nil } // single-line only
+            if chars[i] == "\n" { return nil }
             i += 1
         }
         return nil
     }
 
-    /// [issue #117-3] Guard against a `$$` opener pairing with a far-away `$$`
-    /// and capturing prose. Only applied to the multi-line case: a single-line
-    /// `$$…$$` is unambiguous and always accepted, so ordinary formulas — the
-    /// overwhelming majority — are untouched by this rule.
-    ///
-    /// A real multi-line display formula is dense with LaTeX machinery
-    /// (`\frac`, `\begin{aligned}`, `^`, `_`, `&`, `\\`), while a runaway
-    /// capture is mostly sentences and blank lines. Two cheap signals separate
-    /// them: a blank line means a paragraph break (never valid *inside* one
-    /// formula), and the body must carry at least one LaTeX glyph.
+    /// [issue #117-3] Guard against a `$$` opener pairing with a far-away `$$` and capturing prose.
     private static func isPlausibleDisplayMath(_ content: String) -> Bool {
-        guard content.contains("\n") else { return true } // single-line: always fine
+        guard content.contains("\n") else { return true }
 
-        // An *interior* blank line is a paragraph break — a formula never spans
-        // one. The newlines hugging the delimiters in the conventional
-        //     $$
-        //     E = mc^2
-        //     $$
-        // layout are not blank lines in this sense, so trim the edges first.
         let body = content.trimmingCharacters(in: .whitespacesAndNewlines)
         if body.isEmpty { return false }
         let hasBlankLine = body
@@ -511,43 +427,26 @@ enum MarkdownMathExtractor {
     }
 
     /// Heuristic: content looks like LaTeX rather than prose or currency.
-    ///
-    /// [issue #117-1] The old rule was "has a math glyph, or is longer than 2
-    /// characters", which rejected the single- and double-letter variables that
-    /// dominate real math (`$x$`, `$n$`, `$xy$`) — the literal dollar-wrapped
-    /// text then leaked into the rendered output. Ported from the Android
-    /// T208 fix (`MarkdownParser.kt`) so both platforms accept the same spans.
     private static func looksLikeMath(_ content: String) -> Bool {
         if content.isEmpty { return false }
         let mathChars: Set<Character> = ["\\", "^", "_", "{", "}", "∫", "∑", "∏", "√", "+", "-", "=", "<", ">"]
         for ch in content {
             if mathChars.contains(ch) { return true }
         }
-        // Currency heuristic: `$5`, `$5.99`, `$1,000` lead with a digit. Skip.
         guard let first = content.first, let last = content.last else { return false }
         if first.isNumber { return false }
         if first.isWhitespace || last.isWhitespace { return false }
-        // Short, unbroken alphanumeric runs are variables: `x`, `n`, `xy`, `R_0`.
         if content.count <= 30 && content.allSatisfy({ $0.isLetter || $0.isNumber }) { return true }
         return content.count > 2
     }
 
-    /// [T-ios-table-cell-katex-false-positive] True when a candidate inline-math
-    /// span is really a markdown table-cell artifact (a `$` that paired across
-    /// `|` column separators) rather than a formula. Two signals, both of which
-    /// a real formula avoids:
-    ///   1. An unescaped pipe with whitespace on a side — the table column
-    ///      separator is written ` | ` / `| ` / ` |`. Real LaTeX keeps pipes
-    ///      flush against operands.
-    ///   2. An ODD number of unescaped pipes — absolute-value / norm bars always
-    ///      come in balanced pairs (`|x|`, `\frac{|a|}{|b|}`), so an odd count
-    ///      (e.g. `20|`, `240|`) is a stray column separator, not math.
-    /// Escaped `\|` (LaTeX norm) is never counted as a bare pipe.
+    /// True when a candidate inline-math span is really a markdown table-cell artifact (a `$` that paired
+    /// across `|` column separators) rather than a formula.
     private static func isTablePipeArtifact(_ content: String) -> Bool {
         let chars = Array(content)
         var bareCount = 0
         for (idx, ch) in chars.enumerated() where ch == "|" {
-            if idx > 0 && chars[idx - 1] == "\\" { continue }   // escaped norm bar
+            if idx > 0 && chars[idx - 1] == "\\" { continue }
             bareCount += 1
             let prevIsSpace = idx > 0 && chars[idx - 1].isWhitespace
             let nextIsSpace = idx + 1 < chars.count && chars[idx + 1].isWhitespace
@@ -560,13 +459,11 @@ enum MarkdownMathExtractor {
         switch block {
         case .paragraph(let content):
             let restored = restoreInlines(content, placeholderMap: placeholderMap)
-            // If paragraph contains only a single block-math placeholder, promote to mathBlock
             if restored.count == 1, case .inlineMath(let latex) = restored[0] {
                 if let span = placeholderMap.values.first(where: { $0.latex == latex && $0.isBlock }) {
                     return .mathBlock(content: span.latex)
                 }
             }
-            // Check for mathBlock in a paragraph that has only whitespace + the math
             let nonWhitespace = restored.filter {
                 switch $0 {
                 case .text(let t): return !t.trimmingCharacters(in: .whitespaces).isEmpty
@@ -635,7 +532,6 @@ enum MarkdownMathExtractor {
         var remaining = text
 
         while !remaining.isEmpty {
-            // Find the next placeholder
             var earliest: (range: Range<String.Index>, span: MathSpan)?
             for (placeholder, span) in placeholderMap {
                 if let range = remaining.range(of: placeholder) {
@@ -650,13 +546,11 @@ enum MarkdownMathExtractor {
                 break
             }
 
-            // Text before the placeholder
             let before = String(remaining[remaining.startIndex..<match.range.lowerBound])
             if !before.isEmpty {
                 result.append(.text(before))
             }
 
-            // The math node
             result.append(.inlineMath(match.span.latex))
 
             remaining = String(remaining[match.range.upperBound...])
@@ -872,12 +766,6 @@ extension UnsafeNode {
     ) rethrows -> ResultType? {
         cmark_gfm_core_extensions_ensure_registered()
 
-        // [T-strikethrough-syntax] Require a DOUBLE tilde for strikethrough.
-        // cmark-gfm's strikethrough extension accepts a SINGLE `~` as a
-        // delimiter by default, so prose using `~` as a range separator
-        // (e.g. "msg 41797~42810", "6月14日~6月16日") was incorrectly struck
-        // through. CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE makes only `~~text~~`
-        // trigger strikethrough; a lone `~` stays literal — matching GFM.
         let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE)
         defer { cmark_parser_free(parser) }
 
@@ -934,7 +822,6 @@ private enum NodeType: String {
     case none = "NONE"
     case unknown = "<unknown>"
 
-    // Extensions
     case strikethrough
     case table
     case tableHead = "table_header"

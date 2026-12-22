@@ -1,19 +1,7 @@
-// Tests for [T-error-persist-current-turn] — GH#263: a failed turn's error was
-// written onto the PREVIOUS turn's successful reply.
 //
-// Root cause (AIChatViewModel+Persistence.swift persistErrorInfo): the target
-// row was `agentHistory.last(where: assistant && dbMessageId != nil)`. When the
-// current turn died before any output (network error, 4xx, rate limit), the
-// last persisted assistant row was the previous turn's good reply, so
-// `error_info` landed there and the banner reappeared under it after a reload.
+//  ErrorInfoTargetRowTests.swift
+//  Psyche
 //
-// Fix: a WRITE only targets a row in the current turn. With no current-turn row
-// it writes a carrier row for this turn — on turn 1 AND on later turns
-// ([T-error-persist-turn2-carrier]: the first version skipped on later turns,
-// which left the error in memory only and lost it on reload). CLEARS (`nil`) are unchanged: `clearSupersededErrors` relies on
-// clearing a superseded error left on an earlier turn's row.
-//
-// Standalone: `swift ErrorInfoTargetRowTests.swift`.
 
 import Foundation
 

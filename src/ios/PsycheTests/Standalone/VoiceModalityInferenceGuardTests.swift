@@ -1,33 +1,4 @@
 #!/usr/bin/env swift
-// [T-asr-vendor-family-names] issue #305 — several widely-used Chinese ASR
-// models never registered as voice models, so they were missing from the
-// voice-input picker even though the provider served them.
-//
-// `inferDedicatedVoiceModality` matches an id/name against `asrInferencePatterns`
-// and returns the EXACT ASR shape `[.audioInput, .textOutput]`. That list only
-// held delimiter-bracketed forms of the literal string "asr" (`-asr`, `asr-`,
-// `_asr`, `asr_`) plus whisper/stt/transcribe. Families named after the model
-// architecture rather than the task matched nothing:
-//
-//   paraformer-realtime-v2   (Alibaba DashScope)  -> no match
-//   SenseVoiceSmall          (FunAudioLLM)        -> no match
-//
-// A non-match is not a loud failure: it falls through to the broad
-// output-union inference, the model gets a general text modality, and the voice
-// pickers — which gate on `inputs == .audioInput` EXACTLY — simply never show
-// it. Silent absence, which is why it went unnoticed.
-//
-// This pins the five real model names from the issue. Both halves matter:
-// an ASR model must resolve to audioInput, and it must NOT be mistaken for TTS
-// (a TTS verdict would put it in the wrong picker and make it text-in/audio-out,
-// the exact inverse of what it does).
-//
-// Run: swift VoiceModalityInferenceGuardTests.swift
-//
-// Convention: a bare `swift` script — `deps/libs/libish_emu.a` is device-arm64
-// only, so the app cannot link for the simulator. The matcher is ported verbatim
-// below and section [5] re-reads the shipping source, so a pattern deleted from
-// LLMTypes.swift fails here rather than silently passing a stale copy.
 import Foundation
 
 var failures = 0
@@ -108,15 +79,12 @@ let asrModels = [
 print("▶️  1. every reported ASR model resolves to audioInput")
 do {
     for m in asrModels {
-        // Called with id == displayName, the common case for a raw provider id.
         checkEq("\(m)", inferVoice(id: m, displayName: m), ASR)
     }
 }
 
 print("\n▶️  2. …and none of them is mistaken for TTS")
 do {
-    // A TTS verdict is worse than no verdict: it lands the model in the voice
-    // OUTPUT picker as text-in/audio-out — the exact inverse of an ASR model.
     for m in asrModels {
         let got = inferVoice(id: m, displayName: m)
         check("\(m) is not TTS", got != TTS)
@@ -127,9 +95,6 @@ do {
 
 print("\n▶️  3. the exact shape the voice picker gates on")
 do {
-    // The pickers test `inputs == .audioInput` EXACTLY — a model that also
-    // advertised textInput would be filtered out. So the shape must be the
-    // two-flag ASR set, not a union with a text base.
     for m in asrModels {
         checkEq("\(m) is exactly [audioInput, textOutput]", inferVoice(id: m, displayName: m), ASR)
         check("\(m) does NOT carry textInput",
@@ -139,7 +104,6 @@ do {
 
 print("\n▶️  4. real TTS models still resolve to TTS, and plain chat models to nil")
 do {
-    // The fix must not have widened ASR onto everything.
     checkEq("cosyvoice-v2 (TTS)", inferVoice(id: "cosyvoice-v2-tts", displayName: "CosyVoice"), TTS)
     checkEq("seed-tts", inferVoice(id: "seed-tts", displayName: "Seed TTS"), TTS)
     check("gpt-5.5 is not a voice model", inferVoice(id: "gpt-5.5", displayName: "GPT-5.5") == nil)
@@ -148,7 +112,6 @@ do {
     check("claude-opus-5 is not a voice model",
           inferVoice(id: "claude-opus-5", displayName: "Claude Opus 5") == nil)
 
-    // Case and separator variants of the new roots, as they appear in the wild.
     checkEq("SenseVoice (spaced display name)",
             inferVoice(id: "iic/SenseVoiceSmall", displayName: "Sense Voice Small"), ASR)
     checkEq("sensevoice_small (underscore)",
@@ -165,8 +128,6 @@ do {
             check("asrInferencePatterns contains \"\(root)\"",
                   src.contains("\"\(root)\""))
         }
-        // The roots must be in the ASR list, not accidentally in the TTS one —
-        // grepping the file alone cannot tell those apart.
         let asrBlock: String = {
             guard let s = src.range(of: "asrInferencePatterns: [String] = ["),
                   let e = src.range(of: "]", range: s.upperBound..<src.endIndex)
@@ -177,8 +138,6 @@ do {
         for root in ["paraformer", "sensevoice", "fun-asr", "qwen-asr"] {
             check("…\"\(root)\" is in the ASR list specifically", asrBlock.contains("\"\(root)\""))
         }
-        // ASR must still be tested BEFORE TTS, or a future root containing
-        // "tts" would flip the verdict.
         let asrIdx = src.range(of: "if asrInferencePatterns.contains")
         let ttsIdx = src.range(of: "if ttsInferencePatterns.contains")
         check("ASR is still matched before TTS",
@@ -188,9 +147,6 @@ do {
 
 print("\n▶️  6. audio_input string ↔ .audioInput mapping is intact")
 do {
-    // Step 1's second half: a user-configured modality override containing the
-    // literal "audio_input" must decode to the audioInput flag. Two independent
-    // sites parse it; both are pinned because they are edited separately.
     let coll = codeOnly(source("Shared/Config/Collections/ModelsCollection.swift"))
     let bridge = codeOnly(source("NativeOffloads/ModelUseOffloadBridge.swift"))
     if coll.isEmpty || bridge.isEmpty { print("  ⏭  sources not readable") } else {
@@ -207,9 +163,6 @@ do {
 
 print("\n▶️  7. [T-openrouter-voice-catalog] voice candidacy does not narrow the audio bits")
 do {
-    // Psyche#280 moved the voice LISTS onto isVoice*Candidate. The modality
-    // bits must keep meaning "this chat model hears / emits audio" — multimodal
-    // chat, model_use and the capability badges read them.
     let api = codeOnly(source("Providers/OpenRouter/OpenRouterModelsAPI.swift"))
     let types = codeOnly(source("Providers/LLMTypes.swift"))
     if api.isEmpty || types.isEmpty { print("  ⏭  sources not readable") } else {

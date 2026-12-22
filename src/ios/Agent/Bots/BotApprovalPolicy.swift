@@ -1,26 +1,6 @@
 //
 //  BotApprovalPolicy.swift
-//  Psyche - per-Bot tool approval policy
-//
-//  Foundation-only pure policy: no SwiftUI/SQLite/Providers dependencies so it
-//  can be typechecked and exercised by standalone checks.
-//
-//  Mirrors upstream OpenMausBot's approval levels:
-//  - a Bot's questions (`user_ask` / `ask_user` / `AskUserQuestion`) always
-//    reach a person and can never be auto-approved;
-//  - tools turned off for a Bot are always denied;
-//  - Full access (`.full`) is upstream's literal grant: it auto-approves every
-//    residual tool call, including writes, destructive commands, network sends
-//    and sandbox widening;
-//  - saved always-allow grants match tool names or `*` / `?` glob patterns,
-//    are normalized (trimmed, lowercased, deduplicated), and capped at 200;
-//  - below Full access, auto-accept edits approves file writes/edits, and the
-//    remaining safe rules cover the Bot's own file reads, opt-in read-only
-//    shell commands, opt-in read-only browser actions, web search, and safe
-//    local reads;
-//  - below Full access, writes, destructive shell commands, unknown tools, and
-//    network sends ask unless the person explicitly added an always-allow
-//    entry for that tool/pattern.
+//  Psyche
 //
 
 import Foundation
@@ -54,17 +34,14 @@ struct BotApprovalAssessment: Equatable, Sendable {
     var isAllowed: Bool { decision == .allow }
 }
 
-/// Extra call-site context the policy cannot infer from the tool name/args
-/// alone (for example, the realpath-checked roots a tool may read).
+/// Extra call-site context the policy cannot infer from the tool name/args alone (for example, the
+/// realpath-checked roots a tool may read).
 struct BotApprovalContext: Equatable, Sendable {
     /// The caller already verified this call only reads the Bot's own files.
     var ownFilesRead: Bool
-    /// Absolute workspace roots belonging to this Bot. When present, absolute
-    /// paths in read tools/shell commands must resolve inside one of them.
+    /// Absolute workspace roots belonging to this Bot.
     var workspaceRoots: [String]
-    /// The provider requires an explicit approval (for example, a sandbox
-    /// widening). Only Full access answers it automatically; every lower level
-    /// asks a person, and always-allow grants do not answer it.
+    /// The provider requires an explicit approval (for example, a sandbox widening).
     var requiresExplicitApproval: Bool
 
     init(
@@ -172,8 +149,8 @@ enum BotApprovalPolicy {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    /// Strips an `mcp__<server>__` prefix so `mcp__claude_ai_Gmail__send_message`
-    /// reads as `send_message`, matching upstream bareToolName.
+    /// Strips an `mcp__<server>__` prefix so `mcp__claude_ai_Gmail__send_message` reads as `send_message`,
+    /// matching upstream bareToolName.
     static func bareToolName(_ raw: String) -> String {
         let lower = normalizedToolName(raw)
         guard lower.hasPrefix("mcp__") else { return lower }
@@ -210,8 +187,8 @@ enum BotApprovalPolicy {
         return raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    /// Deduplicated, normalized list capped at `maxAlwaysAllowEntries`,
-    /// preserving first-seen order like upstream `withAlwaysAllowKey`.
+    /// Deduplicated, normalized list capped at `maxAlwaysAllowEntries`, preserving first-seen order like
+    /// upstream `withAlwaysAllowKey`.
     static func normalizedAlwaysAllowList(_ entries: [String]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
@@ -224,8 +201,7 @@ enum BotApprovalPolicy {
         return result
     }
 
-    /// Adds one entry without ever dropping an existing grant. Refuses invalid,
-    /// duplicate, or over-cap additions so the editor can show a reason.
+    /// Adds one entry without ever dropping an existing grant.
     static func addAlwaysAllowEntry(
         _ raw: String,
         to existing: [String]
@@ -252,9 +228,7 @@ enum BotApprovalPolicy {
         return normalizedAlwaysAllowList(decoded)
     }
 
-    /// Matches a stored tool/pattern entry against a tool name. Supports `*`
-    /// (any run) and `?` (one character) and matches both the full tool name
-    /// and its bare MCP name so `send_*` covers `mcp__gmail__send_message`.
+    /// Matches a stored tool/pattern entry against a tool name.
     static func matchesToolPattern(_ pattern: String, toolName: String) -> Bool {
         guard let normalizedPattern = normalizeAlwaysAllowEntry(pattern) else { return false }
         let candidates = toolNameCandidates(toolName)
@@ -355,8 +329,6 @@ enum BotApprovalPolicy {
             return isPathInsideRoots(path, roots: context.workspaceRoots)
         }
         if context.workspaceRoots.isEmpty {
-            // A relative path resolves inside the Bot's own working directory,
-            // so it is an own-file read even without an explicit root list.
             return true
         }
         return isPathInsideRoots(path, roots: context.workspaceRoots)
@@ -713,33 +685,24 @@ enum BotApprovalPolicy {
             return assessment(.ask, .requiresApproval, toolName: toolName)
         }
 
-        // Explicit per-Bot tool-off wins over every grant.
         if matchesAny(profile.toolsOff, toolName: toolName) {
             return assessment(.deny, .toolDisabled, toolName: toolName)
         }
 
-        // Questions always reach a person; no mode or grant answers them.
         if isAsksPersonTool(toolName) {
             return assessment(.ask, .asksPerson, toolName: toolName)
         }
 
         let mode = profile.approvalMode
 
-        // Upstream Full access is a literal grant: it answers every residual
-        // permission request, including writes, destructive commands, network
-        // sends, and sandbox widening. Only questions to a person and tools
-        // turned off for the Bot still stop it.
         if mode == .full {
             return assessment(.allow, .fullAccess, toolName: toolName)
         }
 
-        // Provider-requested sandbox widening needs a person below Full
-        // access; saved always-allow grants do not answer it.
         if context.requiresExplicitApproval {
             return assessment(.ask, .explicitApprovalRequired, toolName: toolName)
         }
 
-        // Saved explicit grants let lower levels skip asking.
         let grants = normalizedAlwaysAllowList(profile.alwaysAllow)
         if matchesAny(grants, toolName: toolName) {
             return assessment(.allow, .alwaysAllowed, toolName: toolName)
@@ -756,8 +719,6 @@ enum BotApprovalPolicy {
             return assessment(.ask, .requiresApproval, toolName: toolName)
         }
 
-        // Auto-accept edits approves file writes and edits only; shell and
-        // other side effects still follow the safe rules or ask.
         if mode == .edits, isFileEditTool(toolName) {
             return assessment(.allow, .fileEdit, toolName: toolName)
         }
@@ -819,13 +780,7 @@ enum BotApprovalPolicy {
 
     // MARK: - Approval prompt copy
 
-    /// Compact, secret-redacted summary of a tool call's arguments for the
-    /// approval prompt card. Prefers the values a person recognizes (command,
-    /// path, url, query, …), falls back to sorted key/value pairs, and caps
-    /// the result so a huge payload cannot swallow the screen.
-    ///
-    /// Foundation-only on purpose: the runtime gate passes it straight to the
-    /// card, and the standalone checks can exercise it without UIKit.
+    /// Compact, secret-redacted summary of a tool call's arguments for the approval prompt card.
     static func argumentSummary(
         args: [String: Any],
         maxLength: Int = 240

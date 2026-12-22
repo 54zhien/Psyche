@@ -1,23 +1,4 @@
 #!/usr/bin/env swift
-// [T-app-will-terminate-misplaced] `applicationWillTerminate` lived on
-// SceneDelegate, which UIKit never calls for it: the method is a
-// UIApplicationDelegate requirement. CrashReporter.onWillTerminate (launch
-// marker removal) and BackgroundKeepAliveManager.prepareForTermination
-// (CLBackgroundActivitySession + Live Activity teardown) were therefore dead
-// code on a clean foreground exit.
-//
-// This test pins:
-//   [1] the method exists exactly once, on the real UIApplicationDelegate
-//       (AppDelegate, mounted from PsycheApp via UIApplicationDelegateAdaptor);
-//   [2] SceneDelegate no longer declares it;
-//   [3] the cleanup helper calls BOTH cleanup paths and the delegate calls it;
-//   [4] the delegate runs on the main actor, so no MainActor.assumeIsolated is
-//       needed (UIKit delivers termination on the main thread);
-//   [5] the launch-marker / cold-start backstops are still documented and
-//       present (iOS does not call willTerminate when a suspended app is
-//       swiped away).
-//
-// Run: swift ApplicationTerminateWiringTests.swift
 import Foundation
 
 var failures = 0

@@ -52,7 +52,7 @@ enum BotRoomModelsChecks {
             icon: "🏛️",
             memberBotIds: ["bot-1", "bot-2"],
             defaultResponder: .member(botId: "bot-1"),
-            turnsPerMember: 99, // sanitized to 1
+            turnsPerMember: 99,
             holds: ["bot-2": BotRoomHold(at: 1_760_000_005)],
             postBudget: budget,
             pinnedAt: t0,

@@ -1,35 +1,8 @@
-// Tests for [T-thinking-passback-matrix] — backlog item T18, iOS half.
 //
-// After a tool call, captured reasoning has to go BACK to the model, and
-// every protocol wants it somewhere else. Nine field reports (#1, #16, #22,
-// #70, #171, #368, #361, #87, #356) were all this one seam. Pins ff60c818a,
-// c5efeb1ed, 69be65763, d87a7b151, 20c074454, 275d99d51.
+//  ThinkingPassbackMatrixTests.swift
+//  Psyche
 //
-// Matrix rows, each snapshotting the request fragment the provider emits:
-//   1. OpenAI chat (DeepSeek native): `reasoning_content` is a TOP-LEVEL
-//      field of the assistant message, never inside `content[]`.
-//   2. Responses API: a `reasoning` item with `encrypted_content` and an
-//      always-present `summary` array, placed BEFORE the turn's function_call.
-//   3. Anthropic protocol via a DeepSeek-compat proxy: an unsigned
-//      `{type:"thinking"}` block spliced at content[0] — and NOT on the
-//      official endpoint or for Claude-class models.
-//   4. Reasoning captured from another model / family is dropped
-//      (Responses: modelId mismatch; Mistral: field forbidden → 422).
-//   5. Claude 5 with thinking off → no `thinking.type=disabled` literal
-//      (Claude 4.6–4.x still gets it).
-//   6. `deepseek-flash` hits the DeepSeek sibling rule, not the generic
-//      reasoning_effort default.
-//
-// Ports:
-//   convertSingleMessageChatCompletions (reasoning part) — OpenAIAgentProvider.swift ~L1600
-//   flattenChatCompletionsMessages gate                  — OpenAIAgentProvider.swift ~L1346
-//   convertMessagesResponsesAPI (reasoning replay)       — OpenAIAgentProvider.swift ~L1731
-//   Anthropic echo gate + injectThinkingBlocksForCompatProxy
-//                     — AnthropicAgentProvider.swift ~L166 / OAuthHTTPClient.swift ~L1302
-//   anthropicThinkingShape + parseClaudeVersion          — ThinkingRuleResolver.swift ~L820 / AnthropicProvider.swift ~L72
-//   ThinkingRule.Scope.glob + the DeepSeek rules         — ThinkingRule.swift / ThinkingRuleResolver.swift ~L320
-//
-// Standalone (`swift ThinkingPassbackMatrixTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -219,8 +192,8 @@ func anthropicThinkingShape(modelId: String, supportsReasoning: Bool?, level: Th
     }
     return offThinking(for: modelId) == .omit ? [:] : ["disabled": true]
 }
-/// The wire-side re-derivation in RequestBodyPatcher.injectThinkingConfig: the
-/// body fields an off intent (with no enable intent) writes, or nil for none.
+/// The wire-side re-derivation in RequestBodyPatcher.injectThinkingConfig: the body fields an off
+/// intent (with no enable intent) writes, or nil for none.
 func wireThinkingField(modelId: String, disabledIntent: Bool) -> [String: Any]? {
     guard disabledIntent else { return nil }
     switch offThinking(for: modelId) {
@@ -259,8 +232,8 @@ enum Scope { case allModels, modelPattern(String)
 }
 enum Wire: Equatable { case deepSeekSibling, reasoningEffort, qwenRootOnly }
 struct Rule { let scope: Scope; let wire: Wire; let label: String }
-/// The built-in registry, reduced to the rules that compete for a DeepSeek id
-/// on a plain OpenAI-compatible endpoint (ordering preserved).
+/// The built-in registry, reduced to the rules that compete for a DeepSeek id on a plain
+/// OpenAI-compatible endpoint (ordering preserved).
 let builtIn: [Rule] = [
     Rule(scope: .modelPattern("*qwen*"), wire: .qwenRootOnly, label: "qwen-root-only"),
     Rule(scope: .modelPattern("*deepseek-v4*"), wire: .deepSeekSibling, label: "deepseek-v4-official"),
@@ -293,12 +266,10 @@ do {
     checkEq("snapshot", json(wire),
             #"{"reasoning_content":"I should list the directory first.","role":"assistant","tool_calls":[{"function":{"arguments":"{\"command\":\"ls\"}","name":"shell_execute"},"id":"call_1","type":"function"}]}"#)
     check("no content[] carries the reasoning", wire["content"] == nil)
-    // A tool turn captured WITHOUT reasoning still needs the field present.
     var noRc = toolTurn; noRc.reasoningContent = nil
     checkEq("placeholder: empty string, never a fabricated marker", convertAssistantChat(noRc, includeReasoning: true, injectPlaceholder: true, forbidReasoningField: false)["reasoning_content"] as? String, "")
     var empty = toolTurn; empty.reasoningContent = ""
     checkEq("a genuine empty value round-trips as empty", convertAssistantChat(empty, includeReasoning: false, injectPlaceholder: false, forbidReasoningField: false)["reasoning_content"] as? String, "")
-    // MiMo shape: unknown capability, toggle off, but the value was captured → still echoed.
     let mimo = ChatModel(supportsReasoning: nil, interleavedReasoningField: nil)
     let gm = chatGate(model: mimo, thinkingLevel: .off, isMistral: false)
     check("presence is the trigger: captured value echoed even when the gate is off", !gm.include && convertAssistantChat(toolTurn, includeReasoning: gm.include, injectPlaceholder: gm.placeholder, forbidReasoningField: false)["reasoning_content"] as? String == toolTurn.reasoningContent)
@@ -342,11 +313,9 @@ do {
     checkEq("a turn without captured reasoning gets an empty placeholder (proxy still 400s otherwise)", json(a2[0]), #"{"thinking":"","type":"thinking"}"#)
     checkEq("string content is materialised into a block array", a2[1]["text"] as? String, "done")
     check("user turns untouched", (patched[0]["content"] as? String) == "ls the dir")
-    // Gates.
     check("official api.anthropic.com → no unsigned echo", anthropicReasoningHistory(msgs, supportsReasoning: true, interleavedField: "reasoning_content", isOfficial: true) == nil)
     check("Claude-class model (no interleaved field) → no echo even on a proxy", anthropicReasoningHistory(msgs, supportsReasoning: true, interleavedField: nil, isOfficial: false) == nil)
     check("a non-reasoning model → no echo", anthropicReasoningHistory(msgs, supportsReasoning: false, interleavedField: "reasoning_content", isOfficial: false) == nil)
-    // Adjacent assistant messages collapse into one wire turn → one merged entry.
     let adjacent = [AgentMessage(role: .user, parts: [.text("q")]), AgentMessage(role: .assistant, parts: [.text("a")], reasoningContent: "r1"), AgentMessage(role: .assistant, parts: [.text("b")], reasoningContent: "r2")]
     checkEq("adjacent assistant turns merge their reasoning", anthropicReasoningHistory(adjacent, supportsReasoning: true, interleavedField: "x", isOfficial: false) ?? [], ["r1\nr2"])
 }
@@ -359,25 +328,18 @@ do {
     check("Responses: a different model's encrypted item is stripped", switched.allSatisfy { ($0["type"] as? String) != "reasoning" })
     turn.reasoningEcho = ReasoningEcho(providerKind: "anthropic", modelId: "gpt-5.5-codex", items: [.openaiReasoning(id: "rs_1", encrypted: "ENC", summary: [])])
     check("Responses: a different provider family's item is stripped", convertAssistantResponses(turn, currentModel: "gpt-5.5-codex").allSatisfy { ($0["type"] as? String) != "reasoning" })
-    // Mistral (issue #87): the field is categorically forbidden.
     let g = chatGate(model: ChatModel(supportsReasoning: true, interleavedReasoningField: nil), thinkingLevel: .high, isMistral: true)
     let wire = convertAssistantChat(toolTurn, includeReasoning: g.include, injectPlaceholder: g.placeholder, forbidReasoningField: g.forbid)
     check("Mistral: no reasoning_content even when captured and thinking is on", wire["reasoning_content"] == nil)
     check("…and no placeholder either", convertAssistantChat(AgentMessage(role: .assistant, parts: [.text("x")]), includeReasoning: true, injectPlaceholder: true, forbidReasoningField: true)["reasoning_content"] == nil)
-    // The Codex UI-only summary string is neutralised for other providers.
     var codexTurn = toolTurn; codexTurn.reasoningContent = "Reasoning: 512 tokens (encrypted)"
     checkEq("the encrypted-summary placeholder is sent as empty, not as text", convertAssistantChat(codexTurn, includeReasoning: true, injectPlaceholder: true, forbidReasoningField: false)["reasoning_content"] as? String, "")
-    // [T-ios-cerebras-reasoning-400] Cerebras (issue #361): same closed assistant
-    // schema as Mistral. `400 … property 'messages.N.assistant.reasoning_content'
-    // is unsupported` — turn 1 passes, turn 2 onwards always fails.
     let cb = chatGate(model: ChatModel(supportsReasoning: true, interleavedReasoningField: nil),
                       thinkingLevel: .high, isMistral: false, isCerebras: true)
     let cbWire = convertAssistantChat(toolTurn, includeReasoning: cb.include,
                                       injectPlaceholder: cb.placeholder, forbidReasoningField: cb.forbid)
     check("Cerebras: no reasoning_content even when captured and thinking is on",
           cbWire["reasoning_content"] == nil)
-    // The regression is specifically multi-turn, so assert the history shape the
-    // 400 quoted: an assistant turn carrying captured reasoning must go out bare.
     var cbHistory = AgentMessage(role: .assistant, parts: [.text("turn 1 reply")])
     cbHistory.reasoningContent = "some captured thinking"
     check("Cerebras: a prior assistant turn is emitted without the field",
@@ -388,8 +350,6 @@ do {
           convertAssistantChat(AgentMessage(role: .assistant, parts: [.text("x")]),
                                includeReasoning: true, injectPlaceholder: true,
                                forbidReasoningField: cb.forbid)["reasoning_content"] == nil)
-    // Thinking OFF must not change the answer — the suppression is endpoint-scoped,
-    // not level-scoped (the injection below is deliberately level-independent).
     let cbOff = chatGate(model: ChatModel(supportsReasoning: true, interleavedReasoningField: nil),
                          thinkingLevel: .off, isMistral: false, isCerebras: true)
     check("Cerebras: still suppressed with thinking off",
@@ -397,9 +357,6 @@ do {
                                injectPlaceholder: cbOff.placeholder,
                                forbidReasoningField: cbOff.forbid)["reasoning_content"] == nil)
 
-    // CONTROL GROUP — the vendors that 400 when the field is ABSENT must be
-    // untouched. This is the regression the narrow endpoint scope exists to
-    // prevent (MiMo V2.5 "Param Incorrect"; DeepSeek V4 history validation).
     let mimo = chatGate(model: ChatModel(supportsReasoning: nil, interleavedReasoningField: nil),
                         thinkingLevel: .off, isMistral: false, isCerebras: false)
     checkEq("control: MiMo-style endpoint still round-trips captured reasoning",
@@ -414,16 +371,12 @@ do {
                                  includeReasoning: dsk.include, injectPlaceholder: dsk.placeholder,
                                  forbidReasoningField: dsk.forbid)["reasoning_content"] as? String, "")
 
-    // A model the catalog says cannot reason vetoes everything.
     let veto = chatGate(model: ChatModel(supportsReasoning: false, interleavedReasoningField: nil), thinkingLevel: .high, isMistral: false)
     check("supportsReasoning == false vetoes the echo gate", !veto.include && !veto.placeholder)
 }
 
 print("▶️  5. thinking off per model: never a literal the model 400s on, never an absent field on Claude 5")
 do {
-    // [T-claude5-thinking-off] An absent field is NOT off on Claude 5 (adaptive at the
-    // default effort — Sonnet 5.5 voice correction timed out on it), so every adaptive
-    // model states the intent; the wire picks the literal from Anthropic's model table.
     for id in ["claude-fable-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-opus-4-6", "anthropic/claude-opus-4.8"] {
         checkEq("\(id) off → explicit off intent", anthropicThinkingShape(modelId: id, supportsReasoning: true, level: .off, maxTokens: 8192).keys.sorted(), ["disabled"])
     }
@@ -464,17 +417,6 @@ do {
         check("chat: reasoning_content is a message-level field", oai.contains("result[\"reasoning_content\"] = rc"))
         check("chat: placeholder is an empty string", oai.contains("} else if includeReasoning, injectReasoningPlaceholder {\n                // No reasoning") || oai.contains("result[\"reasoning_content\"] = \"\"\n            }"))
         check("chat: Mistral forbids the field entirely", oai.contains("let forbidReasoningField = provider.isMistral"))
-        // [T-responses-reasoning-inherit issue #368] Was: "replay only for the
-        // same model and family", pinning `echo.modelId == self.model.id` in the
-        // gate's condition list. That test was correct for the old contract and
-        // is what the #368 fix deliberately changed: hard-gating on model id
-        // dropped the whole reasoning HEAD on a model-group fallback hop while
-        // the turn's function_call items were still emitted, which is the shape a
-        // validating relay answers with
-        //   400 The `reasoning_text` in the thinking mode must be passed back.
-        // The family gate stays; identity moved to the minting UPSTREAM, and a
-        // mismatch now keeps the item and drops only the undecryptable blob.
-        // Full coverage lives in ResponsesReasoningPassbackTests.swift.
         check("Responses: reasoning items replay within the family", oai.contains("echo.providerKind == Self.responsesAPIProviderKind {"))
         check("Responses: the blob is keyed on the minting upstream, not the model id", oai.contains("return recorded == self.reasoningUpstreamIdentity"))
         check("Responses: summary is always emitted", oai.contains("\"summary\": summary.map { [\"type\": \"summary_text\", \"text\": $0] }"))
@@ -485,16 +427,11 @@ do {
         check("wire encodes off per model", http.contains("switch AnthropicProvider.offThinking(for: modelId) {") && http.contains("thinking = [\"type\": \"between_tools\"]") && http.contains("effort = \"low\""))
         check("offThinking ports the shipped table", ap.contains("        if v.major == 4 { return .disabled }\n        if v.major == 5, modelId.lowercased().contains(\"sonnet\") {\n            if v.minor == 0 { return .disabled }\n            if v.minor == 5 { return .betweenTools }\n        }\n        return .lowEffort"))
         check("deepseek-flash sibling rule registered", res.contains("scope: .modelPattern(\"deepseek-flash*\")"))
-        // [T-ios-cerebras-reasoning-400] issue #361.
         check("chat: Cerebras also forbids the field",
               oai.contains("let forbidReasoningField = provider.isMistral || provider.isCerebras"))
         check("the endpoint predicate is host-scoped",
               op.contains("return base.contains(\"cerebras.ai\")"))
         check("cerebras endpoint rule registered", res.contains("label: \"cerebras-official\""))
-        // CROSS CASE (cerebras x qwen): the endpoint rule must sit ABOVE the
-        // *qwen* model-name rule, or a Cerebras-hosted qwen-3.8-27b is handed
-        // enable_thinking. Stage A stops at the first scope match, so position
-        // IS the behaviour.
         if let cerebrasIdx = res.range(of: "label: \"cerebras-official\"")?.lowerBound,
            let qwenIdx = res.range(of: ".modelPattern(\"*qwen*\")")?.lowerBound {
             check("cerebras rule outranks the *qwen* rule", cerebrasIdx < qwenIdx)

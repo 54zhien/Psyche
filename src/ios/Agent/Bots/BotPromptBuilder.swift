@@ -1,13 +1,6 @@
 //
 //  BotPromptBuilder.swift
-//  Psyche - layered Bot system prompt builder (Agent/Bots)
-//
-//  1:1 port of OpenMausBot/server/system-prompt.ts + server/bot-folder.ts
-//  (`soulSystemPrompt`), adapted for Psyche iOS Bots.
-//
-//  Foundation-only on purpose: this file must compile standalone beside
-//  BotPromptGuidance.swift via `xcrun swiftc ...` without UIKit, SwiftUI,
-//  SQLite3, or LLMTypes.
+//  Psyche
 //
 
 import Foundation
@@ -34,8 +27,8 @@ struct BuiltBotSystemPrompt: Equatable, Sendable {
     let volatile: String
     let roster: String
 
-    /// Strict stable-first concatenation (`stable + volatile`) for maximizing
-    /// provider prompt cache prefix reuse.
+    /// Strict stable-first concatenation (`stable + volatile`) for maximizing provider prompt cache prefix
+    /// reuse.
     var cacheOrderedText: String {
         stable + volatile
     }
@@ -81,9 +74,8 @@ enum BotPromptBuilder {
 
     static let rosterSectionId = "roster"
 
-    /// Stable guidance sections supplied by `BotPromptGuidance` (guidance
-    /// kit ported from OpenBot shared/bot-prompt/*). They sort into the stable
-    /// prefix like the other non-volatile sections so the cache layout holds.
+    /// Stable guidance sections supplied by `BotPromptGuidance` (guidance kit ported from OpenBot
+    /// shared/bot-prompt/*).
     static let guidanceSectionIds: Set<String> = [
         "guidance-run-mode",
         "guidance-asking",
@@ -109,9 +101,8 @@ enum BotPromptBuilder {
         return memoryBytes >= heavyPromptBytes / 3 && personBytes >= heavyPromptBytes
     }
 
-    /// Encodes a Swift `String` as a valid JSON string literal (equivalent to
-    /// JS `JSON.stringify(value)`) so untrusted user text cannot break out into
-    /// raw prompt delimiter or `\nSYSTEM:` lines.
+    /// Encodes a Swift `String` as a valid JSON string literal (equivalent to JS `JSON.stringify(value)`)
+    /// so untrusted user text cannot break out into raw prompt delimiter or `\nSYSTEM:` lines.
     static func jsonStringLiteral(_ value: String) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
@@ -206,20 +197,8 @@ enum BotPromptBuilder {
         return sentences.joined(separator: " ")
     }
 
-    /// Builds the OpenBot-parity guidance parts for a Bot run, in stable
-    /// order and gated on what this run actually holds:
-    /// - `runMode`: scheduled (`routine`) runs get `<run_mode>` guidance; a
-    ///   person's own turn gets nothing.
-    /// - `canAsk`: whether `user_ask` is in this turn's tool list.
-    /// - `canDelegate`: whether `subagent_task` is available (`<subagents>`).
-    /// - `readGuideAvailable`: whether `read_guide` is available (`<guides>`).
-    /// - `browserEnabled` / `shellEnabled`: whether lookup tools exist, used by
-    ///   the provenance figures paragraph.
-    /// - `modelID` / `modelProvider`: pick the GPT wording and the GPT-only
-    ///   `<context_gathering>` section.
-    /// Each part text is prefixed with `\n\n` and tagged (e.g. `<asking>`),
-    /// matching how the other prompt parts join. Unknown/blank bodies are
-    /// dropped, so the returned array only holds sections with content.
+    /// Builds the OpenBot-parity guidance parts for a Bot run, in stable order and gated on what this run
+    /// actually holds.
     static func guidanceParts(
         runMode: BotPromptGuidance.RunMode = .attended,
         canAsk: Bool = true,

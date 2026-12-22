@@ -1,12 +1,6 @@
 //
 //  ScheduledOffloadBridge.swift
-//  PsycheApp
-//
-//  Swift bridge for the `psyche-scheduled` offload (T-p2-psyche-scheduled).
-//  Parses the CLI's argument bag into an AgentJob, arms it via
-//  ScheduledJobRunner, and answers with the same JSON shapes Android's
-//  ScheduledTaskOffloadHandler emits so a Skill written on one platform
-//  reads the same fields on the other.
+//  Psyche
 //
 
 import Foundation
@@ -15,8 +9,8 @@ private let logger = AppLogger(category: "ScheduledOffload")
 
 @objc public class ScheduledOffloadBridge: NSObject {
 
-    /// Blocking helper: the offload handler runs on the iSH guest thread,
-    /// never on main, so a semaphore around a main-actor Task is safe here.
+    /// Blocking helper: the offload handler runs on the iSH guest thread, never on main, so a semaphore
+    /// around a main-actor Task is safe here.
     private static func onMain<T>(_ body: @escaping @MainActor () async -> T) -> T {
         let sem = DispatchSemaphore(value: 0)
         var out: T!
@@ -30,8 +24,7 @@ private let logger = AppLogger(category: "ScheduledOffload")
 
     // MARK: - create
 
-    /// `args` carries the raw CLI strings (nil when absent). Returns either
-    /// `{created: <job>}` or `{ok:false, error, message}`.
+    /// `args` carries the raw CLI strings (nil when absent).
     @objc public static func create(args: NSDictionary) -> NSDictionary {
         func str(_ k: String) -> String? {
             guard let v = args[k] as? String, !v.isEmpty else { return nil }
@@ -40,9 +33,6 @@ private let logger = AppLogger(category: "ScheduledOffload")
         let prompt = str("prompt") ?? ""
         let label = str("label")
         let modelEntryId = str("model")
-        // [T-scheduled-thinking-level] Validated here rather than silently
-        // coerced: a typo like `--thinking hgih` must not quietly run the job
-        // at `off` for the rest of its schedule.
         var thinkingLevel: ThinkingLevel? = nil
         if let raw = str("thinking") {
             let parsed = ThinkingLevel.decoded(raw)
@@ -53,19 +43,10 @@ private let logger = AppLogger(category: "ScheduledOffload")
         }
         let disabled = (args["disabled"] as? Bool) ?? false
 
-        // ── Target ───────────────────────────────────────────────────────
-        // [T-offload-caller-session] The chat that RAN the command, from the
-        // calling task's fs_context. mountedSessionIdSnapshot is only the chat
-        // that started a shell command last; with several chats running at
-        // once a default (follow-up) job could be filed under — and fire into
-        // — another chat. Same root cause as the browser crosstalk fix
-        // (T-browser-pool-caller-session, 9d5f9f7e8).
         let callerFsContext = (args["caller_fs_context"] as? NSNumber)?.uint64Value ?? 0
         let caller = ISHExecutionCoordinator.callerSessionId(fsContext: callerFsContext)
         let callerSid = caller.sid
         logger.info("[ScheduledOffload] create caller=\(callerSid?.prefix(8) ?? "nil") via=\(caller.source)")
-        // [T-scheduled-default-follow-up] Omitted --target means "this chat"
-        // when a chat ran the command, and a new chat only when none did.
         let (targetRaw, targetDefaulted) = ScheduledTargetDelivery.resolveTarget(
             explicit: str("target"), session: str("session"), callerSession: callerSid)
         let target: AgentJobTarget
@@ -82,9 +63,6 @@ private let logger = AppLogger(category: "ScheduledOffload")
             guard let mid = str("message") else { return error("--message required for rerun target") }
             target = .rerun(sessionId: sid, messageId: mid)
         case "child-of-current", "child":
-            // [T-agents-debug-only] A child-of-current job IS a helper agent
-            // (ScheduledJobRunner spawns a hidden child session with
-            // HelperConfig) — it obeys the same switch as delegate_task.
             guard AgentToolSwitch.agents.isEnabled else {
                 return error("child-of-current is unavailable: Sub Agents are turned off in Settings › Sub Agents. Use --target new or follow-up.")
             }
@@ -99,7 +77,6 @@ private let logger = AppLogger(category: "ScheduledOffload")
             return error("--prompt required (except for rerun target)")
         }
 
-        // ── Preset first step [T-scheduled-preset-tool] ──────────────────
         var timeoutSeconds: Double? = nil
         if let raw = str("command_timeout") {
             guard let secs = ScheduledJobRunner.parseDuration(raw) else {
@@ -113,13 +90,10 @@ private let logger = AppLogger(category: "ScheduledOffload")
         case .success(let preset): presetToolCall = preset
         case .failure(let e): return error(e.message)
         }
-        // A rerun replays an existing user message; there is no fresh turn
-        // whose first step the preset could be.
         if presetToolCall != nil, case .rerun = target {
             return error("--command/--tool cannot be used with --target rerun (it replays an existing message)")
         }
 
-        // ── Trigger (explicit --trigger, else inferred from the given args) ──
         let triggerRaw = str("trigger")?.lowercased()
             ?? (str("after") != nil ? "once"
                 : str("interval") != nil ? "loop"
@@ -201,16 +175,11 @@ private let logger = AppLogger(category: "ScheduledOffload")
                                      creatorSessionId: String?, disabled: Bool) -> NSDictionary {
         onMain {
             let registry = AgentJobRegistry.shared
-            // [T-scheduled-default-follow-up] Resolve where the fires land NOW,
-            // so a bad session id fails at create time instead of on every fire,
-            // and so the answer can say it plainly.
             var target = target
             if case .followUp(let sid) = target, await ChatStore.shared.getSession(sid) == nil {
                 guard targetDefaulted else {
                     return error("--session \(sid) does not exist; follow-up needs an existing chat")
                 }
-                // Defaulted onto a chat that is gone (a stale caller snapshot):
-                // fall back to what an omitted --target used to mean.
                 logger.warning("[psyche-scheduled] defaulted follow-up session \(sid.prefix(8)) not found — using new")
                 target = .new
             }
@@ -221,7 +190,6 @@ private let logger = AppLogger(category: "ScheduledOffload")
             job.modelEntryId = modelEntryId
             job.thinkingLevel = thinkingLevel
             job.presetToolCall = presetToolCall
-            // [T-scheduled-session-ownership] The conversation that ran the CLI.
             job.creatorSessionId = creatorSessionId
             job.isEnabled = !disabled
             ScheduledJobRunner.arm(job)
@@ -296,7 +264,6 @@ private let logger = AppLogger(category: "ScheduledOffload")
             var out: [String: Any] = ["id": job.id, "ran": outcome["fired"] ?? false]
             if let sid = outcome["session_id"] as? String { out["sessionId"] = sid }
             if outcome["deferred"] as? Bool == true {
-                // [T-limits-per-parent] Child-of-current with the parent's sub agent slots full.
                 out["deferred"] = true
                 out["note"] = "The parent conversation already has \(AgentJobRegistry.maxChildJobsPerParent) sub agents running, so this run waits and starts by itself as soon as one finishes. Do not run it again."
             } else {

@@ -2,37 +2,12 @@ import Foundation
 import Darwin.Mach
 import os
 
-/// [T-resource-diag] Process-wide resource accounting for the failure class that
-/// killed 1.14(19): `EXC_RESOURCE` / `PORT_SPACE`, "Exceeded system-wide
-/// per-process Port Limit".
-///
-/// That crash cost a full symbolication round-trip to explain, because nothing
-/// in the app recorded the one number that mattered. The port count had been
-/// climbing for minutes; the only artefact was a stack at the instant the
-/// ceiling was hit. This type exists so the next occurrence is a line in the
-/// log instead of a disassembly session.
-///
-/// Design constraints, in priority order:
-///   1. It must not become the problem it measures. `mach_port_names` is itself
-///      a MIG call, so sampling is on a slow timer (60s) and never in a hot
-///      path; counters are lock-guarded integers whose uncontended cost is a
-///      few instructions, not a syscall.
-///   2. Everything here is callable from any thread. The hot paths that feed it
-///      are guest threads inside the iSH kernel and background tool work, none
-///      of which is main-actor isolated.
-///   3. A missing reading is reported as absent, never as zero — a fabricated
-///      0 would read as "no leak" and is worse than no data.
+/// Process-wide resource accounting for the failure class that killed 1.14(19): `EXC_RESOURCE` /
+/// `PORT_SPACE`, "Exceeded system-wide per-process Port Limit".
 enum ResourceDiagnostics {
     private static let logger = AppLogger(category: "ResourceDiag")
 
     // MARK: - Categorized counters
-    //
-    // Monotonic where the interesting quantity is a RATE (forks, MIG calls),
-    // and paired inc/dec where it is a LEVEL (live XPC connections, webviews).
-    // The port crash is the reason the first kind exists: at the moment of
-    // death only two guest threads were alive while thread ids had passed
-    // 16000, so every "current value" gauge looked healthy. Churn is the
-    // signal; a level alone cannot show it.
 
     private static let guestForks = ManagedAtomic()
     private static let taskInfoCalls = ManagedAtomic()
@@ -45,19 +20,13 @@ enum ResourceDiagnostics {
     /// A guest process fork/clone went through the iSH kernel's fork guard.
     static func noteGuestFork() { guestForks.increment() }
 
-    /// A `task_info` (or equivalent MIG RPC) was issued. Counted separately
-    /// from forks because the fix for the port crash was precisely to DECOUPLE
-    /// the two: if these track each other again, that regression is back.
+    /// A `task_info` (or equivalent MIG RPC) was issued.
     static func noteTaskInfoCall() { taskInfoCalls.increment() }
 
-    /// A thread was created. Feeds the churn figure the crash report needs.
+    /// A thread was created.
     static func noteThreadCreated() { threadsCreated.increment() }
 
-    /// [T-ish-port-leak-probe] A `mach_thread_self()` send right was taken on
-    /// the guest task exit path, and released. These are counted separately so
-    /// the log SHOWS the pairing instead of assuming it: if acquired climbs
-    /// while released lags, the deallocate is not running and the 1:1
-    /// port-per-fork leak is back.
+    /// A `mach_thread_self()` send right was taken on the guest task exit path, and released.
     static func noteThreadPortAcquired() { threadPortsAcquired.increment() }
     static func noteThreadPortReleased() { threadPortsReleased.increment() }
 
@@ -69,9 +38,6 @@ enum ResourceDiagnostics {
     // MARK: - Port accounting
 
     /// Number of Mach port names held by this process, or nil if unreadable.
-    ///
-    /// `mach_port_names` returns two parallel arrays that the caller owns; both
-    /// must be `vm_deallocate`d or this leaks the very resource it samples.
     static func currentPortCount() -> Int? {
         var names: mach_port_name_array_t?
         var nameCount: mach_msg_type_number_t = 0
@@ -100,8 +66,6 @@ enum ResourceDiagnostics {
         var count: mach_msg_type_number_t = 0
         guard task_threads(mach_task_self_, &list, &count) == KERN_SUCCESS,
               let list else { return nil }
-        // Each returned thread carries a send right; dropping them matters
-        // here more than anywhere else in the app.
         for i in 0..<Int(count) {
             mach_port_deallocate(mach_task_self_, list[i])
         }
@@ -119,16 +83,14 @@ enum ResourceDiagnostics {
         let guestForks: UInt64
         let taskInfoCalls: UInt64
         let threadsCreated: UInt64
-        /// Threads created since the previous sample — the churn figure. A
-        /// gauge cannot express this, and it is what the port crash needed.
+        /// Threads created since the previous sample - the churn figure.
         let threadsCreatedDelta: UInt64
         let threadPortsAcquired: UInt64
         let threadPortsReleased: UInt64
         let xpcActive: Int
         let webViewActive: Int
 
-        /// Outstanding `mach_thread_self()` rights. Should sit at ~0; a value
-        /// that grows with guestForks is the leak.
+        /// Outstanding `mach_thread_self()` rights.
         var threadPortsOutstanding: UInt64 {
             threadPortsAcquired >= threadPortsReleased
                 ? threadPortsAcquired - threadPortsReleased : 0
@@ -170,27 +132,25 @@ enum ResourceDiagnostics {
 
     // MARK: - Periodic sampling
 
-    /// Observed per-process ceiling from the 2026-09-15 reports (the kernel
-    /// reported limits of 114835/114866/114883, i.e. it is not a fixed
-    /// constant). Used only to derive a warning threshold, never as a hard
-    /// bound.
+    /// Observed per-process ceiling from the 2026-09-15 reports (the kernel reported limits of
+    /// 114835/114866/114883, i.e. it is not a fixed constant).
     private static let portLimitEstimate = 114_835
-    private static let portWarnThreshold = Int(Double(portLimitEstimate) * 0.8)   // ~91868
+    private static let portWarnThreshold = Int(Double(portLimitEstimate) * 0.8)
 
     private static let sampleInterval: TimeInterval = 60
     nonisolated(unsafe) private static var timer: DispatchSourceTimer?
     private static let timerQueue = DispatchQueue(label: "com.psyche.resourcediag", qos: .utility)
     private static let started = ManagedAtomic()
     private static let startTime = Date()
-    /// Warn once per crossing, not once per sample — a sustained high count
-    /// would otherwise print every minute for the rest of the session.
+    /// Warn once per crossing, not once per sample - a sustained high count would otherwise print every
+    /// minute for the rest of the session.
     nonisolated(unsafe) private static var warnedAboveThreshold = false
-    /// Previous sample, so a quiet app logs nothing. See sampleAndLog.
+    /// Previous sample, so a quiet app logs nothing.
     nonisolated(unsafe) private static var lastPortCount = 0
     nonisolated(unsafe) private static var lastGuestForks: UInt64 = 0
     nonisolated(unsafe) private static var lastTaskInfoCalls: UInt64 = 0
 
-    /// Begin periodic sampling. Idempotent.
+    /// Begin periodic sampling.
     static func start() {
         guard started.exchange(1) == 0 else { return }
         let t = DispatchSource.makeTimerSource(queue: timerQueue)
@@ -205,11 +165,6 @@ enum ResourceDiagnostics {
         let s = snapshot()
         let uptime = Int(Date().timeIntervalSince(startTime))
 
-        // [T-resource-diag] Stay silent while nothing moves. An idle app would
-        // otherwise print two lines a minute forever, which buries the samples
-        // that matter and costs writer time for no information. Ports are only
-        // reported when they shift by more than a trivial amount, and the
-        // counter line only when a counter actually advanced.
         let portsMoved = s.portCount.map { abs($0 - lastPortCount) >= 200 } ?? false
         let countersMoved = s.guestForks != lastGuestForks
             || s.taskInfoCalls != lastTaskInfoCalls
@@ -226,9 +181,6 @@ enum ResourceDiagnostics {
         if ports >= portWarnThreshold {
             if !warnedAboveThreshold {
                 warnedAboveThreshold = true
-                // The suspect is whichever counter is climbing fastest; print
-                // them alongside so the warning is actionable on its own
-                // rather than pointing at a separate log line.
                 logger.warning("""
                 [PortMonitor][WARNING] port_count=\(ports) approaching per-process limit(~\(portLimitEstimate)) \
                 — possible port leak. \(s.trackLine)
@@ -241,9 +193,7 @@ enum ResourceDiagnostics {
 
     // MARK: - Crash-report contribution
 
-    /// One-line resource summary for the in-app crash report. Computed at crash
-    /// time from counters that are already in memory, plus a fresh port read —
-    /// all cheap enough for a signal-adjacent path.
+    /// One-line resource summary for the in-app crash report.
     static func crashReportLines() -> String {
         let s = snapshot()
         var out = "\nPort count:       \(s.portCount.map(String.init) ?? "unavailable")"
@@ -260,12 +210,6 @@ enum ResourceDiagnostics {
 }
 
 /// Minimal thread-safe counter.
-///
-/// Swift has no stable atomics in the standard library at this deployment
-/// target and `OSAtomic*` is deprecated, so this uses an `os_unfair_lock` —
-/// uncontended acquire/release is a handful of instructions, which is well
-/// within budget even on the guest-fork path, and unlike a hand-rolled
-/// non-atomic read it is actually correct under concurrency.
 final class ManagedAtomic: @unchecked Sendable {
     private var value: UInt64 = 0
     private var lock = os_unfair_lock_s()
@@ -300,11 +244,6 @@ final class ManagedAtomic: @unchecked Sendable {
 }
 
 // MARK: - C entry points
-//
-// [T-resource-diag] `ISHKernel.m` does not import the generated Swift header,
-// and the fork guard runs on guest threads deep inside the emulator where an
-// ObjC message send would be the most expensive thing in the path. These are
-// plain C functions so the kernel side can bump a counter with a direct call.
 
 @_cdecl("psyche_diag_note_guest_fork")
 public func psyche_diag_note_guest_fork() {

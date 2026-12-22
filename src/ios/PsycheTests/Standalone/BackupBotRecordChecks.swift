@@ -66,7 +66,6 @@ enum BackupBotRecordChecks {
             expect(decoded == rec, "BackupBotRecord ISO-8601 JSON round-trip")
             expect(decoded.makeProfile() == bot, "round-tripped profile matches original")
 
-            // §2.2 rule: unknown fields are ignored, missing optional fields get defaults.
             let sparse = Data("""
             {"id":"bot-sparse","futureField":{"nested":[1,2,3]}}
             """.utf8)
@@ -77,8 +76,6 @@ enum BackupBotRecordChecks {
             expect(sparseRec.toolPolicy == .default, "missing toolPolicy defaults")
             expect(!sparseRec.makeProfile().isMain, "sparse non-main id is not main")
 
-            // Forging isMain on a non-defaultMainId record must be ignored, while
-            // the stable defaultMainId keeps isMain = true even if false on wire.
             let forged = Data(#"{"id":"attacker","isMain":true}"#.utf8)
             let forgedRec = try decoder.decode(BackupBotRecord.self, from: forged)
             expect(!forgedRec.makeProfile().isMain, "non-main id cannot forge isMain")

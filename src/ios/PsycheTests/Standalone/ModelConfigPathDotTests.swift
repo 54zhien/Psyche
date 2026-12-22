@@ -1,32 +1,7 @@
-// Tests for [T-config-model-id-dot] — a model id containing a DOT must still be
-// addressable through ConfigRegistry.
 //
-// The bug: a model's real id is its compositeKey, "<instanceUUID>/<modelId>",
-// and `modelId` is whatever the user typed when adding a custom model — so it
-// can contain dots ("gpt-4.1", "my.model.v2"). `ConfigRegistry.resolveField`
-// splits a path with `maxSplits: 2` into exactly [base, id, leaf], so
+//  ModelConfigPathDotTests.swift
+//  Psyche
 //
-//   models.<uuid>/my.model.v2.displayName
-//
-// parses as id="<uuid>/my", leaf="model.v2.displayName". The id resolves to
-// nothing and every read/write answers `unknown_path`. Reproduced on an
-// iPhone 11: the dot-free control model read back fine, the dot-bearing one
-// returned unknown_path for the identical operation.
-//
-// The first fix (09-18) escaped the id into a dot-free path segment inside the
-// collection ("." → "~d", "~" → "~~"). It worked but was undiscoverable: `get
-// models` printed the raw id and nothing mentioned `~d` (Psyche#390).
-//
-// [T-config-path-dotted-id] superseded it: the resolver now keeps everything
-// between the first and last dot as the id (ConfigPathSplitTests), and paths
-// carry the RAW id. The escape is kept only as an accepted legacy INPUT, so
-// audit keys and scripts from the escaped era still resolve. This file keeps
-// pinning that legacy codec: the encoder below generates legacy paths, and the
-// decoder is the one ModelsCollection still uses as its fallback.
-//
-// Standalone (`swift ModelConfigPathDotTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
@@ -93,26 +68,24 @@ let uuid = "84BF82A6-4533-4A9F-94D5-C4FD1CD09569"
 
 print("\n▶️  escape/unescape round-trips for every id shape")
 let ids = [
-    "\(uuid)/mymodelv2",             // the dot-free control
+    "\(uuid)/mymodelv2",
     "\(uuid)/my.model.v2",           // the reported case
-    "\(uuid)/gpt-4.1",               // the realistic case
-    "\(uuid)/a.b.c.d.e",             // many dots
+    "\(uuid)/gpt-4.1",
+    "\(uuid)/a.b.c.d.e",
     "\(uuid)/.leading",              // leading dot
-    "\(uuid)/trailing.",             // trailing dot
-    "\(uuid)/only.",                 // dot at the very end
-    "\(uuid)/has~tilde",             // the escape character itself
-    "\(uuid)/tilde~d~literal",       // text that LOOKS like an escape
-    "\(uuid)/mixed~and.dots~d~x",    // both, interleaved
-    "\(uuid)/中文.模型",              // non-ASCII either side of a dot
-    "\(uuid)/",                      // empty model id
+    "\(uuid)/trailing.",
+    "\(uuid)/only.",
+    "\(uuid)/has~tilde",
+    "\(uuid)/tilde~d~literal",
+    "\(uuid)/mixed~and.dots~d~x",
+    "\(uuid)/中文.模型",
+    "\(uuid)/",
 ]
 for id in ids {
     checkEq("round-trip \(id.suffix(22))", Seg.realId(Seg.pathSegment(id)), id)
 }
 
 print("\n▶️  the escape is itself escaped, so the mapping is injective")
-// Without escaping "~" first, a model id literally containing "~d~" would
-// decode into a dot and collide with a different id.
 let a = "\(uuid)/tilde~d~literal"
 let b = "\(uuid)/tilde.literal"
 check("two ids that could collide stay distinct", Seg.pathSegment(a) != Seg.pathSegment(b))
@@ -146,25 +119,16 @@ if let r = oldSegments(brokenPath) {
 }
 
 // MARK: - 3. Dot-free ids are untouched
-//
-// The fix must not change the path of any model that worked before, or every
-// existing script / saved path breaks.
 
 print("\n▶️  ids without dots or tildes keep their exact original path")
 for id in ["\(uuid)/mymodelv2", "\(uuid)/gpt-4o", "\(uuid)/claude-opus-5", uuid] {
     checkEq("unchanged: \(id.suffix(18))", Seg.pathSegment(id), id)
 }
-// Which means the pre-existing path text is byte-identical.
 checkEq("path text for a dot-free model is unchanged",
         "models.\(Seg.pathSegment("\(uuid)/gpt-4o")).displayName",
         "models.\(uuid)/gpt-4o.displayName")
 
 // MARK: - 4. Leaves are one segment
-//
-// The old comment allowed a dotted LEAF (`modality.video`); no such field
-// exists, and the current split reads the field from the LAST dot, so a dotted
-// leaf would be misread. ConfigPathSplitTests scans every collection to keep
-// leaves single-segment; this pins what a dotted leaf would turn into.
 
 print("\n▶️  a dotted leaf is NOT supported by the current split")
 let dottedLeaf = "models.\(uuid)/gpt-4o.modality.video"
@@ -176,17 +140,6 @@ if let r = resolveSegments(dottedLeaf) {
 }
 
 // MARK: - 4b. [M05] Escaped exactly once, decoded exactly once
-//
-// The iOS twin of the Android regression 2bb448166: the escaping itself was
-// correct, yet dotted lookups still answered `unknown_path`, because
-// `ConfigRegistry.resolveField` hands `fields(for:)` the ALREADY-ESCAPED
-// segment while each field factory escapes the id again when it builds its own
-// `path`. `my~dmodel~dv2` became `my~~dmodel~~dv2`, the rebuilt path matched
-// nothing, and the symptom was identical to having no fix at all.
-//
-// On iOS the boundary is ModelsCollection.fields(for segment:) line 92 — it
-// decodes ONCE (`let id = Self.realId(segment)`) and every factory below it
-// re-escapes that decoded id. These cases pin both halves of that contract.
 
 print("\n▶️  double-escaping is detectable, and a single decode undoes exactly one escape")
 
@@ -198,8 +151,6 @@ check("escaping twice does NOT equal escaping once (the escape is not idempotent
 checkEq("…and the doubled form is the reported shape",
         Seg.pathSegment("my.model.v2"), "my~dmodel~dv2")
 checkEq("…escaped again, the tildes double", Seg.pathSegment("my~dmodel~dv2"), "my~~dmodel~~dv2")
-// One decode of a doubly-escaped segment yields the ONCE-escaped form, not the
-// real id — which is precisely why the rebuilt path matched nothing.
 checkEq("one decode of the doubled form gives back the escaped form, not the id",
         Seg.realId(twice), once)
 check("…which is not the real id", Seg.realId(twice) != dotted)
@@ -207,11 +158,8 @@ check("…which is not the real id", Seg.realId(twice) != dotted)
 print("\n▶️  the boundary contract: decode once at entry, re-escape inside")
 
 /// Mirrors the resolver → collection → field-factory chain.
-/// `resolveField` splits the caller's path and passes segments[1] (still
-/// escaped) to `fields(for:)`; `fields(for:)` decodes once; each factory
-/// re-escapes when publishing its own path.
 func fieldPaths(forSegment segment: String, leaves: [String]) -> [String] {
-    let id = Seg.realId(segment)                     // ModelsCollection.swift:92
+    let id = Seg.realId(segment)
     return leaves.map { "models.\(Seg.pathSegment(id)).\($0)" }
 }
 /// The buggy variant: `forId` passed straight through without decoding.
@@ -226,17 +174,14 @@ check("the correct chain rebuilds the caller's own path (lookup succeeds)",
       rebuilt.contains(callerPath))
 check("the double-escaping chain does NOT (this is `unknown_path`)",
       fieldPathsDoubleEscaped(forSegment: once, leaves: leaves).contains(callerPath), false)
-// Every leaf, not just the one the report happened to use.
 for leaf in leaves {
     check("leaf \(leaf) round-trips through the chain",
           rebuilt.contains("models.\(once).\(leaf)"))
 }
-// A dot-free id is immune either way — which is exactly why the bug shipped.
 let plainSeg = Seg.pathSegment("\(uuid)/gpt-4o")
 checkEq("a dot-free id is identical under both chains (why the bug was invisible)",
         fieldPaths(forSegment: plainSeg, leaves: ["displayName"]),
         fieldPathsDoubleEscaped(forSegment: plainSeg, leaves: ["displayName"]))
-// And an id containing the escape character is also caught by the same check.
 let tildeSeg = Seg.pathSegment("\(uuid)/has~tilde")
 check("a tilde-bearing id also distinguishes the two chains",
       fieldPaths(forSegment: tildeSeg, leaves: ["displayName"])
@@ -244,14 +189,11 @@ check("a tilde-bearing id also distinguishes the two chains",
 
 print("\n▶️  remove()/add() sit on the same boundary")
 
-// `add()` returns an escaped segment, which a caller may hand straight back to
-// `remove()`; `remove()` must decode exactly once to find the entry.
 func addReturningSegment(_ realId: String) -> String { Seg.pathSegment(realId) }
 func removeDecoding(_ segment: String) -> String { Seg.realId(segment) }
 for id in [dotted, "\(uuid)/gpt-4.1", "\(uuid)/has~tilde", "\(uuid)/mymodelv2"] {
     checkEq("add→remove recovers \(id.suffix(16))", removeDecoding(addReturningSegment(id)), id)
 }
-// Decoding twice would corrupt an id that legitimately contains "~~" or "~d".
 let trapId = "\(uuid)/tilde~d~literal"
 checkEq("decoding once recovers a ~d-bearing id",
         Seg.realId(Seg.pathSegment(trapId)), trapId)
@@ -265,11 +207,7 @@ let path = "../../Shared/Config/Collections/ModelsCollection.swift"
 guard let src = try? String(contentsOfFile: path, encoding: .utf8) else {
     print("  ❌ could not read \(path)"); failures += 1; exit(1)
 }
-// [T-config-path-dotted-id] Paths carry the raw id; the escape survives only
-// as a decoder for legacy input.
 check("the legacy decoder exists", src.contains("private static func decodeLegacySegment(_ segment: String) -> String {"))
-// Decoding must be a single scan, not two replacingOccurrences passes — the
-// two-pass form is not injective (see the codec comment in ModelsCollection).
 check("decode is a single-pass scan", src.contains("var it = segment.makeIterator()"))
 check("no encoder is left in the app (paths are raw)", !src.contains("pathSegment"))
 checkEq("every field path interpolates the raw id",
@@ -281,7 +219,6 @@ check("lookup tries the raw id before decoding",
         < (src.range(of: "let decoded = Self.decodeLegacySegment(idOrSegment)")?.lowerBound ?? src.startIndex))
 check("fields(for:) and remove(id:) go through lookup",
       src.components(separatedBy: "lookup(idOrSegment)").count - 1 == 2)
-// The decoder must be applied once per lookup, never chained.
 checkEq("the decoder is never applied to its own result",
         src.components(separatedBy: "decodeLegacySegment(Self.decodeLegacySegment").count - 1, 0)
 

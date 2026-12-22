@@ -1,11 +1,6 @@
 //
 //  BotRoutineModels.swift
-//  Psyche - Bot routines: targets, schedules, checks, waits, run state (Agent/Bots)
-//
-//  Foundation only on purpose, like the other Bot standalone checks.
-//  Adapted from OpenMausBot's routine wire models and schedule rules
-//  (packages/phone-protocol/src/routines.ts, server/routine-schedules.ts,
-//  server/waits.ts, server/host/routine-checks.ts) for Psyche's local iOS runtime.
+//  Psyche
 //
 
 import Foundation
@@ -164,7 +159,7 @@ enum BotRoutineScheduleValidationError: Error, Equatable, Sendable, LocalizedErr
     }
 }
 
-/// A routine schedule. Weekdays use 0 = Sunday ... 6 = Saturday, matching cron's day-of-week.
+/// A routine schedule.
 enum BotRoutineSchedule: Codable, Equatable, Hashable, Sendable {
     case once(at: Date)
     case interval(
@@ -475,8 +470,6 @@ enum BotRoutineSchedule: Codable, Equatable, Hashable, Sendable {
 // MARK: - Cron expression
 
 /// Five-field cron expression (minute hour day-of-month month day-of-week).
-/// Supports `*`, lists, ranges, steps, and day-of-week 0/7 = Sunday.
-/// When both day-of-month and day-of-week are restricted, either may match.
 struct BotCronExpression: Equatable, Sendable {
     let expression: String
     let minutes: [Int]
@@ -592,8 +585,6 @@ struct BotCronExpression: Equatable, Sendable {
     }
 
     /// Next matching local wall-clock time strictly after `after`.
-    /// Nonexistent local times (DST spring-forward gaps) are skipped; a repeated hour
-    /// only fires at its first occurrence.
     func nextDate(after: Date, timeZone: TimeZone) -> Date? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -782,8 +773,8 @@ struct BotRoutineCheckState: Codable, Equatable, Sendable {
     }
 }
 
-/// Plain-code source data a calendar/mail/other check reads before deciding whether
-/// an AI turn is needed at all.
+/// Plain-code source data a calendar/mail/other check reads before deciding whether an AI turn is
+/// needed at all.
 struct BotRoutineCalendarEvent: Codable, Equatable, Sendable {
     var id: String
     var title: String
@@ -887,9 +878,8 @@ struct BotRoutineCheckSnapshot: Equatable, Sendable {
     }
 }
 
-/// Pure check evaluator: filters a snapshot down to unseen findings for the routine's
-/// configured checks. `.runs` checks are resolved by the engine/check runner (they need
-/// run history); this evaluator reports nothing for them.
+/// Pure check evaluator: filters a snapshot down to unseen findings for the routine's configured
+/// checks.
 enum BotRoutineCheckEvaluator {
     static func evaluate(
         routine: BotRoutine,
@@ -1155,8 +1145,7 @@ struct BotRoutineRun: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - Waits
 
-/// A condition a paused run is waiting on. Time-based conditions (`untilDate`, `duration`)
-/// are evaluated by the engine itself; the rest are delegated to the injected wait evaluator.
+/// A condition a paused run is waiting on.
 enum BotRoutineWaitCondition: Equatable, Hashable, Sendable {
     case untilDate(Date)
     case duration(seconds: Int)

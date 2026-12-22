@@ -1,11 +1,6 @@
 //
 //  WebPreviewSheet.swift
-//  PsycheApp
-//
-//  Safari-style full-screen web preview + half-sheet link preview,
-//  plus the shared WKWebView holder that is re-parented between the
-//  sheet and fullscreen presentations so the page isn't reloaded.
-//  Extracted from AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -15,29 +10,21 @@ import WebKit
 // MARK: - Shared WebView Holder (reused across sheet ↔ fullscreen)
 
 /// Owns a single WKWebView and publishes its navigation state.
-/// Both the sheet preview and the fullscreen Safari-style view share this instance
-/// so the webview is re-parented rather than re-created on mode switch.
 final class WebViewHolder: NSObject, ObservableObject {
     let webView: WKWebView
     @Published var pageTitle: String = ""
     @Published var currentURL: String = ""
     @Published var isLoading: Bool = false
-    /// [T-ios-webview-error-ui] Non-nil when the current navigation failed
-    /// (DNS/host/offline/timeout/TLS). The hosting view shows a Safari-style
-    /// error overlay + Retry. Cleared when a load starts or finishes.
+    /// Non-nil when the current navigation failed (DNS/host/offline/timeout/TLS).
     @Published var loadError: WebLoadError?
 
     private var observations: [NSKeyValueObservation] = []
 
-    /// [T-ios-psycheurl-cross-session-isolation] Keep the per-view `psyche://`
-    /// handler alive with the configuration that registered it. The handler is
-    /// bound to `sessionId` — it has no frontmost-session or all-sessions
-    /// fallback, so this page can only read its own session's files.
+    /// Keep the per-view `psyche://` handler alive with the configuration that registered it.
     private let psycheSchemeHandler: PsycheURLSchemeHandler
 
-    /// Pending navigation request — deferred until `startIfNeeded()` is
-    /// called by the hosting SwiftUI view in `.onAppear`. See the comment
-    /// inside `startIfNeeded()` for why we can't load at init-time.
+    /// Pending navigation request - deferred until `startIfNeeded()` is called by the hosting SwiftUI view
+    /// in `.onAppear`.
     private var pendingURL: URL?
     private var pendingLocalFile: Bool = false
     private var didStart: Bool = false
@@ -45,10 +32,6 @@ final class WebViewHolder: NSObject, ObservableObject {
 
     init(url: URL, localFile: Bool, sessionId: String? = nil) {
         let config = WKWebViewConfiguration()
-        // Match BrowserUseManager verbatim: shared process pool, default
-        // data store, JS on, fullscreen enabled. This keeps the in-chat
-        // preview in the same session (cookies, localStorage, HSTS state)
-        // as the right-toolbar Open Browser and every agent tab.
         config.processPool = BrowserUseManager.sharedProcessPool
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -57,26 +40,11 @@ final class WebViewHolder: NSObject, ObservableObject {
         self.psycheSchemeHandler = handler
         config.setURLSchemeHandler(handler, forURLScheme: "psyche")
 
-        // Bridge JS window.print() to the native print dialog, matching
-        // BrowserUseManager so psyche:// HTML opened from chat (which routes
-        // through this holder, not the agent browser) can print too.
         config.userContentController.addUserScript(BrowserUseManager.printBridgeScript())
 
         if localFile {
             let prefs = config.preferences
-            // [T-ios-mac-uncaught-nsexception] Both keys are UNDOCUMENTED WKPreferences
-            // KVC keys. A raw setValue:forKey: throws NSUnknownKeyException the moment a
-            // WebKit release stops backing one — uncatchable from Swift, so it terminates
-            // the process. The sibling key below was already routed through the guard;
-            // this one was not, which is the whole hazard (same object, same risk, one
-            // line apart). Same treatment for both: keep the behaviour, survive removal.
             SafeKVCSetTrue.apply(prefs, key: "allowFileAccessFromFileURLs")
-            // [T-ios-psycheurl-cross-session-isolation] The universal-access
-            // preference is deliberately NOT set: it lets a file:// page issue
-            // cross-origin requests to ANY file URL, which turned a local HTML
-            // preview into a reader for the whole container. Same-directory
-            // relative resources still load because `loadFileRequest` is scoped
-            // with `allowingReadAccessTo:` the file's directory.
         }
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -87,31 +55,15 @@ final class WebViewHolder: NSObject, ObservableObject {
 
         super.init()
 
-        // [T-ios-webview-error-ui] The holder is its own navigation delegate so
-        // it can both keep the existing non-http scheme hand-off AND capture
-        // load failures into `loadError` for the error overlay.
         webView.navigationDelegate = self
 
-        // [T-ios-js-dialogs-256] Without a uiDelegate WebKit silently discards
-        // alert()/confirm()/prompt(): confirm() returns false and prompt()
-        // returns null with nothing shown. This is a user-driven preview, so
-        // the dialogs are presented for real and the page waits for the answer.
-        // (The agent browser deliberately does NOT do this — see
-        // BrowserUseManager's WKUIDelegate.)
         webView.uiDelegate = self
 
-        // Receive the window.print() bridge message. Weak proxy avoids a
-        // retain cycle (controller → holder → webView → configuration → controller).
         config.userContentController.add(
             WeakScriptMessageHandler(self),
             name: BrowserUseManager.printMessageHandlerName
         )
 
-        // Follow whatever the user picked in Browser Settings, using the
-        // same UserDefaults keys as `BrowserTabPool.init`. Without this
-        // the preview uses the default Mac Catalyst desktop UA, which
-        // fingerprints as a different client than the agent/toolbar
-        // browser and produces inconsistent cookie state across sessions.
         if !localFile {
             let defaults = UserDefaults.standard
             let profile: UserAgentProfile = {
@@ -147,26 +99,11 @@ final class WebViewHolder: NSObject, ObservableObject {
             }
         ]
 
-        // Stash the URL. Deliberately do NOT call webView.load here — see
-        // startIfNeeded() for the rationale.
         pendingURL = url
         pendingLocalFile = localFile
     }
 
-    /// Start the deferred navigation. Must be called from the hosting
-    /// view's `.onAppear`. The load itself is further delayed (polling
-    /// every 50ms, up to ~2s) until `webView.window != nil`.
-    ///
-    /// Rationale: when the preview is presented via `.sheet(item:)` from
-    /// inside a `.fullScreenCover` (the iSH terminal → `psyche-open` flow
-    /// on Mac Catalyst), SwiftUI attaches the webview to a superview
-    /// before attaching it to a window. A WKWebView that calls `load()`
-    /// while detached from a window enters a pathological state: WebKit
-    /// fires `didFinish` on a stub page and then keeps re-issuing the
-    /// original `http://…` request in a ~20ms loop, which users see as
-    /// the sheet being stuck on a perpetual spinner. Waiting for window
-    /// attachment avoids that branch and works identically on regular
-    /// sheets (where `window` is already non-nil at `onAppear` time).
+    /// Start the deferred navigation.
     func startIfNeeded() {
         guard !didStart, let url = pendingURL else { return }
         if webView.window != nil {
@@ -175,7 +112,7 @@ final class WebViewHolder: NSObject, ObservableObject {
             return
         }
         windowWaitRetries += 1
-        if windowWaitRetries > 40 { // ~2s
+        if windowWaitRetries > 40 {
             didStart = true
             performLoad(url: url)
             return
@@ -186,7 +123,7 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     private func performLoad(url: URL) {
-        loadError = nil  // [T-ios-webview-error-ui] clear stale error on (re)load
+        loadError = nil
         if pendingLocalFile {
             loadLocalFileBypassingCache(url)
         } else {
@@ -194,8 +131,7 @@ final class WebViewHolder: NSObject, ObservableObject {
         }
     }
 
-    /// [T-ios-webview-error-ui] Retry the URL that failed (or reload current).
-    /// Used by the error overlay's "Try Again".
+    /// Retry the URL that failed (or reload current).
     func retryFailedLoad() {
         loadError = nil
         if let failed = pendingURL {
@@ -206,16 +142,6 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     /// Load a local file while bypassing WebKit's cache.
-    ///
-    /// [T-ios-file-preview-stale-cache] When the agent rewrites a file in place
-    /// (e.g. `pull_exec.py`, or an HTML report regenerated several times), the
-    /// on-disk bytes change but the file:// URL string does not. WKWebView with a
-    /// shared process pool + the persistent `.default()` website data store
-    /// (see init) serves the previously cached body for that same file:// URL, so
-    /// re-opening the preview shows an earlier version. `loadFileURL` offers no
-    /// cache-policy control, so use `loadFileRequest` with
-    /// `.reloadIgnoringLocalCacheData` to force WebKit to re-read the file from
-    /// disk every time the preview is presented. Available iOS 15+.
     private func loadLocalFileBypassingCache(_ url: URL) {
         let readAccess = url.deletingLastPathComponent()
         if #available(iOS 15.0, *) {
@@ -230,10 +156,7 @@ final class WebViewHolder: NSObject, ObservableObject {
     func reload() { loadError = nil; webView.reload() }
     func stopLoading() { webView.stopLoading() }
 
-    /// Toggle desktop-mode UA for this preview session only. Does not touch
-    /// UserDefaults — the next time the preview is opened it returns to the
-    /// user's configured Browser Settings profile. Reloads the page so the
-    /// server-side UA sniffing actually re-runs.
+    /// Toggle desktop-mode UA for this preview session only.
     func setDesktopMode(_ enabled: Bool) {
         if enabled {
             webView.customUserAgent = UserAgentProfile.desktopSafari.userAgentString
@@ -258,8 +181,7 @@ final class WebViewHolder: NSObject, ObservableObject {
 // MARK: - window.print() bridge
 
 extension WebViewHolder {
-    /// Present the system print dialog for the current page. Called both by
-    /// the JS `window.print()` bridge and the preview "More" menu's Print item.
+    /// Present the system print dialog for the current page.
     func printPage() {
         PrintHelper.printWebView(webView, jobName: pageTitle)
     }
@@ -276,25 +198,18 @@ extension WebViewHolder: WKScriptMessageHandler {
 // MARK: - Shared "More" menu
 
 /// The "..." menu shared between the sheet and fullscreen previews.
-/// `url` is the original tap target (used for share / open-in-Safari /
-/// copy-link). `desktopMode` is a per-preview toggle; flipping it calls
-/// `holder.setDesktopMode(...)` and reloads.
 struct WebPreviewMoreMenu: View {
     let url: URL
     @ObservedObject var holder: WebViewHolder
     let allowOpenInSafari: Bool
     @Binding var desktopMode: Bool
     @Binding var showShareSheet: Bool
-    /// When non-nil, the menu shows an "Expand" entry that calls this. Sheet
-    /// preview wires it up; fullscreen passes nil so the entry is hidden.
+    /// When non-nil, the menu shows an "Expand" entry that calls this.
     var onExpand: (() -> Void)? = nil
-    /// Inverse of `onExpand` — fullscreen preview wires it up to return to
-    /// the sheet presentation. Sheet preview passes nil.
+    /// Inverse of `onExpand` - fullscreen preview wires it up to return to the sheet presentation.
     var onCollapse: (() -> Void)? = nil
-    /// Only the psyche:// HTML preview wires this up — it triggers the
-    /// existing `WebAppAddToHomeSheet` flow. http(s) previews pass nil so
-    /// the entry is hidden (Safari shortcut sheets aren't reachable from
-    /// inside our app anyway).
+    /// Only the psyche:// HTML preview wires this up - it triggers the existing `WebAppAddToHomeSheet`
+    /// flow.
     var onAddToHomeScreen: (() -> Void)? = nil
 
     var body: some View {
@@ -388,11 +303,6 @@ extension WebViewHolder: WKNavigationDelegate {
         decisionHandler(.allow)
     }
 
-    // [T-ios-webview-error-ui] Surface load failures as a Safari-style overlay
-    // instead of a blank page. `didFailProvisionalNavigation` covers the
-    // common ones the user reported (DNS not found, host unreachable, offline,
-    // timeout — the server response never arrives); `didFail` covers failures
-    // after a response started. A real load starting/finishing clears it.
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if loadError != nil { loadError = nil }
     }
@@ -414,21 +324,7 @@ extension WebViewHolder: WKNavigationDelegate {
 
 // MARK: - JS dialogs (alert / confirm / prompt)
 
-/// [T-ios-js-dialogs-256] Presents real system dialogs for the page's
-/// `alert()` / `confirm()` / `prompt()`.
-///
-/// Two rules govern every method here, because breaking either is worse than
-/// the bug being fixed:
-///
-///  1. **The completion handler must be called exactly once.** WebKit traps on
-///     a second call, and never calling it leaves the page's JS suspended
-///     forever. Each handler is therefore wrapped in `DialogReply`, which
-///     collapses repeat calls — a real hazard, since a UIAlertController can
-///     be dismissed out from under us (sheet closing, scene backgrounding)
-///     while its actions are still live.
-///  2. **A dialog that cannot be presented must still answer.** If there is no
-///     view controller to present from, we reply with the same default the
-///     no-delegate behaviour used, rather than stranding the page.
+/// Presents real system dialogs for the page's `alert()` / `confirm()` / `prompt()`.
 extension WebViewHolder: WKUIDelegate {
     /// Single-shot wrapper around a WebKit completion handler.
     private final class DialogReply<T> {
@@ -444,11 +340,8 @@ extension WebViewHolder: WKUIDelegate {
         }
     }
 
-    /// The controller to present from: the one actually hosting this webview,
-    /// walked up to its topmost presented descendant. Anchoring on the webview
-    /// (rather than the key window's root) keeps the dialog attached to the
-    /// preview that raised it, which matters while the preview is itself a
-    /// sheet presented over the chat.
+    /// The controller to present from: the one actually hosting this webview, walked up to its topmost
+    /// presented descendant.
     private func dialogPresenter() -> UIViewController? {
         var responder: UIResponder? = webView
         var owner: UIViewController?
@@ -468,8 +361,7 @@ extension WebViewHolder: WKUIDelegate {
         return top
     }
 
-    /// Dialog title: the page title when there is one, else the host. Mirrors
-    /// what Safari shows, and tells the user which page is asking.
+    /// Dialog title: the page title when there is one, else the host.
     private var dialogTitle: String {
         if !pageTitle.isEmpty { return pageTitle }
         if let host = webView.url?.host, !host.isEmpty { return host }
@@ -524,8 +416,6 @@ extension WebViewHolder: WKUIDelegate {
             reply.send(nil)
         })
         alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { [weak alert] _ in
-            // JS distinguishes "" (user confirmed an empty box) from nil
-            // (cancelled), so an empty field must still come back as "".
             reply.send(alert?.textFields?.first?.text ?? "")
         })
         presenter.present(alert, animated: true)
@@ -541,30 +431,8 @@ struct ReusableWebView: UIViewRepresentable {
 
 // MARK: - Sheet dismiss arbitration (gesture layer, synchronous)
 
-/// [T-webview-preview-swipe-dismiss] Arbitrates the system sheet's
-/// interactive-dismiss pan against the WKWebView's page content AT THE GESTURE
-/// RECOGNITION LAYER — synchronously, in the same runloop, with no SwiftUI
-/// round-trip.
-///
-/// The earlier approach flipped `.interactiveDismissDisabled` through a
-/// `UILongPressGestureRecognizer → DispatchQueue.main.async → @State → SwiftUI
-/// diff → UISheetPresentationController` chain. That chain adds ≥1–2 runloop
-/// ticks of latency: on a FAST flick, the system dismiss pan crosses its
-/// recognition threshold and `.began`s before the flag reaches the sheet, and
-/// `interactiveDismissDisabled` cannot roll back an already-begun gesture — so
-/// the preview dismissed mid-drag. Slow drags happened to work only because the
-/// chain had time to settle first.
-///
-/// Instead: locate the sheet's dismiss pan and install ourselves as its
-/// delegate (chaining the original so system behavior is untouched for the
-/// cases we don't veto). In `gestureRecognizerShouldBegin(dismissPan)` we
-/// synchronously return `false` when the touch is inside the web content — the
-/// dismiss pan then fails to begin and the page owns the gesture. This decision
-/// happens the instant UIKit evaluates the pan, so a flick can't outrun it.
-///
-/// A pull-down that STARTS on the nav bar (outside the web view) is left to the
-/// original delegate → the sheet still dismisses there; the toolbar xmark and
-/// the "…" menu Close are unaffected.
+/// Arbitrates the system sheet's interactive-dismiss pan against the WKWebView's page content AT THE
+/// GESTURE RECOGNITION LAYER - synchronously, in the same runloop, with no SwiftUI round-trip.
 final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
     private weak var webView: WKWebView?
     private weak var dismissPan: UIPanGestureRecognizer?
@@ -577,8 +445,6 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
     }
 
     func detach() {
-        // Restore the system's own delegate so a reused presentation isn't left
-        // pointing at a torn-down arbiter.
         if let dismissPan, dismissPan.delegate === self {
             dismissPan.delegate = originalDelegate
         }
@@ -589,7 +455,6 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
     }
 
     /// The sheet's dismiss pan only exists once the presentation is on-window.
-    /// Poll a few frames (like WebViewHolder.startIfNeeded) until it appears.
     private func installIfPossible() {
         guard dismissPan == nil, let webView else { return }
         if let pan = Self.findSheetDismissPan(from: webView) {
@@ -599,18 +464,14 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
             return
         }
         retries += 1
-        if retries > 40 { return } // ~2s; give up quietly, .interactiveDismissDisabled fallback still armed
+        if retries > 40 { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             self?.installIfPossible()
         }
     }
 
-    /// Walk from the web view up to the window, collecting pan recognizers on
-    /// ancestor views, and pick the one owned by the sheet presentation
-    /// machinery. The dismiss pan lives on a presentation-container ancestor
-    /// (not on the web view or its scrollView) and its delegate/target is a
-    /// `UISheetPresentationController`-family object — identify by that class
-    /// name so we never grab the web view's own scroll/zoom pans.
+    /// Walk from the web view up to the window, collecting pan recognizers on ancestor views, and pick the
+    /// one owned by the sheet presentation machinery.
     private static func findSheetDismissPan(from webView: WKWebView) -> UIPanGestureRecognizer? {
         let scrollPan = webView.scrollView.panGestureRecognizer
         var node: UIView? = webView.superview
@@ -618,10 +479,6 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
             let hostName = String(describing: type(of: view))
             for gr in view.gestureRecognizers ?? [] {
                 guard let pan = gr as? UIPanGestureRecognizer, pan !== scrollPan else { continue }
-                // Identify the sheet dismiss pan by its delegate class (a
-                // UISheetPresentationController-family object), the recognizer's
-                // own debug description (carries its target class names), or the
-                // host view's class — all PUBLIC/safe reads, no fragile KVC.
                 let delegateName = pan.delegate.map { String(describing: type(of: $0)) } ?? ""
                 let panDesc = pan.description
                 let looksSheet =
@@ -639,15 +496,11 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === dismissPan, let webView {
-            // Synchronous veto: if the touch is inside the live web content,
-            // the page owns this gesture — don't let the sheet dismiss begin.
             let loc = gestureRecognizer.location(in: webView)
             if webView.bounds.contains(loc) {
                 return false
             }
         }
-        // Anything else (or a touch outside the web content, e.g. the nav bar):
-        // defer to the system's own decision.
         if let originalDelegate,
            originalDelegate.responds(to: #selector(UIGestureRecognizerDelegate.gestureRecognizerShouldBegin(_:))) {
             return originalDelegate.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
@@ -655,9 +508,6 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
         return true
     }
 
-    // Forward the other delegate callbacks the system relies on, so chaining
-    // our delegate in doesn't change the sheet pan's relationship with sibling
-    // recognizers (scroll views etc.).
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         originalDelegate?.gestureRecognizer?(gestureRecognizer, shouldRecognizeSimultaneouslyWith: other) ?? false
@@ -680,7 +530,6 @@ final class SheetDismissArbiter: NSObject, UIGestureRecognizerDelegate {
 }
 
 /// Installs a `SheetDismissArbiter` on the shared WKWebView's sheet dismiss pan.
-/// Zero-size overlay — purely a hook onto the presentation gesture layer.
 struct WebViewDismissArbiterGate: UIViewRepresentable {
     let webView: WKWebView
 
@@ -702,11 +551,7 @@ struct WebViewDismissArbiterGate: UIViewRepresentable {
 
 // MARK: - Safari-style Full-Screen Web Preview
 
-/// Pure immersive fullscreen preview — no chrome at all. The user enters
-/// this from the sheet preview's "..." menu (Fullscreen) and exits by
-/// swiping down from the top edge; the host swaps back to the sheet
-/// preview via `onCollapse` so all the menu actions (share, reload,
-/// desktop-mode, …) are reachable again.
+/// Pure immersive fullscreen preview - no chrome at all.
 struct PsycheSafariView: View {
     @StateObject private var holder: WebViewHolder
     let shareURL: URL
@@ -729,10 +574,6 @@ struct PsycheSafariView: View {
             ReusableWebView(webView: holder.webView)
                 .onAppear {
                     holder.startIfNeeded()
-                    // Immersive mode: take over the full screen, no
-                    // status-bar / home-indicator insets. The chat sheet
-                    // preview path shares the same WKWebView instance,
-                    // so flip the inset behavior back when we leave.
                     holder.webView.scrollView.contentInsetAdjustmentBehavior = .never
                     holder.webView.scrollView.automaticallyAdjustsScrollIndicatorInsets = false
                 }
@@ -742,20 +583,14 @@ struct PsycheSafariView: View {
                 }
                 .ignoresSafeArea()
 
-            // [T-ios-webview-error-ui] Error overlay over the blank web view.
             if let err = holder.loadError {
                 WebLoadErrorOverlay(error: err) { holder.retryFailedLoad() }
                     .ignoresSafeArea()
             }
 
-            // Always-on floating "…" menu button in the bottom-right
-            // corner. Doesn't toggle on accidental taps — the user has
-            // to deliberately hit the 44pt target. Menu carries the
-            // four immersive actions (exit fullscreen, reload, share,
-            // close).
             menuButton
                 .padding(.trailing, 18)
-                .padding(.bottom, 18) // clears the home-indicator gutter
+                .padding(.bottom, 18)
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
@@ -768,9 +603,6 @@ struct PsycheSafariView: View {
     @ViewBuilder
     private var menuButton: some View {
         Menu {
-            // Exit fullscreen — only meaningful when there's a sheet
-            // to return to. In standalone presentations this would
-            // duplicate Close, so we omit it.
             if onCollapse != nil {
                 Button {
                     exitFullscreen(returnToSheet: true)
@@ -819,13 +651,7 @@ struct PsycheSafariView: View {
 
     private func reload() {
         if let url = holder.webView.url ?? URL(string: shareURL.absoluteString) {
-            // For local files reload() can race when the resource was
-            // re-bundled out from under us; loadFileURL is the safer
-            // fallback that re-grants read-access too.
             if isLocalFile && url.isFileURL {
-                // [T-ios-file-preview-stale-cache] Bypass WebKit's cache so a
-                // manual Reload of an in-place-rewritten local file shows the
-                // current disk bytes, not the cached body.
                 if #available(iOS 15.0, *) {
                     var req = URLRequest(url: url)
                     req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -870,30 +696,16 @@ struct PsycheLinkPreviewView: View {
     var body: some View {
         NavigationStack {
             ReusableWebView(webView: holder.webView)
-                // [T-webview-preview-swipe-dismiss] Arbitrate the sheet's
-                // interactive-dismiss pan against page content at the gesture
-                // layer (synchronous, no SwiftUI round-trip) so a fast flick
-                // inside the content can't be hijacked into a dismiss.
                 .background(
                     WebViewDismissArbiterGate(webView: holder.webView)
                         .frame(width: 0, height: 0)
                 )
-                // [T-ios-webview-error-ui] Safari-style error overlay + Retry.
                 .overlay {
                     if let err = holder.loadError {
                         WebLoadErrorOverlay(error: err) { holder.retryFailedLoad() }
                     }
                 }
                 .onAppear { holder.startIfNeeded() }
-                // Only ignore the keyboard inset — keeping the top safe area
-                // so the NavigationStack's navigation bar reliably pushes
-                // page content down instead of floating over it. Used to be
-                // `.ignoresSafeArea()`: inside a `.sheet` that happened to
-                // work because the sheet chrome provided the inset anyway,
-                // but inside a `.fullScreenCover` (see ToolLiveSheet's
-                // `$linkPreviewURL` path) the full-screen hosting controller
-                // laid the web view out under the toolbar, so the ChatGPT
-                // header etc. ended up hidden behind our own toolbar.
                 .ignoresSafeArea(.keyboard)
                 .navigationTitle(holder.pageTitle.isEmpty ? (url.host ?? url.absoluteString) : holder.pageTitle)
                 .navigationBarTitleDisplayMode(.inline)
@@ -918,18 +730,8 @@ struct PsycheLinkPreviewView: View {
                 }
         }
         .presentationDetents([.large])
-        // [T-ios-html-preview-wide-sheet] Widen to a page-style sheet on
-        // iPad/Mac, reusing the shared modifier from AIChatView.swift. iPhone
-        // unaffected (presentationSizing is iOS18+ and .page only affects
-        // iPad/Mac form sheets).
         .modifier(WideSheetSizingModifier())
         .presentationDragIndicator(.hidden)
-        // [T-webview-preview-swipe-dismiss] Interactive-dismiss arbitration is
-        // now done at the gesture layer by WebViewDismissArbiterGate (above),
-        // which vetoes the sheet dismiss pan synchronously when the touch is on
-        // page content — fast flicks included. No `.interactiveDismissDisabled`
-        // binding here: that SwiftUI round-trip was too slow to catch a flick,
-        // and leaving dismiss enabled preserves nav-bar pull-down + xmark.
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .sheet(isPresented: $showShareSheet) {
             PsycheShareSheet(url: url)

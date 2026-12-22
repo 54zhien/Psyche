@@ -1,28 +1,4 @@
 #!/usr/bin/env swift
-// [T-psyche-symlink-placeholder-dir] issue #380 — MCP OAuth appeared to succeed
-// on the host while every guest call reported "not authorized".
-//
-// `/var/psyche/mcp-servers` is a SYMLINK the host maintains into its App Group.
-// The guest CLI used to run `mkdir -p /var/psyche/mcp-servers` unconditionally,
-// so whenever it ran before the host had (re)created the link it won the race and
-// left a real local directory shadowing the mount. From then on the host wrote
-// OAuth bridge files into the App Group that the sandbox could never read —
-// and both halves looked healthy in isolation.
-//
-// `ensurePsycheSymlinks` was supposed to heal that, but its recovery was
-// `try? fm.removeItem(at: hostPath)`: a directory that still held an
-// un-migrated entry survived, the error was swallowed, and the very next
-// `createSymbolicLink` failed for a reason logged somewhere else entirely.
-//
-// This pins the hardened recovery ladder, exercised against real directories in
-// a temp dir — the behaviour is filesystem behaviour, so it is tested as such
-// rather than mocked.
-//
-// Run: swift PsycheSymlinkPlaceholderTests.swift
-//
-// Convention: a bare `swift` script — `deps/libs/libish_emu.a` is device-arm64
-// only, so the app cannot link for the simulator. Section [5] greps the shipping
-// source so a rewrite fails here instead of silently passing a stale copy.
 import Foundation
 
 var failures = 0
@@ -43,8 +19,6 @@ func codeOnly(_ src: String) -> String {
 }
 
 // MARK: - Port: AIChatViewModel.forceRemovePlaceholderDirectory
-// Verbatim apart from the logger, which becomes a collector so the test can
-// assert on what an operator would actually see.
 
 final class LogSpy {
     var infos: [String] = []
@@ -116,8 +90,6 @@ do {
 
 print("\n▶️  2. a placeholder holding files is still removed")
 do {
-    // The guest's `mkdir -p` plus a log file is the real shape: mcp-cli.log gets
-    // created in the shadowing directory immediately.
     let d = makeDir("with-log", files: ["mcp-cli.log", "servers.json"])
     let spy = LogSpy()
     check("recovery succeeds", forceRemovePlaceholderDirectory(at: d, logger: spy, label: "/var/psyche/mcp-servers"))
@@ -126,7 +98,6 @@ do {
 
 print("\n▶️  3. a symlink can be created where the placeholder was")
 do {
-    // The whole point: recovery exists so this next step can succeed.
     let target = makeDir("real-appgroup")
     let link = root.appendingPathComponent("link-site")
     try? fm.createDirectory(at: link, withIntermediateDirectories: true)
@@ -144,8 +115,6 @@ do {
     check("…pointing at the App Group dir",
           link.resolvingSymlinksInPath().standardized.path == target.resolvingSymlinksInPath().standardized.path)
 
-    // A file written host-side is now visible through the guest-facing path —
-    // the bridge round trip #380 was missing.
     fm.createFile(atPath: target.appendingPathComponent("bridge.json").path,
                   contents: Data(#"{"access_token":"t"}"#.utf8))
     let viaLink = link.appendingPathComponent("bridge.json")
@@ -155,24 +124,17 @@ do {
 
 print("\n▶️  4. failure is reported, never silent")
 do {
-    // A directory that cannot be removed must return false so the caller skips
-    // the symlink step and logs the shadowing condition, rather than failing
-    // twice for reasons recorded in two different places.
     let d = makeDir("locked", files: ["a"])
-    // Make the PARENT read-only so neither the child delete nor rmdir can work.
     let parentAttrs = try? fm.attributesOfItem(atPath: root.path)
     try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
     let spy = LogSpy()
     let ok = forceRemovePlaceholderDirectory(at: d, logger: spy, label: "/var/psyche/mcp-servers")
-    // Restore immediately so the fixture can be cleaned up.
     if let p = parentAttrs?[.posixPermissions] {
         try? fm.setAttributes([.posixPermissions: p], ofItemAtPath: root.path)
     } else {
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
     }
     if ok {
-        // Running as a user that ignores the permission bits (root). Not a
-        // failure of the code — say so rather than asserting something untrue.
         print("  ⏭  parent-readonly case not reproducible here (removal still succeeded)")
     } else {
         check("returns false when the dir cannot be cleared", !ok)
@@ -194,8 +156,6 @@ do {
               off.contains("static func forceRemovePlaceholderDirectory("))
         check("…and the weak `try? removeItem` recovery is gone",
               !off.contains("try? fm.removeItem(at: hostPath)"))
-        // Must assert the helper is CALLED, not merely defined: an earlier version
-        // of this check passed while the call site was disabled.
         check("…and the real-dir branch actually calls it",
               off.contains("if !Self.forceRemovePlaceholderDirectory(at: hostPath, logger: logger, label: linuxDir) {"))
         check("…and a failed clear skips the symlink step",
@@ -207,7 +167,6 @@ do {
               mcp.contains("let readBack = try Data(contentsOf: url)"))
         check("…and the authorize path propagates the failure",
               mcp.contains("try Self.materializeBridge(server: server, oauth: oauth, tokens: stored)"))
-        // The guest must never pre-create the mount point.
         let liveMkdir = cli.components(separatedBy: "\n")
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
             .contains { $0.contains("mkdir") && $0.contains("/var/psyche/mcp-servers") }

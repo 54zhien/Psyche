@@ -1,15 +1,14 @@
 //
 //  HomeBotRows.swift
-//  Psyche - flat Home list rows (Bots + multi-Bot rooms), long-press context
-//  menus, and the shared empty-state card.
+//  Psyche
 //
 
 import SwiftUI
 
 // MARK: - Flat Row Shell
 
-/// Shared large-row layout for Bots and rooms: 72pt avatar, title + timestamp
-/// on the first line, preview below. No card chrome, dividers, or badges.
+/// Shared large-row layout for Bots and rooms: 72pt avatar, title + timestamp on the first line,
+/// preview below.
 private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
     let title: String
     let subtitle: String
@@ -188,9 +187,7 @@ struct HomeRoomListRow: View {
 
 // MARK: - Context Menus
 
-/// Long-press menu for a Bot. Marker rows are informational (disabled) so
-/// Chief / Private / Pinned / remote target status stays available without
-/// adding visual chrome to the flat row.
+/// Long-press menu for a Bot.
 struct HomeBotContextMenu: View {
     let bot: BotProfile
     var onEdit: (() -> Void)? = nil
@@ -250,8 +247,7 @@ struct HomeBotContextMenu: View {
     }
 }
 
-/// Long-press menu for a group room, including the star toggle shown in the
-/// top star area.
+/// Long-press menu for a group room, including the star toggle shown in the top star area.
 struct HomeRoomContextMenu: View {
     let room: BotRoom
     let onTogglePin: () -> Void

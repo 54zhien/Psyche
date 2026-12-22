@@ -311,9 +311,6 @@ check("isFinalAnswer rejects the registry's labelled fallback and the terminatio
 check("the final-answer test reads the child's own history",
       termSrc.contains("let hasFinal = Self.isFinalAnswer(resultText) && SubAgentTerminationRules.endsWithFinalTurn(shapes)"))
 
-// [T-subagent-timeout-reason] Only the runner's two budget cuts mark a stop
-// as a timeout; every other cancel (card Stop, parent Stop, agent_status
-// cancel) leaves the flag false and stays `cancelled`.
 let flagSetter = "child.helperStoppedForTimeout = true\n"
 check("the flag is set by exactly the two budget cuts",
       runner.components(separatedBy: flagSetter).count - 1 == 2

@@ -1,13 +1,6 @@
 //
 //  ChatStore+Tombstones.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, delete tombstones (resurrection guard): recording recent local
-//  deletes so an inbound merge cannot re-insert them, resurrecting a
-//  tombstoned session tree, and the parent / session-id lookups the sync dirty
-//  marks use.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -20,10 +13,9 @@ private let iCloudLogger = AppLogger(category: "iCloud")
 
 extension ChatStore {
     // MARK: - Recent-delete tombstones (resurrection guard)
-    // [T-icloud-deleted-session-resurrection]
 
-    /// Record that `sessionId` was just deleted locally, so an inbound merge
-    /// arriving before the cloud delete tombstone lands won't re-insert it.
+    /// Record that `sessionId` was just deleted locally, so an inbound merge arriving before the cloud
+    /// delete tombstone lands will not re-insert it.
     func recordDeletedSessionTombstone(_ sessionId: String, at: Date = Date()) {
         let sql = "INSERT OR REPLACE INTO deleted_session_tombstones (session_id, deleted_at) VALUES (?, ?)"
         var stmt: OpaquePointer?
@@ -34,9 +26,7 @@ extension ChatStore {
         _ = sqlite3_step(stmt)
     }
 
-    /// The timestamp `sessionId` was locally deleted, or nil if it has no
-    /// recent-delete tombstone. Inbound merges consult this to refuse
-    /// resurrecting a session/message/file that isn't newer than the deletion.
+    /// The timestamp `sessionId` was locally deleted, or nil if it has no recent-delete tombstone.
     func deletedSessionTombstone(_ sessionId: String) -> Date? {
         let sql = "SELECT deleted_at FROM deleted_session_tombstones WHERE session_id = ? LIMIT 1"
         var stmt: OpaquePointer?
@@ -47,22 +37,13 @@ extension ChatStore {
         return Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0))
     }
 
-    /// True when `sessionId` has a recent-delete tombstone at least as new as
-    /// `remoteUpdatedAt` — i.e. the inbound record is the just-deleted one
-    /// coming back, not a genuine newer re-create. The merge should refuse it.
-    /// A small slack absorbs server/client clock skew (the resurrected record's
-    /// updatedAt is the pre-deletion value, so it is always <= deletedAt in
-    /// practice; slack only guards against minor forward skew).
+    /// True when `sessionId` has a recent-delete tombstone at least as new as `remoteUpdatedAt` - i.e. the
+    /// inbound record is the just-deleted one coming back, not a genuine newer re-create.
     func isResurrectionOfDeleted(_ sessionId: String, remoteUpdatedAt: Date) -> Bool {
         guard let deletedAt = deletedSessionTombstone(sessionId) else { return false }
         return remoteUpdatedAt.timeIntervalSince1970 <= deletedAt.timeIntervalSince1970 + 5
     }
 
-    // [T-icloud-record-delete-resurrection] Generic per-record variant of the
-    // session tombstones above, for types whose op=delete propagates but whose
-    // inbound merge would re-insert a stale live record that fetchRecentV2
-    // pulled back before the cloud delete landed (Skill / EnvVarItem /
-    // CompactMarker). Written automatically by markDirty(op=delete).
 
     /// Record that record `id` of `type` was just deleted locally.
     func recordDeletedRecordTombstone(type: String, id: String, at: Date = Date()) {
@@ -88,19 +69,15 @@ extension ChatStore {
         return Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0))
     }
 
-    /// True when the inbound record is the just-deleted one coming back (its
-    /// remote timestamp is not newer than the local deletion, +5s skew slack)
-    /// rather than a genuine newer re-create. The merge should refuse it.
+    /// True when the inbound record is the just-deleted one coming back (its remote timestamp is not newer
+    /// than the local deletion, +5s skew slack) rather than a genuine newer re-create.
     func isRecentlyDeletedRecord(type: String, id: String, remoteUpdatedAt: Date) -> Bool {
         guard let deletedAt = deletedRecordTombstone(type: type, id: id) else { return false }
         return remoteUpdatedAt.timeIntervalSince1970 <= deletedAt.timeIntervalSince1970 + 5
     }
 
-    /// Set or clear the v2 soft-delete tombstone on a session row. Pass
-    /// `at = nil` to clear (after a resurrect cascade re-pushes the tree).
+    /// Set or clear the v2 soft-delete tombstone on a session row.
     func setSessionTombstone(sessionId: String, at: Date?) {
-        // PER-SESSION: the tombstone column is not consulted by the list query
-        // (see the note in listSessions), so this only marks the row dirty.
         invalidateSessionListCache(sessionId: sessionId)
         let sql = "UPDATE sessions SET remote_tombstoned_at = ? WHERE id = ?"
         var stmt: OpaquePointer?
@@ -115,8 +92,7 @@ extension ChatStore {
         _ = sqlite3_step(stmt)
     }
 
-    /// Returns the tombstone timestamp (or nil if not tombstoned / row
-    /// missing).
+    /// Returns the tombstone timestamp (or nil if not tombstoned / row missing).
     func sessionTombstone(sessionId: String) -> Date? {
         let sql = "SELECT remote_tombstoned_at FROM sessions WHERE id = ? LIMIT 1"
         var stmt: OpaquePointer?
@@ -128,7 +104,7 @@ extension ChatStore {
         return Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0))
     }
 
-    /// All currently-tombstoned session ids — diagnostic.
+    /// All currently-tombstoned session ids - diagnostic.
     func tombstonedSessionIds() -> [String] {
         let sql = "SELECT id FROM sessions WHERE remote_tombstoned_at IS NOT NULL"
         var stmt: OpaquePointer?
@@ -143,17 +119,12 @@ extension ChatStore {
         return ids
     }
 
-    /// Cascade-mark every record in a session's tree dirty (Session +
-    /// Messages + CompactMarkers) for v2 push, and clear the tombstone.
-    /// Called by `markDirty` whenever a tombstoned session takes a new
-    /// upsert. Doesn't hop actors — pure SQL inside the ChatStore actor.
-    /// Returns true if a cascade actually ran.
+    /// Cascade-mark every record in a session's tree dirty (Session + Messages + CompactMarkers) for v2
+    /// push, and clear the tombstone.
     @discardableResult
     func resurrectSessionTreeIfTombstoned(sessionId: String) -> Bool {
         guard sessionTombstone(sessionId: sessionId) != nil else { return false }
-        // 1. Session itself.
         markDirtyRowOnly(recordType: "SessionV2", recordId: sessionId)
-        // 2. Every message id in the session.
         let msgSql = "SELECT id FROM messages WHERE session_id = ?"
         var stmt: OpaquePointer?
         var msgCount = 0
@@ -168,24 +139,17 @@ extension ChatStore {
             }
         }
         sqlite3_finalize(stmt)
-        // 3. Every compact marker.
         let markers = compactMarkers(sessionId: sessionId)
         for m in markers {
             markDirtyRowOnly(recordType: "CompactMarkerV2", recordId: m.id)
         }
-        // 4. Every SessionFile under this session — scan the workspace
-        //    directory and mark each file's v2 dirty row. Mirrors v1's
-        //    scanAndMarkSessionFiles(sessionId:).
         let fileCount = scanAndMarkSessionFilesForResurrect(sessionId: sessionId)
-        // 5. Clear tombstone.
         setSessionTombstone(sessionId: sessionId, at: nil)
         iCloudLogger.info("[SyncConflict] resurrect cascade auto: sessionId=\(sessionId.prefix(8)) Session=1 Messages=\(msgCount) CompactMarkers=\(markers.count) SessionFiles=\(fileCount)")
         return true
     }
 
-    /// Resurrect-time SessionFile scanner. Walks the session's workspace
-    /// directory and writes a v2 dirty row for each file (composite key
-    /// = "sessionId:relativePath"). Returns the count.
+    /// Resurrect-time SessionFile scanner.
     private func scanAndMarkSessionFilesForResurrect(sessionId: String) -> Int {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
         let sessionDir = library.appendingPathComponent("PsycheChat/psyche/\(sessionId)")
@@ -204,8 +168,8 @@ extension ChatStore {
         return count
     }
 
-    /// Internal helper: write a v2 dirty row directly without scheduling
-    /// a send (the caller's outer markDirty already triggered it).
+    /// Internal helper: write a v2 dirty row directly without scheduling a send (the caller's outer
+    /// markDirty already triggered it).
     private func markDirtyRowOnly(recordType: String, recordId: String) {
         guard !syncZoneName.isEmpty else { return }
         let zoneName = syncZoneName
@@ -223,10 +187,8 @@ extension ChatStore {
         _ = sqlite3_step(stmt)
     }
 
-    /// Resolve the parent sessionId for a v1/v2 record being marked dirty,
-    /// when it falls under a session-scoped record type. Used by markDirty
-    /// to detect "this write belongs to a tombstoned session → cascade".
-    /// Returns nil for global / non-session-scoped types.
+    /// Resolve the parent sessionId for a v1/v2 record being marked dirty, when it falls under a
+    /// session-scoped record type.
     private func parentSessionId(forV1 recordType: String, recordId: String) -> String? {
         switch recordType {
         case "Session":
@@ -236,7 +198,6 @@ extension ChatStore {
         case "CompactMarker":
             return compactMarkerSessionId(id: recordId)
         case "SessionFile":
-            // SessionFile recordId is "sessionId:relativePath".
             let parts = recordId.split(separator: ":", maxSplits: 1)
             guard parts.count == 2 else { return nil }
             return String(parts[0])
@@ -245,8 +206,7 @@ extension ChatStore {
         }
     }
 
-    /// SessionId of the parent for a CompactMarker id. Light wrapper —
-    /// keeps the SQL away from callers.
+    /// SessionId of the parent for a CompactMarker id.
     private func compactMarkerSessionId(id: String) -> String? {
         let sql = "SELECT session_id FROM compact_markers WHERE id = ? LIMIT 1"
         var stmt: OpaquePointer?
@@ -258,8 +218,7 @@ extension ChatStore {
         return String(cString: cstr)
     }
 
-    /// Returns every locally-stored session id (for §3.6.0 scenario E
-    /// fullFetch reconciliation).
+    /// Returns every locally-stored session id (for §3.6.0 scenario E fullFetch reconciliation).
     func allSessionIds() -> [String] {
         let sql = "SELECT id FROM sessions"
         var stmt: OpaquePointer?

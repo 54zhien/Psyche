@@ -34,9 +34,8 @@ struct ToolLoopConfig {
     var unknownToolThreshold: Int
     var criticalThreshold: Int
     var globalCircuitBreakerThreshold: Int
-    /// [T-tool-title-reminder] Remind about a missing `tool_title` on the 1st,
-    /// (N+1)th, (2N+1)th… missing-title call: prompt the first time, then at
-    /// most once per N more, to keep the token cost negligible.
+    /// Remind about a missing `tool_title` on the 1st, (N+1)th, (2N+1)th… missing-title call: prompt the
+    /// first time, then at most once per N more, to keep the token cost negligible.
     var toolTitleReminderEvery: Int
 
     init(
@@ -47,11 +46,9 @@ struct ToolLoopConfig {
         globalCircuitBreakerThreshold: Int = 30,
         toolTitleReminderEvery: Int = 10
     ) {
-        // Auto-correct ordering so warning < critical < globalCircuitBreaker.
         let w = max(1, warningThreshold)
         let c = max(w + 1, criticalThreshold)
         let g = max(c + 1, globalCircuitBreakerThreshold)
-        // Ensure history window is large enough to hold the highest threshold.
         let h = max(historySize, g)
         self.warningThreshold = w
         self.criticalThreshold = c
@@ -67,14 +64,11 @@ struct ToolLoopConfig {
 final class ToolLoopDetector {
     private let config: ToolLoopConfig
     private var history: [ToolCallRecord] = []
-    /// Map<warningKey, lastBucket> — used to throttle repeated warnings to once per N triggers.
+    /// Map<warningKey, lastBucket> - used to throttle repeated warnings to once per N triggers.
     private var warningBuckets: [String: Int] = [:]
-    /// [T-tool-title-reminder] Cumulative count of titled tool calls that came
-    /// back without a `tool_title`. Cumulative, not windowed like `history`,
-    /// and cleared by `reset()` with everything else.
+    /// Cumulative count of titled tool calls that came back without a `tool_title`.
     private var missingTitleCount = 0
-    /// [T-loop-reminder-scheduled-exempt] 1 after a scheduled-task fire, until
-    /// the next recorded call consumes it. Never above 1, never below 0.
+    /// 1 after a scheduled-task fire, until the next recorded call consumes it.
     private var scheduledFireExemption = 0
     private let lock = NSLock()
 
@@ -82,15 +76,13 @@ final class ToolLoopDetector {
         self.config = config
     }
 
-    /// Called BEFORE tool execution. Returns critical when execution must be blocked.
-    /// Caller must short-circuit on `.critical` and inject the message as the tool result.
+    /// Called BEFORE tool execution.
     func check(toolName: String, params: [String: Any]) -> LoopCheckResult {
         lock.lock()
         defer { lock.unlock() }
 
         let argsHash = argsHashFor(toolName, params)
 
-        // Strategy 1: unknown_tool_repeat — highest priority.
         let unknownStreak = countUnknownStreakFromTail(toolName: toolName)
         if unknownStreak >= config.unknownToolThreshold {
             let msg = "[LOOP BLOCKED] CRITICAL: attempted unavailable tool '\(toolName)' \(unknownStreak) times. Stop retrying that missing tool and answer without it."
@@ -98,7 +90,6 @@ final class ToolLoopDetector {
             return LoopCheckResult(level: .critical, message: msg, warningKey: nil)
         }
 
-        // Strategy 2: global_circuit_breaker — backstop, runs before poll-specific check.
         let noProgressStreak = getNoProgressStreak(toolName: toolName, argsHash: argsHash)
         if noProgressStreak >= config.globalCircuitBreakerThreshold {
             let msg = "[LOOP BLOCKED] CRITICAL: \(toolName) has repeated identical no-progress outcomes \(noProgressStreak) times. Session execution blocked by global circuit breaker."
@@ -106,7 +97,6 @@ final class ToolLoopDetector {
             return LoopCheckResult(level: .critical, message: msg, warningKey: nil)
         }
 
-        // Strategy 3: known_poll_no_progress — dual threshold for known polling tools.
         if isPollTool(toolName, params) {
             if noProgressStreak >= config.criticalThreshold {
                 let msg = "[LOOP BLOCKED] CRITICAL: Called \(toolName) \(noProgressStreak) times with identical no-progress results. Session execution blocked."
@@ -123,7 +113,6 @@ final class ToolLoopDetector {
             }
         }
 
-        // Strategy 4: generic_repeat — non-poll tools, total occurrences (not necessarily contiguous).
         if !isPollTool(toolName, params) {
             let totalCount = history.reduce(0) { acc, r in
                 (r.toolName == toolName && r.argsHash == argsHash) ? acc + 1 : acc
@@ -141,9 +130,7 @@ final class ToolLoopDetector {
         return .pass
     }
 
-    /// Called AFTER tool execution. Records the call and back-fills resultHash.
-    /// Returns a warning result when post-hoc state crossed a warning threshold —
-    /// caller should append `result.message` to the tool output for the model to see.
+    /// Called AFTER tool execution.
     @discardableResult
     func record(
         toolName: String,
@@ -155,9 +142,6 @@ final class ToolLoopDetector {
         lock.lock()
         defer { lock.unlock() }
 
-        // [T-loop-reminder-scheduled-exempt] A scheduled fire's call is its
-        // expected repeat (the poll it exists to run): not counted, so fire
-        // after fire of the same command never adds up to a loop warning.
         if scheduledFireExemption > 0 {
             scheduledFireExemption -= 1
             logger.info("loop-detector: \(toolName) exempted (scheduled fire) — not counted")
@@ -178,8 +162,6 @@ final class ToolLoopDetector {
         )
         appendHistory(record)
 
-        // Re-evaluate post-hoc: if generic_repeat / poll_no_progress threshold is now hit,
-        // surface a warning so the caller can append it to this tool's result.
         if isPollTool(toolName, params) {
             let streak = getNoProgressStreak(toolName: toolName, argsHash: argsHash)
             if streak >= config.warningThreshold && streak < config.criticalThreshold {
@@ -214,31 +196,14 @@ final class ToolLoopDetector {
         scheduledFireExemption = 0
     }
 
-    /// [T-loop-reminder-scheduled-exempt] Called when a scheduled task (a
-    /// `psyche-scheduled` timer / loop) fires into this session. Polling on a
-    /// schedule repeats the same call by design — e.g. reading the iTerm2
-    /// screen every 2 minutes — and each fire used to add one identical call,
-    /// so ten fires raised "[LOOP WARNING] … identical arguments" (and enough
-    /// unchanged screens a no-progress block): a false positive that also
-    /// polluted the model's context.
-    ///
-    /// Decrements the repeat count by one per fire, floored at zero: the next
-    /// recorded call is not counted. The exemption does not stack, so fires
-    /// that make no tool call cannot bank credit for later user turns, and a
-    /// fire that runs away within itself is still caught from its second call.
+    /// Called when a scheduled task (a `psyche-scheduled` timer / loop) fires into this session.
     func exemptNextCallForScheduledFire() {
         lock.lock()
         defer { lock.unlock() }
         scheduledFireExemption = 1
     }
 
-    /// [T-tool-title-reminder] Called after a tool ran, next to `record(...)`.
-    /// Counts calls of a tool that declares `tool_title` but arrived without a
-    /// usable one, and returns the soft reminder when one is due: on the 1st,
-    /// 11th, 21st… missing-title call (`config.toolTitleReminderEvery`). The
-    /// caller appends it to the model-facing tool result exactly like a loop
-    /// warning. Same lock, same `warningBuckets` throttle, same `reset()`
-    /// lifecycle as the loop warnings — no separate per-session state.
+    /// Called after a tool ran, next to `record(...).
     func recordToolTitle(params: [String: Any], titleDeclared: Bool) -> String? {
         guard titleDeclared, ToolTitleReminder.isMissingTitle(params) else { return nil }
         lock.lock()
@@ -250,7 +215,7 @@ final class ToolLoopDetector {
         return ToolTitleReminder.text
     }
 
-    /// Test-only inspection. Not part of production callers.
+    /// Test-only inspection.
     func _historySnapshot() -> [ToolCallRecord] {
         lock.lock()
         defer { lock.unlock() }
@@ -267,7 +232,6 @@ final class ToolLoopDetector {
     }
 
     /// Throttle: emit a warning once per `warningThreshold` increments of currentCount.
-    /// Returns true if this call should emit; updates the bucket pointer.
     private func shouldEmitWarning(warningKey: String, currentCount: Int) -> Bool {
         let bucket = currentCount / config.warningThreshold
         if let last = warningBuckets[warningKey], last >= bucket { return false }
@@ -275,9 +239,8 @@ final class ToolLoopDetector {
         return true
     }
 
-    /// [T-tool-title-reminder] Like `shouldEmitWarning`, but first-hit based:
-    /// buckets are `(count - 1) / period`, so it fires on counts 1, period+1,
-    /// 2·period+1… (the loop warnings fire on the threshold itself, 10, 20…).
+    /// Like `shouldEmitWarning`, but first-hit based: buckets are `(count - 1) / period`, so it fires on
+    /// counts 1, period+1, 2·period+1… (the loop warnings fire on the threshold itself, 10, 20…).
     private func shouldEmitEvery(warningKey: String, count: Int, period: Int) -> Bool {
         let bucket = (count - 1) / max(1, period)
         if let last = warningBuckets[warningKey], last >= bucket { return false }
@@ -298,7 +261,7 @@ final class ToolLoopDetector {
         return str
     }
 
-    /// Recursively normalize so we never feed un-serializable types to JSONSerialization.
+    /// Recursively normalize so the implementation never feed un-serializable types to JSONSerialization.
     private func normalizeForStableJson(_ value: Any) -> Any {
         if let dict = value as? [String: Any] {
             var out: [String: Any] = [:]
@@ -312,7 +275,6 @@ final class ToolLoopDetector {
         if let s = value as? String { return s }
         if let n = value as? NSNumber { return n }
         if let b = value as? Bool { return b }
-        // Fallback: stringify unknown types so we still get a stable representation.
         return String(describing: value)
     }
 
@@ -321,9 +283,7 @@ final class ToolLoopDetector {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// UI/telemetry-only fields that the model freely varies (e.g. counter-suffixed
-    /// titles like "Read /etc/hostname #1") and which must NOT contribute to the
-    /// args hash — otherwise identical logical calls look unique to the detector.
+    /// UI/telemetry-only fields that the model freely varies.
     private static let argsHashIgnoredKeys: Set<String> = [
         "tool_title",
     ]
@@ -335,8 +295,6 @@ final class ToolLoopDetector {
     }
 
     /// Hash only the "did the world change" facets of a tool's outcome.
-    /// We strip volatile fields (timestamps, request IDs, elapsed, durations)
-    /// before hashing so that genuinely identical outcomes collapse to one hash.
     private func resultHashFor(result: String?, errorMessage: String?) -> String {
         if let err = errorMessage, !err.isEmpty {
             return sha256("ERR:\(stripVolatile(err))")
@@ -347,25 +305,21 @@ final class ToolLoopDetector {
 
     private func stripVolatile(_ s: String) -> String {
         var out = s
-        // Drop ISO 8601 timestamps: 2025-01-02T03:04:05(.123)?(Z|±HH:MM)?
         out = out.replacingOccurrences(
             of: #"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?"#,
             with: "<TS>",
             options: .regularExpression
         )
-        // Drop "elapsed: 1.234s" / "duration=1.2s" / "took 12ms" patterns.
         out = out.replacingOccurrences(
             of: #"(?i)\b(elapsed|duration|took)\b[^\d]{0,4}\d+(\.\d+)?\s?(ms|s)\b"#,
             with: "<DUR>",
             options: .regularExpression
         )
-        // Drop request id / call id style noise.
         out = out.replacingOccurrences(
             of: #"(?i)\b(request[_-]?id|call[_-]?id|trace[_-]?id)["']?\s*[:=]\s*["']?[A-Za-z0-9_-]+["']?"#,
             with: "<ID>",
             options: .regularExpression
         )
-        // Collapse whitespace runs so cosmetic re-flows don't change the hash.
         out = out.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -400,16 +354,13 @@ final class ToolLoopDetector {
         return false
     }
 
-    /// Walk the history backwards. For records that match (toolName, argsHash),
-    /// require `resultHash` to be identical and non-nil — once it changes, stop.
-    /// Records of unrelated tools are skipped (they neither contribute nor reset).
+    /// Walk the history backwards.
     private func getNoProgressStreak(toolName: String, argsHash: String) -> Int {
         var streak = 0
         var pinnedHash: String?
         for rec in history.reversed() {
             guard rec.toolName == toolName, rec.argsHash == argsHash else { continue }
             guard let rh = rec.resultHash else {
-                // Missing resultHash means we cannot prove no-progress; stop here.
                 break
             }
             if let pinned = pinnedHash {
@@ -419,14 +370,10 @@ final class ToolLoopDetector {
             }
             streak += 1
         }
-        // Predict the upcoming call: callers invoke `check(...)` before recording.
-        // Returning `streak` is the count of *prior* identical no-progress outcomes.
         return streak
     }
 
     /// Walk history backwards; count contiguous unknown-tool errors for `toolName`.
-    /// We rely on the historical record's `unknownToolName` matching `toolName`.
-    /// Returns the streak +1 to model "this is the (n+1)-th attempt about to fire".
     private func countUnknownStreakFromTail(toolName: String) -> Int {
         var streak = 0
         for rec in history.reversed() {
@@ -434,7 +381,6 @@ final class ToolLoopDetector {
                   rec.toolName == toolName else { break }
             streak += 1
         }
-        // The check() call models "if we let this fire, that would be the (streak+1)-th".
         return streak + 1
     }
 }

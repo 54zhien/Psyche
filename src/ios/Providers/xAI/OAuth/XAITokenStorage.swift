@@ -6,7 +6,7 @@ struct XAITokenStorage: Codable {
     let idToken: String?
     let expireDate: Date?
     let lastRefresh: Date?
-    /// Cached from OIDC discovery so refresh doesn't have to re-fetch each time.
+    /// Cached from OIDC discovery so refresh does not have to re-fetch each time.
     let tokenEndpoint: String?
     let email: String?
     let displayName: String?

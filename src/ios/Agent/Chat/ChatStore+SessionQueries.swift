@@ -1,13 +1,6 @@
 //
 //  ChatStore+SessionQueries.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, session reads and small updates: the metadata / message queries
-//  behind the agent's sessions tools (querySessionsMeta, searchMessages,
-//  loadMessagePage), counts, scheduled-fire messages, getSession, and model /
-//  title / pin updates.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -37,7 +30,6 @@ extension ChatStore {
         var doubleBindings: [(Int32, Double)] = []
         var bindIndex: Int32 = 1
 
-        // Filter by session IDs
         if let ids = sessionIds, !ids.isEmpty {
             let placeholders = ids.map { _ in "?" }.joined(separator: ",")
             conditions.append("s.id IN (\(placeholders))")
@@ -47,7 +39,6 @@ extension ChatStore {
             }
         }
 
-        // Filter by date range
         if let start = startDate {
             conditions.append("s.updated_at >= ?")
             doubleBindings.append((bindIndex, start.timeIntervalSince1970))
@@ -59,7 +50,6 @@ extension ChatStore {
             bindIndex += 1
         }
 
-        // Filter by keywords (AND: all keywords must match in title or message content)
         if let kws = keywords, !kws.isEmpty {
             for kw in kws {
                 let pattern = "%\(kw)%"
@@ -119,7 +109,8 @@ extension ChatStore {
         return results
     }
 
-    /// Search messages across sessions, returning up to `limit` matching messages with keyword-context snippets (max 600 chars each).
+    /// Search messages across sessions, returning up to `limit` matching messages with keyword-context
+    /// snippets (max 600 chars each).
     func searchMessages(sessionIds: [String]? = nil, keywords: [String], limit: Int = 50, startDate: Date? = nil, endDate: Date? = nil) -> [(sessionId: String, sessionTitle: String?, messageId: String, role: String, createdAt: Date, snippet: String)] {
         guard !keywords.isEmpty else { return [] }
 
@@ -128,11 +119,9 @@ extension ChatStore {
         var doubleBindings: [(Int32, Double)] = []
         var bindIndex: Int32 = 1
 
-        // First keyword for initial filter
         bindings.append((bindIndex, "%\(keywords[0])%"))
         bindIndex += 1
 
-        // Additional keyword conditions
         for kw in keywords.dropFirst() {
             conditions.append("m.parts_json LIKE ?")
             bindings.append((bindIndex, "%\(kw)%"))
@@ -148,7 +137,6 @@ extension ChatStore {
             }
         }
 
-        // Filter by date range
         if let start = startDate {
             conditions.append("m.created_at >= ?")
             doubleBindings.append((bindIndex, start.timeIntervalSince1970))
@@ -161,12 +149,6 @@ extension ChatStore {
         }
 
         let whereClause = conditions.joined(separator: " AND ")
-        // [T-search-cli-title] LEFT JOIN sessions so each hit can report its
-        // owning session's title to psyche-sessions-cli — otherwise the CLI
-        // user sees only session_id values and can't tell which conversation
-        // a hit belongs to. LEFT JOIN (not INNER) so a stray message whose
-        // session row is missing still surfaces with sessionTitle=nil rather
-        // than vanishing from the result set.
         let sql = """
             SELECT m.session_id, s.title, m.id, m.role, m.created_at, m.parts_json
             FROM messages m
@@ -186,7 +168,6 @@ extension ChatStore {
             for (idx, value) in doubleBindings {
                 sqlite3_bind_double(stmt, idx, value)
             }
-            // Over-fetch to compensate for rows filtered out due to empty text extraction
             sqlite3_bind_int(stmt, bindIndex, Int32(limit * 3))
 
             while sqlite3_step(stmt) == SQLITE_ROW {
@@ -202,7 +183,6 @@ extension ChatStore {
                 let partsJSON = String(cString: sqlite3_column_text(stmt, 5))
 
                 let fullText = extractTextFromPartsJSON(partsJSON) ?? ""
-                // Skip messages where keyword matched in non-text parts (tool_use JSON, etc.)
                 guard !fullText.isEmpty else { continue }
                 let snippet = Self.keywordSnippet(from: fullText, keywords: keywords, maxLength: 600)
                 guard !snippet.isEmpty else { continue }
@@ -220,7 +200,6 @@ extension ChatStore {
         guard !text.isEmpty else { return "" }
         let lower = text.lowercased()
 
-        // Find earliest keyword match position
         var earliest = text.count
         for kw in keywords {
             if let range = lower.range(of: kw.lowercased()) {
@@ -230,11 +209,9 @@ extension ChatStore {
         }
 
         if earliest == text.count {
-            // No match found in extracted text, return head
             return String(text.prefix(maxLength))
         }
 
-        // Center snippet around the match
         let halfWindow = maxLength / 2
         let start = max(0, earliest - halfWindow)
         let startIdx = text.index(text.startIndex, offsetBy: start)
@@ -245,26 +222,11 @@ extension ChatStore {
         return snippet
     }
 
-    /// Load a page of messages for a session, ordered by sort_order ASC.
-    /// `maxChars` caps each message's text length; if truncated, `truncated`
-    /// is true so callers can append a sentinel like "…[truncated]".
-    /// [T-sessions-cli-messages-date-filter] (GH#200) `startDate`/`endDate` are
-    /// an inclusive `created_at` range, mirroring `searchMessages` above (which
-    /// already supported it — only this messages path did not, so the CLI's
-    /// documented `--start/--end` silently returned the whole session).
-    /// Both default to nil, so every existing caller keeps its behavior.
-    ///
-    /// [T-sessions-cli-tool-calls] `includeTools` also decodes each message's
-    /// tool_use / tool_result parts UNSUMMARIZED into `toolUses` /
-    /// `toolResults`. `text` is unchanged either way (it still carries the
-    /// one-line tool summary for tool-only messages), so existing callers see
-    /// exactly the same fields; the arrays are empty when the flag is off.
+    /// Load a page of messages for a session, ordered by sort_order ASC. `maxChars` caps each message's
+    /// text length; if truncated, `truncated` is true so callers can append a sentinel like "…[truncated]".
     func loadMessagePage(sessionId: String, offset: Int = 0, limit: Int = 20, maxChars: Int = 1000,
                          startDate: Date? = nil, endDate: Date? = nil,
                          includeTools: Bool = false) -> [(messageId: String, role: String, createdAt: Date, text: String, truncated: Bool, toolUses: [ToolUse], toolResults: [ToolResult])] {
-        // Date predicates are appended BEFORE the LIMIT/OFFSET binds, so the
-        // bind indices shift — hence the running `bindIndex` instead of the
-        // previous hardcoded 1/2/3.
         var conditions = ["session_id = ?"]
         var doubleBindings: [(Int32, Double)] = []
         var bindIndex: Int32 = 2
@@ -301,12 +263,6 @@ extension ChatStore {
                 let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
                 let partsJSON = String(cString: sqlite3_column_text(stmt, 3))
 
-                // [T-sessions-cli-truncate] Must NOT go through
-                // extractTextFromPartsJSON — that's the session-LIST preview
-                // helper: it hard-caps at 100 chars, keeps only the FIRST text
-                // part, and strips markdown, so the CLI's documented 1000 /
-                // 50000 (--full) caps never applied and every exported message
-                // came out as a 100-char preview.
                 let fullText = extractFullTextFromPartsJSON(partsJSON) ?? ""
                 guard !fullText.isEmpty else { continue }
                 let truncated = fullText.count > maxChars
@@ -335,12 +291,6 @@ extension ChatStore {
     }
 
     /// Get total message count for a session.
-    ///
-    /// [T-sessions-cli-messages-date-filter] (GH#200) Takes the same optional
-    /// range as `loadMessagePage` so a filtered query reports the count WITHIN
-    /// the range. Without this the CLI would page against a `total` describing
-    /// the whole session — the caller would think there were more pages of
-    /// in-range messages than exist. Both default to nil (unfiltered).
     func messageCount(sessionId: String, startDate: Date? = nil, endDate: Date? = nil) -> Int {
         var conditions = ["session_id = ?"]
         var doubleBindings: [(Int32, Double)] = []
@@ -371,13 +321,8 @@ extension ChatStore {
         return count
     }
 
-    /// [T-scheduled-task-detail] Every persisted fire of a scheduled job, in
-    /// any session: the user rows whose text is that job's
+    /// Every persisted fire of a scheduled job, in any session: the user rows whose text is that job's
     /// `<agent_callback kind="scheduled" … job="<jobId>" …>` envelope.
-    /// Covers follow-up fires (the same chat) and new-session fires (one
-    /// session per fire). Rerun fires write no envelope and are not found here.
-    /// The LIKE pre-filter is on the job's UUID; each hit is then parsed and
-    /// kept only if its envelope really names this job. Newest first.
     func scheduledFireMessages(jobId: String, limit: Int = 500)
         -> [(sessionId: String, messageId: String, createdAt: Date, text: String)] {
         guard !jobId.isEmpty else { return [] }
@@ -392,8 +337,6 @@ extension ChatStore {
             sqlite3_finalize(stmt)
             return []
         }
-        // SQLITE_TRANSIENT: SQLite copies the pattern, so the temporary
-        // NSString backing it may go away before the statement steps.
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         sqlite3_bind_text(stmt, 1, "%\(AgentCallback.tag)%", -1, transient)
         sqlite3_bind_text(stmt, 2, "%\(jobId)%", -1, transient)
@@ -417,8 +360,6 @@ extension ChatStore {
     }
 
     func getSession(_ id: String) -> ChatSession? {
-        // WP-1: bot_id / segment_index / is_archived_segment are appended at
-        // indices 11..13 so every existing index above stays put.
         let sql = "SELECT id, title, model_id, created_at, updated_at, category, source, pinned_at, folder_id, parent_session_id, parent_tool_use_id, bot_id, segment_index, is_archived_segment FROM sessions WHERE id = ?"
         var stmt: OpaquePointer?
         var session: ChatSession?
@@ -437,8 +378,6 @@ extension ChatStore {
                 let folderId = sqlite3_column_text(stmt, 8).map { String(cString: $0) }
                 let parentSessionId = sqlite3_column_text(stmt, 9).map { String(cString: $0) }
                 let parentToolUseId = sqlite3_column_text(stmt, 10).map { String(cString: $0) }
-                // Safe readers for the nullable bot_id TEXT column — never a
-                // bare `String(cString:)` on a pointer SQLite may return NULL.
                 let botId = Self.colTextOpt(stmt, 11)
                 let segmentIndex: Int? = (botId != nil && sqlite3_column_type(stmt, 12) != SQLITE_NULL)
                     ? Int(sqlite3_column_int64(stmt, 12)) : nil
@@ -463,8 +402,6 @@ extension ChatStore {
     }
 
     func updateSessionModelId(_ id: String, modelId: String) {
-        // PER-SESSION: changes one row's displayed model. Row set and order
-        // (updated_at) are untouched.
         invalidateSessionListCache(sessionId: id)
         let sql = "UPDATE sessions SET model_id = ? WHERE id = ?"
         var stmt: OpaquePointer?
@@ -477,9 +414,6 @@ extension ChatStore {
     }
 
     func updateSessionTitle(_ id: String, title: String, category: String? = nil) {
-        // PER-SESSION: title/category are this row's own fields. It also bumps
-        // updated_at, which reorders — the incremental patch re-sorts, so that
-        // is expressible without a full rebuild.
         invalidateSessionListCache(sessionId: id)
         let sql = "UPDATE sessions SET title = ?, category = COALESCE(?, category), updated_at = ? WHERE id = ?"
         var stmt: OpaquePointer?
@@ -495,12 +429,10 @@ extension ChatStore {
         NotificationCenter.default.post(name: .sessionDidUpdate, object: id)
     }
 
-    /// Toggle pin state for a session. Returns the new pinned state.
+    /// Toggle pin state for a session.
     @discardableResult
     func toggleSessionPin(_ id: String) -> Bool {
-        // FULL: pinning changes the sidebar's ordering rules, not just a field.
         invalidateSessionListCache()
-        // Check current pin state
         var isPinned = false
         let checkSql = "SELECT pinned_at FROM sessions WHERE id = ?"
         var checkStmt: OpaquePointer?

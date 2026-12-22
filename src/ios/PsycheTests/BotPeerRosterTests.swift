@@ -1,6 +1,6 @@
 //
 //  BotPeerRosterTests.swift
-//  PsycheTests - P2-1 BotPeerRoster, BotManagementTools & Prompt Cache Stability Tests
+//  Psyche
 //
 
 import XCTest

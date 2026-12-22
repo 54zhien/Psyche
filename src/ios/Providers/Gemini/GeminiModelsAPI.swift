@@ -15,30 +15,15 @@ enum GeminiModelsAPI {
         }
 
         let modelsURL = customBaseURL.map { base -> String in
-            // Trim trailing slashes to detect a /models suffix reliably.
             var trimmed = base
             while trimmed.hasSuffix("/") { trimmed.removeLast() }
             return trimmed.hasSuffix("/models") ? trimmed : URLBuilding.join(trimmed, "/models")
         } ?? defaultBaseURL
-        // [T-ios-gemini-baseurl-force-unwrap] `modelsURL` is built from the user's
-        // editable Base URL, so it is untrusted input and MUST NOT be force-unwrapped.
-        // A single space, full-width punctuation, or an invisible bidi character
-        // (all easy to introduce by pasting or via an IME) makes URLComponents
-        // return nil, and the trap crashed the app at LAUNCH, because
-        // autoRefreshModels runs on startup — an unrecoverable boot loop that the
-        // user cannot escape from inside the app.
-        //
-        // Throwing matches what OpenAIModelsAPI/AnthropicModelsAPI already do for
-        // the same input; only this path was still force-unwrapping. The refresh
-        // then fails softly and the existing model list is kept.
         guard var components = URLComponents(string: modelsURL) else {
             throw LLMError.providerError(message: "Invalid Gemini base URL: \(modelsURL)")
         }
         components.queryItems = [URLQueryItem(name: "key", value: apiKey)]
 
-        // Also guarded: `components.url` is a SECOND failure point. Percent-encoding
-        // rules differ between the parser and the serializer, so a string that parsed
-        // fine can still fail to reassemble once query items are attached.
         guard let url = components.url else {
             throw LLMError.providerError(message: "Invalid Gemini base URL: \(modelsURL)")
         }
@@ -57,13 +42,10 @@ enum GeminiModelsAPI {
         }
 
         let modelsURL = customBaseURL.map { base -> String in
-            // Trim trailing slashes to detect a /models suffix reliably.
             var trimmed = base
             while trimmed.hasSuffix("/") { trimmed.removeLast() }
             return trimmed.hasSuffix("/models") ? trimmed : URLBuilding.join(trimmed, "/models")
         } ?? defaultBaseURL
-        // [T-ios-gemini-baseurl-force-unwrap] Same untrusted `customBaseURL` as the
-        // API-key path above — the OAuth variant crashed identically.
         guard let url = URL(string: modelsURL) else {
             throw LLMError.providerError(message: "Invalid Gemini base URL: \(modelsURL)")
         }
@@ -71,24 +53,18 @@ enum GeminiModelsAPI {
         request.httpMethod = "GET"
         request.setValue("Bearer \(oauthToken)", forHTTPHeaderField: "Authorization")
         logger.info("Fetching Gemini models (OAuth auth)")
-        // [T-log-redaction] Length only - never a token prefix.
         logger.debug("OAuth token \(LogRedaction.secret(oauthToken))")
         do {
             let models = try await performFetch(request)
             GeminiModelsCache.save(models, credential: oauthToken)
             return models
         } catch {
-            // Standard API returns 403 for OAuth clients without generative-language scope.
-            // Fall back to built-in model list.
             logger.warning("Standard models API failed for OAuth: \(error.localizedDescription). Using built-in list.")
             return ModelsDevAPI.enrichModels(LLMModel.allGemini)
         }
     }
 
     /// Fetch models for OAuth users.
-    /// Cloud Code Assist has no listModels endpoint and the standard API returns 403 for
-    /// this OAuth client (insufficient scopes), so we return the built-in model list directly.
-    /// When a custom base URL is set, attempt a real fetch before falling back.
     static func fetchModels(oauthToken: String, gcpProjectID: String, customBaseURL: String? = nil) async throws -> [LLMModel] {
         if let customBaseURL, !customBaseURL.isEmpty {
             logger.info("OAuth + Cloud Code: custom base URL set, attempting real fetch")
@@ -99,7 +75,6 @@ enum GeminiModelsAPI {
     }
 
     private static func performFetch(_ request: URLRequest) async throws -> [LLMModel] {
-        // Redact API key from logged URL
         let logURL: String
         if let url = request.url, var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             let redacted = comps.queryItems?.map { item in
@@ -141,12 +116,10 @@ enum GeminiModelsAPI {
         }
 
         let models = modelsArray.compactMap { item -> LLMModel? in
-            // name format: "models/gemini-2.5-flash"
             guard let fullName = item["name"] as? String else { return nil }
             let id = fullName.replacingOccurrences(of: "models/", with: "")
             let displayName = item["displayName"] as? String ?? id
 
-            // Filter to chat-capable models only
             guard let methods = item["supportedGenerationMethods"] as? [String],
                   methods.contains("generateContent") else { return nil }
 

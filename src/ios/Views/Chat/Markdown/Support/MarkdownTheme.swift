@@ -1,22 +1,6 @@
 //
 //  MarkdownTheme.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Visual vocabulary of rendered markdown.
-//
-//  - NSAttributedString.Key extensions: attributes the renderer writes and
-//    PsycheLayoutManager / the text view read back (inline code background and
-//    text, blockquote depth).
-//  - psycheInlineCodeBackgroundColor: the single source of the inline-code pill
-//    colour, shared by the theme, PsycheLayoutManager (the paint site) and table
-//    cells, so they cannot drift apart.
-//  - SelectableMarkdownTheme: UIKit mirror of the `.psycheChat` MarkdownUI theme
-//    (fonts, colours, spacing). Attachments keep a copy of the theme they were
-//    rendered with.
-//  - renderMarkdownBlocks: one-shot render for callers outside the view, e.g.
-//    AIChatViewModel caching the attributed string of a finished message.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -36,7 +20,7 @@ extension NSAttributedString.Key {
 
 // MARK: - SelectableMarkdownTheme
 
-/// [T-inline-code-dark-bg-ios] Shared by the theme, layout manager, and table cells.
+/// Shared by the theme, layout manager, and table cells.
 let psycheInlineCodeBackgroundColor = PsycheUIColors.bgInlineCode
 
 /// Mirrors the `.psycheChat` MarkdownUI theme using UIKit types.
@@ -70,18 +54,15 @@ struct SelectableMarkdownTheme {
         case 3: size = baseFontSize * 1.15; weight = .semibold
         case 5: size = baseFontSize * 0.875; weight = .semibold
         case 6: size = baseFontSize * 0.85; weight = .semibold
-        default: size = baseFontSize; weight = .semibold // H4 and fallback
+        default: size = baseFontSize; weight = .semibold
         }
         return .systemFont(ofSize: size, weight: weight)
     }
 
     var inlineCodeFont: UIFont { inlineCodeFont(matching: nil) }
 
-    /// [T-md-inline-code-context-font] Inline code sized RELATIVE to the text
-    /// it sits in — 0.845× the CONTEXT font, the exact ratio body text has
-    /// always used (0.845 × baseFontSize), so paragraph rendering is
-    /// unchanged while a code span inside an H1/H2 scales with the heading
-    /// instead of rendering at body size and reading sunken/undersized.
+    /// Inline code sized RELATIVE to the text it sits in - 0.845× the CONTEXT font, the exact ratio body
+    /// text has always used (0.845 × baseFontSize).
     func inlineCodeFont(matching contextFont: UIFont?) -> UIFont {
         let size = (contextFont?.pointSize ?? baseFontSize) * 0.845
         if let menlo = UIFont(name: "Menlo", size: size) {
@@ -99,7 +80,6 @@ struct SelectableMarkdownTheme {
 }
 
 /// Renders markdown blocks into an NSAttributedString using a fresh MarkdownNSRenderer.
-/// Intended for one-shot rendering of completed messages (e.g. caching in AIChatViewModel).
 @MainActor
 func renderMarkdownBlocks(_ blocks: [BlockNode]) -> NSAttributedString {
     let renderer = MarkdownNSRenderer(baseFontSize: FontSettings.shared.scaledMessage(16.5))

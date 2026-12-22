@@ -1,14 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// Sub Agent roster rules and model resolution. [T-sub-agents-v1]
-///
-/// `SubAgentModelResolver.resolve` needs a live AIChatViewModel and store, so
-/// what is pinned here are the pure pieces it is built from: the roster rules,
-/// and the inputs that decide which of its two branches (pinned / inherited)
-/// runs. What these cover is what cannot be seen on a screenshot — that synced
-/// garbage cannot break startup, and that the retired primary/sub tier names
-/// are gone rather than lingering as vestigial values.
+/// Sub Agent roster rules and model resolution.
 final class SubAgentDefinitionTests: XCTestCase {
 
     private func custom(_ name: String, order: Int = 1, group: String? = nil) -> SubAgentDefinition {
@@ -33,8 +26,8 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertEqual(out.map(\.name).dropFirst(), ["Translator", "Reviewer"])
     }
 
-    /// A synced roster can carry the built-in anywhere in the array; it is
-    /// pinned to the front rather than left where its sortOrder put it.
+    /// A synced roster can carry the built-in anywhere in the array; it is pinned to the front rather than
+    /// left where its sortOrder put it.
     func testBuiltInIsPulledToTheFront() {
         var builtIn = SubAgentDefinition.makeBuiltIn()
         builtIn.sortOrder = 7
@@ -43,8 +36,8 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertEqual(out[0].sortOrder, 0)
     }
 
-    /// `isBuiltIn` drives "cannot delete" in the UI, so a custom row that
-    /// asserts it (hand-edited or from a hostile peer) must not be honoured.
+    /// `isBuiltIn` drives "cannot delete" in the UI, so a custom row that asserts it (hand-edited or from a
+    /// hostile peer) must not be honoured.
     func testCustomEntryCannotClaimBuiltInIdentity() {
         let impostor = SubAgentDefinition(id: "x", name: "Impostor", description: "d", isBuiltIn: true)
         let out = SubAgentRoster.normalize([impostor])
@@ -100,8 +93,8 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertEqual(SubAgentRoster.resolve(name: "  TRANSLATOR  ", in: roster)?.name, "Translator")
     }
 
-    /// An unknown name must be reported, never silently run as the built-in —
-    /// that is what makes the `unknown_agent` rejection possible.
+    /// An unknown name must be reported, never silently run as the built-in - that is what makes the
+    /// `unknown_agent` rejection possible.
     func testUnknownNameResolvesToNil() {
         let roster = SubAgentRoster.normalize([custom("Translator")])
         XCTAssertNil(SubAgentRoster.resolve(name: "Nonexistent", in: roster))
@@ -118,9 +111,8 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertEqual(back, original)
     }
 
-    /// [T-subagent-own-store] The roster's own file decodes to a valid roster
-    /// even when it is absent or malformed — this runs on data that may have
-    /// arrived over iCloud from a newer build, and must never block startup.
+    /// The roster's own file decodes to a valid roster even when it is absent or malformed - this runs on
+    /// data that may have arrived over iCloud from a newer build, and must never block startup.
     func testAbsentRosterNormalizesToBuiltInOnly() throws {
         let roster = SubAgentRoster.normalize([])
         XCTAssertEqual(roster.count, 1)
@@ -137,13 +129,7 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertEqual(roster[0].id, SubAgentDefinition.builtInId)
     }
 
-    /// [T-subagent-own-store] The roster array round-trips through the exact
-    /// encode/decode pair `SubAgentStore` persists with. This is the round-trip
-    /// that was structurally broken while sub agents rode inside ProviderConfig:
-    /// `save()` wrote them to provider-config.json, but the v3 SQLite mirror had
-    /// no sub-agent table, and the launch path rebuilt `config` from that mirror
-    /// — so the complete copy was overwritten by the lossy one and every custom
-    /// agent silently collapsed to just the built-in.
+    /// The roster array round-trips through the exact encode/decode pair `SubAgentStore` persists with.
     func testRosterFileRoundTripPreservesCustomAgents() throws {
         let roster = SubAgentRoster.normalize([
             SubAgentDefinition(id: "a1", name: "coding-agent", description: "Writes code",
@@ -165,8 +151,8 @@ final class SubAgentDefinitionTests: XCTestCase {
 
     // MARK: - Model origin
 
-    /// [T-sub-agents-v1] The tier mechanism is gone: a sub agent's model comes
-    /// only from its own definition, so there are exactly two origins.
+    /// The tier mechanism is gone: a sub agent's model comes only from its own definition, so there are
+    /// exactly two origins.
     func testModelOriginRawValues() {
         XCTAssertEqual(HelperModelOrigin.pinned.rawValue, "pinned")
         XCTAssertEqual(HelperModelOrigin.inherited.rawValue, "inherited")
@@ -177,15 +163,13 @@ final class SubAgentDefinitionTests: XCTestCase {
     }
 
     /// A definition with no pinned group inherits; one with a group is pinned.
-    /// (The resolver itself needs a live view model; what is pinned here is the
-    /// input that decides which branch it takes.)
     func testPinnedIsDecidedByTheDefinitionAlone() {
         XCTAssertNil(custom("Plain").modelGroupId, "no pin = inherit the parent's binding")
         XCTAssertEqual(custom("Fast", group: "grp-1").modelGroupId, "grp-1")
     }
 
-    /// Identity carries the origin; the legacy tier fields are read-only
-    /// history and must stay empty on anything this build writes.
+    /// Identity carries the origin; the legacy tier fields are read-only history and must stay empty on
+    /// anything this build writes.
     func testIdentityCarriesOriginNotTier() {
         let id = HelperModelIdentity(modelOrigin: HelperModelOrigin.pinned.rawValue)
         XCTAssertEqual(id.modelOrigin, "pinned")
@@ -196,10 +180,8 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertNil(payload["tier_used"])
     }
 
-    /// An old transcript's tier values still decode when the payload is a real
-    /// identity, so history renders unchanged. (Tier keys ALONE stay nil by
-    /// design — `init?(payload:)` requires at least one `model_*` key, and that
-    /// predates this change.)
+    /// An old transcript's tier values still decode when the payload is a real identity, so history renders
+    /// unchanged.
     func testLegacyTierValuesStillDecodeAlongsideAnIdentity() {
         guard let id = HelperModelIdentity(payload: [
             "tier_requested": "sub", "tier_used": "primary", "model_resolved_name": "Old Model",

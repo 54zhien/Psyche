@@ -1,31 +1,13 @@
-// [T-scheduled-default-follow-up] A task created from inside a chat without
-// `--target` used to default to `new`. Its fires then opened separate
-// "Scheduled · …" chats and never came back to the conversation that asked
-// (device log 2026-09-27 20:21: jobs C606FAA9 / F8278E91 were created in
-// session 91C75611 and fired into new sessions 5FBCF2F2 / 2DF2DF92). The
-// default is now `follow-up` when a chat runs the command, and `create`
-// states where the fires will land so a wrong target can be corrected at
-// once.
 //
-//   A. ScheduledTargetDelivery.swift compiled as shipped:
-//      - default resolution (explicit / --session / caller / none);
-//      - the delivery sentence and structured summary for each destination
-//        and for the defaulted/explicit cases.
-//   B. Wiring:
-//      - the bridge resolves the target through it;
-//      - a missing explicit follow-up session is an error, while a defaulted
-//        one falls back to new;
-//      - `create` returns `delivery`;
-//      - the CLI help and the system prompt state the new default and say
-//        to read `delivery`.
+//  ScheduledTargetDeliveryTests.swift
+//  Psyche
 //
-// Standalone: `swift ScheduledTargetDeliveryTests.swift` (needs swiftc).
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

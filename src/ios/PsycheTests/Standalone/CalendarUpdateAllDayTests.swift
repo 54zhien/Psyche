@@ -1,23 +1,13 @@
-// [T-calendar-all-day] `apple-calendar update --all-day` — the DECISION rule
-// (GH#328).
 //
-// `cmd_update` needs EventKit authorisation and a real store, and the two
-// helpers it calls (`noff_is_date_only_string`, `noff_all_day_bounds`) are
-// already pinned by PsycheTests/CalendarAllDayTests.swift. What is new here, and
-// what this file covers, is the rule update applies on TOP of them — which
-// differs from create's because `--start` / `--end` are optional on update.
+//  CalendarUpdateAllDayTests.swift
+//  Psyche
 //
-// Standalone (`swift CalendarUpdateAllDayTests.swift`) because the PsycheTests
-// target does not link on this machine (`deps/libs/libish_emu.a` is built for
-// iOS, not iOS-simulator). The rule is reproduced verbatim from
-// CalendarOffload.m cmd_update.
 
 import Foundation
 
 // MARK: - The rule, copied verbatim from cmd_update
 
-/// Returns: (normaliseBounds, allDayFlag) — or nil when update leaves the
-/// event's all-day state alone.
+/// Returns: (normaliseBounds, allDayFlag) - or nil when update leaves the event's all-day state alone.
 func updateAllDayDecision(startStr: String?, endStr: String?, hasAllDayFlag: Bool) -> (normalise: Bool, allDay: Bool)? {
     let sawDateArg = (startStr != nil || endStr != nil)
     let allBareDates = sawDateArg
@@ -28,7 +18,7 @@ func updateAllDayDecision(startStr: String?, endStr: String?, hasAllDayFlag: Boo
     } else if sawDateArg {
         return (normalise: false, allDay: false)
     }
-    return nil   // no date args and no flag -> untouched
+    return nil
 }
 
 /// Stand-in for noff_is_date_only_string: strictly YYYY-MM-DD.
@@ -102,19 +92,9 @@ print("\nUnrelated edits must not touch all-day state")
 check("--title only -> untouched (nil)",
       updateAllDayDecision(startStr: nil, endStr: nil, hasAllDayFlag: false),
       nil)
-// This is the trap: inferring from an ABSENT argument would read "no --start"
-// as "not a bare date" (or as one) and silently flip a timed event. Returning
-// nil is what keeps `--location`-only edits inert.
 
 // MARK: - all-day -> timed ordering (device-found bug)
 
-// [T-calendar-all-day-to-timed] Measured on iPhone 11 / iOS 27: while `allDay`
-// is still YES, EventKit DISCARDS writes to startDate/endDate. The save
-// succeeds and reports allDay:NO, but the times stay 00:00:00-23:59:59.
-//
-// So the flag must be cleared BEFORE the dates are written — the opposite of
-// the all-day direction, where the flag goes on AFTER the range is day-aligned.
-// This models the two decisions cmd_update now makes.
 
 /// Does a timed date argument clear the all-day flag up front?
 func clearsAllDayFirst(startStr: String?, endStr: String?, isAllDay: Bool, hasAllDayFlag: Bool) -> Bool {
@@ -124,7 +104,6 @@ func clearsAllDayFirst(startStr: String?, endStr: String?, isAllDay: Bool, hasAl
 }
 
 /// Which field is written first, so the pair never passes through end < start.
-/// Returns "end" or "start" for the first write; nil when only one is supplied.
 func firstWrite(newStart: Int?, newEnd: Int?, currentEnd: Int) -> String? {
     guard let s = newStart, newEnd != nil else { return nil }
     return s > currentEnd ? "end" : "start"
@@ -151,12 +130,8 @@ check("a --title-only edit never touches the flag",
       false)
 
 print("\nWrite order never leaves end < start")
-// Current all-day event ends at 23:59 (minute 1439). Moving it to 14:00-16:00
-// keeps start below the current end, so start can be written first.
 check("new start before current end -> write start first",
       firstWrite(newStart: 840, newEnd: 960, currentEnd: 1439) == "start", true)
-// Moving the event LATER than the current end: writing start first would leave
-// start > end for an instant, so end goes first.
 check("new start after current end -> write end first",
       firstWrite(newStart: 1500, newEnd: 1560, currentEnd: 1439) == "end", true)
 check("only one field supplied -> no ordering question",

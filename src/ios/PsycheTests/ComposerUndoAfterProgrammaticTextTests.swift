@@ -1,20 +1,6 @@
 //
 //  ComposerUndoAfterProgrammaticTextTests.swift
-//  PsycheTests
-//
-//  [T-composer-undo-range-crash] TestFlight crashpoint CvY8hje8GickQbwj8mQbej
-//  (1.15 (12), iPad8,10, iOS 16.2): SIGABRT from
-//  -[NSMutableRLEArray replaceObjectsInRange:withObject:length:] under
-//  -[_UITextUndoOperationTyping undoRedo], reached from the Undo button on the
-//  iPad keyboard's shortcut bar. The composer's updateUIView replaces the whole
-//  text from code (cleared after send, draft restored), and UITextView keeps
-//  the typing-undo records of the text it had before. Undo then replays a
-//  range of the OLD text against the new, shorter storage and raises
-//  NSRangeException, which aborts the app.
-//
-//  These tests type into a real PastableUITextView, replace its text the way
-//  updateUIView does, and press Undo inside an Objective-C @try so a raise is
-//  a test failure instead of a crashed test host.
+//  Psyche
 //
 
 import XCTest
@@ -32,9 +18,7 @@ final class ComposerUndoAfterProgrammaticTextTests: XCTestCase {
         super.tearDown()
     }
 
-    /// A composer in a key window. The hosted test app cannot always make it
-    /// first responder, but insertText registers typing undo either way (each
-    /// test asserts canUndo as its premise).
+    /// A composer in a key window.
     private func makeComposer() -> PastableUITextView {
         let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let vc = UIViewController()
@@ -72,7 +56,7 @@ final class ComposerUndoAfterProgrammaticTextTests: XCTestCase {
         type("hello world, a message long enough to send", into: tv)
         XCTAssertEqual(tv.undoManager?.canUndo, true, "test premise: typing registered an undo")
 
-        tv.applyProgrammaticText("")          // what updateUIView does after send
+        tv.applyProgrammaticText("")
         settle()
 
         XCTAssertNil(undoCatchingRaise(tv))
@@ -84,7 +68,7 @@ final class ComposerUndoAfterProgrammaticTextTests: XCTestCase {
         type("a long draft that the user typed in this session", into: tv)
         XCTAssertEqual(tv.undoManager?.canUndo, true, "test premise: typing registered an undo")
 
-        tv.applyProgrammaticText("hi")        // e.g. another session's draft restored
+        tv.applyProgrammaticText("hi")
         settle()
 
         XCTAssertNil(undoCatchingRaise(tv))

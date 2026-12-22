@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [T-offload-dispatch-gate] The permission decision must run at the point the
-// guest kernel dispatches an offload, not on the first token of the shell
-// command.
-//
-// The old check could not see `sh -c '…'`, `env …`, scripts, `;`/`&&`, `exec`
-// or absolute paths, because ISHExecutionCoordinator wraps every command in a
-// /bin/sh script and the offload name is not argv[0] of that shell.
-//
-// Fix: every `*_offload_register()` registers through
-// `noff_add_gated_handler()` (NativeOffloadUtils.m). The registered trampoline
-// derives the invoked command from the handler's real argv[0] basename and
-// asks `OffloadDispatchGate` (Swift) for a blocking decision on the guest
-// thread, passing `noff_current_fs_context()` so the correct session's grant
-// is used.
-//
-// This suite ports the basename rule and pins the wiring in the shipping
-// source. It cannot execute the guest kernel (deps/ish is a submodule here),
-// so the end-to-end dispatch is verified by the source assertions below.
-//
-// Run: swift OffloadDispatchGateTests.swift
 import Foundation
 
 var failures = 0
@@ -58,7 +38,6 @@ var gatedAdds = 0
 for file in mFiles {
     let src = read("src/ios/NativeOffloads/" + file)
     if file != "NativeOffloadUtils.m" {
-        // A direct native_offload_add_handler() here would bypass the gate.
         for line in src.components(separatedBy: "\n")
         where line.contains("native_offload_add_handler(") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
             rawAdds.append("\(file): \(line.trimmingCharacters(in: .whitespaces))")

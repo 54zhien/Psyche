@@ -1,23 +1,7 @@
-// Tests for [T-openai-done-overwrite] — GH#263: a truncated or content-filtered
-// OpenAI-compatible reply was reported as "Model returned an empty response".
 //
-// Root cause, two halves:
-//   * Provider (OpenAIAgentProvider.streamChatCompletions): the finish_reason
-//     chunk yields `.done(.maxTokens)` for "length" / `.done(.refusal)` for
-//     "content_filter", and the `data: [DONE]` line that ALWAYS follows yielded
-//     a second `.done(hasToolCalls ? .toolUse : .endTurn)`.
-//   * Consumer (AIChatViewModel+SSEStream.swift processStreamEvents): every
-//     `.done` did `result.stopReason = reason`, so the last one won.
-// Together: `.maxTokens` → `.endTurn`, empty text → the empty-response branch.
-// Gemini / Antigravity have the same shape (finishReason, then `.done`), so the
-// consumer guard covers them too.
+//  OpenAIDoneOverwriteTests.swift
+//  Psyche
 //
-// Fix: the provider yields `.done` once (`emittedDone`); the consumer keeps a
-// non-`.endTurn` reason over a later `.endTurn` (first terminal wins).
-//
-// This ports both halves, runs the wire sequences through old and new code,
-// and greps the sources for the wiring.
-// Standalone: `swift OpenAIDoneOverwriteTests.swift`.
 
 import Foundation
 
@@ -29,7 +13,7 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 
 enum StopReason: Equatable { case endTurn, toolUse, maxTokens, refusal }
 
-/// Wire lines after `data:` — either a finish_reason value or "[DONE]".
+/// Wire lines after `data:` - either a finish_reason value or "[DONE]".
 enum Wire { case finish(String), doneLine }
 
 /// Port of the provider's `.done` emission. `guarded` = with `emittedDone`.
@@ -112,8 +96,8 @@ let root = URL(fileURLWithPath: #filePath)
 func source(_ rel: String) -> String {
     (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
-/// The body of streamChatCompletions only — the Responses branch below has
-/// its own `[DONE]` handling and must not satisfy these checks.
+/// The body of streamChatCompletions only - the Responses branch below has its own `[DONE]` handling
+/// and must not satisfy these checks.
 let provider = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let chatBody: String = {
     guard let a = provider.range(of: "func streamChatCompletions("),

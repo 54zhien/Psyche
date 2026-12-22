@@ -1,26 +1,8 @@
 #!/usr/bin/env swift
-// [T-retry-badge-footer-gap] → [T-retry-log-sheet]
-//
-// History: during an automatic retry the "↻ N" stream-interrupt badge row
-// appeared under "<name> is thinking…" with nothing re-measuring the footer,
-// so SwiftUI centred the taller content in the stale 22pt cell and the
-// indicator rode ~15pt up into the name row (iPhone 11, mock endpoint). That
-// was fixed by observing `streamInterruptCount` and re-measuring.
-//
-// [T-retry-log-sheet] replaces the badge: a yellow retry marker sits IN the
-// typing row, in front of the indicator, only while a retry is under way, and
-// opens the run's retry log. Being on the same line it adds no height, so the
-// badge's re-measure machinery is gone with the badge. This test pins that:
-//   [1] why a same-line marker cannot reintroduce the stale-height shift
-//   [2] the badge, its height-shape field, its subscription and its
-//       re-measure helper are gone; the marker is wired as designed
-//
-// Run: swift RetryBadgeFooterGapTests.swift
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -48,9 +30,8 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
 
 print("1. A marker on the indicator's own line adds no height")
 do {
-    // Footer: VStack(spacing: 8) { typing row } + .padding(.vertical, 2).
     let typingLine: Double = 18, pad: Double = 2
-    let markerHeight: Double = 11 + 2 * 2          // 11pt glyph + 2pt vertical padding
+    let markerHeight: Double = 11 + 2 * 2
     let before = typingLine + 2 * pad
     let after = max(typingLine, markerHeight) + 2 * pad
     check("indicator-only footer ≈ 22pt", before == 22)

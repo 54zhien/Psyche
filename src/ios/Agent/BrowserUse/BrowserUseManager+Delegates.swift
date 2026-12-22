@@ -11,13 +11,12 @@ extension BrowserUseManager: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
             self.isLoading = false
-            self.loadError = nil  // [T-ios-webview-error-ui]
+            self.loadError = nil
             self.currentURL = webView.url?.absoluteString ?? self.currentURL
             self.pageTitle = webView.title ?? ""
             self.canGoBack = webView.canGoBack
             self.canGoForward = webView.canGoForward
 
-            // Record in browsing history
             BrowserHistoryStore.shared.record(url: self.currentURL, title: self.pageTitle)
 
             if let cont = self.navigationContinuation {
@@ -30,8 +29,6 @@ extension BrowserUseManager: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         Task { @MainActor in
             self.isLoading = false
-            // [T-ios-webview-error-ui] Show a Safari-style overlay in the
-            // browser sheet instead of a blank page. Still thrown to the agent.
             self.loadError = WebLoadError(error: error, failedURL: self.lastRequestedURL)
             logger.error("Navigation failed: \(error.localizedDescription)")
 
@@ -45,7 +42,6 @@ extension BrowserUseManager: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         Task { @MainActor in
             self.isLoading = false
-            // [T-ios-webview-error-ui] see didFail above.
             self.loadError = WebLoadError(error: error, failedURL: self.lastRequestedURL)
             logger.error("Provisional navigation failed: \(error.localizedDescription)")
 
@@ -64,20 +60,15 @@ extension BrowserUseManager: WKNavigationDelegate {
     ) {
         let allowedSchemes: Set<String> = ["http", "https", "about", "blob", "psyche"]
 
-        // <a download> anchors (including blob: URLs) mark the action as a
-        // download — route it through WKDownload instead of navigating.
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download, preferences)
             return
         }
 
-        // Block all non-web URL schemes (e.g. itms-apps://, tel://, mailto://).
-        // Covers redirects, JS-initiated navigations, and link clicks.
         if let url = navigationAction.request.url,
            let scheme = url.scheme?.lowercased(),
            !allowedSchemes.contains(scheme) {
             decisionHandler(.cancel, preferences)
-            // Resolve the pending navigation continuation so navigate() doesn't hang
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isLoading = false
@@ -92,13 +83,8 @@ extension BrowserUseManager: WKNavigationDelegate {
             return
         }
 
-        // Use _WKNavigationActionPolicy.allowWithoutTryingAppLink (rawValue 2) to
-        // prevent WKWebView from opening universal links in external apps.
         let allowWithoutAppLink = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
 
-        // Override preferredContentMode per current UA profile + viewport.
-        // navigation-delegate callbacks run on the main thread per the
-        // WebKit contract, so MainActor.assumeIsolated is safe here.
         let mode: WKWebpagePreferences.ContentMode = MainActor.assumeIsolated {
             let profile = self.currentProfile
             let vp = self.currentViewport
@@ -114,8 +100,6 @@ extension BrowserUseManager: WKNavigationDelegate {
         decidePolicyFor navigationResponse: WKNavigationResponse,
         decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
-        // Server-driven downloads: Content-Disposition: attachment, or a MIME
-        // type WebKit can't render inline (zip, octet-stream, …).
         if let http = navigationResponse.response as? HTTPURLResponse,
            let disposition = http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased(),
            disposition.contains("attachment") {
@@ -130,9 +114,6 @@ extension BrowserUseManager: WKNavigationDelegate {
     }
 
     nonisolated func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        // Delegate callbacks arrive on the main thread per the WebKit contract.
-        // Set download.delegate synchronously — decideDestinationUsing fires
-        // right after this returns and needs the delegate in place.
         MainActor.assumeIsolated { self.attachDownload(download) }
     }
 
@@ -140,8 +121,8 @@ extension BrowserUseManager: WKNavigationDelegate {
         MainActor.assumeIsolated { self.attachDownload(download) }
     }
 
-    /// Adopt a WKDownload: become its delegate, keep it alive, and unblock any
-    /// pending navigate() continuation (the "navigation" turned into a download).
+    /// Adopt a WKDownload: become its delegate, keep it alive, and unblock any pending navigate()
+    /// continuation (the "navigation" turned into a download).
     private func attachDownload(_ download: WKDownload) {
         download.delegate = self
         inflightDownloads[ObjectIdentifier(download)] = download
@@ -152,16 +133,8 @@ extension BrowserUseManager: WKNavigationDelegate {
         }
     }
 
-    /// The WebContent process backing this tab was killed by the system (jetsam
-    /// under memory pressure is the usual cause, and a backgrounded app is a
-    /// prime target). Previously unimplemented, so this was silent: the WKWebView
-    /// just went blank and any in-flight `navigate()` continuation was stranded
-    /// forever — a strong candidate for the ~287-minute hang under investigation.
-    ///
-    /// Two things happen here. We log it (the one unambiguous "the system killed
-    /// the browser" signal; every other diagnostic is inference), and we resume
-    /// the stranded continuation with an error so the action fails fast instead
-    /// of hanging until the agent's own timeout — or never. [BrowserToolDiag]
+    /// The WebContent process backing this tab was killed by the system (jetsam under memory pressure is
+    /// the usual cause, and a backgrounded app is a prime target).
     nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         MainActor.assumeIsolated {
             let url = self.currentURL.isEmpty ? nil : self.currentURL
@@ -204,8 +177,6 @@ extension BrowserUseManager: WKDownloadDelegate {
             let dir = AIChatViewModel.psycheWorkspacePersistentDir(for: sid)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-            // Unique filename: name.ext, name-1.ext, name-2.ext, …
-            // WKDownload requires that the destination file does not exist.
             var name = suggestedFilename.isEmpty ? "download" : suggestedFilename
             let base = (name as NSString).deletingPathExtension
             let ext = (name as NSString).pathExtension
@@ -219,9 +190,6 @@ extension BrowserUseManager: WKDownloadDelegate {
 
             let key = ObjectIdentifier(download)
             self.downloadDestinations[key] = dest
-            // [T-browser-download-ux] Progress now surfaces via the floating
-            // chat download button (BrowserDownloadCenter) — no "Downloading…"
-            // chat row. The cancel closure lets the panel abort the WKDownload.
             self.downloadCenterIds[key] = BrowserDownloadCenter.shared.began(
                 sessionId: sid, filename: name, progress: download.progress,
                 onCancel: { [weak self, weak download] in
@@ -246,9 +214,6 @@ extension BrowserUseManager: WKDownloadDelegate {
             }
             logger.info("✅ Download finished: \(name) (\(sizeText))")
             if let sid = self.sessionIdProvider?(), !sid.isEmpty {
-                // [T-browser-download-ux-v3] Name + size only — the full
-                // path/link made the bubble wrap badly, and path navigation
-                // is the downloads panel's "Show in Files" job now.
                 self.notifySessionChat(
                     sid: sid,
                     text: "Downloaded \(name.middleTruncated()) (\(sizeText))",
@@ -267,7 +232,6 @@ extension BrowserUseManager: WKDownloadDelegate {
             if let entryId = self.downloadCenterIds.removeValue(forKey: key) {
                 BrowserDownloadCenter.shared.failed(id: entryId, reason: error.localizedDescription)
             }
-            // Remove any partial file so a retried download can reuse the name.
             if let dest { try? FileManager.default.removeItem(at: dest) }
             logger.error("Download failed: \(name) — \(error.localizedDescription)")
             if let sid = self.sessionIdProvider?(), !sid.isEmpty {
@@ -281,11 +245,7 @@ extension BrowserUseManager: WKDownloadDelegate {
         ViewModelCache.shared.get(for: sid)?.appendSystemInfo(text, icon: icon)
     }
 
-    /// User-initiated cancel (downloads panel). Cancels the WKDownload and
-    /// tears down the tracking maps FIRST so a racing delegate callback for
-    /// the same download finds nothing to double-report, then removes the
-    /// partial file. WKDownload does not call delegate methods after
-    /// cancel(_:), so this is the only cleanup path. [T-browser-download-ux]
+    /// User-initiated cancel (downloads panel).
     private func cancelDownload(_ download: WKDownload) {
         let key = ObjectIdentifier(download)
         inflightDownloads.removeValue(forKey: key)
@@ -322,19 +282,6 @@ extension BrowserUseManager {
     }
 
     /// Drain the queue into a block of text for the model, or nil if empty.
-    /// Draining clears it so the same dialog is reported exactly once.
-    ///
-    /// Known limitation: the queue only drains when a tool result is produced
-    /// for this tab. If the agent triggers a dialog and then makes no further
-    /// browser call for the rest of the turn, the records are never reported —
-    /// they simply die with the tab. This is deliberately not defended against:
-    /// the memory is bounded (see maxPendingDialogEvents) so nothing leaks, and
-    /// the interception is already written to the log at record time, so the
-    /// only thing lost is a report nobody was going to read. A timer that fired
-    /// on an idle queue would have no tool result to attach to and could only
-    /// log what was logged already. The one case where the loss DID matter —
-    /// the tab being destroyed by the dead-tab path, taking an explanation of
-    /// the wedge with it — is handled at that call site in BrowserTabPool.
     func drainInterceptedDialogReport() -> String? {
         guard !pendingDialogEvents.isEmpty else { return nil }
         let events = pendingDialogEvents
@@ -375,7 +322,6 @@ extension BrowserUseManager {
 
 extension BrowserUseManager: WKUIDelegate {
     /// Called on main thread by WebKit when window.open() / target="_blank" is triggered.
-    /// Must return synchronously so the opener retains a window.opener reference.
     @MainActor
     func webView(
         _ webView: WKWebView,
@@ -383,40 +329,21 @@ extension BrowserUseManager: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        // Create a new tab using the provided configuration so the child shares
-        // the opener's session (cookies, window.opener) for OAuth flows.
         let url = navigationAction.request.url
         if let handler = self.newWindowHandler {
             return handler(configuration, url)
         }
-        // No pool attached — fall back to loading in current webview
         webView.load(navigationAction.request)
         return nil
     }
 
     nonisolated func webViewDidClose(_ webView: WKWebView) {
-        // The child window called window.close() (e.g. OAuth popup finishing).
         Task { @MainActor in
             self.closeHandler?(webView)
         }
     }
 
     // MARK: JS dialogs — intercepted, never presented
-    //
-    // [T-ios-js-dialogs-256] The agent browser runs unattended, so a real modal
-    // waiting on a human tap would hang the agent loop indefinitely — strictly
-    // worse than the silent-swallow this fixes. Instead each dialog is answered
-    // immediately with a conservative default and recorded; the next tool result
-    // for this tab carries the record back to the model, which can then decide
-    // what to do (typically execute_js to drive the page directly).
-    //
-    // Defaults match what WebKit already did with no delegate installed, so
-    // page behaviour is unchanged — the only difference is that the model now
-    // finds out it happened. confirm() answers false deliberately: the agent
-    // must not silently consent on the user's behalf to whatever was asked.
-    //
-    // The user-facing web preview does the opposite and shows real dialogs;
-    // see WebPreviewSheet's WKUIDelegate.
 
     func webView(_ webView: WKWebView,
                  runJavaScriptAlertPanelWithMessage message: String,

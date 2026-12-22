@@ -1,16 +1,12 @@
-// Tests for [T-ios-moveto-perf] — the "Move to…" picker sometimes sat on a
-// spinner because it fetched EVERY session through the serialized ChatStore
-// actor before it could draw anything.
 //
-// Standalone (`swift MoveToSessionPerfTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
+//  MoveToSessionPerfTests.swift
+//  Psyche
+//
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -22,8 +18,8 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -40,9 +36,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -104,7 +100,6 @@ do {
     checkEq("no limit leaves the statement untouched",
             sqlTail(limit: nil), "FROM sessions s ORDER BY s.updated_at DESC")
     check("a limit appends LIMIT", sqlTail(limit: 50).hasSuffix("\nLIMIT 50"))
-    // The value is interpolated, so a bad one must not silently return nothing.
     check("zero is clamped to 1", sqlTail(limit: 0).hasSuffix("LIMIT 1"))
     check("negative is clamped to 1", sqlTail(limit: -5).hasSuffix("LIMIT 1"))
 }
@@ -114,35 +109,25 @@ do {
     let st = StoreModel(rows: corpus)
     let full = st.listSessions()
     checkEq("the full list is everything", full.count, 200)
-    // A limited call must not overwrite the sidebar's cached full list…
     let limited = st.listSessions(limit: 50)
     checkEq("the limited list is capped", limited.count, 50)
     checkEq("the cache still holds the FULL list", st.cache?.count, 200)
     let fullAgain = st.listSessions()
     checkEq("the sidebar still gets every session", fullAgain.count, 200)
-    // Query accounting: full (1) + limited (2). The third call is the sidebar
-    // reading its still-valid cache, so it costs nothing — proving the limited
-    // call neither consumed nor invalidated it.
     checkEq("the limited call ran its own query", st.queries, 2)
     checkEq("…and the sidebar's later read was free", st.cache?.count, 200)
 
-    // The reverse pollution: a cached full list must not satisfy a limited call.
     let st2 = StoreModel(rows: corpus)
-    _ = st2.listSessions()                    // warms the cache
+    _ = st2.listSessions()
     checkEq("limited call after a warm cache is still capped",
             st2.listSessions(limit: 10).count, 10)
 
-    // Ordering is newest-first in both shapes.
     checkEq("limited returns the NEWEST rows", limited.first?.id, "s0")
     checkEq("…not an arbitrary slice", limited.last?.id, "s49")
 }
 
 print("\n[3] Search keeps full-corpus reach")
 do {
-    // The regression this guards: displayedSessions used to INTERSECT search
-    // ids with `sessions`. With `sessions` capped at 50, a match at position
-    // 120 would have vanished — search would silently mean "search the newest
-    // 50", which is the opposite of what someone searching wants.
     let recent = Array(corpus.prefix(50))
     let deepMatch = corpus[120]
     check("the match is NOT in the recent window", !recent.contains(deepMatch))
@@ -150,7 +135,6 @@ do {
     checkEq("it is still shown, because search supplies its own rows",
             shown.map(\.id), [deepMatch.id])
 
-    // The OLD behaviour, for contrast.
     let oldStyle = recent.filter { [deepMatch.id].contains($0.id) }
     check("PRE-FIX: the intersection would have dropped it", oldStyle.isEmpty)
 }
@@ -162,10 +146,8 @@ do {
     let shown = displayed(recent: recent, searchResults: nil, currentId: cur)
     check("the current session is never a move target", !shown.contains { $0.id == cur })
     check("child sessions are excluded from the recent list", !shown.contains { $0.isChild })
-    // Search results go through the same filter — they did not before, since
-    // the intersection inherited the recent list's already-filtered rows.
-    let realMatch = corpus[1]      // s1 — not a child
-    let childMatch = corpus[37]     // s37 — a child
+    let realMatch = corpus[1]
+    let childMatch = corpus[37]
     check("fixture sanity: one child, one not",
           childMatch.isChild && !realMatch.isChild)
     let withChild = displayed(recent: recent, searchResults: [realMatch, childMatch], currentId: nil)
@@ -176,8 +158,6 @@ do {
 
 print("\n[5] Optimistic first frame")
 do {
-    // Before: `sessions` started empty, so the sheet drew a blank list until
-    // the actor got round to the query. Now the caller can seed it.
     let seeded = Array(corpus.prefix(8))
     checkEq("a seeded sheet has rows on frame one",
             displayed(recent: seeded, searchResults: nil, currentId: nil).isEmpty, false)
@@ -187,7 +167,6 @@ do {
 
 print("\n[5b] The seed store [T-ios-moveto-seed]")
 do {
-    // Mirrors ViewModelCache.noteSessionsLoaded.
     final class SeedBox {
         private(set) var seed: [Sess] = []
         let cap = 50
@@ -204,26 +183,20 @@ do {
     check("a load fills the seed", !box.seed.isEmpty)
     checkEq("capped at the picker's own limit", box.seed.count, 50)
     check("child sessions never enter the seed", !box.seed.contains { $0.isChild })
-    checkEq("newest first, matching the query order", box.seed.first?.id, "s1")  // s0 is a child
+    checkEq("newest first, matching the query order", box.seed.first?.id, "s1")
 
-    // An empty load must not wipe a good seed: a transient failure or a
-    // filtered-to-nothing refresh would otherwise send the picker back to a
-    // blank first frame.
     let before = box.seed
     box.note([])
     checkEq("an empty load leaves the previous seed intact", box.seed, before)
     box.note(corpus.filter { $0.isChild })
     checkEq("a child-only load does too", box.seed, before)
 
-    // The seed is a placeholder, not a source of truth: the sheet's task
-    // overwrites it. Model that hand-off.
     var shown = displayed(recent: box.seed, searchResults: nil, currentId: nil)
     check("frame one is populated from the seed", !shown.isEmpty)
     let authoritative = Array(corpus.prefix(50)).filter { !$0.isChild }
     shown = displayed(recent: authoritative, searchResults: nil, currentId: nil)
     checkEq("…and is replaced by the query result", shown.count, authoritative.count)
 
-    // The seed goes through the SAME exclusions as the query result.
     let cur = box.seed[2].id
     check("the current session is excluded from a seeded frame too",
           !displayed(recent: box.seed, searchResults: nil, currentId: cur).contains { $0.id == cur })
@@ -247,8 +220,6 @@ if store.isEmpty || view.isEmpty { print("  ⏭  sources not readable") } else {
     check("the limit is clamped", store.contains("LIMIT \\(max(1, $0))"))
     check("the updated_at index exists",
           store.contains("CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(updated_at DESC)"))
-    // The index must be in the always-run schema block, not behind a version
-    // check, or existing installs would never get it.
     if let idx = store.range(of: "idx_sessions_updated_at"),
        let msg = store.range(of: "idx_msg_sess_role_sort") {
         check("…alongside the other CREATE INDEX statements", idx.lowerBound > msg.lowerBound)
@@ -265,7 +236,6 @@ if store.isEmpty || view.isEmpty { print("  ⏭  sources not readable") } else {
           view.contains("var initialSessions: [ChatSession] = []")
           && view.contains("_sessions = State(initialValue: initialSessions)"))
 
-    // [T-ios-moveto-seed] The wiring the previous commit left undone.
     check("the call site actually passes a seed",
           view.contains("initialSessions: ViewModelCache.recentSessionsSeed"))
     let lifecycle = source("Agent/Chat/ChatLifecycleSupport.swift")
@@ -275,8 +245,6 @@ if store.isEmpty || view.isEmpty { print("  ⏭  sources not readable") } else {
           lifecycle.contains("let visible = sessions.filter { !$0.isChild }"))
     check("an empty load cannot wipe it",
           lifecycle.contains("guard !visible.isEmpty else { return }"))
-    // ChatStore must NOT have grown a nonisolated cache accessor — that was the
-    // tempting shortcut and it would hand out an array DB writes mutate.
     check("no nonisolated cache escape hatch was added",
           !store.contains("nonisolated") || !store.contains("sessionListCache\n"))
     let content = contentViewSource()

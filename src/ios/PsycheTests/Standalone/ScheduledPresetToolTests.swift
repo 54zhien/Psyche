@@ -1,29 +1,13 @@
-// [T-scheduled-preset-tool] A scheduled task may carry a preset first step
-// (`psyche-scheduled create … --command "<sh>"`, alias `--shell`). When the task fires, that
-// tool call is run in place of the model's first request, and the model gets
-// its real output as a normal tool_use + tool_result, so one model request per
-// fire is saved.
 //
-//   A. ScheduledPresetToolCall.swift, compiled as shipped and exercised:
-//      CLI parsing and validation, the arguments handed to shell_execute, the
-//      tool_use id format, the envelope note, and which pending presets
-//      belong to the turn about to be requested.
-//   B. Source wiring:
-//      - the agent loop asks `takePresetToolStream` before the provider;
-//      - the preset is matched by its own envelope and consumed;
-//      - an undeclared tool is skipped;
-//      - rejection restores what was pending;
-//      - the runner passes the preset on every target except rerun;
-//      - envelopes without a preset are unchanged;
-//      - the CLI exposes the flags.
+//  ScheduledPresetToolTests.swift
+//  Psyche
 //
-// Standalone: `swift ScheduledPresetToolTests.swift` (needs swiftc).
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -207,7 +191,6 @@ do {
 
 print("B. Wiring")
 
-// Agent loop: the preset stream is asked for first, the provider only otherwise.
 let site = between(loop, "let stream: AsyncThrowingStream<AgentStreamEvent, Error>", "noteEffectiveEntry(activeEntryId)") ?? ""
 check("loop asks takePresetToolStream before the provider",
       site.contains("if let preset = takePresetToolStream(tools: tools)") && site.contains("stream = preset")
@@ -216,7 +199,6 @@ check("provider call is the else branch (no model request when a preset runs)",
       (site.range(of: "takePresetToolStream")?.lowerBound ?? site.endIndex) < (site.range(of: "streamWithGroupFallback")?.lowerBound ?? site.startIndex))
 check("the loop has exactly one provider-stream call site wrapped", loop.components(separatedBy: "let stream = try await streamWithGroupFallback(").count == 1)
 
-// The synthetic stream.
 let take = between(submit, "func takePresetToolStream(", "\n    }\n}") ?? ""
 check("scans only the trailing user messages (stops at the last assistant)",
       take.contains("for message in agentHistory.reversed()") && take.contains("guard message.role == .user else { break }"))
@@ -229,7 +211,6 @@ check("emits tool_use start + complete + stop_reason tool_use",
       && take.contains(".toolCallComplete(id: call.id, name: call.name, args: call.args, metadata: nil)")
       && take.contains(".done(stopReason: .toolUse)") && take.contains("continuation.finish()"))
 
-// Registration on submit.
 check("submitProgrammaticPrompt takes an optional preset (defaults nil)",
       submit.contains("presetToolCall: ScheduledPresetToolCallRequest? = nil,\n                                  bypassContextPrompt: Bool = false) -> ProgrammaticSubmitOutcome"))
 let regIdx = submit.range(of: "pendingPresetToolCalls[preset.jobId] = preset")?.lowerBound
@@ -239,7 +220,6 @@ check("both post-registration rejections undo it",
       submit.components(separatedBy: "undoPresetRegistration()\n").count - 1 == 2
       && submit.contains("pendingPresetToolCalls[preset.jobId] = displacedPreset"))
 
-// Runner.
 check("runner passes the preset on new / follow-up / child-of-current",
       runner.components(separatedBy: "presetToolCall: presetFor(job))").count - 1 == 3)
 check("rerun target does not get a preset (bridge refuses it)",
@@ -248,7 +228,6 @@ check("envelope body unchanged without a preset",
       runner.contains(#"body: roundPrefix(job) + (job.presetToolCall?.envelopeNote ?? "") + prompt,"#))
 check("card title comes from the job label/title", runner.contains("title: job.label ?? job.title)"))
 
-// Registry / CLI.
 check("AgentJob.presetToolCall defaults nil", registry.contains("var presetToolCall: ScheduledPresetToolCall?\n"))
 check("list shows prefillTool (Android key) only when set", registry.contains(#"if let preset = job.presetToolCall { d["prefillTool"] = preset.summary }"#))
 for flag in ["--shell", "--command", "--shell-timeout", "--command-timeout", "--tool", "--tool-args"] {
@@ -258,7 +237,6 @@ check("CLI help documents the prefill", cli.contains("PREFILLED TOOL CALL (--com
 check("system prompt teaches --command / --tool-args",
       loop.contains("add `--command \\\"<shell command>\\\"` (or the general `--tool shell_execute --tool-args"))
 check("bridge validates through ScheduledPresetToolCall.fromCLI", bridge.contains("ScheduledPresetToolCall.fromCLI("))
-// [T-scheduled-duration-finite] parseDuration feeds --after / --interval / --command-timeout.
 let jobRunner = source("Agent/Jobs/ScheduledJobRunner.swift")
 check("parseDuration rejects inf / nan", jobRunner.contains("guard let n = Double(numPart), n.isFinite, n >= 0 else { return nil }"))
 check("parseDuration rejects overflowing units and > 10 years",

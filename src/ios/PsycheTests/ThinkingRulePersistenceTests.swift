@@ -1,13 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// Phase 2 §2 — persistence layer safety net.
-///
-/// The single most important property of this layer is NEGATIVE: with no user-authored
-/// rules (the state every existing user is in), resolution must be byte-for-byte what it
-/// was before persistence existed. A persistence feature that silently changes requests
-/// for users who never opened its UI would be the worst possible outcome, so that case
-/// gets its own explicit test rather than relying on the golden snapshots alone.
+/// Phase 2 §2 - persistence layer safety net.
 final class ThinkingRulePersistenceTests: XCTestCase {
 
     private func canonical(_ value: Any) -> String {
@@ -50,9 +44,6 @@ final class ThinkingRulePersistenceTests: XCTestCase {
         for id in ["gpt-5.3", "deepseek-v4-pro", "qwen3-32b", "glm-5.2", "mimo-v2.5", "unknown-model"] {
             for level in [ThinkingLevel.off, .low, .high, .max] {
                 let withEmpty = emit(ctx(id, level: level, userRules: []))
-                // Constructing the context without touching userRules at all must give the
-                // same answer as explicitly passing []. If the default ever changes to
-                // something non-empty, this catches it.
                 var defaulted = ThinkingResolveContext(
                     modelId: id, supportsReasoning: true,
                     declaredEffortValues: ["low", "medium", "high", "max"],
@@ -74,7 +65,6 @@ final class ThinkingRulePersistenceTests: XCTestCase {
 
     /// A user rule that matches must WIN over the built-in that would otherwise apply.
     func testUserRuleOverridesBuiltIn() {
-        // deepseek-v4-pro would normally take the vendor-native sibling shape.
         let builtin = emit(ctx("deepseek-v4-pro"))
         XCTAssertTrue(builtin.contains("thinking"), "precondition: built-in emits the vendor shape: \(builtin)")
 
@@ -86,7 +76,7 @@ final class ThinkingRulePersistenceTests: XCTestCase {
         XCTAssertEqual(overridden, "{}", "a matching user rule must shadow the built-in: \(overridden)")
     }
 
-    /// A user rule whose scope does NOT match must leave the built-in result untouched.
+    /// A user rule whose scope does not match must leave the built-in result untouched.
     func testNonMatchingUserRuleIsInert() {
         let baseline = emit(ctx("gpt-5.3"))
         let unrelated = ThinkingRule(
@@ -107,8 +97,8 @@ final class ThinkingRulePersistenceTests: XCTestCase {
                       "the first rule must win, not the second: \(out)")
     }
 
-    /// Built-ins remain reachable as a floor — a user rule that matches nothing must not
-    /// break stage A's guarantee that something always matches.
+    /// Built-ins remain reachable as a floor - a user rule that matches nothing must not break stage A's
+    /// guarantee that something always matches.
     func testBuiltInFloorStillApplies() {
         let narrow = ThinkingRule(kind: .custom, scope: .modelPattern("nothing-matches-this"),
                                   wireFormat: .omitEverything, label: "narrow")
@@ -118,8 +108,7 @@ final class ThinkingRulePersistenceTests: XCTestCase {
 
     // MARK: - Encoding round-trip
 
-    /// Every wire format must survive persistence unchanged. A format that silently
-    /// changes meaning across a save/load cycle would corrupt user rules on app restart.
+    /// Every wire format must survive persistence unchanged.
     func testWireFormatRoundTrip() {
         let cases: [ThinkingWireFormat] = [
             .omitEverything,
@@ -145,15 +134,15 @@ final class ThinkingRulePersistenceTests: XCTestCase {
         }
     }
 
-    /// An unknown `kind` (a rule written by a NEWER build) must decode to nil so the
-    /// caller can skip that ROW, rather than throwing and taking out the whole table.
+    /// An unknown `kind` (a rule written by a NEWER build) must decode to nil so the caller can skip that
+    /// ROW, rather than throwing and taking out the whole table.
     func testUnknownFormatDecodesToNil() {
         XCTAssertNil(ThinkingWireFormat.fromPersistedJSON(["kind": "somethingFromTheFuture"]))
         XCTAssertNil(ThinkingWireFormat.fromPersistedJSON([:]))
     }
 
-    /// Scope encoding round-trip, including the `.`/`-` normalisation that made the
-    /// Claude Opus catalog rules match nothing until 5aa9dc64.
+    /// Scope encoding round-trip, including the `.`/`-` normalisation that made the Claude Opus catalog
+    /// rules match nothing until 5aa9dc64.
     func testScopeRoundTripAndNormalisation() {
         let all = ThinkingRule.Scope.allModels
         XCTAssertEqual(ThinkingRule.Scope.fromPersisted(kind: all.persistedKind, pattern: all.persistedPattern), all)

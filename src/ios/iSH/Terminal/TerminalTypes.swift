@@ -1,48 +1,43 @@
 //
 //  TerminalTypes.swift
-//  PsycheApp
-//
-//  Data structures for the terminal emulator
+//  Psyche
 //
 
 import UIKit
 
 // MARK: - Colors
 
-/// Terminal color representation
+/// Terminal color representation.
 enum TerminalColor: Equatable {
     case `default`
-    case indexed(UInt8)       // 0-255 xterm palette
+    case indexed(UInt8)
     case rgb(UInt8, UInt8, UInt8)
 }
 
-/// Standard xterm 256-color palette
+/// Standard xterm 256-color palette.
 struct TerminalPalette {
     static let colors: [UIColor] = {
         var palette = [UIColor]()
         palette.reserveCapacity(256)
 
-        // 0-7: Standard colors
-        palette.append(UIColor(red: 0/255, green: 0/255, blue: 0/255, alpha: 1))       // Black
-        palette.append(UIColor(red: 205/255, green: 0/255, blue: 0/255, alpha: 1))     // Red
-        palette.append(UIColor(red: 0/255, green: 205/255, blue: 0/255, alpha: 1))     // Green
-        palette.append(UIColor(red: 205/255, green: 205/255, blue: 0/255, alpha: 1))   // Yellow
-        palette.append(UIColor(red: 0/255, green: 0/255, blue: 238/255, alpha: 1))     // Blue
-        palette.append(UIColor(red: 205/255, green: 0/255, blue: 205/255, alpha: 1))   // Magenta
-        palette.append(UIColor(red: 0/255, green: 205/255, blue: 205/255, alpha: 1))   // Cyan
-        palette.append(UIColor(red: 229/255, green: 229/255, blue: 229/255, alpha: 1)) // White
+        palette.append(UIColor(red: 0/255, green: 0/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 205/255, green: 0/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 0/255, green: 205/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 205/255, green: 205/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 0/255, green: 0/255, blue: 238/255, alpha: 1))
+        palette.append(UIColor(red: 205/255, green: 0/255, blue: 205/255, alpha: 1))
+        palette.append(UIColor(red: 0/255, green: 205/255, blue: 205/255, alpha: 1))
+        palette.append(UIColor(red: 229/255, green: 229/255, blue: 229/255, alpha: 1))
 
-        // 8-15: Bright colors
-        palette.append(UIColor(red: 127/255, green: 127/255, blue: 127/255, alpha: 1)) // Bright Black
-        palette.append(UIColor(red: 255/255, green: 0/255, blue: 0/255, alpha: 1))     // Bright Red
-        palette.append(UIColor(red: 0/255, green: 255/255, blue: 0/255, alpha: 1))     // Bright Green
-        palette.append(UIColor(red: 255/255, green: 255/255, blue: 0/255, alpha: 1))   // Bright Yellow
-        palette.append(UIColor(red: 92/255, green: 92/255, blue: 255/255, alpha: 1))   // Bright Blue
-        palette.append(UIColor(red: 255/255, green: 0/255, blue: 255/255, alpha: 1))   // Bright Magenta
-        palette.append(UIColor(red: 0/255, green: 255/255, blue: 255/255, alpha: 1))   // Bright Cyan
-        palette.append(UIColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 1)) // Bright White
+        palette.append(UIColor(red: 127/255, green: 127/255, blue: 127/255, alpha: 1))
+        palette.append(UIColor(red: 255/255, green: 0/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 0/255, green: 255/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 255/255, green: 255/255, blue: 0/255, alpha: 1))
+        palette.append(UIColor(red: 92/255, green: 92/255, blue: 255/255, alpha: 1))
+        palette.append(UIColor(red: 255/255, green: 0/255, blue: 255/255, alpha: 1))
+        palette.append(UIColor(red: 0/255, green: 255/255, blue: 255/255, alpha: 1))
+        palette.append(UIColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 1))
 
-        // 16-231: 6x6x6 color cube
         for r in 0..<6 {
             for g in 0..<6 {
                 for b in 0..<6 {
@@ -54,7 +49,6 @@ struct TerminalPalette {
             }
         }
 
-        // 232-255: Grayscale ramp
         for i in 0..<24 {
             let v = CGFloat(8 + 10 * i) / 255.0
             palette.append(UIColor(red: v, green: v, blue: v, alpha: 1))
@@ -63,19 +57,18 @@ struct TerminalPalette {
         return palette
     }()
 
-    /// Default foreground color (light gray)
+    /// Default foreground color (light gray).
     static let defaultForeground = UIColor(red: 204/255, green: 204/255, blue: 204/255, alpha: 1)
 
-    /// Default background color (black)
+    /// Default background color (black).
     static let defaultBackground = UIColor.black
 
-    /// Resolve a TerminalColor to a UIColor
+    /// Resolve a TerminalColor to a UIColor.
     static func resolve(_ color: TerminalColor, isForeground: Bool, bold: Bool = false) -> UIColor {
         switch color {
         case .default:
             return isForeground ? defaultForeground : defaultBackground
         case .indexed(let idx):
-            // Bold + standard color (0-7) → bright variant (8-15)
             if bold && isForeground && idx < 8 {
                 return colors[Int(idx) + 8]
             }
@@ -88,7 +81,7 @@ struct TerminalPalette {
 
 // MARK: - Text Attributes
 
-/// Text rendering attributes as an OptionSet
+/// Text rendering attributes as an OptionSet.
 struct TextAttributes: OptionSet, Equatable {
     let rawValue: UInt16
 
@@ -104,29 +97,16 @@ struct TextAttributes: OptionSet, Equatable {
 
 // MARK: - Terminal Cell
 
-/// A single character cell in the terminal grid
+/// A single character cell in the terminal grid.
 struct TerminalCell: Equatable {
 
-    /// [T-terminal-glyph-key-no-character] A cell's Unicode scalars, captured
-    /// once when the cell is written and stored as plain integers.
-    ///
-    /// The renderer needs these on every redraw to key its glyph-advance
-    /// cache. Deriving them there — `character.unicodeScalars.map(\.value)` —
-    /// meant walking String storage per glyph per frame, which is where
-    /// 1.14(16) trapped inside the Swift runtime. Computing them at write
-    /// time does the work once, on bytes the ANSI parser has just validated,
-    /// and hands the hot path nothing but integers.
-    ///
-    /// `first` is inline because virtually every cell is a single scalar;
-    /// `rest` is non-empty only for a combining sequence.
+    /// A cell's Unicode scalars, captured once when the cell is written and stored as plain integers.
     struct Glyph: Equatable {
         var first: UInt32
         var rest: [UInt32]
 
         init(_ character: Character) {
             var it = character.unicodeScalars.makeIterator()
-            // A Character is never empty, but read defensively rather than
-            // force-unwrap: this runs on every cell written.
             self.first = it.next()?.value ?? 0x20
             var tail: [UInt32] = []
             while let s = it.next() { tail.append(s.value) }
@@ -136,25 +116,20 @@ struct TerminalCell: Equatable {
         static let blank = Glyph(" ")
     }
 
-    /// The cell's character. Write it through `setCharacter(_:)` — assigning
-    /// this directly would leave `glyph` stale.
+    /// The cell's character.
     private(set) var character: Character = " "
-    /// Scalars for `character`, kept in lockstep by every writer. See `Glyph`.
+    /// Scalars for `character`, kept in lockstep by every writer.
     private(set) var glyph: Glyph = .blank
     var foreground: TerminalColor = .default
     var background: TerminalColor = .default
     var attributes: TextAttributes = []
-    /// Character display width (1 for ASCII, 2 for CJK fullwidth)
+    /// Character display width (1 for ASCII, 2 for CJK fullwidth).
     var width: UInt8 = 1
 
-    /// Whether this cell is part of a wide character (the trailing half)
+    /// Whether this cell is part of a wide character (the trailing half).
     var isWideTrailer: Bool = false
 
     /// Explicit rather than memberwise, so `glyph` cannot be left behind.
-    /// A `didSet` on `character` would not have covered this: didSet does not
-    /// fire from an initializer, so every memberwise construction — which is
-    /// how `CursorStyle.makeCell` builds every printed cell — would have
-    /// stored a blank glyph and mis-measured the whole terminal.
     init(character: Character = " ",
          foreground: TerminalColor = .default,
          background: TerminalColor = .default,
@@ -181,13 +156,13 @@ struct TerminalCell: Equatable {
 
 // MARK: - Cursor
 
-/// Current SGR state applied to new characters
+/// Current SGR state applied to new characters.
 struct CursorStyle: Equatable {
     var foreground: TerminalColor = .default
     var background: TerminalColor = .default
     var attributes: TextAttributes = []
 
-    /// Create a TerminalCell with the current style
+    /// Create a TerminalCell with the current style.
     func makeCell(character: Character, width: UInt8 = 1) -> TerminalCell {
         TerminalCell(
             character: character,
@@ -199,7 +174,7 @@ struct CursorStyle: Equatable {
     }
 }
 
-/// Cursor visual shape
+/// Cursor visual shape.
 enum CursorShape {
     case block
     case underline
@@ -208,7 +183,7 @@ enum CursorShape {
 
 // MARK: - Input
 
-/// Arrow key direction for keyboard handling
+/// Arrow key direction for keyboard handling.
 enum ArrowDirection {
     case up, down, left, right
 }

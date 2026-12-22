@@ -1,31 +1,12 @@
-// Tests for [T-ctx-usage-after-compact]: after a manual or automatic
-// compaction, the composer's placeholder line kept showing the
-// PRE-compaction context figure, so compaction looked like it had done
-// nothing. The yellow/red glow could also fall back to that figure.
 //
-// Root cause:
-//   * The placeholder line is a one-shot request (ContextUsageHint, one per
-//     generation) raised only at turn end or on a mid-loop tier crossing.
-//     Compaction never raised one, so the pre-compaction line stayed until the
-//     user typed.
-//   * publishContextUsage() without a live figure reads the newest stamped
-//     message usage. After a compaction that report is the size of the
-//     context that was just replaced, so any such publish put the glow back.
+//  ContextUsageAfterCompactTests.swift
+//  Psyche
 //
-// Fix: compactBefore (every compaction path) calls
-// announceContextUsageAfterCompaction(). It publishes the measured size and
-// issues a new hint generation. It also marks the current report as
-// superseded, and publishContextUsage() then uses the measured size while that
-// report is still the newest one (or while it sits in compacted history after
-// a reload).
-//
-// Standalone: `swift ContextUsageAfterCompactTests.swift`.
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -37,9 +18,9 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -82,16 +63,15 @@ func tier(_ used: Int, _ window: Int) -> String {
 let window = 200_000
 print("▶️  1. the glow after a compaction")
 do {
-    let turn = Msg(reported: 170_000)   // 85% → red glow before compacting
+    let turn = Msg(reported: 170_000)
     let msgs = [turn]
-    let measured = 40_000               // what the compacted context measures
+    let measured = 40_000
     let old = usedTokens(messages: msgs, live: nil, hasMarker: true, superseded: turn.id, measured: measured, fixed: false)
     let new = usedTokens(messages: msgs, live: nil, hasMarker: true, superseded: turn.id, measured: measured, fixed: true)
     check("OLD: a later publish restores the pre-compaction 85% (the bug)", tier(old, window) == "critical")
     check("NEW: it stays at the measured post-compaction size", new == measured && tier(new, window) == "normal")
 }
 do {
-    // The next turn reports a real size on a NEWER message: that wins.
     let before = Msg(reported: 170_000)
     let after = Msg(reported: 52_000)
     check("a newer turn's report takes over again",
@@ -102,8 +82,6 @@ check("a live mid-loop figure always wins",
 check("no compaction marker → the report is used as before",
       usedTokens(messages: [Msg(reported: 170_000)], live: nil, hasMarker: false, superseded: nil, measured: 40_000, fixed: true) == 170_000)
 do {
-    // After a reload the in-memory marker id is gone, but the report sits in
-    // compacted (greyed) history.
     let greyed = Msg(reported: 170_000, compacted: true)
     check("reload: a report in compacted history is replaced by the measurement",
           usedTokens(messages: [greyed], live: nil, hasMarker: true, superseded: nil, measured: 40_000, fixed: true) == 40_000)
@@ -122,7 +100,7 @@ func announce(_ s: inout HintState, used: Int?, inputEmpty: Bool) {
 
 print("\n▶️  2. the placeholder line after a compaction")
 do {
-    var s = HintState(generation: 7, text: "Context 85% used")   // shown before compacting
+    var s = HintState(generation: 7, text: "Context 85% used")
     announce(&s, used: 40_000, inputEmpty: true)
     check("a NEW generation is issued (the composer acts once per generation)", s.generation == 8)
     check("…carrying the post-compaction figure", s.text == "Context 20% used")

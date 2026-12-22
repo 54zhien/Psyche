@@ -1,19 +1,8 @@
-// Tests for [T-claude-version-parse] — round-2 item M16, iOS half.
 //
-// Pins 500abe41b (single-segment versions: `claude-fable-5` → (5,0)) and
-// 69be65763 (no `thinking.type=disabled` where Claude 5+ rejects it). One regex
-// on the lowercased id drives three wire decisions:
-//   * modelRejectsTemperature      — ≥ 4.6 drops `temperature`
-//   * modelUsesAdaptiveThinking    — ≥ 4.6 sends `output_config.effort`
-//   * offThinking(for:)            — how "thinking off" is encoded, per model
-//                                    ([T-claude5-thinking-off])
-// so a parse miss silently sends the wrong body to a whole generation.
+//  ClaudeVersionParseTests.swift
+//  Psyche
 //
-// Port: AnthropicProvider.parseClaudeVersion + the three predicates
-// (Providers/Anthropic/AnthropicProvider.swift ~L73-140), verbatim; the
-// PRE-500abe41b regex is kept alongside for contrast.
-//
-// Standalone (`swift ClaudeVersionParseTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -45,22 +34,19 @@ func parse(_ modelId: String, pattern: String, anchorAfterClaude: Bool = true) -
     let lower = modelId.lowercased()
     guard let claudeRange = lower.range(of: "claude") else { return nil }
     guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-    // The shipped parser anchors the search AFTER the family name, so a
-    // digit-bearing namespace cannot supply the version. The pre-fix forms
-    // searched the whole id.
     let searchStart = anchorAfterClaude ? claudeRange.upperBound : lower.startIndex
     let range = NSRange(searchStart..<lower.endIndex, in: lower)
     guard let match = regex.firstMatch(in: lower, range: range), match.numberOfRanges >= 3,
           let majorRange = Range(match.range(at: 1), in: lower), let major = Int(lower[majorRange]) else { return nil }
     var minor = 0
     if let minorRange = Range(match.range(at: 2), in: lower), let parsed = Int(lower[minorRange]) { minor = parsed }
-    else if pattern == preFixPattern { return nil } // the old regex required the pair
+    else if pattern == preFixPattern { return nil }
     return V(major: major, minor: minor)
 }
 let shippedPattern = #"[-/]?(\d+)(?:[-.](\d{1,2}))?(?:\b|[^0-9])"#
 let preFixPattern  = #"[-/]?(\d+)[-.](\d+)(?:\b|[^0-9])"#
-/// The uncapped, unanchored form that shipped before this fix — kept so the two
-/// closed gaps can be shown as a before/after rather than asserted blind.
+/// The uncapped, unanchored form that shipped before this fix - kept so the two closed gaps can be
+/// shown as a before/after rather than asserted blind.
 let greedyUnanchoredPattern = #"[-/]?(\d+)(?:[-.](\d+))?(?:\b|[^0-9])"#
 func parseClaudeVersion(_ id: String) -> V? { parse(id, pattern: shippedPattern) }
 func preFixParse(_ id: String) -> V? { parse(id, pattern: preFixPattern, anchorAfterClaude: false) }
@@ -79,7 +65,7 @@ func offThinking(for modelId: String) -> OffThinking {
     }
     return .lowEffort
 }
-/// AnthropicProvider.effectiveTemperature
+/// AnthropicProvider.effectiveTemperature.
 func effectiveTemperature(_ id: String, _ t: Double?) -> Double? { modelRejectsTemperature(id) ? nil : t }
 
 print("▶️  1. the parser, id shape by id shape")
@@ -99,18 +85,9 @@ do {
     checkEq("non-Claude id (gpt-5) → nil", parseClaudeVersion("gpt-5"), nil)
     checkEq("non-Claude id (MiniMax-M3) → nil", parseClaudeVersion("MiniMax-M3"), nil)
     checkEq("claude with no version segment → nil", parseClaudeVersion("claude-instant"), nil)
-    // What 500abe41b changed.
     checkEq("PRE-FIX: claude-fable-5 → nil (the pair was mandatory)", preFixParse("claude-fable-5"), nil)
     checkEq("PRE-FIX: claude-opus-5 → nil", preFixParse("claude-opus-5"), nil)
     checkEq("PRE-FIX: the pair form was already right", preFixParse("claude-sonnet-4-6"), V(major: 4, minor: 6))
-    // GAP 1 CLOSED — the minor group is now capped at 1-2 digits. It used to be
-    // uncapped and greedy, so a bare-major id followed by a snapshot stamp
-    // swallowed the stamp as the minor: `claude-sonnet-4-20250514` (Claude
-    // Sonnet 4.0) parsed as (4, 20250514) and was therefore treated as ≥ 4.6 —
-    // temperature dropped, adaptive-thinking effort sent,
-    // `thinking.type=disabled` sent, none of which a 4.0 model accepts. These
-    // are SHIPPING catalog ids, so this was a live misconfiguration, not a
-    // latent one.
     checkEq("claude-sonnet-4-20250514 → (4,0), not (4,20250514)", parseClaudeVersion("claude-sonnet-4-20250514"), V(major: 4, minor: 0))
     checkEq("claude-opus-4-20250514 → (4,0)", parseClaudeVersion("claude-opus-4-20250514"), V(major: 4, minor: 0))
     checkEq("anthropic/claude-sonnet-4-20250514 → (4,0)", parseClaudeVersion("anthropic/claude-sonnet-4-20250514"), V(major: 4, minor: 0))
@@ -118,16 +95,9 @@ do {
     check("…and uses legacy budget thinking, not adaptive", !modelUsesAdaptiveThinking("claude-opus-4-20250514"))
     check("…and is not sent the disabled literal", offThinking(for: "claude-opus-4-20250514") == .omit)
     checkEq("a single-segment 5-series id sheds its stamp too", parseClaudeVersion("claude-opus-5-20260401"), V(major: 5, minor: 0))
-    // A version PAIR was never affected — the pair consumes the separator first.
     checkEq("a version PAIR plus a stamp is unchanged", parseClaudeVersion("claude-opus-4-8-20260115"), V(major: 4, minor: 8))
-    // Before/after, so the fix is visible rather than merely asserted.
     checkEq("PRE-FIX: the uncapped minor swallowed the stamp", greedyUnanchoredParse("claude-sonnet-4-20250514"), V(major: 4, minor: 20250514))
 
-    // GAP 2 CLOSED — the search now starts AFTER the word "claude", so a
-    // namespace carrying digits before the family name can no longer supply the
-    // version. `v2-gateway/claude-opus-5` parsed as (2,0) and
-    // `inst-53/claude-haiku-4-5` as (53,0); both would then take `temperature`
-    // plus legacy budget thinking — the exact 400 this commit family fixes.
     checkEq("v2-gateway/claude-opus-5 → (5,0), not (2,0)", parseClaudeVersion("v2-gateway/claude-opus-5"), V(major: 5, minor: 0))
     checkEq("inst-53/claude-haiku-4-5 → (4,5), not (53,0)", parseClaudeVersion("inst-53/claude-haiku-4-5"), V(major: 4, minor: 5))
     checkEq("inst-7/anthropic/claude-sonnet-5 → (5,0)", parseClaudeVersion("inst-7/anthropic/claude-sonnet-5"), V(major: 5, minor: 0))
@@ -144,8 +114,6 @@ do {
         check("\(id): keeps temperature, budget thinking", !modelRejectsTemperature(id) && !modelUsesAdaptiveThinking(id))
     }
     check("non-Claude ids never trip any predicate", ["gpt-5", "MiniMax-M3", "deepseek-v4"].allSatisfy { !modelRejectsTemperature($0) && !modelUsesAdaptiveThinking($0) && offThinking(for: $0) == .omit })
-    // The disabled literal is a 4.6 ≤ v < 5 window, NOT "adaptive".
-    // [T-claude5-thinking-off] Anthropic's per-model table ("Troubleshooting thinking").
     check("4.6–4.x: thinking.type=disabled", ["claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4.8", "claude-opus-4-99"].allSatisfy { offThinking(for: $0) == .disabled })
     check("Sonnet 5 accepts disabled", offThinking(for: "claude-sonnet-5") == .disabled && offThinking(for: "claude-sonnet-5-20260401") == .disabled)
     check("Sonnet 5.5 400s on disabled → between_tools", offThinking(for: "claude-sonnet-5-5") == .betweenTools && offThinking(for: "anthropic/claude-sonnet-5.5") == .betweenTools)

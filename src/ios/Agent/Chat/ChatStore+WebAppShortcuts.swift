@@ -1,10 +1,6 @@
 //
 //  ChatStore+WebAppShortcuts.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, web-app shortcuts: list / get / save / delete.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -18,9 +14,7 @@ private let logger = AppLogger(category: "ChatStore")
 extension ChatStore {
     // MARK: - WebApp Shortcuts
 
-    /// All shortcuts, newest first. Inlined here (rather than in a sibling
-    /// file) so it can read the actor-private `db` and `bindOptionalText`
-    /// helpers without widening their visibility.
+    /// All shortcuts, newest first.
     func listWebAppShortcuts() -> [WebAppShortcut] {
         let sql = """
             SELECT id, html_path, path_scope, scope_context, title,
@@ -40,8 +34,7 @@ extension ChatStore {
         return out
     }
 
-    /// Lookup by id. Returns nil if the row was removed (manually deleted
-    /// in-app or pruned because the source session no longer exists).
+    /// Lookup by id.
     func webAppShortcut(id: String) -> WebAppShortcut? {
         let sql = """
             SELECT id, html_path, path_scope, scope_context, title,
@@ -57,10 +50,7 @@ extension ChatStore {
         return decodeWebAppShortcutRow(stmt)
     }
 
-    /// Insert or replace by id. Last-write-wins semantics — the home-screen
-    /// tile only references id so this is the safe operation. Old icon
-    /// bitmaps at a previous `iconCachePath` should be cleaned up by the
-    /// caller before invoking this; the row simply records the new pointer.
+    /// Insert or replace by id.
     func saveWebAppShortcut(_ shortcut: WebAppShortcut) {
         let sql = """
             INSERT OR REPLACE INTO webapp_shortcuts
@@ -88,8 +78,7 @@ extension ChatStore {
         }
     }
 
-    /// Delete by id. Caller is responsible for removing any cached icon
-    /// bitmap from `Library/WebAppIconCache/`.
+    /// Delete by id.
     func deleteWebAppShortcut(id: String) {
         let sql = "DELETE FROM webapp_shortcuts WHERE id = ?"
         var stmt: OpaquePointer?

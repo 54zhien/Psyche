@@ -1,12 +1,6 @@
 //
 //  BotEditorSheet.swift
-//  Psyche - home screen (session list, navigation, settings entry)
-//
-//  Create / edit a first-class Bot. Modeled on the native Settings forms:
-//  a NavigationStack + Form with Identity, Personality (SOUL.md), Model &
-//  Thinking, Capabilities and Execution Target sections. Saving writes the
-//  profile through BotStore and the personality through SoulStore in one
-//  update, with the same 2000-token body cap the rest of the app enforces.
+//  Psyche
 //
 
 import SwiftUI
@@ -688,8 +682,6 @@ struct BotEditorSheet: View {
 
 // MARK: - Localized display
 
-// BotTemplates and BotModels stay Foundation-only so their standalone
-// typechecks keep passing; localized display values live at the UI layer.
 extension BotTemplate {
     var localizedName: String {
         AppLocalized(String.LocalizationValue(stringLiteral: name))

@@ -17,15 +17,12 @@ enum DebugRPCProvider {
             case .openAIResponses: supportedCreds = ["apiKey"]
             case .xAI: supportedCreds = ["apiKey", "oauth"]
             case .kimiCode: supportedCreds = ["oauth"]
-            // [T-copilot-provider] OAuth only — there is no API-key form.
             case .githubCopilot: supportedCreds = ["oauth"]
             case .unsupported: supportedCreds = []
             }
             let customBaseSupported: Bool
             switch type {
             case .openAI, .openRouter, .openAIResponses, .gemini, .xAI, .kimiCode: customBaseSupported = true
-            // Copilot's host is fixed; a custom base would just break the
-            // header/endpoint contract the integration depends on.
             case .anthropic, .antigravity, .githubCopilot, .unsupported: customBaseSupported = false
             }
             return [
@@ -75,23 +72,12 @@ enum DebugRPCProvider {
             appendV1Suffix: appendV1Suffix
         )
 
-        // [T-empty-key-compat-endpoints] Keyless is a valid configuration for
-        // a third-party OpenAI/Anthropic-compatible endpoint with a custom
-        // base URL (ollama, LM Studio, an internal gateway) — the same
-        // `allowsEmptyAPIKey` predicate the rest of the app already trusts
-        // (hasAnyCredential, model refresh, AddProviderView). This RPC used
-        // to hard-refuse any empty key, which blocked agents from creating
-        // exactly the instances the UI happily creates.
         if credentialType == .apiKey, (apiKey ?? "").isEmpty, !instance.allowsEmptyAPIKey {
             throw DebugRPCErr(-32602, "apiKey is required when credentialType=apiKey "
                 + "(keyless is allowed only for OpenAI/Anthropic-compatible instances "
                 + "with a custom base URL)")
         }
 
-        // Persist credential before adding instance — if Keychain write fails we
-        // abort. Never write an empty string: hasAnyCredential treats empty as
-        // absent, and an empty Keychain entry is how the AddProviderView keyless
-        // flow avoids phantom credentials too.
         if credentialType == .apiKey, let key = apiKey, !key.isEmpty {
             ProviderKeychainHelper.saveAPIKey(key, instanceId: instance.id)
         }
@@ -102,10 +88,6 @@ enum DebugRPCProvider {
         let store = ProviderConfigStore.shared
         store.addInstance(instance)
 
-        // `addInstance` triggers an async model fetch for apiKey instances and
-        // pre-populates built-ins for OAuth ones. The `seedBuiltInModels=false`
-        // hint here is best-effort: if the caller wants a clean slate, they can
-        // still drop the auto-fetched entries via `provider.models.delete`.
         _ = seedBuiltInModels
 
         return ["instance": instanceDict(instance, store: store)]
@@ -126,11 +108,9 @@ enum DebugRPCProvider {
         if let modeRaw = params["imageEndpointMode"] as? String,
            let mode = ImageEndpointMode(rawValue: modeRaw) {
             instance.imageEndpointMode = mode
-            // User-forced mode supersedes any cached probe result.
             if mode != .auto { instance.imageEndpointResolved = nil }
         }
         if params.keys.contains("imageEndpointResolved") {
-            // Allow tests to manually clear the cache (pass null).
             if let resolvedRaw = params["imageEndpointResolved"] as? String {
                 instance.imageEndpointResolved = ImageEndpointMode(rawValue: resolvedRaw)
             } else {
@@ -152,7 +132,6 @@ enum DebugRPCProvider {
                 ProviderKeychainHelper.saveOAuthString(token, instanceId: instance.id, account: "manual-oauth-token")
             }
         }
-        // Reload after possible side-effect of updateInstance (it can clear imageEndpointResolved).
         let refreshed = store.instance(for: id) ?? instance
         return ["instance": instanceDict(refreshed, store: store)]
     }
@@ -269,10 +248,6 @@ enum DebugRPCProvider {
             guard entry.isCustom else {
                 throw DebugRPCErr(-32602, "built-in model ID is immutable")
             }
-            // Rebuild baseModel with new id (baseModel is a let; entry.baseModel is a let too,
-            // so we replace the entry whole-cloth via removeEntry + addEntry to keep IDs stable
-            // we'd need to drop the entry — but the user asked to rename. Instead, mark it hidden
-            // and add a new one. For simplicity, refuse the rename in the RPC for now.
             throw DebugRPCErr(-32000, "Renaming custom model IDs is not supported via RPC; delete + add instead.")
         }
         store.updateEntry(entry)
@@ -307,10 +282,7 @@ enum DebugRPCProvider {
         ]
     }
 
-    /// Override the modality flags on an existing entry's baseModel. Useful when the
-    /// upstream catalog mis-classified a model (e.g. gpt-image-2 reported as
-    /// vision-input only when it's actually an image-output endpoint).
-    /// Pass any subset of the boolean flags; omitted flags retain their current value.
+    /// Override the modality flags on an existing entry's baseModel.
     static func modelsSetModality(params: [String: Any]) throws -> [String: Any] {
         let entryId = try require(params["entryId"] as? String, "entryId")
         let store = ProviderConfigStore.shared
@@ -332,8 +304,6 @@ enum DebugRPCProvider {
         apply("videoInput", .videoInput)
         apply("videoOutput", .videoOutput)
         apply("pdfInput", .pdfInput)
-        // Rebuild baseModel with the new modalityOverride; ModelEntry.baseModel is `let`,
-        // so we use replaceEntries with a fresh model list for this instance.
         let newModel = LLMModel(
             id: entry.baseModel.id,
             displayName: entry.baseModel.displayName,
@@ -344,7 +314,6 @@ enum DebugRPCProvider {
             supportsReasoning: entry.baseModel.supportsReasoning,
             interleavedReasoningField: entry.baseModel.interleavedReasoningField
         )
-        // Build the full instance entry list, swapping just this one.
         let instanceId = entry.providerInstanceId
         let allEntries = store.entries(for: instanceId)
         let newModels: [LLMModel] = allEntries.map { e in
@@ -469,7 +438,6 @@ enum DebugRPCProvider {
             }
             store.defaultPrimaryGroupId = id
         } else {
-            // Explicit null → clear
             store.defaultPrimaryGroupId = nil
         }
         return ["defaultGroupId": store.defaultPrimaryGroupId ?? NSNull()]
@@ -547,7 +515,6 @@ enum DebugRPCProvider {
         let afterIds = Set(afterEntries.map(\.baseModel.id))
         return [
             "instanceId": id,
-            // [T-ios-model-refresh-visible] Same outcome the Refresh row shows.
             "source": outcome.source.rawValue,
             "vendorError": outcome.vendorError ?? NSNull(),
             "listed": outcome.diff.total,
@@ -563,12 +530,7 @@ enum DebugRPCProvider {
 
     // MARK: - Export / Import (T147)
 
-    /// Export a provider instance + its model entries + stored credential as
-    /// a portable JSON document. Mirrors the `Share` button in
-    /// ProviderInstanceDetailView. Wraps the underlying JSON under a
-    /// versioned envelope so importers can probe schema explicitly.
-    /// API key is base64-wrapped — same shape as the in-app export, NOT a
-    /// security boundary (5321 RPC is a trusted local debug surface).
+    /// Export a provider instance + its model entries + stored credential as a portable JSON document.
     static func exportInstance(params: [String: Any]) throws -> [String: Any] {
         let id = try require(params["instanceId"] as? String, "instanceId")
         let store = ProviderConfigStore.shared
@@ -592,11 +554,8 @@ enum DebugRPCProvider {
         ]
     }
 
-    /// Import a provider instance from a JSON document produced by
-    /// `provider.export` or the in-app Share button. Accepts either the
-    /// versioned envelope `{version,config:{...}}` or the raw legacy config
-    /// JSON for cross-platform compatibility — Android exports under the
-    /// envelope, in-app share emits raw config; the importer is the same.
+    /// Import a provider instance from a JSON document produced by `provider.export` or the in-app Share
+    /// button.
     static func importInstance(params: [String: Any]) throws -> [String: Any] {
         let raw = try require(params["configJson"] as? String, "configJson")
         guard let data = raw.data(using: .utf8),
@@ -617,8 +576,6 @@ enum DebugRPCProvider {
         guard let resolvedLabel = store.importInstanceJSON(configString) else {
             throw DebugRPCErr(-32000, "Import failed — invalid or unsupported configJson")
         }
-        // The repository auto-renames on label conflict; find by label match
-        // after the import completes (the most recently added wins).
         guard let newInstance = store.instances.last(where: { $0.label == resolvedLabel }) else {
             throw DebugRPCErr(-32000, "Import succeeded but instance lookup failed for label \(resolvedLabel)")
         }
@@ -644,14 +601,6 @@ enum DebugRPCProvider {
             "modelEntryCount": store.entries(for: instance.id).count,
         ]
         dict["customBaseURL"] = instance.customBaseURL ?? NSNull()
-        // [T-empty-key-compat-endpoints] `hasCredential` answers the question a
-        // caller actually asks: "is this instance usable?" That is
-        // hasAnyCredential — the same predicate every picker, router and chat
-        // path gates on — and it is true for a keyless compatible endpoint. The
-        // old raw Keychain probe reported false for a fully working keyless
-        // instance, sending agents chasing a credential the server never
-        // wanted. `hasStoredKey` keeps the raw probe for callers that really
-        // do need to know whether a secret is stored (e.g. before an export).
         dict["hasCredential"] = instance.hasAnyCredential
         dict["hasStoredKey"] = {
             if instance.credentialType == .apiKey {
@@ -697,17 +646,6 @@ enum DebugRPCProvider {
     }
 
     // MARK: - Thinking rules (Phase 2 §3 verification surface)
-    //
-    // [T-thinking-rules-phase2] These call the SAME ProviderConfigStore API the UI calls
-    // (saveThinkingRule / deleteThinkingRule / thinkingRules), so a rule created here goes
-    // through the real persistence path, the real cache refresh, and the real resolver.
-    // They exist because `debug.tap` cannot activate controls inside the sheet-hosted Form
-    // the editor lives in, which left the end-to-end path unverifiable on device. This is
-    // NOT a bypass of the application layer — writing the SQLite file directly would have
-    // been that, and was rejected (the new table lives in the WAL, so a file-level write
-    // would split the DB and risk the user's real provider config).
-    //
-    // DEBUG-only, like every other method in this file.
 
     static func thinkingRulesList(params: [String: Any]) async throws -> [String: Any] {
         let instanceId = try require(params["instanceId"] as? String, "instanceId")
@@ -720,8 +658,8 @@ enum DebugRPCProvider {
         ]
     }
 
-    /// Create or update ONE user rule. `wireFormat` accepts the same encoded shape the
-    /// persistence layer stores, so this exercises the real coder too.
+    /// Create or update ONE user rule. `wireFormat` accepts the same encoded shape the persistence layer
+    /// stores, so this exercises the real coder too.
     static func thinkingRulesAdd(params: [String: Any]) async throws -> [String: Any] {
         let instanceId = try require(params["instanceId"] as? String, "instanceId")
         let label = try require(params["label"] as? String, "label")
@@ -751,20 +689,13 @@ enum DebugRPCProvider {
         return ["ok": ok, "id": id]
     }
 
-    /// Resolve a (model, level) pair through the REAL resolver, including whatever user
-    /// rules are currently stored, and return both the emitted body and the trace. This is
-    /// what makes "did my rule actually take effect" answerable without sending a request.
+    /// Resolve a (model, level) pair through the REAL resolver, including whatever user rules are currently
+    /// stored, and return both the emitted body and the trace.
     static func thinkingRulesResolve(params: [String: Any]) async throws -> [String: Any] {
         let instanceId = try require(params["instanceId"] as? String, "instanceId")
         let modelId = try require(params["modelId"] as? String, "modelId")
         let levelRaw = (params["level"] as? String) ?? "high"
         let level = ThinkingLevel(rawValue: levelRaw) ?? .high
-        // ProviderConfigStore is @MainActor — reading it off the main actor traps at
-        // runtime and takes the app down with it. Hop once and carry out plain values.
-        // [T-thinking-vision-diag] `authoritative` added to the carried-out values. Without
-        // it this RPC could not reproduce the off-tier guard at all — it always resolved
-        // with the flag defaulted to false, so the one path that took three rounds to get
-        // right was the one path this diagnostic could not show.
         let resolved: (base: String, supportsReasoning: Bool?, effortValues: [String]?,
                        noEffortTiers: Bool, authoritative: Bool)? =
             await MainActor.run {
@@ -796,7 +727,6 @@ enum DebugRPCProvider {
             usesUnifiedReasoningEffort: base.contains("volces") || base.contains("ark.") || base.contains("api.venice.ai"),
             isMistral: base.contains("mistral.ai"),
             offEffort: params["offEffort"] as? String,
-            // Read through the same cache the request path reads.
             userRules: ThinkingRuleCache.shared.rules(for: instanceId)
         )
         let trace = ThinkingRuleResolver.apply(to: &body, ctx: ctx)
@@ -809,16 +739,10 @@ enum DebugRPCProvider {
                 "kind": "\(trace.matchedRuleKind)",
                 "source": trace.formatSource,
                 "emittedKeys": trace.emittedKeys.sorted(),
-                // [T-thinking-vision-diag] Which gates intervened, and on what class of
-                // evidence. An empty array is a positive answer, not missing data: it
-                // means nothing overrode the matched rule.
                 "gates": trace.gateEvents.map {
                     ["id": $0.id, "evidence": $0.evidence.rawValue, "verdict": $0.verdict]
                 },
             ] as [String: Any],
-            // [T-thinking-vision-diag] The inputs the decision turned on, echoed back so a
-            // surprising verdict can be explained from one call instead of cross-checking
-            // the catalog by hand.
             "inputs": [
                 "supportsReasoning": resolved.supportsReasoning as Any,
                 "declaredEffortValues": resolved.effortValues as Any,

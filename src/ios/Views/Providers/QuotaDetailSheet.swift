@@ -1,22 +1,6 @@
 //
 //  QuotaDetailSheet.swift
-//  PsycheApp
-//
-//  [T-quota-badge-ui] The full quota picture of one provider account, opened
-//  from the gray pill on the model picker's provider header. Separate from
-//  the provider's own detail page: this is read-only quota, nothing else.
-//
-//  - One card per canonical pool (QuotaPoolRow, detailed):
-//    - amounts in their own unit, with the granted / topped-up breakdown;
-//    - a progress bar only with a reliable percent (QuotaBarRules);
-//    - a coloured status (QuotaToneRules): grey for unknown / expired, never
-//      green for an unmeasured balance.
-//  - Per pool: source and confidence, update time, and what it applies to
-//    (shared by the account, or a named model).
-//  - No key, not even masked: the "Same account as …" note is what tells
-//    accounts apart, and a key fragment is not something this sheet needs.
-//  - Pull to refresh / toolbar refresh use the store's forced refresh:
-//    single flight, Retry-After and the 30 s debounce still apply.
+//  Psyche
 //
 
 import SwiftUI
@@ -30,7 +14,7 @@ struct QuotaDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var quota = QuotaStore.shared
     @State private var blockedMessage: String?
-    /// [T-quota-console-links] The vendor usage page, in the in-app browser.
+    /// The vendor usage page, in the in-app browser.
     @State private var consoleURL: URL?
 
     var body: some View {
@@ -214,8 +198,6 @@ struct QuotaDetailSheet: View {
                         }
                     }
                 } icon: {
-                    // [T-quota-badge-ui] Settings-row badge style (filled glyph on a
-                    // coloured circle), the shared BackupActionIcon.
                     Self.scopeIcon(binding.target)
                 }
                 .font(PsycheTypography.bodySmall)
@@ -271,8 +253,7 @@ struct QuotaDetailSheet: View {
         }
     }
 
-    /// Shared account = blue people, a model or family = purple chip, a product =
-    /// indigo box. Same 21 pt circle as every Settings row icon.
+    /// Shared account = blue people, a model or family = purple chip, a product = indigo box.
     static func scopeIcon(_ t: QuotaPoolBinding.Target) -> BackupActionIcon {
         switch t {
         case .subject: return BackupActionIcon(systemName: "person.2.fill", tint: .blue)

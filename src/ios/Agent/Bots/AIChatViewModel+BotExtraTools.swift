@@ -1,7 +1,6 @@
 //
 //  AIChatViewModel+BotExtraTools.swift
-//  Psyche - Host wiring for OpenBot-parity tools (routines, proactivity,
-//  findings, recall, side questions). Kept in Agent/Bots (synchronized group).
+//  Psyche
 //
 
 import Foundation
@@ -24,9 +23,6 @@ extension AIChatViewModel {
     nonisolated static func botExtraToolDefinitions(for bot: BotProfile) -> [AgentToolDefinition] {
         var tools: [AgentToolDefinition] = []
 
-        // Routine + proactivity catalog. read_bot_findings is registered
-        // separately below together with its upstream alias so the schema can
-        // mention both names.
         for spec in BotRoutineToolCatalog.specs where spec.name != BotFindingsTool.readToolName {
             if bot.toolsOff.contains(spec.name) { continue }
             var parameters: [String: AgentToolParam] = [:]
@@ -56,7 +52,6 @@ extension AIChatViewModel {
             ))
         }
 
-        // read_bot_findings (+ upstream alias), only for non-private Bots.
         if !bot.isPrivate {
             let findingsNames = [BotFindingsTool.readToolName, BotFindingsTool.upstreamReadToolName]
             for name in findingsNames where !bot.toolsOff.contains(name) {
@@ -80,7 +75,6 @@ extension AIChatViewModel {
             }
         }
 
-        // recall_earlier_results
         if !bot.toolsOff.contains(BotRecallTool.name) {
             let def = BotRecallTool.definition
             var parameters: [String: AgentToolParam] = [:]
@@ -101,9 +95,6 @@ extension AIChatViewModel {
             ))
         }
 
-        // Advanced room tools (plan / goal / activity / settings). The base
-        // room tools are registered by `botRoomToolDefinitions(for:)`; these
-        // are additive and only offered when the base room tools are offered.
         if !bot.isPrivate {
             for def in Self.botRoomAdvancedToolDefinitions(for: bot)
             where !bot.toolsOff.contains(def.name) {
@@ -111,7 +102,6 @@ extension AIChatViewModel {
             }
         }
 
-        // ask_side_question
         if !bot.toolsOff.contains(BotSideQuestionTool.name) {
             tools.append(AgentToolDefinition(
                 name: BotSideQuestionTool.name,
@@ -144,8 +134,8 @@ extension AIChatViewModel {
 
     // MARK: - Dispatch
 
-    /// Returns nil when `toolName` is not one of the extra Bot tools, so the
-    /// caller can fall through to its existing switch.
+    /// Returns nil when `toolName` is not one of the extra Bot tools, so the caller can fall through to its
+    /// existing switch.
     func executeBotExtraTool(
         name toolName: String,
         args: [String: Any]

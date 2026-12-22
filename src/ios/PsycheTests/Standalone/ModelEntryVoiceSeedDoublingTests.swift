@@ -1,23 +1,7 @@
-// Tests for [T-model-entry-voice-seed-doubling].
 //
-// ProviderConfigStore.replaceEntries re-adds catalog entries the provider did
-// not list in two places: the absence-grace pass (`keptAbsent`, 974c19cbf)
-// and the voice-template seed pass (`preservedVoice`, d20629088). An absent,
-// non-custom voice seed matched both, so every refresh put two copies of it
-// back, and the next refresh preserved each copy twice: 2^n copies after n
-// refreshes. On the vphone iPad a MiniMax-backed instance reached 1,048,574
-// copies of `speech-2.8-hd` / `speech-2.8-turbo` (303 MB provider-config.json);
-// the process then ran out of memory, and the next launch spent >19 s decoding
-// the file on the main thread and was killed by the scene-create watchdog.
+//  ModelEntryVoiceSeedDoublingTests.swift
+//  Psyche
 //
-// The copies are one entry, but not byte-identical: each refresh stamped the
-// still-unstamped copies with its own time, so `absentSince` drifted (20
-// different values on the vphone). Collapsing keeps the earliest stamp.
-//
-// The refresh rule is ported below (old and new); section [6] re-reads the
-// sources so the port cannot drift from ProviderConfigStore.swift.
-//
-// Standalone (`swift ModelEntryVoiceSeedDoublingTests.swift`) like its neighbours.
 
 import Foundation
 
@@ -36,7 +20,7 @@ struct Entry: Equatable {
     var modelId: String
     var isCustom = false
     var isHidden = false
-    var overrideName: String?        // stands in for ModelOverrides
+    var overrideName: String?
     var absentSince: Date?
 }
 
@@ -103,7 +87,7 @@ let start: [Entry] = [
     Entry(uuid: "U-TURBO", modelId: "speech-2.8-turbo", isHidden: true),
     Entry(uuid: "U-MINE", modelId: "my-custom", isCustom: true),
 ]
-let listed = ["claude-opus"]          // /models never lists the speech seeds
+let listed = ["claude-opus"]
 
 // MARK: - 1. The reported growth
 
@@ -158,7 +142,6 @@ let modelPool = ["claude-opus", "claude-sonnet", "gpt-x", "speech-2.8-hd", "spee
 var mismatches = 0, lossy = 0, dupsInNew = 0, cases = 0
 for _ in 0..<3000 {
     cases += 1
-    // An existing store as a pre-bug build left it: at most one entry per uuid.
     var existing: [Entry] = []
     var used = Set<String>()
     for (i, m) in modelPool.enumerated() where rnd(3) > 0 {
@@ -172,7 +155,7 @@ for _ in 0..<3000 {
     let now = t0.addingTimeInterval(Double(rnd(100)) * 3600)
     let saved = uuidCounter
     let oldOut = refresh(existing, listed: listedNow, now: now, fixed: false)
-    uuidCounter = saved                     // same fresh uuids for both runs
+    uuidCounter = saved
     let newOut = refresh(existing, listed: listedNow, now: now, fixed: true)
     if newOut != collapse(oldOut) { mismatches += 1 }
     if Set(oldOut.map(\.uuid)) != Set(newOut.map(\.uuid)) { lossy += 1 }
@@ -184,7 +167,6 @@ checkEq("the new output never repeats an entry", dupsInNew, 0)
 
 // MARK: - 5. A store too big to decode in time is collapsed as raw JSON first
 
-// Ported verbatim from ProviderConfigStore.collapsingDuplicateModelEntries.
 func collapsingDuplicateModelEntries(in data: Data) -> Data? {
     guard var root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let entries = root["modelEntries"] as? [[String: Any]] else { return nil }

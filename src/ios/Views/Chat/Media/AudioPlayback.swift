@@ -1,9 +1,6 @@
 //
 //  AudioPlayback.swift
-//  PsycheApp
-//
-//  Global audio player singleton + floating PiP capsule + inline audio
-//  bubble. Extracted from AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -19,10 +16,6 @@ private let logger = AppLogger(category: "AudioPlayback")
 class GlobalAudioPlayer: ObservableObject {
     static let shared = GlobalAudioPlayer()
     private init() {
-        // Observe AVAudioSession interruptions so we can log when playback
-        // is paused by an external audio source (call, Siri, another media
-        // app). The actual decision to resume lives elsewhere — this is a
-        // diagnostic hook for the silent-audio keep-alive investigation.
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
@@ -37,9 +30,6 @@ class GlobalAudioPlayer: ObservableObject {
             let isPlaying = self?.isPlaying ?? false
             logger.info("[AudioPlayback] interruption: type=\(label) shouldResume=\(shouldResume) wasPlaying=\(isPlaying)")
         }
-        // [T-ios-live-activity-audio-toggle] The Live Activity play/pause toggle
-        // is handled by VoiceOutputState (read-aloud engine), NOT here — see
-        // VoiceOutputState.registerLiveActivityToggleObserver (b0f3f884 fix).
     }
 
     @Published var isPlaying = false
@@ -52,10 +42,7 @@ class GlobalAudioPlayer: ObservableObject {
     /// Set to true when user taps capsule to re-open the full preview.
     @Published var showFullPreview = false
 
-    /// Capsule is shown whenever an audio file is loaded. The only way to hide
-    /// it is to call `stop()` (e.g. via the capsule's close button), which
-    /// resets `isLoaded`. The capsule view itself further hides when the full
-    /// preview sheet is open to avoid overlapping UI.
+    /// Capsule is shown whenever an audio file is loaded.
     var isPiPActive: Bool { isLoaded }
 
     private var player: AVAudioPlayer?
@@ -67,10 +54,9 @@ class GlobalAudioPlayer: ObservableObject {
         activeFileURL == url
     }
 
-    /// Load and play a URL. If already playing this URL, just ensures playback. If a different URL, stops current and loads new.
+    /// Load and play a URL.
     func play(url: URL) {
         if activeFileURL == url {
-            // Same file — restart from beginning if finished, otherwise resume
             if !isPlaying {
                 if duration > 0 && currentTime >= duration - 0.1 {
                     seek(to: 0)
@@ -79,13 +65,10 @@ class GlobalAudioPlayer: ObservableObject {
             }
             return
         }
-        // Stop any current playback
         stopInternal()
-        // Suspend silent audio so media gets full volume
         let preCount = BackgroundKeepAliveManager.shared.silentAudioSuspendCount
         logger.info("[AudioPlayback] play: url=\(url.lastPathComponent) suspendSilentAudio → count will be \(preCount + 1)")
         BackgroundKeepAliveManager.shared.suspendSilentAudioForMedia()
-        // Load new file
         let loadURL = url
         Task.detached(priority: .userInitiated) {
             guard let p = try? AVAudioPlayer(contentsOf: loadURL) else {
@@ -106,8 +89,6 @@ class GlobalAudioPlayer: ObservableObject {
                 self.currentTime = 0
                 self.isLoaded = true
                 self.rate = 1.0
-                // Start playing immediately. Declaring `.mediaAttachment` preempts
-                // reply TTS (mutually exclusive) and applies the playback profile.
                 AudioSessionCoordinator.shared.begin(.mediaAttachment)
                 p.play()
                 self.isPlaying = true
@@ -136,8 +117,8 @@ class GlobalAudioPlayer: ObservableObject {
         currentTime = time
     }
 
-    /// Debounced seek — updates the displayed time immediately but delays the actual
-    /// AVAudioPlayer seek by 100 ms, coalescing rapid slider/drag movements.
+    /// Debounced seek - updates the displayed time immediately but delays the actual AVAudioPlayer seek by
+    /// 100 ms, coalescing rapid slider/drag movements.
     func debouncedSeek(to time: TimeInterval) {
         currentTime = time
         seekWorkItem?.cancel()
@@ -161,17 +142,13 @@ class GlobalAudioPlayer: ObservableObject {
         seek(to: newTime)
     }
 
-    /// Deprecated: capsule visibility is now derived from `isLoaded`. Kept as a
-    /// no-op so existing callers that minimize the full preview into PiP keep
-    /// compiling — minimization now happens by simply dismissing the sheet.
+    /// Deprecated: capsule visibility is now derived from `isLoaded`.
     func activatePiP() {}
 
-    /// Deprecated: capsule visibility is now derived from `isLoaded`. Use
-    /// `stop()` to fully hide the capsule.
+    /// Deprecated: capsule visibility is now derived from `isLoaded`.
     func deactivatePiP() {}
 
-    /// Stop all playback and reset state. This is the only way to hide the
-    /// PiP capsule (driven by `isLoaded` flipping to false in `stopInternal`).
+    /// Stop all playback and reset state.
     func stop() {
         stopInternal()
         showFullPreview = false
@@ -189,10 +166,7 @@ class GlobalAudioPlayer: ObservableObject {
         currentTime = 0
         duration = 0
         isLoaded = false
-        // End the media-attachment intent — coordinator re-applies the next intent
-        // or deactivates. Note: TTS is NOT auto-resumed (per plan scenario 1).
         AudioSessionCoordinator.shared.end(.mediaAttachment)
-        // Resume silent audio keep-alive if we had suspended it
         if wasLoaded {
             let preCount = BackgroundKeepAliveManager.shared.silentAudioSuspendCount
             logger.info("[AudioPlayback] stopInternal: resumeSilentAudio → count will be \(max(0, preCount - 1))")
@@ -209,7 +183,6 @@ class GlobalAudioPlayer: ObservableObject {
                 if !p.isPlaying {
                     self.isPlaying = false
                     self.timer?.invalidate()
-                    // Natural end → release the media-attachment intent.
                     AudioSessionCoordinator.shared.end(.mediaAttachment)
                 }
             }
@@ -424,7 +397,6 @@ struct PsycheAudioPlayerView: View {
                         .foregroundColor(ChatColors.secondaryText)
                         .monospacedDigit()
                 } else {
-                    // Idle state — show empty slider
                     Slider(value: .constant(0), in: 0...1)
                         .tint(.accentColor)
                         .disabled(true)

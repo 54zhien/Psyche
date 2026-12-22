@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-session-mcp-detail] Tapping a server in the in-chat "MCPs in Session"
-// sheet opens a read-only detail page: transport, URL (long-press copies it)
-// and OAuth state, or command / args / startup timeout, the full note, and the
-// NAMES of headers and env vars - never their values, which routinely hold API
-// keys, on a sheet that sits over a chat that may be screen-shared. Same page
-// as Android 3109967bc.
-//
-//   [1] MCPServerDetailRules, compiled from the shipping file, fed real-looking
-//       secrets: only names come out
-//   [2] source guards: the detail never reads a value or exports the config;
-//       the row navigates, the toggle and the aligned pieces stay
-//   [3] the keys cover every shipped locale
-//
-// Run: swift SessionMCPDetailTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

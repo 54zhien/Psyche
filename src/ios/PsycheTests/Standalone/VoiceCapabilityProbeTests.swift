@@ -1,18 +1,7 @@
-// [T-voice-capability-probe] `VoiceProviderFactory.supportsVoice` must agree
-// with `make(for:)`.
 //
-// Run: swift VoiceCapabilityProbeTests.swift
+//  VoiceCapabilityProbeTests.swift
+//  Psyche
 //
-// The probe exists so a capability question does not cost a Keychain read.
-// Its whole value depends on answering exactly what `make` would, so the risk
-// is DIVERGENCE: a future branch added to `make` that the probe does not know
-// about silently hides a working voice provider from the UI (or offers one that
-// cannot be built).
-//
-// Both are switches over `providerType` + normalized base URL, so the routing
-// decision is reproduced here and checked against the shipping source: every
-// host `make` special-cases must be accounted for, and the set of types each
-// one rejects must match.
 
 import Foundation
 
@@ -23,8 +12,8 @@ enum ProviderTypeM: String, CaseIterable {
     case openRouter, kimiCode, githubCopilot, antigravity, unsupported
 }
 
-/// Mirror of `supportsVoice(for:)`. `compoundParts` stands in for the Xunfei
-/// key: nil means "no key stored".
+/// Mirror of `supportsVoice(for:)`. `compoundParts` stands in for the Xunfei key: nil means "no key
+/// stored".
 func supportsVoice(type: ProviderTypeM, base: String, compoundParts: Int? = nil) -> Bool {
     let b = base.lowercased()
     switch type {
@@ -65,7 +54,6 @@ print("\n[1] Types with no voice path are rejected")
 
 for t in [ProviderTypeM.antigravity, .kimiCode, .githubCopilot, .unsupported] {
     check("\(t.rawValue) → false", supportsVoice(type: t, base: ""), false)
-    // …and not rescued by a base URL that looks like a voice vendor.
     check("\(t.rawValue) → false even with a voice-looking base",
           supportsVoice(type: t, base: "https://api.minimax.io"), false)
 }
@@ -91,7 +79,6 @@ check("xfyun with 2 parts → false",
       supportsVoice(type: .openAI, base: "https://spark.xfyun.cn", compoundParts: 2), false)
 check("xfyun with no key → false",
       supportsVoice(type: .openAI, base: "https://spark.xfyun.cn", compoundParts: nil), false)
-// The point of the probe: no other branch is allowed to need a key.
 check("OpenAI with no key → still true (auth fails later, not here)",
       supportsVoice(type: .openAI, base: "", compoundParts: nil))
 check("Groq with no key → still true",
@@ -107,7 +94,6 @@ for (t, b) in [(ProviderTypeM.openAI, ""), (.openAIResponses, ""),
     check("\(t.rawValue) → true", supportsVoice(type: t, base: b))
 }
 
-// Every vendor `make` special-cases must still resolve.
 for host in ["groq.com", "dashscope", "minimax", "openspeech.bytedance", "volcano",
              "xiaomimimo", "elevenlabs", "tts.speech.microsoft.com", "deepgram"] {
     check("OpenAI-family host \(host) → true",
@@ -119,7 +105,6 @@ for host in ["groq.com", "dashscope", "minimax", "openspeech.bytedance", "volcan
 print("\n[5] Every provider type is decided explicitly")
 
 for t in ProviderTypeM.allCases {
-    // Just has to not trap; the value itself is asserted above.
     _ = supportsVoice(type: t, base: "")
 }
 print("  ✅ all \(ProviderTypeM.allCases.count) types evaluated")
@@ -137,9 +122,6 @@ check("anthropic is gated on minimax",
 check("xfyun is the only key-dependent probe branch",
       factory.contains("Self.splitCompound(key).count >= 3"))
 
-// The probe must stay next to `make`, and `make` must still be the thing it
-// mirrors — if `make` grows a new `return nil` in the OpenAI family, the probe's
-// blanket `return true` for that family becomes wrong.
 let openAIBranch: String = {
     guard let start = factory.range(of: "case .openAI, .openAIResponses:"),
           let end = factory.range(of: "case .xAI:", range: start.upperBound..<factory.endIndex)
@@ -147,7 +129,6 @@ let openAIBranch: String = {
     return String(factory[start.upperBound..<end.lowerBound])
 }()
 check("make's OpenAI branch was located", !openAIBranch.isEmpty)
-// Two occurrences expected: the probe's xfyun guard and make's own.
 let nilReturns = openAIBranch.components(separatedBy: "return nil").count - 1
 check("make's OpenAI family has exactly ONE `return nil` (xfyun); found \(nilReturns)",
       nilReturns == 1)
@@ -161,18 +142,12 @@ check("shadowVoiceProviders no longer builds a provider to test nil",
 let resolver = sourceOf("Providers/Voice/VoiceProviderResolver.swift")
 check("resolver's two pure probes converted",
       resolver.components(separatedBy: "supportsVoice(for: instance)").count - 1 == 2)
-// These three genuinely read the built provider's capability flags and MUST
-// keep calling make.
 check("resolver keeps make where the provider itself is inspected",
       resolver.components(separatedBy: "VoiceProviderFactory.make(for: instance)").count - 1 == 3)
 
 // MARK: - [T-openrouter-voice-catalog] voice lists use the candidate predicate
 
 print("\n[N] Voice lists ask isVoice*Candidate, not raw audio bits (Psyche#280)")
-// A raw audio bit put chat models that merely hear audio (Muse Spark) and
-// music generators (Lyria) into the voice lists. Every voice-LIST site must go
-// through the candidate predicate; the audio bits themselves stay untouched
-// for multimodal chat.
 check("hasVoiceModels uses isVoiceCandidate",
       store.contains("e.providerInstanceId == instanceId && e.baseModel.isVoiceCandidate"))
 check("shadow input/output lists use the candidate predicates",

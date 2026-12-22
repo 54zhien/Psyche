@@ -1,12 +1,6 @@
 //
 //  AIChatView+InputPopups.swift
-//  Psyche - chat page (AIChatView)
-//
-//  AIChatView, composer popups: the slash-command and @-mention popups (fixed
-//  band above the input bar), their rows, highlight and chrome, and the
-//  attachment grid.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -21,36 +15,12 @@ import UniformTypeIdentifiers
 import WebKit
 
 extension AIChatView {
-    /// Single overlay containing whichever input popup is active (slash or
-    /// `@`-mention). Kept in one overlay slot to avoid compounding SwiftUI
-    /// generic types on the body, which previously caused a runtime
-    /// type-metadata recursion crash.
-    /// [T-slash-picker-constant-band] Fixed top reserve for the slash /
-    /// mention popup. Dynamic Island + navbar + a comfortable visual
-    /// gap below the title block. Using a constant beats reading
-    /// `topSafeAreaInset` because that value reports the bare safe-area
-    /// inset (status bar + Dynamic Island, ~59pt) and skips the
-    /// principal-toolbar title — so any computation off it leaves the
-    /// popup overlapping the title row. 260pt covers the worst case
-    /// (iOS 18, 3-line custom titleView).
+    /// Single overlay containing whichever input popup is active (slash or `@`-mention).
     private static let slashPickerTopReserve: CGFloat = 260
     private static let slashPickerBottomMargin: CGFloat = 16
-    /// [T-slash-picker-fixed-height] Locked popup height: shows up to
-    /// 4 rows, then scrolls. Row visual height ≈ 46pt (13pt title +
-    /// 11pt subtitle + per-row vertical padding); +8pt accounts for
-    /// the inner VStack's first/last cap. The popup is now strictly
-    /// `slashPickerRowHeight * 4 + 8 = 192pt` regardless of how many
-    /// commands match, so the band is predictable and rows beyond the
-    /// 4th are reachable via the visible scrollbar.
-    // 54pt covers the tallest standard slash row including the `/thinking`
-    // entry — its inline ThinkingLevel picker pushes the row above the
-    // 44pt minHeight baseline. Earlier 46pt + visible=4 → 192pt clipped
-    // the 4th row's tail. ×4 + 8pt bottom breathing = 224pt.
+    /// Locked popup height: shows up to 4 rows, then scrolls.
     private static let slashPickerRowHeight: CGFloat = 54
     private static let slashPickerVisibleRows: Int = 4
-    // + top/bottom list inset (popupRowInset each side), so the selection
-    // pill on the first / last row keeps the same gap to the card edge as
-    // it has on the sides.
     private static let slashPickerFixedHeight: CGFloat =
         slashPickerRowHeight * CGFloat(slashPickerVisibleRows) + popupRowInset * 2
 
@@ -75,51 +45,23 @@ extension AIChatView {
         PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: UIAccessibility.isReduceMotionEnabled)
     }
 
-    /// [T-ipad-inputbar-height-zero] Bounds of the window hosting the chat, in
-    /// the same GLOBAL space `onGeometryChange(.global)` reports.
-    ///
-    /// `UIScreen.main.bounds` is NOT a valid stand-in: under Mac Catalyst and in
-    /// iPad multitasking the app's window is a sub-rect of the screen, and the
-    /// chat pane is further inset by the sidebar — so screen-relative math
-    /// misjudges a perfectly on-screen composer as offscreen. Falls back to the
-    /// screen when no key window is available (early layout / previews).
+    /// Bounds of the window hosting the chat, in the same GLOBAL space `onGeometryChange(.global)` reports.
     func inputBarWindowBounds() -> CGRect {
         let window = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first(where: \.isKeyWindow)
         guard let window else { return UIScreen.main.bounds }
-        // SwiftUI's .global space is the window's own coordinate space, so the
-        // window's bounds (origin .zero) — not its frame — is the right rect.
         return window.bounds
     }
 
-    /// Shared transition modifier for the `/` and `@` popups. Layout (popup
-    /// position relative to input bar top) is now driven by SwiftUI itself
-    /// — popup sits as `.overlay(alignment: .bottom)` on a catcher view
-    /// directly above the input bar, so the bottom edge of the popup is
-    /// pinned to the input bar's top edge. No more `inputBarHeight` @State
-    /// math, no more screen-bottom relative padding.
-    ///
-    /// What this container does:
-    /// - Wraps `content()` with the slide-from-bottom + fade transition
-    ///   so the popup shows / hides smoothly.
-    /// - Sets `.frame(maxHeight: .infinity, alignment: .bottom)` so when
-    ///   the catcher's frame is larger than the popup card, the card
-    ///   stays bottom-aligned (matches input bar top).
+    /// Shared transition modifier for the `/` and `@` popups.
     @ViewBuilder
     private func popupOverlayContainer<Content: View>(
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
-            // .compositingGroup() flattens the popup card (chrome + ScrollView
-            // + rows) into a single rendering layer BEFORE the transition
-            // applies. Without this, SwiftUI animates each child view
-            // independently — the text rows often appear instantly at their
-            // final position while the chrome background slides up behind
-            // them ("text shows first, card catches up"). Forcing a single
-            // compositing pass makes the whole card move/fade as one unit.
             .compositingGroup()
             .transition(.asymmetric(
                 insertion: .move(edge: .bottom).combined(with: .opacity),
@@ -128,10 +70,6 @@ extension AIChatView {
     }
 
     /// Slash command popup in the band above the composer.
-    /// [T-slash-picker-scroll] Wrapped in ScrollView with a half-screen height
-    /// cap so long command lists (skills + builtin actions) stay reachable
-    /// even when their natural height would push the bottom rows behind the
-    /// input bar / keyboard. Tap-outside dismiss lives in `inputPopupOverlay`.
     private var slashCommandMenu: some View {
         InputBarPopupChrome(maxContentWidth: maxContentWidth) {
             ScrollView {
@@ -139,10 +77,6 @@ extension AIChatView {
                     let commands = vm.filteredSlashCommands
                     ForEach(Array(commands.enumerated()), id: \.element.id) { index, cmd in
                         let isSelected = index == vm.slashMenuSelectedIndex
-                        // [T-slash-picker-section-divider] Hairline between
-                        // builtin commands and user-installed Skills so the
-                        // two groups are visually distinct. Fires when this
-                        // row is the first skill row in the list.
                         if cmd.isSkill && index > 0 && !commands[index - 1].isSkill {
                             Divider()
                                 .padding(.horizontal, 12)
@@ -180,8 +114,6 @@ extension AIChatView {
                         }
                     }
                 }
-                // Equal inset on all four sides; slashPickerFixedHeight
-                // reserves the top/bottom share.
                 .padding(Self.popupRowInset)
             }
             .scrollIndicators(.visible)
@@ -189,7 +121,7 @@ extension AIChatView {
         }
     }
 
-    /// `@` file-mention popup — mirrors slashCommandMenu styling.
+    /// `@` file-mention popup - mirrors slashCommandMenu styling.
     private var mentionMenu: some View {
         let rows = vm.filteredMentionEntries
         #if DEBUG
@@ -199,12 +131,6 @@ extension AIChatView {
         return InputBarPopupChrome(maxContentWidth: maxContentWidth) {
             VStack(spacing: 0) {
                 if rows.isEmpty {
-                    // Lock empty-state height to slashPickerFixedHeight so
-                    // the popup card stays the same size whether matches
-                    // are present or not — otherwise it collapses to a
-                    // single-line height and the visual top edge jumps
-                    // toward the input bar, breaking position parity with
-                    // the slash popup (which is always 4-rows tall).
                     VStack {
                         HStack(spacing: 8) {
                             if FileMentionIndex.shared.isScanning {
@@ -226,11 +152,6 @@ extension AIChatView {
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(spacing: 0) {
-                                // The LazyVStack outer `.id(vm.mentionFilter)`
-                                // forces a full re-create on every query change,
-                                // which dodges any stale-row reuse pathology;
-                                // inside, the per-row id can stay simple
-                                // (positional index).
                                 ForEach(Array(rows.enumerated()), id: \.offset) { index, entry in
                                     let isSelected = index == vm.mentionSelectedIndex
                                     Button {
@@ -243,18 +164,9 @@ extension AIChatView {
                                     .id(index)
                                 }
                             }
-                            // Tag the LazyVStack with the current filter so
-                            // SwiftUI throws away its layout state when the
-                            // search query changes. Without this, the lazy
-                            // stack sometimes reused stale body content keyed
-                            // off the previous query (the `@codex showing
-                            // mteam-hub` symptom).
                             .id(vm.mentionFilter)
                             .padding(Self.popupRowInset)
                         }
-                        // [T-slash-picker-fixed-height] Match slash popup:
-                        // exactly 4 rows tall, scrolls on overflow with the
-                        // visible indicator above.
                         .scrollIndicators(.visible)
                         .frame(height: Self.slashPickerFixedHeight)
                         .onChange(of: vm.mentionSelectedIndex) { newIndex in
@@ -372,8 +284,6 @@ extension AIChatView {
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
-            // Concentric with the card: inner radius = outer radius - inset,
-            // so the gap stays even around the pill's corners too.
             let shape = RoundedRectangle(
                 cornerRadius: PsycheRadius.surface - AIChatView.popupRowInset,
                 style: .continuous
@@ -381,7 +291,6 @@ extension AIChatView {
             shape.fill(fill)
                 .overlay {
                     if isSelected {
-                        // The elevated surface and selected fill share a dark-mode value.
                         shape.strokeBorder(PsycheColors.borderHeavy, lineWidth: PsycheSpacing.px)
                     }
                 }
@@ -397,8 +306,8 @@ extension AIChatView {
         }
     }
 
-    /// Inset between the popup card edge and the row highlight pills, on all
-    /// four sides (the top/bottom share is reserved in slashPickerFixedHeight).
+    /// Inset between the popup card edge and the row highlight pills, on all four sides (the top/bottom
+    /// share is reserved in slashPickerFixedHeight).
     fileprivate static let popupRowInset = PsycheSpacing.xsPlus
 
     /// Single row in the slash command menu.
@@ -413,7 +322,6 @@ extension AIChatView {
 
         var body: some View {
             HStack(spacing: 8) {
-                // Label area — tap to toggle thinking on/off and dismiss
                 HStack(spacing: 10) {
                     Group {
                         if cmd.id == "thinking" {
@@ -431,11 +339,6 @@ extension AIChatView {
                             ? AppLocalized("Not supported by current model")
                             : cmd.subtitle
                         let subtitleColor = PsycheColors.textSecondary
-                        // [T-slash-picker-product-rules] Title + subtitle
-                        // each clamped to a single line. Long skill names
-                        // and descriptions used to wrap and pump the row
-                        // height past 60pt, which then snowballed into a
-                        // multi-screen picker.
                         Text("/\(cmd.title.lowercased())")
                             .font(PsycheTypography.labelLarge)
                             .foregroundStyle(titleColor)
@@ -453,9 +356,6 @@ extension AIChatView {
                 .allowsHitTesting(cmd.id == "thinking")
                 .onTapGesture { onToggleThinking?() }
                 if cmd.id == "memory" {
-                    // [T-ios-voiceover-labels] Status glyph, not a control:
-                    // give it the on/off meaning in words instead of letting
-                    // VoiceOver read "checkmark circle fill" / "slash circle".
                     PsycheIconView(systemName: memoryEnabled ? "checkmark.circle.fill" : "slash.circle", size: 16)
                         .foregroundStyle(memoryEnabled ? PsycheCategoryTint.green.color : PsycheColors.iconSecondary)
                         .accessibilityLabel(Text(

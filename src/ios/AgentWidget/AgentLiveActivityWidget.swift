@@ -66,12 +66,6 @@ struct AgentLiveActivityWidget: Widget {
                                         .padding(.leading, 4)
                                 }
                                 Spacer(minLength: 6)
-                                // [T-ios-live-activity-soft-finish] Hide the
-                                // running timer once the task is completed — the
-                                // soft-finished state is a resting view, so the
-                                // .timer must stop ticking (it kept counting up
-                                // even after "Completed" showed). Matches the Lock
-                                // Screen view's guard.
                                 if !session.isCompleted, session.showsRunClock {
                                     Text("00:00")
                                         .font(.caption2.monospacedDigit())
@@ -83,9 +77,6 @@ struct AgentLiveActivityWidget: Widget {
                                         }
                                         .background(.white.opacity(0.12), in: Capsule())
                                 } else if let finishedAt = context.state.finishedAt {
-                                    // [T-ios-live-activity-privacy-duration]
-                                    // Resting state: static total run time in
-                                    // the slot the live timer occupied.
                                     Text(totalRunTime(from: context.attributes.startDate, to: finishedAt))
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
@@ -105,8 +96,6 @@ struct AgentLiveActivityWidget: Widget {
                                             .lineLimit(1)
                                     }
                                     Spacer()
-                                    // [T-ios-live-activity-privacy-mode] Loop count is
-                                    // agent activity metadata — hidden in Privacy Mode.
                                     if !context.state.privacyMode {
                                         Text("Loop \(session.loopIteration)")
                                             .font(.caption2.monospacedDigit())
@@ -156,31 +145,19 @@ struct AgentLiveActivityWidget: Widget {
 
 // MARK: - Audio Toggle Pill (T-ios-live-activity-audio-toggle)
 
-/// Small capsule matching the Agent-identity pill's styling, showing the current
-/// play/pause state of the app's audio narration. On iOS 17+ it's an interactive
-/// `Button(intent:)` that toggles playback without opening the app; on iOS 16.x
-/// (no `Button(intent:)` in Live Activities) it degrades to a status-only glyph.
+/// Small capsule matching the Agent-identity pill's styling, showing the current play/pause state of
+/// the app's audio narration.
 @available(iOSApplicationExtension 16.2, *)
 struct AudioTogglePill: View {
     let isPlaying: Bool
 
     private var glyph: some View {
-        // Speaker glyphs, not the generic transport play/pause pair: this control
-        // governs SPEECH (read-aloud), and a speaker reads as "voice" where
-        // play/pause reads as "media player". State-indicating (what IS happening),
-        // matching how Apple's own audio controls behave — wave = currently
-        // speaking, slash = muted/paused.
         WidgetPsycheIconView(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.slash.fill", size: 12)
             .foregroundStyle(.white)
-            // The two speaker glyphs have different intrinsic widths (the wave
-            // variant is wider), so a fixed 16pt box would clip one of them and
-            // make the capsule jump on toggle. Give it room and center.
             .frame(width: 20, height: 16)
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .background(.white.opacity(0.15), in: Capsule())
-            // Swap the glyph with a fade so the icon flips smoothly when the
-            // toggle intent lands. `.id` forces the transition per state.
             .id(isPlaying)
             .transition(.opacity.animation(.easeInOut(duration: 0.2)))
     }
@@ -215,23 +192,10 @@ struct AgentLockScreenView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(.white.opacity(0.15), in: Capsule())
-                // [T-ios-live-activity-audio-toggle] Audio play/pause control on
-                // the Lock Screen too, beside the identity capsule.
                 if state.isAudioLoaded {
                     AudioTogglePill(isPlaying: state.isAudioPlaying)
                 }
                 Spacer()
-                // [T-ios-live-activity-status-summary] Text-only progress.
-                //
-                // The green checkmark that used to sit here duplicated the one
-                // already drawn on each completed task row below (see
-                // `session.isCompleted` further down) — same glyph, same
-                // colour, ~40pt apart. The row icon is the one that carries
-                // per-task meaning, so this badge drops the icon and keeps only
-                // the count, which is the thing the row cannot show.
-                //
-                // The capsule tint still distinguishes the two states, so
-                // removing the glyph costs no information.
                 if state.allCompleted {
                     Text(doneSummary(state.sessions.count))
                         .font(.caption.bold())
@@ -274,8 +238,6 @@ struct AgentLockScreenView: View {
                                 }
                                 .background(.white.opacity(0.12), in: Capsule())
                         } else if let finishedAt = state.finishedAt {
-                            // [T-ios-live-activity-privacy-duration] Static
-                            // total run time in the resting state.
                             Text(totalRunTime(from: attributes.startDate, to: finishedAt))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -307,8 +269,6 @@ struct AgentLockScreenView: View {
                                 .lineLimit(1)
                                 .contentTransition(.interpolate)
                             Spacer()
-                            // [T-ios-live-activity-privacy-mode] Hide loop count.
-                            // [T-live-activity-scheduled] A waiting card has no loop.
                             if !state.privacyMode, !session.isScheduledWait {
                                 Text("Loop \(session.loopIteration)")
                                     .font(.caption2.monospacedDigit())
@@ -325,10 +285,8 @@ struct AgentLockScreenView: View {
 
 // MARK: - Minimal Icon (multi-Activity collapsed state)
 
-/// When several Live Activities collapse into per-app minimal dots, this is the
-/// single icon iOS shows for ours. It alternates each refresh between the
-/// most-recently-invoked tool's icon and the session-count badge, so the user
-/// gets both "what's running right now" and "how many tasks" over time.
+/// When several Live Activities collapse into per-app minimal dots, this is the single icon iOS shows
+/// for ours.
 @available(iOSApplicationExtension 16.2, *)
 struct MinimalIconView: View {
     let state: AgentActivityAttributes.ContentState
@@ -384,13 +342,7 @@ private struct WidgetPsycheIconView: View {
 
 // MARK: - Duration formatting
 
-/// [T-ios-live-activity-privacy-duration] Static "total run time" string for
-/// the completed resting state (e.g. "3m 12s", "1h 5m"). System formatter →
-/// localized unit abbreviations without any catalog dependency.
-/// [T-live-activity-scheduled] The time capsule on a card: how long the task
-/// has run, or, on a card waiting for its next scheduled run, the countdown to
-/// it. Both are system-rendered timers, so the activity needs no per-second
-/// update.
+/// Static "total run time" string for the completed resting state (e.g. "3m 12s", "1h 5m").
 @available(iOSApplicationExtension 16.2, *)
 struct RunClock: View {
     let session: LiveSessionSnapshot
@@ -449,22 +401,8 @@ extension AgentActivityAttributes.ContentState {
 
 // MARK: - Status summary text
 
-// [T-ios-live-activity-status-summary] The Lock Screen badge's progress text.
-//
-// Whole-phrase keys, not "\(n) " + a separate word. English puts the count
-// first ("2 doing") and Chinese puts it last ("进行中 2"), so a
-// number-plus-noun concatenation cannot express both — the count has to be an
-// argument inside the localized string, letting each locale place it.
-//
-// `String.LocalizedStringResource` (not `String(localized:)`) because this runs
-// in the widget extension: it resolves against the extension's own bundle at
-// render time, which is what lets a Live Activity follow the device language.
-//
-// Plurals are handled by the catalog's plural rules rather than a Swift
-// ternary, so a locale with more than two forms (ru has three) is expressible
-// without touching this code.
 
-/// "1 done" / "3 done" — English; "已完成 1" — Chinese.
+/// "1 done" / "3 done" - English; "已完成 1" - Chinese.
 @available(iOS 16.2, *)
 private func doneSummary(_ count: Int) -> String {
     String(localized: "live_activity.status.done",
@@ -472,7 +410,7 @@ private func doneSummary(_ count: Int) -> String {
            comment: "Lock Screen Live Activity badge: how many agent tasks finished. The number may be placed wherever the language needs it.")
 }
 
-/// "1 doing" / "2 doing" — English; "进行中 2" — Chinese.
+/// "1 doing" / "2 doing" - English; "进行中 2" - Chinese.
 @available(iOS 16.2, *)
 private func doingSummary(_ count: Int) -> String {
     String(localized: "live_activity.status.doing",

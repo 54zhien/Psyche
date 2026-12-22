@@ -1,6 +1,6 @@
 //
 //  BotProactivityView.swift
-//  Psyche - read-only proactivity status, last proactive run, and recent routine results
+//  Psyche
 //
 
 import SwiftUI
@@ -189,8 +189,6 @@ struct BotProactivityView: View {
     }
 }
 
-// BotProactivity.swift stays Foundation-only for its standalone checks, whose
-// badge equality assertions expect the stable English labels.
 extension BotLookingBadge {
     var localizedLabel: String {
         AppLocalized(String.LocalizationValue(stringLiteral: label))

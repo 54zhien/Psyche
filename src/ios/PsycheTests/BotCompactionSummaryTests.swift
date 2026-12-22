@@ -1,9 +1,6 @@
 //
 //  BotCompactionSummaryTests.swift
-//  PsycheTests - WP-6C Bot context rebuild, compaction summary, and summary cache tests
-//
-//  1:1 port of OpenMausBot/server/compaction-summary.test.ts + context-rebuild.ts +
-//  OpenBot/shared/context-summary.ts tests.
+//  Psyche
 //
 
 import XCTest
@@ -258,7 +255,6 @@ final class BotCompactionSummaryTests: XCTestCase {
             _ = try await task.value
             XCTFail("Expected CancellationError")
         } catch is CancellationError {
-            // Expected
         }
 
         gate.resume(with: "late summary")
@@ -304,7 +300,6 @@ final class BotCompactionSummaryTests: XCTestCase {
         let successCalls = TestLockedCounter()
         let gate = TestContinuationGate()
 
-        // Concurrent deduplication: two callers share the in-flight summarization task
         async let first = cache.cachedSummary(transcript: "shared transcript", roomTokens: 32_000) { _, _ in
             successCalls.increment()
             return await withCheckedContinuation { cont in
@@ -324,7 +319,6 @@ final class BotCompactionSummaryTests: XCTestCase {
         XCTAssertEqual(r2, "deduplicated summary")
         XCTAssertEqual(successCalls.value(), 1)
 
-        // Negative caching
         let failCalls = TestLockedCounter()
         struct Boom: Error {}
         for _ in 0..<2 {

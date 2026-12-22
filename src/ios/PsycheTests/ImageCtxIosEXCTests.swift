@@ -4,27 +4,8 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Psyche
 
-/// [T-ctx-builder] iOS-E: the request-building chain through its single entry,
-/// `RequestContextBuilder.build(_:)`, with every input given explicitly and the
-/// storage injected - `ChatStore(baseURL: <temp dir>)`, spillover under the same
-/// temp dir. Neither ChatStore.shared nor the app's Library is touched by these
-/// tests, and no AIChatViewModel is created.
-///
-/// The history helpers the compaction slice uses (walk-back / n-th user text /
-/// warm-up trim) are view-model methods that read its live state and model
-/// settings; here they are fixed stand-ins (warm-up from the first message, no trim),
-/// which pins where the summary lands without depending on model settings. The
-/// Standalone layer (PsycheTests/Standalone/ImageCtxIosETests.swift) runs the
-/// real helpers and the full C01-C32 table.
-///
-/// Characterization tests pin TODAY's behaviour; desired behaviour is wrapped
-/// in XCTExpectFailure (KNOWN GAP) and turns into a failure the day a fix makes
-/// it pass - remove the wrapper then.
-///
-/// Do NOT run this on a Mac whose test host is the real Psyche install: the
-/// hosted runner starts the app (bundle com.psyche.app) and its launch path
-/// reads and writes the real containers. Type-check only:
-///   swiftc ... -typecheck src/ios/PsycheTests/ImageCtxIosEXCTests.swift
+/// iOS-E: the request-building chain through its single entry, `RequestContextBuilder.build(_:)`, with
+/// every input given explicitly and the storage injected - `ChatStore.
 @MainActor
 final class ImageCtxIosEXCTests: XCTestCase {
 
@@ -67,9 +48,6 @@ final class ImageCtxIosEXCTests: XCTestCase {
     /// Fixed stand-ins for the view-model-bound helpers (see the type comment).
     private var helpers: AIChatViewModel.EffectiveHistoryHelpers {
         AIChatViewModel.EffectiveHistoryHelpers(
-            // The warm-up starts at the first message - what the real walk-back
-            // returns for these short histories. (An empty warm-up would drop
-            // the anchor's tool_use and orphan the tool result after it.)
             walkBack: { anchorIdx, _, _ in AIChatViewModel.WalkBackResult(priorIdx: 0, userTextTurnsFound: 1, messageCount: anchorIdx + 1, stopReason: "reachedStart") },
             nthFromLastUserText: { _ in nil },
             trimWarmUp: { warmUp, _, _ in (warmUp, true) }
@@ -93,8 +71,7 @@ final class ImageCtxIosEXCTests: XCTestCase {
         return m
     }
 
-    /// Persist with the real conversion into the injected store, then reload
-    /// the way loadSession does.
+    /// Persist with the real conversion into the injected store, then reload the way loadSession does.
     private func persistAndReload(_ history: [AgentMessage]) async throws -> [AgentMessage] {
         var rows: [RawMessage] = []
         for (i, m) in history.enumerated() {
@@ -165,8 +142,7 @@ final class ImageCtxIosEXCTests: XCTestCase {
         XCTAssertEqual(texts([last!]).last, "q2")
     }
 
-    /// [T-404-summary-after-tool-results] Was a KNOWN GAP: the summary sat at
-    /// parts[0] of the tool-result carrier, between function_call and
+    /// Was a KNOWN GAP: the summary sat at parts[0] of the tool-result carrier, between function_call and
     /// function_call_output on Responses, and Chat Completions dropped it.
     func testC26_404_summaryFollowsTheToolResult() throws {
         let history = withIds([AgentMessage(role: .user, parts: [.text("list")]),
@@ -197,9 +173,8 @@ final class ImageCtxIosEXCTests: XCTestCase {
 
     // MARK: - C24: request image budget (budget injected small)
 
-    /// [T-budget-position-ids] Was testC24_budgetPlansOneDropButRewritesAll_today:
-    /// ObjectIdentifier ids collided, every image was replaced and every
-    /// placeholder named the same file. Ids are now positions.
+    /// Was testC24_budgetPlansOneDropButRewritesAll_today: ObjectIdentifier ids collided, every image was
+    /// replaced and every placeholder named the same file.
     func testC24_budgetDropsOnlyThePlannedImage() throws {
         let imgs = (0..<6).map { jpeg(600 + $0, 600, seed: UInt64($0)) }
         let history = withIds(imgs.enumerated().map { i, d in

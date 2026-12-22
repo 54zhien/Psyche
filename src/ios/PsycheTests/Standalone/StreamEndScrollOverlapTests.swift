@@ -1,22 +1,4 @@
 #!/usr/bin/env swift
-// [T-stream-end-scroll-overlap] A reply that finished while the user was
-// scrolling drew over its neighbouring cells for ~1s. The text view grew by
-// hundreds of points (text held back during the scroll lands in one go) but
-// invalidateCellSizeIfNeeded parked every height change while deferSelfSizing
-// was open, so the cell kept its pre-scroll frame until settle. Device log
-// 2026-10-05 22:37:32-34: cell held 2224.7pt, content 2680pt.
-//
-// Source guards (the path needs a live UICollectionView, so it is pinned by
-// source, the way the other message-list sizing guards are):
-//   [1] growth of a VISIBLE cell falls through to the normal commit path;
-//       shrinks and off-screen growth still park the correction (debt + backstop)
-//   [2] the media escape and the debt machinery are unchanged
-//   [3] the decision is logged ([DeferGrowth] ALLOW / HOLD) and a turn ending
-//       mid-scroll is logged once ([DeferGrowth] TURN-END)
-//   [4] viewportPlacement classifies above / inside / below correctly,
-//       compiled as shipped against stub geometry
-//
-// Run: swift StreamEndScrollOverlapTests.swift
 import Foundation
 
 var failures = 0

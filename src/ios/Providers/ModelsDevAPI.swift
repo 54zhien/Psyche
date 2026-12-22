@@ -3,30 +3,25 @@ import Foundation
 private let logger = AppLogger(category: "ModelsDevAPI")
 
 /// Fetches and caches the models.dev provider registry.
-/// Used as a fallback when a provider's /v1/models endpoint is unavailable,
-/// and as the source of truth for model capabilities (modality, context window, output limit).
 enum ModelsDevAPI {
 
     private static let sourceURL = "https://models.dev/api.json"
-    private static let cacheTTL: TimeInterval = 48 * 3600 // 48 hours
+    private static let cacheTTL: TimeInterval = 48 * 3600
 
     // MARK: - Provider-key mapping for enrichment lookups
 
     /// Maps the `provider` string stored in LLMModel to one or more models.dev provider keys.
-    /// Order matters — first match wins.
     private static let providerKeyMap: [String: [String]] = [
         "Anthropic": ["anthropic"],
         "Google": ["google", "google-vertex"],
         "OpenAI": ["openai"],
         "OpenRouter": ["openrouter"],
-        "Antigravity": [],  // Custom proxy, no public models.dev entry
+        "Antigravity": [],
     ]
 
     // MARK: - Public: Fetch models by base URL
 
     /// Look up models for a provider by matching its API base URL against models.dev entries.
-    /// Tries both with and without `/v1` suffix, normalizing trailing slashes.
-    /// Returns immediately from bundled/cached data; network refresh happens in the background.
     static func fetchModels(forBaseURL baseURL: String) -> [LLMModel] {
         guard let registry = loadRegistry() else {
             logger.info("models.dev registry not loaded")
@@ -35,7 +30,6 @@ enum ModelsDevAPI {
 
         logger.info("models.dev lookup: baseURL=\(baseURL), registry has \(registry.count) providers")
 
-        // Phase 1: Exact API base match (with/without /v1)
         let candidates = normalizedCandidates(for: baseURL)
         logger.info("models.dev phase1: candidates=\(candidates)")
         for (_, provider) in registry {
@@ -50,7 +44,6 @@ enum ModelsDevAPI {
             }
         }
 
-        // Phase 2: Hostname fallback — match by full hostname when exact path doesn't match
         let inputHost = extractHost(from: baseURL)
         logger.info("models.dev phase2: inputHost=\(inputHost ?? "nil")")
         if let inputHost {
@@ -85,16 +78,13 @@ enum ModelsDevAPI {
                 reasoningEffortValues: model.effortValues,
                 declaresNoEffortTiers: model.declaresNoEffortTiers
             )
-            // [T-thinking-off-custom-provider] These models ARE the catalog entry for
-            // this provider — matched by base URL — so their declarations describe the
-            // endpoint being called and may suppress an explicit "thinking off".
             built.effortDeclarationIsAuthoritative = (model.effortValues != nil) ? true : nil
             return built
         }
     }
 
-    /// Extract the full hostname from a URL string.
-    /// e.g. "https://coding.dashscope.aliyuncs.com/v1" → "coding.dashscope.aliyuncs.com"
+    /// Extract the full hostname from a URL string. e.g. "https://coding.dashscope.aliyuncs.com/v1" →
+    /// "coding.dashscope.aliyuncs.com".
     private static func extractHost(from urlString: String) -> String? {
         URL(string: stripTrailingSlash(urlString))?.host?.lowercased()
     }
@@ -102,28 +92,13 @@ enum ModelsDevAPI {
     // MARK: - Public: Enrich a single model with models.dev data
 
     /// Enrich an LLMModel with capabilities from models.dev (modality, context window, output limit).
-    /// Looks up by provider name + model ID. Returns the original model if no match found.
-    /// Only fills in fields that are currently nil/unset on the model.
     static func enrichModel(_ model: LLMModel) -> LLMModel {
         guard let registry = loadRegistry() else { return model }
         guard let match = resolveDevModel(for: model, in: registry) else { return model }
         return applyDevData(to: model, from: match.model, authoritative: match.authoritative)
     }
 
-    /// [T-modelsdev-id-normalization] Normalize a model id for catalog lookup.
-    ///
-    /// Relays publish the same model under many spellings — `glm-5.2`,
-    /// `z-ai/glm-5.2`, `zai-org/GLM-5.2`, `@cf/…/…`, `accounts/fireworks/models/…`.
-    /// Exact-id matching made capabilities depend on which spelling the relay
-    /// happened to use: verified on-device 2026-08-01, `glm-5.2` resolved to
-    /// `["high","max"]` while `z-ai/glm-5.2` resolved to an entry declaring
-    /// nothing, so the SAME model answered XHigh with `high` under one id and
-    /// `xhigh` under the other.
-    ///
-    /// Normalization is deliberately conservative: drop the vendor/namespace
-    /// path, lowercase, and unify `.` / `_` to `-`. It never merges distinct
-    /// families (`glm-5.2` vs `glm-5.1` stay separate) — the last path segment
-    /// is the model name in every publisher convention present in the catalog.
+    /// Normalize a model id for catalog lookup.
     static func normalizedModelKey(_ id: String) -> String {
         let bare = id.split(separator: "/").last.map(String.init) ?? id
         return bare.lowercased()
@@ -131,39 +106,7 @@ enum ModelsDevAPI {
             .replacingOccurrences(of: "_", with: "-")
     }
 
-    /// [T-modelsdev-id-normalization] Find the best catalog entry for a model,
-    /// deterministically. Shared by `enrichModel` and `enrichModels` so a single
-    /// model and a bulk refresh can never disagree about the same id.
-    ///
-    /// Resolution order, most trustworthy first:
-    ///   1. the model's OWN provider (mapped key), exact id then normalized —
-    ///      an authoritative statement about this exact endpoint;
-    ///   2. every provider, matching on the NORMALIZED id.
-    ///
-    /// Stage 2 matches normalized rather than exact on purpose. Matching exact
-    /// first would defeat the whole fix: each spelling that happens to exist
-    /// verbatim in the catalog would resolve to its own entry and keep
-    /// disagreeing — `zai-org/GLM-5.2` (`["none","high"]`) vs `GLM-5.2`
-    /// (the full ladder) vs `glm-5.2` (`["high","max"]`), all the same model.
-    /// Pooling every spelling and choosing once is what makes the answer
-    /// independent of which alias the relay happens to publish.
-    ///
-    /// The publishers genuinely DISAGREE (129 bare names carry conflicting
-    /// effort declarations), so there is no authoritative pick — only a stable
-    /// and well-supported one. Among candidates that declare effort tiers, the
-    /// MOST COMMONLY declared set wins, ties broken by sorted provider key.
-    ///
-    /// Majority rule beats alphabetical because relays overwhelmingly copy the
-    /// vendor's real declaration, so the mode converges on it while a first-key
-    /// pick lands on whichever obscure relay sorts first: for `glm-5.2` the
-    /// counts are 23x `["high","max"]` (zhipuai's own) vs 4x `["high","xhigh"]`
-    /// and 3x others, and for `deepseek-v4-pro` 11x `["high","max"]` (DeepSeek's
-    /// own) vs 6x `["high","xhigh"]`. Alphabetical would have picked a
-    /// seven-tier outlier for both.
-    /// [T-thinking-off-custom-provider] Carries WHERE the match came from alongside it.
-    /// `authoritative` is true only for a stage-1 hit (the model's own provider); the
-    /// stage-2 cross-provider vote is a guess about a different endpoint and callers must
-    /// not treat it as a statement about this one.
+    /// Find the best catalog entry for a model, deterministically.
     private struct DevModelMatch {
         let model: ModelsDevModel
         let authoritative: Bool
@@ -174,10 +117,6 @@ enum ModelsDevAPI {
     ) -> DevModelMatch? {
         let wanted = normalizedModelKey(model.id)
 
-        // Stage 1 is left as a direct scan on purpose: it only ever touches the
-        // model's OWN provider (≤339 models for the widest, openrouter) and its
-        // exact-id hit is a plain dictionary lookup. Indexing it would buy
-        // nothing measurable while adding a second structure to keep coherent.
         for key in providerKeyMap[model.provider] ?? [] {
             guard let prov = registry[key] else { continue }
             if let devModel = prov.models[model.id] {
@@ -190,53 +129,11 @@ enum ModelsDevAPI {
             }
         }
 
-        // Stage 2 was the launch hot spot: the cross-provider fallback used to
-        // re-sort all 182 provider keys, re-sort each provider's model keys, and
-        // re-run `normalizedModelKey` over all 6,243 catalog ids — for EVERY
-        // model being enriched. Measured 1,418ms of a 8,971ms launch on an
-        // iPhone 11 (Time Profiler, 2026-08-11), of which 997ms was
-        // `normalizedModelKey` alone recomputing a value that cannot change
-        // while the registry is unchanged.
-        //
-        // The scan is now precomputed once into `stage2Index` and reduced to a
-        // single dictionary lookup. The RESOLUTION SEMANTICS ARE UNCHANGED: the
-        // index stores the winner picked by exactly the vote below, evaluated in
-        // exactly the old scan order (see `buildStage2Index`).
         guard let index = stage2Index(for: registry) else { return nil }
         if let hit = index[wanted] { return hit }
 
-        // [T-modelsdev-suffix-alias] Stage 3: longest-prefix fallback for a
-        // vendor-suffixed alias.
-        //
-        // Stages 1 and 2 both require an EXACT match after normalization, so a
-        // relay that publishes `glm-5.3-flash-cpa` (or `-0710`, `-preview`,
-        // any house suffix) matched nothing at all and the model arrived with
-        // no context window, no thinking support and no modalities — the
-        // reported "14 个模型逐项读取均返回 unknown_path". A prefix
-        // match resolves these; we had no such fallback.
-        //
-        // Only ever reached when both exact stages missed, so no id that
-        // resolves today can change meaning.
         if let hit = prefixMatch(wanted, in: index) { return hit }
 
-        // [T-modelsdev-aggregate-fallback] Stage 4, for UNRECOGNIZED providers
-        // only.
-        //
-        // Stages 1–3 all need some catalog id to match the requested one. A
-        // relay that renames a model beyond any shared prefix still matches
-        // nothing, and the model arrives with no context window, no output cap,
-        // no reasoning flag and no modalities — the reported `unknown_path` on
-        // every field.
-        //
-        // Gated on `isUnrecognizedProvider` deliberately: an aggregate is a
-        // MAXIMUM over a family, so applying it to a direct OpenAI or Anthropic
-        // connection could overwrite a precisely-known context window with a
-        // larger sibling's. Those providers have a real catalog identity and
-        // must keep getting the exact answer or none.
-        //
-        // Non-authoritative by construction — it describes a family, not this
-        // endpoint — so it can never suppress an explicit "thinking off"
-        // (see `effortDeclarationIsAuthoritative` in `applyDevData`).
         guard isUnrecognizedProvider(model.provider),
               let aggIndex = aggregateIndex(for: registry) else { return nil }
         var segments = wanted.split(separator: "-").map(String.init)
@@ -250,34 +147,15 @@ enum ModelsDevAPI {
         return nil
     }
 
-    /// [T-modelsdev-suffix-alias] The longest catalog id that `wanted` extends
-    /// at a SEGMENT boundary.
-    ///
-    /// Boundary-anchored on purpose. A bare `hasPrefix` would let `gpt-5` claim
-    /// `gpt-51`, and `glm-5` claim `glm-53-flash` — silently attaching one
-    /// model's context window and thinking ladder to a different model. Only a
-    /// candidate the id continues with `-` counts, which is exactly the shape a
-    /// house suffix takes once `normalizedModelKey` has folded `.` and `_` to
-    /// `-`.
-    ///
-    /// Longest wins so `glm-5.3-flash-cpa` prefers `glm-5-3-flash` over
-    /// `glm-5-3`, and a 3-segment floor keeps a generic stem like `gpt-5` from
-    /// being matched by everything that starts with it.
+    /// The longest catalog id that `wanted` extends at a SEGMENT boundary.
     private static func prefixMatch(_ wanted: String,
                                     in index: [String: DevModelMatch]) -> DevModelMatch? {
-        // Walk the id's own segments from longest to shortest and look each up,
-        // rather than scanning the catalog: bounded by the id's segment count
-        // (a handful), not by the 6,243-entry catalog, so this adds nothing
-        // measurable to the launch path stage 2 was optimised for.
         var segments = wanted.split(separator: "-").map(String.init)
         guard segments.count > minPrefixSegments else { return nil }
         while segments.count > minPrefixSegments {
             segments.removeLast()
             let candidate = segments.joined(separator: "-")
             if let hit = index[candidate] {
-                // A stage-2 winner is already a cross-provider guess; reached
-                // through a truncated id it is one step weaker still, so it is
-                // never reported as authoritative.
                 return DevModelMatch(model: hit.model, authoritative: false)
             }
         }
@@ -285,44 +163,21 @@ enum ModelsDevAPI {
     }
 
     /// Fewest segments a prefix may be reduced to before matching is abandoned.
-    /// Two segments (`gpt-5`, `glm-5`) name a family rather than a model, and
-    /// matching those would hand a family's metadata to every variant of it.
     private static let minPrefixSegments = 2
 
     // MARK: - [T-modelsdev-aggregate-fallback] Stage 4: aggregate fallback
 
     /// True when this provider has no models.dev channel identity.
-    ///
-    /// Reuses the EXISTING `providerKeyMap` rather than introducing a second
-    /// notion of "known provider": a provider with no mapped catalog key is
-    /// precisely one we cannot resolve a first-party answer for — a custom or
-    /// relayed endpoint. Anthropic / Google / OpenAI / OpenRouter all map to
-    /// real keys and are therefore never aggregated.
-    ///
-    /// Antigravity is deliberately mapped to an EMPTY list in that table (it is
-    /// a custom proxy with no public entry), so it counts as unrecognised here
-    /// too — which is the intended reading: we have no authoritative catalog
-    /// for it either.
     private static func isUnrecognizedProvider(_ providerName: String) -> Bool {
         (providerKeyMap[providerName] ?? []).isEmpty
     }
 
-    /// Per-prefix aggregate of every catalog record whose normalized id starts
-    /// with that prefix at a segment boundary.
-    ///
-    /// Numeric fields take the MAXIMUM seen, capability flags the logical OR
-    /// (for `ModelModality`, an OptionSet, that is a set union). The point is a
-    /// deliberately optimistic answer: for a relay that publishes
-    /// `glm-5.3-flash-cpa`, some record in the `glm-5-3-flash` family is the
-    /// closest thing to the truth we have, and under-reporting a context window
-    /// silently truncates conversations while over-reporting merely surfaces
-    /// the provider's own error.
+    /// Per-prefix aggregate of every catalog record whose normalized id starts with that prefix at a
+    /// segment boundary.
     private static var cachedAggregateIndex: [String: ModelsDevModel]?
     private static var aggregateIndexBuiltFrom: Date?
 
-    /// Build (and memoize) the aggregate index. Same invalidation rule as
-    /// `stage2Index` / `releaseIndex`: keyed on `cacheTimestamp`, so a
-    /// background models.dev refresh rebuilds it without a relaunch.
+    /// Build (and memoize) the aggregate index.
     private static func aggregateIndex(for registry: [String: ModelsDevProvider]) -> [String: ModelsDevModel]? {
         if let cached = cachedAggregateIndex, aggregateIndexBuiltFrom == cacheTimestamp {
             return cached
@@ -334,24 +189,14 @@ enum ModelsDevAPI {
         return index
     }
 
-    /// Group every catalog record under each of its own id prefixes, then fold
-    /// each group into one synthetic record.
-    ///
-    /// Precomputed once per snapshot rather than scanned per request: the
-    /// catalog is ~6,243 entries and this runs on the launch path that stage 2
-    /// was already optimised for. Each record contributes to at most a handful
-    /// of prefixes (its own segment count), so the build stays linear in the
-    /// catalog size.
+    /// Group every catalog record under each of its own id prefixes, then fold each group into one
+    /// synthetic record.
     private static func buildAggregateIndex(_ registry: [String: ModelsDevProvider]) -> [String: ModelsDevModel] {
         var grouped: [String: [ModelsDevModel]] = [:]
         for key in registry.keys.sorted() {
             guard let prov = registry[key] else { continue }
             for id in prov.models.keys.sorted() {
                 guard let devModel = prov.models[id] else { continue }
-                // Register the record under every prefix of its own id that is
-                // long enough to name a model rather than a family — the same
-                // floor `prefixMatch` enforces, so stage 4 can never match
-                // something stage 3 would have refused.
                 var segments = normalizedModelKey(id).split(separator: "-").map(String.init)
                 while segments.count >= minPrefixSegments {
                     grouped[segments.joined(separator: "-"), default: []].append(devModel)
@@ -389,9 +234,6 @@ enum ModelsDevAPI {
             }
             unionInput.formUnion(r.modalities?.input ?? [])
             unionOutput.formUnion(r.modalities?.output ?? [])
-            // First non-nil wins: this names a wire field, not a capacity, so
-            // "any value seen" is the only sensible fold — taking a maximum or
-            // a union of field NAMES would be meaningless.
             if interleaved == nil { interleaved = r.interleaved }
             if let efforts = r.effortValues {
                 sawEffort = true
@@ -409,9 +251,6 @@ enum ModelsDevAPI {
                 : ModelsDevLimit(context: maxContext, output: maxOutput),
             reasoning: sawReasoning ? anyReasoning : nil,
             interleaved: interleaved,
-            // Rebuilt as effort options so `effortValues` derives the union
-            // back out; nil when no record declared any, so the aggregate never
-            // fabricates an effort ladder.
             reasoningOptions: sawEffort
                 ? [ModelsDevReasoningOption(type: "effort", values: effortUnion)]
                 : nil
@@ -419,15 +258,10 @@ enum ModelsDevAPI {
     }
 
     /// The stage-2 winner for every normalized id in the catalog.
-    ///
-    /// Keyed by `normalizedModelKey`; the value is the same `DevModelMatch` the
-    /// old inline scan produced, so callers cannot tell the difference.
     private static var cachedStage2Index: [String: DevModelMatch]?
     private static var stage2IndexBuiltFrom: Date?
 
-    /// Build (and memoize) the stage-2 index. Rebuilt whenever the registry
-    /// timestamp moves, so a background models.dev refresh is picked up without
-    /// a relaunch — same invalidation rule as `releaseIndex()`.
+    /// Build (and memoize) the stage-2 index.
     private static func stage2Index(for registry: [String: ModelsDevProvider]) -> [String: DevModelMatch]? {
         if let cached = cachedStage2Index, stage2IndexBuiltFrom == cacheTimestamp {
             return cached
@@ -439,13 +273,8 @@ enum ModelsDevAPI {
         return index
     }
 
-    /// Group every catalog entry by normalized id, then resolve each group with
-    /// the original majority-vote rule.
-    ///
-    /// Grouping walks providers and model ids in the SAME sorted order the old
-    /// scan used, so each group's candidate list is byte-for-byte the list the
-    /// old code built — which is what makes the vote's "first-seen wins on a
-    /// tie" tie-break resolve identically.
+    /// Group every catalog entry by normalized id, then resolve each group with the original majority-vote
+    /// rule.
     private static func buildStage2Index(_ registry: [String: ModelsDevProvider]) -> [String: DevModelMatch] {
         var grouped: [String: [ModelsDevModel]] = [:]
         for key in registry.keys.sorted() {
@@ -499,11 +328,6 @@ enum ModelsDevAPI {
     static func enrichModels(_ models: [LLMModel]) -> [LLMModel] {
         guard let registry = loadRegistry() else { return models }
         return models.map { model in
-            // [T-modelsdev-id-normalization] Same resolver as the single-model
-            // path: own provider → exact id → normalized id, each stage picking
-            // deterministically and preferring an entry that declares effort
-            // tiers. The fallback scan is what third-party gateways actually
-            // hit, since a relay's provider name matches no catalog key.
             guard let match = resolveDevModel(for: model, in: registry) else { return model }
             return applyDevData(to: model, from: match.model, authoritative: match.authoritative)
         }
@@ -516,18 +340,10 @@ enum ModelsDevAPI {
     ) -> LLMModel {
         var result = model
 
-        // Modality: models.dev is the source of truth — always apply when available.
-        // This overrides both provider-level defaults and API-parsed modalities,
-        // since models.dev has accurate per-model data (e.g. pdf support distinctions).
         if let devModality = devModel.resolvedModality {
             result.modalityOverride = devModality
         }
 
-        // Context window / max output: models.dev is the source of truth, EXCEPT
-        // for limits the endpoint reported on its own /models entry
-        // ([Psyche#438]). Those are a statement about this exact endpoint;
-        // the catalog only fills the ones it left nil. Built-in model lists
-        // never set the flag, so their hardcoded values stay overridable.
         let keepReported = model.limitsReportedByEndpoint == true
         if let ctx = devModel.limit?.context, !(keepReported && result.contextWindow != nil) {
             result.contextWindow = ctx
@@ -541,23 +357,14 @@ enum ModelsDevAPI {
             result.supportsReasoning = reasoning
         }
 
-        // Interleaved reasoning field (e.g. "reasoning_content" for DeepSeek/Kimi)
         if let field = devModel.interleaved?.field {
             result.interleavedReasoningField = field
         }
 
-        // [T-reasoning-effort-data-driven] Declared effort tiers — drives both
-        // "is this model effort-controlled?" and the allowed-tier clamp.
         if let efforts = devModel.effortValues {
             result.reasoningEffortValues = efforts
-            // [T-thinking-off-custom-provider] Record whether this came from the model's
-            // OWN provider. Only that may suppress an explicit "thinking off".
             result.effortDeclarationIsAuthoritative = authoritative
         }
-        // [Psyche#163] Carry the affirmative "no effort tiers" answer too.
-        // Only set when the catalog actually says so, so enriching a model the
-        // catalog is silent about cannot overwrite a prior real answer with a
-        // meaningless `false`.
         if devModel.declaresNoEffortTiers {
             result.declaresNoEffortTiers = true
         }
@@ -592,7 +399,6 @@ enum ModelsDevAPI {
     private static var isRefreshing = false
 
     /// Returns the registry immediately from memory/disk/bundle (never blocks on network).
-    /// Triggers a background refresh when the cache is stale (>24h), at most one at a time.
     // MARK: - Release ranking index [T-model-release-ranking]
 
     /// One catalog entry reduced to just what ranking needs.
@@ -615,9 +421,6 @@ enum ModelsDevAPI {
     private static var releaseIndexBuiltFrom: Date?
 
     /// Build (and memoize) the release index from whatever registry is loaded.
-    ///
-    /// Rebuilt whenever the underlying registry timestamp moves, so a background
-    /// refresh of models.dev is picked up without a relaunch.
     static func releaseIndex() -> ReleaseIndex? {
         guard let registry = loadRegistry() else { return nil }
         if let cached = cachedReleaseIndex, releaseIndexBuiltFrom == cacheTimestamp {
@@ -636,10 +439,6 @@ enum ModelsDevAPI {
                     context: model.limit?.context
                 )
                 let full = rawId.lowercased()
-                // The same model is republished by many providers (glm-5.2
-                // appears under 24) and their dates disagree. Keep the NEWEST:
-                // a relay that lags the vendor must not drag a current model
-                // down the list.
                 if let existing = byFullId[full], existing.day >= entry.day {} else { byFullId[full] = entry }
                 let tail = full.split(separator: "/").last.map(String.init) ?? full
                 if let existing = byTail[tail], existing.day >= entry.day {} else { byTail[tail] = entry }
@@ -653,19 +452,16 @@ enum ModelsDevAPI {
     }
 
     private static func loadRegistry() -> [String: ModelsDevProvider]? {
-        // 1. In-memory cache (fresh)
         if let cached = cachedRegistry, let ts = cacheTimestamp,
            Date().timeIntervalSince(ts) < cacheTTL {
             return cached
         }
 
-        // 2. In-memory cache exists but stale — return it, schedule refresh
         if let cached = cachedRegistry {
             scheduleBackgroundRefresh()
             return cached
         }
 
-        // 3. Disk cache (downloaded data) — fallback to bundled on parse failure
         if let (diskData, diskDate) = loadDiskCache() {
             if let parsed = parseRegistry(diskData) {
                 cachedRegistry = parsed
@@ -679,10 +475,9 @@ enum ModelsDevAPI {
             }
         }
 
-        // 4. Bundled fallback — must always succeed
         if let bundled = loadBundledRegistry() {
             cachedRegistry = bundled
-            cacheTimestamp = Date() // Treat as fresh to avoid repeated bundled loads within same session
+            cacheTimestamp = Date()
             scheduleBackgroundRefresh()
             return bundled
         }
@@ -690,7 +485,7 @@ enum ModelsDevAPI {
         return nil
     }
 
-    /// Schedule a background refresh if one isn't already in flight.
+    /// Schedule a background refresh if one is not already in flight.
     private static func scheduleBackgroundRefresh() {
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -805,22 +600,14 @@ private struct ModelsDevModel: Decodable {
     let reasoning: Bool?
     let interleaved: ModelsDevInterleaved?
     let reasoningOptions: [ModelsDevReasoningOption]?
-    /// [T-model-release-ranking] Raw `release_date`. models.dev populates this
-    /// for 100% of entries, but NOT always as a full ISO day: 181 entries in
-    /// the bundled catalog carry `YYYY-MM` only. Parsed leniently by
-    /// `releaseSortKey` — a strict `YYYY-MM-DD` decode would silently drop
-    /// those models to the bottom of every sorted list.
+    /// Raw `release_date`. models.dev populates this for 100% of entries, but not always as a full ISO day:
+    /// 181 entries in the bundled catalog carry `YYYY-MM` only.
     let releaseDate: String?
-    /// [T-model-release-ranking] Per-million-token pricing. `output` is the
-    /// tie-breaker for models that share a release date: on 2026-07-09 OpenAI
-    /// shipped sol/terra/luna together, and output price (30 / 12 / 1.2) is
-    /// what actually separates their capability tiers.
+    /// Per-million-token pricing. `output` is the tie-breaker for models that share a release date.
     let cost: ModelsDevCost?
 
-    /// [T-modelsdev-aggregate-fallback] Synthesise an entry that no single
-    /// catalog record backs — used only by the aggregate fallback, which folds
-    /// several records into one. Decoding is unaffected: this is an additional
-    /// initialiser, so `Decodable`'s synthesised one still applies.
+    /// Synthesise an entry that no single catalog record backs - used only by the aggregate fallback, which
+    /// folds several records into one.
     init(id: String,
          name: String? = nil,
          family: String? = nil,
@@ -843,10 +630,8 @@ private struct ModelsDevModel: Decodable {
         self.cost = cost
     }
 
-    /// [T-reasoning-effort-data-driven] Effort tiers declared by the catalog,
-    /// or nil when this model exposes no `effort`-type reasoning option (it may
-    /// still declare `toggle` / `budget_tokens`, which are different mechanisms
-    /// and must NOT be treated as effort support).
+    /// Effort tiers declared by the catalog, or nil when this model exposes no `effort`-type reasoning
+    /// option.
     var effortValues: [String]? {
         guard let opts = reasoningOptions else { return nil }
         let values = opts
@@ -857,31 +642,13 @@ private struct ModelsDevModel: Decodable {
         return values
     }
 
-    /// [Psyche#163] True when the catalog AFFIRMATIVELY says this model has
-    /// no effort tiers, as opposed to saying nothing at all.
-    ///
-    /// `effortValues` collapses both cases to nil, which loses the difference
-    /// that matters on the wire:
-    ///   • `reasoning_options` absent/null → the catalog has no opinion. Stay
-    ///     permissive and keep sending `reasoning_effort`, because third-party
-    ///     relays serve models the catalog has never heard of.
-    ///   • `reasoning_options` PRESENT but carrying no usable `effort` entry
-    ///     (`[]`, or an effort entry whose `values` is empty) → the catalog is
-    ///     stating this model reasons WITHOUT an effort parameter. Sending the
-    ///     field is a hard 400: xAI `grok-build-0.1` and
-    ///     `grok-4.20-0309-reasoning` both ship `"reasoning": true` with
-    ///     `"reasoning_options": []` and reject `reasoningEffort`.
-    ///
-    /// Note this is deliberately NOT "reasoningOptions is empty": a model that
-    /// declares only `toggle` or `budget_tokens` is also affirmatively saying
-    /// "not effort-controlled", and must be treated the same way.
+    /// [Psyche#163] True when the catalog AFFIRMATIVELY says this model has no effort tiers, as opposed to
+    /// saying nothing at all.
     var declaresNoEffortTiers: Bool {
         guard reasoningOptions != nil else { return false }
         return effortValues == nil
     }
 
-    // Explicit keys: this type uses synthesized decoding with no
-    // keyDecodingStrategy, so the snake_case JSON key must be mapped by hand.
     enum CodingKeys: String, CodingKey {
         case id, name, family, modalities, limit, reasoning, interleaved, cost
         case reasoningOptions = "reasoning_options"
@@ -911,8 +678,7 @@ private struct ModelsDevModalities: Decodable {
     let input: [String]?
     let output: [String]?
 
-    /// [T-modelsdev-aggregate-fallback] For synthesising a union of several
-    /// records' modalities.
+    /// For synthesising a union of several records' modalities.
     init(input: [String]?, output: [String]?) {
         self.input = input
         self.output = output
@@ -923,49 +689,30 @@ private struct ModelsDevLimit: Decodable {
     let context: Int?
     let output: Int?
 
-    /// [T-modelsdev-aggregate-fallback] For synthesising per-field maxima.
+    /// For synthesising per-field maxima.
     init(context: Int?, output: Int?) {
         self.context = context
         self.output = output
     }
 }
 
-/// [T-model-release-ranking] models.dev `cost` block (USD per million tokens).
-/// Several entries omit it entirely (free/local models), and some publish only
-/// a subset of the keys, so every field is optional.
+/// models.dev `cost` block (USD per million tokens).
 private struct ModelsDevCost: Decodable {
     let input: Double?
     let output: Double?
 }
 
 /// `interleaved` can be either a bool (`true`) or an object (`{"field": "reasoning_content"}`).
-/// [T-reasoning-effort-data-driven] One entry of models.dev `reasoning_options`.
-/// Observed shapes in the bundled catalog: `{"type":"toggle"}`,
-/// `{"type":"effort","values":[…]}`, `{"type":"budget_tokens","max":131072}`.
-/// Only `type` is always present, so every other field is optional.
 private struct ModelsDevReasoningOption: Decodable {
     let type: String?
     let values: [String]?
 
-    /// [T-modelsdev-aggregate-fallback] For synthesising the union of effort
-    /// tiers across aggregated records.
+    /// For synthesising the union of effort tiers across aggregated records.
     init(type: String?, values: [String]?) {
         self.type = type
         self.values = values
     }
 
-    // `values` is NOT a clean [String] in the wild: models.dev ships null
-    // elements (sarvam-105b / sarvam-30b are `[null,"low","medium","high"]`).
-    // Decoding straight into [String] throws valueNotFound, and because the
-    // whole registry decodes as one document a single bad element takes down
-    // the ENTIRE catalog — which trips the `Bundled models-dev-api.json failed
-    // to parse` fatalError at launch. Caught on-device (iPhone 11) rather than
-    // in the build, since the payload only matters at runtime.
-    //
-    // Decode element-wise and drop anything that isn't a string, so one
-    // malformed entry degrades to "this model declares fewer tiers" instead of
-    // bricking the app. The catalog is refreshed from the network, so this has
-    // to tolerate whatever upstream publishes, not just today's snapshot.
     enum CodingKeys: String, CodingKey { case type, values }
 
     init(from decoder: Decoder) throws {
@@ -980,8 +727,6 @@ private struct ModelsDevReasoningOption: Decodable {
             if let s = try? list.decode(String.self) {
                 parsed.append(s)
             } else {
-                // Consume the slot so the cursor advances past null / number /
-                // object; skipping this would spin forever on a non-string.
                 _ = try? list.decode(AnyDecodableSkip.self)
             }
         }
@@ -989,8 +734,8 @@ private struct ModelsDevReasoningOption: Decodable {
     }
 }
 
-/// Consumes exactly one value of unknown type so an unkeyed container can skip
-/// past elements it can't use.
+/// Consumes exactly one value of unknown type so an unkeyed container can skip past elements it cannot
+/// use.
 private struct AnyDecodableSkip: Decodable {
     init(from decoder: Decoder) throws {
         if let c = try? decoder.singleValueContainer(), c.decodeNil() { return }
@@ -1002,11 +747,9 @@ private struct ModelsDevInterleaved: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        // Try object first
         if let dict = try? container.decode([String: String].self) {
             field = dict["field"]
         } else if let flag = try? container.decode(Bool.self) {
-            // bool true → default field name "reasoning_content"
             field = flag ? "reasoning_content" : nil
         } else {
             field = nil

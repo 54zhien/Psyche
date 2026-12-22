@@ -65,8 +65,6 @@ enum BotAPIImageStagingChecks {
             expect(false, "valid PNG should stage, got \(error)")
         }
 
-        // Whitespace/newlines inside base64 are tolerated, MIME is case-insensitive,
-        // and odd bot identifiers must not affect the path.
         let wrapped = " \n" + String(pngBase64.prefix(12)) + "\r\n"
             + String(pngBase64.dropFirst(12)) + "\t "
         let wrappedInput = BotAPIImageInput(mimeType: "  IMAGE/PNG \n", base64: String(wrapped))
@@ -194,13 +192,11 @@ enum BotAPIImageStagingChecks {
 
         // MARK: Cleanup safety
 
-        // Missing path inside staging dir: silently ignored.
         let ghost = stagingDir.isEmpty
             ? URL(fileURLWithPath: "/nonexistent")
             : URL(fileURLWithPath: stagingDir).appendingPathComponent("missing-\(UUID().uuidString).png")
         BotAPIImageStaging.cleanup(ghost)
 
-        // Path outside the staging dir: must not be deleted.
         let outside = fm.temporaryDirectory
             .appendingPathComponent("psyche-bot-image-outside-\(UUID().uuidString).png")
         do {

@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-voice-ring-inside] [T-voice-ring-soft] The blue "transcribing" arc on the
-// voice mic button lies on the INSIDE of the white disc, flush with its rim
-// (no blue pixel outside, the outermost at the rim). [T-voice-ring-ends] It is
-// solid colour, with a short, light fade at each end only.
-//
-//   [1] TranscribingRingGeometry, compiled from the shipping file
-//   [2] the shipping TranscribingRingArc rendered over a white disc at @3x,
-//       both button sizes, several angles, measured pixel by pixel:
-//       inside the disc, flush, solid middle, both tips faded, smooth fades
-//   [3] source guards: the button draws the shipping arc, animation unchanged
-//
-// Run: swift VoiceTranscribingRingTests.swift   (needs swiftc, macOS 13+)
 import Foundation
 
 var failures = 0
@@ -146,11 +134,10 @@ for d in [60, 72] { for deg in [0, 137, 290] {
     let inside = parts[0] == "true", gap = Double(parts[1]) ?? -1, blue = Int(parts[2]) ?? 0
     check("disc \(d)pt, arc at \(deg)°: \(blue) bluish px (faint tail included) all inside the disc, outermost \(String(format: "%.2f", gap))pt from the rim (≤0.5)",
           inside && blue > 100 && gap >= 0 && gap <= 0.5)
-    // 1° bins over the 75° arc, as opacity (B - R over white / 255).
     let op = parts[3].split(separator: "/").map { (Double($0) ?? -255) / 255 }
     guard op.count == 75, op.allSatisfy({ $0 > 0 }) else { check("  every degree of the arc measured", false); continue }
-    let middle = op[15..<60]                         // 20%...80% of the arc
-    let tail = op[0..<8], head = op[67..<75]         // the two 7.5° fades
+    let middle = op[15..<60]
+    let tail = op[0..<8], head = op[67..<75]
     let f = { (x: Double) in String(format: "%.2f", x) }
     check("  middle 20-80% solid: min opacity \(f(middle.min()!)) (≥0.95)", middle.min()! >= 0.95)
     check("  tips faded to ~0.35: tail \(f(op[0])), head \(f(op[74])) (0.25...0.55, within 0.08 of each other)",

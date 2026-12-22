@@ -1,18 +1,8 @@
-// Tests for [T-compact-last-resort-removed] — backlog item T14, iOS half.
 //
-// Rollback guard. The "every fallback candidate failed → force a compaction
-// and lap the group again" layer (df0b71ed7 / c1e5664a7 / e52014156 /
-// 9ad0c84b4, issue #133) was narrowed three times and then removed by product
-// decision: a dead proxy is not a size problem, and rewriting the user's
-// history behind a network blip destroyed context to fix nothing.
+//  ExhaustedCompactionAbsenceTests.swift
+//  Psyche
 //
-// This script asserts, from the shipping sources, that the removed symbols
-// have not come back and that `groupExhaustedError` only assembles the
-// error trail — it never compacts, never touches history.
-//
-// Port: groupExhaustedError — src/ios/Agent/Chat/AIChatViewModel+Fallback.swift ~L125.
-//
-// Standalone (`swift ExhaustedCompactionAbsenceTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -70,7 +60,6 @@ print("▶️  2. groupExhaustedError only assembles the trail")
 do {
     let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
     if fb.isEmpty { print("  ⏭  source not readable") } else {
-        // Extract the function body: from its declaration to the next "// MARK:".
         let start = fb.range(of: "func groupExhaustedError(")
         check("groupExhaustedError exists", start != nil)
         if let start {
@@ -91,9 +80,8 @@ do {
 print("▶️  3. all candidates failing → an error with the trail, history untouched")
 do {
     struct Candidate { let model: String; let instance: String; let fails: String? }
-    /// A model of streamWithGroupFallback's exhaustion branch: walk the
-    /// candidates, collect reasons, throw the trail. It has no history to
-    /// mutate because the real one has no such parameter either.
+    /// A model of streamWithGroupFallback's exhaustion branch: walk the candidates, collect reasons, throw
+    /// the trail.
     func run(_ candidates: [Candidate], history: inout [String]) -> Result<String, Error> {
         var trail: [(model: String, instance: String, reason: String)] = []
         var lastError: Error = FinalError()
@@ -116,12 +104,10 @@ do {
     check("the last model's own words close the message", msg.hasSuffix("\nError"))
     checkEq("history length unchanged", history.count, snapshot.count)
     checkEq("history content unchanged", history, snapshot)
-    // Wording must not matter: "context length exceeded" gets the same treatment as "Error".
     let r2 = run([Candidate(model: "m", instance: "i", fails: "context length exceeded")], history: &history)
     check("a context-length wording does not change the outcome", { if case .failure = r2 { return true }; return false }())
     checkEq("still untouched", history, snapshot)
     check("an empty trail passes the final error through", groupExhaustedError(fallbackTrail: [], finalError: LLMError.rateLimited) as? LLMError == .rateLimited)
-    // A healthy candidate later in the list still wins — exhaustion is only "all failed".
     let ok = run([Candidate(model: "dead", instance: "i", fails: "x"), Candidate(model: "alive", instance: "i", fails: nil)], history: &history)
     check("a surviving candidate is used", { if case .success("alive") = ok { return true }; return false }())
 }

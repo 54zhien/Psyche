@@ -1,20 +1,6 @@
 //
 //  CameraFloatingSheet.swift
-//  Psyche - custom AVFoundation camera bottom sheet (AIChatView composer)
-//
-//  Replaces the old full-screen `UIImagePickerController` camera with a
-//  bottom-attached, full-width sheet (rounded top corners, flush bottom) whose
-//  live `AVCaptureVideoPreviewLayer` preview fills the whole sheet. Floating
-//  Liquid Glass controls sit over the preview: back chevron, large shutter and
-//  an ellipsis that expands into a vertical flash / switch-camera / close stack
-//  on the trailing side. Captures are handed back as `UIImage`s and the sheet
-//  stays open for consecutive shots; the capture session only runs while the
-//  sheet is visible and the app is active.
-//
-//  All `AVCaptureSession` work (`startRunning`, configuration, input swaps,
-//  capture) happens on a dedicated serial queue so the main thread never blocks.
-//  The photo output delegate is retained by the controller for the duration of
-//  a capture and released on the main thread once the callback lands.
+//  Psyche
 //
 
 import AVFoundation
@@ -24,8 +10,6 @@ import UIKit
 // MARK: - Orientation
 
 /// Maps the interface orientation to an AVFoundation connection orientation.
-/// Uses the iOS 17 rotation-angle API when available and falls back to the
-/// deprecated `videoOrientation` setter on iOS 16.
 struct CameraVideoOrientation: Equatable {
     enum InterfaceOrientation {
         case portrait
@@ -89,8 +73,8 @@ struct CameraVideoOrientation: Equatable {
 
 // MARK: - Flash
 
-/// Tri-state flash setting cycled by the camera sheet's flash button:
-/// off -> auto -> on -> off (skipping modes the active camera does not support).
+/// Tri-state flash setting cycled by the camera sheet's flash button: off -> auto -> on -> off
+/// (skipping modes the active camera does not support).
 enum CameraFlashMode: CaseIterable, Equatable {
     case off
     case auto
@@ -104,8 +88,7 @@ enum CameraFlashMode: CaseIterable, Equatable {
         }
     }
 
-    /// SF Symbol base glyph. Auto adds the "A" badge in the view, which keeps
-    /// the indicator reliable on every iOS 16+ system.
+    /// SF Symbol base glyph.
     var symbolName: String {
         switch self {
         case .off: return "bolt.slash"
@@ -131,9 +114,7 @@ private enum CameraConfigurationError: Error {
     case cannotAddOutput
 }
 
-/// Owns the capture session and its serial queue. Methods called from SwiftUI
-/// run on the main actor; session configuration and capture calls hop to
-/// `sessionQueue`, and published state is only mutated on the main thread.
+/// Owns the capture session and its serial queue.
 final class CameraSessionController: ObservableObject {
     enum AccessState: Equatable {
         case checking
@@ -170,11 +151,9 @@ final class CameraSessionController: ObservableObject {
     private let processorLock = NSLock()
     private var processors: [UUID: CameraPhotoCaptureProcessor] = [:]
 
-    // Main-thread flags.
     private var isStarted = false
     private var isSheetActive = false
 
-    // sessionQueue-owned state.
     private var videoInput: AVCaptureDeviceInput?
     private var currentPosition: AVCaptureDevice.Position = .back
     private var isSessionConfigured = false
@@ -311,9 +290,7 @@ final class CameraSessionController: ObservableObject {
         }
     }
 
-    /// Cycle order is off -> auto -> on -> off, skipping modes the current
-    /// camera does not support. Front cameras and devices without a flash keep
-    /// only `.off`, which disables the flash control.
+    /// Cycle order is off -> auto -> on -> off, skipping modes the current camera does not support.
     private static func supportedFlashModes(for device: AVCaptureDevice?) -> [CameraFlashMode] {
         guard let device, device.hasFlash else { return [.off] }
         return CameraFlashMode.allCases.filter { mode in
@@ -321,9 +298,8 @@ final class CameraSessionController: ObservableObject {
         }
     }
 
-    /// Applies the active camera's flash capabilities and falls back to `.off`
-    /// when the current selection is no longer supported (e.g. after switching
-    /// to the front camera).
+    /// Applies the active camera's flash capabilities and falls back to `.off` when the current selection
+    /// is no longer supported (e.g. after switching to the front camera).
     @MainActor
     private func applyFlashSupport(_ modes: [CameraFlashMode]) {
         let resolved = modes.contains(.off) ? modes : [.off] + modes
@@ -513,8 +489,6 @@ final class CameraSessionController: ObservableObject {
             } else {
                 settings = AVCapturePhotoSettings()
             }
-            // Only apply a flash mode the active device actually supports;
-            // front cameras / flashless devices always capture with `.off`.
             let device = self.videoInput?.device
             if let device, device.hasFlash, device.isFlashModeSupported(requestedFlash.deviceMode) {
                 settings.flashMode = requestedFlash.deviceMode
@@ -569,9 +543,7 @@ final class CameraSessionController: ObservableObject {
 
 // MARK: - Photo Capture Delegate
 
-/// One-shot `AVCapturePhotoCaptureDelegate`. AVFoundation retains the delegate
-/// for the capture; the controller also keeps it in `processors` until the main
-/// thread handles the result, then releases it.
+/// One-shot `AVCapturePhotoCaptureDelegate`.
 private final class CameraPhotoCaptureProcessor: NSObject, AVCapturePhotoCaptureDelegate {
     private let lock = NSLock()
     private var finished = false
@@ -600,9 +572,6 @@ private final class CameraPhotoCaptureProcessor: NSObject, AVCapturePhotoCapture
         didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
         error: Error?
     ) {
-        // Success completes in `didFinishProcessingPhoto` once the bytes are
-        // available; calling `complete()` here on a nil error could race ahead
-        // of that callback and drop the capture. Only surface errors here.
         guard error != nil else { return }
         lock.lock()
         data = nil
@@ -656,13 +625,11 @@ final class CameraPreviewUIView: UIView {
     }
 
     var previewLayer: AVCaptureVideoPreviewLayer {
-        // `layerClass` guarantees the backing layer type.
         layer as! AVCaptureVideoPreviewLayer
     }
 
-    /// Mirrors the floating card's corner radius on the preview layer itself
-    /// (in addition to the SwiftUI clip) so the hosted video layer cannot spill
-    /// past the card corners.
+    /// Mirrors the floating card's corner radius on the preview layer itself (in addition to the SwiftUI
+    /// clip) so the hosted video layer cannot spill past the card corners.
     var cornerRadius: CGFloat = FloatingSheetMetrics.fallbackCornerRadius {
         didSet { applyCornerMask() }
     }
@@ -704,9 +671,6 @@ final class CameraPreviewUIView: UIView {
     func updateVideoOrientation() {
         guard let connection = previewLayer.connection else { return }
         let orientation = CameraVideoOrientation.current()
-        // Only touch the connection when the interface orientation actually
-        // changes; re-applying on every SwiftUI update churns the capture
-        // pipeline.
         guard orientation != appliedOrientation else { return }
         appliedOrientation = orientation
         orientation.apply(to: connection)
@@ -715,10 +679,7 @@ final class CameraPreviewUIView: UIView {
 
 // MARK: - Floating Sheet
 
-/// Camera bottom sheet shown by `ComposerMediaSheetsModifier`. Keeps the
-/// session alive for consecutive captures and hands each photo to `onCapture`
-/// on the main thread; dismiss through the environment action, the back
-/// chevron or the expanded close button.
+/// Camera bottom sheet shown by `ComposerMediaSheetsModifier`.
 struct CameraFloatingSheet: View {
     let onCapture: (UIImage) -> Void
 
@@ -954,8 +915,8 @@ struct CameraFloatingSheet: View {
         .accessibilityLabel(Text("Back"))
     }
 
-    /// The expanded column's X only collapses the column back to `...`; leaving
-    /// the camera stays the job of the back chevron.
+    /// The expanded column's X only collapses the column back to `...`; leaving the camera stays the job of
+    /// the back chevron.
     private func closeButton(style: FloatingGlassControlStyle) -> some View {
         Button {
             withAnimation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)) {

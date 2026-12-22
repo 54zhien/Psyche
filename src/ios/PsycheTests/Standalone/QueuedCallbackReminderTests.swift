@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-queued-callback-reminder] A finished sub agent's callback waits in
-// promptQueue (deferUntilIdle) until the parent's turn ends, so the parent
-// model could not know a result was already waiting. The running loop now
-// mentions it once, in the next request only.
-//
-//   [1] QueuedCallbackReminder (BEGIN/END block in
-//       AIChatViewModel+ProgrammaticPrompt.swift), compiled as shipped:
-//       which queued prompts count, exact text, only-once, only new jobs,
-//       nothing → nil.
-//   [2] Source guards: request-copy-only injection (never agentHistory /
-//       messages), placement at the tail of the last tool_result / user
-//       text, marking only after the stream opened and never for a preset
-//       stream, delivery planner untouched, reminderSent in memory only.
-//
-// Run: swift QueuedCallbackReminderTests.swift
 import Foundation
 
 var failures = 0

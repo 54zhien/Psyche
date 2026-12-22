@@ -1,18 +1,6 @@
 import Foundation
 
 /// Kimi Code / Coding Plan OAuth via RFC 8628 Device Authorization Grant.
-///
-/// Structure mirrors `CodexOAuthManager` (per-instance Keychain, on-demand
-/// refresh with a 5-minute buffer), but the login flow is device-code (no
-/// browser redirect) and refresh-failure resolution goes through the pure,
-/// unit-tested `KimiOAuthRefreshCoordinator` (compare-before-delete single-flight
-/// backstop) so we don't regress the Anthropic refresh-race class of bug.
-///
-/// ⚠️ Client ID: this uses the OFFICIAL Kimi Code OAuth client, made configurable
-/// (not hardcoded in logic) so it can be swapped for a publicly-registrable
-/// third-party client when one exists. The official id is not issued to Psyche and may
-/// be rotated or revoked upstream. We do NOT copy CLIProxyAPI's registration and do NOT implement
-/// anything to circumvent official limits.
 @MainActor
 final class KimiOAuthManager: ObservableObject {
     static let shared = KimiOAuthManager()
@@ -23,14 +11,8 @@ final class KimiOAuthManager: ObservableObject {
     /// Refresh this many seconds before expiry (matches Codex/Claude).
     private let refreshBuffer: TimeInterval = 5 * 60
 
-    /// The official Kimi Code OAuth client id (the one the first-party Kimi Code
-    /// CLI uses, observed via CLIProxyAPI's public source). It is not issued to
-    /// Psyche and may be rotated or revoked upstream. It is NOT a copied
-    /// CLIProxyAPI registration, and
-    /// nothing here circumvents official rate/usage limits. Kept overridable via
-    /// the `KimiOAuthClientID` Info.plist key so it can be swapped for a
-    /// publicly-registrable third-party client if/when one exists; an explicit
-    /// empty override disables login.
+    /// The official Kimi Code OAuth client id (the one the first-party Kimi Code CLI uses, observed via
+    /// CLIProxyAPI's public source).
     static let officialClientID = "17e5f671-d194-4dfb-9706-5516cb48c098"
 
     var clientID: String {
@@ -44,8 +26,8 @@ final class KimiOAuthManager: ObservableObject {
 
     // MARK: - Instance-level single-flight refresh
 
-    /// One in-flight refresh Task per instanceId — concurrent callers await the
-    /// same refresh instead of each firing a token POST (dedup by instance).
+    /// One in-flight refresh Task per instanceId - concurrent callers await the same refresh instead of
+    /// each firing a token POST (dedup by instance).
     private var inFlightRefresh: [String: Task<KimiTokenStorage, Error>] = [:]
 
     // MARK: - Status accessors (never log token material)
@@ -68,16 +50,15 @@ final class KimiOAuthManager: ObservableObject {
 
     // MARK: - Device-code login
 
-    /// Callback surface for the minimal device-code UI: present the user code +
-    /// verification URL while `perform` polls in the background.
+    /// Callback surface for the minimal device-code UI: present the user code + verification URL while
+    /// `perform` polls in the background.
     struct DeviceLoginPresentation {
         let userCode: String
         let verificationURL: String
     }
 
-    /// Start the device flow: request a device code and hand the presentation
-    /// back to the caller (UI), then poll until success/failure. On success the
-    /// credentials are persisted to the Keychain for `instanceId`.
+    /// Start the device flow: request a device code and hand the presentation back to the caller (UI), then
+    /// poll until success/failure.
     func login(
         instanceId: String,
         present: @escaping (DeviceLoginPresentation) -> Void
@@ -108,12 +89,6 @@ final class KimiOAuthManager: ObservableObject {
         let url = URL(string: KimiDeviceFlow.authHost + KimiDeviceFlow.deviceAuthorizationPath)!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        // auth.kimi.com is a standard RFC 8628 endpoint: it parses
-        // application/x-www-form-urlencoded, NOT JSON. A JSON body makes the
-        // server see no `client_id` → 400 "client_id is required". And it
-        // rejects ANY explicit scope for this client ("invalid_scope") — the
-        // device-code request must omit `scope` entirely. (Verified against the
-        // live endpoint 2026-07-23.)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.formEncode(["client_id": clientID])
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -130,8 +105,6 @@ final class KimiOAuthManager: ObservableObject {
     private static func formEncode(_ params: [String: String]) -> Data {
         var comps = URLComponents()
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        // `+`-encode spaces per the form-url spec (URLComponents leaves them as %20,
-        // which servers accept, but be explicit for any strict parser).
         return (comps.percentEncodedQuery ?? "").data(using: .utf8) ?? Data()
     }
 
@@ -204,7 +177,6 @@ final class KimiOAuthManager: ObservableObject {
             ProviderKeychainHelper.saveOAuthToken(refreshed, instanceId: instanceId)
             return refreshed
         } catch {
-            // Route through the pure compare-before-delete coordinator.
             return try KimiOAuthRefreshCoordinator.resolveAfterRefreshFailure(
                 staleRefreshToken: staleRefresh,
                 existingStorage: current,
@@ -237,9 +209,6 @@ final class KimiOAuthManager: ObservableObject {
     }
 
     /// POST to the token endpoint; returns (json, isHTTP2xx).
-    /// Form-urlencoded like the device-authorization request — a JSON body makes
-    /// the server reject the grant with "unsupported_grant_type" (it can't read
-    /// `grant_type` out of JSON). Verified against the live endpoint 2026-07-23.
     private func postToken(params: [String: String]) async throws -> ([String: Any], Bool) {
         let url = URL(string: KimiDeviceFlow.authHost + KimiDeviceFlow.tokenPath)!
         var request = URLRequest(url: url)

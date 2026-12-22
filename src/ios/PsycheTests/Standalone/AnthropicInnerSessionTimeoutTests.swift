@@ -1,26 +1,7 @@
-// [T-anthropic-inner-session-timeout] Guards the idle timeout of the real
-// network request made by the Anthropic URLProtocols.
 //
-// Report: a custom anthropic-type provider (Volcengine Ark, reasoning model
-// `ark-code-latest`) failed with "request timed out" on hard prompts while the
-// server answered 200 after 120-220 s with no bytes before that.
+//  AnthropicInnerSessionTimeoutTests.swift
+//  Psyche
 //
-// Root cause: the outer HTTPClient sessions set timeoutIntervalForRequest =
-// 600, but OAuthURLProtocol / EagerStreamingURLProtocol / DualAuthURLProtocol
-// re-issue every request on their own inner session, which was built from a
-// `.default` configuration (60 s). SwiftAnthropic never sets
-// URLRequest.timeoutInterval, so nothing else raised it.
-//
-//   A. Mechanism (Foundation behaviour this fix depends on): with an outer
-//      session carrying a long timeout and a URLProtocol that re-sends on an
-//      inner session, the INNER session's timeoutIntervalForRequest decides
-//      when the request fails. Scaled down: outer 30 s, server delay 3 s,
-//      inner 1 s -> times out; inner 30 s -> 200.
-//   B. Source invariant: every inner protocol session in OAuthHTTPClient.swift
-//      goes through makeInnerProtocolSession, which applies the long timeout.
-//
-// Standalone: `swift AnthropicInnerSessionTimeoutTests.swift` (needs python3
-// for the local delay server).
 
 import Foundation
 
@@ -75,14 +56,12 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 http.server.HTTPServer(('127.0.0.1', \(port)), H).serve_forever()
 """]
-// Detach the child's stdio: an inherited pipe keeps a `| tail` caller waiting.
 server.standardOutput = FileHandle.nullDevice
 server.standardError = FileHandle.nullDevice
 try server.run()
 Thread.sleep(forTimeInterval: 1.0)
 
 /// Outer session mirrors EagerStreamingHTTPClient: long timeout + protocol.
-/// The request mirrors SwiftAnthropic: timeoutInterval left at its default.
 func run(innerTimeout: TimeInterval) -> Result<Int, NSError> {
     InnerProtocol.innerTimeout = innerTimeout
     let config = URLSessionConfiguration.default
@@ -150,7 +129,6 @@ if let range = client.range(of: #"let anthropicRequestIdleTimeout: TimeInterval 
     check("anthropicRequestIdleTimeout declared", false)
 }
 
-// Explicit, not `defer`: top-level defer does not run on exit().
 server.terminate()
 server.waitUntilExit()
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")

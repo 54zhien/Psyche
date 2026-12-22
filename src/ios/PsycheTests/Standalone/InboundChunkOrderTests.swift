@@ -1,53 +1,12 @@
-// Guards two claims made by the Tier-1 iCloud sync fixes:
 //
-//   1e85ef3c1 (T-icloud-sync-tier1-parents-first) — "apply inbound batches
-//             parents-first so a message never lands before its session".
-//   019428169 (T-icloud-sync-tier1-cursor-after-apply) — "commit the fetch
-//             cursor only after the last chunk is applied … Apply order is
-//             preserved by SyncCore (one MainActor task per chunk, in hand-off
-//             order), so 'last chunk applied' implies all earlier chunks applied."
+//  InboundChunkOrderTests.swift
+//  Psyche
 //
-// Both hold INSIDE one SyncInboundBatch. They do not hold ACROSS batches:
-// fetchRecentV2 (and the CKSyncEngine path) slice the result into 50-record
-// batches and call processInbound once per slice; each call starts its own
-// `Task { @MainActor }`, and every record is applied through
-// `await SyncCoreHydrators.shared.mergeRemote(record)` — a hop to the
-// `actor ChatStore` — with a 50 ms `Task.sleep` after every 25 records. Every
-// one of those awaits is a suspension point, so the per-slice tasks
-// INTERLEAVE on the main actor. Consequences reproduced below with the real
-// Swift concurrency runtime:
-//
-//   A. A poll returning >25 SessionV2 plus their messages: slice 2's messages
-//      run while slice 1 is still on its first 25 sessions, hit
-//      mergeRemoteMessage's `guard sessionExists` and are dropped
-//      ("SKIP (session row not present yet)"). The last slice's onApplied then
-//      commits the cursor past them, so the poll never re-fetches them.
-//   B. The last (smallest) slice finishes first, so the cursor commit fires
-//      while earlier slices are still being written — the crash window
-//      019428169 set out to close is still open.
-//
-// This file models processInbound/fetchRecentV2 faithfully (source invariants
-// at the bottom pin every structural fact the model depends on) and asserts
-// the invariant the commits promised. Cases A and B failed on the pre-fix
-// shape (reproduced below with `chained: false`, which must STILL fail —
-// that proves the model can see the bug).
-//
-// Fix [T-icloud-inbound-serial-apply]: processInbound chains each apply task
-// onto the previous one (`inboundTail`), so batches apply strictly in
-// hand-off order. The model's `chained: true` mirrors that shape.
-//
-// Also covered (case C): incremental polls used to stop at the first
-// 200-row page. The query sorts newest-first, so a busy window lost its
-// OLDEST rows; withholding the cursor would not help (the next poll gets
-// the same newest 200). The fix follows queryCursor up to
-// `incrementalPageCap` pages.
-//
-// Run: cd src/ios/PsycheTests/Standalone && swift InboundChunkOrderTests.swift
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -74,8 +33,8 @@ func check(_ label: String, _ ok: Bool, _ detail: @autoclosure () -> String = ""
 
 struct Rec { let type: String; let id: String; let parent: String? }
 
-/// Stand-in for `actor ChatStore`: mergeRemoteMessage refuses a message whose
-/// session row does not exist yet.
+/// Stand-in for `actor ChatStore`: mergeRemoteMessage refuses a message whose session row does not
+/// exist yet.
 actor Store {
     var sessions = Set<String>()
     var messages = Set<String>()
@@ -104,9 +63,8 @@ func parentsFirst(_ records: [Rec]) -> [Rec] {
     let chained: Bool
     var inboundTail: Task<Void, Never>?
     init(store: Store, chained: Bool) { self.store = store; self.chained = chained }
-    /// Mirrors SyncCore.processInbound: one MainActor task per call, 25-record
-    /// sub-chunks, an awaited hop per record, 50 ms yield, onApplied at the end.
-    /// `chained` = the fix: each task awaits the previous one first.
+    /// Mirrors SyncCore.processInbound: one MainActor task per call, 25-record sub-chunks, an awaited hop
+    /// per record, 50 ms yield, onApplied at the end.
     func processInbound(_ records: [Rec], onApplied: (() -> Void)?) {
         let previous = chained ? inboundTail : nil
         inboundTail = Task { @MainActor in
@@ -122,8 +80,7 @@ func parentsFirst(_ records: [Rec]) -> [Rec] {
             onApplied?()
         }
     }
-    /// Mirrors fetchRecentV2's hand-off: 50-record slices, completion on the
-    /// last slice only.
+    /// Mirrors fetchRecentV2's hand-off: 50-record slices, completion on the last slice only.
     func handOff(_ portables: [Rec], slice: Int = 50, onCommit: @escaping () -> Void) {
         var i = 0
         while i < portables.count {
@@ -135,8 +92,8 @@ func parentsFirst(_ records: [Rec]) -> [Rec] {
     }
 }
 
-/// Poll order: fetchRecentV2 appends per type in typesAndKeys order, so every
-/// SessionV2 precedes every MessageV2.
+/// Poll order: fetchRecentV2 appends per type in typesAndKeys order, so every SessionV2 precedes every
+/// MessageV2.
 func pollResult(sessions: Int, messagesPerSession: Int) -> [Rec] {
     var out: [Rec] = (0..<sessions).map { Rec(type: "SessionV2", id: "S\($0)", parent: nil) }
     for m in 0..<messagesPerSession {
@@ -157,7 +114,6 @@ struct Outcome { let skipped: [String]; let appliedAtCommit: Int; let total: Int
     }
     if singleBatch { core.processInbound(portables, onApplied: { _ = commit() }) }
     else { core.handOff(portables, onCommit: { _ = commit() }) }
-    // Wait until the commit fired AND every record was applied.
     for _ in 0..<400 {
         try? await Task.sleep(nanoseconds: 10_000_000)
         let s = await store.snapshot()
@@ -171,7 +127,7 @@ struct Outcome { let skipped: [String]; let appliedAtCommit: Int; let total: Int
 
 print("\n▶️  control: one batch — parentsFirst + onApplied hold (what the commits tested)")
 do {
-    let p = pollResult(sessions: 30, messagesPerSession: 2)   // 90 records
+    let p = pollResult(sessions: 30, messagesPerSession: 2)
     let o = await run(p, singleBatch: true)
     check("no message dropped for a missing session", o.skipped.isEmpty, "skipped=\(o.skipped.count)")
     check("cursor commits after every record is applied", o.appliedAtCommit == o.total,
@@ -191,7 +147,6 @@ do {
 
 print("\n▶️  B: small tail slice — cursor must not commit before earlier slices are written")
 do {
-    // 3 sessions + 99 messages = 102 records → slices of 50, 50, 2.
     let p = pollResult(sessions: 3, messagesPerSession: 33)
     let o = await run(p, singleBatch: false)
     check("cursor commits only after ALL slices are applied",
@@ -206,8 +161,7 @@ do {
     let store = Store()
     let core = Core(store: store, chained: true)
     var appliedAtCommit = -1
-    core.processInbound(pollResult(sessions: 5, messagesPerSession: 10), onApplied: nil)   // 55 records
-    // Mirrors SyncCore's empty-batch branch: chain the completion on the tail.
+    core.processInbound(pollResult(sessions: 5, messagesPerSession: 10), onApplied: nil)
     let previous = core.inboundTail
     core.inboundTail = Task { @MainActor in
         await previous?.value
@@ -220,12 +174,8 @@ do {
 
 print("\n▶️  C: incremental poll page cap — newest-first query, 200-row pages")
 do {
-    // Rows in one window, newest first (index 0 = newest). The query returns
-    // them in pages of 200; `pages` pages are followed.
     func poll(_ window: [Int], pages: Int) -> Set<Int> { Set(window.prefix(200 * pages)) }
     let window = Array(0..<450)
-    // Pre-fix: one page. Withholding the cursor re-runs the same query, so the
-    // oldest 250 rows are never delivered no matter how many polls run.
     var seen = Set<Int>()
     for _ in 0..<5 { seen.formUnion(poll(window, pages: 1)) }
     check("single page never reaches the oldest rows (why withholding the cursor is not a fix)",
@@ -236,7 +186,6 @@ do {
 
 print("\n▶️  boundaries")
 do {
-    // Exactly one slice (50) — behaves like the single-batch control.
     let p = pollResult(sessions: 10, messagesPerSession: 4)   // 50 records
     let o = await run(p, singleBatch: false)
     check("exactly 50 records (one slice): nothing dropped", o.skipped.isEmpty)

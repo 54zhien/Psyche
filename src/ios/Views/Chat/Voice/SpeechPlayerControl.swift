@@ -2,61 +2,40 @@ import SwiftUI
 import UIKit
 
 // MARK: - Speech player control (read-replies TTS)
-//
-// A floating audio-player-style control for the "Read replies" TTS, with two
-// states like the voice-input panel:
-//   • expand  — a capsule showing the TTS model (tappable to switch), a speed
-//               chip, a pause/resume button, and a close (×) button.
-//   • compact — a small circular speaker button.
-// Lifecycle:
-//   - Enabling read-replies opens it EXPANDED.
-//   - When the first reply utterance actually starts speaking → collapse to
-//     compact.
-//   - Tapping the compact button → expand.
-//   - 15s of no interaction while expanded → collapse to compact.
-//   - In expand mode the capsule can be DRAGGED to reposition; tapping any empty
-//     area outside it collapses to compact (the tap-catcher lives in AIChatView,
-//     driven by `vm.speechPlayerExpanded`).
 
 struct SpeechPlayerControl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// GLOBAL read-replies state — this control is a single app-root instance that
-    /// persists across chat → home (mounted in PsycheApp beside AudioPiPCapsule).
+    /// GLOBAL read-replies state - this control is a single app-root instance that persists across chat →
+    /// home (mounted in PsycheApp beside AudioPiPCapsule).
     @ObservedObject private var state = VoiceOutputState.shared
-    /// Drives the "…" loading animation on the speaker while cloud TTS is
-    /// synthesizing (network request in flight, nothing playing yet).
+    /// Drives the "…" loading animation on the speaker while cloud TTS is synthesizing (network request in
+    /// flight, nothing playing yet).
     @ObservedObject private var voicePlayer = VoiceOutputPlayer.shared
-    /// Keyboard / scroll-button placement signals so the capsule never covers a
-    /// tappable element.
+    /// Keyboard / scroll-button placement signals so the capsule never covers a tappable element.
     @ObservedObject private var placement = SpeechCapsulePlacement.shared
-    /// Height reserved at the bottom (the control can be dragged DOWN until its
-    /// bottom edge reaches just above this). App-root default = above the home
-    /// indicator / tab area.
+    /// Height reserved at the bottom (the control can be dragged DOWN until its bottom edge reaches just
+    /// above this).
     var bottomReserve: CGFloat = 40
 
-    /// Expand/compact — local to this single global control.
+    /// Expand/compact - local to this single global control.
     @State private var expandedState = false
     @State private var idleCollapseToken = 0
     /// True for ~3 s after a synthesis failure → speaker icon flashes red.
     @State private var showFailureFlash = false
     @State private var showModelSelector = false
     @State private var modelLabel = ""
-    /// Persistent drag offset applied to the whole control. Plain @State (NOT
-    /// @GestureState) so it survives the frequent parent re-renders during TTS
-    /// playback — a @GestureState reset mid-drag was the flicker source.
+    /// Persistent drag offset applied to the whole control.
     @State private var dragOffset: CGSize = .zero
     /// Offset captured at drag start, so onChanged adds translation to a stable base.
     @State private var dragStart: CGSize = .zero
-    /// The control's BASE (un-offset) global frame, measured once when NOT dragging.
-    /// Used only at drag-END to clamp back on-screen — never read mid-drag, so the
-    /// drag itself is pure 1:1 tracking with no clamp jitter.
+    /// The control's BASE (un-offset) global frame, measured once when not dragging.
     @State private var baseFrame: CGRect = .zero
 
     /// Auto-collapse after this idle period in expand mode.
     private static let idleCollapseSeconds: TimeInterval = 10
-    /// Horizontal/vertical inset for the drag bounds — matched to the message
-    /// content's distance from the screen edge (the chat list uses 16pt), so the
-    /// capsule can't be dragged past the message content's left/right margin.
+    /// Horizontal/vertical inset for the drag bounds - matched to the message content's distance from the
+    /// screen edge (the chat list uses 16pt), so the capsule cannot be dragged past the message content's
+    /// left/right margin.
     private static let edgeMargin = PsycheMetrics.Composer.outerMarginH
 
     private var expanded: Bool { expandedState }
@@ -69,10 +48,8 @@ struct SpeechPlayerControl: View {
         PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion)
     }
 
-    /// Show whenever read-replies is ON (so it can be turned off from anywhere) or
-    /// something is actively playing/synthesizing. When the keyboard is up the
-    /// capsule LIFTS above it (via placement.totalLift) — it stays visible, it does
-    /// NOT hide. Idle + off → hidden.
+    /// Show whenever read-replies is ON (so it can be turned off from anywhere) or something is actively
+    /// playing/synthesizing.
     private var isActive: Bool {
         state.isEnabled || state.isReadingAloud || state.speechPaused
             || voicePlayer.isPlaying || voicePlayer.isSynthesizing || voicePlayer.hasPendingAudio
@@ -84,14 +61,7 @@ struct SpeechPlayerControl: View {
     /// The avoidance offset currently applied (points the capsule is lifted up).
     @State private var avoidLift: CGFloat = 0
 
-    /// [T-voice-capsule-cramped-hide → GH#399] True when the lift needed to
-    /// clear the obstacle stack (keyboard + a tall voice panel) would push the
-    /// capsule above the top limit. It used to HIDE the capsule (opacity 0, no
-    /// hit testing) — and with a saved offset near the top that state never
-    /// ended, so pause / speed were unreachable even after a relaunch. Now the
-    /// capsule collapses to the compact button and is pinned at the top limit
-    /// (SpeechCapsuleGeometry.placement): a fixed spot, so no jitter, and
-    /// always tappable.
+    /// clear the obstacle stack (keyboard + a tall voice panel) would push the capsule above the top limit.
     @State private var spaceInsufficient = false
 
     var body: some View {
@@ -118,8 +88,6 @@ struct SpeechPlayerControl: View {
                     )
                     .offset(y: -avoidLift)
                     .animation(layoutAnimation, value: avoidLift)
-                    // [GH#399] Never hidden: when cramped, recompute() pins it
-                    // at the top limit as the compact button instead.
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -129,17 +97,9 @@ struct SpeechPlayerControl: View {
             if reduceMotion { transaction.disablesAnimations = true }
         }
         .onReceive(placement.$protectedRects) { _ in scheduleRecompute() }
-        // [GH#399] Turning read-replies on re-checks the position: a saved
-        // offset that is no longer usable is dropped and the capsule comes back
-        // at the resting corner, so re-enabling always brings it into view.
         .onChange(of: state.isEnabled) { enabled in
             if enabled { healPositionIfNeeded(reason: "enabled") }
         }
-        // Window resize (rotation / iPad Stage Manager / Split View): the
-        // resting corner moves with the layout, but a dragged offset that was
-        // valid in the old size may now push the capsule outside the window —
-        // re-clamp it into the new bounds (after the base frame re-measures),
-        // like the scroll-to-bottom/top buttons that are layout-constrained.
         .background(
             GeometryReader { geo in
                 Color.clear.onChange(of: geo.size) { _ in scheduleReclamp() }
@@ -150,9 +110,8 @@ struct SpeechPlayerControl: View {
     @State private var capsuleSize: CGSize = CGSize(width: 44, height: 44)
     @State private var recomputeTask: Task<Void, Never>?
 
-    /// Resting (un-lifted) capsule frame in WINDOW coordinates, computed from
-    /// UIScreen + UIKit safe-area insets — completely stable (no SwiftUI
-    /// GeometryReader whose frame drifts during keyboard animation).
+    /// Resting (un-lifted) capsule frame in WINDOW coordinates, computed from UIScreen + UIKit safe-area
+    /// insets - completely stable (no SwiftUI GeometryReader whose frame drifts during keyboard animation).
     private var restingFrame: CGRect {
         let screen = Self.windowBounds()
         let bottom = Self.safeAreaBottomInset()
@@ -171,8 +130,7 @@ struct SpeechPlayerControl: View {
         }
     }
 
-    /// [T-voice-capsule-streaming-ratchet] Pending settle-window descent; see
-    /// the ratchet block at the end of `recompute`.
+    /// Pending settle-window descent; see the ratchet block at the end of `recompute`.
     @State private var descentTask: Task<Void, Never>?
     private static let descentSettleMillis = 1200
 
@@ -181,11 +139,6 @@ struct SpeechPlayerControl: View {
         guard rf.width > 0 else { return }
         let requiredLift = placement.requiredLift(forCapsule: rf)
 
-        // [GH#399] Cap the lift at the top limit. When the obstacle stack
-        // (keyboard + a tall voice panel) needs more, the capsule is cramped:
-        // it collapses to the compact button and stays pinned just below the
-        // nav band — a fixed spot (no jitter), visible and tappable. It used
-        // to fade out here, and a capsule saved near the top never came back.
         let topLimit = SpeechCapsuleGeometry.topLimit(safeTopInset: Self.safeAreaTopInset())
         let (newLift, cramped) = SpeechCapsuleGeometry.placement(
             requiredLift: requiredLift, restingTop: rf.minY, topLimit: topLimit,
@@ -196,19 +149,6 @@ struct SpeechPlayerControl: View {
             if cramped, expanded { setExpanded(false) }
         }
 
-        // [T-voice-capsule-streaming-ratchet] Ratchet with settle-window
-        // descent. During a streaming reply the obstacle set under the capsule
-        // genuinely oscillates at content rhythm (the FloatingToolBar preview
-        // grows/swaps inside the "inputBar" composite, the scroll buttons pop
-        // in and out) — each flip is slower than the 200/250ms debounces, so a
-        // faithfully-tracking lift bounced the button ~80px up and down about
-        // once a second (GH report, frame-tracked 590↔670px). Asymmetric
-        // policy instead:
-        //   rise: apply immediately — never let UI cover the button;
-        //   fall: apply only after the LOWER target has held continuously for
-        //         `descentSettleMillis`; any interim rise/return cancels the
-        //         pending descent, so an oscillating obstacle pins the capsule
-        //         at its high-water mark instead of dancing with it.
         let delta = newLift - avoidLift
         if delta > 6 {
             descentTask?.cancel()
@@ -226,15 +166,10 @@ struct SpeechPlayerControl: View {
                     try? await Task.sleep(for: .milliseconds(Self.descentSettleMillis))
                     guard !Task.isCancelled else { return }
                     descentTask = nil
-                    // Re-evaluate from a FRESH requiredLift at fire time — the
-                    // world may have moved during the settle window.
                     recompute(allowDescent: true)
                 }
             }
-            // else: a descent is already pending — let it fire and re-evaluate.
         } else {
-            // Target is back at (≈) the current lift — the obstacle returned.
-            // A pending descent would undershoot; cancel it.
             if let t = descentTask {
                 t.cancel()
                 descentTask = nil
@@ -244,8 +179,6 @@ struct SpeechPlayerControl: View {
     }
 
     private var control: some View {
-        // Anchor both states bottom-trailing so the expand↔compact change is an
-        // IN-PLACE size morph (the trailing edge stays put), not a move-to-corner.
         ZStack(alignment: .bottomTrailing) {
             if expanded {
                 expandedCapsule
@@ -255,15 +188,9 @@ struct SpeechPlayerControl: View {
                     .transition(reduceMotion ? .identity : .scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
-        // Measure the base frame BEFORE the offset, and ONLY while not dragging, so
-        // it never changes mid-drag (no measure↔render feedback → no flicker).
         .background(
             GeometryReader { geo in
                 Color.clear.onChange(of: geo.frame(in: .global)) { f in
-                    // Snapshot the real frame AND the offset that produced it, only
-                    // while idle. The pair (baseFrame, baseFrameOffset) is a
-                    // consistent reference; bounds are derived from it without ever
-                    // re-subtracting the live offset (which double-counted before).
                     if !isDragging { baseFrame = f; baseFrameOffset = dragOffset }
                     // Restore the saved offset HERE (not in .onAppear): a
                     // background→foreground cycle rebuilds this View, resetting the
@@ -281,19 +208,15 @@ struct SpeechPlayerControl: View {
                 }
             }
         )
-        // Pure @State offset, no implicit animation — drag tracks the finger 1:1.
         .offset(x: dragOffset.width, y: dragOffset.height)
         .onAppear {
             refreshModelLabel()
             if expanded { scheduleIdleCollapse() }
         }
-        // First real utterance → collapse to compact.
         .onChange(of: state.isReadingAloud) { reading in
             if reading, expanded { setExpanded(false) }
         }
-        // Fail-over switched the active model → update the capsule's model name.
         .onChange(of: voicePlayer.activeModelLabel) { _ in refreshModelLabel() }
-        // Synthesis failed → flash the speaker red for 3 s, then restore.
         .onChange(of: voicePlayer.synthFailureTick) { _ in
             showFailureFlash = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { showFailureFlash = false }
@@ -306,15 +229,9 @@ struct SpeechPlayerControl: View {
     }
 
     @State private var isDragging = false
-    /// True once the user has actively dragged THIS View instance's capsule.
-    /// Guards the base-frame-driven restore so a live drag is never overwritten
-    /// by a re-restore from UserDefaults. Reset (with the rest of @State) when
-    /// the View is rebuilt after a background→foreground cycle — which is
-    /// exactly right: after a rebuild there's no in-progress drag to protect, so
-    /// restore should run again and re-apply the saved offset.
+    /// True once the user has actively dragged this View instance's capsule.
     @State private var hasUserDragged = false
-    /// The offset that was in effect when `baseFrame` was last measured. Together
-    /// they pin the control's real on-screen position regardless of later drags.
+    /// The offset that was in effect when `baseFrame` was last measured.
     @State private var baseFrameOffset: CGSize = .zero
 
     private var dragGesture: some Gesture {
@@ -329,29 +246,19 @@ struct SpeechPlayerControl: View {
             .onEnded { _ in
                 isDragging = false
                 bumpIdle()
-                // Persist the drag offset RELATIVE to the resting corner (not an
-                // absolute window coordinate) — valid in any window size, so the
-                // capsule re-anchors correctly after rotation / Stage Manager
-                // resizes. Only on release.
                 VoiceOutputPreferences.capsuleAnchorOffset = dragOffset
                 VoiceOutputPreferences.capsuleAnchorWindowHeight = Self.windowBounds().height
                 VoiceLog.log("[capsule] saved anchor offset=(\(Int(dragOffset.width)),\(Int(dragOffset.height)))")
             }
     }
 
-    /// Clamp a proposed offset so the control stays within bounds. Uses the FIXED
-    /// reference pair (baseFrame, baseFrameOffset) — the control's real resting
-    /// top-left = baseFrame.origin − baseFrameOffset — so it never drifts no matter
-    /// how often this is called or how large the offset grows.
+    /// Clamp a proposed offset so the control stays within bounds.
     private func clampedOffset(_ proposed: CGSize) -> CGSize {
         guard let b = offsetBounds() else { return proposed }
         return SpeechCapsuleGeometry.clamp(proposed, into: b)
     }
 
-    /// Legal drag offsets for the current window. Real resting top-left =
-    /// baseFrame.origin − baseFrameOffset (the offset that MADE that frame).
-    /// [GH#399] The top limit is the same one the cramped rule uses, so a
-    /// capsule at rest can never sit where it would count as cramped.
+    /// Legal drag offsets for the current window.
     private func offsetBounds() -> SpeechCapsuleGeometry.Bounds? {
         guard baseFrame.width > 0 else { return nil }
         return SpeechCapsuleGeometry.offsetBounds(
@@ -375,28 +282,16 @@ struct SpeechPlayerControl: View {
             .first?.safeAreaInsets.bottom ?? 34
     }
 
-    /// The app WINDOW's bounds — NOT UIScreen. On iPad (Stage Manager / Split
-    /// View) the window is smaller than the screen; every resting/clamp
-    /// computation must use window space or the "resting corner" lands outside
-    /// the visible window and the capsule floats mid-content.
+    /// The app WINDOW's bounds - not UIScreen.
     private static func windowBounds() -> CGRect {
         UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }
             .first?.bounds ?? UIScreen.main.bounds
     }
 
-    /// Restore the saved dragged offset. IDEMPOTENT and safe to call on every
-    /// base-frame measurement: it no-ops when the user has dragged this session
-    /// or when the live offset already equals the saved value. The offset is
-    /// RELATIVE to the bottom-trailing resting corner, so it is valid in any
-    /// window size; the clamp pulls it inside the current bounds. Runs the clamp
-    /// synchronously here because it's called from the geometry callback where
-    /// `baseFrame` is already valid — no timing dependence on a deferred task.
+    /// Restore the saved dragged offset.
     private func restoreSavedPositionIfNeeded() {
         guard !hasUserDragged, let saved = VoiceOutputPreferences.capsuleAnchorOffset else { return }
-        // [GH#399] Only with a measured base frame: the saved value is judged
-        // against real bounds (it used to be applied raw first, which is how an
-        // offset in the hidden band reached the screen).
         guard let bounds = offsetBounds() else { return }
         let target: CGSize
         switch SpeechCapsuleGeometry.restoreDecision(
@@ -416,16 +311,15 @@ struct SpeechPlayerControl: View {
         scheduleRecompute()
     }
 
-    /// [GH#399] Back to the default bottom-trailing corner and forget the saved
-    /// offset.
+    /// [GH#399] Back to the default bottom-trailing corner and forget the saved offset.
     private func resetPositionToDefault() {
         VoiceOutputPreferences.capsuleAnchorOffset = nil
         withAnimation(.easeInOut(duration: 0.25)) { dragOffset = .zero }
         scheduleRecompute()
     }
 
-    /// [GH#399] Self-heal: if the current or saved position has no legal place
-    /// in this window, return to the resting corner.
+    /// [GH#399] Self-heal: if the current or saved position has no legal place in this window, return to
+    /// the resting corner.
     private func healPositionIfNeeded(reason: String) {
         guard !isDragging, let bounds = offsetBounds() else { return }
         let saved = VoiceOutputPreferences.capsuleAnchorOffset ?? dragOffset
@@ -443,10 +337,8 @@ struct SpeechPlayerControl: View {
         scheduleRecompute()
     }
 
-    /// Debounced re-clamp of the current drag offset into the CURRENT window
-    /// bounds — runs after rotation / Stage Manager resize (and after restore),
-    /// once the base frame has re-measured. Keeps the capsule inside the window
-    /// the same way the scroll-to-bottom/top buttons stay layout-constrained.
+    /// Debounced re-clamp of the current drag offset into the CURRENT window bounds - runs after rotation /
+    /// Stage Manager resize (and after restore), once the base frame has re-measured.
     @State private var reclampTask: Task<Void, Never>?
     private func scheduleReclamp() {
         reclampTask?.cancel()
@@ -470,20 +362,16 @@ struct SpeechPlayerControl: View {
 
     // MARK: - Compact
 
-    /// The speaker icon, with a rotating 75°-arc loading ring around it while cloud
-    /// TTS is synthesizing, and a brief RED tint when synthesis fails. `ring` is the
-    /// diameter of the circular frame the spinner traces (the compact circle / the
-    /// expanded button), so the arc hugs the icon's bounding circle in both states.
+    /// The speaker icon, with a rotating 75°-arc loading ring around it while cloud TTS is synthesizing,
+    /// and a brief RED tint when synthesis fails.
     @ViewBuilder
     private func speakerGlyph(size: CGFloat, ring: CGFloat) -> some View {
-        // Muted → dimmed slashed speaker; otherwise active accent speaker.
         let tint = showFailureFlash
             ? PsycheColors.statusErrorText
             : (state.isMuted ? PsycheColors.iconSecondary : PsycheCategoryTint.blue.color)
         PsycheIconView(state.isMuted ? .speakerMuted : .speaker, size: size)
             .foregroundStyle(tint)
             .overlay {
-                // Rotating 75° blue arc around the icon while synthesizing.
                 if voicePlayer.isSynthesizing && !state.isMuted && !showFailureFlash {
                     RotatingArc(diameter: ring)
                 }
@@ -493,7 +381,6 @@ struct SpeechPlayerControl: View {
 
     private var compactButton: some View {
         ZStack(alignment: .bottomTrailing) {
-            // No shadow — a faint border instead, matching the scroll-to-bottom pill.
             speakerGlyph(size: 15, ring: PsycheControlHeight.md)
                 .frame(width: PsycheControlHeight.md, height: PsycheControlHeight.md)
                 .modifier(SpeechPlayerSurface(shape: Circle()))
@@ -508,9 +395,7 @@ struct SpeechPlayerControl: View {
             }
         }
         .contentShape(Circle().inset(by: -PsycheSpacing.xxs))
-        // Double-tap toggles MUTE (temporary silence; capsule stays visible).
         .onTapGesture(count: 2) { state.isMuted.toggle() }
-        // Single-tap always EXPANDS to the controls.
         .onTapGesture { setExpanded(true); bumpIdle() }
         .highPriorityGesture(dragGesture)
         .accessibilityElement(children: .ignore)
@@ -521,12 +406,7 @@ struct SpeechPlayerControl: View {
 
     // MARK: - Expanded
 
-    /// [T-readaloud-volume] Expanded = the read-aloud volume row on top of the
-    /// controls capsule. A separate fixed-width row (not a member of the
-    /// capsule's HStack), so it never widens the capsule or squeezes its
-    /// controls, and the whole stack stays trailing-anchored for the in-place
-    /// expand morph. The control's measured size (drag bounds, keyboard
-    /// avoidance, cramped → compact) includes it automatically.
+    /// Expanded = the read-aloud volume row on top of the controls capsule.
     private var expandedCapsule: some View {
         VStack(alignment: .trailing, spacing: 6) {
             volumeRow
@@ -534,8 +414,8 @@ struct SpeechPlayerControl: View {
         }
     }
 
-    /// Width of the volume row: room for icon + slider + "100%" while fitting
-    /// a 320 pt screen with the 16 pt edge margins.
+    /// Width of the volume row: room for icon + slider + "100%" while fitting a 320 pt screen with the 16
+    /// pt edge margins.
     static let volumeRowWidth: CGFloat = 200
 
     private var volumeRow: some View {
@@ -556,8 +436,6 @@ struct SpeechPlayerControl: View {
                 .font(PsycheTypography.labelSmall.weight(.semibold).monospacedDigit())
                 .foregroundStyle(PsycheColors.textSecondary)
                 .lineLimit(1)
-                // Large Dynamic Type shrinks the digits instead of truncating
-                // them inside the fixed-width row.
                 .minimumScaleFactor(0.6)
                 .frame(width: 34, alignment: .trailing)
                 .accessibilityHidden(true)
@@ -571,8 +449,6 @@ struct SpeechPlayerControl: View {
 
     private var controlsCapsule: some View {
         HStack(spacing: 10) {
-            // Pause / resume — on = blue speaker, off = dimmed muted-speaker.
-            // Speaker = MUTE toggle (temporary silence; capsule stays visible).
             Button {
                 state.isMuted.toggle(); bumpIdle()
             } label: {
@@ -581,7 +457,6 @@ struct SpeechPlayerControl: View {
             .buttonStyle(PsychePressableButtonStyle())
             .accessibilityLabel(state.isMuted ? Text("Unmute read aloud") : Text("Mute read aloud"))
 
-            // Model chip (tap to switch the TTS model).
             Button {
                 showModelSelector = true; bumpIdle()
             } label: {
@@ -601,7 +476,6 @@ struct SpeechPlayerControl: View {
             }
             .buttonStyle(PsychePressableButtonStyle())
 
-            // Speed chip (tap to cycle 1×→1.25×→1.5×→2×).
             Button {
                 state.nextSpeed(); bumpIdle()
             } label: {
@@ -609,15 +483,12 @@ struct SpeechPlayerControl: View {
                     .font(PsycheTypography.labelSmall.weight(.bold).monospacedDigit())
                     .lineLimit(1)
                     .foregroundStyle(state.speechSpeed > 1.0 ? PsycheCategoryTint.blue.color : PsycheColors.textSecondary)
-                    // Fixed width sized for the widest label ("1.25×") so cycling
-                    // through speeds doesn't change the chip width (→ no jitter).
                     .frame(width: 34)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(PsycheColors.interactiveSecondaryBg))
             }
             .buttonStyle(PsychePressableButtonStyle())
 
-            // Close (turn read-replies off).
             Button {
                 state.disable()
             } label: {
@@ -631,10 +502,7 @@ struct SpeechPlayerControl: View {
         }
         .padding(.horizontal, PsycheSpacing.mdPlus)
         .padding(.vertical, 9)
-        // No shadow — a faint border instead, matching the scroll-to-bottom pill.
         .modifier(SpeechPlayerSurface(shape: Capsule()))
-        // Drag to reposition. Highest priority so the outer tap-to-dismiss layer
-        // doesn't steal it.
         .highPriorityGesture(dragGesture)
     }
 
@@ -652,8 +520,6 @@ struct SpeechPlayerControl: View {
     }
 
     private func refreshModelLabel() {
-        // Prefer the model that's ACTUALLY synthesizing (after a fail-over) so the
-        // capsule reflects the live active model, not the configured default.
         modelLabel = voicePlayer.activeModelLabel ?? VoiceProviderResolver.outputModelLabel()
     }
 
@@ -687,13 +553,12 @@ private struct SpeechPlayerSurface<S: InsettableShape>: ViewModifier {
 
 // MARK: - Synthesizing loading ring (rotating 75° arc)
 
-/// A thin blue 75° arc traced on a `diameter`-wide circle, spinning continuously
-/// while cloud TTS audio is being generated. Driven by `TimelineView(.animation)`
-/// so it keeps spinning across compact↔expand morphs (no onAppear restart needed).
+/// A thin blue 75° arc traced on a `diameter`-wide circle, spinning continuously while cloud TTS audio
+/// is being generated.
 private struct RotatingArc: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let diameter: CGFloat
-    /// Arc length as a fraction of the full circle — 75° / 360° ≈ 0.208.
+    /// Arc length as a fraction of the full circle - 75° / 360° ≈ 0.208.
     private let arcFraction: CGFloat = 75.0 / 360.0
     /// Seconds per full revolution.
     private let period: Double = 0.9
@@ -712,16 +577,8 @@ private struct RotatingArc: View {
 }
 
 // BEGIN SpeechCapsuleGeometry
-/// [GH#399] Where the read-replies capsule may sit, as pure math (CoreGraphics
-/// only) so PsycheTests/Standalone/SpeechCapsuleGeometryTests.swift compiles it.
-///
-/// The bug: the drag clamp let the capsule's top reach the nav band
-/// (`safeTop + 52`), while the "no stable place" rule hid it (opacity 0, no hit
-/// testing) whenever its top was less than 8 pt below that band — 32 pt to
-/// come back. A capsule dragged to the top was saved there, and from then on
-/// it was invisible after every relaunch and every re-enable. Now both use ONE
-/// top limit (`topLimit`), a capsule at rest can never be in the band, a bad
-/// saved offset is discarded, and "cramped" pins the capsule instead of hiding it.
+/// [GH#399] Where the read-replies capsule may sit, as pure math (CoreGraphics only) so
+/// PsycheTests/Standalone/SpeechCapsuleGeometryTests.swift compiles it.
 enum SpeechCapsuleGeometry {
     /// Clear gap the capsule's top keeps below the nav band.
     static let minStableHeadroom: CGFloat = 8
@@ -741,9 +598,8 @@ enum SpeechCapsuleGeometry {
         var isEmpty: Bool { minX > maxX || minY > maxY }
     }
 
-    /// Allowed drag offsets for a capsule whose un-offset top-left is
-    /// (restLeft, restTop): inside the window's side margins, top at or below
-    /// `topLimit`, bottom above `bottomReserve`.
+    /// Allowed drag offsets for a capsule whose un-offset top-left is (restLeft, restTop): inside the
+    /// window's side margins, top at or below `topLimit`, bottom above `bottomReserve`.
     static func offsetBounds(restLeft: CGFloat, restTop: CGFloat, size: CGSize,
                              window: CGRect, topLimit: CGFloat,
                              bottomReserve: CGFloat, edgeMargin: CGFloat) -> Bounds {
@@ -753,8 +609,7 @@ enum SpeechCapsuleGeometry {
                maxY: window.maxY - bottomReserve - size.height - restTop)
     }
 
-    /// Pull an offset inside `b`. On an empty axis the offset goes to 0 there
-    /// (the resting corner) rather than to either inverted end.
+    /// Pull an offset inside `b`.
     static func clamp(_ o: CGSize, into b: Bounds) -> CGSize {
         let x = b.minX <= b.maxX ? min(max(o.width, b.minX), b.maxX) : 0
         let y = b.minY <= b.maxY ? min(max(o.height, b.minY), b.maxY) : 0
@@ -769,14 +624,6 @@ enum SpeechCapsuleGeometry {
     }
 
     /// Decide what to do with a persisted offset.
-    ///  - Corrupt (non-finite, or further than twice the window away): discard.
-    ///  - Saved in THIS window size (or by a build that did not record the
-    ///    size) and outside the bounds on the top side — the band the old clamp
-    ///    allowed and the old hide rule made invisible — or no legal place at
-    ///    all: discard, back to the resting corner.
-    ///  - Otherwise (a valid offset, or one from a different window size after
-    ///    rotation / a Stage Manager resize): clamp and apply, keeping the
-    ///    user's chosen position as close as the new window allows.
     static func restoreDecision(saved: CGSize, savedWindowHeight: CGFloat?,
                                 window: CGRect, bounds: Bounds,
                                 tolerance: CGFloat = 1) -> RestoreDecision {
@@ -792,11 +639,8 @@ enum SpeechCapsuleGeometry {
         return .apply(clamp(saved, into: bounds))
     }
 
-    /// How far to lift a capsule resting with its top at `restingTop` when
-    /// the obstacles below need `requiredLift`. The lift is capped so the top
-    /// never goes above `topLimit`; when the cap bites the capsule is
-    /// "cramped" — pinned at the limit, still visible and tappable. Hysteresis
-    /// keeps a value near the boundary from flipping the state every pass.
+    /// How far to lift a capsule resting with its top at `restingTop` when the obstacles below need
+    /// `requiredLift`.
     static func placement(requiredLift: CGFloat, restingTop: CGFloat,
                           topLimit: CGFloat, wasCramped: Bool) -> (lift: CGFloat, cramped: Bool) {
         let maxLift = max(0, restingTop - topLimit)

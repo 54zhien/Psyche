@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-mac-dock-badge] On a Mac (iPad app), the Dock badge showed the running
-// task count and vanished when the task ended.
-//
-// Two causes:
-//   - an iPad app on a Mac stays `.active` while another app is frontmost, so
-//     "task finished while you were away" never fired: no notification, no +1;
-//   - the badge was SET to the running count by one path and INCREMENTED by
-//     notifications on another, so the next refresh wiped the increments.
-//
-// 1. compiles the shipping UserAttention / AppBadge block and checks it;
-// 2. pins the wiring: one ledger for every badge writer, "away" from
-//    userIsAway, Mac frontmost from the AppKit notifications, clear on return.
-//
-// Run: swift MacDockBadgeTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -46,7 +32,6 @@ guard let b = bka.range(of: "// [T-mac-dock-badge] BEGIN user-attention-badge"),
 }
 let block = String(bka[b.lowerBound..<e.upperBound])
 
-// UIApplication.State stand-in: the block only reads the type and `.active`.
 let stubs = """
 import Foundation
 enum UIApplication { enum State { case active, inactive, background } }

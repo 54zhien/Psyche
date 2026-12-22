@@ -289,7 +289,7 @@ enum BotCompactionChecks {
     }
 
     private static func checkUTF8Boundaries() {
-        let text = "摘🙂要" // 3 + 4 + 3 = 10 bytes
+        let text = "摘🙂要"
         expect(BotContextRebuild.prefixBytes(text, limit: 0) == "", "prefixBytes(0) empty")
         expect(BotContextRebuild.prefixBytes(text, limit: 2) == "", "prefixBytes(2) does not split 3-byte char")
         expect(BotContextRebuild.prefixBytes(text, limit: 3) == "摘", "prefixBytes(3) exact first char")
@@ -305,7 +305,6 @@ enum BotCompactionChecks {
     }
 
     private static func checkSelectReplayAndStableCut() throws {
-        // Invalid anchor order rejected
         let branch = [
             BotReplayEntry(id: "m1", role: .user, text: "one"),
             BotReplayEntry(id: "c1", role: .assistant, text: ""),
@@ -320,11 +319,9 @@ enum BotCompactionChecks {
             tokensBefore: 100,
             by: .harness
         )
-        // recordAt (1) < cut (2) => stale record must NOT apply
         let staleReplay = try BotContextRebuild.selectReplay(history: branch, compaction: staleRecord)
         expect(staleReplay.compacted == 0, "stale record with recordAt < cut does not apply")
 
-        // Valid anchor order: c1 sits at or after cut
         let validHistory = [
             BotReplayEntry(id: "m1", role: .user, text: "one"),
             BotReplayEntry(id: "m2", role: .user, text: "two"),
@@ -349,7 +346,6 @@ enum BotCompactionChecks {
         expect(validReplay.inline.contains(where: { $0.text == "[ran: ls — ok]" }), "inline replay includes tool line")
         expect(!validReplay.transcript.contains(where: { $0.text == "[ran: ls — ok]" }), "transcript excludes inline-only tool line")
 
-        // stableCut grid stability across growing turns (10 -> 11 stays within messageStep=3 grid at cut 6)
         let baseEntries = (1...10).map { i in
             BotReplayEntry(id: "e\(i)", role: i % 2 == 1 ? .user : .assistant, text: "msg \(i) " + String(repeating: "x", count: 80))
         }
@@ -363,11 +359,9 @@ enum BotCompactionChecks {
     }
 
     private static func checkDraftSummaryAsyncBehavior() async throws {
-        // 1. No helper -> deterministic fallback
         let noHelper = try await BotCompactionSummary.draftSummary(sampleHistory)
         expect(noHelper == (try BotCompactionSummary.deterministicSummary(sampleHistory)), "draftSummary without helper returns deterministicSummary")
 
-        // 2. Timeout falls back cleanly & cancels worker
         let wasCancelled = LockedFlag()
         let timedOut = try await BotCompactionSummary.draftSummary(
             sampleHistory,
@@ -385,7 +379,6 @@ enum BotCompactionChecks {
         try await Task.sleep(nanoseconds: 20_000_000)
         expect(wasCancelled.get(), "timed-out helper task is cancelled")
 
-        // 3. Stop (parent cancellation) throws immediately even if helper ignores cancellation
         let box = LockedContinuationBox()
         let states = LockedBoolArray()
         let parent = Task {
@@ -410,7 +403,6 @@ enum BotCompactionChecks {
         box.finish("late summary")
         expect(states.snapshot() == [true, false], "onSummarizing toggles true then false on Stop")
 
-        // 4. Bounds oversized model output without losing latest source correction
         let huge = try await BotCompactionSummary.draftSummary(sampleHistory, generateText: { _ in
             String(repeating: "model text ", count: 5_000)
         })
@@ -420,21 +412,18 @@ enum BotCompactionChecks {
     }
 
     private static func checkBotContextSummaryAndCache() async throws {
-        // piecesOf paragraph-boundary splitting
         let para = String(repeating: "a", count: 35) + "\n\n" + String(repeating: "b", count: 35)
         let pieces = BotContextSummary.piecesOf(para, most: 50)
         expect(pieces.count == 2, "piecesOf splits on paragraph break when at > most / 2")
         expect(pieces[0] == String(repeating: "a", count: 35), "first piece ends cleanly before paragraph break")
         expect(pieces[1] == String(repeating: "b", count: 35), "second piece strips leading newlines")
 
-        // textHash determinism & sensitivity
         let h1 = BotContextSummary.textHash("alpha\nbeta🙂")
         let h2 = BotContextSummary.textHash("alpha\nbeta🙂")
         let h3 = BotContextSummary.textHash("alpha\ngamma🙂")
         expect(h1 == h2 && !h1.isEmpty, "textHash is deterministic")
         expect(h1 != h3, "textHash distinguishes different inputs")
 
-        // transcriptOf formatting & note wrapper
         let transcript = BotContextSummary.transcriptOf([
             BotSaidEntry(role: .user, text: "Check logs"),
             BotSaidEntry(role: .assistant, text: "ls -la", tool: "shell_execute"),
@@ -450,7 +439,6 @@ enum BotCompactionChecks {
         expect(BotContextSummary.isSummaryNote(note), "isSummaryNote recognizes summaryNote")
         expect(!BotContextSummary.isSummaryNote("Plain text"), "isSummaryNote rejects normal text")
 
-        // BotSummaryCache hit & negative cache expiration
         let cache = BotSummaryCache(failedSummaryTTL: 0.08, maxEntries: 3)
         let askCalls = LockedCounter()
         let first = try await cache.cachedSummary(transcript: "same transcript", roomTokens: 32_000) { _, _ in
@@ -464,7 +452,6 @@ enum BotCompactionChecks {
         expect(first == "Cached result" && second == "Cached result", "BotSummaryCache returns identical summary")
         expect(askCalls.get() == 1, "BotSummaryCache calls ask only once for identical transcript")
 
-        // Failed summary negative cache
         let failCalls = LockedCounter()
         struct SimulatedFailure: Error {}
         for _ in 0..<2 {
@@ -478,7 +465,6 @@ enum BotCompactionChecks {
         }
         expect(failCalls.get() == 1, "failed summary is negative-cached within TTL")
 
-        // After TTL expires, cache retries
         try await Task.sleep(nanoseconds: 120_000_000)
         let recovered = try await cache.cachedSummary(transcript: "failing transcript", roomTokens: 32_000) { _, _ in
             _ = failCalls.increment()

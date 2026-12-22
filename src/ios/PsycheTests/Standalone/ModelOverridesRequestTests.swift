@@ -2,7 +2,6 @@ import Foundation
 var fail = 0
 func ck(_ l: String, _ ok: Bool) { print(ok ? "  ✅ \(l)" : "  ❌ \(l)"); if !ok { fail += 1 } }
 
-// Mirrors OpenAIProvider.applyModelOverrides + the caller's chatExtraBody merge.
 func applyModelOverrides(to body: inout [String: Any],
                          temp: Double?, topP: Double?, extra: [String: String]) {
     if let t = temp, body["temperature"] == nil { body["temperature"] = t }
@@ -75,9 +74,6 @@ if prov.isEmpty { print("  ⏭  sources not readable from this sandbox") } else 
     ck("applied in the responses builder too", prov.contains("if !isCodexOAuth { applyModelOverrides(to: &body) }"))
     ck("factory injector exists", fac.contains("static func applyModelOverrides(_ provider: OpenAIProvider, entry: ModelEntry)"))
     ck("reserved header list present", fac.contains("static func isReservedOverrideHeader"))
-    // [T-opencode-dedicated-channel] The chain changed shape: OpenCode is now
-    // attached as a dedicated channel (conditionally, per instance) before the
-    // entry's overrides are applied, instead of being a nested call.
     ck("makeProvider applies the entry overrides", fac.contains("return applyModelOverrides(p, entry: entry)"))
     ck("and gates the OpenCode channel on instance membership",
        fac.contains("if instance.isOpenCodeChannel {"))

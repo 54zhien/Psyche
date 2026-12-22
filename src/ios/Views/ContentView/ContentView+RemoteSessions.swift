@@ -1,11 +1,6 @@
 //
 //  ContentView+RemoteSessions.swift
-//  Psyche - home screen (session list, navigation, settings entry)
-//
-//  ContentView, remote device sessions: loads sessions synced from other
-//  devices for HomeBotListView. Its logger is stored in ContentView.swift.
-//
-//  Map of the ContentView files: ContentView/ContentView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -13,10 +8,6 @@ import SwiftUI
 extension ContentView {
     // MARK: - Remote Device Sessions
 
-    // [T-ios-state-publish-offmain-crash] @MainActor: writes `remoteDeviceSessions`
-    // (@State) after several ChatStore (actor) awaits; without this the
-    // continuation could resume off-main and publish state from a background
-    // thread (the [ChatSession] AttributeGraph-compare crash path).
     @MainActor
     func refreshRemoteDeviceSessions() async {
         let allDevices = await ChatStore.shared.listSyncDevices()

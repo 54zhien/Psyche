@@ -1,11 +1,7 @@
-// Tests for [T-ios-compact-model-fallback] — compaction now walks model
-// candidates when one is exhausted, instead of splitting the input and
-// re-running the same dead model up to eight times.
 //
-// Standalone (`swift CompactModelFallbackTests.swift`) for the same reason as
-// the neighbouring files: the PsycheTests target has a pre-existing compile
-// break. The candidate ordering and the error classification are reproduced
-// here; section [5] re-reads the shipping source so the copies cannot drift.
+//  CompactModelFallbackTests.swift
+//  Psyche
+//
 
 import Foundation
 
@@ -40,18 +36,15 @@ enum LLMErr: Error, Equatable {
 func isSegmentRetryable(_ e: LLMErr) -> Bool {
     switch e {
     case .cancelled, .networkError: return false
-    case .rateLimited, .invalidAPIKey: return false      // ← the change
+    case .rateLimited, .invalidAPIKey: return false
     case .transientError: return false
     default: return true
     }
 }
 
 print("\n[1] Quota/auth errors no longer trigger the split path")
-// This is the waste the task describes: a 429 is not a size problem, so
-// halving the input just re-runs a dead model on smaller inputs.
 check("rateLimited is NOT segment-retryable", isSegmentRetryable(.rateLimited), false)
 check("invalidAPIKey is NOT segment-retryable", isSegmentRetryable(.invalidAPIKey), false)
-// …while the size rejections splitting genuinely fixes still are.
 check("providerError (context too large) still splits", isSegmentRetryable(.providerError))
 check("cancelled still never splits", isSegmentRetryable(.cancelled), false)
 
@@ -106,7 +99,6 @@ checkEq("starting mid-ring wraps around",
         candidates(first: Entry(id: "b", model: "b"), group: g, burned: []).map(\.id), ["b", "c", "a"])
 checkEq("no duplicates on a full walk",
         Set(candidates(first: Entry(id: "a", model: "a"), group: g, burned: []).map(\.id)).count, 3)
-// Requirement 3: a direct-entry session (no group) borrows the default group.
 checkEq("direct entry with NO group at least tries itself",
         candidates(first: Entry(id: "solo", model: "solo"), group: nil, burned: []).map(\.id), ["solo"])
 checkEq("direct entry WITH a borrowed default group gains fallbacks",
@@ -117,8 +109,6 @@ checkEq("burned primary is skipped",
         candidates(first: Entry(id: "a", model: "a"), group: g, burned: ["a"]).map(\.id), ["b", "c"])
 checkEq("two burned leaves the third",
         candidates(first: Entry(id: "a", model: "a"), group: g, burned: ["a", "b"]).map(\.id), ["c"])
-// Never empty: if everything is burned we still return the primary so the real
-// provider error surfaces instead of a synthetic "no model available".
 checkEq("all burned still yields the primary (real error surfaces)",
         candidates(first: Entry(id: "a", model: "a"), group: g, burned: ["a", "b", "c"]).map(\.id), ["a"])
 

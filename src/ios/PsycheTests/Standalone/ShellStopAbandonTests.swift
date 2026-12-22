@@ -1,20 +1,4 @@
 #!/usr/bin/env swift
-// [T-shell-stop-abandon] + [T-ish-bind-host-op-unlocked]
-//
-// Field report 2026-10-02 (iPhone 17 Pro, app backgrounded, phone locked): a
-// shell tool running `rm` / `cp` on a bind mount of Surge's iCloud folder
-// hung 20+ minutes. Stop did nothing, the 900 s timeout did nothing, and no
-// other guest process could start.
-//
-//   - fakefs called the host unlink() for a bind-mounted path while holding
-//     the global meta.db lock; the File Provider blocked it, so the whole
-//     guest queued behind that lock (deps/ish fs/fake.c).
-//   - Stop only signalled and kept waiting for an exit a task blocked in a
-//     host syscall cannot produce; the timeout ran its blocking kill BEFORE
-//     handing back a result, on the serial killQueue.
-//   - The stop button gated on a single pid slot that the first tap clears.
-//
-// Run: swift ShellStopAbandonTests.swift
 import Foundation
 
 var failures = 0

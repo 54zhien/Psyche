@@ -1,16 +1,7 @@
-// Tests for [T-copilot-reasoning-fields] — Copilot states its reasoning
-// capability in fields the parser did not read, and streams reasoning under a
-// delta name the chat-completions branch did not know.
 //
-// Problem analysis referenced from Android commit 317475ab4, which traced all
-// of this on the wire with the debug server. Each claim there was re-verified
-// against iOS source before anything was changed here; see section [4], which
-// also pins the two claims that turned out NOT to apply to iOS, so a future
-// reader does not "fix" them again.
+//  CopilotReasoningFieldsTests.swift
+//  Psyche
 //
-// Standalone (`swift CopilotReasoningFieldsTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
@@ -25,9 +16,9 @@ func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
 // MARK: - Reproduced: the capability derivation
 
 struct Caps {
-    var thinking: Bool? = nil          // supports.thinking — Copilot never sends it
-    var adaptiveThinking: Bool? = nil  // capabilities.adaptive_thinking
-    var maxThinkingBudget: Int? = nil  // capabilities.max_thinking_budget
+    var thinking: Bool? = nil
+    var adaptiveThinking: Bool? = nil
+    var maxThinkingBudget: Int? = nil
     var reasoningEffort: [String]? = nil
 }
 
@@ -42,7 +33,6 @@ func derive(_ c: Caps) -> (reasoning: Bool, tiers: [String]?) {
 
 print("\n[1] The real Copilot payload is recognised")
 do {
-    // Captured shape, verbatim from the Android investigation.
     let real = Caps(adaptiveThinking: true, maxThinkingBudget: 32000,
                     reasoningEffort: ["low", "medium", "high", "xhigh", "max"])
     let r = derive(real)
@@ -50,10 +40,8 @@ do {
     checkEq("its declared tiers are carried through", r.tiers,
             ["low", "medium", "high", "xhigh", "max"])
 
-    // This is the regression: the OLD rule read supports.thinking alone.
-    let oldRule = real.thinking          // nil
+    let oldRule = real.thinking
     check("the old rule returned nil — 'unknown'", oldRule == nil)
-    // Every thinking gate in the app tests `== true`, so nil behaves as off.
     check("…which every `== true` gate treats as NOT capable", (oldRule ?? false) == false)
 }
 
@@ -78,13 +66,11 @@ do {
           derive(Caps(reasoningEffort: [])).reasoning, false)
     check("a list of empty strings is not a capability",
           derive(Caps(reasoningEffort: ["", ""])).reasoning, false)
-    // The result must be a definite false, never nil: nil is what caused the bug.
     checkEq("tiers are nil when undeclared", derive(Caps()).tiers == nil, true)
 }
 
 print("\n[4] Stream deltas: which field names carry reasoning")
 do {
-    // Copilot's actual delta, from the Android capture.
     let copilotDelta: [String: Any] = [
         "content": NSNull(), "role": "assistant",
         "reasoning_text": " this is a standard mod"
@@ -101,15 +87,12 @@ do {
     checkEq("reasoning_text is collected", collect(copilotDelta), " this is a standard mod")
     checkEq("reasoning_content still works", collect(["reasoning_content": "a"]), "a")
     checkEq("reasoning still works", collect(["reasoning": "b"]), "b")
-    // The double-count guard: a model whose interleaved field names one of the
-    // three consumed above must not have its delta added twice.
     checkEq("interleaved=reasoning_text is not double counted",
             collect(copilotDelta, interleaved: "reasoning_text"), " this is a standard mod")
     checkEq("interleaved=reasoning is not double counted",
             collect(["reasoning": "b"], interleaved: "reasoning"), "b")
     checkEq("interleaved=reasoning_content is not double counted",
             collect(["reasoning_content": "a"], interleaved: "reasoning_content"), "a")
-    // A genuinely different interleaved field still works.
     checkEq("a distinct interleaved field is still collected",
             collect(["reasoning_details": "d"], interleaved: "reasoning_details"), "d")
 }
@@ -125,7 +108,6 @@ let agent  = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.
 let view   = source("Views/Chat/AssistantBlockView.swift")
 
 if models.isEmpty || agent.isEmpty { print("  ⏭  sources not readable") } else {
-    // Fix 1 — the parser.
     check("the real fields are decoded",
           models.contains("adaptiveThinking = \"adaptive_thinking\"")
           && models.contains("maxThinkingBudget = \"max_thinking_budget\"")
@@ -135,13 +117,11 @@ if models.isEmpty || agent.isEmpty { print("  ⏭  sources not readable") } else
     check("the effort tiers reach LLMModel so clampEffort can use them",
           models.contains("reasoningEffortValues: effortTiers"))
 
-    // Fix 2 — the stream.
     check("the chat-completions branch reads reasoning_text",
           agent.contains("if let rc = delta[\"reasoning_text\"] as? String {"))
     check("…and the interleaved fallback excludes the names consumed above",
           agent.contains("field != \"reasoning\",") && agent.contains("field != \"reasoning_text\","))
 
-    // Fix 3 — the header layout.
     check("the count is grouped with the chevron, after the Spacer",
           view.contains("HStack(spacing: 4) {"))
     if let sp = view.range(of: "Spacer()\n                // [T-thinking-count-beside-chevron]"),
@@ -151,8 +131,6 @@ if models.isEmpty || agent.isEmpty { print("  ⏭  sources not readable") } else
         check("the count now follows the Spacer", false)
     }
 
-    // Claims from the Android commit that do NOT apply to iOS. Pinned so the
-    // next reader does not "fix" a bug this platform never had.
     let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     check("iOS model fetch dispatches on (type, credential) — no apiKey gate",
           store.contains("case (.githubCopilot, _):")

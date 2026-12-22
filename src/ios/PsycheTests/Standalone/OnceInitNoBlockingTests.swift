@@ -1,42 +1,12 @@
-// Regression test for [T-ios27-scene-create-watchdog] — nothing inside a
-// `dispatch_once` singleton initializer may block on the system logging stack
-// or on bulk database work.
 //
-// The crash: iPhone15,3 on iOS 27.0 (24A437), Psyche 1.14 (20), SIGKILL by the
-// FRONTBOARD `scene-create` watchdog after exhausting the 10 s wall-clock
-// allowance — with 6.95 s of total CPU but only 0.161 s of APPLICATION CPU.
-// Blocked, not busy. Symbolicated against the matching dSYM
-// (b6b6bee7-f2dc-3879-8052-51e986b51b45):
+//  OnceInitNoBlockingTests.swift
+//  Psyche
 //
-//   thread 9  com.apple.root.background-qos.cooperative   HOLDS the once token
-//     closure #2 in PsycheApp.init          (PsycheApp.swift:185)
-//     one-time initialization for shared   (ChatStore.swift:462)
-//     ChatStore.init                       (ChatStore.swift:505-506)
-//     ChatStore.createTables               (ChatStore.swift:739)
-//     -[NSNotificationCenter postNotificationName:object:userInfo:]
-//     _CFXNotificationPost
-//     -[NSOperation waitUntilFinished]     ← parked here, forever
-//
-//   thread 0  com.apple.main-thread                       WAITS on that token
-//     closure #27 in ContentView.body      (ContentView.swift:1791)
-//     _dispatch_once_wait
-//     __ulock_wait
-//
-// A background task touched ChatStore.shared first, so it entered the once. A
-// log line inside createTables went NSLog -> (iOS 27 libtrace) -> notification
-// post -> NSOperation wait. Thread 10 corroborates: it sat in
-// `___os_state_request_for_self_block_invoke` inside a blocked dispatch_sync,
-// i.e. the logging subsystem itself was wedged. The main thread then touched
-// the same singleton during scene creation and inherited the stall.
-//
-// Standalone (`swift OnceInitNoBlockingTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -71,8 +41,7 @@ final class LoggerModel {
     private var depth = 0
     private let bufferCap = 512
 
-    /// Stands in for NSLog + CrashReporter.appendLog. In the crash this is the
-    /// call that never returned.
+    /// Stands in for NSLog + CrashReporter.appendLog.
     var emitHook: (() -> Void)?
 
     func log(_ message: String) {
@@ -109,14 +78,10 @@ final class LoggerModel {
 
 print("\n▶️  a blocking logging stack no longer stalls the once body")
 
-// Simulate the iOS 27 condition: the emit path blocks (the notification round
-// trip that parked on -[NSOperation waitUntilFinished]).
 let blockingLogger = LoggerModel()
 var emitCalls = 0
 blockingLogger.emitHook = { emitCalls += 1 }
 
-// WITHOUT the guard: the once body calls emit directly, so a blocked emit is a
-// blocked once token. Proven by the emit running INSIDE the body.
 var emitsDuringUnguardedBody = 0
 blockingLogger.emitHook = { emitCalls += 1; emitsDuringUnguardedBody += 1 }
 func unguardedOnceBody(_ l: LoggerModel) {
@@ -126,7 +91,6 @@ unguardedOnceBody(blockingLogger)
 checkEq("unguarded: the log reaches the (blocking) stack inside the once body",
         emitsDuringUnguardedBody, 1)
 
-// WITH the guard: nothing reaches the stack until the body has returned.
 let guarded = LoggerModel()
 var emitsDuringGuardedBody = 0
 var bodyFinished = false
@@ -202,12 +166,9 @@ guard let chatStore = Optional(chatStoreSource()), !chatStore.isEmpty,
     print("  ❌ could not read sources"); failures += 1; exit(1)
 }
 
-// ChatStore.init must be wrapped.
 check("ChatStore.init defers its logging",
       chatStore.contains("AppLogger.withDeferredLogging {"))
 
-// The two bulk migrations must no longer be inside createTables. Locate
-// createTables by brace matching and assert neither appears in it.
 func body(of fn: String, in src: String) -> String? {
     guard let r = src.range(of: fn) else { return nil }
     var depth = 0, started = false
@@ -226,47 +187,31 @@ if let ct = body(of: "func createTables()", in: chatStore) {
           !ct.contains("DELETE FROM sync_dirty_records WHERE record_type IN"))
     check("no logging call remains in createTables",
           !ct.contains("iCloudLogger.info") && !ct.contains("iCloudLogger.error"))
-    // ADD COLUMN must stay — the column has to exist before anything queries it.
     check("ADD COLUMN for part_flags stays in createTables",
           ct.contains("column: \"part_flags\""))
 } else {
     check("found createTables", false)
 }
 
-// They must live in the deferred entry point instead...
 check("runDeferredMigrations exists", chatStore.contains("func runDeferredMigrations()"))
 check("it runs the part_flags backfill", chatStore.contains("backfillPartFlagsIfNeeded()"))
 check("it runs the v1 zombie cleanup", chatStore.contains("cleanupV1ZombieDirtyRowsIfNeeded()"))
-// ...and be called off the init path.
 check("the launch path calls it", psycheApp.contains("await ChatStore.shared.runDeferredMigrations()"))
 
-// The guarded-migration flags must still be honoured, or the work repeats every
-// launch (or, worse, never runs).
 check("part_flags backfill is still UserDefaults-guarded",
       chatStore.contains("chatStore.partFlagsBackfillV1Done"))
 check("zombie cleanup is still UserDefaults-guarded",
       chatStore.contains("cloudSync.v2.zombieDirtyCleanupV1Done"))
 
-// AppLogger's guard must be bounded and must flush off the caller's thread —
-// flushing inline would reintroduce the stall it exists to prevent.
-// Assert the PROPERTY (a 512 cap exists on the buffer append), not one exact
-// spelling — an earlier version of this test pinned the literal
-// "deferredBuffer.count < 512" and broke purely because the buffer moved into
-// a thread-local box and was renamed, with behaviour untouched.
 check("the deferral buffer is capped at 512",
       appLogger.contains("< 512") && appLogger.contains("buffer.append"))
 check("the flush hops off the caller's thread",
       appLogger.contains("DispatchQueue.global(qos: .utility).async"))
 check("deferral is re-entrant (depth-counted)",
       appLogger.contains("depth += 1") && appLogger.contains("depth -= 1"))
-// The deferral state must be THREAD-LOCAL: a process-global flag would also
-// silence every other thread for the duration, reordering their output and
-// losing it entirely if the app crashed inside the window.
 check("deferral state is thread-local, not process-global",
       appLogger.contains("threadDictionary"))
 
-// CloudSyncEngine.shared: same once-token hazard, its legacy-cache delete and
-// log are off the init thread now.
 check("CloudSyncEngine defers its legacy-cache cleanup",
       cloudSyncSource.contains("DispatchQueue.global(qos: .utility).async { [logger] in"))
 

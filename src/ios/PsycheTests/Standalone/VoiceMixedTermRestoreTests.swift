@@ -1,15 +1,4 @@
 #!/usr/bin/env swift
-// [T-voice-mixed-term-restore] Runs the voice-correction cases touched by this change
-// WITHOUT a simulator (the XCTest target needs the device-only libish_aot to link):
-// the whole CorrectionContextBuilderTests class and the testCharChangeRatio_* cases from
-// PsycheTests/VoiceCorrectionTests.swift, compiled against the shipping
-// CorrectionContextBuilder.swift, VoiceCorrectionDiff.swift, VocabularyFilter.swift,
-// SentenceSplitter.swift and the real VoiceCorrectionConfig, plus a minimal XCTest shim and
-// stubs for jieba / logging.
-//
-// Also pins the prompt wording the pure tests can't reach.
-//
-// Run: swift VoiceMixedTermRestoreTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

@@ -1,11 +1,6 @@
 //
 //  SessionRow.swift
-//  Psyche - home screen (session list, navigation, settings entry)
-//
-//  Session list rows and their parts: the category icon map, SessionRow,
-//  the Face ID lock effect, RemoteSessionRow and the suspended ring.
-//
-//  Map of the ContentView files: ContentView/ContentView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -41,17 +36,6 @@ private func sessionCategoryBadge(for category: String?) -> (systemName: String,
 }
 
 struct SessionRow: View, Equatable {
-    // [T-ios-session-list-equatable-jank] Custom Equatable so `.equatable()` at
-    // the call site gates parent-driven re-evaluation on a CHEAP compare of just
-    // the fields this row actually renders — instead of SwiftUI deep-comparing
-    // the whole `ChatSession` value (the `let session` input). Post the
-    // sessionsByIdCache fix, the HangDetector scroll stack still showed
-    // AGGraphSetOutputValue → ChatSession.== recursion: it was THIS row's
-    // whole-struct input being compared per transaction × visible rows.
-    // Comparing only the rendered fields (all short) collapses that to a handful
-    // of cheap, short-circuiting comparisons. The @ObservedObject trackers below
-    // still drive in-place re-eval on running/lock/font changes (Equatable only
-    // gates the parent-push path, not observed-object invalidation).
     static func == (lhs: SessionRow, rhs: SessionRow) -> Bool {
         lhs.session.id == rhs.session.id
             && lhs.session.title == rhs.session.title
@@ -72,31 +56,18 @@ struct SessionRow: View, Equatable {
     let session: ChatSession
     var isHighlighted: Bool = false
     var highlightQuery: String? = nil
-    /// When set, replaces the generic `lastMessage` preview in the subtitle
-    /// slot with this body-extracted snippet (~100 chars around the first
-    /// hit). Only populated when the search hit was on message body —
-    /// title matches keep the highlighted title in the title slot and fall
-    /// back to `lastMessage` below. (T-search-highlight 8edb74f2)
+    /// When set, replaces the generic `lastMessage` preview in the subtitle slot with this body-extracted
+    /// snippet (~100 chars around the first hit).
     var matchSnippet: String? = nil
-    /// Running / suspended state passed in as VALUES by the sidebar list so a
-    /// flip changes this view's value and re-evaluates `body` in place (same
-    /// ForEach identity — no cell rebuild / scroll jump). When nil (e.g. the
-    /// bare `SessionRow(session:)` call site) we fall back to reading the
-    /// observed trackers directly. [T-ios-ipad-sidebar-running-indicator-stale]
+    /// Running / suspended state passed in as VALUES by the sidebar list so a flip changes this view's
+    /// value and re-evaluates `body` in place (same ForEach identity - no cell rebuild / scroll jump).
     var isActiveOverride: Bool? = nil
     var isSuspendedOverride: Bool? = nil
     let isFrameless: Bool
     @ObservedObject private var activityTracker = SessionActivityTracker.shared
     @ObservedObject private var concurrencyManager = SessionConcurrencyManager.shared
     @ObservedObject private var lockStore = SessionLockStore.shared
-    // [T-ios-session-paused-badge] Observe the badge-state queue so a session's
-    // "!" paused badge appears/clears in place (same row identity) when the
-    // queue changes. The custom Equatable above gates only the parent-push
-    // path; @ObservedObject still drives in-place re-eval on store changes.
     @ObservedObject private var badgeStore = SessionBadgeStore.shared
-    // Observe App Base font scale so the row re-evaluates when the user moves
-    // the slider. The row's fonts use hardcoded `.system(size:)` which ignore
-    // Dynamic Type, so we must explicitly multiply by the App Base scale.
     @ObservedObject private var fontSettings = FontSettings.shared
     @Environment(\.colorScheme) private var colorScheme
 
@@ -124,36 +95,21 @@ struct SessionRow: View, Equatable {
         isSuspendedOverride ?? concurrencyManager.isSuspended(session.id)
     }
 
-    /// True when the row should render the lock affordance — global
-    /// toggle on, biometric supported, this session is in the locked set,
-    /// AND the user hasn't unlocked it in the current run. Without the
-    /// `isCurrentlyUnlocked` check, an already-unlocked session keeps
-    /// rendering its title + last-message line blurred even though the
-    /// detail view is freely accessible — the row blur outlived its
-    /// purpose for the rest of the session.
+    /// True when the row should render the lock affordance - global toggle on, biometric supported, this
+    /// session is in the locked set, AND the user hasn't unlocked it in the current run.
     private var isVisuallyLocked: Bool {
         lockStore.isVisuallyLocked(session.id)
     }
 
-    /// The transient badge to render for this row, after suppressing states that
-    /// contradict the row's live activity.
-    ///
-    /// [T-ios-session-running-shows-pause-badge] A session that is actively
-    /// running its agent loop (`isActive`, drawn with the SpinningRing) is by
-    /// definition NOT paused — yet a transient `canResume=true` flip mid-run
-    /// (interrupted-tail detection at load, a Stop case that then resumes, a
-    /// background-suspend that's already back in-flight) can leave a stale
-    /// `.paused` in the queue. The launch/foreground reconcile already excludes
-    /// active sessions; do the same continuously at render so a spinning row can
-    /// never also show ⏸. Non-`.paused` queue states are unaffected.
+    /// The transient badge to render for this row, after suppressing states that contradict the row's live
+    /// activity.
     private var visibleBadge: SessionBadgeState? {
         guard let badge = badgeStore.topCornerBadge(for: session.id) else { return nil }
         if badge == .paused && isActive { return nil }
         return badge
     }
 
-    /// [T-ios-session-unread-badge] Unread is independent of the status badge,
-    /// so a paused session can also show its unread dot.
+    /// Unread is independent of the status badge, so a paused session can also show its unread dot.
     private var showsUnreadDot: Bool {
         guard !isHighlighted else { return false }
         return badgeStore.hasUnread(for: session.id)
@@ -256,19 +212,6 @@ struct SessionRow: View, Equatable {
                     .lineLimit(1)
                 }
             }
-            // Blur the locked content. Compared to the earlier hard
-            // `.clipped()` rectangle, the rounded-rectangle clip + a
-            // gentler radius + a soft horizontal fade at the trailing
-            // edge let the obfuscated text dissolve into the row
-            // background instead of presenting a crisp blurred block.
-            //
-            // [T-ios16-title-color] The modifier chain (blur+clipShape+mask)
-            // is only applied while the session is actually locked. iOS 16's
-            // SwiftUI renderer drains color saturation through a stack of
-            // even-no-op effect modifiers (mask{Rectangle()} included), which
-            // showed up as the session title rendering pale grey on iOS 16
-            // while iOS 17+ kept it crisp black. Gating the whole effect
-            // chain on the lock flag is the cheapest universal fix.
             .modifier(LockedRowEffect(isLocked: isVisuallyLocked))
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -364,13 +307,9 @@ struct SessionRow: View, Equatable {
         }
     }
 
-    /// Build a SwiftUI `AttributedString` with `backgroundColor` painted on
-    /// every case-insensitive occurrence of every keyword of `query`
-    /// ([T-search-multi-keyword]: whitespace separates keywords, and a line
-    /// holding several has all of them marked). Matches Android
-    /// `highlightedAnnotatedString` (commit 545d585) — same theme-aware
-    /// tint, same case-insensitive match, same span-style approach.
-    /// (T-search-highlight 8edb74f2)
+    /// Build a SwiftUI `AttributedString` with `backgroundColor` painted on every case-insensitive
+    /// occurrence of every keyword of `query` (: whitespace separates keywords, and a line holding several
+    /// has all of them marked).
     static func highlightedAttributedString(text: String, query: String, baseColor: Color) -> AttributedString {
         PerfTrace.measure("SessionRow.highlightedAttributedString") {
             highlightedAttributedStringImpl(text: text, query: query, baseColor: baseColor)
@@ -386,11 +325,6 @@ struct SessionRow: View, Equatable {
         for range in SearchKeywords.hitRanges(in: text, terms: SearchKeywords.terms(query)) {
             let lo = text.distance(from: text.startIndex, to: range.lowerBound)
             let hi = text.distance(from: text.startIndex, to: range.upperBound)
-            // Clamp to attr length; `AttributedString.index(_:offsetByCharacters:)`
-            // traps on out-of-range, so we guard up front. AttributedString
-            // built from a Swift `String` shares the same character count
-            // as `text.count` (grapheme-cluster clusters identical), so a
-            // single bounds check is enough.
             guard lo >= 0, hi <= totalChars, lo < hi else { continue }
             let attrLo = attr.index(attr.startIndex, offsetByCharacters: lo)
             let attrHi = attr.index(attr.startIndex, offsetByCharacters: hi)
@@ -409,15 +343,6 @@ struct SessionRow: View, Equatable {
         }
     }
 
-    // [T-ios-sessionlist-time-i18n] Row timestamps were hardcoded English
-    // ("Yesterday", "N min ago", raw "M/d") while the section headers around
-    // them localize via LocalizedStringKey — a zh UI showed "昨天" headers
-    // next to "Yesterday" row times. All four phrase keys already exist in
-    // Localizable.xcstrings (8 locales); the weekday/short-date fall-backs
-    // use localized format templates so e.g. zh renders 7月8日 instead of 7/8.
-    // fileprivate (not private): FolderRowHeader shares this exact formatter —
-    // a second hand-rolled variant is how the T-ios-sessionlist-time-i18n
-    // drift happened the first time.
     static func relativeDateImpl(_ date: Date) -> String {
         let now = Date()
         let calendar = Calendar.current
@@ -447,10 +372,8 @@ struct SessionRow: View, Equatable {
     }
 }
 
-/// Gate the blur + clip + gradient-mask trio on the lock flag so iOS 16
-/// doesn't pay the always-on `.mask { Rectangle() }` color-drain cost
-/// for unlocked rows (T-ios16-title-color). When unlocked, the row
-/// renders with no extra effect modifiers at all.
+/// Gate the blur + clip + gradient-mask trio on the lock flag so iOS 16 does not pay the always-on
+/// `.mask { Rectangle() }` color-drain cost for unlocked rows (T-ios16-title-color).
 private struct LockedRowEffect: ViewModifier {
     let isLocked: Bool
 

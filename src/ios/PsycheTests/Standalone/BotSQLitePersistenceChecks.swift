@@ -332,7 +332,6 @@ enum BotSQLitePersistenceChecks {
         sqlite3_finalize(countStmt)
         expect(rawCount == 4, "Empty-id row purged while keeping all 4 valid rows (count=\(rawCount))")
 
-        // Source-level regression guards
         let sqliteFiles = [
             "src/ios/Agent/Chat/ChatStore+Helpers.swift",
             "src/ios/Agent/Chat/ChatStore+Bots.swift",

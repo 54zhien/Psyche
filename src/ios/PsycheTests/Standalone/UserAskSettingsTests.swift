@@ -1,22 +1,9 @@
 #!/usr/bin/env swift
-// [T-user-ask] Settings defaults, the agent-side write rules, and the wiring
-// of the user_ask tool into the app (shipping sources).
-//
-// [1] compiles the real UserAskSettings + UserAskCore blocks: defaults
-//     (enabled, 5 min, notifications on), timeout clamping, and the launch-
-//     time removal of the retired always-allow / auto-default keys
-//     ([T-user-ask-no-policy]).
-// [2] pins the wiring: psyche-config fields and their one-way guards, tool
-//     exposure (setting AND interactive run), the two prompt fragments, the
-//     dispatcher, Stop / new-message hooks, recovery, notification routing,
-//     and every setNotificationCategories caller going through the registry.
-//
-// Run: swift UserAskSettingsTests.swift   (needs swiftc)
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -125,8 +112,6 @@ let reg = between(builtins, "static func registerAgentTools(into r: ConfigRegist
 check("registerAgentTools is called by registerBuiltins", builtins.contains("        registerAgentTools(into: r)\n"))
 check("three fields registered", ["enabledPath", "timeoutMinutesPath", "notifyInBackgroundPath"]
       .allSatisfy { reg.contains("path: UserAskSettings.\($0)") })
-// [T-user-ask-no-policy] No auto-default mode, no always-allow rules: in the
-// settings model, psyche-config, the Settings page or the center.
 check("no auto-default / always-allow anywhere (settings, psyche-config, Settings page, center)",
       !settingsSrc.contains("var autoDefaultMode") && !settingsSrc.contains("autoDefaultModeKey") && !settingsSrc.contains("var alwaysAllowRules")
       && !settingsSrc.contains("func addAlwaysAllow") && !settingsSrc.contains("func isAlwaysAllowed")
@@ -135,10 +120,6 @@ check("no auto-default / always-allow anywhere (settings, psyche-config, Setting
       && !source("Views/Settings/ToolsSettingsView.swift").contains("Always Allowed")
       && !source("Agent/Chat/UserAskCenter.swift").contains("AlwaysAllow"))
 check("the center purges the legacy keys at start", source("Agent/Chat/UserAskCenter.swift").contains("let purged = UserAskSettings.purgeLegacyKeys()"))
-// Answering from the notification and hiding the question used to be
-// settings; they are fixed behaviour now (actions always on where the ask
-// allows them, the question always in the body - the lock screen follows
-// iOS's own preview setting). No dead field may come back.
 let retired = ["notifyActionsEnabled", "notifyHideContent"]
 check("retired notification options are gone from the model and psyche-config",
       retired.allSatisfy { !settingsSrc.contains($0) && !builtins.contains($0) })
@@ -160,8 +141,6 @@ let defs = source("Agent/Chat/AIChatViewModel+ToolDefinitions.swift")
 check("exposure: setting off or a sub agent → no tool",
       ext.contains("guard UserAskSettings.load().enabled else { return (false, false, \"setting off\") }")
       && ext.contains("if isHelper { return (false, false, \"sub agent\") }"))
-// [T-user-ask-deferred] REPORT §5.1A: runs no one can answer get the tool in
-// deferred mode instead of no tool (and a prompt that said to ask in prose).
 check("exposure: silent / programmatic / background-started runs → tool in DEFERRED mode",
       ext.contains("if programmaticSilentTurn { return (true, true, \"silent programmatic turn\") }")
       && ext.contains("if let origin = programmaticTurnOrigin { return (true, true, \"programmatic turn (\\(origin.logLabel))\") }")
@@ -173,9 +152,6 @@ check("decided once per run, before the tool list is built",
       vm.contains("let userAskDecision = computeUserAskExposure()\n        userAskExposedThisRun = userAskDecision.exposed\n        userAskDeferredThisRun = userAskDecision.deferred")
       && vm.range(of: "userAskExposedThisRun = userAskDecision.exposed")!.lowerBound < vm.range(of: "var tools = makeAgentTools()")!.lowerBound)
 check("tool list: user_ask only when exposed", defs.contains("if userAskExposed {\n            tools.append(Self.userAskToolDefinition)"))
-// [T-user-ask-prompt-consolidated] The tool switch gates every user_ask text:
-// off (or a sub agent) means no line in the system prompt and no tool in the
-// list; the rest of the text travels with the tool definition itself.
 let core = source("Agent/Chat/UserAskCore.swift")
 let sysPrompt = source("Agent/Chat/AIChatViewModel+SystemPrompt.swift")
 check("system prompt: the only user_ask text is UserAskPromptText.systemPromptText(exposed:)",
@@ -214,8 +190,6 @@ check("the programmatic origin is recorded and cleared",
       source("Agent/Chat/AIChatViewModel+ProgrammaticPrompt.swift").contains("programmaticTurnOrigin = origin")
       && vm.contains("programmaticTurnOrigin = nil  // [T-user-ask]"))
 let tools = source("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
-// [T-user-ask-fallback] One hidden reminder when a run that has the tool ends
-// with a decision asked in text, and has not used the tool.
 let loopSrc = source("Agent/Chat/AIChatViewModel+AgentLoop.swift")
 let storeModels = source("Agent/Chat/ChatStoreModels.swift")
 check("text-ask nudge: setting (default OFF), exposed, once per run, not after a user_ask call, not in a sub agent, clean endTurn only",
@@ -258,7 +232,6 @@ check("a turn that ends silently after a deferred card is not an \"empty respons
       loopSrc.contains("&& !(userAskDeferred && userAskAskedThisRun) {"))
 check("the card labels a replaced deferred ask",
       source("Views/Chat/UserAskCardView.swift").contains("case .replacedByNewAsk?: s = AppLocalized(\"Replaced by a newer question\")"))
-// [T-user-ask-observe]
 check("tool-call assistant rows carry the model that wrote them (per-model counts of tool use)",
       loopSrc.contains("let deferredAssistantRaw = await buildRawMessage(assistantMessage, thoughtSignatures: sigMap,\n                                                             modelEntryId: activeEntryId)"))
 check("one [UserAsk] turn-end line per finished run: exposed / asked / textAsk / nudged / origin",
@@ -322,7 +295,6 @@ check("the recommended option is preselected by the center (begin + each Next), 
 check("every question's answer category is registered when the ask begins, before any notification",
       center.contains("let specs = UserAskNotificationPlan.dynamicCategories(for: r.ask, otherTitle: AppLocalized(\"Other…\"))")
       && center.range(of: "specs.forEach { categoryRegistry.add($0) }")!.lowerBound < center.range(of: "logger.info(\"[UserAsk] BEGIN")!.lowerBound)
-// [T-user-ask-notif-multi] Several questions, one notification at a time.
 check("the notification names the question it shows, and its title starts with 🙋",
       center.contains("\"userAskQuestionIndex\": index]")
       && center.contains("content.title = \"\\(UserAskNotificationPlan.actionMarker) \\(title)\"")

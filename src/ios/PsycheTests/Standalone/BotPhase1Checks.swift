@@ -138,8 +138,6 @@ enum BotPhase1Checks {
         unpinned.pinnedAt = nil
         assert(!unpinned.isPinned, "nil pinnedAt is not pinned")
 
-        // Cheap Equatable/Hashable contract: same identity + updatedAt is
-        // equal; a newer updatedAt alone is not.
         let same = profile
         assert(same == profile, "identical profiles compare equal")
         assert(same.hashValue == profile.hashValue, "equal profiles hash equally")

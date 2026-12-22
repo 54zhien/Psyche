@@ -90,28 +90,12 @@ final class DebugViewInspector {
         if let identifier = view.accessibilityIdentifier, !identifier.isEmpty {
             dict["identifier"] = identifier
         }
-        // SwiftUI content (Text/Button/Label) is invisible to a pure subviews
-        // walk — it only surfaces via NSObject.accessibilityLabel. Include it
-        // whenever it's set so /debug.search {scope:"text"} can find it.
         if let label = view.accessibilityLabel, !label.isEmpty {
             dict["label"] = label
         }
         if let value = view.accessibilityValue, !value.isEmpty {
             dict["value"] = value
         }
-        // UIInteraction objects — drag, drop, context menus, pointer, text
-        // interactions. These are NOT subviews and NOT gesture recognizers, so
-        // a tree walk without them cannot answer the question that matters when
-        // one of those features silently does nothing: "is the interaction
-        // actually installed, and on WHICH view?" (SwiftUI in particular hoists
-        // `.draggable` / `.dropDestination` / `.onDrop` off the view they were
-        // written on and onto a shared container, which is invisible without
-        // this.) Emitted only when non-empty so ordinary nodes stay compact.
-        //
-        // Drag interactions additionally report their enabled flag: an
-        // interaction can be present but switched off (e.g. a collection view
-        // with dragInteractionEnabled = false), and the class name alone would
-        // read as "installed and working".
         let interactionNames = view.interactions.map { interaction -> String in
             let name = String(describing: type(of: interaction))
             if let drag = interaction as? UIDragInteraction {
@@ -122,10 +106,6 @@ final class DebugViewInspector {
         if !interactionNames.isEmpty {
             dict["interactions"] = interactionNames
         }
-        // Gesture recognizers, with the disabled ones marked. UIKit leaves
-        // plenty of recognizers attached-but-disabled, and telling those apart
-        // is the difference between "this gesture lost arbitration" and "this
-        // gesture was never in the running".
         if let recognizers = view.gestureRecognizers, !recognizers.isEmpty {
             dict["gestures"] = recognizers.map { recognizer -> String in
                 let name = String(describing: type(of: recognizer))
@@ -133,9 +113,6 @@ final class DebugViewInspector {
             }
         }
         if depth < maxDepth && shouldDescend(into: view) {
-            // Merge the UIKit subview tree with any explicit accessibility
-            // element children exposed by SwiftUI hosting views. Both flat
-            // arrays and index-based accessibilityElement(at:) are supported.
             var combined: [[String: Any]] = []
             for sub in view.subviews {
                 if budget.aborted { break }
@@ -153,12 +130,8 @@ final class DebugViewInspector {
         return dict
     }
 
-    /// SwiftUI's hosting views expose the rendered `Text`/`Button`/`Label`
-    /// content as UIAccessibilityElement objects — either via
-    /// `accessibilityElements` (an array) or `accessibilityElementCount()` +
-    /// `accessibilityElement(at:)`. Neither shows up in `view.subviews`, so a
-    /// tree walk that doesn't include them misses everything a screen reader
-    /// would see. This helper materialises those elements as pseudo-nodes.
+    /// SwiftUI's hosting views expose the rendered `Text`/`Button`/`Label` content as
+    /// UIAccessibilityElement objects.
     private func accessibilityChildNodes(for view: NSObject, depth: Int, maxDepth: Int, budget: WalkBudget) -> [[String: Any]] {
         var out: [[String: Any]] = []
         for el in accessibilityChildren(of: view, budget: budget) {
@@ -187,9 +160,6 @@ final class DebugViewInspector {
         if frame != .zero { dict["frame"] = frameDict(frame) }
         let traits = element.accessibilityTraits
         if traits.rawValue != 0 { dict["traits"] = traitsString(traits) }
-        // Leaf accessibility elements very rarely have further children in
-        // practice; skipping keeps the walk fast and avoids a class of
-        // SwiftUI hangs. Real containers (which ARE UIViews) still recurse.
         return dict
     }
 
@@ -197,9 +167,8 @@ final class DebugViewInspector {
         String(format: "0x%llx", UInt(bitPattern: ObjectIdentifier(object)))
     }
 
-    /// accessibilityIdentifier is declared by the `UIAccessibilityIdentification`
-    /// protocol, adopted by UIView and UIAccessibilityElement — but not by bare
-    /// NSObject. Narrow via the protocol so the caller can pass either kind.
+    /// accessibilityIdentifier is declared by the `UIAccessibilityIdentification` protocol, adopted by
+    /// UIView and UIAccessibilityElement - but not by bare NSObject.
     private func axIdentifier(_ node: NSObject) -> String? {
         (node as? UIAccessibilityIdentification)?.accessibilityIdentifier
     }
@@ -227,9 +196,6 @@ final class DebugViewInspector {
             if budget.aborted { return }
             searchRecursive(view: subview, depth: depth + 1, keyword: keyword, scope: scope, matches: &matches, budget: budget)
         }
-        // Follow the accessibility element tree too — SwiftUI Text/Button
-        // content lives here, not under subviews. Only for real UIViews; the
-        // element leaves themselves rarely have useful children.
         for el in accessibilityChildren(of: view, budget: budget) {
             if budget.aborted { return }
             guard budget.step(el, depth: depth + 1) else { return }
@@ -237,15 +203,13 @@ final class DebugViewInspector {
         }
     }
 
-    /// Match a UIView OR a UIAccessibilityElement against the keyword. `scope`
-    /// widens progressively: type < identifier < text (label+value) < all.
+    /// Match a UIView OR a UIAccessibilityElement against the keyword. `scope` widens progressively: type <
+    /// identifier < text (label+value) < all.
     private func matchAndAppend(node: NSObject, keyword: String, scope: String, matches: inout [[String: Any]]) {
         let typeName = String(describing: type(of: node))
         let identifier = axIdentifier(node) ?? ""
         let label = node.accessibilityLabel ?? ""
         let value = node.accessibilityValue ?? ""
-        // UILabel/UITextField/UITextView carry their real text on `text`, not
-        // just accessibilityLabel — include it so a search for "MiniMax" hits.
         let text = (node as? UILabel)?.text
             ?? (node as? UITextField)?.text
             ?? (node as? UITextView)?.text
@@ -263,7 +227,7 @@ final class DebugViewInspector {
         case "type":       matched = hitType
         case "identifier": matched = hitIdent
         case "text":       matched = hitText
-        default:           matched = hitType || hitIdent || hitText  // "all"
+        default:           matched = hitType || hitIdent || hitText
         }
         guard matched else { return }
 
@@ -307,9 +271,7 @@ final class DebugViewInspector {
 
     // MARK: - Tap-target resolution
 
-    /// Result of an accessibility-based lookup. Either a live UIView (UIKit
-    /// path) or a plain UIAccessibilityElement (SwiftUI path — has no view but
-    /// carries a screen-space frame and can be activated).
+    /// Result of an accessibility-based lookup.
     enum TapTarget {
         case view(UIView)
         case element(NSObject, frame: CGRect)
@@ -327,24 +289,7 @@ final class DebugViewInspector {
         }
     }
 
-    /// Bounded walk state carried through the recursion. Ensures no lookup
-    /// can hang the main thread even if a SwiftUI hosting view's accessibility
-    /// tree is degenerate (cycles, lazily-materialised subtrees that themselves
-    /// hang, etc.).
-    ///
-    /// Why every one of these matters:
-    ///   - `deadline` — reading `accessibilityElements` on some SwiftUI hosting
-    ///     views forces the framework to lay out unmaterialised subtrees; that
-    ///     can be arbitrarily slow. Hard-stop after the wall time budget.
-    ///   - `remaining` — a runaway visit counter is the last line of defence
-    ///     against unbounded traversal even when depth and visited both look
-    ///     benign (e.g. a very wide, very shallow tree).
-    ///   - `visited` — proxies returned by `accessibilityElement(at:)` are
-    ///     sometimes the same NSObject as a container we already saw. Without
-    ///     a visited set the recursion loops forever.
-    ///   - `maxDepth` — cheap defence-in-depth for accidental cycles that
-    ///     slip past the visited set (e.g. same address rewritten with a new
-    ///     ObjectIdentifier bit pattern).
+    /// Bounded walk state carried through the recursion.
     private final class WalkBudget {
         let deadline: CFAbsoluteTime
         var remaining: Int
@@ -355,8 +300,8 @@ final class DebugViewInspector {
             self.remaining = maxNodes
             self.maxDepth = maxDepth
         }
-        /// Returns true when we should stop walking. `aborted` sticks so a
-        /// caller can distinguish "no match" from "budget exhausted".
+        /// Returns true when the implementation should stop walking. `aborted` sticks so a caller can
+        /// distinguish "no match" from "budget exhausted".
         var aborted: Bool = false
         func step(_ node: NSObject, depth: Int) -> Bool {
             if aborted { return false }
@@ -371,16 +316,12 @@ final class DebugViewInspector {
         }
     }
 
-    /// Default budget: 1.5s wall clock, 5000 nodes, depth 40. Empirically well
-    /// clear of a real SwiftUI screen (a settings view is a few hundred nodes)
-    /// but hard enough that even a pathological hosting view returns quickly.
+    /// Default budget: 1.5s wall clock, 5000 nodes, depth 40.
     private func makeBudget() -> WalkBudget {
         WalkBudget(timeout: 1.5, maxNodes: 5000, maxDepth: 40)
     }
 
-    /// Windows we're willing to walk. Restricts to foreground scenes and skips
-    /// system-owned auxiliary windows (keyboards, remote views) whose
-    /// accessibility subsystems are the most likely to stall.
+    /// Windows the implementation're willing to walk.
     private func walkableWindows() -> [UIWindow] {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -389,10 +330,7 @@ final class DebugViewInspector {
             .filter { $0.isKeyWindow || $0.isHidden == false }
     }
 
-    /// Look for anything on screen whose accessibilityIdentifier equals
-    /// `identifier`. Prefers exact match; walks both the UIView tree and the
-    /// SwiftUI-exposed accessibility element tree, but never for longer than
-    /// the walk budget.
+    /// Look for anything on screen whose accessibilityIdentifier equals `identifier`.
     func findTarget(identifier: String) -> TapTarget? {
         let budget = makeBudget()
         for window in walkableWindows() {
@@ -416,9 +354,6 @@ final class DebugViewInspector {
                 if budget.aborted { return nil }
             }
         }
-        // UIAccessibilityElement leaves rarely have meaningful children of
-        // their own; probing them is a common cause of accessibility-subsystem
-        // stalls. Only descend into element containers that are UIViews.
         if node is UIView {
             for el in accessibilityChildren(of: node, budget: budget) {
                 if let hit = findTargetIdentifierRecursive(node: el, depth: depth + 1, identifier: identifier, budget: budget) { return hit }
@@ -428,10 +363,8 @@ final class DebugViewInspector {
         return nil
     }
 
-    /// Look for anything whose accessibilityLabel or (for UILabel-like views)
-    /// text matches — exact when `partial == false`, substring otherwise.
-    /// Returns the first match; you can pass `preferHittable == true` to skip
-    /// nodes whose screen frame is zero or fully off-screen.
+    /// Look for anything whose accessibilityLabel or (for UILabel-like views) text matches - exact when
+    /// `partial == false`, substring otherwise.
     func findTarget(text: String, partial: Bool, preferHittable: Bool = true) -> TapTarget? {
         let budget = makeBudget()
         var fallback: TapTarget?
@@ -494,24 +427,15 @@ final class DebugViewInspector {
         return nil
     }
 
-    /// True when a UIView subtree is worth descending into. Skips fully hidden,
-    /// transparent, or zero-sized branches — both to prune search work AND to
-    /// avoid forcing SwiftUI's accessibility subsystem to lazily materialise
-    /// content the user can't see (which is a common source of hangs).
+    /// True when a UIView subtree is worth descending into.
     private func shouldDescend(into view: UIView) -> Bool {
         if view.isHidden { return false }
         if view.alpha < 0.01 { return false }
-        // Very small / zero-sized subtrees can still be legitimate containers
-        // that lay out inside a scroll view, so only skip when both dims are
-        // exactly zero (uninitialised).
         if view.bounds.width == 0 && view.bounds.height == 0 && view.subviews.isEmpty { return false }
         return true
     }
 
     /// Bounded version of `accessibilityChildren(of:)` used inside walks.
-    /// Reads either `accessibilityElements` or `accessibilityElement(at:)`,
-    /// but only when we still have budget — the `accessibilityElements` read
-    /// itself is one of the calls that can be slow on SwiftUI hosting views.
     private func accessibilityChildren(of node: NSObject, budget: WalkBudget) -> [NSObject] {
         if budget.aborted { return [] }
         if CFAbsoluteTimeGetCurrent() > budget.deadline {
@@ -520,8 +444,6 @@ final class DebugViewInspector {
         if let arr = node.accessibilityElements as? [NSObject] { return arr }
         let count = node.accessibilityElementCount()
         guard count > 0 else { return [] }
-        // Cap fan-out per level so a container that pretends to have millions
-        // of children (rare but observed) can't stall us.
         let limit = min(count, 512)
         var out: [NSObject] = []
         out.reserveCapacity(limit)
@@ -561,18 +483,13 @@ final class DebugViewInspector {
     // MARK: - Escalation from matched leaf → actionable ancestor
 
     /// A concrete, dispatchable action derived from a matched TapTarget.
-    /// SwiftUI's rendered `Text` shows up in accessibility as a static-text
-    /// node — activating it does nothing. Real interactivity lives on an
-    /// ancestor (a UIControl, a UICollectionViewCell whose collection view
-    /// runs delegate-driven selection, an accessibility node marked
-    /// `.button`, etc.). This enum names what we can actually invoke.
     enum ActionableTarget {
         case control(UIControl)
         case collectionCell(UICollectionView, IndexPath, UICollectionViewCell)
         case tableCell(UITableView, IndexPath, UITableViewCell)
-        case buttonElement(NSObject)                       // has .button trait
-        case activatableView(UIView)                       // accessibilityActivate → true
-        case coordinate(CGPoint)                           // synthetic-tap fallback
+        case buttonElement(NSObject)
+        case activatableView(UIView)
+        case coordinate(CGPoint)
 
         var description: String {
             switch self {
@@ -586,19 +503,8 @@ final class DebugViewInspector {
         }
     }
 
-    /// Turn a matched TapTarget into an ActionableTarget by walking upward
-    /// until we find something that will actually respond. Prefers, in order:
-    ///   1. The matched view itself if it's a UIControl (button/switch/etc).
-    ///   2. Any accessibility-trait `.button` on the matched element/view.
-    ///   3. A UIControl ancestor.
-    ///   4. A UICollectionViewCell / UITableViewCell ancestor (which we can
-    ///      dispatch through the containing view's delegate).
-    ///   5. A UIView ancestor whose `accessibilityActivate()` returns true.
-    ///   6. Fall back to a synthetic coordinate tap at the target's centre.
-    ///
-    /// Ancestor walk covers BOTH `view.superview` chains AND — for accessibility
-    /// elements that live outside the view tree — a hit-test at the element's
-    /// on-screen centre followed by that view's superview chain.
+    /// Turn a matched TapTarget into an ActionableTarget by walking upward until the implementation find
+    /// something that will actually respond.
     func resolveActionable(_ target: TapTarget) -> ActionableTarget {
         let point = target.screenPoint
         let baseView: UIView?
@@ -612,8 +518,6 @@ final class DebugViewInspector {
             if node.accessibilityTraits.contains(.button) { return .buttonElement(node) }
         }
 
-        // Walk up from baseView (or the hit-tested view) looking for
-        // controls, cells, or a nearby button-trait ancestor.
         var v: UIView? = baseView
         var depth = 0
         while let cur = v, depth < 24 {
@@ -635,8 +539,7 @@ final class DebugViewInspector {
         return .coordinate(point)
     }
 
-    /// Screen-point hit test into whatever the current key window sees. Returns
-    /// nil if no window is present or the point falls outside every window.
+    /// Screen-point hit test into whatever the current key window sees.
     private func hitTestAtScreenPoint(_ point: CGPoint) -> UIView? {
         for window in walkableWindows() {
             let local = window.convert(point, from: nil)
@@ -690,10 +593,6 @@ final class DebugViewInspector {
             dict["superviewAddress"] = addressString(for: superview)
         }
 
-        // Same interaction / gesture reporting as the tree walk — see the note
-        // in `nodeDict`. `debug.inspect` is the "tell me everything about this
-        // one view" call, so it would be odd for it to omit what the cheaper
-        // tree dump already shows.
         let interactionNames = view.interactions.map { interaction -> String in
             let name = String(describing: type(of: interaction))
             if let drag = interaction as? UIDragInteraction {
@@ -711,7 +610,6 @@ final class DebugViewInspector {
             }
         }
 
-        // -- Transform (detect scaling / rotation / translation) --
         let t = view.transform
         if t != .identity {
             dict["transform"] = [
@@ -719,7 +617,6 @@ final class DebugViewInspector {
             ]
         }
 
-        // -- Layer info --
         let layer = view.layer
         dict["cornerRadius"] = layer.cornerRadius
         if layer.borderWidth > 0 {
@@ -742,22 +639,18 @@ final class DebugViewInspector {
             dict["layerOpacity"] = layer.opacity
         }
 
-        // -- Content mode --
         dict["contentMode"] = contentModeString(view.contentMode)
 
-        // -- Safe area insets --
         let safeArea = view.safeAreaInsets
         if safeArea != .zero {
             dict["safeAreaInsets"] = insetsDict(safeArea)
         }
 
-        // -- Layout margins --
         let margins = view.layoutMargins
         if margins != .zero {
             dict["layoutMargins"] = insetsDict(margins)
         }
 
-        // -- UIScrollView properties --
         if let sv = view as? UIScrollView {
             dict["contentSize"] = sizeDict(sv.contentSize)
             dict["contentOffset"] = ["x": sv.contentOffset.x, "y": sv.contentOffset.y]
@@ -782,7 +675,6 @@ final class DebugViewInspector {
             }
         }
 
-        // -- UICollectionView properties --
         if let cv = view as? UICollectionView {
             dict["numberOfSections"] = cv.numberOfSections
             var sectionCounts: [Int] = []
@@ -804,7 +696,6 @@ final class DebugViewInspector {
             dict["layoutType"] = String(describing: type(of: cv.collectionViewLayout))
         }
 
-        // -- UITableView properties --
         if let tv = view as? UITableView {
             dict["numberOfSections"] = tv.numberOfSections
             var sectionCounts: [Int] = []
@@ -818,7 +709,6 @@ final class DebugViewInspector {
             dict["style"] = tv.style == .plain ? "plain" : "grouped"
         }
 
-        // -- UILabel properties --
         if let label = view as? UILabel {
             let text = label.text ?? ""
             dict["text"] = text.count > 200 ? String(text.prefix(200)) + "..." : text
@@ -829,7 +719,6 @@ final class DebugViewInspector {
             dict["lineBreakMode"] = lineBreakString(label.lineBreakMode)
         }
 
-        // -- UIImageView properties --
         if let iv = view as? UIImageView {
             dict["hasImage"] = iv.image != nil
             if let img = iv.image {
@@ -839,7 +728,6 @@ final class DebugViewInspector {
             dict["isAnimating"] = iv.isAnimating
         }
 
-        // -- UIButton properties --
         if let btn = view as? UIButton {
             dict["isEnabled"] = btn.isEnabled
             dict["isSelected"] = btn.isSelected
@@ -849,16 +737,11 @@ final class DebugViewInspector {
             }
         }
 
-        // -- UITextField / UITextView --
         if let tf = view as? UITextField {
             dict["text"] = tf.text ?? ""
             dict["placeholder"] = tf.placeholder ?? ""
             dict["isEditing"] = tf.isEditing
             dict["isFirstResponder"] = tf.isFirstResponder
-            // [T-provider-label-keyboard] The keyboard a field will actually raise.
-            // Without this, "does this field show a number pad?" was only answerable
-            // by tapping it and eyeballing a screenshot — and a synthetic tap does
-            // not reliably move SwiftUI focus, so it was effectively unverifiable.
             dict["keyboardType"] = Self.keyboardTypeName(tf.keyboardType)
             dict["textContentType"] = tf.textContentType?.rawValue ?? ""
             dict["autocapitalizationType"] = tf.autocapitalizationType.rawValue
@@ -872,7 +755,6 @@ final class DebugViewInspector {
             dict["isFirstResponder"] = tv.isFirstResponder
         }
 
-        // -- UIStackView properties --
         if let sv = view as? UIStackView {
             dict["axis"] = sv.axis == .horizontal ? "horizontal" : "vertical"
             dict["distribution"] = stackDistributionString(sv.distribution)
@@ -880,7 +762,6 @@ final class DebugViewInspector {
             dict["spacing"] = sv.spacing
         }
 
-        // -- Constraints --
         let constraintsList = view.constraints.map { c -> [String: Any] in
             [
                 "id": String(format: "0x%llx", UInt(bitPattern: ObjectIdentifier(c))),
@@ -894,12 +775,10 @@ final class DebugViewInspector {
             dict["constraints"] = constraintsList
         }
 
-        // -- Ambiguous layout detection --
         if view.hasAmbiguousLayout {
             dict["hasAmbiguousLayout"] = true
         }
 
-        // -- Gesture recognizers --
         if let grs = view.gestureRecognizers, !grs.isEmpty {
             dict["gestureRecognizers"] = grs.map { gr -> [String: Any] in
                 [
@@ -1010,9 +889,8 @@ final class DebugViewInspector {
         return String(format: "rgba(%.0f,%.0f,%.0f,%.2f)", r * 255, g * 255, b * 255, a)
     }
 
-    /// [T-provider-label-keyboard] Readable name for a `UIKeyboardType`, so a
-    /// caller can assert "this field is `.default`, not `.numberPad`" without
-    /// decoding a raw Int.
+    /// Readable name for a `UIKeyboardType`, so a caller can assert "this field is `.default`, not
+    /// `.numberPad`" without decoding a raw Int.
     static func keyboardTypeName(_ t: UIKeyboardType) -> String {
         switch t {
         case .default: return "default"

@@ -1,19 +1,15 @@
 import Foundation
 
-/// Transport-neutral record identifier. Combines record type + opaque id.
-/// Multiple transports (iCloud / LAN / etc.) all use this same identity
-/// so a record routed through any transport refers to the same logical thing.
+/// Transport-neutral record identifier.
 struct SyncRecordID: Hashable, Codable, CustomStringConvertible {
-    let type: String   // e.g. "MessageV2"
-    let id: String     // e.g. "AB12CDEF-..."
+    let type: String
+    let id: String
 
-    /// Format MUST be `"type:id"` — `ChatStore.clearDirtyRecord(recordName:)`
-    /// parses on the first `:` to separate them. Don't change this without
-    /// updating the parser at the same time.
+    /// Format must be `"type:id"` - `ChatStore.clearDirtyRecord(recordName:)` parses on the first `:` to
+    /// separate them.
     var description: String { "\(type):\(id)" }
 
     /// Reverse of description: parses "Type:id" back into a SyncRecordID.
-    /// Returns nil if the input doesn't contain a single ':' separator.
     static func parse(_ s: String) -> SyncRecordID? {
         let parts = s.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else { return nil }
@@ -23,9 +19,7 @@ struct SyncRecordID: Hashable, Codable, CustomStringConvertible {
     }
 }
 
-/// Transport-neutral field value. Every supported scalar / blob type maps
-/// here. Both the iCloud transport (CKRecord field setter) and any future
-/// LAN transport (JSON encode) consume this same enum.
+/// Transport-neutral field value.
 enum PortableFieldValue: Codable, Equatable {
     case null
     case string(String)
@@ -35,8 +29,7 @@ enum PortableFieldValue: Codable, Equatable {
     case date(Date)
     case data(Data)
 
-    /// JSON-encoded text payload. The transport stores it as a string;
-    /// callers reconstruct the original Codable model via JSONDecoder.
+    /// JSON-encoded text payload.
     case json(String)
 
     // MARK: - Codable
@@ -77,46 +70,31 @@ enum PortableFieldValue: Codable, Equatable {
     }
 }
 
-/// Transport-neutral asset reference. Always points to a local file URL —
-/// the transport is responsible for uploading/streaming/etc as appropriate
-/// (CKAsset wrap for iCloud, multipart over WebSocket for LAN, etc.).
+/// Transport-neutral asset reference.
 struct PortableAsset: Codable, Equatable {
-    let key: String          // field name on the record (e.g. "partsAsset")
-    let fileURL: URL         // local path
-    let size: Int            // bytes
-    let mimeType: String?    // optional content type hint
+    let key: String
+    let fileURL: URL
+    let size: Int
+    let mimeType: String?
 }
 
-/// A complete, transport-neutral record. The unit of synchronization.
-///
-/// `fields` are values explicitly described by the owning Syncable type's
-/// metadata. `unknownFields` are values present on the wire that the local
-/// app version does not recognise — they MUST be carried back into any
-/// outbound write so newer-version data is not silently destroyed by an
-/// older client. See §3.6 of the v2 design.
+/// A complete, transport-neutral record.
 struct PortableRecord: Codable, Equatable {
     let id: SyncRecordID
     let fields: [String: PortableFieldValue]
     let assets: [String: PortableAsset]
 
-    /// Per-type schema version of the writer. Bumped manually in
-    /// SyncTypeMetadata when the type adds fields. Used by readers to know
-    /// "newer / same / older than my local schema".
+    /// Per-type schema version of the writer.
     let schemaVersion: Int
 
-    /// If non-nil, readers whose local version is below this MUST skip
-    /// applying the record to local state (the record stays on the wire,
-    /// no error). Used as an emergency hatch for breaking schema changes.
+    /// If non-nil, readers whose local version is below this must skip applying the record to local state
+    /// (the record stays on the wire, no error).
     let minimumCompatibleVersion: Int?
 
-    /// Fields the local version's metadata did not declare. Carried so a
-    /// write-back round-trip does not destroy them. Empty for records this
-    /// version fully understands.
+    /// Fields the local version's metadata did not declare.
     let unknownFields: [String: PortableFieldValue]
 
-    /// Authoritative wall-clock timestamp used by record-level
-    /// last-write-wins conflict resolution. Should mirror the underlying
-    /// model's `updatedAt` field.
+    /// Authoritative wall-clock timestamp used by record-level last-write-wins conflict resolution.
     let updatedAt: Date
 
     init(
@@ -138,8 +116,7 @@ struct PortableRecord: Codable, Equatable {
     }
 }
 
-/// A batch of records to push (or that arrived from a remote). Used by
-/// `SyncTransport.send` and observation callbacks alike.
+/// A batch of records to push (or that arrived from a remote).
 struct SyncOutboundBatch {
     let records: [PortableRecord]
     let deletes: [SyncRecordID]
@@ -148,14 +125,10 @@ struct SyncOutboundBatch {
 struct SyncInboundBatch {
     let records: [PortableRecord]
     let deletes: [SyncRecordID]
-    /// Origin device id when known (for SyncDevice records, audit trails).
-    /// `nil` for records the transport can't attribute to a specific source.
+    /// Origin device id when known (for SyncDevice records, audit trails). `nil` for records the transport
+    /// cannot attribute to a specific source.
     let sourceDeviceId: String?
-    /// [T-icloud-sync-tier1-cursor-after-apply] Invoked once SyncCore has
-    /// finished applying (or skipping) every record in this batch. The
-    /// transport uses it to advance its fetch cursor only AFTER the data is
-    /// on disk, so a kill mid-apply re-fetches instead of losing the batch.
-    /// Optional so other transports and older call sites are untouched.
+    /// Invoked once SyncCore has finished applying (or skipping) every record in this batch.
     var onApplied: (() -> Void)? = nil
 
     init(records: [PortableRecord], deletes: [SyncRecordID], sourceDeviceId: String?, onApplied: (() -> Void)? = nil) {
@@ -166,8 +139,8 @@ struct SyncInboundBatch {
     }
 }
 
-/// Outcome of sending a single record. `transientFailure` means the caller
-/// must keep the dirty mark and retry; `permanentFailure` means drop.
+/// Outcome of sending a single record. `transientFailure` means the caller must keep the dirty mark and
+/// retry; `permanentFailure` means drop.
 enum SyncOutcome: Equatable {
     case success(SyncRecordID)
     case conflict(SyncRecordID, serverRecord: PortableRecord)

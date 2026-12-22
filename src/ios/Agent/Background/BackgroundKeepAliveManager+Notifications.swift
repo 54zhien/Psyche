@@ -14,12 +14,8 @@ private let logger = AppLogger(category: "BackgroundKeepAlive")
 extension BackgroundKeepAliveManager {
     // MARK: - App Icon Badge
 
-    /// Update the app-icon badge: the live count of running agent sessions
-    /// plus the notifications posted while the user was away (see
-    /// `AppBadge.total`). When the user has turned the task-notifications
-    /// toggle off, running sessions are not counted — Apple HIG treats badge
-    /// as a notification affordance, so it inherits that gate. Coming back
-    /// to the app clears the unseen part (`clearUnseenBadge`).
+    /// Update the app-icon badge: the live count of running agent sessions plus the notifications posted
+    /// while the user was away (see `AppBadge.total`).
     func refreshActiveTaskBadge() {
         refreshActiveTaskBadge(
             sessions: SessionActivityTracker.shared.busySessions,
@@ -37,24 +33,16 @@ extension BackgroundKeepAliveManager {
         }
     }
 
-    // [T-mac-dock-badge] The badge used to be written two ways: this refresh
-    // SET it to the running count, and each notification ADDED one to whatever
-    // the icon showed. The next refresh (any busy-set change) overwrote the
-    // additions, so finished tasks fell off the count. On iPhone the app is
-    // usually suspended right after a task ends, which hid it; on a Mac it keeps
-    // running. One ledger now: the badge is always recomputed from both parts.
 
     static let unseenBadgeKey = "appBadgeUnseenNotificationCount"
 
-    /// Notifications posted while the user was away, not yet seen. Persisted so
-    /// a relaunch in the background does not reset the icon to the running count.
+    /// Notifications posted while the user was away, not yet seen.
     var unseenBadgeCount: Int {
         get { UserDefaults.standard.integer(forKey: Self.unseenBadgeKey) }
         set { UserDefaults.standard.set(newValue, forKey: Self.unseenBadgeKey) }
     }
 
-    /// Count one more notification the user has not seen. Returns the new badge
-    /// total for the notification's `content.badge`.
+    /// Count one more notification the user has not seen.
     @discardableResult
     func noteUnseenNotification() -> Int {
         unseenBadgeCount += 1
@@ -67,7 +55,6 @@ extension BackgroundKeepAliveManager {
     }
 
     /// The user is back in the app: what was posted while away has been seen.
-    /// The running count stays.
     func clearUnseenBadge() {
         if unseenBadgeCount != 0 {
             logger.info("[Badge] user returned -> clearing unseen=\(unseenBadgeCount)")
@@ -78,8 +65,8 @@ extension BackgroundKeepAliveManager {
 
     // MARK: - User Attention (Mac frontmost)
 
-    /// Whether the user is not looking at Psyche — the gate for "tell them when
-    /// it is done" notifications and the badge.
+    /// Whether the user is not looking at Psyche - the gate for "tell them when it is done" notifications
+    /// and the badge.
     var userIsAway: Bool {
         UserAttention.isAway(appState: UIApplication.shared.applicationState,
                              onMac: ProcessInfo.processInfo.isiOSAppOnMac,
@@ -101,8 +88,6 @@ extension BackgroundKeepAliveManager {
         guard frontmost != macAppIsFrontmost else { return }
         macAppIsFrontmost = frontmost
         logger.info("[Badge] mac frontmost=\(frontmost) running=\(SessionActivityTracker.shared.busySessions.count) unseen=\(unseenBadgeCount)")
-        // Coming back to the window is the Mac's "opened the app": scenePhase
-        // never turns .active again there, so PsycheApp's clear does not run.
         if frontmost { clearUnseenBadge() }
     }
 
@@ -111,16 +96,7 @@ extension BackgroundKeepAliveManager {
     /// Notification category for background task completion.
     static let bgTaskCategoryId = "BACKGROUND_TASK"
 
-    /// Post a local notification when a background task completes.
-    /// - Parameters:
-    ///   - sessionTitle: Session/conversation title (shown as notification title)
-    ///   - responseSummary: Truncated assistant response text (shown as notification body)
-    ///   - sessionId: The session ID for tap-to-open navigation
-    ///   - outcome: completed / failed / interrupted (see the method below)
-    /// [T-ios-live-activity-privacy-mode] Content-free notification body:
-    /// "1 task completed · 2m 15s". The duration is appended only when a start
-    /// time is available (a Live Activity run was in flight); otherwise the body
-    /// degrades to just the count, per spec — no extra time tracking is added.
+    /// Post a local notification when a background task completes. - Parameters.
     static func privacyNotificationBody(outcome: BackgroundTurnOutcome, startedAt: Date?) -> String {
         let base: String
         switch outcome {
@@ -142,15 +118,10 @@ extension BackgroundKeepAliveManager {
         return "\(base) · \(formatted)"
     }
 
-    /// - scheduledJobId: [T-sched-notif-in-place] The scheduled task whose firing
-    ///   opened this run, if any: its runs update one notification in place.
-    /// - outcome: [T-bgnotif-outcome] how the turn really ended; an interrupted
-    ///   turn gets ⏸, never ✅.
+    /// scheduledJobId: The scheduled task whose firing opened this run, if any: its runs update one
+    /// notification in place. - outcome: how the turn really ended; an interrupted turn gets ⏸, never ✅.
     func postBackgroundTaskNotification(sessionTitle: String, responseSummary: String, sessionId: String, outcome: BackgroundTurnOutcome = .completed, wasBackground: Bool? = nil, scheduledJobId: String? = nil) {
         guard backgroundNotificationsEnabled else { return }
-        // Use the caller-captured snapshot when available (the async Task in
-        // endBackgroundProcessing may not run until the app is already active).
-        // Fall back to the live check for other call sites.
         let isBackground = wasBackground ?? userIsAway
         guard isBackground else { return }
 
@@ -162,14 +133,10 @@ extension BackgroundKeepAliveManager {
             actions: [],
             intentIdentifiers: []
         )
-        // [T-user-ask] Through the shared registry: a bare set() wipes other features' categories.
         NotificationCategoryCenter.shared.register([category])
 
         let content = UNMutableNotificationContent()
         if liveActivityPrivacyMode {
-            // [T-ios-live-activity-privacy-mode] Neutral report only: no session
-            // title, no reply summary. sessionId stays in userInfo below so the
-            // tap-to-open jump keeps working, and the badge logic is untouched.
             switch outcome {
             case .failed: content.title = AppLocalized("❌ Task failed")
             case .interrupted: content.title = AppLocalized("⏸ Task paused")
@@ -192,7 +159,6 @@ extension BackgroundKeepAliveManager {
         content.sound = .default
         content.categoryIdentifier = Self.bgTaskCategoryId
         content.userInfo = ["sessionId": sessionId]
-        // [T-sched-notif-in-place] A scheduled task's runs share one notification.
         let identifier = BackgroundTaskNotificationID.make(sessionId: sessionId, scheduledJobId: scheduledJobId, now: Date())
         logger.info("[BackgroundNotification] posting notification title=\(content.title.debugDescription) bodyLength=\(content.body.count) sessionId=\(sessionId) id=\(identifier)")
 
@@ -200,8 +166,6 @@ extension BackgroundKeepAliveManager {
             deliverBackgroundTaskNotification(content, identifier: identifier, isNewEntry: true, center: center)
             return
         }
-        // Updating the entry this task already has in Notification Center is not
-        // a new notification: the badge counts it once, not once per run.
         Task { @MainActor in
             let delivered = await center.deliveredNotifications()
             let isNewEntry = !delivered.contains { $0.request.identifier == identifier }
@@ -221,7 +185,7 @@ extension BackgroundKeepAliveManager {
         let request = UNNotificationRequest(
             identifier: identifier,
             content: content,
-            trigger: nil // deliver immediately
+            trigger: nil
         )
         center.add(request) { error in
             if let error {

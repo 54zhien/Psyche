@@ -1,21 +1,6 @@
 //
 //  PsycheLinkResolution.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  psyche:// links inside rendered markdown.
-//
-//  - encodeRawPsycheURL / percentEncodePathSegmentIdempotent repair destinations
-//    the model emitted unencoded (CJK, emoji, fullwidth pipe). Used by the
-//    theme's link path and by ImageAttachment.
-//  - resolvePsycheFileURLForNativeText maps a psyche:// URL to a local file for
-//    the image / video / audio attachments: the active session's folders
-//    first, then the global skills / memory / shared folders. It mirrors
-//    AIChatView's resolver; change both together.
-//
-//  App-layer edge: the resolver reads AIChatViewModel's active session id.
-//  That is the only place the renderer looks up chat state for paths.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -27,11 +12,7 @@ import UIKit
 
 // MARK: - psyche:// URL encoding [T-psyche-url-fullwidth-pipe-ios]
 
-/// Percent-encode the path of a `psyche://` destination that contains raw,
-/// unencoded bytes (e.g. a filename with U+FF5C `｜`, CJK, emoji the LLM emitted
-/// unencoded inside a psyche:// link), returning a parseable URL (or nil if it
-/// still can't be formed). Used by both the link path (SelectableMarkdownTheme)
-/// and the image path (ImageAttachment), so it lives at file scope.
+/// Percent-encode the path of a `psyche://` destination that contains raw, unencoded bytes.
 func encodeRawPsycheURL(_ destination: String) -> URL? {
     let prefix = "psyche://"
     guard destination.hasPrefix(prefix) else { return URL(string: destination) }
@@ -42,11 +23,8 @@ func encodeRawPsycheURL(_ destination: String) -> URL? {
     return URL(string: prefix + encoded)
 }
 
-/// Encode a single path segment idempotently: DECODE any existing percent escapes
-/// first, then re-encode once. Normalizes mixed inputs (partly raw, partly
-/// already-encoded, e.g. `cover%EF%BD%9C某某`) to a single clean encoding instead
-/// of double-encoding the already-escaped bytes (`%EF…`→`%25EF…`). Fully-raw and
-/// fully-encoded inputs both round-trip to the same result.
+/// Encode a single path segment idempotently: DECODE any existing percent escapes first, then re-encode
+/// once.
 func percentEncodePathSegmentIdempotent(_ seg: String) -> String {
     let decoded = seg.removingPercentEncoding ?? seg
     return decoded.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? seg
@@ -55,24 +33,16 @@ func percentEncodePathSegmentIdempotent(_ seg: String) -> String {
 // MARK: - Psyche URL Resolution (bridged from AIChatView)
 
 /// Resolves a `psyche://` URL to a local file URL.
-/// Keeps resolution behavior aligned with AIChatView's psyche resolver.
 func resolvePsycheFileURLForNativeText(url: URL) -> URL? {
     guard url.scheme == "psyche" else { return nil }
     guard let host = url.host else {
         imgLogger.warning("[PsycheImage][Resolve] no host in URL: \(url.absoluteString)")
         return nil
     }
-    // Try the single-decoded subpath first; fall back to a double-decoded
-    // variant when an inline-image link arrives double-encoded. This is the
-    // same tolerant resolution the other 4 psyche:// resolvers already use; this
-    // one (the inline-markdown image resolver) was the remaining single-decode
-    // holdout, so double-encoded non-ASCII inline image names still failed here.
-    // [T-ios-file-preview-stale-cache, completing T-fix-double-encoding 2026-06-01]
     let subPaths = PsycheURLPathDecoding.subPathCandidates(for: url)
     imgLogger.info("[PsycheImage][Resolve] BEGIN url=\(url.absoluteString) host=\(host) subPaths=\(subPaths) activeSession=\(AIChatViewModel.activeSessionId ?? "nil")")
     let fm = FileManager.default
 
-    // Primary: active session persistent storage
     if let sid = AIChatViewModel.activeSessionId {
         for subPath in subPaths {
             let persistURL = AIChatViewModel.psychePersistentBase
@@ -91,7 +61,6 @@ func resolvePsycheFileURLForNativeText(url: URL) -> URL? {
         imgLogger.info("[PsycheImage][Resolve] no active session — skipping session lookup")
     }
 
-    // Global namespaces (not session-scoped)
     if host == "skills" {
         for subPath in subPaths {
             let candidate = AIChatViewModel.psycheSkillsPersistentDir.appendingPathComponent(subPath)
@@ -114,18 +83,6 @@ func resolvePsycheFileURLForNativeText(url: URL) -> URL? {
         }
     }
 
-    // [T-ios-psycheurl-cross-session-isolation] DO NOT scan all session dirs.
-    // This is the main image-render resolve path; the old "scan every session
-    // and return the first same-named file" loop was the same P0 isolation
-    // leak fixed in resolvePsycheFileURL — session B rendering
-    // model-use-zimage-0.jpg would resolve to session A's image. psyche:// is
-    // session-scoped; not-found is the correct result for a cross-session ref.
-    //
-    // The rootfs `/var/psyche/<host>` fallback is kept ONLY for the global,
-    // non-session-scoped namespaces (skills/memory/shared) — for those it just
-    // points at the same global dir the iSH mount binds to. We explicitly
-    // restrict it to those hosts so it can never reach another session's
-    // attachments via whichever session happens to be mounted.
     let globalHosts: Set<String> = ["skills", "memory", "shared"]
     if globalHosts.contains(host) {
         for subPath in subPaths {

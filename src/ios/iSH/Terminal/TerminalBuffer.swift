@@ -1,57 +1,52 @@
 //
 //  TerminalBuffer.swift
-//  PsycheApp
-//
-//  Terminal screen buffer with character grid, scrollback, and cursor management
+//  Psyche
 //
 
 import Foundation
 
-/// Terminal screen buffer managing a character grid with scrollback history
+/// Terminal screen buffer managing a character grid with scrollback history.
 final class TerminalBuffer {
-    /// Number of columns
+    /// Number of columns.
     private(set) var cols: Int
-    /// Number of rows
+    /// Number of rows.
     private(set) var rows: Int
 
-    /// The character grid (rows × cols)
+    /// The character grid (rows × cols).
     var grid: [[TerminalCell]]
 
-    /// Scrollback history (oldest first)
+    /// Scrollback history (oldest first).
     var scrollback: [[TerminalCell]] = []
-    /// Maximum scrollback lines
+    /// Maximum scrollback lines.
     let maxScrollback: Int
 
-    /// Whether scrollback is enabled (disabled for alternate buffer)
+    /// Whether scrollback is enabled (disabled for alternate buffer).
     var scrollbackEnabled: Bool = true
 
-    /// Absolute index of scrollback[0] since the last full clear. Incremented
-    /// whenever a line is trimmed from the front (scrollback overflow). Reset
-    /// to 0 when scrollback is cleared. Renderers use this to detect whether
-    /// their cached prefix is still valid.
+    /// Absolute index of scrollback[0] since the last full clear.
     private(set) var scrollbackHeadIndex: Int = 0
 
     // MARK: - Cursor State
 
-    /// Cursor column (0-based)
+    /// Cursor column (0-based).
     var cursorCol: Int = 0
-    /// Cursor row (0-based)
+    /// Cursor row (0-based).
     var cursorRow: Int = 0
 
-    /// Saved cursor position
+    /// Saved cursor position.
     var savedCursorCol: Int = 0
     var savedCursorRow: Int = 0
     var savedCursorStyle: CursorStyle = CursorStyle()
 
-    /// Whether the cursor is pending a wrap to the next line
-    /// (set when a character is written to the last column)
+    /// Whether the cursor is pending a wrap to the next line (set when a character is written to the last
+    /// column).
     var wrapPending: Bool = false
 
     // MARK: - Scroll Region
 
-    /// Top of scroll region (0-based, inclusive)
+    /// Top of scroll region (0-based, inclusive).
     var scrollTop: Int = 0
-    /// Bottom of scroll region (0-based, inclusive)
+    /// Bottom of scroll region (0-based, inclusive).
     var scrollBottom: Int
 
     // MARK: - Initialization
@@ -68,8 +63,7 @@ final class TerminalBuffer {
         Array(repeating: Array(repeating: TerminalCell.blank, count: cols), count: rows)
     }
 
-    /// Clear scrollback and reset the head index so renderers drop their
-    /// cached prefix. Call this instead of `scrollback.removeAll()` directly.
+    /// Clear scrollback and reset the head index so renderers drop their cached prefix.
     func clearScrollback() {
         scrollback.removeAll()
         scrollbackHeadIndex = 0
@@ -125,11 +119,10 @@ final class TerminalBuffer {
 
     // MARK: - Writing Characters
 
-    /// Write a character at the cursor position with the given style
+    /// Write a character at the cursor position with the given style.
     func writeChar(_ char: Character, style: CursorStyle, autoWrap: Bool) {
         let charWidth = Self.characterWidth(char)
 
-        // Handle wrap-pending state
         if wrapPending {
             if autoWrap {
                 carriageReturn()
@@ -138,24 +131,20 @@ final class TerminalBuffer {
             wrapPending = false
         }
 
-        // For wide characters, check if there's room
         if charWidth == 2 && cursorCol >= cols - 1 {
             if autoWrap {
                 carriageReturn()
                 lineFeed()
                 wrapPending = false
             } else {
-                // Can't fit wide char, write at last col anyway
                 cursorCol = cols - 2
             }
         }
 
-        // Write the cell
         if cursorRow >= 0 && cursorRow < rows && cursorCol >= 0 && cursorCol < cols {
             grid[cursorRow][cursorCol] = style.makeCell(character: char, width: UInt8(charWidth))
 
             if charWidth == 2 && cursorCol + 1 < cols {
-                // Write trailing cell for wide character
                 var trailer = TerminalCell.blank
                 trailer.isWideTrailer = true
                 trailer.foreground = style.foreground
@@ -165,7 +154,6 @@ final class TerminalBuffer {
             }
         }
 
-        // Advance cursor
         cursorCol += charWidth
         if cursorCol >= cols {
             cursorCol = cols - 1
@@ -180,7 +168,7 @@ final class TerminalBuffer {
         wrapPending = false
     }
 
-    /// Line feed: move cursor down, scrolling if at bottom of scroll region
+    /// Line feed: move cursor down, scrolling if at bottom of scroll region.
     func lineFeed() {
         if cursorRow == scrollBottom {
             scrollUp(1)
@@ -190,7 +178,7 @@ final class TerminalBuffer {
         wrapPending = false
     }
 
-    /// Reverse index: move cursor up, scrolling down if at top of scroll region
+    /// Reverse index: move cursor up, scrolling down if at top of scroll region.
     func reverseIndex() {
         if cursorRow == scrollTop {
             scrollDown(1)
@@ -202,7 +190,7 @@ final class TerminalBuffer {
 
     // MARK: - Scrolling
 
-    /// Scroll the scroll region up by n lines (content moves up, new blank lines at bottom)
+    /// Scroll the scroll region up by n lines (content moves up, new blank lines at bottom).
     func scrollUp(_ n: Int) {
         for _ in 0..<n {
             if scrollbackEnabled {
@@ -217,7 +205,7 @@ final class TerminalBuffer {
         }
     }
 
-    /// Scroll the scroll region down by n lines (content moves down, new blank lines at top)
+    /// Scroll the scroll region down by n lines (content moves down, new blank lines at top).
     func scrollDown(_ n: Int) {
         for _ in 0..<n {
             grid.remove(at: scrollBottom)
@@ -227,32 +215,25 @@ final class TerminalBuffer {
 
     // MARK: - Erase Operations
 
-    /// Erase in display
-    /// - mode 0: from cursor to end of display
-    /// - mode 1: from start of display to cursor
-    /// - mode 2: entire display
-    /// - mode 3: entire display + scrollback
+    /// Erase in display - mode 0: from cursor to end of display - mode 1: from start of display to cursor -
+    /// mode 2: entire display - mode 3: entire display + scrollback.
     func eraseInDisplay(_ mode: Int) {
         switch mode {
         case 0:
-            // Cursor to end: clear rest of current line, then all lines below
             eraseInLine(0)
             for r in (cursorRow + 1)..<rows {
                 grid[r] = blankLine()
             }
         case 1:
-            // Start to cursor: clear beginning of current line, then all lines above
             eraseInLine(1)
             for r in 0..<cursorRow {
                 grid[r] = blankLine()
             }
         case 2:
-            // Entire display
             for r in 0..<rows {
                 grid[r] = blankLine()
             }
         case 3:
-            // Entire display + scrollback
             for r in 0..<rows {
                 grid[r] = blankLine()
             }
@@ -263,10 +244,8 @@ final class TerminalBuffer {
         }
     }
 
-    /// Erase in line
-    /// - mode 0: from cursor to end of line
-    /// - mode 1: from start of line to cursor
-    /// - mode 2: entire line
+    /// Erase in line - mode 0: from cursor to end of line - mode 1: from start of line to cursor - mode 2:
+    /// entire line.
     func eraseInLine(_ mode: Int) {
         guard cursorRow >= 0 && cursorRow < rows else { return }
         switch mode {
@@ -285,7 +264,7 @@ final class TerminalBuffer {
         }
     }
 
-    /// Erase n characters from cursor position
+    /// Erase n characters from cursor position.
     func eraseCharacters(_ n: Int) {
         guard cursorRow >= 0 && cursorRow < rows else { return }
         let end = min(cursorCol + n, cols)
@@ -296,7 +275,7 @@ final class TerminalBuffer {
 
     // MARK: - Insert/Delete Lines
 
-    /// Insert n blank lines at cursor row, scrolling down within scroll region
+    /// Insert n blank lines at cursor row, scrolling down within scroll region.
     func insertLines(_ n: Int) {
         guard cursorRow >= scrollTop && cursorRow <= scrollBottom else { return }
         let count = min(n, scrollBottom - cursorRow + 1)
@@ -308,7 +287,7 @@ final class TerminalBuffer {
         }
     }
 
-    /// Delete n lines at cursor row, scrolling up within scroll region
+    /// Delete n lines at cursor row, scrolling up within scroll region.
     func deleteLines(_ n: Int) {
         guard cursorRow >= scrollTop && cursorRow <= scrollBottom else { return }
         let count = min(n, scrollBottom - cursorRow + 1)
@@ -318,7 +297,7 @@ final class TerminalBuffer {
         }
     }
 
-    /// Insert n blank characters at cursor, shifting existing characters right
+    /// Insert n blank characters at cursor, shifting existing characters right.
     func insertCharacters(_ n: Int) {
         guard cursorRow >= 0 && cursorRow < rows else { return }
         let count = min(n, cols - cursorCol)
@@ -328,7 +307,7 @@ final class TerminalBuffer {
         }
     }
 
-    /// Delete n characters at cursor, shifting remaining characters left
+    /// Delete n characters at cursor, shifting remaining characters left.
     func deleteCharacters(_ n: Int) {
         guard cursorRow >= 0 && cursorRow < rows else { return }
         let count = min(n, cols - cursorCol)
@@ -340,7 +319,7 @@ final class TerminalBuffer {
 
     // MARK: - Scroll Region
 
-    /// Set scroll region (1-based top and bottom, as received from CSI)
+    /// Set scroll region (1-based top and bottom, as received from CSI).
     func setScrollRegion(top: Int, bottom: Int) {
         let t = max(0, top - 1)
         let b = min(rows - 1, bottom - 1)
@@ -349,7 +328,7 @@ final class TerminalBuffer {
         scrollBottom = b
     }
 
-    /// Reset scroll region to full screen
+    /// Reset scroll region to full screen.
     func resetScrollRegion() {
         scrollTop = 0
         scrollBottom = rows - 1
@@ -357,14 +336,12 @@ final class TerminalBuffer {
 
     // MARK: - Resize
 
-    /// Resize the buffer, preserving as much content as possible
+    /// Resize the buffer, preserving as much content as possible.
     func resize(newCols: Int, newRows: Int) {
         guard newCols > 0 && newRows > 0 else { return }
 
-        // Create new grid
         var newGrid = Self.makeGrid(cols: newCols, rows: newRows)
 
-        // Copy existing content
         let copyRows = min(rows, newRows)
         let copyCols = min(cols, newCols)
         for r in 0..<copyRows {
@@ -385,7 +362,7 @@ final class TerminalBuffer {
 
     // MARK: - Tab Stops
 
-    /// Move cursor to next tab stop (every 8 columns)
+    /// Move cursor to next tab stop (every 8 columns).
     func tabForward() {
         let nextTab = ((cursorCol / 8) + 1) * 8
         cursorCol = min(nextTab, cols - 1)
@@ -406,109 +383,104 @@ final class TerminalBuffer {
         max(0, min(r, rows - 1))
     }
 
-    /// Determine character display width (1 for most, 2 for CJK/emoji fullwidth)
+    /// Determine character display width (1 for most, 2 for CJK/emoji fullwidth).
     static func characterWidth(_ char: Character) -> Int {
         guard let scalar = char.unicodeScalars.first else { return 1 }
         let v = scalar.value
 
-        // Emoji: multi-scalar sequences (ZWJ, skin tone, etc.) are always wide
         if char.unicodeScalars.count > 1 {
-            // Check if it's an emoji presentation (has VS16 or ZWJ)
             for s in char.unicodeScalars {
-                if s.value == 0xFE0F || // Variation Selector-16 (emoji presentation)
-                   s.value == 0x200D {   // Zero Width Joiner
+                if s.value == 0xFE0F ||
+                   s.value == 0x200D {
                     return 2
                 }
             }
-            // Multi-scalar characters in emoji ranges are wide
             if v >= 0x1F000 {
                 return 2
             }
         }
 
-        // Emoji ranges (single codepoint emoji are also width 2)
-        if (v >= 0x231A && v <= 0x231B) ||     // Watch, Hourglass
-           (v >= 0x23E9 && v <= 0x23F3) ||     // Playback symbols
-           v == 0x23F0 ||                       // Alarm clock
-           v == 0x23F3 ||                       // Hourglass flowing
-           (v >= 0x25AA && v <= 0x25AB) ||     // Small squares
-           v == 0x25B6 || v == 0x25C0 ||       // Play buttons
-           (v >= 0x25FB && v <= 0x25FE) ||     // Medium squares
-           (v >= 0x2600 && v <= 0x2604) ||     // Sun, Cloud, etc.
-           v == 0x260E || v == 0x2611 ||       // Phone, Checkbox
-           (v >= 0x2614 && v <= 0x2615) ||     // Umbrella, Hot beverage
-           v == 0x2618 ||                       // Shamrock
-           v == 0x261D ||                       // Index pointing up
-           v == 0x2620 ||                       // Skull and crossbones
-           (v >= 0x2622 && v <= 0x2623) ||     // Radioactive, Biohazard
-           v == 0x2626 || v == 0x262A ||       // Orthodox cross, Star and crescent
-           (v >= 0x262E && v <= 0x262F) ||     // Peace, Yin yang
-           (v >= 0x2638 && v <= 0x263A) ||     // Wheel of dharma, Smiley
-           v == 0x2640 || v == 0x2642 ||       // Female, Male signs
-           (v >= 0x2648 && v <= 0x2653) ||     // Zodiac signs
-           (v >= 0x265F && v <= 0x2660) ||     // Chess
-           v == 0x2663 || v == 0x2665 ||       // Club, Heart
-           v == 0x2666 || v == 0x2668 ||       // Diamond, Hot springs
-           v == 0x267B || v == 0x267E ||       // Recycle, Infinity
-           v == 0x267F ||                       // Wheelchair
-           (v >= 0x2692 && v <= 0x2697) ||     // Tools
-           v == 0x2699 || v == 0x269B ||       // Gear, Atom
-           v == 0x269C ||                       // Fleur-de-lis
-           (v >= 0x26A0 && v <= 0x26A1) ||     // Warning, Zap
-           (v >= 0x26AA && v <= 0x26AB) ||     // Circles
-           (v >= 0x26B0 && v <= 0x26B1) ||     // Coffin, Urn
-           (v >= 0x26BD && v <= 0x26BE) ||     // Soccer, Baseball
-           (v >= 0x26C4 && v <= 0x26C5) ||     // Snowman, Sun behind cloud
-           v == 0x26CE || v == 0x26CF ||       // Ophiuchus, Pick
-           v == 0x26D1 ||                       // Helmet
-           (v >= 0x26D3 && v <= 0x26D4) ||     // Chains, No entry
-           (v >= 0x26E9 && v <= 0x26EA) ||     // Shinto shrine, Church
-           (v >= 0x26F0 && v <= 0x26F5) ||     // Mountain, Sailboat
-           (v >= 0x26F7 && v <= 0x26FA) ||     // Skier, Tent
-           v == 0x26FD ||                       // Fuel pump
-           (v >= 0x2702 && v <= 0x2705) ||     // Scissors, Check mark
-           (v >= 0x2708 && v <= 0x270D) ||     // Airplane, Writing hand
-           v == 0x270F ||                       // Pencil
-           v == 0x2712 ||                       // Black nib
-           v == 0x2714 || v == 0x2716 ||       // Check, Cross marks
-           v == 0x271D ||                       // Latin cross
-           v == 0x2721 ||                       // Star of David
-           v == 0x2728 ||                       // Sparkles
-           (v >= 0x2733 && v <= 0x2734) ||     // Eight-spoked asterisks
-           v == 0x2744 || v == 0x2747 ||       // Snowflake, Sparkle
-           v == 0x274C || v == 0x274E ||       // Cross marks
-           (v >= 0x2753 && v <= 0x2755) ||     // Question marks
-           v == 0x2757 ||                       // Exclamation
-           (v >= 0x2763 && v <= 0x2764) ||     // Heart exclamation, Heart
-           (v >= 0x2795 && v <= 0x2797) ||     // Plus, Minus, Division
-           v == 0x27A1 || v == 0x27B0 ||       // Arrow, Curly loop
-           v == 0x27BF ||                       // Double curly loop
-           (v >= 0x2934 && v <= 0x2935) ||     // Arrows
-           (v >= 0x2B05 && v <= 0x2B07) ||     // Arrows
-           (v >= 0x2B1B && v <= 0x2B1C) ||     // Squares
-           v == 0x2B50 || v == 0x2B55 ||       // Star, Circle
-           v == 0x3030 || v == 0x303D ||       // Wavy dash, Part alternation
-           v == 0x3297 || v == 0x3299 ||       // Circled ideographs
-           (v >= 0x1F000 && v <= 0x1FAFF) ||   // All emoji blocks (Mahjong through Symbols Extended-A)
-           (v >= 0xE0020 && v <= 0xE007F) {    // Tags (flag sequences)
+        if (v >= 0x231A && v <= 0x231B) ||
+           (v >= 0x23E9 && v <= 0x23F3) ||
+           v == 0x23F0 ||
+           v == 0x23F3 ||
+           (v >= 0x25AA && v <= 0x25AB) ||
+           v == 0x25B6 || v == 0x25C0 ||
+           (v >= 0x25FB && v <= 0x25FE) ||
+           (v >= 0x2600 && v <= 0x2604) ||
+           v == 0x260E || v == 0x2611 ||
+           (v >= 0x2614 && v <= 0x2615) ||
+           v == 0x2618 ||
+           v == 0x261D ||
+           v == 0x2620 ||
+           (v >= 0x2622 && v <= 0x2623) ||
+           v == 0x2626 || v == 0x262A ||
+           (v >= 0x262E && v <= 0x262F) ||
+           (v >= 0x2638 && v <= 0x263A) ||
+           v == 0x2640 || v == 0x2642 ||
+           (v >= 0x2648 && v <= 0x2653) ||
+           (v >= 0x265F && v <= 0x2660) ||
+           v == 0x2663 || v == 0x2665 ||
+           v == 0x2666 || v == 0x2668 ||
+           v == 0x267B || v == 0x267E ||
+           v == 0x267F ||
+           (v >= 0x2692 && v <= 0x2697) ||
+           v == 0x2699 || v == 0x269B ||
+           v == 0x269C ||
+           (v >= 0x26A0 && v <= 0x26A1) ||
+           (v >= 0x26AA && v <= 0x26AB) ||
+           (v >= 0x26B0 && v <= 0x26B1) ||
+           (v >= 0x26BD && v <= 0x26BE) ||
+           (v >= 0x26C4 && v <= 0x26C5) ||
+           v == 0x26CE || v == 0x26CF ||
+           v == 0x26D1 ||
+           (v >= 0x26D3 && v <= 0x26D4) ||
+           (v >= 0x26E9 && v <= 0x26EA) ||
+           (v >= 0x26F0 && v <= 0x26F5) ||
+           (v >= 0x26F7 && v <= 0x26FA) ||
+           v == 0x26FD ||
+           (v >= 0x2702 && v <= 0x2705) ||
+           (v >= 0x2708 && v <= 0x270D) ||
+           v == 0x270F ||
+           v == 0x2712 ||
+           v == 0x2714 || v == 0x2716 ||
+           v == 0x271D ||
+           v == 0x2721 ||
+           v == 0x2728 ||
+           (v >= 0x2733 && v <= 0x2734) ||
+           v == 0x2744 || v == 0x2747 ||
+           v == 0x274C || v == 0x274E ||
+           (v >= 0x2753 && v <= 0x2755) ||
+           v == 0x2757 ||
+           (v >= 0x2763 && v <= 0x2764) ||
+           (v >= 0x2795 && v <= 0x2797) ||
+           v == 0x27A1 || v == 0x27B0 ||
+           v == 0x27BF ||
+           (v >= 0x2934 && v <= 0x2935) ||
+           (v >= 0x2B05 && v <= 0x2B07) ||
+           (v >= 0x2B1B && v <= 0x2B1C) ||
+           v == 0x2B50 || v == 0x2B55 ||
+           v == 0x3030 || v == 0x303D ||
+           v == 0x3297 || v == 0x3299 ||
+           (v >= 0x1F000 && v <= 0x1FAFF) ||
+           (v >= 0xE0020 && v <= 0xE007F) {
             return 2
         }
 
-        // Common CJK ranges
-        if (v >= 0x1100 && v <= 0x115F) ||    // Hangul Jamo
-           v == 0x2329 || v == 0x232A ||       // Angle brackets
-           (v >= 0x2E80 && v <= 0x303E) ||     // CJK Radicals
-           (v >= 0x3040 && v <= 0x33BF) ||     // Japanese
-           (v >= 0x3400 && v <= 0x4DBF) ||     // CJK Unified Extension A
-           (v >= 0x4E00 && v <= 0x9FFF) ||     // CJK Unified
-           (v >= 0xA000 && v <= 0xA4CF) ||     // Yi
-           (v >= 0xAC00 && v <= 0xD7AF) ||     // Hangul Syllables
-           (v >= 0xF900 && v <= 0xFAFF) ||     // CJK Compatibility
-           (v >= 0xFE10 && v <= 0xFE6F) ||     // CJK Forms
-           (v >= 0xFF01 && v <= 0xFF60) ||     // Fullwidth Forms
-           (v >= 0xFFE0 && v <= 0xFFE6) ||     // Fullwidth Signs
-           (v >= 0x20000 && v <= 0x2FFFF) ||   // CJK Extension B+
-           (v >= 0x30000 && v <= 0x3FFFF) {    // CJK Extension G+
+        if (v >= 0x1100 && v <= 0x115F) ||
+           v == 0x2329 || v == 0x232A ||
+           (v >= 0x2E80 && v <= 0x303E) ||
+           (v >= 0x3040 && v <= 0x33BF) ||
+           (v >= 0x3400 && v <= 0x4DBF) ||
+           (v >= 0x4E00 && v <= 0x9FFF) ||
+           (v >= 0xA000 && v <= 0xA4CF) ||
+           (v >= 0xAC00 && v <= 0xD7AF) ||
+           (v >= 0xF900 && v <= 0xFAFF) ||
+           (v >= 0xFE10 && v <= 0xFE6F) ||
+           (v >= 0xFF01 && v <= 0xFF60) ||
+           (v >= 0xFFE0 && v <= 0xFFE6) ||
+           (v >= 0x20000 && v <= 0x2FFFF) ||
+           (v >= 0x30000 && v <= 0x3FFFF) {
             return 2
         }
         return 1

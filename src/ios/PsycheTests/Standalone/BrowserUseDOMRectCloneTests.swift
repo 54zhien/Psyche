@@ -1,29 +1,16 @@
-// Regression test for [T-ios-browseruse-domrect-clone] — a value RETURNED by an
-// `execute_js` script must survive WebKit's structured clone across the
-// WebContent→UI IPC boundary.
 //
-// Six crash reports segfault in `WebCore::CloneDeserializer::readDOMRect` while
-// decoding such a return value. On a current (fixed) WebKit the same value does
-// not crash but deserializes to nil — so the bug is observable here as silent
-// DATA LOSS, which is what these tests assert against. That makes the test
-// meaningful on any machine, instead of only on the WebKit versions that crash.
+//  BrowserUseDOMRectCloneTests.swift
+//  Psyche
 //
-// Standalone (`swift BrowserUseDOMRectCloneTests.swift`) because the PsycheTests
-// target has a pre-existing compile break — same rationale and directory as
-// RestoreSymlinkContainmentTests / BackupZipContainmentTests.
-//
-// The wrapper is EXTRACTED FROM THE SHIPPING SOURCE at runtime rather than
-// copied here, so this test cannot silently drift from the code it covers.
 
 import WebKit
 import Foundation
 
 let sourcePath: String = {
-    // …/src/ios/PsycheTests/Standalone/thisfile.swift → …/src/ios/Agent/BrowserUse/…
     let here = URL(fileURLWithPath: #filePath)
-    return here.deletingLastPathComponent()      // Standalone
-        .deletingLastPathComponent()             // PsycheTests
-        .deletingLastPathComponent()             // ios
+    return here.deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
         .appendingPathComponent("Agent/BrowserUse/BrowserUseManager+InputAndEval.swift").path
 }()
 

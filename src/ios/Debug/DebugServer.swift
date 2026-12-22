@@ -44,7 +44,6 @@ final class DebugServer: @unchecked Sendable {
         self.listenSocket = fd
         print("[DebugServer] Listening on http://0.0.0.0:\(port)")
 
-        // Initialize inspector + RPC on main actor, then start accept loop
         Task { @MainActor in
             let inspector = DebugViewInspector()
             self.rpc = DebugJSONRPC(inspector: inspector)
@@ -62,25 +61,7 @@ final class DebugServer: @unchecked Sendable {
         }
     }
 
-    /// [T-ios-debug-server-background-restart] iOS may suspend the app for
-    /// long enough that the kernel tears down the listen socket's queue: the
-    /// accept loop keeps running but no new TCP connection ever lands, so
-    /// after a long-background → foreground cycle :8321 looks "up" from the
-    /// app side but is dead to clients. Call this from scenePhase.active.
-    ///
-    /// First attempt (b86c347e) tried a TCP "probe" via non-blocking
-    /// connect() to 127.0.0.1:<port>. It MISLED us: BSD-side connect()
-    /// completes the TCP three-way handshake into the kernel's listen backlog
-    /// even when the userspace accept thread is dead (no one will ever drain
-    /// the connection from the queue, but connect() doesn't know that), so the
-    /// probe reported "healthy" while the server was effectively dead.
-    ///
-    /// Replace the probe with an unconditional teardown + re-bind. SO_REUSEADDR
-    /// was set on the original bind so re-binding succeeds immediately; the old
-    /// accept thread receives EBADF on its blocked accept() (close-then-listen)
-    /// and the EBADF branch in acceptLoop already breaks cleanly. Total cost is
-    /// ~ms on the foreground transition — cheaper than risking a "dead but
-    /// looks alive" socket again.
+    /// iOS may suspend the app for long enough that the kernel tears down the listen socket's queue.
     func restartIfDead(port: UInt16 = 8321) {
         if listenSocket >= 0 {
             print("[DebugServer] foreground transition — rebuilding listener on :\(port)")
@@ -107,28 +88,16 @@ final class DebugServer: @unchecked Sendable {
             if clientFd < 0 {
                 if stopped { break }
                 let err = errno
-                // Permanent socket failures: listenSocket is unusable and
-                // accept() will keep returning -1 immediately, pegging this
-                // worker thread at 100% CPU and overheating the device.
-                // Exit the loop instead of spinning.
                 if err == EBADF || err == EINVAL || err == ENOTSOCK {
                     print("[DebugServer] accept fatal errno=\(err), stopping accept loop")
                     break
                 }
-                // Transient errors (e.g. ECONNABORTED): short sleep so a
-                // sustained error stream doesn't busy-spin. EINTR is normal
-                // signal interruption and retries immediately.
                 if err != EINTR {
-                    usleep(50_000) // 50ms
+                    usleep(50_000)
                 }
                 continue
             }
-            // Hand off to a Task — never block GCD workers while awaiting
-            // an async RPC, or the global pool will saturate after a handful
-            // of in-flight requests and new connections will stop dispatching.
             let fd = clientFd
-            // Loopback peers (127.0.0.0/8) are USB/iproxy or on-device callers;
-            // pairing's plain-grant mode is restricted to them.
             let peerIsLoopback = (clientAddr.sin_addr.s_addr.bigEndian >> 24) == 127
             Task.detached { [weak self] in
                 await self?.handleConnection(fd, peerIsLoopback: peerIsLoopback)
@@ -137,7 +106,6 @@ final class DebugServer: @unchecked Sendable {
     }
 
     private func handleConnection(_ fd: Int32, peerIsLoopback: Bool) async {
-        // Move the blocking BSD-socket read off the calling thread.
         let parsed: (method: String, path: String, accept: String, body: String)? = await Task.detached { [weak self] in
             self?.readHTTPRequest(fd)
         }.value
@@ -159,25 +127,17 @@ final class DebugServer: @unchecked Sendable {
             """
         }
 
-        // Unauthenticated capability discovery — lets clients detect the
-        // required transport before sending anything sensitive.
         if method == "GET" && path == "/schema" {
             sendResponse(fd, status: "200 OK", body: schemaJSON())
             close(fd)
             return
         }
 
-        // Unauthenticated onboarding: serve the debug-server skill (protocol
-        // manual + reference clients) so a client that doesn't yet know the
-        // v1 envelope can fetch, read, and implement it. No secrets here —
-        // just documentation and example code baked in at build time.
         if method == "GET" {
             let wantsHuman = accept.contains("text/html") || accept.contains("text/markdown") || accept.contains("text/plain")
             switch path {
             case "/", "/skill", "/skill/":
                 if path == "/" && !wantsHuman {
-                    // Bare `GET /` from a tool defaults to the machine schema,
-                    // preserving prior behavior; browsers get the skill.
                     sendResponse(fd, status: "200 OK", body: schemaJSON())
                 } else {
                     sendSkill(fd, wantsHuman: wantsHuman)
@@ -227,8 +187,6 @@ final class DebugServer: @unchecked Sendable {
             return
         }
 
-        // Envelope requests are handled regardless of the auth switch so
-        // migrated clients keep working even while legacy mode is allowed.
         let bodyObj = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
         if let obj = bodyObj, DebugAuthenticator.looksLikeEnvelope(obj) {
             do {
@@ -246,7 +204,6 @@ final class DebugServer: @unchecked Sendable {
             return
         }
 
-        // Plain JSON-RPC: allowed only while the auth switch is off.
         guard !auth.authRequired else {
             sendResponse(fd, status: "401 Unauthorized",
                          body: DebugAuthenticator.authErrorJSON("auth_required", "Pair via /pair and use the encrypted envelope"))
@@ -263,7 +220,6 @@ final class DebugServer: @unchecked Sendable {
         var headerData = Data()
         var buffer = [UInt8](repeating: 0, count: 1)
 
-        // Read until we find \r\n\r\n (end of headers)
         while headerData.count < 16384 {
             let n = read(fd, &buffer, 1)
             guard n == 1 else { return nil }
@@ -285,10 +241,8 @@ final class DebugServer: @unchecked Sendable {
         let parts = firstLine.split(separator: " ")
         guard parts.count >= 2 else { return nil }
         let method = String(parts[0])
-        // Path only — strip any query string.
         let path = String(parts[1].split(separator: "?")[0])
 
-        // Parse Content-Length and Accept
         var contentLength = 0
         var accept = ""
         for line in headerString.split(separator: "\r\n") {
@@ -301,7 +255,6 @@ final class DebugServer: @unchecked Sendable {
             }
         }
 
-        // Read body
         var body = ""
         if contentLength > 0 {
             var bodyBuffer = [UInt8](repeating: 0, count: contentLength)
@@ -320,10 +273,6 @@ final class DebugServer: @unchecked Sendable {
     }
 
     private func sendResponse(_ fd: Int32, status: String, body: String, contentType: String = "application/json") {
-        // Write header (ASCII) and body (UTF-8) separately: withCString/strlen
-        // would truncate a body containing embedded NULs and mis-measure
-        // multibyte UTF-8. The skill markdown is large and non-ASCII, so send
-        // the exact byte count.
         let bodyBytes = Array(body.utf8)
         let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyBytes.count)\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
         var out = Array(header.utf8)
@@ -346,7 +295,6 @@ final class DebugServer: @unchecked Sendable {
     }
 
     /// GET / and /skill: the protocol manual + the three clients inlined.
-    /// Human clients get raw markdown; tools get JSON {skill, clients:{…}}.
     private func sendSkill(_ fd: Int32, wantsHuman: Bool) {
         let skill = decodeSkillB64(DebugSkillGenerated.skillMarkdownB64)
         guard !skill.isEmpty else {

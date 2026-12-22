@@ -1,26 +1,8 @@
-// Tests for [T-codex-gpt-image25-variants] — round-2 item M21, iOS half
-// (the twin of Android's CodexImageModelTest).
 //
-// The Codex OAuth image path posts to chatgpt.com/backend-api/codex/responses
-// with a built-in `image_generation` tool. Two different model ids live in that
-// body and must never be conflated:
+//  CodexImageToolModelFieldTests.swift
+//  Psyche
 //
-//   body["model"]      — the Codex TEXT model that drives the tool (gpt-5.5, …)
-//   tools[0]["model"]  — the IMAGE model the tool should run
-//
-// Writing the image id into `body["model"]` would 400. And the tool object is
-// named only for the 2.5 variants: `gpt-image-2` predates the field and is
-// served by the backend default, so it stays bare and that shipped path keeps a
-// byte-identical body.
-//
-// Ports:
-//   LLMModel.codexImageToolNeedsExplicitModel / allCodexOAuthImageModelIDs
-//                                        — LLMTypes.swift ~L468-478
-//   the tool-object builder in generateImageViaCodexResponses
-//                                        — OpenAIProvider.swift ~L2061-2085
-//   the routing gate                     — ModelUseOffloadBridge.swift ~L588
-//
-// Standalone (`swift CodexImageToolModelFieldTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -52,13 +34,12 @@ let gptImage25Sunburst = "gpt-image-2.5-sunburst"
 let gptImage25Flare = "gpt-image-2.5-flare"
 let allCodexOAuthImageModelIDs: Set<String> = [gptImage2, gptImage25Sunburst, gptImage25Flare]
 
-/// LLMModel.codexImageToolNeedsExplicitModel — an exact-id match, not a prefix.
+/// LLMModel.codexImageToolNeedsExplicitModel - an exact-id match, not a prefix.
 func codexImageToolNeedsExplicitModel(_ modelId: String) -> Bool {
     modelId == gptImage25Sunburst || modelId == gptImage25Flare
 }
 
-/// The two model-carrying fields of the Codex image request, as the builder
-/// writes them.
+/// The two model-carrying fields of the Codex image request, as the builder writes them.
 func codexImageBody(boundModelId: String, topLevelModel: String?, imageModel: String?) -> [String: Any] {
     let resolvedImageModel = imageModel ?? boundModelId
     var imageTool: [String: Any] = ["type": "image_generation"]
@@ -84,16 +65,12 @@ do {
     check("gpt-image-2.5-sunburst → needs an explicit model", codexImageToolNeedsExplicitModel(gptImage25Sunburst))
     check("gpt-image-2.5-flare → needs an explicit model", codexImageToolNeedsExplicitModel(gptImage25Flare))
     check("gpt-image-2 (the base) → does NOT", !codexImageToolNeedsExplicitModel(gptImage2))
-    // Exact match, deliberately: a prefix or `contains` test would sweep in ids
-    // the backend has never been probed with.
     check("gpt-image-2.5 (bare, no variant) → no", !codexImageToolNeedsExplicitModel("gpt-image-2.5"))
     check("gpt-image-2.5-sunburst-preview → no (not a probed id)", !codexImageToolNeedsExplicitModel("gpt-image-2.5-sunburst-preview"))
     check("GPT-Image-2.5-Sunburst (case) → no (ids are compared verbatim)", !codexImageToolNeedsExplicitModel("GPT-Image-2.5-Sunburst"))
     check("gpt-image-3 (future) → no", !codexImageToolNeedsExplicitModel("gpt-image-3"))
     check("a Codex text model → no", !codexImageToolNeedsExplicitModel("gpt-5.5"))
     check("empty id → no", !codexImageToolNeedsExplicitModel(""))
-    // Every id the predicate claims must also be routable to this path at all,
-    // or the tool object would be built for a model that never gets there.
     check("every needs-explicit id is in allCodexOAuthImageModelIDs",
           allCodexOAuthImageModelIDs.filter(codexImageToolNeedsExplicitModel) == [gptImage25Sunburst, gptImage25Flare].reduce(into: Set<String>()) { $0.insert($1) })
     checkEq("the routing set is exactly the three image models", allCodexOAuthImageModelIDs.sorted(), [gptImage2, gptImage25Flare, gptImage25Sunburst].sorted())
@@ -117,15 +94,11 @@ do {
     check("…no \"model\" key at all, not an empty string", ((base["tools"] as! [[String: Any]])[0]["model"]) == nil)
     checkEq("…and its body[\"model\"] is still the text driver", base["model"] as? String, "gpt-5.5")
 
-    // imageModel defaults to the provider's bound entry, so an older caller that
-    // does not pass it produces the same body.
     let defaulted = codexImageBody(boundModelId: gptImage25Flare, topLevelModel: "gpt-5.5", imageModel: nil)
     checkEq("imageModel nil falls back to the bound model id", json(defaulted["tools"]!), #"[{"model":"gpt-image-2.5-flare","type":"image_generation"}]"#)
     let defaultedBase = codexImageBody(boundModelId: gptImage2, topLevelModel: nil, imageModel: nil)
     checkEq("both nil on gpt-image-2: bare tool, model = the bound id", json(defaultedBase), #"{"model":"gpt-image-2","reasoning":{"effort":"low"},"store":false,"tool_choice":"auto","tools":[{"type":"image_generation"}]}"#)
 
-    // The rest of the fingerprint is fixed for every variant — it is part of the
-    // codex_cli shape and must not vary with the image model.
     for m in [gptImage2, gptImage25Sunburst, gptImage25Flare] {
         let b = codexImageBody(boundModelId: m, topLevelModel: "gpt-5.5", imageModel: m)
         check("\(m): reasoning effort low", json(b["reasoning"]!) == #"{"effort":"low"}"#)

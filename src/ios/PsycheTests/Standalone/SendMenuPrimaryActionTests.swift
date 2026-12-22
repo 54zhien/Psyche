@@ -1,22 +1,12 @@
-// [T-send-menu-stale-primary-action] On iOS 16-18 tapping Send did nothing.
 //
-// The send button became `Menu(primaryAction:)` for the long-press Return-mode
-// menu. On iOS 16-18 the Menu keeps the primaryAction closure from its FIRST
-// render. That render has an empty composer, so `{ if canSend { onSend() } }`
-// captured canSend == false for good: the button turned black once text was
-// typed, but every tap was dropped. (iOS 26 refreshes the closure, which is why
-// it only showed on older systems.) A live action box alone did NOT fix it on
-// iOS 16.1: the Menu's tap never reached the action at all. So below iOS 26 the
-// control is a plain Button (tap) + .contextMenu (long-press); iOS 26 keeps the
-// Liquid Glass Menu, calling through a class box every render refreshes.
+//  SendMenuPrimaryActionTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift SendMenuPrimaryActionTests.swift`
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

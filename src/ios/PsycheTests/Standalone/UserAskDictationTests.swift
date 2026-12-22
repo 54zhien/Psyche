@@ -1,20 +1,4 @@
 #!/usr/bin/env swift
-// [T-user-ask-dictation-double] Dictating in the user_ask answer sheet
-// ("Your answer" / note / cancel reason) must not run two dictation stacks.
-//
-// Field report (screenshot): after tapping Dictate the sheet showed "Stop
-// dictation" while the system keyboard stayed up with its own mic usable -
-// the sheet started SpeechRecognitionManager under a TextField that kept
-// first responder. The fix reuses the chat composer's voice input
-// (InlineVoiceInputView + VoiceInputViewModel) in the composer's order:
-// drop the keyboard, then voice mode.
-//
-//   [1] shouldClose (shipping code): the sheet closes - releasing the mic -
-//       once its question is settled or the wizard moved on
-//   [2] source guards: reuse, keyboard-first order, teardown on every exit,
-//       draft saving, notification Other… path untouched
-//
-// Run: swift UserAskDictationTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -128,7 +112,6 @@ if let enter = between(sheet, "private func enterVoice() {", "\n    }\n") {
 } else {
     check("enterVoice found", false)
 }
-// [T-user-ask-dictation-below] The text box stays; the panel sits under the button.
 check("the text box is always there; while dictating it takes no taps or focus",
       sheet.contains("TextField(\"\", text: $text, axis: .vertical)")
       && !sheet.contains("} else {\n                    // Grows with the text")
@@ -158,7 +141,6 @@ check("the presenter dismisses only its own sheet, at most once",
       && !presenter.contains("top.dismiss("))
 check("the panel itself still releases the mic when it goes away",
       source("Views/Chat/Voice/InlineVoiceInputView.swift").contains("viewModel.stopListening()\n        }"))
-// [T-user-ask-dictation-style] dictating keeps the text state's look
 check("style: the sheet has ONE (full-height) detent - no drop to the translucent medium detent",
       presenter.contains("sheet.detents = [.large()]") && !presenter.contains(".medium()"))
 check("style: an explicit opaque sheet background in both input modes",

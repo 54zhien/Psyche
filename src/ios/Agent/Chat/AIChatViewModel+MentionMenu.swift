@@ -2,16 +2,12 @@ import Foundation
 
 // MARK: - File Mention (`@`) Menu
 
-/// Diagnostic logger for the `@` file-mention picker. Category is fixed so
-/// users can grep `[MentionPicker]` in shared logs to reconstruct a stuck-
-/// picker incident. See T-ios-mention-list-stuck-diag.
+/// Diagnostic logger for the `@` file-mention picker.
 private let mentionPickerLogger = AppLogger(category: "MentionPicker")
 
 extension AIChatViewModel {
 
-    /// Rows to render in the menu. Recomputed on each access so that
-    /// `FileMentionIndex.entries` / `mentionFilter` changes propagate without
-    /// extra plumbing.
+    /// Rows to render in the menu.
     var filteredMentionEntries: [FileMentionEntry] {
         let f = mentionFilter
         let result = FileMentionIndex.shared.matches(for: f)
@@ -22,10 +18,8 @@ extension AIChatViewModel {
         return result
     }
 
-    /// Called from `inputText.didSet` and `inputCaret.didSet`. Detects whether
-    /// the caret is inside an `@<token>` and toggles the menu accordingly.
+    /// Called from `inputText.didSet` and `inputCaret.didSet`.
     func updateMentionMenuState() {
-        // Never show alongside the slash menu.
         if showSlashMenu {
             if showMentionMenu {
                 mentionPickerLogger.info("[MentionPicker] event=dismiss reason=slashMenuOpen show=true→false")
@@ -37,18 +31,14 @@ extension AIChatViewModel {
         let nsText = text as NSString
         let caret = max(0, min(inputCaret, nsText.length))
 
-        // Walk backwards from caret to find a `@`. Bail on whitespace/newline.
         var anchor = -1
         var idx = caret
         while idx > 0 {
             let prev = idx - 1
             let ch = nsText.character(at: prev)
             let scalar = UnicodeScalar(ch)
-            // Stop on whitespace / newline — the token ends there.
             if let s = scalar, CharacterSet.whitespacesAndNewlines.contains(s) { break }
             if ch == UInt16(UnicodeScalar("@").value) {
-                // Require `@` to be at start of text or preceded by whitespace,
-                // so email-like "foo@bar" doesn't pop the menu.
                 if prev == 0 {
                     anchor = prev
                 } else {
@@ -63,14 +53,6 @@ extension AIChatViewModel {
         }
 
         guard anchor >= 0 else {
-            // Logging the "text has @ but no anchor found" branch is
-            // diagnostically useful for the "why didn't the menu open"
-            // report, but if it fires on every keystroke for a message
-            // that already contains `@` somewhere it'll spam the log
-            // ring. Emit ONLY on the transition `show=true → no anchor`
-            // (which is the dismiss path) plus a rare-event sampling
-            // when text has `@` but show was already false. Most
-            // keystrokes that hit this branch are no-ops.
             if showMentionMenu {
                 let preview = String(inputText.prefix(60))
                 mentionPickerLogger.info("[MentionPicker] event=dismiss reason=caretLeftAnchor inputLen=\(nsText.length) caretPos=\(caret) textPrefix=\"\(preview)\"")
@@ -78,31 +60,13 @@ extension AIChatViewModel {
             }
             return
         }
-        // Filter = substring between `@` and caret.
         let filterRange = NSRange(location: anchor + 1, length: caret - (anchor + 1))
         let filter = nsText.substring(with: filterRange)
 
         mentionAnchor = anchor
         mentionFilter = filter
         if !showMentionMenu {
-            // Pre-select the first row so a hardware-keyboard user can hit
-            // Return immediately to insert the top match. The selection
-            // also tells the UI which row to highlight on open. Up/Down
-            // arrows then walk through the list as expected.
             mentionSelectedIndex = 0
-            // Defer `showMentionMenu = true` until scanning either finishes
-            // OR a short grace window elapses. Otherwise the popup's
-            // entrance transition (0.18s) runs concurrently with the
-            // entries refilling, producing a visual mismatch where the
-            // rows pop into position while the card is still mid-slide
-            // ("text first, card catches up" feel reported by user).
-            //
-            // Path:
-            //   - cache fresh + entries non-empty → show immediately
-            //   - otherwise → kick off refresh, then show:
-            //       * as soon as scan finishes, OR
-            //       * after a 250ms grace timeout if scan is slow (so
-            //         the user still gets feedback)
             let index = FileMentionIndex.shared
             let entriesCount = index.entries.count
             let isScanning = index.isScanning
@@ -118,7 +82,6 @@ extension AIChatViewModel {
                     let deferredAnchor = anchor
                     Task { @MainActor [weak self] in
                         guard let self else { return }
-                        // Race: scan finish or 250ms grace
                         let waitStart = Date()
                         let scanFinish = Task<Void, Never> {
                             while FileMentionIndex.shared.isScanning {
@@ -138,12 +101,6 @@ extension AIChatViewModel {
                         let waitMs = Int(Date().timeIntervalSince(waitStart) * 1000)
                         let stillScanning = FileMentionIndex.shared.isScanning
                         let nowEntries = FileMentionIndex.shared.entries.count
-                        // Preserve original guard semantics: `mentionAnchor` is
-                        // a non-optional Int initialized to -1, so the original
-                        // `!= nil` check was always true. We log when the @
-                        // context drifted (anchor differs from the trigger we
-                        // recorded) but still set show=true to match prior
-                        // behavior exactly — this commit is diagnostic-only.
                         if self.mentionAnchor != deferredAnchor {
                             mentionPickerLogger.info("[MentionPicker] event=deferredAnchorDrift waitMs=\(waitMs) anchorChanged from=\(deferredAnchor) to=\(self.mentionAnchor) stillScanning=\(stillScanning) entries=\(nowEntries)")
                         }
@@ -156,14 +113,6 @@ extension AIChatViewModel {
                 }
             }
         } else {
-            // Menu is already open and the filter just changed: reset
-            // selection to the top so the now-#1 row is the one Return
-            // will commit (otherwise the index can point past the end of
-            // a shrunk filtered list).
-            // Picker already open and filter just changed — fires on every
-            // keystroke while typing the query. Intentionally NOT logging
-            // here to avoid log spam; the open-time trigger event already
-            // captured the entry, and dismiss/select cover the exit.
             let count = filteredMentionEntries.count
             if count == 0 {
                 mentionSelectedIndex = -1
@@ -205,7 +154,6 @@ extension AIChatViewModel {
     }
 
     /// Commit the highlighted mention (or the first match) into the input.
-    /// Returns true if a selection was applied.
     @discardableResult
     func executeSelectedMention() -> Bool {
         let entries = filteredMentionEntries
@@ -217,12 +165,10 @@ extension AIChatViewModel {
     }
 
     /// Insert `entry.linuxPath` into the input, replacing the active `@<token>`.
-    /// Leaves a trailing space so the user can keep typing.
     func selectMention(_ entry: FileMentionEntry) {
         guard mentionAnchor >= 0 else { return }
         let nsText = inputText as NSString
         let anchor = min(mentionAnchor, nsText.length)
-        // Replacement span: from `@` up to the next whitespace (or end).
         var endOffset = anchor + 1
         while endOffset < nsText.length {
             let ch = nsText.character(at: endOffset)
@@ -236,8 +182,6 @@ extension AIChatViewModel {
         )
         let newCaret = anchor + (replacement as NSString).length
         mentionPickerLogger.info("[MentionPicker] event=select basename=\(entry.basename) pathLen=\((entry.linuxPath as NSString).length) candidatesAtSelect=\(self.filteredMentionEntries.count)")
-        // Dismiss *before* text mutation so `updateMentionMenuState` in the
-        // didSet doesn't re-open on the fresh input.
         dismissMentionMenu()
         inputText = newText
         pendingCaret = newCaret

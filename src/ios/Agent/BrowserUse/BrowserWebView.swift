@@ -10,6 +10,5 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        // The manager owns the webView — nothing to update here.
     }
 }

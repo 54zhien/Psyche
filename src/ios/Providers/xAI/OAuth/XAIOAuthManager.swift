@@ -15,7 +15,7 @@ final class XAIOAuthManager: NSObject, ObservableObject {
     private let issuer = "https://auth.x.ai"
     private let discoveryURL = "https://auth.x.ai/.well-known/openid-configuration"
     private let clientID = "b1a00492-073a-47ea-816f-4c329264a828"
-    /// xAI redirect_uri allow-list pins port 56121 — must not change.
+    /// xAI redirect_uri allow-list pins port 56121 - must not change.
     private let callbackPort: UInt16 = 56121
     private var redirectURI: String { "http://127.0.0.1:\(callbackPort)/callback" }
     private let scopes = "openid profile email offline_access grok-cli:access api:access"
@@ -34,7 +34,7 @@ final class XAIOAuthManager: NSObject, ObservableObject {
     private var callbackServer: OAuthCallbackServer?
     private weak var safariVC: SFSafariViewController?
 
-    /// [T-oauth-refresh-race] Instance-level single-flight for token refresh.
+    /// Instance-level single-flight for token refresh.
     private let refreshSingleFlight = OAuthRefreshSingleFlight<XAITokenStorage>()
 
     private override init() {
@@ -65,13 +65,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
     }
 
     func login(instanceId: String) async throws {
-        // Re-entrancy guard. SwiftUI button taps + sheet onAppear / onChange
-        // hooks can fire the same Task twice in rapid succession; without
-        // this guard each concurrent call generates its own PKCE+state,
-        // both bind port 56121 via SO_REUSEPORT, and Safari's eventual GET
-        // is resolved against ONE task's state but the OTHER task's
-        // continuation — manifesting as "state mismatch" even though the
-        // wire-level state values were byte-identical (T-xai-oauth-double-fire).
         guard !isAuthenticating else {
             logger.warning("xAI login already in progress — ignoring re-entrant call (instance: \(instanceId))")
             return
@@ -88,7 +81,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
             safariVC = nil
         }
 
-        // 0. Discover endpoints (validated against trusted hosts).
         let discovery = try await fetchDiscovery()
         logger.info("xAI discovery: authorize=\(discovery.authorizationEndpoint) token=\(discovery.tokenEndpoint)")
 
@@ -97,7 +89,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         let nonce = randomURLSafe(byteCount: 32)
         logger.info("PKCE (hex) generated — verifier length: \(verifier.count), challenge: \(challenge.prefix(16))...")
 
-        // 1. Start local HTTP server (with CORS-aware OPTIONS support).
         let server = OAuthCallbackServer(
             port: callbackPort,
             callbackPath: "/callback",
@@ -107,7 +98,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         try server.start()
         logger.info("Callback server started on port \(self.callbackPort)")
 
-        // 2. Build authorization URL.
         var components = URLComponents(string: discovery.authorizationEndpoint)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -124,21 +114,17 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         let authorizationURL = components.url!
         logger.info("Authorization URL: \(authorizationURL.absoluteString)")
 
-        // 3. Open in-app Safari.
         presentSafariViewController(url: authorizationURL)
 
-        // 4. Wait for callback (5 min).
         logger.info("Waiting for callback...")
         let result = try await server.waitForCallback(timeout: 300)
         logger.info("Callback received — code length: \(result.code.count), state match: \(result.state == state)")
 
-        // 5. Validate state.
         guard result.state == state else {
             logger.error("State mismatch!")
             throw LLMError.providerError(message: "xAI OAuth state mismatch")
         }
 
-        // 6. Exchange code for token.
         logger.info("Exchanging code for token...")
         let token = try await exchangeCode(
             result.code,
@@ -149,9 +135,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         logger.info("Token exchange successful")
 
         ProviderKeychainHelper.saveOAuthToken(token, instanceId: instanceId)
-        // isAuthenticated(instanceId:) is a plain Keychain read, not @Published —
-        // emit objectWillChange so observing views (Provider Detail / AddProvider)
-        // refresh their "Signed in" badge immediately on successful login.
         objectWillChange.send()
         logger.info("=== xAI OAuth login complete (instance: \(instanceId)) ===")
     }
@@ -180,9 +163,8 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         return storage.accessToken
     }
 
-    /// [T-oauth-refresh-race-classify] Structured classification via the shared
-    /// classifier. xAI rotates refresh tokens and rejects reuse, so
-    /// `refresh_token_reused` is in the fatal set alongside the standard codes.
+    /// Structured classification via the shared classifier. xAI rotates refresh tokens and rejects reuse,
+    /// so `refresh_token_reused` is in the fatal set alongside the standard codes.
     private func isRefreshTokenInvalid(_ error: LLMError) -> Bool {
         OAuthRefreshErrorClassifier.isTokenInvalid(
             error,
@@ -191,9 +173,8 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         )
     }
 
-    /// [T-oauth-refresh-race] Refresh under instance-level single-flight, with a
-    /// compare-before-delete backstop on failure so a stale concurrent refresh
-    /// never wipes a token another caller just rotated. Mirrors ClaudeOAuthManager.
+    /// Refresh under instance-level single-flight, with a compare-before-delete backstop on failure so a
+    /// stale concurrent refresh never wipes a token another caller just rotated.
     private func refreshTokenGuarded(instanceId: String, existingStorage: XAITokenStorage) async throws -> XAITokenStorage {
         let staleRefreshToken = existingStorage.refreshToken!
         let cachedEndpoint = existingStorage.tokenEndpoint
@@ -240,7 +221,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         else {
             throw LLMError.providerError(message: "xAI discovery missing endpoints")
         }
-        // Defense against open-redirect — endpoints must live on a trusted xAI host.
         try assertTrusted(urlString: auth)
         try assertTrusted(urlString: token)
         return Discovery(authorizationEndpoint: auth, tokenEndpoint: token)
@@ -260,7 +240,7 @@ final class XAIOAuthManager: NSObject, ObservableObject {
     private func generateHexPKCE() -> (verifier: String, challenge: String) {
         var bytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        let verifier = bytes.map { String(format: "%02x", $0) }.joined()  // 64-char hex
+        let verifier = bytes.map { String(format: "%02x", $0) }.joined()
         let hash = SHA256.hash(data: Data(verifier.utf8))
         let challenge = Data(hash).xaiBase64URLEncoded()
         return (verifier, challenge)
@@ -286,8 +266,8 @@ final class XAIOAuthManager: NSObject, ObservableObject {
             "code": code,
             "redirect_uri": redirectURI,
             "code_verifier": verifier,
-            "code_challenge": challenge,           // xAI-specific
-            "code_challenge_method": "S256",       // xAI-specific
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
         ]
         return try await postTokenRequest(
             body: body,
@@ -338,9 +318,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         logger.info("\(context) Response status: \(statusCode)")
 
         if statusCode == 403 {
-            // [T-oauth-refresh-race-classify] Keep the human-readable subscription
-            // hint, but embed the structured status so the classifier reads it
-            // reliably.
             throw LLMError.providerError(message: "xAI API access denied. Verify your SuperGrok / X Premium+ subscription supports API access. " + OAuthRefreshErrorClassifier.makeErrorMessage(status: statusCode, body: responseBody))
         }
         guard (200..<300).contains(statusCode) else {
@@ -349,7 +326,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
             #else
             logger.error("\(context) FAILED — status \(statusCode)")
             #endif
-            // [T-oauth-refresh-race-classify] Embed real HTTP status structurally.
             throw LLMError.providerError(message: "\(context) failed: " + OAuthRefreshErrorClassifier.makeErrorMessage(status: statusCode, body: responseBody))
         }
         return try parseTokenResponse(data, tokenEndpoint: endpoint, previousRefreshToken: previousRefreshToken)
@@ -423,11 +399,6 @@ final class XAIOAuthManager: NSObject, ObservableObject {
         var topVC = root
         while let presented = topVC.presentedViewController { topVC = presented }
         let vc = SFSafariViewController(url: url)
-        // Observe user-driven dismissal (Done button / swipe-down) so we
-        // can stop the loopback server immediately rather than letting
-        // `waitForCallback` hang the full 5-min timeout. Without this,
-        // `isAuthenticating` stays true and the re-entrancy guard blocks
-        // every subsequent tap (T-xai-oauth-stop-resume).
         vc.delegate = self
         topVC.present(vc, animated: true)
         self.safariVC = vc
@@ -438,10 +409,6 @@ extension XAIOAuthManager: SFSafariViewControllerDelegate {
     nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            // Stopping the server resumes any in-flight waitForCallback
-            // with a "cancelled" error, which lets the login()'s defer
-            // run and resets `isAuthenticating` — so the user can tap
-            // "Sign in with xAI" again.
             self.callbackServer?.stop()
         }
     }

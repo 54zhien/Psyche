@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [T-filetool-io-offmain] Tests for Agent/Chat/FileToolIO.swift, compiled as
-// shipped (Foundation only).
-//
-//   [1] run(): a syscall that never returns (open() of a FIFO nobody writes) is given up
-//       on after the timeout — the caller gets IOError.timedOut on time and
-//       is not blocked with it
-//   [2] cloud-backed paths are read under NSFileCoordinator, and a
-//       coordination wait (another writer holding the file) is CANCELLED when
-//       the timeout fires, so the worker thread comes back too
-//   [3] editFile: strict match, fuzzy match, several matches without /
-//       with replace_all, not found (with preview), size cap, non-UTF-8,
-//       and the same edit on a cloud-backed path (coordinated read+write)
-//   [4] writeData: overwrite, append, parent directory creation
-//   [5] source guards: the three tools go through FileToolIO; no direct
-//       String(contentsOf:) / Data(contentsOf:) / .write(to:) left in them
-//   [6] [T-filetool-icloud-wait] no status poll gating iCloud access (the
-//       coordinated access waits for the download), timeout / download-error
-//       messages carry the iCloud state, non-cloud files are untouched
-//
-// Run: swift FileToolIOTests.swift
 import Foundation
 
 let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

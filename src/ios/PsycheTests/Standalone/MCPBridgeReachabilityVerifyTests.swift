@@ -1,25 +1,7 @@
-// Tests for [T-mcp-bridge-unreachable] (commit f7b43fe2c, issue #380) — what
-// the new bridge-file "read-back verification" can and cannot detect.
 //
-// #380: a guest-created real directory at the fakefs `var/psyche/mcp-servers`
-// path shadows the symlink into the App Group, so the host writes the OAuth
-// bridge file where the sandbox never looks. f7b43fe2c made
-// `MCPOAuthController.materializeBridge` throw unless the file "can be read
-// back", documenting that "a write that succeeded into a directory the guest
-// cannot reach is the #380 failure mode, and it is indistinguishable from
-// success unless the bytes are verified here".
+//  MCPBridgeReachabilityVerifyTests.swift
+//  Psyche
 //
-// But the read-back uses the SAME URL as the write —
-// `bridgeFileURL(server:)`, i.e. `<AppGroup>/PsycheConfig/mcp-servers/oauth/…`
-// — so it succeeds whenever the write did. It never looks at the guest-visible
-// path, so in exactly the #380 state (placeholder dir squatting the link) the
-// authorization is still reported as successful.
-//
-// Invariant pinned: the verification must observe the file through the path
-// the guest resolves (or at least assert that path is a symlink/bind to the
-// persistent dir), not through the host path it just wrote.
-//
-// Standalone: `swift MCPBridgeReachabilityVerifyTests.swift`.
 
 import Foundation
 
@@ -50,11 +32,9 @@ try! fm.createDirectory(at: persistent, withIntermediateDirectories: true)
 try! fm.createDirectory(at: guestLink.deletingLastPathComponent(), withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: tmp) }
 
-// Healthy wiring: the guest path is a symlink into the App Group.
 try! fm.createSymbolicLink(at: guestLink, withDestinationURL: persistent)
 
 func materializeShipped(token: String) -> Bool {
-    // Mirrors materializeBridge: write to the host URL, read back the host URL.
     let url = persistent.appendingPathComponent("oauth/srv.json")
     do {
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -82,7 +62,6 @@ let verified = materializeShipped(token: "t2")
 check("the guest can NOT see the new token (precondition: the #380 state)", !guestSees(token: "t2"))
 check("the shipped read-back still reports success (demonstrates the verification is a tautology)", verified)
 
-// What a reachability check has to look at.
 func guestPathIsLinked() -> Bool {
     guard let attrs = try? fm.attributesOfItem(atPath: guestLink.path),
           attrs[.type] as? FileAttributeType == .typeSymbolicLink,

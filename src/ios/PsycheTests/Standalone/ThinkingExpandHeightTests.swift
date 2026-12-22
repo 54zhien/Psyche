@@ -1,21 +1,4 @@
 #!/usr/bin/env swift
-// [T-thinking-expand-stuck-height] A streaming thinking block that is
-// expanded (automatically via "Expand Thinking While Streaming", or by hand)
-// must grow its list cell as its text streams in.
-//
-// Field report (TestFlight): with the setting on, new thinking blocks looked
-// collapsed — chevron up, no text — until collapsed and re-expanded.
-// Reproduced on device with a slow reasoning mock: the auto-expand fired while
-// the block's text was still empty, the cell measured 40pt (header only), and
-// nothing re-measured it as text arrived (log: POST … frameH=40.0 delta=0.0).
-// After the fix the same run grew 40 → 66 → 103 → … → 340 (header + 300 cap)
-// with 8 re-measures, then collapsed to 40 at stream end.
-//
-//   [1] remeasureHeight — pure: when to ask the list to re-measure
-//   [2] a streamed growth sequence: requests stay bounded, end at the cap
-//   [3] source guards: wiring, gating on streaming, reset on collapse
-//
-// Run: swift ThinkingExpandHeightTests.swift
 import Foundation
 
 var failures = 0
@@ -31,9 +14,8 @@ enum ThinkingBlockView {
     static let bodyRemeasureStep: CGFloat = 20
 
     // BEGIN remeasureHeight
-    /// The capped body height to report, or nil when the cell need not be
-    /// re-measured: the first visible height, each ~line of growth, and the
-    /// moment the cap is reached — never again once capped.
+    /// The capped body height to report, or nil when the cell need not be re-measured: the first visible
+    /// height, each ~line of growth, and the moment the cap is reached - never again once capped.
     static func remeasureHeight(natural: CGFloat, lastReported: CGFloat,
                                 cap: CGFloat = bodyMaxHeight, step: CGFloat = bodyRemeasureStep) -> CGFloat? {
         let shown = min(natural, cap)
@@ -63,8 +45,6 @@ check("shrinking (e.g. window re-slice) → no request", r(120, 200) == nil)
 
 print("\n▶️  2. streamed growth sequence")
 do {
-    // Natural height after each flush: ~18.5pt per line, 1–3 lines per flush,
-    // continuing well past the cap (a long reasoning stream).
     var natural: CGFloat = 0
     var last: CGFloat = 0
     var requests: [CGFloat] = []
@@ -76,8 +56,6 @@ do {
     check("bounded: at most ~cap/step requests (\(requests.count))", requests.count <= Int(300 / 20) + 2)
     check("strictly increasing", zip(requests, requests.dropFirst()).allSatisfy { $0 < $1 })
     check("no request after the cap", requests.last == 300)
-    // Every rendered frame between requests lags the true height by < one
-    // step + one flush, i.e. at most one line is clipped until the next one.
     var lastR: CGFloat = 0
     var worstLag: CGFloat = 0
     natural = 0
@@ -115,8 +93,6 @@ check("re-measure uses the existing toggle path (clears both height caches)",
       fn.contains("NotificationCenter.default.post(name: .thinkingBlockToggled, object: block.id)"))
 check("collapsing re-arms reporting for the next expansion",
       view.contains("if !newValue { lastReportedBodyHeight = 0 }"))
-// [T-thinking-autoexpand-toggle-longpress] The key and its default now live in
-// ThinkingAutoExpand (shared with the thinking block's long-press toggle).
 check("the auto-expand gate still honours the setting",
       view.contains("if ThinkingAutoExpand.isOn, isStreaming,")
       && view.contains(#"static let key = "chat.autoExpandThinking""#)

@@ -1,12 +1,4 @@
 #!/usr/bin/env swift
-// [T-offload-warmup-scan] The context offload scan skipped the pre-anchor
-// warm-up (5a9c5bfcd starts at anchor + 1), yet effectiveAgentHistory still
-// sends up to three user turns before the anchor, pruning only tool_results
-// over 1000 chars (and their calls). file_write arguments, 501–1000-char
-// results and images there could no longer be offloaded. The scan now also
-// covers exactly the warm-up messages that are sent, minus the pruned ids.
-//
-// Run: swift OffloadWarmUpScanTests.swift
 import Foundation
 
 var failures = 0
@@ -25,7 +17,6 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-// Model of the index mapping (mirrors offloadWarmUpScanPlan).
 enum Part { case text, use(String), result(String, Int) }
 struct M { let role: String; let parts: [Part] }
 func plan(_ h: [M], prior: Int, anchor: Int, drop: Int?) -> (idx: [Int], pruned: Set<String>) {
@@ -43,12 +34,12 @@ func plan(_ h: [M], prior: Int, anchor: Int, drop: Int?) -> (idx: [Int], pruned:
     return (kept, pruned)
 }
 let h: [M] = [
-    M(role: "user", parts: [.text]),                  // 0
-    M(role: "assistant", parts: [.use("big")]),        // 1  paired with a >1000 result → pruned, emptied
-    M(role: "user", parts: [.result("big", 5000)]),    // 2  pruned, emptied
-    M(role: "assistant", parts: [.use("fw")]),         // 3  file_write, small result → sent
-    M(role: "user", parts: [.result("fw", 20)]),       // 4
-    M(role: "user", parts: [.text]),                   // 5  anchor
+    M(role: "user", parts: [.text]),
+    M(role: "assistant", parts: [.use("big")]),
+    M(role: "user", parts: [.result("big", 5000)]),
+    M(role: "assistant", parts: [.use("fw")]),
+    M(role: "user", parts: [.result("fw", 20)]),
+    M(role: "user", parts: [.text]),
 ]
 let p0 = plan(h, prior: 0, anchor: 5, drop: nil)
 check("pruned ids = the >1000 result's id", p0.pruned == ["big"])

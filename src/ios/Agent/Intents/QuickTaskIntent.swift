@@ -2,8 +2,7 @@ import AppIntents
 import Foundation
 import UserNotifications
 
-/// Predefined tasks that Siri can invoke by name in a single utterance.
-/// e.g. "Psyche analyze sleep" (or the same phrase pattern in the user's locale).
+/// Predefined tasks that Siri can invoke by name in a single utterance. e.g.
 enum QuickTask: String, AppEnum {
     case analyzeSleep
     case healthReport
@@ -49,7 +48,7 @@ enum QuickTask: String, AppEnum {
     }
 }
 
-/// Runs a predefined quick task — enables single-utterance Siri invocation.
+/// Runs a predefined quick task - enables single-utterance Siri invocation.
 struct QuickTaskIntent: AppIntent {
     static var title: LocalizedStringResource = "Quick Task"
     static var description = IntentDescription("Runs a predefined Psyche task like sleep analysis, weather check, or morning briefing.")
@@ -76,32 +75,15 @@ struct QuickTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<SendPromptResult> & ProvidesDialog {
         BackgroundKeepAliveManager.shared.setup()
 
-        // [T-shortcuts-eager-keepalive] Arm keep-alive BEFORE the ensureSession
-        // await. QuickTask always starts a new session, so we don't have the
-        // real id yet — register a placeholder, then swap to the real id once
-        // ensureSessionReturningId returns. No-op unless the user has
-        // enhancedBackgroundEffective on.
         let placeholderSid = "intent-eager:\(UUID().uuidString)"
         let eagerResult = BackgroundKeepAliveManager.shared.armEagerlyForShortcut(
             sessionId: placeholderSid, caller: "QuickTaskIntent")
-        // [T-ios-session-status-mismatch] Guarantee the placeholder is dropped
-        // from SessionActivityTracker no matter how this perform() exits (throw,
-        // early return, ensureSessionReturningId failure). Without this, a
-        // failed intent leaves "intent-eager:<UUID>" in activeSessions forever
-        // → home spinner permanently on, ground-truth `chat.session.status`
-        // reports phantom running sessions, Live Activity count inflates.
-        // The successful swap path calls setInactive(placeholder) explicitly
-        // BEFORE this defer runs; setInactive on an already-removed id is a
-        // no-op, so this is idempotent.
         defer {
             if eagerResult.armed {
                 SessionActivityTracker.shared.setInactive(placeholderSid,
                     source: "QuickTaskIntent.eager.cleanupDefer")
             }
         }
-        // [T-shortcuts-diag-and-pending] Snapshot + mark pending under the
-        // placeholder id (final id is created moments later; the marker is
-        // cleared by the completion path either way).
         ShortcutRunTracker.logPerformEntry(
             intent: "QuickTaskIntent",
             sessionId: placeholderSid,
@@ -118,28 +100,9 @@ struct QuickTaskIntent: AppIntent {
 
         let vm = ViewModelCache.shared.createDraft()
         vm.sessionSource = "shortcut"
-        // [T-shortcut-duplicate-completion-notification] See SendPromptIntent.
         vm.suppressGeneralCompletionNotification = true
-        // [T-headless-mount-activation] Resolve external folder mounts and
-        // WAIT for them before any agent work (issue #335).
-        //
-        // `activateAll()` runs from the root view's `.onAppear`, which a headless
-        // intent (`openAppWhenRun = false`) never builds — so on a cold or
-        // force-quit launch nothing acquired the security scopes, `activeURLs`
-        // stayed empty, and the external-mount snapshot the agent reads was
-        // empty too. `/var/psyche/mounts/<name>` was simply absent until the user
-        // opened the app once.
-        //
-        // Bounded so a slow FileProvider cannot stall the Shortcut: on expiry the
-        // pass keeps running and publishes late (the mount becomes usable
-        // mid-run) instead of being abandoned. 12s because a cold iCloud
-        // FileProvider takes ~5s per bookmark on device and the resolves run
-        // concurrently, so this clears a realistic mount set with headroom
-        // without ever being the thing that hangs a Shortcut.
         await MountedFoldersManager.shared.ensureActivated(timeout: 12)
         await vm.ensureSessionReturningId()
-        // [T-shortcuts-eager-keepalive] Real id now known — re-arm with it and
-        // drop the placeholder.
         if let realSid = vm.sessionId {
             BackgroundKeepAliveManager.shared.armEagerlyForShortcut(
                 sessionId: realSid, caller: "QuickTaskIntent.swap")
@@ -147,7 +110,6 @@ struct QuickTaskIntent: AppIntent {
                 source: "QuickTaskIntent.eager.placeholderSwap")
         }
 
-        // Apply model override if specified (nil = use app default, backward-compatible)
         if let modelSelection = model, let sid = vm.sessionId {
             let store = ProviderConfigStore.shared
             if let binding = modelSelection.toSessionModelBinding(sessionId: sid, store: store) {
@@ -155,7 +117,6 @@ struct QuickTaskIntent: AppIntent {
             }
         }
 
-        // Add file attachments if provided
         if let intentFiles = files {
             for file in intentFiles {
                 let name = SendPromptIntent.resolvedFileName(for: file)
@@ -163,14 +124,10 @@ struct QuickTaskIntent: AppIntent {
             }
         }
 
-        // [T-programmatic-prompt-no-composer] Always a fresh draft session
-        // here, so there is no draft to lose — but keep the composer out of
-        // the send path anyway, so it stays true for every caller.
         vm.send(overrideText: task.prompt)
 
         let sid = vm.sessionId ?? "unknown"
 
-        // Resolve model name
         var modelName = vm.selectedModel.displayName
         let store = ProviderConfigStore.shared
         if let binding = store.binding(for: sid) {
@@ -186,8 +143,6 @@ struct QuickTaskIntent: AppIntent {
             }
         }
 
-        // Display name for the task, used by the start/completion notifications
-        // and the intent dialog below.
         let taskDisplay = QuickTask.caseDisplayRepresentations[task]
         let taskName: String
         if let res = taskDisplay?.title {
@@ -196,8 +151,6 @@ struct QuickTaskIntent: AppIntent {
             taskName = "Task"
         }
 
-        // Notification: started. See the note in SendPromptIntent — same toggle,
-        // same fire-and-forget placement after the prompt is sent.
         if sendCompletionNotification {
             ShortcutNotification.post(
                 id: "shortcut-start-\(sid)",
@@ -208,18 +161,14 @@ struct QuickTaskIntent: AppIntent {
         }
 
         if waitForResult {
-            // Synchronous mode: wait for the agent to finish
             for await processing in vm.$isProcessing.values {
                 if !processing { break }
             }
 
-            // [T-shortcuts-diag-and-pending] Loop finished.
             ShortcutRunTracker.markCompleted(recordId: pendingId, reason: "waitForResult.done")
 
             let responseText = SendPromptIntent.extractResponseText(from: vm)
 
-            // Per-run opt-out. ANDs with the app-wide toggle, which
-            // ShortcutNotification.post checks internally — do not duplicate it here.
             if sendCompletionNotification {
                 ShortcutNotification.post(
                     id: "shortcut-done-\(sid)",
@@ -240,7 +189,6 @@ struct QuickTaskIntent: AppIntent {
             return .result(value: result, dialog: "\(responseText.prefix(500))")
         }
 
-        // Async mode: return immediately
         let capturedModelName = modelName
         let capturedSid = sid
         let capturedTaskName = taskName
@@ -251,7 +199,6 @@ struct QuickTaskIntent: AppIntent {
                 if !processing { break }
             }
 
-            // [T-shortcuts-diag-and-pending] Loop finished.
             ShortcutRunTracker.markCompleted(recordId: capturedPendingId, reason: "async.done")
 
             let summary = String(SendPromptIntent.extractResponseText(from: vm).prefix(200))
@@ -277,12 +224,6 @@ struct QuickTaskIntent: AppIntent {
         return .result(value: result, dialog: IntentDialog(stringLiteral: AppLocalized("\(taskName) started with \(modelName).")))
     }
 
-    // This intent previously declared no `parameterSummary`. AppIntents uses the
-    // summary as the action card's layout, so without one the card can render
-    // title-only with no inline editors (the #121 failure mode) — which would
-    // leave `sendCompletionNotification` with no way to be found or toggled.
-    // `task` goes on the Summary line since it is the one required choice; the
-    // rest are optional refinements under "Show More".
     static var parameterSummary: some ParameterSummary {
         Summary("Run \(\.$task) in Psyche") {
             \.$files

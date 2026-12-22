@@ -1,33 +1,15 @@
 import Foundation
 
-// [T-config-readable] Human-readable descriptions of psyche-config changes.
-//
-// The confirmation sheet and Logs → Config Changes used to show only the raw
-// path and JSON old/new values — for a model group's `entries` that is a list
-// of "<instanceUUID>/<modelId>" strings nobody can read. Every writable field
-// now declares, at registration, how its values read to a person
-// (`ConfigReadable`), and the bridge renders one sentence per change BEFORE the
-// confirmation sheet (names of things about to be removed are gone after the
-// write). The same rendering is persisted with the audit row.
-//
-// USER-FACING ONLY. The text is for the person approving the change and
-// reviewing the log. It never reaches the model: no CLI response, audit
-// list/get output or user_message carries it (see ConfigOffloadBridge
-// `auditEntryDict`).
-//
-// This file is Foundation-only on purpose: standalone tests compile it
-// together with ConfigField.swift (see PsycheTests/Standalone).
 
 // MARK: - Declaration (per field)
 
-/// How a field's change reads to a person. Required for every `ConfigField`.
+/// How a field's change reads to a person.
 struct ConfigReadable {
-    /// Localization key for the field noun ("Default thinking level"). nil =
-    /// the field's `displayName`, which is then also the key.
+    /// Localization key for the field noun ("Default thinking level"). nil = the field's `displayName`,
+    /// which is then also the key.
     var fieldLabel: String?
     var formatter: ConfigValueFormatter
-    /// Set only by `.generic(reason:)`: why this field has no dedicated
-    /// template. Launch validation lists every writable field that has one.
+    /// Set only by `.generic(reason:)`: why this field has no dedicated template.
     let genericReason: String?
 
     init(_ formatter: ConfigValueFormatter, label: String? = nil) {
@@ -42,8 +24,7 @@ struct ConfigReadable {
         self.genericReason = genericReason
     }
 
-    /// Explicit, greppable opt-out: renders "<field>: <old> → <new>" from the
-    /// raw values. Every use must say why; validation logs each writable one.
+    /// Explicit, greppable opt-out: renders "<field>: <old> → <new>" from the raw values.
     static func generic(reason: String) -> ConfigReadable {
         ConfigReadable(genericReason: reason)
     }
@@ -73,15 +54,14 @@ enum NumberUnit {
     case points
 }
 
-/// How a value reads. All label arguments are localization keys (English
-/// source strings in Localizable.xcstrings).
+/// How a value reads.
 enum ConfigValueFormatter {
     /// Raw-value fallback; only reachable through `ConfigReadable.generic`.
     case generic
     case bool(on: String = "On", off: String = "Off")
-    /// Raw enum value → label key. Must cover every case of the schema.
+    /// Raw enum value → label key.
     case enumLabels([String: String])
-    /// `zero` (a key) replaces 0, e.g. "No limit".
+    /// `zero` (a key) replaces 0, e.g.
     case number(NumberUnit = .plain, zero: String? = nil)
     case text(preview: Int = 40, empty: String = "(empty)")
     /// Long prose: reports added / removed line counts, never the content.
@@ -89,7 +69,7 @@ enum ConfigValueFormatter {
     /// Query, fragment and user-info are dropped (they can carry tokens).
     case url(empty: String = "Default")
     case image
-    /// Never renders the value. A `$$VAR` reference names the variable only.
+    /// Never renders the value.
     case secret
     case ref(ConfigRefKind, empty: String = "Not set")
     case refList(ConfigRefKind, ordered: Bool)
@@ -103,10 +83,8 @@ enum ConfigValueFormatter {
 
 // MARK: - Rendered form (persisted)
 
-/// One sentence: a localization key (English format string using `%@` /
-/// `%n$@` placeholders only) plus its arguments. Names are frozen as literal
-/// text at write time; labels stay keys so the sentence re-renders in whatever
-/// language the UI uses later.
+/// One sentence: a localization key (English format string using `%@` / `%n$@` placeholders only) plus
+/// its arguments.
 struct ReadableLine: Codable, Hashable {
     let key: String
     let args: [ReadableArg]
@@ -138,8 +116,7 @@ struct ReadableSummary: Codable, Hashable {
     /// Pre-rendered text; used when `lines` cannot be rendered.
     let text: String
     let lines: [ReadableLine]
-    /// Groups rows about the same record in the batch summary, e.g.
-    /// "groups:<id>". nil = a global setting.
+    /// Groups rows about the same record in the batch summary, e.g. "groups:<id>". nil = a global setting.
     let subject: String?
 
     func jsonString() -> String? {
@@ -155,12 +132,7 @@ struct ReadableSummary: Codable, Hashable {
 
 // MARK: - Redaction guarantee
 
-/// A value that has been through the same masking the audit log and the
-/// confirmation sheet apply: credential keys (`apiKey`, `oauthToken`, …)
-/// collapse to a fixed mask unless they are a `$$VAR` reference, and an inline
-/// image data URI collapses to "<image>". The renderer only accepts this type,
-/// so an unmasked secret cannot be passed to it by mistake — every initializer
-/// masks.
+/// A value that has been through the same masking the audit log and the confirmation sheet apply.
 struct RedactedConfigValue {
     let value: ConfigValue
 
@@ -225,9 +197,7 @@ enum ReadableCore {
     }
 
     // BEGIN listDiff
-    /// Multiset diff of two id lists. Duplicates count: [a, a] → [a] removes
-    /// one a. Kept elements are compared by relative order only, so an add or
-    /// remove never reads as a reorder.
+    /// Multiset diff of two id lists.
     static func listDiff(old: [String], new: [String], ordered: Bool) -> ListDiff {
         var oldCount: [String: Int] = [:]
         var newCount: [String: Int] = [:]
@@ -269,7 +239,6 @@ enum ReadableCore {
 
     // BEGIN placeholderCount
     /// Number of arguments a `%@` / `%n$@` format consumes; `%%` is literal.
-    /// Any other conversion makes the format unusable here (returns -1).
     static func placeholderCount(_ format: String) -> Int {
         let chars = Array(format)
         var sequential = 0
@@ -294,10 +263,7 @@ enum ReadableCore {
     // END placeholderCount
 
     // BEGIN render
-    /// Render with `localize` (key → format in the current language). A
-    /// translation whose placeholders do not match the arguments is ignored in
-    /// favour of the English key, so a bad translation can never crash
-    /// `String(format:)` or drop an argument.
+    /// Render with `localize` (key → format in the current language).
     static func render(_ line: ReadableLine, localize: (String) -> String) -> String {
         let args = line.args.map { render($0, localize: localize) }
         var format = localize(line.key)

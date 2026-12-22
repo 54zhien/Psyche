@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [Psyche#433] Text typed in a NEW chat (never sent) vanished when the user
-// went back and came in again, while an existing session kept its draft. A new
-// chat's ViewModel was never cached (it has no session id), so `inputText`
-// died with the view. Reproduced on iPad AND iPhone - not a platform split.
-//
-// The fix parks the unsent new chat's VM in ViewModelCache on leave and the
-// next new chat for the same group resumes it. No session row is written, so
-// abandoned drafts cannot pile up as empty sessions.
-//
-// A parked draft lives 15 minutes from the moment it is parked (follow-up to
-// #433): taken within that time it comes back unchanged; after it, it is
-// treated as absent and dropped, and other expired slots go with it.
-//
-//   [0] the shipping ParkedDrafts slots, compiled standalone and driven with
-//       an injected clock (no sleeping): 14 min -> still there; just over
-//       15 min -> gone and cleared; expired neighbours are purged
-//   [1-3] source guards over the wiring (the cache and the view are
-//       MainActor/SwiftUI types that cannot run in a standalone script)
-//
-// Run: swift NewChatDraftParkingTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

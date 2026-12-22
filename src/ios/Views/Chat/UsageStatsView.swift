@@ -4,18 +4,15 @@ import SwiftUI
 
 @MainActor
 class UsageStatsViewModel: ObservableObject {
-    /// [T-token-attribution-snapshot] How much to trust a row's model.
+    /// How much to trust a row's model.
     enum Attribution: String {
         /// Per-message snapshot: the model that actually served the request.
         case measured
-        /// Pre-snapshot row, inferred from the session's CURRENT model. Shown,
-        /// but labelled — it may be wrong if the session ever switched models.
+        /// Pre-snapshot row, inferred from the session's CURRENT model.
         case estimated
         /// Orphaned row: no snapshot and no session left to infer from.
         case unknownSession
-        /// Snapshot present but the model is gone from the live config
-        /// (provider deleted). Renders normally FROM the snapshot — this is the
-        /// case that used to disappear into "Other".
+        /// Snapshot present but the model is gone from the live config (provider deleted).
         case measuredRemoved
     }
 
@@ -23,9 +20,8 @@ class UsageStatsViewModel: ObservableObject {
         let modelId: String
         let displayName: String
         var attribution: Attribution = .measured
-        /// Provider section resolved from the snapshot's ProviderType rawValue,
-        /// which survives the provider being deleted. nil falls back to the
-        /// live-config lookup.
+        /// Provider section resolved from the snapshot's ProviderType rawValue, which survives the provider
+        /// being deleted. nil falls back to the live-config lookup.
         var providerGroupOverride: String? = nil
         var inputTokens: Int = 0
         var outputTokens: Int = 0
@@ -34,18 +30,10 @@ class UsageStatsViewModel: ObservableObject {
         var distinctDays: Set<String> = []
         var distinctSessions: Set<String> = []
 
-        /// Unique per (model, attribution) — see the ForEach that uses it.
+        /// Unique per (model, attribution) - see the ForEach that uses it.
         var rowKey: String { "\(modelId)#\(attribution.rawValue)" }
 
         /// One short line for the two states a user can act on, else nil.
-        ///
-        /// `.estimated` deliberately returns nil. It was explained at first,
-        /// but it is by far the most common state — every row predating the
-        /// per-message columns — and repeating the same sentence under almost
-        /// every row read as noise rather than information. The distinction is
-        /// still enforced underneath: estimated rows keep their own bucket and
-        /// never merge into a measured one, so the numbers stay honest even
-        /// with the label gone.
         var attributionCaveat: String? {
             switch attribution {
             case .measured, .estimated:
@@ -94,18 +82,7 @@ class UsageStatsViewModel: ObservableObject {
     func load() async {
         let records = await ChatStore.shared.fetchUsageStats()
 
-        // Resolve each model id to a PROVIDER-TYPE group (what the user sees in
-        // the Providers list — OpenAI + its compatibles, Anthropic, Gemini, xAI,
-        // OpenRouter, …). We group by ProviderType, NOT by the model's own
-        // `provider` string (which is inconsistent: "Gemini"/"OpenRouter"/"doubao"
-        // …). Priority for a given model id:
-        //   1) a configured provider instance that owns this model → its
-        //      providerType.displayName (an OpenAI-compatible vendor like DeepSeek/
-        //      Groq/Doubao/Azure all correctly fold into "OpenAI").
-        //   2) a static built-in model → its provider, normalized.
-        //   3) neither (a since-deleted instance / renamed model) → "Other".
         let store = ProviderConfigStore.shared
-        // modelId → providerType.displayName, from configured instances.
         let instanceMap = Dictionary(store.instances.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var modelIdToProviderGroup: [String: String] = [:]
         for entry in store.modelEntries {
@@ -113,17 +90,15 @@ class UsageStatsViewModel: ObservableObject {
                 modelIdToProviderGroup[entry.model.id] = inst.providerType.displayName
             }
         }
-        // Fallback map + display names from static built-in models.
         let staticLookup = Dictionary(LLMModel.allModels.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func providerGroup(for modelId: String) -> String {
             if let g = modelIdToProviderGroup[modelId] { return g }
             if let p = staticLookup[modelId]?.provider {
-                // Normalize built-in provider strings to ProviderType display names.
                 switch p {
                 case "Google", "Gemini", "Google Gemini": return ProviderType.gemini.displayName
                 case "xAI":       return ProviderType.xAI.displayName
                 case "OpenRouter": return ProviderType.openRouter.displayName
-                default:          return p   // "Anthropic"/"OpenAI" already canonical
+                default:          return p
                 }
             }
             return AppLocalized("Other", comment: "Usage stats: unknown provider group")
@@ -132,15 +107,10 @@ class UsageStatsViewModel: ObservableObject {
             Dictionary(store.modelEntries.map { ($0.model.id, $0.model) }, uniquingKeysWith: { a, _ in a }),
             uniquingKeysWith: { _, configured in configured })
 
-        // Group by modelId
         var statsByModel: [String: ModelStats] = [:]
         for record in records {
             let model = modelLookup[record.modelId]
 
-            // [T-token-attribution-snapshot] Four distinct states. They must not
-            // share a bucket: an estimated row merged into a measured one
-            // inherits credibility it does not have, which is precisely how the
-            // original mis-attribution stayed invisible.
             let attribution: Attribution
             if record.modelId.isEmpty {
                 attribution = .unknownSession
@@ -152,8 +122,6 @@ class UsageStatsViewModel: ObservableObject {
                 attribution = .measured
             }
 
-            // Prefer the snapshot's own strings — for a model whose provider
-            // has been deleted they are the only surviving human-readable name.
             let displayName = record.modelDisplayName?.isEmpty == false
                 ? record.modelDisplayName!
                 : (model?.displayName ?? record.modelId)
@@ -162,9 +130,6 @@ class UsageStatsViewModel: ObservableObject {
             var stats = statsByModel[key] ?? ModelStats(
                 modelId: record.modelId, displayName: displayName,
                 attribution: attribution,
-                // Snapshot rawValue wins; it is stable and locale-independent,
-                // unlike the display strings that produced duplicate
-                // "Google" / "Gemini" / "Google Gemini" sections.
                 providerGroupOverride: record.providerType.flatMap {
                     ProviderType(rawValue: $0)?.displayName
                 }
@@ -178,15 +143,12 @@ class UsageStatsViewModel: ObservableObject {
             statsByModel[key] = stats
         }
 
-        // Group by PROVIDER TYPE (the Providers-list grouping).
         var providerMap: [String: [ModelStats]] = [:]
         for (_, stats) in statsByModel {
             let group = stats.providerGroupOverride ?? providerGroup(for: stats.modelId)
             providerMap[group, default: []].append(stats)
         }
 
-        // Emit every group — a preferred ProviderType order first, then any
-        // remaining groups (e.g. "Other") appended so NOTHING is silently dropped.
         let preferredOrder = ProviderType.allCases.map(\.displayName)
         var groups: [ProviderGroup] = []
         var emitted = Set<String>()
@@ -197,7 +159,7 @@ class UsageStatsViewModel: ObservableObject {
             groups.append(ProviderGroup(id: provider, models: models))
         }
         for p in preferredOrder { emit(p) }
-        for p in providerMap.keys.sorted() { emit(p) }   // leftovers (incl. "Other")
+        for p in providerMap.keys.sorted() { emit(p) }
 
         grandTotalInput = statsByModel.values.reduce(0) { $0 + $1.inputTokens }
         grandTotalOutput = statsByModel.values.reduce(0) { $0 + $1.outputTokens }
@@ -225,7 +187,6 @@ struct UsageStatsView: View {
                     .psycheSettingsFlatRow()
                 }
             } else if vm.isLoaded {
-                // Grand totals
                 Section {
                     let grandTotalAllInput = vm.grandTotalInput + vm.grandTotalCacheRead + vm.grandTotalCacheCreation
                     statRow("Total Input (incl. Cache)", value: formatCount(grandTotalAllInput))
@@ -259,14 +220,9 @@ struct UsageStatsView: View {
                         .settingsSectionHeading()
                 }
 
-                // Per-provider sections
                 ForEach(vm.providers) { provider in
                     let maxModelTokens = max(provider.models.map(\.totalTokens).max() ?? 1, 1)
                     Section {
-                        // [T-token-attribution-snapshot] Keyed by id + state:
-                        // the same model can appear once as measured and once
-                        // as estimated, and a duplicate ForEach id would drop
-                        // one of them silently.
                         ForEach(provider.models, id: \.rowKey) { model in
                             DisclosureGroup {
                                 modelDetailRows(model)
@@ -277,9 +233,6 @@ struct UsageStatsView: View {
                                             Text(model.displayName)
                                                 .font(PsycheTypography.bodyLarge)
                                                 .foregroundStyle(PsycheColors.textPrimary)
-                                            // Say why whenever the number is not a
-                                            // straight measurement. Silence is what
-                                            // let re-attributed totals pass as fact.
                                             if let caveat = model.attributionCaveat {
                                                 Text(caveat)
                                                     .font(PsycheTypography.labelSmall)

@@ -10,10 +10,8 @@ extension CloudSyncEngine {
     // MARK: - Discover Remote Devices
 
     /// Subscribe to remote device zones so CKSyncEngine fetches their changes.
-    /// Called outside delegate callbacks (e.g. from start or on foreground).
     func discoverDeviceZones() async {
         do {
-            // Run the network call off MainActor to avoid resume-hop CPU spike.
             let ownZoneName = DeviceIdentity.zoneName
             let db = container.privateCloudDatabase
             let newZoneIDs: [CKRecordZone.ID] = try await Task.detached {
@@ -46,15 +44,7 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Classify a `CKError` as transient (worth retrying) vs permanent
-    /// (drop the dirty mark). Mirrors Apple's "retry these and the cloud
-    /// might accept on the next attempt" guidance for CKSyncEngine. Without
-    /// this distinction, a single `.networkFailure` / TLS blip on an upload
-    /// batch would clear the local dirty marks for every record in the
-    /// batch, stranding those rows on disk forever — they are never
-    /// uploaded again because nothing re-marks them dirty. See
-    /// T-icloudsync-diag (8 messages lost between iPad and iPhone after a
-    /// 12:19:21 NSURLErrorDomain -1200 batch).
+    /// Classify a `CKError` as transient (worth retrying) vs permanent (drop the dirty mark).
     nonisolated static func isTransientCKError(_ error: CKError) -> Bool {
         switch error.code {
         case .networkUnavailable,
@@ -98,15 +88,15 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Extract summary from a record name (for sent records where we don't have the full CKRecord).
+    /// Extract summary from a record name (for sent records where the implementation do not have the full
+    /// CKRecord).
     static func summaryForRecordName(_ name: String, type: String) -> String {
         let id = name.contains(":") ? String(name.split(separator: ":", maxSplits: 1).last ?? "") : name
         switch type {
         case "Session":
-            // Look up title from DB
             return id.prefix(8) + "..."
         case "SessionFile":
-            return id // "sessionId:workspace/file.md"
+            return id
         case "Skill":
             return id
         default:

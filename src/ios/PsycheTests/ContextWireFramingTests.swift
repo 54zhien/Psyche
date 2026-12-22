@@ -1,15 +1,7 @@
 import XCTest
 @testable import Psyche
 
-/// [T-ctx-count-wire-framing] The estimate counts what frames a message on the
-/// wire, not only its text.
-///
-/// On-device run 2026-10-07 (DeepSeek, session 38D5C536): the calibration
-/// ratio drifted 1.009 -> 1.194 and jumped at each trim. For the request after
-/// the first trim (235 messages, 130 tool calls) the provider counted 70,277,
-/// this estimator over the raw body gave 71,208, and the structured estimate
-/// was 60,980: it left out call ids, the second escaping of arguments and the
-/// keys around every message and call.
+/// The estimate counts what frames a message on the wire, not only its text.
 final class ContextWireFramingTests: XCTestCase {
 
     private typealias M = ContextSizeMeter
@@ -51,7 +43,7 @@ final class ContextWireFramingTests: XCTestCase {
     func testEscapingIsCountedForQuotesBackslashesAndNewlines() {
         XCTAssertEqual(M.wireEscapeTokens("plain text 123"), 0)
         XCTAssertEqual(M.wireEscapeTokens(String(repeating: "\"", count: 20)), 7)
-        XCTAssertEqual(M.wireEscapeTokens("a\nb\nc\\d\te"), 2)   // 4 escaped characters x 0.35, rounded up
+        XCTAssertEqual(M.wireEscapeTokens("a\nb\nc\\d\te"), 2)
         XCTAssertEqual(M.estimateWireTokens(""), 0)
         let json = #"{"a":"b","c":"d"}"#
         XCTAssertEqual(M.estimateWireTokens(json), M.estimateTokens(json) + M.wireEscapeTokens(json))
@@ -60,7 +52,6 @@ final class ContextWireFramingTests: XCTestCase {
     func testArgumentsAreCountedAsAStringInsideTheBody() {
         let quoted = String(repeating: "say \"hi\" ", count: 200)
         let part = AgentContentPart.toolUse(id: "c", name: "shell_execute", input: ["command": quoted])
-        // Once escaped by JSONSerialization (\"), then again as a string value (\\\").
         XCTAssertGreaterThan(M.estimateTokens(part), M.estimateTokens(quoted) + 300)
     }
 
@@ -99,9 +90,7 @@ final class ContextWireFramingTests: XCTestCase {
 
     // MARK: - Against the real request body
 
-    /// Many small tool rounds - the shape a trimmed history has, where framing
-    /// is the largest share. The structured estimate must stay close to the
-    /// estimator run over the body the provider is actually sent.
+    /// Many small tool rounds - the shape a trimmed history has, where framing is the largest share.
     func testManySmallRoundsMeasureLikeTheBodyThatIsSent() throws {
         var history = [AgentMessage(role: .user, parts: [.text("please finish the plan")])]
         for i in 0..<120 {
@@ -123,8 +112,8 @@ final class ContextWireFramingTests: XCTestCase {
             }
             return Double(try wireTokens(history)) / Double(M.estimateTokens(history, includeReasoning: true))
         }
-        let large = try ratio(outputChars: 3_000, reasoningChars: 6_000)   // before a trim
-        let small = try ratio(outputChars: 110, reasoningChars: 0)         // after reasoning is emptied and results shortened
+        let large = try ratio(outputChars: 3_000, reasoningChars: 6_000)
+        let small = try ratio(outputChars: 110, reasoningChars: 0)
         XCTAssertEqual(large, 1.0, accuracy: 0.05)
         XCTAssertEqual(small, 1.0, accuracy: 0.08)
         XCTAssertLessThan(abs(small - large), 0.08, "the old estimator: 1.03 against 1.5 and more")

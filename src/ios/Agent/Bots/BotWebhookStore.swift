@@ -20,9 +20,7 @@ enum BotWebhookStoreError: Error, Equatable, Sendable, LocalizedError {
     }
 }
 
-/// One Bot API webhook endpoint for a bot. The plaintext key is never stored:
-/// only its SHA-256 hex hash is persisted, and the key is returned once at
-/// creation or rotation.
+/// One Bot API webhook endpoint for a bot.
 struct BotWebhookEndpoint: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let botId: String
@@ -91,10 +89,7 @@ private struct BotWebhookStoreFile: Codable {
     var attempts: [BotWebhookAttempt]
 }
 
-/// Foundation JSON-backed store for bot webhook endpoints and recent call
-/// attempts. The directory is injectable for tests; the file is written
-/// atomically with best-effort owner-only permissions. A corrupt file is
-/// treated as read-only-unreadable so it is never silently overwritten.
+/// Foundation JSON-backed store for bot webhook endpoints and recent call attempts.
 final class BotWebhookStore: @unchecked Sendable {
     static let fileName = "bot-webhooks.json"
     static let attemptsLimit = 500
@@ -188,8 +183,7 @@ final class BotWebhookStore: @unchecked Sendable {
 
     // MARK: - Endpoints
 
-    /// Creates an endpoint and returns its plaintext key once. Only the key
-    /// hash is stored and written to disk.
+    /// Creates an endpoint and returns its plaintext key once.
     @discardableResult
     func createEndpoint(
         botId: String,
@@ -278,8 +272,7 @@ final class BotWebhookStore: @unchecked Sendable {
         return updated
     }
 
-    /// Generates a new key, replaces the stored hash, and returns the new
-    /// plaintext key once. The previous key stops working immediately.
+    /// Generates a new key, replaces the stored hash, and returns the new plaintext key once.
     @discardableResult
     func rotateKey(id: String) throws -> (endpoint: BotWebhookEndpoint, key: String)? {
         let timestamp = now()
@@ -448,8 +441,6 @@ final class BotWebhookStore: @unchecked Sendable {
         do {
             try saveLocked()
         } catch {
-            // Restore the pre-append list: the evicted oldest entry must come
-            // back too, not just the newest one being dropped.
             attempts = previousAttempts
             throw error
         }

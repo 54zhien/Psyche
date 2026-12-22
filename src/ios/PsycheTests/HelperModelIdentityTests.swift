@@ -1,12 +1,6 @@
 import XCTest
 @testable import Psyche
 
-// [T-agent-model-identity] Locks the three-fact contract (tier / resolved /
-// effective) on every path it travels through: the tool_result JSON payload,
-// the <agent_callback> attributes, the parent block the UI parses, and the
-// compact one-line formats the inline block / thumbnail / nav bar draw.
-// None of this is verifiable from a screenshot — a lookalike string from the
-// wrong fact would pass a visual check — so the semantics are pinned here.
 final class HelperModelIdentityTests: XCTestCase {
 
     private func resolved() -> HelperModelIdentity {
@@ -72,8 +66,6 @@ final class HelperModelIdentityTests: XCTestCase {
     }
 
     func testEntryChangeDropsStaleResponseModel() {
-        // Mirrors AIChatViewModel.noteEffectiveEntry: a fallback to another
-        // entry must not keep the previous provider's reported model.
         var id = resolved()
         id.merge(served(response: "claude-sonnet-5-20260601"))
         var moved = served(entry: "inst-9/gpt-5", model: "gpt-5", name: "GPT-5", provider: "OpenAI")
@@ -105,7 +97,6 @@ final class HelperModelIdentityTests: XCTestCase {
         XCTAssertEqual(payload["model_resolved"] as? String, "Anthropic (53) · Claude Sonnet 5")
         XCTAssertEqual(payload["model_effective"] as? String, "claude-sonnet-5-20260601")
         XCTAssertEqual(payload["model_effective_source"] as? String, "response")
-        // Through JSON, exactly as ChatStore stores the tool_result text.
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         let back = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let parsed = try XCTUnwrap(HelperModelIdentity(payload: back))
@@ -178,9 +169,6 @@ final class HelperModelIdentityTests: XCTestCase {
         XCTAssertEqual(model.effectiveModel, "claude-sonnet-5-20260601")
         XCTAssertEqual(model.compactLine(), "Claude Sonnet 5 ✓")
         XCTAssertEqual(HelperBlockInfo.tierLabel(model, fallback: tier), "sub → primary")
-        // [T-subagent-model-strategy] The card now answers "what was it told to
-        // use" then "what did it actually run on", instead of naming two stages
-        // of our resolution pipeline.
         let rows = HelperDetailCard.modelRows(info)
         XCTAssertEqual(rows.map(\.0), [AppLocalized("Model tier"), AppLocalized("Actual model")])
         XCTAssertEqual(rows[1].1, "Claude Sonnet 5（Anthropic (53)）")
@@ -198,12 +186,9 @@ final class HelperModelIdentityTests: XCTestCase {
         XCTAssertEqual(clock, "0:12")
         XCTAssertEqual(info.model?.thumbnailLine(max: 16), "Claude Sonnet 5")
         XCTAssertFalse(info.model?.hasEffective ?? true)
-        // Not yet served a turn: the strategy's model is still the honest
-        // answer for "actual", since that is what the request will carry.
         let rows = HelperDetailCard.modelRows(info)
         XCTAssertEqual(rows.last?.1, "Claude Sonnet 5（Anthropic (53)）")
 
-        // Confirmation arrives in place: the live value updates, no new block.
         var live = resolved()
         live.merge(served(response: "claude-sonnet-5"))
         block.helperModel = live

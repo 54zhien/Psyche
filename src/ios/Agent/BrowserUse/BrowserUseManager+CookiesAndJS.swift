@@ -12,7 +12,6 @@ extension BrowserUseManager {
             return .error("No page is currently loaded")
         }
 
-        // Extract host and root domain
         let host = pageURL.host ?? ""
         let rootDomain: String
         let parts = host.split(separator: ".").map(String.init)
@@ -25,13 +24,11 @@ extension BrowserUseManager {
         let store = webView.configuration.websiteDataStore.httpCookieStore
         let allCookies = await store.allCookies()
 
-        // Restrict to current host / root domain only
         var filtered = allCookies.filter { cookie in
             let cookieDomain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
             return cookieDomain == host || cookieDomain == rootDomain || host.hasSuffix("." + cookieDomain)
         }
 
-        // Apply keywords filter on cookie name
         if let keywords, !keywords.isEmpty {
             let lowerKeywords = keywords.map { $0.lowercased() }
             filtered = filtered.filter { cookie in
@@ -54,7 +51,6 @@ extension BrowserUseManager {
             return BrowserActionResult(text: msg, pageURL: pageURL.absoluteString)
         }
 
-        // Sanitize cookie name → shell-safe env var name
         func sanitizeEnvName(_ name: String) -> String {
             let upper = name.uppercased()
             var result = ""
@@ -68,21 +64,14 @@ extension BrowserUseManager {
             return "COOKIE_\(result)"
         }
 
-        // Shell-escape a value for single-quoted context
         func shellEscape(_ value: String) -> String {
             return value.replacingOccurrences(of: "'", with: "'\\''")
         }
 
-        // Write env file
         let timestamp = Int(Date().timeIntervalSince1970)
         let safeDomain = rootDomain.replacingOccurrences(of: ".", with: "_")
         let envFilename = "env_cookies_\(safeDomain)_\(timestamp).sh"
         let envGuestPath = "/var/psyche/offloads/\(envFilename)"
-        // A session shell resolves /var/psyche/offloads/<file> through
-        // PsycheFsRouter to <psyche>/<sid>/offloads/<file>, so the host file
-        // must be written there — the rootfs copy of /var/psyche/offloads is
-        // invisible to it (the `source` line we hand the model would fail).
-        // Fall back to the rootfs path only when no session id is known.
         let envFileURL: URL
         if let sid = (callerSessionId ?? sessionIdProvider?()), !sid.isEmpty,
            let mapped = PsycheFsRouter.shared.hostURL(forGuest: envGuestPath, sid: sid) {
@@ -112,7 +101,6 @@ extension BrowserUseManager {
         let envContent = envLines.joined(separator: "\n") + "\n"
         try? envContent.write(to: envFileURL, atomically: true, encoding: .utf8)
 
-        // Build response (no raw values)
         var lines: [String] = []
         if let keywords, !keywords.isEmpty {
             lines.append("Retrieved \(filtered.count) cookie(s) for current site \(host) with filter keywords=\"\(keywords.joined(separator: " "))\" (fuzzy=\(fuzzy)).")
@@ -143,19 +131,12 @@ extension BrowserUseManager {
 
     // MARK: - Set Cookies
 
-    /// Write cookies into the WebView's cookie store via the native
-    /// `WKHTTPCookieStore`, so even HttpOnly cookies (which JS cannot set) land.
-    /// Symmetric with `getCookies`. Each entry needs `name` + `value`; `domain`
-    /// defaults to the current page host, `path` to "/".
+    /// Write cookies into the WebView's cookie store via the native `WKHTTPCookieStore`, so even HttpOnly
+    /// cookies (which JS cannot set) land.
     func setCookies(_ cookies: [[String: Any]]?) async -> BrowserActionResult {
         guard let pageURL = webView.url else {
             return .error("set_cookies: no page is loaded (navigate first)")
         }
-        // Distinguish "field omitted" from "field present but unparseable". The
-        // latter is the common failure: the tool schema types `cookies` as a
-        // string, so a model may send a JSON STRING that failed to re-parse, or
-        // the CLI's shell-escaping mangled the array. Guide the caller in both
-        // cases instead of returning a confusing empty result.
         guard let cookies else {
             return .error("set_cookies: 'cookies' must be a JSON array of cookie objects "
                 + "(e.g. [{\"name\":\"foo\",\"value\":\"bar\"}]). It was missing or could not be "
@@ -174,11 +155,6 @@ extension BrowserUseManager {
         var failures: [String] = []
 
         for raw in cookies {
-            // Accept the field-name variants that common cookie exports use
-            // (browser extensions like EditThisCookie / Cookie-Editor, and
-            // Playwright / Puppeteer storage state). Look up each concept across
-            // its known aliases, case-insensitively, so a model can paste cookies
-            // verbatim from any of those sources. [set-cookies-formats]
             let str = { (aliases: [String]) in Self.cookieString(raw, aliases) }
             let bool = { (aliases: [String]) in Self.cookieBool(raw, aliases) }
 
@@ -187,7 +163,6 @@ extension BrowserUseManager {
                 failures.append("(missing name/value)")
                 continue
             }
-            // Domain defaults to the current page host; path defaults to "/".
             let domain = str(["domain"]).flatMap { $0.isEmpty ? nil : $0 } ?? defaultDomain
             let path = str(["path"]).flatMap { $0.isEmpty ? nil : $0 } ?? "/"
 
@@ -200,23 +175,12 @@ extension BrowserUseManager {
             if bool(["secure"]) == true {
                 properties[.secure] = "TRUE"
             }
-            // HTTPCookie supports HttpOnly via the private-ish "HttpOnly" key;
-            // WKHTTPCookieStore honors it when present. Accept camelCase
-            // `httpOnly` (extensions / Playwright) and snake_case `http_only`.
             if bool(["http_only", "httpOnly"]) == true {
                 properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE"
             }
-            // Expiry in Unix seconds (optional). Aliases: `expires` (our form,
-            // Puppeteer) and `expirationDate` (EditThisCookie / Cookie-Editor,
-            // often fractional). Absent / <= 0 (e.g. Puppeteer's -1, or 0) → a
-            // session cookie (no expiry).
             if let expires = Self.cookieNumber(raw, ["expires", "expirationDate"]), expires > 0 {
                 properties[.expires] = Date(timeIntervalSince1970: expires)
             }
-            // sameSite is accepted (Lax / Strict / None, any case) so exports
-            // that include it aren't rejected, but is NOT yet applied: HTTPCookie
-            // has no public SameSite property key honored by WKHTTPCookieStore.
-            // TODO [set-cookies-samesite]: wire through once a write path exists.
             _ = str(["sameSite", "same_site"])
 
             guard let cookie = HTTPCookie(properties: properties) else {
@@ -244,9 +208,8 @@ extension BrowserUseManager {
 
     // MARK: - Cookie field readers (format-tolerant)
 
-    /// Look up `aliases` in `dict`: exact match first, then a case-insensitive
-    /// scan, so `httpOnly` / `HttpOnly` / `http_only` all resolve. Returns the
-    /// raw value for the first alias that matches.
+    /// Look up `aliases` in `dict`: exact match first, then a case-insensitive scan, so `httpOnly` /
+    /// `HttpOnly` / `http_only` all resolve.
     private static func cookieValue(_ dict: [String: Any], _ aliases: [String]) -> Any? {
         for key in aliases {
             if let v = dict[key] { return v }
@@ -258,8 +221,7 @@ extension BrowserUseManager {
         return nil
     }
 
-    /// String reader across aliases. Numbers are stringified so `value: 123`
-    /// (some exports emit numeric values) still works.
+    /// String reader across aliases.
     private static func cookieString(_ dict: [String: Any], _ aliases: [String]) -> String? {
         switch cookieValue(dict, aliases) {
         case let s as String: return s
@@ -268,8 +230,7 @@ extension BrowserUseManager {
         }
     }
 
-    /// Bool reader across aliases. Tolerates JSON bool, NSNumber 0/1, and the
-    /// stringified "true"/"false"/"TRUE" some extensions emit.
+    /// Bool reader across aliases.
     private static func cookieBool(_ dict: [String: Any], _ aliases: [String]) -> Bool? {
         switch cookieValue(dict, aliases) {
         case let b as Bool: return b
@@ -279,8 +240,7 @@ extension BrowserUseManager {
         }
     }
 
-    /// Numeric (seconds) reader across aliases. Accepts JSON number or a numeric
-    /// string. Used for expiry, where `expirationDate` is often fractional.
+    /// Numeric (seconds) reader across aliases.
     private static func cookieNumber(_ dict: [String: Any], _ aliases: [String]) -> Double? {
         switch cookieValue(dict, aliases) {
         case let n as NSNumber: return n.doubleValue
@@ -295,22 +255,6 @@ extension BrowserUseManager {
         guard let script, !script.isEmpty else {
             return .error("execute_js requires 'script'")
         }
-        // Use callAsyncJavaScript so `await` and top-level `return` work natively.
-        // Unlike evaluateJavaScript, callAsyncJavaScript:
-        //   1. Wraps the script body in an async function — `await` is valid
-        //   2. Automatically resolves returned Promises before delivering the result
-        //   3. Supports top-level `return` without an explicit IIFE wrapper
-        //
-        // [T-browser-executejs-unbounded-ios] GH#234. Point 2 is exactly why this
-        // call MUST be bounded: awaiting the returned promise means a script that
-        // returns a never-settling promise (or whose page pins the JS main thread)
-        // hangs the completion handler FOREVER. This was the single unbounded JS
-        // call site left in this file, and it is the one the CLI drives in tight
-        // loops, so it is where the tab actually wedged. A wedged action here holds
-        // the pool's per-tab serial slot until the 300s dead ceiling, and every
-        // later call — even a trivial get_page_info — then burns the full 60s
-        // serial wait. That queueing is the reported "hangs past 60s, recovers
-        // after 60-90s".
         do {
             let result = try await callAsyncJavaScriptBounded(
                 Self.wrapExecuteJSReturn(script), timeout: Self.executeJSTimeout)
@@ -325,15 +269,14 @@ extension BrowserUseManager {
 
     // MARK: - Wait for DOM Stable
 
-    /// Polls the page every 0.5s using a MutationObserver to count DOM changes,
-    /// then waits until the change-rate gradient has been stable (non-increasing)
-    /// for 3 consecutive intervals or the timeout is reached.
+    /// Polls the page every 0.5s using a MutationObserver to count DOM changes, then waits until the
+    /// change-rate gradient has been stable (non-increasing) for 3 consecutive intervals or the timeout is
+    /// reached.
     func waitForDomStable(timeout: Int?) async throws -> BrowserActionResult {
         let timeoutSec = Double(timeout ?? 10)
-        let pollInterval: UInt64 = 500_000_000 // 0.5s in nanoseconds
-        let stableThreshold = 3 // consecutive stable readings needed
+        let pollInterval: UInt64 = 500_000_000
+        let stableThreshold = 3
 
-        // Inject MutationObserver that accumulates a count we can read each poll
         let setupJS = """
         if (!window.__domStableObserver) {
             window.__domStableCounter = 0;
@@ -364,7 +307,6 @@ extension BrowserUseManager {
 
             let elapsed = CFAbsoluteTimeGetCurrent() - startTime
             if elapsed >= timeoutSec {
-                // Cleanup observer
                 _ = try? await webView.callAsyncJavaScript(
                     "if (window.__domStableObserver) { window.__domStableObserver.disconnect(); window.__domStableObserver = null; } return 'ok';",
                     arguments: [:], contentWorld: .page
@@ -376,7 +318,6 @@ extension BrowserUseManager {
                 )
             }
 
-            // Read and reset the counter (may fail if page navigated away)
             let readJS = "var c = window.__domStableCounter || 0; window.__domStableCounter = 0; return c;"
             let count: Int
             do {
@@ -389,7 +330,6 @@ extension BrowserUseManager {
                     count = 0
                 }
             } catch {
-                // Page likely navigated — observer is gone, treat as stable
                 return BrowserActionResult(
                     text: "DOM stable (page context changed after \(String(format: "%.1f", elapsed))s)"
                 )
@@ -397,7 +337,6 @@ extension BrowserUseManager {
 
             samples.append((elapsed: elapsed, count: count))
 
-            // Stable = current interval's mutation count <= previous interval's count
             if count <= previousCount {
                 stableRuns += 1
             } else {
@@ -406,7 +345,6 @@ extension BrowserUseManager {
             previousCount = count
 
             if stableRuns >= stableThreshold && count == 0 {
-                // Fully quiet: no mutations for 3 consecutive intervals
                 _ = try? await webView.callAsyncJavaScript(
                     "if (window.__domStableObserver) { window.__domStableObserver.disconnect(); window.__domStableObserver = null; } return 'ok';",
                     arguments: [:], contentWorld: .page
@@ -419,7 +357,6 @@ extension BrowserUseManager {
             }
 
             if stableRuns >= stableThreshold {
-                // Gradient stable: mutations are non-increasing for 3+ intervals
                 _ = try? await webView.callAsyncJavaScript(
                     "if (window.__domStableObserver) { window.__domStableObserver.disconnect(); window.__domStableObserver = null; } return 'ok';",
                     arguments: [:], contentWorld: .page
@@ -484,12 +421,8 @@ extension BrowserUseManager {
         return lines.joined(separator: "\n")
     }
 
-    /// [T-ios-browseruse-sanitize-recursion] Same unbounded-recursion exposure
-    /// as `sanitizeForJSON`, found while auditing this file: the tree walked
-    /// here is parsed straight out of `getBackbone`'s JS return value. The JS
-    /// takes a `maxDepth`, but that cap is enforced *by the page's own
-    /// JavaScript* — a page that returns a deeper tree than it was asked for
-    /// is exactly the input we cannot trust. Cap the native walk too.
+    /// Same unbounded-recursion exposure as `sanitizeForJSON`, found while auditing this file: the tree
+    /// walked here is parsed straight out of `getBackbone`'s JS return value.
     private static func formatBackboneNode(_ node: [String: Any], indent: Int, lines: inout [String]) {
         if indent > maxSanitizeDepth {
             lines.append("\(String(repeating: "  ", count: indent))\(sanitizeTruncationMarker)")
@@ -500,7 +433,6 @@ extension BrowserUseManager {
         let sel = node["sel"] as? String ?? ""
         let rect = node["rect"] as? String ?? ""
 
-        // Compact single-line: <TAG> #id .cls [role] | sel | rect
         var header = "\(pad)<\(tag)>"
         if let id = node["id"] as? String, !id.isEmpty { header += " #\(id)" }
         if let cls = node["cls"] as? String, !cls.isEmpty { header += " .\(cls.replacingOccurrences(of: " ", with: "."))" }
@@ -508,7 +440,6 @@ extension BrowserUseManager {
         header += " | \(sel) | \(rect)"
         lines.append(header)
 
-        // Content details on indented lines, only if present
         if let text = node["text"] as? String, !text.isEmpty {
             lines.append("\(pad)  \"\(text)\"")
         }
@@ -538,13 +469,6 @@ extension BrowserUseManager {
 
         browserUseLogger.info("Fetching resource: \(urlString)")
 
-        // Top-level script body — NO manual async-IIFE wrapper.
-        // callAsyncJavaScript already wraps the script in an async function,
-        // resolves a returned Promise, and supports top-level `return` (see the
-        // executeJS notes above). The old `(async function(){…})()` wrapper
-        // returned its Promise to a wrapper expression that itself returned
-        // nothing, so the call always resolved to undefined and every fetch
-        // failed with "Failed to parse fetch result".
         let js = """
         try {
             const resp = await fetch(\(Self.jsStringLiteral(urlString)));
@@ -596,7 +520,6 @@ extension BrowserUseManager {
         let finalURL = json["url"] as? String ?? urlString
         let size = json["size"] as? Int ?? data.count
 
-        // Determine filename
         let filename: String
         if let cdFilename = Self.parseContentDispositionFilename(contentDisposition) {
             let timestamp = Int(Date().timeIntervalSince1970)
@@ -636,7 +559,6 @@ extension BrowserUseManager {
     /// Parse filename from Content-Disposition header value.
     private static func parseContentDispositionFilename(_ cd: String) -> String? {
         guard !cd.isEmpty else { return nil }
-        // Try filename*= (RFC 5987) first, then filename=
         let patterns = ["filename\\*=(?:UTF-8''|utf-8'')([^;\\s]+)", "filename=\"([^\"]+)\"", "filename=([^;\\s]+)"]
         for pattern in patterns {
             if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
@@ -686,8 +608,6 @@ extension BrowserUseManager {
         let newProfile = profile
 
         currentProfile = newProfile
-        // Preserve the current viewport across UA switches so a user-set
-        // custom viewport survives an agent-driven UA flip.
         let vp = currentViewport
         let newView = Self.makeWebView(profile: newProfile, customString: customString,
                                        viewportWidth: vp.width, viewportHeight: vp.height,
@@ -695,7 +615,6 @@ extension BrowserUseManager {
         newView.navigationDelegate = self
         newView.uiDelegate = self
 
-        // If there's a current URL, reload in the new webview
         let oldURL = webView.url
 
         webView = newView
@@ -709,8 +628,7 @@ extension BrowserUseManager {
 
     // MARK: - Set Viewport
 
-    /// Rebuild the WebView with a new viewport. Called by the pool when the
-    /// global or session custom viewport changes.
+    /// Rebuild the WebView with a new viewport.
     func setViewport(width: Int, height: Int,
                      profile: UserAgentProfile, customUA: String?) {
         currentProfile = profile
@@ -729,28 +647,10 @@ extension BrowserUseManager {
         }
     }
 
-    /// Restore the offscreen webView's frame to the configured viewport and
-    /// force the page to re-layout at that width.
-    ///
-    /// The browser sheet (`BrowserSheetView`) hosts this same offscreen
-    /// `webView` and stretches it to fill the sheet (~620pt wide). When the
-    /// sheet closes, the frame is left at the sheet's width, so the page's CSS
-    /// visual viewport stays reflowed to ~620 even though `currentViewport` is
-    /// still 390. A later screenshot resizes the frame back to 390 but the
-    /// page was already laid out at 620 and won't reflow on a bare frame
-    /// change — producing a 620-wide layout squeezed into a 390 capture rect.
-    ///
-    /// This pins the frame back to `currentViewport`, lays it out
-    /// synchronously, and dispatches a `resize` event so any width-dependent
-    /// CSS / JS recomputes against 390. Safe to call repeatedly.
-    /// (T-ios-browser-sheet-viewport-pollution)
+    /// Restore the offscreen webView's frame to the configured viewport and force the page to re-layout at
+    /// that width.
     @MainActor
     func restoreViewportFrame() {
-        // [T-ios-webview-phantom-keyboard] This runs when the browser sheet
-        // closes / before a screenshot — i.e. the webView is going back
-        // offscreen. Release any focused input's remote keyboard here too, so a
-        // focus left by a `click` on a field (not just `type`) can't strand a
-        // window-wide phantom keyboard placeholder.
         releaseWebViewKeyboard()
         let target = CGSize(width: CGFloat(currentViewport.width),
                             height: CGFloat(currentViewport.height))
@@ -762,25 +662,11 @@ extension BrowserUseManager {
         webView.frame = CGRect(origin: webView.frame.origin, size: target)
         webView.setNeedsLayout()
         webView.layoutIfNeeded()
-        // Force the page's CSS visual viewport to recompute at the restored
-        // width — a frame change alone does not reliably reflow an
-        // already-laid-out page.
         webView.evaluateJavaScript("window.dispatchEvent(new Event('resize'));", completionHandler: nil)
         browserUseLogger.info("restoreViewportFrame: \(Int(current.width))x\(Int(current.height)) -> \(currentViewport.width)x\(currentViewport.height)")
     }
 
-    /// [T-ios-webview-phantom-keyboard] Release any keyboard the offscreen
-    /// agent webView is holding. When a browser action focuses a web input
-    /// (`type`, or a `click` that lands on a field), WebKit raises a REMOTE
-    /// keyboard for this webView. Because the webView is parked offscreen (and
-    /// stays in the window's view hierarchy for rendering), that remote keyboard
-    /// leaves a full-height `UIKeyboardItemContainerView` / assistant-bar
-    /// placeholder in the scene — which SwiftUI's keyboard avoidance then
-    /// reserves window-wide, compressing EVERY screen's content and leaving a
-    /// black gap below the composer / home FAB row. It self-heals only after the
-    /// user toggles a real keyboard (which recomputes the avoidance inset to 0).
-    /// Blurring the focused element + `endEditing` here dismisses that phantom at
-    /// the source so it never leaks to the SwiftUI layer. Safe/idempotent.
+    /// Release any keyboard the offscreen agent webView is holding.
     @MainActor
     func releaseWebViewKeyboard() {
         webView.evaluateJavaScript(

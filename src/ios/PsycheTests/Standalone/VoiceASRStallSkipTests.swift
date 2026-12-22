@@ -1,24 +1,7 @@
-// [T-voice-asr-stall-skip] Voice input: when an ASR attempt has no result after
-// 5 s, the mic button becomes "retry with the next voice model" and a tap
-// abandons the hung attempt and continues on the next model (System ASR as
-// the last resort).
 //
-// Why: the fail-over chain only advanced when an attempt THREW. A half-dead
-// connection or an inference server that accepted the upload and went quiet
-// never throws, so a long utterance could leave the user waiting with no way
-// out except cancelling (and losing) the transcription.
+//  VoiceASRStallSkipTests.swift
+//  Psyche
 //
-//   A. SkippableASRAttempts, compiled out of VoiceInputPanel.swift and run with
-//      a 0.2 s threshold: fast attempts never stall; a slow one stalls, and a
-//      skip releases the caller at once EVEN IF the operation ignores
-//      cancellation; canSkip=false never stalls; errors pass through; caller
-//      cancellation returns promptly; concurrent stalls skip together.
-//   B. Source wiring: the fail-over loop runs each candidate through the
-//      helper with the right next hop, falls back to System only after a user
-//      skip, the threshold is 5 s, and the button shows the composed icon,
-//      skipping BEFORE it pauses a running capture.
-//
-// Standalone: `swift VoiceASRStallSkipTests.swift` (needs swiftc).
 
 import Foundation
 
@@ -227,11 +210,6 @@ check("re-resolving candidates clears the System pin",
       (between(panel, "private func resolveInputCandidates(reseed: Bool) {", "inputCandidates = ") ?? "")
         .contains("systemASRPinned = false"))
 
-// UI (revised): the mic button stays "cancel" while transcribing — cancelling
-// is how the user discards a take to re-record it — and the next-model retry is
-// a separate "Switch Model" pill to the RIGHT of the button, shown once stalled.
-// (First version turned the button itself into a retry icon, which sat on top
-// of the progress ring and took the cancel away.)
 let button = between(inline, "private var micButton: some View {", "// MARK: - [T-ios-context-usage-hint]") ?? ""
 check("mic button located", !button.isEmpty)
 check("mic button cancels while transcribing (no stall override)",
@@ -254,17 +232,14 @@ check("the delete control yields the right-hand side while the pill shows",
 check("status line no longer tells the user to tap the button to retry",
       !inline.contains("\"Tap to retry with the next voice model\"")
       && !inline.contains("\"Tap to pause and retry with the next voice model\""))
-// Delete ↔ Switch Model: mutually exclusive on the right-hand side, and delete
-// comes back once the stall ends (skip / self-completion / cancel — the flag
-// transitions themselves are exercised by the compiled scenarios above).
 func rightSide(hasText: Bool, stalled: Bool) -> (pill: Bool, delete: Bool) {
     (pill: stalled, delete: hasText && !stalled)
 }
 var overlapped = false
 var trace: [String] = []
-for (hasText, stalled) in [(true, false), (true, true), (true, false),   // stall → skip → restored
-                           (true, true), (true, false),                  // stalls again on the next model → finishes
-                           (false, true), (false, false)] {              // no text: pill only, then nothing
+for (hasText, stalled) in [(true, false), (true, true), (true, false),
+                           (true, true), (true, false),
+                           (false, true), (false, false)] {
     let r = rightSide(hasText: hasText, stalled: stalled)
     if r.pill && r.delete { overlapped = true }
     trace.append(r.pill ? "pill" : (r.delete ? "delete" : "-"))

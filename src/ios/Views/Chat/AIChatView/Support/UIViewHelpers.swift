@@ -1,11 +1,6 @@
 //
 //  UIViewHelpers.swift
-//  Psyche - chat page (AIChatView)
-//
-//  UIView helper: the nearest view controller in the responder chain (private
-//  to this file).
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation

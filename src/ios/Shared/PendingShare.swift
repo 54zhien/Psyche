@@ -1,14 +1,13 @@
 import Foundation
 
 /// Describes content shared into the app via the Share Extension.
-/// Encoded to JSON and stored in the App Group UserDefaults.
 struct PendingShare: Codable, Equatable {
     let items: [Item]
     let timestamp: Date
 
     struct Item: Codable, Equatable {
         let kind: Kind
-        /// For `.inlineText`: the text/URL content. For `.attachment`: the filename in the shared container.
+        /// For `.inlineText`: the text/URL content.
         let value: String
 
         enum Kind: String, Codable {
@@ -43,13 +42,11 @@ enum ShareItemRules {
         let source: Source
         /// The URL string, the text, or the attachment's file name.
         let value: String
-        /// Which NSExtensionItem it came from. Providers of one item describe
-        /// the same shared thing; different items are different things.
+        /// Which NSExtensionItem it came from.
         let group: Int
     }
 
     /// The http(s) URL `text` consists of, when it is nothing but one URL.
-    /// A sentence that contains a link, a title, or two links is not one.
     static func soleWebURL(in text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
@@ -66,14 +63,7 @@ enum ShareItemRules {
         return h
     }
 
-    /// What to keep of one share's candidates, in order:
-    /// - a text that is only a web address on the same host as a web URL of
-    ///   the SAME extension item is another form of that page and is dropped;
-    ///   the URL the host app declared as the page's URL stays;
-    /// - anything identical (same kind, same value) to an earlier item is
-    ///   dropped;
-    /// - real text (a title, a selection, a sentence with a link), a link to
-    ///   another host, and every attachment are kept.
+    /// What to keep of one share's candidates, in order.
     static func reduce(_ candidates: [Candidate]) -> [Candidate] {
         var pageHostsByGroup: [Int: Set<String>] = [:]
         for c in candidates where c.source == .webURL {
@@ -106,8 +96,8 @@ enum ShareItemRules {
         return merged
     }
 
-    /// Whether a shared text should be added to a composer that holds
-    /// `composerText`: not when that exact text is already one of its lines.
+    /// Whether a shared text should be added to a composer that holds `composerText`: not when that exact
+    /// text is already one of its lines.
     static func shouldInject(_ text: String, into composerText: String) -> Bool {
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wanted.isEmpty else { return false }

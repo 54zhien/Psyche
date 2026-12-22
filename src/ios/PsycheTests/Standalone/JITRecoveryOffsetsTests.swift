@@ -1,16 +1,8 @@
-// Tests for [T-jit-recovery-offsets] — the app's JIT crash-recovery handler
-// (ISHKernel.m) must use the cpu_state / fiber_frame offsets of the libish it
-// links, never hand-copied literals.
 //
-// Crash (1.15 build 4, iPhone15,2 / iOS 16.2, 2026-09-29 17:20 and 17:22,
-// both during `ldid`): EXC_CRASH (SIGILL) "attributed" to the idle main
-// thread, a guest thread parked at fiber_exit+4 <- handle_miss_load32_*.
-// The shipped handler loaded jit_exit_sp from +0x398 (920) while the iOS
-// build's fiber_frame has it at +0x3b8 (952); fiber_exit's `ldr lr, [sp,#0x60]`
-// then faulted on a bogus SP and XNU, unable to push the next signal frame,
-// killed the process with SIGILL.
+//  JITRecoveryOffsetsTests.swift
+//  Psyche
 //
-// Standalone: `swift JITRecoveryOffsetsTests.swift` from this directory.
+
 import Foundation
 
 var failures = 0
@@ -56,8 +48,6 @@ if shipped.isEmpty {
     }
     check("header defines all four offsets",
           ["CPU_pc", "CPU_segfault_addr", "CPU_segfault_was_write", "LOCAL_jit_exit_sp"].allSatisfy { value($0, shipped) != nil })
-    // Documents the drift this fix removes: the old literals were wrong for
-    // the iOS build (920 / 832 / 840 vs the header's values).
     check("the old literals really were stale (jit_exit_sp != 920)", value("LOCAL_jit_exit_sp", shipped) != 920)
     let buildIOS = src("../../deps/ish/build-ios/cpu-offsets.h")
     if !buildIOS.isEmpty {

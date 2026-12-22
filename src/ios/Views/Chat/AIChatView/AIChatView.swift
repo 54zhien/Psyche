@@ -86,15 +86,13 @@ import WebKit
 private let psycheLogger = AppLogger(category: "PsycheURL")
 
 /// Wrapper that resolves an AIChatViewModel from the cache.
-/// Used as @StateObject so SwiftUI creates it once per AIChatView lifetime,
-/// but the underlying `vm` is the cached (possibly still-running) instance.
 @MainActor
 final class CachedViewModel: ObservableObject {
     let vm: AIChatViewModel
     /// True if this ViewModel was freshly created (not found in cache).
     let isNew: Bool
-    /// Forwards the VM's objectWillChange to this wrapper so SwiftUI
-    /// observes all @Published changes through the @StateObject.
+    /// Forwards the VM's objectWillChange to this wrapper so SwiftUI observes all @Published changes
+    /// through the @StateObject.
     private var cancellable: AnyCancellable?
 
     init(sessionId: String?, initialGroupId: String? = nil) {
@@ -102,12 +100,6 @@ final class CachedViewModel: ObservableObject {
             let (cached, isNew) = ViewModelCache.shared.getOrCreate(for: sessionId)
             self.vm = cached
             self.isNew = isNew
-            // If the cached VM is stale (iCloud merged new MessageV2 rows
-            // for this session while we were on a DIFFERENT session and
-            // the foreground reload signal never reached us), trigger a
-            // fresh loadSession so the bubble list matches SQLite
-            // (T-inbound-message-cached-vm-stale). Cache HIT only —
-            // `isNew` already loads from scratch.
             if !isNew, ViewModelCache.shared.consumeStaleFlag(sessionId: sessionId) {
                 psycheLogger.info("🔑DRAFT CachedViewModel.init sessionId=\(sessionId) — STALE flag consumed, scheduling reload")
                 Task { @MainActor [weak vm = cached] in
@@ -116,8 +108,6 @@ final class CachedViewModel: ObservableObject {
             }
             psycheLogger.info("🔑DRAFT CachedViewModel.init sessionId=\(sessionId) vm=\(cached.vmInstanceId) isNew=\(isNew)")
         } else if let parked = ViewModelCache.shared.takeParkedNewChat(groupId: initialGroupId) {
-            // [Psyche#433] The new chat the user left with unsent text: pick
-            // it up again, text, pasted-text buffer and attachments included.
             self.vm = parked
             self.isNew = true
             psycheLogger.info("🔑DRAFT CachedViewModel.init DRAFT resumed parked vm=\(parked.vmInstanceId)")
@@ -127,15 +117,9 @@ final class CachedViewModel: ObservableObject {
             self.isNew = true
             psycheLogger.info("🔑DRAFT CachedViewModel.init DRAFT vm=\(draft.vmInstanceId)")
         }
-        // Forward VM's objectWillChange → this wrapper's objectWillChange
-        // so that SwiftUI re-renders when any @Published property on `vm` changes.
         cancellable = vm.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
 
-        // iOS 16 fix: When NavigationStack recreates the @StateObject, the new
-        // CachedViewModel may wrap a VM that already has messages loaded. Force
-        // a re-render so SwiftUI picks up the current state, since objectWillChange
-        // events between the old and new subscription may have been lost.
         if !isNew {
             DispatchQueue.main.async { [weak self] in
                 self?.objectWillChange.send()
@@ -156,20 +140,14 @@ struct AIChatView: View {
     var initialGroupId: String? = nil
     @EnvironmentObject var shareCoordinator: ShareCoordinator
     @StateObject var cached: CachedViewModel
-    /// [T-ios-crash-objectdestroy-composer-uaf] Relay for the composer's key
-    /// callbacks. See `ComposerActionChannel`.
+    /// Relay for the composer's key callbacks.
     @State var composerActions = ComposerActionChannel()
-    /// [T-send-longpress-return-mode] Observed so that switching the Return
-    /// mode from the send button's long-press menu re-renders the composer:
-    /// PastableTextView re-reads the preference in updateUIView and reloads
-    /// the keyboard, so the Return key's label ("send" vs "return") and
-    /// behaviour change immediately, not after the next focus cycle.
+    /// Observed so that switching the Return mode from the send button's long-press menu re-renders the
+    /// composer.
     @AppStorage("returnKeyBehavior") var returnKeyBehavior: Int = 0
 
-    /// The actual ViewModel — always derived from the @StateObject to avoid
-    /// the @ObservedObject re-init-on-body-recompute problem.
-    /// CachedViewModel is ObservableObject and forwards objectWillChange from its vm,
-    /// so SwiftUI observes changes through `cached`.
+    /// The actual ViewModel - always derived from the @StateObject to avoid the @ObservedObject
+    /// re-init-on-body-recompute problem.
     var vm: AIChatViewModel { cached.vm }
 
     /// Whether this view is in read-only mode (remote session).
@@ -188,32 +166,11 @@ struct AIChatView: View {
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
-        // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
-        // StateObject autoclosure so SwiftUI only constructs it the first time
-        // this view's StateObject is created — NOT on every struct re-init.
-        // ContentView re-evaluates its body (and thus re-inits AIChatView)
-        // whenever ANYTHING it observes changes — a sync recentFetchTimer fire,
-        // a scenePhase.active transition, an unrelated @Published — none of
-        // which should rebuild the view model. The previous `let c =
-        // CachedViewModel(...)` ran eagerly before the autoclosure, so every
-        // such re-init did a ViewModelCache lookup + Combine sink + an
-        // objectWillChange.send (which itself re-triggered updateUIViewController
-        // / applySubViewportCompensation). The MLTRACE idle-window capture showed
-        // AIChatView.init firing 8× with no user navigation, each tracking a
-        // recentFetchTimer / scenePhase event. Deferring construction makes the
-        // re-init a no-op when the StateObject already exists. CachedViewModel.init
-        // logs its own creation (🔑DRAFT), so the redundant per-init [SessionLoad]
-        // line is dropped.
         _cached = StateObject(wrappedValue: CachedViewModel(sessionId: sessionId, initialGroupId: initialGroupId))
         AIChatViewModel.onAppearTimestamp = CFAbsoluteTimeGetCurrent()
     }
     @StateObject private var oauth = ClaudeOAuthManager.shared
     @StateObject private var geminiOAuth = GeminiOAuthManager.shared
-    // Face ID lock state moved into `SessionLockGateOverlay` (separate
-    // struct) — keeping the @State / @ObservedObject here pushed the
-    // body's generic-type depth past iOS 26's runtime metadata budget
-    // and triggered an EXC_BAD_ACCESS stack-overflow during
-    // `__swift_instantiateConcreteTypeFromMangledNameV2`.
     @StateObject var speechManager = SpeechRecognitionManager.shared
     @ObservedObject private var mentionIndex = FileMentionIndex.shared
     @ObservedObject var configStore = ProviderConfigStore.shared
@@ -223,130 +180,73 @@ struct AIChatView: View {
     @Environment(\.accessibilityReduceTransparency) var reduceTransparencyForComposerBlur
     @Environment(\.novaNewChatAction) var novaNewChatAction
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    /// Full-screen chat: the model pull-up sheet anchors to the physical
-    /// display bottom so its display-concentric corners follow the screen.
+    /// Full-screen chat: the model pull-up sheet anchors to the physical display bottom so its
+    /// display-concentric corners follow the screen.
     var composerPullUpSheetConfiguration: ComposerPullUpSheetConfiguration {
         ComposerPullUpSheetConfiguration()
     }
     @Environment(\.dynamicTypeSize) var chatDynamicTypeSize
     @State var inputFocused: Bool = false
     @State private var composerFocusLossRevision = 0
-    /// [T-in-chat-search] The search bar is open (mirrors vm.chatSearch.isActive):
-    /// it shows under the navigation bar and the composer is hidden.
+    /// The search bar is open (mirrors vm.chatSearch.isActive): it shows under the navigation bar and the
+    /// composer is hidden.
     @State var isChatSearchActive = false
-    /// [T-ipad-floating-keyboard] True while the iPad keyboard is visible but
-    /// NOT docked across the bottom of the screen (floating mini keyboard,
-    /// split / undocked keyboard). The composer then keeps its own position
-    /// instead of rising by the keyboard's height (see `.ignoresSafeArea`).
+    /// True while the iPad keyboard is visible but not docked across the bottom of the screen (floating
+    /// mini keyboard, split / undocked keyboard).
     @State private var keyboardUndocked: Bool = false
     @State var inputHasSelection: Bool = false
     @State var inputIsScrollable: Bool = false
-    /// [T-ios-composer-swipe-send-at-bottom] True when the composer's text is
-    /// scrolled to its end (or is short enough not to scroll). Combined with
-    /// `inputIsScrollable` to decide whether a vertical drag belongs to the
-    /// text's inner scroll or to swipe-to-send. Starts `true` because an empty
-    /// composer has nothing to scroll.
+    /// True when the composer's text is scrolled to its end (or is short enough not to scroll).
     @State var inputAtScrollBottom: Bool = true
     @State var inputBarHeight: CGFloat = 0
     @State var inputBarHeightDebounce: Task<Void, Never>?
-    /// [T-voice-inputbar-anim-tail] The most recent ON-SCREEN composer height
-    /// reported by onGeometryChange. The debounced commit reads THIS instead of
-    /// the height captured when its 300ms timer was armed: the panel's
-    /// expand/collapse + transcript-band animations are 280ms, so the value that
-    /// arms the timer is routinely a mid-animation sample, and committing it
-    /// froze the bottom inset at a transitional height (log 07-14 15:34:
-    /// settled=312.67 / 363 while the panel was really 232 → 210). Writing every
-    /// callback here and committing the freshest one makes the debounce a
-    /// genuine trailing edge.
+    /// The most recent ON-SCREEN composer height reported by onGeometryChange.
     var latestInputBarFrameH: CGFloat { composerLiveHeight.value }
-    /// [T-send-composer-shrink-absorb] The same measurement, handed to the
-    /// message list the moment it is made (a reference box: writing it does not
-    /// re-evaluate this body). See `ComposerShrinkAbsorption`.
+    /// The same measurement, handed to the message list the moment it is made (a reference box: writing it
+    /// does not re-evaluate this body).
     @State var composerLiveHeight = ComposerLiveHeight()
-    /// [T-voice-inputbar-collapse-selfheal] Liveness signal for the composer's
-    /// geometry reporting: bumped on EVERY onGeometryChange callback (including
-    /// off-screen ones, which still prove the host is laying out), plus the wall
-    /// clock of the last one. The foreground health probe compares the tick
-    /// across a 900ms window to tell "the composer woke up" apart from "the host
-    /// is silent and the bottom of the screen is blank" — the 2026-08-18 01:29
-    /// failure, where the last callback preceded the blank bar by minutes.
+    /// Liveness signal for the composer's geometry reporting: bumped on every onGeometryChange callback
+    /// (including off-screen ones, which still prove the host is laying out), plus the wall clock of the
+    /// last one.
     @State var inputBarGeometryTick: Int = 0
     @State var inputBarLastGeometryAt: CFAbsoluteTime?
     @State private var inputBarHealthProbe: Task<Void, Never>?
-    /// [T-voice-inputbar-stale-height] False until the FIRST non-zero
-    /// inputBarHeight lands. The first write (session open / initial composer
-    /// layout) is applied IMMEDIATELY (leading edge) so the message list computes
-    /// the correct bottom inset on its very first pass and snaps straight to the
-    /// bottom — no visible "scroll, pause, scroll" from a late debounced correction
-    /// (regression from pure trailing-edge debounce). Only SUBSEQUENT height
-    /// changes (voice compact↔expanded transitions that sample mid-animation
-    /// frames) go through the 300ms trailing debounce that fixes the stuck
-    /// stale-height voice-panel-blank bug.
+    /// False until the FIRST non-zero inputBarHeight lands.
     @State var didSeedInputBarHeight = false
-    /// Swipe-up-to-send drag progress in 0...1. Drives the floating send-arrow
-    /// hint opacity / scale and acts as the threshold check on gesture end.
-    /// Only updated while the input field has non-empty text.
+    /// Swipe-up-to-send drag progress in 0...1.
     @State var sendSwipeProgress: CGFloat = 0
-    /// Live finger location within the input-bar coordinate space while a
-    /// swipe-up-to-send drag is in progress. Drives the floating send-arrow
-    /// hint position so it visually follows the user's finger.
+    /// Live finger location within the input-bar coordinate space while a swipe-up-to-send drag is in
+    /// progress.
     @State var sendSwipeLocation: CGPoint = .zero
-    /// [T-ios-composer-swipe-send-at-bottom] Drag translation at the moment
-    /// swipe-to-send took over from the composer's inner scroll, so send
+    /// Drag translation at the moment swipe-to-send took over from the composer's inner scroll, so send
     /// progress is measured from THERE rather than from the drag's origin.
-    ///
-    /// Without this, one continuous drag that scrolls a long value to its end
-    /// would hand off to send with the whole scroll distance already banked in
-    /// `value.translation.height` — instantly past the 120pt threshold, sending
-    /// a message the user never asked to send. Reset to nil whenever the gesture
-    /// ends or the send branch is not active, so each hand-off re-anchors.
     @State var sendSwipeAnchor: CGFloat?
-    /// Vertical drag distance (points) above which a swipe-up release fires
-    /// `performSend()`. Below this, the hint animates away with no action.
+    /// Vertical drag distance (points) above which a swipe-up release fires `performSend()`.
     static let kSendSwipeThreshold: CGFloat = 120
-    /// Progress fraction (0...1) at which the release-to-send threshold
-    /// engages: haptic tick fires, capsule is fully opaque, and lifting the
-    /// finger sends. Set below 1.0 so users get earlier confirmation that
-    /// they've reached the trigger zone.
+    /// Progress fraction (0...1) at which the release-to-send threshold engages: haptic tick fires, capsule
+    /// is fully opaque, and lifting the finger sends.
     static let kSendSwipeArmFraction: CGFloat = 0.8
 
-    /// [T-ios-composer-swipe-send-at-bottom] Whether a vertical drag on the
-    /// input bar belongs to swipe-to-send rather than the composer text's own
-    /// inner scroll.
-    ///
-    /// Previously this was just `!inputIsScrollable`: the moment the text
-    /// overflowed, swipe-to-send was disabled outright and every vertical drag
-    /// went to the scroll view — even once the user had already read to the end
-    /// and further dragging could not move the content. Now the scroll gets
-    /// first claim only while it still has somewhere to go: the user scrolls the
-    /// long text through to the bottom, and from there another upward drag
-    /// arms the send, matching how a short (non-overflowing) value behaves.
-    ///
-    /// `inputAtScrollBottom` is trivially true when the text does not overflow,
-    /// so the short-text path is unchanged by construction.
+    /// Whether a vertical drag on the input bar belongs to swipe-to-send rather than the composer text's
+    /// own inner scroll.
     var swipeToSendAllowed: Bool {
         !inputIsScrollable || inputAtScrollBottom
     }
 
-    // [T-p2-agent-in-toolbar] Agent blocks open the regular tool sheet; this
-    // sheet target only serves the notification-tap / debug-RPC
-    // `openHelperSheet` route.
     @State var helperSheetTarget: HelperSheetTarget?
-    // [T-p3-agent-callback-cell] Detail sheet for a tapped agent callback cell.
     @State var agentCallbackDetail: AgentCallbackDetailTarget?
     @State var showFileBrowser = false
-    // [T-browser-download-ux-v2] Downloads panel + "Show in Files" locate target.
     @State var showDownloadsPanel = false
     @State private var locateDownloadTarget: DownloadLocateTarget?
-    /// [T-psyche-folder-link] A tapped psyche:// link that names a folder.
+    /// A tapped psyche:// link that names a folder.
     @State var browsePsycheFolder: PsycheFolderBrowseTarget?
     @State var showBrowserSheet = false
     @State var showTerminal = false
     @State private var terminalInitCommand: String?
     @StateObject var composerAttachmentPanel = ComposerAttachmentPanel()
-    /// Mirrors ChatSendButton's full busy state (own loop, running sub agents,
-    /// scheduled follow-up) so the composer keeps the send/stop ellipse visible
-    /// while the conversation is busy even with an empty input.
+    /// Mirrors ChatSendButton's full busy state (own loop, running sub agents, scheduled follow-up) so the
+    /// composer keeps the send/stop ellipse visible while the conversation is busy even with an empty
+    /// input.
     @State var composerExternalSendBusy = false
     @State private var isDropTargeted = false
     @State var showCamera = false
@@ -354,48 +254,28 @@ struct AIChatView: View {
     @State var showDocumentPicker = false
     @State var showMoveToSheet = false
     @State var showClearChatConfirm = false
-    /// [T-new-chat-menu-entry] Confirmation gate for "New Chat" from the "…"
-    /// menu while the current session is still streaming: stopping the task is
-    /// destructive enough to warrant an explicit confirm.
+    /// Confirmation gate for "New Chat" from the "…" menu while the current session is still streaming:
+    /// stopping the task is destructive enough to warrant an explicit confirm.
     @State var showNewChatStopConfirm = false
     @State var showForcePullConfirm = false
-    // [inline-voice] Inline voice input mode: the composer's text area becomes a
-    // VAD waveform + live transcript when active. Backed by a shared in-memory
-    // preference so the voice/text choice carries across sessions (reset on cold
-    // start), like an input method's current state.
     @ObservedObject private var voiceMode = VoiceModePreference.shared
     var voiceInputActive: Bool {
         get { voiceMode.isVoiceActive }
         nonmutating set { voiceMode.isVoiceActive = newValue }
     }
     @StateObject var voiceVM = VoiceInputViewModel()
-    /// Global read-replies state — observed so the voice-mode "Read replies" toggle
-    /// reflects enabled/muted in lockstep with the global voice-output capsule.
+    /// Global read-replies state - observed so the voice-mode "Read replies" toggle reflects enabled/muted
+    /// in lockstep with the global voice-output capsule.
     @ObservedObject var voiceOutput = VoiceOutputState.shared
     @AppStorage("cloudSync.v2.enabled") var iCloudSyncEnabled: Bool = false
-    /// [T-codex-fast-mode] Codex Fast Mode toggle ("..." menu, OpenAI OAuth
-    /// only). Same key OpenAIProvider reads at request-build time; @AppStorage
-    /// so the toolbar (menu checkmark + nav bolt badge) re-renders on flip.
+    /// Codex Fast Mode toggle ("..." menu, OpenAI OAuth only).
     @AppStorage(OpenAIProvider.fastModeDefaultsKey) var codexFastModeEnabled: Bool = false
-    /// [T-codex-speed-tier] The tier key. Both keys are observed so the menu
-    /// and the badge follow a value written by either (SpeedTierSettings
-    /// writes both; a value from the old Bool alone still reads as Fast).
+    /// The tier key.
     @AppStorage(SpeedTierSettings.tierDefaultsKey) var speedTierRaw: String = ""
-    /// [T-always-on] Mirrors AlwaysOnController.visibleEffective for the …
-    /// menu. Fed by onReceive of one de-duplicated Bool: observing the whole
-    /// controller would re-run this body every second while the overlay is up.
+    /// Mirrors AlwaysOnController.visibleEffective for the … menu.
     @State var keepAwakeThisChat = false
-    /// [T-always-on-now] "Use Screen Saver" row checked. Same one-Bool
-    /// feeding as above. [T-keepawake-submenu] No "running" flag any more: the
-    /// row is usable with or without a task.
+    /// "Use Screen Saver" row checked.
     @State var screenSaverNowThisChat = false
-    // Observe the in-app language so the view's body re-runs the moment
-    // the user switches it. Without this, parts of the chat surface that
-    // hold UIKit-bridged strings (PastableTextView placeholder, etc.)
-    // keep their captured-at-makeUIView text until the next unrelated
-    // state change forces a re-evaluate. The body re-eval propagates the
-    // new `String(localized:)` result through to `updateUIView`, which
-    // already syncs the placeholder UILabel via its viewWithTag(999) path.
     @AppStorage("appLanguage") private var observedAppLanguage: String = ""
     @State var isForcePulling = false
     @State var forcePullToast: String?
@@ -408,85 +288,54 @@ struct AIChatView: View {
     @State var showSessionMemory = false
     @State var showEnhancedCacheAlert = false
     @State var showTokenUsage = false
-    // [T-ios-json-open-provider-import-prompt] A shared/opened JSON file that
-    // looks like a Provider export (providerType + credentialType + models)
-    // prompts the user to choose: import as a provider, or add as a chat
-    // attachment. Captured here while the confirmationDialog is up — the JSON
-    // string for import + a temp-copied file URL for the attachment path
-    // (the original shared file is cleaned up right after ingestion).
     @State var pendingProviderImport: PendingProviderImport?
     @State private var providerImportResult: String?
-    /// [T-multi-select-share] The open share picker (long-press "Share…" or "…" → Share…).
+    /// The open share picker (long-press "Share…" or "…" → Share…).
     @State var shareRequest: ChatShareRequest?
     @State var attachmentGridHeight: CGFloat = 0
     @State var transcriptHeight: CGFloat = 0
     /// Tracks how much of recognizedText has already been appended to inputText.
     @State var lastRecognizedLength: Int = 0
-    /// Intent-based auto-scroll: stays true until the user actively scrolls up
+    /// Intent-based auto-scroll: stays true until the user actively scrolls up.
     @State private var topSafeAreaInset: CGFloat = 59
-    /// [T-scheduled-banner] [T-error-banner-under-navbar] Measured height of
-    /// everything in `topBanners` together — what the list must start below.
+    /// Measured height of everything in `topBanners` together - what the list must start below.
     @State var topBannersHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) var hSizeClass
 
-    /// [T-ios-de-voice-toolbar] Measured width of the composer's bottom row,
-    /// used to decide whether the read-aloud toggle can afford its text label.
-    /// 0 until the first geometry callback; `showReadAloudLabel` treats that
-    /// as "assume there is room", so the label is never missing on the first
-    /// frame of the common (wide) case.
+    /// Measured width of the composer's bottom row, used to decide whether the read-aloud toggle can afford
+    /// its text label.
     @State var inputBottomRowWidth: CGFloat = 0
     @Environment(\.scenePhase) private var scenePhase
 
     // MARK: - [T-ipad-composer-resize] Draggable composer height (iPad only)
 
-    /// Persisted composer height as a FRACTION of screen height (e.g. 0.5).
-    /// 0 = never resized, so the composer keeps its natural content-driven
-    /// height. Stored as a fraction rather than points so the preference
-    /// survives rotation, Split View resizes and a move to another iPad.
+    /// Persisted composer height as a FRACTION of screen height.
     @AppStorage("chat.composer.heightFraction") var composerHeightFraction: Double = 0
-    /// Live delta while a drag is in flight, in POINTS. Kept separate from the
-    /// persisted fraction so an in-progress drag never writes to defaults and a
-    /// cancelled gesture leaves no trace.
+    /// Live delta while a drag is in flight, in POINTS.
     @State var composerDragOffset: CGFloat = 0
-    /// [T-composer-growth] Top edge (screen Y) of the software keyboard
-    /// while it is up; nil when hidden / floating offscreen. Feeds
-    /// `composerMaxTextHeight` so the multiline growth cap follows the reference implementation's
-    /// "46% of the space above the keyboard" rule.
+    /// Top edge (screen Y) of the software keyboard while it is up; nil when hidden / floating offscreen.
     @State var composerKeyboardTopY: CGFloat? = nil
 
-    /// The drag handle is iPad-only: on iPhone the composer is already close to
-    /// the keyboard and a 50%-height composer would leave no readable
-    /// transcript, so the affordance is not offered there.
+    /// The drag handle is iPad-only: on iPhone the composer is already close to the keyboard and a
+    /// 50%-height composer would leave no readable transcript, so the affordance is not offered there.
     var composerResizeEnabled: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    /// Upper bound for the composer: half the screen. Beyond this the chat
-    /// transcript stops being usable, which is the point of the feature's cap.
+    /// Upper bound for the composer: half the screen.
     var composerMaxHeight: CGFloat { UIScreen.main.bounds.height * 0.5 }
 
     /// The resolved text-view height, or nil to let the composer size itself.
-    ///
-    /// nil is the untouched default — the composer grows with its content up to
-    /// the built-in ~120pt cap, exactly as before this feature. Once the user
-    /// drags, the stored fraction becomes a FLOOR that the text view is pinned
-    /// to, clamped to [default, 50% of screen].
     var composerTextHeight: CGFloat? {
         guard composerResizeEnabled else { return nil }
         let base = composerHeightFraction > 0
             ? UIScreen.main.bounds.height * composerHeightFraction
             : 0
-        // A drag in flight applies even before anything is persisted, so the
-        // very first drag has something to move away from.
         guard base > 0 || composerDragOffset != 0 else { return nil }
         let start = base > 0 ? base : Self.composerDefaultHeight
         return min(max(start + composerDragOffset, Self.composerDefaultHeight), composerMaxHeight)
     }
 
-    /// [T-composer-growth] Maximum height of the text view before it
-    /// scrolls internally, following the reference implementation's editing composer: the capsule may
-    /// grow to 46% of the available height (the space above the keyboard while
-    /// it is up, else the screen) minus the fixed text insets. The composer
-    /// row adds `textTopInset + textBottomInset` around the field, so the
-    /// capsule cap lands at `available * editingMaxHeightFraction`.
+    /// Maximum height of the text view before it scrolls internally, following the reference
+    /// implementation's editing composer.
     var composerMaxTextHeight: CGFloat {
         let screenHeight = UIScreen.main.bounds.height
         let available: CGFloat
@@ -505,33 +354,28 @@ struct AIChatView: View {
             - PsycheComposerGeometry.textBottomInset)
     }
 
-    /// Character count of the last assistant message (0 when the transcript
-    /// ends with a user message or is empty). Extracted from the auto-focus
-    /// onChange closure so the type checker resolves it without timing out.
+    /// Character count of the last assistant message (0 when the transcript ends with a user message or is
+    /// empty).
     var lastAssistantContentLength: Int {
         guard let last = vm.messages.last, last.role == .assistant else { return 0 }
         return last.blocks.reduce(0) { $0 + $1.content.count }
     }
 
-    /// The composer's natural cap when it has never been resized. Also the
-    /// LOWER bound for a drag, per the requirement that the default height is
-    /// the minimum.
+    /// The composer's natural cap when it has never been resized.
     static var composerDefaultHeight: CGFloat { PastableUITextView.defaultMaxHeight }
-    /// Face ID lock state — observed so the navbar title can blur in
-    /// lockstep with the chat-body SessionLockGateOverlay (both read
-    /// `lockStore.isVisuallyLocked(sid)` rather than recomputing the
-    /// 4-guard expression independently).
+    /// Face ID lock state - observed so the navbar title can blur in lockstep with the chat-body
+    /// SessionLockGateOverlay (both read `lockStore.isVisuallyLocked(sid)` rather than recomputing the
+    /// 4-guard expression.
     @ObservedObject var lockStore = SessionLockStore.shared
     /// Opacity for the fallback capsule highlight (animated 3× pulse on model switch).
     @State var fallbackPulseOpacity: Double = 0
 
-    /// Snapshot of the current session's title + category, refreshed when the
-    /// session updates (e.g. auto-generated title arrives). Nil until first load.
+    /// Snapshot of the current session's title + category, refreshed when the session updates (e.g.
+    /// auto-generated title arrives).
     @State var titlePillSession: ChatSession?
-    /// Session being edited via the title-pill tap. Drives the SessionEditSheet.
+    /// Session being edited via the title-pill tap.
     @State var titlePillEditSession: ChatSession?
-    /// Default chat title for sessions without a generated title. Sourced
-    /// from SOUL.md (`name`), falls back to "Psyche". Refreshed on .soulMdChanged.
+    /// Default chat title for sessions without a generated title.
     @State var soulName: String = SoulStore.cachedMetadata.name.isEmpty
         ? "Psyche" : SoulStore.cachedMetadata.name
 
@@ -542,17 +386,11 @@ struct AIChatView: View {
     }
 
     /// Tracks whether this ChatView is the currently visible screen.
-    /// Set to false in onDisappear (e.g. when another page is pushed),
-    /// used to suppress auto-focus so the keyboard doesn't pop up behind other pages.
     @State var isChatViewVisible: Bool = false
-    /// [T-pop-keyboard-late-autofocus] Set when the page commits to leaving;
-    /// gates the delayed composer focus timers. See PageLeaveLatch.
+    /// Set when the page commits to leaving; gates the delayed composer focus timers.
     @State var pageLeaveLatch = PageLeaveLatch()
 
 
-    // psyche:// link preview sheet state — hoisted from PsycheOpenURLHandler so
-    // sheet presentation originates from a stable window-hierarchy root and
-    // plays its slide-up transition correctly. See PsycheOpenURLHandler for rationale.
     @State var previewImageFile: URL?
     @State var imageGallery: GalleryPresentation?
     @State var previewVideoFile: URL?
@@ -565,33 +403,17 @@ struct AIChatView: View {
     @State var safariURL: URL?
     @State var fullBrowserURL: URL?
     @State private var fullBrowserIsLocal = false
-    /// Filename to show in the "file missing" alert. Set by `handlePsycheURLTap`
-    /// when `resolvePsycheFileURL` returns nil for a tapped `psyche://` link
-    /// (file was deleted, the session was pruned, or iCloud hasn't synced yet).
+    /// Filename to show in the "file missing" alert.
     @State var missingPsycheFileName: String?
 
-    /// [T-aichat-body-typecheck-budget] onAppear body extracted out of
-    /// `body`: with the inline `.toolbar` the ~80-modifier chain plus its
+    /// onAppear body extracted out of `body`: with the inline `.toolbar` the ~80-modifier chain plus its
     /// closures exceeded the Swift type checker's time budget.
     private func handleViewAppear() {
         wireComposerActions()
-        // [Psyche#433] Back on screen with a page popped off it: this
-        // new chat is in use again, so no other new chat may take it.
         ViewModelCache.shared.unparkNewChat(vm)
-        // [T-always-on] This is the chat on screen now.
         AlwaysOnController.shared.chatAppeared(key: vm.sessionId ?? vm.draftId)
         let sinceInit = (CFAbsoluteTimeGetCurrent() - AIChatViewModel.onAppearTimestamp) * 1000
         psycheLogger.info("[SessionLoad] onAppear T+\(String(format: "%.0f", sinceInit))ms isNew=\(cached.isNew) msgs=\(vm.messages.count)")
-        // [T-inputbar-stale-across-reentry] Re-arm the leading-edge seed on
-        // EVERY appear. AIChatView is keyed `.id(sessionId)` in ContentView,
-        // so re-entering the SAME session reuses the same SwiftUI identity
-        // and its @State survives — `inputBarHeight` keeps whatever (possibly
-        // wrong) value it last held, and because `didSeedInputBarHeight` is
-        // still true the synchronous seed never re-fires. If the composer's
-        // geometry doesn't change on re-entry, onGeometryChange emits no new
-        // callback either, so nothing ever reconciles it: a too-tall height
-        // survives indefinitely across re-renders. Clearing the flag makes
-        // the next (guaranteed) geometry callback re-seed authoritatively.
         didSeedInputBarHeight = false
         inputBarHeightDebounce?.cancel()
         inputBarHeightDebounce = nil
@@ -600,12 +422,6 @@ struct AIChatView: View {
         vm.draftId = draftId
         vm.remoteDeviceId = remoteDeviceId
         vm.initialGroupId = initialGroupId
-        // [T-psycheurl-wrong-active-session] This view (plus the onChange
-        // below) is the ONLY writer of activeSessionId: the global means
-        // "session whose chat UI is frontmost", and relative psyche://
-        // resolution depends on it. Background flows (RPC, share, sync)
-        // used to write it from loadSession()/ensureSessionReturningId()
-        // and steal resolution out from under the visible session.
         if let sessionId { AIChatViewModel.activeSessionId = sessionId }
         vm.ensureKernelBooted()
         if let sessionId {
@@ -614,29 +430,17 @@ struct AIChatView: View {
                 // are empty — this can happen on iOS 16 where NavigationStack may recreate
                 // @StateObject unexpectedly, causing isNew=false but an empty VM.
                 psycheLogger.info("🔄SESSION AIChatView.onAppear loading session \(sessionId) isNew=\(cached.isNew) msgs=\(vm.messages.count)")
-                // [T-ios-session-coldload-listsessions-block] .userInitiated
-                // so the actual session-open work wins the serialized
-                // ChatStore actor queue over background sidebar-refresh
-                // listSessions() scans that would otherwise starve it.
                 Task(priority: .userInitiated) {
-                    // Phase A: auto-repair any sortOrder / legacy marker anomalies
-                    // before loading. Cheap no-op if the session is healthy.
                     _ = await ChatStore.shared.repairSessionIfNeeded(sessionId: sessionId)
                     await vm.loadSession()
                 }
             } else if vm.messages.isEmpty && vm.isLoadingSession {
-                // iOS 16 edge case: a previous view instance started loadSession()
-                // but this view appeared before it completed. Wait for it to finish,
-                // then reload if messages are still empty (objectWillChange may have
-                // fired between old and new CachedViewModel subscriptions).
                 psycheLogger.info("🔄SESSION AIChatView.onAppear WAITING for in-flight load session=\(sessionId)")
                 Task {
-                    // Wait for the in-flight load to complete (poll at short intervals)
                     for _ in 0..<20 {
-                        try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+                        try? await Task.sleep(nanoseconds: 100_000_000)
                         if !vm.isLoadingSession { break }
                     }
-                    // If messages are still empty after the load completed, retry
                     if vm.messages.isEmpty && !vm.isLoadingSession {
                         psycheLogger.warning("🔄SESSION AIChatView.onAppear RETRY load — messages still empty after in-flight load for \(sessionId)")
                         await vm.loadSession()
@@ -645,23 +449,12 @@ struct AIChatView: View {
             } else {
                 let reuseStart = CFAbsoluteTimeGetCurrent()
                 psycheLogger.info("🔄SESSION AIChatView.onAppear REUSING cached vm for \(sessionId) isProcessing=\(vm.isProcessing) msgs=\(vm.messages.count)")
-                // Remount psyche for this session (in case another session took over)
                 vm.mountPsyche(for: sessionId)
-                // While the user was off this view, an iCloud / LAN
-                // sync may have landed new messages (or applied a
-                // tombstone). reloadMessagesFromDB internally compares
-                // SQLite count + max(sort_order) + (id, sort_order)
-                // hash against the VM's last-known baseline and only
-                // re-renders on diff. Skip when isProcessing — the
-                // active stream owns messages right now and a reload
-                // would clobber the in-flight assistant turn.
                 if !vm.isProcessing && !vm.isCompacting {
                     Task { @MainActor in await vm.reloadMessagesFromDB(reason: "AIChatView.onAppear-reuse") }
                 }
                 vm.consumeDeferredSnapshotIfNeeded()
                 let mountElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
-                // Cached VM already has messages — trigger scroll-to-bottom
-                // since isLoadingSession won't transition and its onChange won't fire.
                 if !vm.messages.isEmpty {
                     vm.forceScrollToBottom.send()
                 }
@@ -670,7 +463,6 @@ struct AIChatView: View {
             }
         } else {
             psycheLogger.info("🔄SESSION AIChatView.onAppear nil sessionId — draft mode")
-            // Draft session — auto-focus input for immediate typing
             let focusRevision = composerFocusLossRevision
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 guard composerFocusLossRevision == focusRevision,
@@ -683,64 +475,21 @@ struct AIChatView: View {
         injectPendingTransferIfNeeded()
         isChatViewVisible = true
         pageLeaveLatch.markAppeared()
-        // [T-crash-breadcrumbs] Which page is on screen - a hash, never the title.
         let crumbChat = "chat:" + CrashBreadcrumbs.hash8(vm.sessionId ?? vm.draftId ?? "draft")
         CrashBreadcrumbs.record("page.show", detail: crumbChat)
         CrashBreadcrumbs.setSlot("page", value: crumbChat)
         refreshTitlePillSession()
-        // Notify workflow that THIS view is mounted + visible. If
-        // the workflow is waiting for our session id, it will
-        // transition to chatReady — our state observer below picks
-        // that up and flips `showCamera`. Transient draft views
-        // (sessionId=nil) won't match the workflow's target and
-        // are correctly skipped.
         tryMarkWorkflowChatReady(reason: "onAppear")
     }
 
-    /// [T-aichat-body-typecheck-budget] End-of-turn auto-focus body extracted
-    /// out of `body`'s `.onChange(of: vm.isProcessing)` closure.
+    /// End-of-turn auto-focus body extracted out of `body`'s `.onChange(of: vm.isProcessing)` closure.
     private func handleProcessingChange(_ processing: Bool) {
         if !processing {
-            // Reply reading is handled INCREMENTALLY during streaming (the
-            // SSE loop splits into sentences/titles + tool announcements and
-            // queues them as they arrive — see speakQueued/extractNewSentences).
-            // No whole-reply speak here; that would double-read everything.
-            // [T-keyboard-auto-pop default flip] Gate behind a Settings
-            // toggle. Default ON — most users want the composer ready
-            // for a follow-up immediately. `object(forKey:)` lets us
-            // distinguish "never toggled" (nil → use new ON default)
-            // from "explicitly set OFF" (NSNumber(false) → respect).
-            // Existing length-based skip is still applied so very long
-            // replies still don't trigger the auto-focus.
             let autoFocusEnabled = (UserDefaults.standard.object(forKey: "chat.autoFocusAfterReply") as? Bool) ?? true
             guard autoFocusEnabled else { return }
-            // [T-ios-retry-keyboard] Don't treat the end of a RETRIED turn
-            // as "a reply arrived".
-            //
-            // Trigger chain being cut: the user taps Retry on a failure from
-            // a while back -> retry() sets isProcessing=true -> the re-sent
-            // request fails fast (kernel down, no concurrency slot, or an
-            // immediate provider error) -> isProcessing flips back to false
-            // -> this observer fires. The edge is indistinguishable from a
-            // successful reply, and the delayed block's guards now all pass
-            // (the user IS looking at the chat, nothing is queued, and the
-            // errored message is short so the <600 length check succeeds) —
-            // so the keyboard rises seconds after a tap that only meant
-            // "try that again".
-            //
-            // Scoped to the turn's ORIGIN, not its outcome: auto-focus when
-            // a fresh send fails is existing, accepted behaviour and is
-            // deliberately left alone. Consumed (not just read) so it
-            // governs exactly one turn.
             let wasRetry = vm.turnStartedByRetry
             vm.turnStartedByRetry = false
             guard !wasRetry else { return }
-            // [T-subagent-callback-no-keyboard] Nor the end of a turn the
-            // USER never started. A background sub agent reporting progress
-            // (or its final result) arrives as a silent programmatic prompt
-            // and drives a full parent turn, so this observer fired and
-            // raised the keyboard mid-read — repeatedly, once per report.
-            // Consumed like `wasRetry` so it governs exactly one turn.
             let wasSilent = vm.turnWasSilentProgrammatic
             vm.turnWasSilentProgrammatic = false
             guard !wasSilent else { return }
@@ -754,10 +503,7 @@ struct AIChatView: View {
                     guard composerFocusLossRevision == focusRevision,
                           !hasOverlayPresented, canRunDelayedComposerFocus("after-reply") else { return }
                     guard !vm.isProcessing, vm.promptQueue.isEmpty else { return }
-                    // Re-check: a retry started during the 1.5s window would
-                    // otherwise be focused by this older timer.
                     guard !vm.turnStartedByRetry else { return }
-                    // Likewise a sub agent callback that landed in the gap.
                     guard !vm.isProcessing, !vm.turnWasSilentProgrammatic else { return }
                     let lastAssistantLength = lastAssistantContentLength
                     if lastAssistantLength < 600 {
@@ -770,28 +516,8 @@ struct AIChatView: View {
     }
 
     private var bodyBase: AnyView {
-        // [T-ios-chat-body-stack-erase] Type-erase the page's content before
-        // the ~80-modifier chain below. Most of those modifiers (.sheet,
-        // .onChange, .onReceive, .alert, ...) return an opaque `some View`
-        // from SwiftUI, whose size this module only learns at run time, so
-        // each step's result lives in its own dynamically sized stack buffer
-        // until body returns - and every one of those buffers held a full copy
-        // of this ZStack (message list, input bar, overlays). The 1.15 build
-        // has 98 such buffers in body alone; the 2026-10-02 13:34 crash was the
-        // 1MB main-thread stack running out while this body was first
-        // evaluated during a push (stack-guard SIGSEGV, 187 frames, ~80KB of
-        // static frames - the rest was these copies). Behind AnyView each step
-        // carries one pointer plus its own modifier instead. The content type
-        // never changes, so AnyView keeps a stable identity and the subtree's
-        // state is preserved.
         AnyView(ZStack {
-            // The transcript hosts the variable-blur band behind the composer.
             chatMessagesWithBottomBar
-                // Collapse the expanded speech player on a tap anywhere in the chat
-                // area. Attached as a SIMULTANEOUS TapGesture directly on the content
-                // (no full-screen hit-test overlay, which blocked scrolling) so a tap
-                // collapses the player while scroll/drag still work normally. The tap
-                // only acts when the player is expanded; otherwise it's a no-op.
                 .simultaneousGesture(
                     TapGesture().onEnded {
                         if vm.speakEnabled && vm.speechPlayerExpanded {
@@ -805,33 +531,11 @@ struct AIChatView: View {
                     floatingSpeechButton
                 }
                 .overlay {
-                    // Session-loading indicator, two flavors by scenario:
-                    //  • ENTERING the session (first load, nothing rendered yet)
-                    //    → centered soft loading card with a gentle fade+scale
-                    //    exit, replacing the abrupt bare system spinner.
-                    //  • Any LATER reload (iCloud sync, compaction, stale-cache
-                    //    refresh) while content is on screen → keep the small
-                    //    unobtrusive spinner; the big card must never cover
-                    //    content the user is already reading.
                     ZStack {
-                        // Pre-load window: isLoadingSession only flips once
-                        // loadSession() actually begins (onAppear → Task →
-                        // repairSessionIfNeeded → loadSession), so gating the
-                        // card on it alone left a blank screen for that gap.
-                        // Treat "real session, nothing loaded yet" as loading
-                        // from the very first frame of the push.
                         let enteringUnloaded = sessionId != nil
                             && vm.messages.isEmpty
                             && !vm.hasCompletedInitialLoad
                         if (vm.isLoadingSession || enteringUnloaded) && vm.messages.isEmpty {
-                            // Entering: nothing rendered yet — show the dots.
-                            // In-place reloads with content on screen (iCloud
-                            // sync fetch → reloadMessagesFromDB → loadSession
-                            // right after entry is the common case) show NO
-                            // overlay at all: the content stays visible and
-                            // interactive, and a centered gray "…" right after
-                            // the blue entry dots read as a glitch, not
-                            // feedback (user report 2026-07-06).
                             SessionLoadingCard()
                                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
                                 .accessibilityIdentifier("sessionLoadingCard")
@@ -844,23 +548,13 @@ struct AIChatView: View {
                     SessionLockGateOverlay(sessionId: vm.sessionId)
                 }
                 .onChange(of: vm.isLoadingSession) { newValue in
-                    // [SpinnerTrace] Every transition of the
-                    // session-loading overlay logged, so we can confirm
-                    // whether a center-spinner report corresponds to
-                    // this overlay or some other ProgressView in the
-                    // chat.
                     psycheLogger.warning("[SpinnerTrace] isLoadingSession → \(newValue) sid=\(vm.sessionId?.prefix(8) ?? "nil") msgs=\(vm.messages.count)")
                 }
 
-            // Full-screen kernel boot overlay
             kernelBootOverlay
         })
     }
 
-    // [T-aichat-body-chain-split] The body's modifier chain is split into
-    // four AnyView chunks so no single Swift expression exceeds the type
-    // checker's time budget (the inline `.toolbar` pushed it over). The
-    // modifier order is unchanged; each chunk wraps the previous one.
     private var bodyChunkA: AnyView {
         AnyView(
             bodyBase
@@ -880,14 +574,6 @@ struct AIChatView: View {
         }
         .environment(\.chatSessionId, vm.sessionId)
         .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))
-        // [T-scheduled-banner] Next run of this chat's scheduled task, pinned
-        // under the navigation bar. Outside NavBarStyleModifier on purpose:
-        // on iOS 26 that modifier lets the content run up behind the bar, so
-        // an inset placed inside it would sit behind the bar too (y = 0). Out
-        // here the safe area's top IS the bar's bottom. The list is told the
-        // banner's height (iOS 26 only; see `extraTopInset`) so it starts
-        // below it. The banner observes the job registry and ticks in its own
-        // view, so this body re-renders only when its height changes.
         .safeAreaInset(edge: .top, spacing: 0) {
             topBanners
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -895,25 +581,6 @@ struct AIChatView: View {
                 }
         }
         .navigationBarTitleDisplayMode(.inline)
-        // [T-ios-navbar-inline-toolbar] Declared INLINE on the chat page — NOT
-        // from a `.background(ChatToolbarHost)` child and with no external
-        // UIBarButtonItem mutation (the old ChatNavMenuBarItemInstaller that
-        // prepended itself to `navigationItem.rightBarButtonItems` + KVO).
-        //
-        // Those two pieces are what put the bar's controls OUTSIDE this page's
-        // navigation item: during the interactive swipe-back the mixed
-        // SwiftUI/UIKit item set was re-written mid-transition and the buttons
-        // slid left, and the bar (top blur) only finished configuring after
-        // the async installer pass. Every item is now registered by this
-        // page's own `.toolbar`, with content-level gating only.
-        //
-        // Menu stability while a reply streams: the "…" is the UIKit
-        // ChatTrailingMenuButton (stable UIButton + own UIMenu); updateUIView
-        // only rebuilds the menu when its displayed key changes, so the
-        // ToolbarContent re-pushing on streaming ticks cannot refresh an open
-        // menu. `.equatable()` is MANDATORY on the gated title wrapper —
-        // SwiftUI does not consult a plain Equatable view conformance in this
-        // closure-holding position.
         .toolbar { chatInlineToolbar }
         .sheet(item: $titlePillEditSession) { session in
             SessionEditSheet(session: session) { newTitle, newCategory in
@@ -932,9 +599,6 @@ struct AIChatView: View {
         } message: {
             Text(AppLocalized("This will delete all local messages for this chat and re-download them from iCloud. Local changes that haven't synced yet will be lost. Continue?"))
         }
-        // [T-ios-json-open-provider-import-prompt] Shared/opened Provider-export
-        // JSON: let the user choose import-as-provider vs add-as-attachment.
-        // Extracted into a single modifier so the body's type-check stays cheap.
         .modifier(ProviderImportPromptModifier(
             pending: $pendingProviderImport,
             result: $providerImportResult,
@@ -954,10 +618,6 @@ struct AIChatView: View {
             }
         }
         .animation(.spring(response: 0.3), value: forcePullToast)
-        // [T-browser-download-ux-v2] Downloads panel opened from the floating
-        // download button (mounted next to the scroll buttons, see
-        // downloadFloatingButton). Completed rows jump to the file browser
-        // located at the downloaded file in the session workspace.
         )
     }
 
@@ -999,10 +659,6 @@ struct AIChatView: View {
             Button(AppLocalized("Compact & Send")) {
                 vm.compactAndSend()
             }
-            // [T-chat-auto-compact-opt-in] One-tap opt-in: compact now AND
-            // remember (globally, UserDefaults "autoCompactOnThreshold") to
-            // auto-compact without prompting whenever the threshold fires in
-            // future conversations.
             Button(AppLocalized("Compact & Enable Auto-Compact")) {
                 vm.autoCompactEnabled = true
                 vm.compactAndSend()
@@ -1030,8 +686,6 @@ struct AIChatView: View {
         } message: {
             Text(AppLocalized("The conversation context has reached its limit. Start a new session or clear the chat to continue."))
         }
-        // [T-new-chat-menu-entry] Streaming guard for the "…" menu's New Chat:
-        // confirm → stop the running task, then create; cancel → stay put.
         .alert(AppLocalized("Task Running"), isPresented: $showNewChatStopConfirm) {
             Button(AppLocalized("Stop & New Chat"), role: .destructive) {
                 vm.stopByUser()
@@ -1047,9 +701,6 @@ struct AIChatView: View {
         } message: {
             Text(AppLocalized("All messages in this session will be permanently deleted."))
         }
-        // Bridge VM's slash-command "/clear" request into the local @State that
-        // drives the confirmation alert above, so the menu and slash-command
-        // entry points share one alert instance.
         .onChange(of: vm.clearChatConfirmRequested) { requested in
             if requested {
                 showClearChatConfirm = true
@@ -1062,11 +713,6 @@ struct AIChatView: View {
         )) {
             Button(AppLocalized("Compact"), role: .destructive) {
                 if let id = compactConfirmMessageId {
-                    // [T-ios-compact-task-binding] Must go through
-                    // startCompactTask, not a bare Task: an unretained task is
-                    // invisible to cancel()'s `compactTask?.cancel()`, so Stop
-                    // could not interrupt a long-press compaction and a hung
-                    // one wedged `isCompacting` for the rest of the session.
                     vm.startCompactTask(origin: .longPress) {
                         await vm.compactBefore(id)
                     }
@@ -1106,9 +752,6 @@ struct AIChatView: View {
         }
         .modifier(DismissImmersiveCoversListener(onDismiss: dismissAllOwnedImmersiveCovers))
         .onReceive(vm.requestComposerFocusSignal) {
-            // VM fires this after filling the composer programmatically
-            // (e.g. /skill tap) so the keyboard pops up immediately and
-            // the user can keep typing without an extra tap on the field.
             inputFocused = true
         }
         .modifier(ChatInputAppendListener(vm: vm, inputFocused: $inputFocused))
@@ -1129,14 +772,6 @@ struct AIChatView: View {
         .sheet(item: $previewMarkdownFile) { fileURL in
             PsycheMarkdownPreviewView(fileURL: fileURL)
         }
-        // [T-ios-office-preview-toolbar] Present documents (pdf/docx/xlsx/…)
-        // with SwiftUI's native QuickLook presentation instead of embedding a
-        // bare QLPreviewController in a .sheet. Inside a sheet QL is a child
-        // of the hosting controller, not "the presented controller", so it
-        // installs none of its system chrome — users got a page indicator and
-        // no Share/Done at all. .quickLookPreview presents the controller
-        // itself full-screen, which brings the standard toolbar (Done, share
-        // sheet, markup where supported) exactly as in Files.app.
         .quickLookPreview($previewDocumentFile)
         .sheet(item: $shareFile) { fileURL in
             PsycheShareSheet(url: fileURL)
@@ -1151,28 +786,8 @@ struct AIChatView: View {
                 }
             })
         }
-        // Auto-present the in-app preview when a shell tool's stdout emits
-        // an OSC PsycheOpenURL marker (via /usr/local/bin/psyche-open).
-        //
-        // Dispatch by scheme:
-        //  - http/https/about: in-chat WKWebView preview. ToolLiveSheet
-        //    observes the same broker and takes priority for web URLs when
-        //    it is on top (broker.toolSheetVisible).
-        //  - psyche://...: chat-resource file preview (image/markdown/html/
-        //    pdf/...). Routed through handlePsycheURLTap which already
-        //    picks the right sheet by extension. Always dispatched here
-        //    because ToolLiveSheet cannot host fullscreen file previews.
-        //
-        // `.dropFirst()` skips the current value that `@Published` delivers
-        // to new subscribers on first attach — without it, a chat view
-        // created after a previous OSC capture would re-present a stale URL.
         .onReceive(PsycheOpenURLBroker.shared.$pendingURL.dropFirst().compactMap { $0 }) { url in
             if PsycheOpenURLBroker.isWebScheme(url.scheme) {
-                // Skip when a topmost host wants to present the web preview
-                // itself: ToolLiveSheet (`toolSheetVisible`) or the
-                // full-screen iSH terminal (`terminalVisible`). Otherwise
-                // our sheet fights their presentation and the terminal's
-                // fullScreenCover gets dismissed mid-animation.
                 guard !PsycheOpenURLBroker.shared.toolSheetVisible,
                       !PsycheOpenURLBroker.shared.terminalVisible else { return }
                 withAnimation { safariURL = url }
@@ -1222,18 +837,12 @@ struct AIChatView: View {
         .sheet(item: $shareRequest) { request in
             ChatShareSelectionView(request: request)
         }
-        // [T-multi-select-share] debug.chatShare.openPicker opens the picker as a
-        // long-press "Share Chat…" would (only the DEBUG RPC posts this).
         .onReceive(NotificationCenter.default.publisher(for: .chatShareDebugOpen)) { note in
             guard let target = note.object as? (sessionId: String, messageId: UUID),
                   target.sessionId == vm.sessionId else { return }
             openSharePicker(selecting: target.messageId)
         }
         .sheet(isPresented: $showSessionSkills) {
-            // Pass the real id (nil for a draft) plus an ensure-session closure
-            // so a pre-first-message toggle binds its override to the session
-            // the chat will actually persist under, instead of the "" phantom
-            // key (T-ios-session-skill-override-init-timing).
             SessionSkillsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId()
             }
@@ -1260,8 +869,6 @@ struct AIChatView: View {
             // runs and replaces them with the authoritative query.
             MoveToSessionSheet(currentSessionId: vm.sessionId,
                                initialSessions: ViewModelCache.recentSessionsSeed) { targetId in
-                // [T-ios-moveto-transfer-race] Stash bound to the target, so
-                // only that session can consume it.
                 let movedText = vm.inputText
                 let movedAttachments = vm.attachments
                 let stash = ViewModelCache.PendingTransfer(
@@ -1270,29 +877,13 @@ struct AIChatView: View {
                     attachments: movedAttachments
                 )
                 ViewModelCache.pendingTransfer = stash
-                // Clear the source composer optimistically so the move reads as
-                // instant, but keep a copy: if the target never consumes the
-                // stash (navigation swallowed, wrong session opened), restore it
-                // here rather than letting the user's content vanish. Attachment
-                // files are NOT deleted on this path — both the stash and this
-                // restore reference the same cacheURLs.
                 vm.inputText = ""
                 vm.attachments.removeAll()
-                // The share content is no longer here — reset the flag that
-                // gates the "Move to…" pill. Currently `hasMovableShareContent`
-                // hides the pill anyway now the composer is empty, so this is
-                // not user-visible, but leaving it true is a latent trap for
-                // anything else that reads it.
                 hasInjectedShareContent = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + ViewModelCache.PendingTransfer.staleAfter) {
-                    // Match the exact stash we staged, not just its target: a
-                    // second move to the same target within the stale window
-                    // replaces the slot, and this timer must not restore that
-                    // newer content out from under it.
                     guard let stranded = ViewModelCache.pendingTransfer,
                           stranded.targetId == targetId,
                           stranded.createdAt == stash.createdAt else { return }
-                    // Still sitting in the slot → nobody consumed it.
                     ViewModelCache.pendingTransfer = nil
                     psycheLogger.info("[MoveTo] Transfer to \(targetId) was never consumed — restoring content to source session")
                     if vm.inputText.isEmpty {
@@ -1302,9 +893,7 @@ struct AIChatView: View {
                     }
                     vm.attachments.append(contentsOf: movedAttachments)
                 }
-                // Dismiss keyboard first so it doesn't linger during transition
                 inputFocused = false
-                // Post navigation after sheet dismiss animation completes
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     NotificationCenter.default.post(
                         name: .moveInputToSession,
@@ -1359,17 +948,10 @@ struct AIChatView: View {
                 psycheLogger.error("File import failed: \(error.localizedDescription)")
             }
         }
-        // [T-psycheurl-wrong-active-session] A draft opened from the UI has
-        // sessionId nil at onAppear; when send() creates the real session,
-        // adopt it as the frontmost one here — this view being mounted IS the
-        // "user is looking at it" signal that ensureSessionReturningId (also
-        // reachable from RPC/share/intents) can no longer provide.
         .onReceive(AlwaysOnController.shared.$visibleEffective.removeDuplicates()) { keepAwakeThisChat = $0 }
         .onReceive(AlwaysOnController.shared.$visibleScreenSaverNow.removeDuplicates()) { screenSaverNowThisChat = $0 }
         .onChange(of: vm.sessionId) { newId in
             if let newId { AIChatViewModel.activeSessionId = newId }
-            // [T-always-on] Draft → real id on the first send: keep the chat's
-            // Always On override and its place as the chat on screen.
             if let newId, isChatViewVisible {
                 AlwaysOnController.shared.chatKeyChanged(from: vm.draftId, to: newId)
             }
@@ -1388,28 +970,9 @@ struct AIChatView: View {
             refreshTitlePillSession()
         }
         .onChange(of: shareCoordinator.bufferVersion) { newVersion in
-            // Warm start: user is already in a session when share arrives
             psycheLogger.info("[Share] AIChatView.onChange(bufferVersion)=\(newVersion) sessionId=\(sessionId ?? "nil") draftId=\(draftId ?? "nil") hasBuffer=\(shareCoordinator.pendingShareBuffer != nil)")
             injectPendingShareIfNeeded()
         }
-        // [T-pop-keyboard-flash-home] Release the keyboard when the pop starts
-        // (back button) or commits (swipe released) — see ViewWillDisappearHook.
-        // onDisappear (below) only runs once the transition has finished, so on
-        // iOS 16 the keyboard slid out with the chat page and then its dismiss
-        // animation played over the home list — a keyboard fragment flashing in
-        // the middle of the sessions list for a moment.
-        //
-        // Ending editing alone was not enough (device log, iOS 16.1): the
-        // `inputFocused` state stayed true, the composer's focus sync re-called
-        // becomeFirstResponder mid-pop, and onDisappear then dismissed that
-        // keyboard over home. So the focus STATE is cleared too, via the action
-        // channel (the hook must not capture this view — see
-        // ComposerActionChannel).
-        //
-        // [T-pop-keyboard-late-autofocus] The same moment also latches the page
-        // as leaving, so a delayed composer focus that fires after the pop is
-        // over (but before onDisappear) is refused instead of raising the
-        // keyboard over the home screen. Cleared when the page shows again.
         .background(ViewWillDisappearHook(action: { [composerActions, composerAttachmentPanel, pageLeaveLatch] in
             pageLeaveLatch.markLeaving()
             composerAttachmentPanel.cancel()
@@ -1441,33 +1004,10 @@ struct AIChatView: View {
             // longer exists.
             inputBarHealthProbe?.cancel()
             inputBarHealthProbe = nil
-            // [T-voice-send-lock] A send still waiting for recognition does
-            // not go out behind the user's back once they have left the page;
-            // the transcript stays, and they send it when they return.
             voiceVM.abandonFinishForSend(.chatLeft)
             if speechManager.state == .recording {
                 speechManager.stopRecording()
             }
-            // [T-inputbar-keyboard-leaks-to-home] Cut the ONLY channel by which
-            // chat composer geometry can reach the HOME screen.
-            //
-            // `inputBarHeight` is per-view @State and only feeds the message
-            // list's bottom inset — it cannot touch home. What CAN is a stranded
-            // first responder: leaving the chat while the composer (or the voice
-            // transcript editor) still holds focus leaves the keyboard's inset
-            // reserved on the WINDOW, and SwiftUI's automatic keyboard avoidance
-            // applies that window-wide. The home screen's New/Search FAB row is a
-            // `.safeAreaInset(edge: .bottom)` (ContentView 1213/1326) with no
-            // `.ignoresSafeArea(.keyboard)` opt-out, so it reads that inflated
-            // bottom safe area and floats upward — the reported symptom. Same
-            // failure class as the offscreen-WebView phantom keyboard (8232308a)
-            // and the voice-editor stranded responder (4c530bf4); this closes the
-            // remaining door, the chat→home transition itself.
-            //
-            // Blanket-disabling keyboard avoidance on the home FAB row would be
-            // the wrong fix — its inline search field legitimately needs to rise
-            // with the keyboard. Releasing the responder at the source is correct
-            // and is a no-op when nothing is focused.
             inputFocused = false
             let keyWindow = UIApplication.shared.connectedScenes
                 .compactMap { $0 as? UIWindowScene }
@@ -1476,34 +1016,9 @@ struct AIChatView: View {
             if let keyWindow, keyWindow.endEditing(true) {
                 AppLogger(category: "InputBarLayout").info("chat onDisappear — released a lingering first responder (would have left a phantom keyboard inset on the window)")
             }
-            // [Psyche#433] A new chat left with unsent text keeps it, like
-            // an existing session does: the next new chat for the same group
-            // resumes this VM. No-op once the chat has a session id. Runs after
-            // the voice cleanup above so a transcript kept there counts.
             ViewModelCache.shared.parkNewChatIfUnsent(vm, groupId: initialGroupId)
-            // Capsule auto-shows whenever audio is loaded — no manual activation needed.
             psycheLogger.info("🔑DRAFT AIChatView.onDisappear vm=\(vm.vmInstanceId) sessionId=\(sessionId ?? "nil") draftId=\(draftId ?? "nil") vm.sessionId=\(vm.sessionId ?? "nil") vm.isProcessing=\(vm.isProcessing)")
         }
-        // [T-voice-bg-fg-gap] Structural immunity: while the voice panel is up
-        // and the transcript editor is NOT open, there is no legitimate keyboard
-        // in this subtree — so ignore the keyboard safe-area entirely in that
-        // state. Device log 2026-07-17 12:12 showed the panel shifting from
-        // y=686…778 to y=638…730 (exactly 48pt, the keyboard-accessory height)
-        // during the didEnterBackground layout pass: iOS re-asserted a keyboard
-        // inset while snapshotting, the app suspended before the matching hide
-        // was processed, and no keyboard event fires on foreground return — the
-        // zombie inset persisted and the panel floated (the reported bottom
-        // gap). Ignoring the keyboard edge in this state makes ANY such stale
-        // inset harmless; edit mode (edges: []) keeps normal avoidance so the
-        // panel still lifts above the keyboard while editing, and text mode is
-        // untouched.
-        //
-        // [T-ipad-floating-keyboard] Same opt-out while the iPad keyboard
-        // floats: SwiftUI's avoidance still lifted the composer by a docked
-        // keyboard's height, leaving an empty band under it with the keyboard
-        // somewhere else on screen. One modifier for both conditions — a
-        // second, outer `.ignoresSafeArea` could not undo an inner one that
-        // respects the keyboard.
         .ignoresSafeArea(
             .keyboard,
             edges: ((voiceInputActive && !voiceVM.isEditingTranscript)
@@ -1519,16 +1034,10 @@ struct AIChatView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            // Keyboard frames are in screen coordinates; with Stage Manager the
-            // window is smaller than the screen, so compare with the screen.
             let screen = (note.object as? UIScreen)
                 ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
             guard let bounds = screen?.bounds else { return }
             let undocked = KeyboardDockRules.isUndocked(keyboardFrame: frame, screenBounds: bounds)
-            // [T-composer-growth] Track the keyboard top edge so the
-            // capsule's multiline growth cap follows the reference implementation's "46% of the space
-            // above the keyboard" rule. An offscreen hide frame (or a floating
-            // iPad keyboard the composer ignores) clears the cap.
             let keyboardTop: CGFloat? = (frame.minY >= bounds.height - 1 || undocked) ? nil : frame.minY
             if keyboardTop != composerKeyboardTopY { composerKeyboardTopY = keyboardTop }
             guard UIDevice.current.userInterfaceIdiom == .pad else { return }
@@ -1537,60 +1046,10 @@ struct AIChatView: View {
                 AppLogger(category: "InputBarLayout").info("[FloatingKeyboard] keyboard \(undocked ? "undocked/floating — composer stays put" : "docked or hidden — normal avoidance") frame=\(frame) screen=\(bounds)")
             }
         }
-        // No keyboardWillHide reset on purpose: iPadOS posts a "hide" when the
-        // keyboard UNDOCKS, which would undo the flag at exactly the wrong
-        // moment. A stale `true` after the keyboard is gone is harmless (no
-        // keyboard, no inset to ignore), and every docked appearance posts a
-        // frame change that clears it.
         .onChange(of: scenePhase) { phase in
             if phase == .active {
-                // [T-voice-inputbar-fg-stale-debounce] iOS changes safe area
-                // insets while backgrounded, causing onGeometryChange to fire
-                // with shifted geometry. That measurement spawns a debounce
-                // Task carrying stale height. Cancel it so the stale value
-                // never lands. The post-foreground onGeometryChange re-fires
-                // with the correct geometry and enters a fresh debounce.
-                // NOTE: do NOT reset didSeedInputBarHeight here. The seed path
-                // is synchronous (no debounce) so it would capture a mid-
-                // animation frame if the panel is expanding/collapsing when the
-                // app returns to foreground — the debounce path is the correct
-                // one for an already-visible view.
                 inputBarHeightDebounce?.cancel()
                 inputBarHeightDebounce = nil
-                // [T-voice-inputbar-collapse-selfheal] …EXCEPT when the composer
-                // has stopped reporting geometry altogether, which is the one
-                // state the note above cannot cover.
-                //
-                // Device 2026-08-18 01:29 (iPhone 17 Pro, no lock, no manual app
-                // switch): a transcript landed and collapsed the panel band in a
-                // single frame (transcriptContentHeight 262→42, an intermediate
-                // panel frame reaching y=1119 on an 874pt window). The system
-                // then drove six inactive↔active cycles in 20s on its own
-                // (snapshot / audio-session interruption right after
-                // `end(.capture)`), each logging `hadResponder=true`. After
-                // `inputBarHeight settled=282.0` at 01:29:15.597 the composer's
-                // onGeometryChange NEVER fired again: its SwiftUI host survived
-                // with alpha=1 and zero subviews (confirmed live via
-                // debug.viewTree — FloatingBarHostingView nkids=0), so the whole
-                // bottom of the screen was empty black with no input bar.
-                //
-                // Nothing could wake it: this subtree deliberately ignores the
-                // keyboard safe area while the voice panel is up
-                // ([T-voice-bg-fg-gap], see the .ignoresSafeArea above), so the
-                // inset churn that would normally force a re-layout is filtered
-                // out by design, and onGeometryChange is the ONLY writer of
-                // inputBarHeight. The user's own workaround — leave the session
-                // and re-enter — worked precisely because `.onAppear` re-arms
-                // the seed ([T-inputbar-stale-across-reentry]); this is that
-                // same recovery, applied without making the user find it.
-                //
-                // Re-arm only when the composer is provably not reporting: the
-                // last on-screen sample disagrees with the committed height, or
-                // no sample was ever recorded. In the healthy case both values
-                // match and this is a no-op, so the mid-animation hazard the
-                // note above warns about is not reintroduced — a re-seed can
-                // only happen where the alternative is a permanently wrong (or
-                // missing) bar.
                 let committedH = inputBarHeight
                 let latestH = latestInputBarFrameH
                 let sinceReport = inputBarLastGeometryAt.map { CFAbsoluteTimeGetCurrent() - $0 } ?? -1
@@ -1600,14 +1059,6 @@ struct AIChatView: View {
                     AppLogger(category: "InputBarLayout").info("[voice-bgfg] scene active — composer geometry stale (committed=\(committedH) latest=\(latestH) lastReport=\(String(format: "%.1f", sinceReport))s ago); re-arming seed so the next callback re-measures")
                 }
 
-                // [T-voice-inputbar-collapse-selfheal] Re-arming only makes the
-                // seed ELIGIBLE to fire; it cannot make a host that has stopped
-                // reporting geometry start again. In the observed failure that
-                // host had zero subviews and emitted nothing for minutes, so
-                // verify the wake-up actually happened and say so loudly when it
-                // did not — this is the line that tells the next investigation
-                // "the self-heal ran and was not enough" instead of leaving them
-                // to re-derive it from a silent log.
                 inputBarHealthProbe?.cancel()
                 let probeBaseline = inputBarGeometryTick
                 inputBarHealthProbe = Task { @MainActor in
@@ -1621,10 +1072,6 @@ struct AIChatView: View {
                         AppLogger(category: "InputBarLayout").error("[InputBarHealth] STALLED — no geometry callback 900ms after foreground. committed=\(inputBarHeight) latest=\(latestInputBarFrameH) lastReport=\(String(format: "%.1f", age))s ago voice=\(voiceInputActive) editing=\(voiceVM.isEditingTranscript) seeded=\(didSeedInputBarHeight). The composer host is not laying out; expect a blank bottom area. Leaving and re-entering the session rebuilds it.")
                     }
                 }
-                // [T-voice-bg-fg-gap] Foreground reseal: if we return to a
-                // voice-mode-not-editing state, no responder should be armed.
-                // Releasing here is a no-op when nothing is focused and clears
-                // any responder UIKit resurrected during the background pass.
                 if voiceInputActive && !voiceVM.isEditingTranscript {
                     let keyWindow = UIApplication.shared.connectedScenes
                         .compactMap { $0 as? UIWindowScene }
@@ -1636,17 +1083,6 @@ struct AIChatView: View {
                 }
             }
             if phase != .active, voiceInputActive, !voiceVM.isEditingTranscript {
-                // [T-voice-bg-fg-gap] Complete any in-flight keyboard dismissal
-                // BEFORE the snapshot/suspend layout pass — but ONLY in the
-                // voice-mode-not-editing state, where no responder is ever
-                // legitimate (text mode keeps its focused composer across app
-                // switches; edit mode keeps its editor keyboard — resigning
-                // those would be a visible regression). If the edit→send
-                // teardown's dismiss animation is still running when the app
-                // backgrounds, iOS can freeze the window mid-dismissal with a
-                // partial keyboard inset that survives into the next foreground.
-                // Synchronous resign + no-animation layout guarantees the window
-                // geometry is final before UIKit snapshots it.
                 let keyWindow = UIApplication.shared.connectedScenes
                     .compactMap { $0 as? UIWindowScene }
                     .flatMap(\.windows)
@@ -1669,12 +1105,6 @@ struct AIChatView: View {
                 deepLink.terminalInitCommand = nil
             }
         }
-        // [T-ios-voiceover-announce] Announce the end of a turn to VoiceOver.
-        // Deliberately a SEPARATE observer from the auto-focus handler below:
-        // that one returns early when the auto-focus setting is off, and a
-        // blind user must still hear that the reply ended regardless of an
-        // unrelated keyboard preference. The outcome closure is evaluated at
-        // the end edge so it sees the final cancel/error state.
         .announceChatTurnEnd(isProcessing: vm.isProcessing) {
             if vm.userDidCancel { return .stopped }
             if vm.errorMessage != nil { return .failed }
@@ -1683,9 +1113,6 @@ struct AIChatView: View {
         .onChange(of: vm.isProcessing) { processing in
             handleProcessingChange(processing)
         }
-        // [T-ios-retry-hide-when-processing] Inject the view model so deep
-        // descendants (e.g. ToolCapsuleView's long-press menu) can react to
-        // `vm.isProcessing` without threading the vm through every level.
         .environmentObject(vm)
         )
     }

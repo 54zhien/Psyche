@@ -1,11 +1,6 @@
 //
 //  LLMProviderError.swift
-//  Psyche - chat view model (Agent/Chat)
-//
-//  LLMProviderError - the provider credential error. It sat at the end of
-//  AIChatViewModel.swift before that file was split.
-//
-//  Map of the AIChatViewModel files: AIChatViewModel.swift.
+//  Psyche
 //
 
 import AVFoundation

@@ -1,19 +1,6 @@
 //
 //  BotAPIThreadStore.swift
-//  Psyche - persistent thread state for the Bot API trigger dispatcher
-//
-//  The Bot API exposes `GET .../messages?thread=` which must survive app
-//  restarts and also answer for Bot threads created from the UI (which never
-//  went through `BotAPITriggerDispatcher`). This store persists the thread
-//  records written by the dispatcher under
-//  `ApplicationSupport/Psyche/bots/api/threads.json` (falling back to
-//  Documents, then the temporary directory, when Application Support is
-//  unavailable).
-//
-//  Foundation-only on purpose: the standalone checks compile this file with
-//  `swiftc` without the app target, so it must not depend on AppLogger or any
-//  other app type. Writes are atomic and best-effort; a corrupt file is backed
-//  up (never silently overwritten) and treated as empty.
+//  Psyche
 //
 
 import Foundation
@@ -118,8 +105,8 @@ private struct BotAPIThreadStoreFile: Codable {
     var records: [BotAPIThreadRecord]
 }
 
-/// Decodes one record without failing the whole file when a single entry is
-/// malformed or carries an unknown status value.
+/// Decodes one record without failing the whole file when a single entry is malformed or carries an
+/// unknown status value.
 private struct LossyThreadRecord: Decodable {
     let value: BotAPIThreadRecord?
 
@@ -133,14 +120,7 @@ private struct LossyThreadStoreFile: Decodable {
     var records: [LossyThreadRecord]?
 }
 
-/// Foundation JSON-backed store for Bot API thread states. Injectable via
-/// `init(fileURL:now:)` for tests. Internally locked; every mutation writes
-/// the file atomically (best effort). TTL and capacity rules are enforced on
-/// load, read, and write:
-///   * working / needsApproval expire after `activeTTL` (1 hour)
-///   * completed expire after `completedTTL` (24 hours)
-///   * at most `maxTrackedThreads` (100) records survive; the oldest
-///     `updatedAt` records are evicted first.
+/// Foundation JSON-backed store for Bot API thread states.
 final class BotAPIThreadStore: @unchecked Sendable {
     static let fileName = "threads.json"
     static let maxTrackedThreads = 100
@@ -158,12 +138,10 @@ final class BotAPIThreadStore: @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let lock = NSLock()
     private var records: [Key: BotAPIThreadRecord] = [:]
-    /// Set when a corrupt file exists and could not be backed up. In that case
-    /// the store still works in memory but refuses to overwrite the file.
+    /// Set when a corrupt file exists and could not be backed up.
     private var loadFailure = false
 
-    /// Default on-disk location:
-    /// `ApplicationSupport/Psyche/bots/api/threads.json`, falling back to
+    /// Default on-disk location: `ApplicationSupport/Psyche/bots/api/threads.json`, falling back to
     /// `Documents/Psyche/bots/api/threads.json`, then the temporary directory.
     static func defaultFileURL() -> URL {
         let fm = FileManager.default
@@ -177,11 +155,7 @@ final class BotAPIThreadStore: @unchecked Sendable {
             .appendingPathComponent(fileName, isDirectory: false)
     }
 
-    /// - Parameters:
-    ///   - fileURL: Inject a temporary file location for tests. When nil the
-    ///     default application-support path is used and its directory is
-    ///     created automatically.
-    ///   - now: Injectable clock for TTL tests.
+    /// Parameters.
     init(
         fileURL: URL? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
@@ -229,14 +203,11 @@ final class BotAPIThreadStore: @unchecked Sendable {
             }
         } catch {
             records = [:]
-            // Keep a copy of the unreadable file before a later mutation can
-            // overwrite it. If the backup itself fails, stay read-only rather
-            // than destroying the only copy.
             loadFailure = !backupCorruptFileLocked()
         }
     }
 
-    /// Caller holds `lock`. Copies the corrupt file next to the store file.
+    /// Caller holds `lock`.
     private func backupCorruptFileLocked() -> Bool {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return true }
@@ -259,8 +230,7 @@ final class BotAPIThreadStore: @unchecked Sendable {
         }
     }
 
-    /// Caller holds `lock`. Best-effort atomic write; failures keep the
-    /// in-memory state and are retried by the next mutation.
+    /// Caller holds `lock`.
     private func saveLocked() {
         guard !loadFailure else { return }
         let file = BotAPIThreadStoreFile(
@@ -276,7 +246,6 @@ final class BotAPIThreadStore: @unchecked Sendable {
             try data.write(to: fileURL, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
         } catch {
-            // Disk write failure is non-fatal for the in-memory state.
         }
     }
 
@@ -312,8 +281,7 @@ final class BotAPIThreadStore: @unchecked Sendable {
 
     // MARK: - Mutations
 
-    /// Upserts a thread's state and timestamps, enforcing TTL/capacity and
-    /// writing the file atomically.
+    /// Upserts a thread's state and timestamps, enforcing TTL/capacity and writing the file atomically.
     @discardableResult
     func setState(
         botId: String,
@@ -352,7 +320,7 @@ final class BotAPIThreadStore: @unchecked Sendable {
         return removed
     }
 
-    /// Removes every record. Returns the number removed.
+    /// Removes every record.
     @discardableResult
     func removeAll() -> Int {
         lock.lock()
@@ -365,8 +333,7 @@ final class BotAPIThreadStore: @unchecked Sendable {
         return count
     }
 
-    /// Removes expired records and evicts over-capacity records. Returns the
-    /// number removed (and writes the file when anything changed).
+    /// Removes expired records and evicts over-capacity records.
     @discardableResult
     func pruneExpired() -> Int {
         lock.lock()
@@ -391,7 +358,7 @@ final class BotAPIThreadStore: @unchecked Sendable {
         }
     }
 
-    /// Caller holds `lock`. Returns true when at least one record changed.
+    /// Caller holds `lock`.
     @discardableResult
     private func pruneLocked() -> Bool {
         let current = now()

@@ -1,14 +1,6 @@
 //
 //  HomeBotListView.swift
-//  Psyche - home screen (Bot roster, Multi-Bot rooms, concentric bottom dock)
-//
-//  Primary root view inside NavigationStack:
-//  - Floating 44pt Liquid Glass top bar (settings gear + New Bot glass button)
-//  - Apple iOS 26 .soft top & bottom scroll-edge hosts via PsycheEdgeFade
-//  - ScrollView + LazyVStack with a top star strip (Main Bot + starred group
-//    chats), one flat Bot list, flat Rooms list, and fallback empty states
-//  - Instant search across Bots and Rooms
-//  - Exact 56pt concentric Liquid Glass bottom dock (Inbox + morphing Search capsule + Filter menu)
+//  Psyche
 //
 
 import SwiftUI
@@ -31,30 +23,13 @@ extension ContentView {
     }
 
     var homeBotListRoot: some View {
-        // [T-home-dock-keyboard-ownership] The home root ignores the keyboard
-        // edge unconditionally and the dock lifts itself by the measured
-        // keyboard overlap. The ownership gate only controls whether keyboard
-        // readings are accepted: while a chat is pushed on top and owns the
-        // keyboard, home ignores those readings so its dock never rides the
-        // chat keyboard or the interactive swipe-back gesture.
         let homeOwnsKeyboard = navigationPath.isEmpty && (searchFocused || homeKeyboardLatch)
-        // [T-home-pop-glass-stability] The keyboard observer lives in
-        // `HomeKeyboardBridge` (a tiny background child), not on ContentView:
-        // while a chat owns the keyboard its hide burst must not re-render
-        // home's Liquid Glass controls mid-pop. Only readings taken while home
-        // itself owns the keyboard are stored, so a pushed chat's keyboard
-        // never perturbs the dock's parameters.
         let reading = homeOwnsKeyboard ? homeKeyboardReading : .inactive
         let homeKeyboardVisible = reading.isVisible
         let homeKeyboardOverlap = reading.overlapHeight
         let scrollBottomInset = homeKeyboardVisible
             ? (homeKeyboardOverlap + HomeDockMetrics.pillHeight + 24)
             : (HomeDockMetrics.pillHeight + concentricEdgeInset + 20)
-        // Home always lays out against the full screen (it ignores the keyboard
-        // edge too) and the dock/bottom fade lift themselves by the measured
-        // keyboard overlap. Relying on SwiftUI's keyboard safe area shrinking an
-        // `.overlay` GeometryReader did not move the dock on device, so the
-        // offset is explicit and driven by `homeKeyboardReading`.
         let keyboardLift = homeKeyboardVisible
             ? max(0, homeKeyboardOverlap) + HomeBottomSearchDock.Layout.keyboardClearance
             : 0
@@ -62,12 +37,6 @@ extension ContentView {
             + PsycheMetrics.Conversation.topFadeExtraHeight
         let bottomFadeHeight = concentricEdgeInset + HomeDockMetrics.pillHeight
             + PsycheMetrics.Conversation.homeBottomFadeExtraHeight
-        // Home keeps the system navigation bar present but empty/transparent so
-        // popping back from a chat never toggles the bar between visible and
-        // hidden (that toggle shifted the chat toolbar buttons during the
-        // interactive swipe-back). The root therefore ignores the container top
-        // safe area — which now includes the bar — and insets its own floating
-        // top bar by the status bar height.
         let topSafeArea = PsycheDisplayGeometry.topSafeAreaInset
 
         return HomeBotListScrollBody(
@@ -136,10 +105,6 @@ extension ContentView {
             isKeyboardVisible: homeKeyboardVisible,
             keyboardOverlapHeight: homeKeyboardOverlap
         ))
-        // Deterministic edge fades. The iOS 26 system `.soft` scroll-edge host
-        // is kept above, but on home its effect never reliably engages, so the
-        // opaque-to-clear canvas gradient always draws underneath the floating
-        // top bar and bottom dock.
         .overlay(alignment: .top) {
             PsycheEdgeFadeBar(direction: .top, height: topFadeHeight)
                 .frame(maxWidth: .infinity, alignment: .top)
@@ -180,10 +145,6 @@ extension ContentView {
         })
         .background(HomeNavigationBarPassthrough(isActive: navigationPath.isEmpty))
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        // The dock lifts by the measured keyboard overlap (see
-        // `HomeBottomSearchDock.bottomInset`), so the keyboard safe area is
-        // always ignored here. Keeping the safe area active only while home
-        // owned the keyboard never moved the overlay GeometryReader on device.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -201,9 +162,6 @@ extension ContentView {
             }
         }
         .onChange(of: navigationPath) { _ in
-            // Leaving home for a pushed chat drops any lingering keyboard
-            // ownership immediately: the chat's keyboard (or its dismissal)
-            // must never lift the home dock.
             homeKeyboardLatchRevision &+= 1
             homeKeyboardLatch = false
         }
@@ -244,8 +202,7 @@ extension ContentView {
         .accessibilityLabel(Text("Settings"))
     }
 
-    /// Default (untinted) circular glass button in the top-right. Tap creates
-    /// a new Bot directly; long-press offers New Bot / New Group Chat.
+    /// Default (untinted) circular glass button in the top-right.
     private var homeNewBotButton: some View {
         Menu {
             Button {
@@ -792,18 +749,12 @@ private struct HomeBottomSearchDock: View {
         }
     }
 
-    /// Distance between the dock's bottom edge and its container bottom. The
-    /// home root ignores the keyboard edge, so the container bottom stays at
-    /// the physical screen bottom and the measured keyboard overlap is the
-    /// lift. At rest the dock keeps the concentric edge inset above the screen
-    /// bottom.
+    /// Distance between the dock's bottom edge and its container bottom.
     private func bottomInset(containerBottom: CGFloat) -> CGFloat {
         if keyboardOverlapHeight > 0 {
             return keyboardOverlapHeight + Layout.keyboardClearance
         }
         if isKeyboardVisible {
-            // Keyboard is animating in/out; keep the resting inset until its
-            // frame (and therefore the overlap) is known.
             return concentricEdgeInset
         }
         if keyboardWindowHeight > 0 && containerBottom > 0 {
@@ -813,10 +764,7 @@ private struct HomeBottomSearchDock: View {
         return concentricEdgeInset
     }
 
-    /// Inbox circle + search capsule + filter circle. Collapsed, the side
-    /// buttons flank the search capsule at a constant gap; when search expands
-    /// the side buttons slide off their edges (fading out) and the search
-    /// capsule fills the row, all under one animation.
+    /// Inbox circle + search capsule + filter circle.
     private func dockRow(availableWidth: CGFloat) -> some View {
         let horizontalInset = concentricEdgeInset
         let rowWidth = max(0, availableWidth - horizontalInset * 2)
@@ -965,10 +913,8 @@ private struct HomeBottomSearchDock: View {
 
 // MARK: - Home Keyboard Bridge
 
-/// Observes the software keyboard off to the side so home's Liquid Glass
-/// controls never re-render on keyboard frame bursts (a pushed chat's keyboard
-/// includes). Reports a new reading only while home itself owns the keyboard;
-/// otherwise it keeps reporting `.inactive` and never mutates home state.
+/// Observes the software keyboard off to the side so home's Liquid Glass controls never re-render on
+/// keyboard frame bursts (a pushed chat's keyboard includes).
 private struct HomeKeyboardBridge: View {
     let isActive: Bool
     let onUpdate: (HomeKeyboardReading) -> Void
@@ -988,15 +934,8 @@ private struct HomeKeyboardBridge: View {
 
 // MARK: - Home Navigation Bar Passthrough
 
-/// Keeps Home's transparent, item-less navigation bar from swallowing touches
-/// meant for the floating top bar that sits in the same vertical band.
-///
-/// The bar itself must stay present (not `.toolbar(.hidden)`): hiding it on the
-/// stack root while a pushed chat shows it makes iOS 26/27 animate the bar's
-/// contents leftward when the chat is swiped back. While Home is the top page
-/// this disables the bar's hit testing and restores the previous value as soon
-/// as a chat is pushed, the view leaves the window, or the bar belongs to
-/// another controller.
+/// Keeps Home's transparent, item-less navigation bar from swallowing touches meant for the floating
+/// top bar that sits in the same vertical band.
 private struct HomeNavigationBarPassthrough: UIViewRepresentable {
     let isActive: Bool
 
@@ -1057,7 +996,6 @@ final class HomeNavigationBarPassthroughView: UIView {
             return
         }
         let targets = chromeTargets(navigation: navigation, bar: navigationBar)
-        // Drop targets that are no longer chrome (e.g. a rebuilt bar wrapper).
         let stale = savedInteractions.filter { entry in
             !targets.contains { $0 === entry.view }
         }
@@ -1065,11 +1003,6 @@ final class HomeNavigationBarPassthroughView: UIView {
             entry.view.isUserInteractionEnabled = entry.enabled
         }
         savedInteractions.removeAll { entry in stale.contains { $0.view === entry.view } }
-        // On home the navigation bar is intentionally empty and transparent; it
-        // exists only so pushed chats keep a stable nav bar during the pop
-        // gesture. Its UIKit chrome (the bar, any wrapper container around it,
-        // and any sibling chrome view above the page) must not eat touches
-        // meant for the floating top bar's settings / new-bot buttons.
         for view in targets {
             if !savedInteractions.contains(where: { $0.view === view }) {
                 savedInteractions.append((view, view.isUserInteractionEnabled))

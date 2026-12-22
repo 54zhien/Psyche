@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-readaloud-volume] One read-aloud volume (0...1, default 1.0) for BOTH
-// playback paths: the System voice's live utterances and VoiceOutputPlayer's
-// AVAudioPlayer (cloud models + System voices rendered to WAV). Slider above
-// the expanded read-aloud capsule.
-//
-//   [1] ReadAloudVolume (BEGIN/END block in VoiceOutputPlayer.swift), compiled
-//       against a scratch UserDefaults suite: default, clamping, NaN/inf,
-//       Float/Double/garbage storage, percent.
-//   [2] Source guards: both paths read the one value, the WAV render is not
-//       double-scaled, live changes reach the playing unit, the two controls
-//       stay in sync, the slider's UI contract, audio session untouched.
-//
-// Run: swift ReadAloudVolumeTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

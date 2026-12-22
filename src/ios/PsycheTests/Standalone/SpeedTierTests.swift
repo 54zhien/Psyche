@@ -1,28 +1,8 @@
 #!/usr/bin/env swift
-// [T-codex-speed-tier] "Enable Fast Mode" → Speed tiers (Standard / Fast /
-// Ultrafast).
-//
-//   [1] storage migration, run against a real UserDefaults suite: the old Bool
-//       `codexFastModeEnabled == true` reads as Fast, the tier key wins once
-//       written, writes keep the Bool in step (downgrade-safe)
-//   [2] Ultrafast whitelist (gpt-6-astra prefix only — [T-ultrafast-astra-only])
-//   [3] request `service_tier` per tier: none / "priority" / "ultrafast"; a
-//       non-whitelisted model falls back to "priority"; non-gpt ids get none
-//   [4] xAI never receives "ultrafast"
-//   [5] routing hint value + catalogue-declared Ultrafast [T-codex-routing-hint,
-//       T-codex-ultrafast-echo]; the old "account doesn't support Ultrafast"
-//       notice is gone
-//   [6] source guards: every injection site goes through SpeedTierSettings, the
-//       old single switch is kept when Ultrafast is not offered, both menus
-//       agree, strings exist in every language
-//
-// [1]–[5] compile the SHIPPING Providers/OpenAI/SpeedTier.swift with swiftc.
-// Run: swift SpeedTierTests.swift
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -156,8 +136,6 @@ print("\n▶️  2. Ultrafast whitelist")
 for id in ["gpt-6-astra", "gpt-6-astra-pro"] {
     check("\(id) → offered", r["WL_\(id)"] == "true")
 }
-// [T-ultrafast-astra-only] gpt-6.1-sol was whitelisted from DevDay coverage;
-// OpenAI's Codex docs make Ultrafast GPT-6 Astra only.
 for id in ["gpt-6.1-sol", "GPT-6.1-Sol", "gpt-6.1-sol-2026-09-29",
            "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "grok-4.20", "openai/gpt-6.1-sol"] {
     check("\(id) → not offered", r["WL_\(id)"] == "false")
@@ -224,7 +202,6 @@ check("xAI paths still write the constant \"priority\" (4 sites: chat + Response
 check("\"ultrafast\" is written nowhere in code but SpeedTier.wireValue",
       !codeOnly(op).contains("\"ultrafast\"") && !codeOnly(agent).contains("\"ultrafast\"")
       && !codeOnly(view).contains("\"ultrafast\""))
-// [T-codex-ultrafast-echo] An echoed "default" is no verdict about the account.
 check("REGRESSION: no \"account doesn't support Ultrafast\" toast or its plumbing is left",
       !view.contains("doesn't support Ultrafast") && !view.contains("ultrafastNotHonored")
       && !agent.contains("ultrafastNotHonored") && !tiers.contains("UltrafastNotice")
@@ -234,7 +211,6 @@ check("the echo is logged side by side without a verdict",
       agent.contains("let requestedServiceTier = body[\"service_tier\"] as? String")
       && agent.contains("[SpeedTier] requested service_tier=\\(requestedServiceTier); server echoed service_tier=\\(effectiveTier ?? \"nil\") (not verifiable for ChatGPT auth)")
       && !agent.contains("ultrafast not honored"))
-// [T-codex-routing-hint] Both Codex OAuth builders, from the final body, never for API key.
 check("the routing hint is applied in both Codex builders, just before the body is serialised, Codex-only",
       op.components(separatedBy: "if isCodexOAuth { Self.applyCodexRoutingHint(to: &request, body: body) }\n        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])").count - 1 == 2)
 check("the header value comes from the body's model and service_tier",
@@ -264,7 +240,6 @@ check("SwiftUI fallback mirrors both shapes",
 check("rebuild keys carry the tier and the offer (toolbar host, SwiftUI ==, UIKit Key)",
       view.contains("diffs.append(\"speedTier\")") && view.contains("&& lhs.speedTier == rhs.speedTier")
       && view.components(separatedBy: "let showUltrafast: Bool").count - 1 == 4)
-// [T-codex-speed-icons] Native SF Symbols instead of emoji prefixes.
 func block(_ s: String, from a: String, to b: String) -> String {
     guard let r1 = s.range(of: a), let r2 = s.range(of: b, range: r1.upperBound..<s.endIndex) else { return "" }
     return String(s[r1.lowerBound..<r2.upperBound])

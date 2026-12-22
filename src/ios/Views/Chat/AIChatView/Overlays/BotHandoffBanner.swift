@@ -1,6 +1,6 @@
 //
 //  BotHandoffBanner.swift
-//  Psyche - Live Bot-to-Bot Handoff Collaboration Banner & Detail Sheet
+//  Psyche
 //
 
 import SwiftUI
@@ -102,7 +102,6 @@ struct BotHandoffBanner: View {
 
     static func loadThreadHandoffs(sessionId: String) async -> [BotHandoffRecord] {
         let raw = await ChatStore.shared.listHandoffsInThread(sessionId, openOnly: false)
-        // Exclude synthetic parent root trackers where a bot tracks its own turn.
         let delegated = raw.filter {
             $0.parentId != nil
                 || $0.requesterBotId != $0.assigneeBotId

@@ -4,19 +4,8 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Psyche
 
-/// [T-image-real-seams] iOS-D, slow layer: tool images (browser_use,
-/// read_image) through the app's own code from the stored row to every
-/// provider's request: a RawMessage carrying a toolResult mediaRef (file
-/// written by the real `ChatStore.saveMedia`) -> the real
-/// `RawMessage.toAgentMessage` -> `applyRequestImageBudget` -> the real
-/// serializers: Anthropic's `requestBody(messages:...)` (conversion + SDK
-/// encoding + URLProtocol patches), Gemini and Antigravity `convertMessages`,
-/// OpenAI Chat Completions `flattenChatCompletionsMessages`. Responses and the
-/// attachment path are iOS-A's (`ImageRealIosAXCTests`).
-///
-/// Providers are only constructed (dummy credentials); nothing is sent.
-/// Desired behaviour still missing is wrapped in XCTExpectFailure. The fast
-/// layer is PsycheTests/Standalone/ImageRealIosDTests.swift.
+/// iOS-D, slow layer: tool images (browser_use, read_image) through the app's own code from the stored
+/// row to every provider's request.
 @MainActor
 final class ImageRealIosDXCTests: XCTestCase {
 
@@ -25,9 +14,7 @@ final class ImageRealIosDXCTests: XCTestCase {
     private let gemini = LLMModel(id: "gemini-2.5-pro", displayName: "image-real", provider: "gemini", modalityOverride: .vision)
     private let gpt = LLMModel(id: "gpt-image-real", displayName: "image-real", provider: "openai", modalityOverride: .vision)
 
-    /// [T-ios-unit-test-infra] Every test gets its own media store under a temp dir.
-    /// `ChatStore.testOverride` points the app helpers that use `store`
-    /// internally (snapshot / browser media) at the same store.
+    /// Every test gets its own media store under a temp dir.
     private var storeRoot: URL!
     private var store: ChatStore!
 
@@ -108,8 +95,8 @@ final class ImageRealIosDXCTests: XCTestCase {
 
     // MARK: - Stored row -> rebuilt history
 
-    /// A tool turn as persisted: toolUse, then a toolResult whose mediaRef
-    /// points at `image` written through the real media store.
+    /// A tool turn as persisted: toolUse, then a toolResult whose mediaRef points at `image` written
+    /// through the real media store.
     private func reloadedToolTurn(tool: String, image: Data, subdir: String, linuxPath: String) async throws -> [AgentMessage] {
         let ref = await store.saveMedia(data: image, mimeType: "image/jpeg", sessionId: sessionId,
                                                    subdir: subdir, linuxPath: linuxPath)
@@ -152,9 +139,7 @@ final class ImageRealIosDXCTests: XCTestCase {
 
     // MARK: - P-i2 (wire half): browser_use screenshot after a reload
 
-    /// [T-image-gate] Was ..._GoesOutAsTheOriginalExceptOnAnthropic_today: the
-    /// four non-Anthropic providers sent the 2760x21891 original after a
-    /// reload. The request gate now sends every provider the same <= 2000 image.
+    /// Was ...
     func testReloadedScreenshotGoesOutGatedOnEveryProvider() async throws {
         let original = page(2760, 21891)
         let history = try await reloadedToolTurn(tool: "browser_use", image: original, subdir: "browser",
@@ -174,7 +159,6 @@ final class ImageRealIosDXCTests: XCTestCase {
         }
         XCTAssertEqual(pixelSize(gated).1, 2000)
 
-        // [T-image-gate #412] The live turn sends the gate's output too.
         XCTAssertEqual(b.gemini.first?.data, AIChatViewModel.browserUseInferenceImage(original).data,
                        "P-i2: after a reload every provider gets the image the live turn sent")
     }
@@ -195,8 +179,8 @@ final class ImageRealIosDXCTests: XCTestCase {
 
     // MARK: - Anthropic API key / manual token route
 
-    /// [T-anthropic-keyauth-toolimages] The key-auth chain claims the request
-    /// token like the OAuth chain, so the tool image rides in the tool_result.
+    /// The key-auth chain claims the request token like the OAuth chain, so the tool image rides in the
+    /// tool_result.
     func testKeyAuthRouteSendsTheToolImage() async throws {
         let history = try await reloadedToolTurn(tool: "browser_use", image: page(800, 600), subdir: "browser",
                                                  linuxPath: "/var/psyche/browser/screenshot_2.jpg")
@@ -207,16 +191,8 @@ final class ImageRealIosDXCTests: XCTestCase {
         XCTAssertEqual(b.anthropicKeyAuth.first?.mime, "image/jpeg")
     }
 
-    /// [T-anthropic-keyauth-toolimages] 20 rounds of: a request built but never
-    /// sent (cancelled), a key-auth request, an OAuth request - each staged
-    /// and patched through the real RequestBodyPatcher. Every OAuth request
-    /// must get its own image back.
-    ///
-    /// The OAuth tokens are chosen to sort FIRST and the cancelled ones LAST:
-    /// the old eviction dropped the lexicographically smallest tokens once the
-    /// table passed 16 entries, so it would evict the OAuth request's own entry
-    /// the moment it was written. Eviction by write order never drops the
-    /// newest entry.
+    /// 20 rounds of: a request built but never sent (cancelled), a key-auth request, an OAuth request -
+    /// each staged and patched through the real RequestBodyPatcher.
     func testInterleavedOAuthAndKeyAuthRequestsKeepEveryOAuthImage() throws {
         let image = page(320, 240)
         func body(_ toolUseId: String) -> Data {

@@ -4,39 +4,14 @@ import Foundation
 private let logger = AppLogger(category: "VoiceCorrection")
 
 /// DEBUG-only capture of what each REAL correction run actually fed the model.
-///
-/// Why this exists: the pre-existing `debug.voiceCorrection.*` methods can inspect the
-/// DB (`vocabularyList`) and simulate on hand-typed text (`dryRunCorrection`), but they
-/// cannot answer the question that actually matters when tuning the algorithm — "for the
-/// correction that just ran on my phone, which hotwords were mined out of the
-/// conversation, which vocabulary rows won the 400-char budget, and what did the model do
-/// with them?". Reconstructing that from the log needed a 100MB grep and still lost the
-/// per-term scores, because the per-message `[CorrectionContext]` lines are `.debug` level
-/// and the winning vocab terms were never logged at all.
-///
-/// So every run appends one `Entry` here, holding the full evidence chain:
-///   transcript → segmented tokens → retrieved candidates (per source, with scores)
-///             → context mining (rare-term digest with scores + per-message excerpts)
-///             → the vocab/confusion terms that survived budget clamping
-///             → assembled prompt → model verdict.
-///
-/// Design constraints this respects:
-///   • `#if DEBUG` in full — the type does not exist in Release, so neither does the
-///     retention. Callers wrap their record sites in `#if DEBUG` too.
-///   • In-memory ring only. Nothing is written to disk or to voice-correction.db —
-///     §10.3's rule that debugging must never feed data back into the learned tables
-///     applies just as much to a trace log that could later be mistaken for capture.
-///   • Bounded: `maxEntries` runs, and every stored string is clamped, so a pathological
-///     5k-char prompt series can't grow unbounded in a long-running debug session.
 actor VoiceCorrectionTrace {
 
     static let shared = VoiceCorrectionTrace()
 
-    /// Ring capacity. 40 runs is several days of real voice usage at the observed rate
-    /// (~1-4 corrections/day) while staying trivially small in memory.
+    /// Ring capacity. 40 runs is several days of real voice usage at the observed rate (~1-4
+    /// corrections/day) while staying trivially small in memory.
     private let maxEntries = 40
-    /// Per-field clamp for the bulky text fields. The prompt is budgeted at ~5.5k chars
-    /// upstream; this is a defensive ceiling, not the real limit.
+    /// Per-field clamp for the bulky text fields.
     private static let maxPromptChars = 8000
 
     private var entries: [Entry] = []
@@ -50,7 +25,7 @@ actor VoiceCorrectionTrace {
         let score: Int
         /// Occurrences within the scanned window (digest terms), else nil.
         let count: Int?
-        /// Background-word-list rank, nil when the term is OOV (which is itself signal).
+        /// word-list rank, nil when the term is OOV (which is itself signal).
         let backgroundRank: Int?
     }
 
@@ -60,7 +35,7 @@ actor VoiceCorrectionTrace {
         let term: String
         let source: String
         let confidence: Double
-        /// source weight × confidence — the value `fuse()` actually ranked by.
+        /// source weight × confidence - the value `fuse()` actually ranked by.
         let fusedScore: Double
         let evidence: String
     }
@@ -69,7 +44,7 @@ actor VoiceCorrectionTrace {
         let role: String
         /// 0 = newest.
         let newestIndex: Int
-        let kind: String       // "grounding" | "rare"
+        let kind: String
         let text: String
         let chars: Int
     }
@@ -77,18 +52,16 @@ actor VoiceCorrectionTrace {
     struct Entry: Sendable {
         let id: Int
         let at: Date
-        let trigger: String            // "manual" | "auto" | "debug"
+        let trigger: String
         let locale: String
         let transcript: String
 
-        // --- retrieval
         let segmentedTokens: [String]
         let phoneticKeys: [String]
         let candidates: [CandidateInfo]
         let retrievalMs: Int
         let retrievalCacheHit: Bool
 
-        // --- context mining (the "hotwords from reply text + user message" half)
         let scannedMessageCount: Int
         let digestTerms: [ScoredTerm]
         let digestChars: Int
@@ -96,18 +69,15 @@ actor VoiceCorrectionTrace {
         let excerptChars: Int
         let contextBuildMs: Int
 
-        // --- [T-voice-viewport-context] what was on screen, and the newest reply
         let viewportLines: [String]
         let latestReply: String?
         let viewport: ViewportContextBuilder.Report?
 
-        // --- what actually survived into the prompt
         let promptVocabTerms: [String]
         let promptConfusionLines: [String]
-        let blockChars: [String: Int]   // vocab/confusion/digest/context/transcript/total
+        let blockChars: [String: Int]
         let prompt: String
 
-        // --- verdict
         var corrected: String?
         var changed: Bool?
         var appliedPairs: [[String: String]]?
@@ -118,9 +88,7 @@ actor VoiceCorrectionTrace {
 
     // MARK: - Recording
 
-    /// Open a run. Returns the id the later `finish` must quote. Runs are recorded even
-    /// if `finish` never arrives (a crash / timeout mid-correction) — a half entry with
-    /// `changed == nil` is itself the diagnosis.
+    /// Open a run.
     func begin(trigger: String,
                locale: String,
                transcript: String,
@@ -160,7 +128,7 @@ actor VoiceCorrectionTrace {
         return id
     }
 
-    /// Close the run opened by `begin`. A no-op if the id already aged out of the ring.
+    /// Close the run opened by `begin`.
     func finish(id: Int,
                 corrected: String,
                 changed: Bool,
@@ -196,37 +164,24 @@ actor VoiceCorrectionTrace {
     // MARK: - Manual edits (the misses)
 
     /// One span the user fixed BY HAND after the AI had its turn.
-    ///
-    /// This is the other half of the picture, and the more valuable one for tuning: a
-    /// trace `Entry` shows what the corrector *did*, while these show what it *should
-    /// have done and didn't*. Every row here is by definition a case the pipeline failed
-    /// to catch — either it never suggested anything, or it suggested the wrong thing and
-    /// the user overrode it.
-    ///
-    /// Crucially this records spans that `CorrectionAdmission` REJECTED as well as the
-    /// admitted ones. A rejected span is invisible everywhere else (the log line carries
-    /// only lengths, per T-log-noise-privacy, and nothing reaches the DB), yet a
-    /// legitimate ASR fix being misjudged as a "rewrite" is one of the likelier reasons
-    /// the confusion table stays at 4 rows while the user keeps fixing things by hand.
     struct ManualEdit: Sendable {
         let id: Int
         let at: Date
-        let source: String          // "asr_transcript" | "text_input" | debug
+        let source: String
         let locale: String
         let before: String
         let after: String
-        let from: String            // the span as spoken/recognized
-        let to: String              // what the user replaced it with
+        let from: String
+        let to: String
         let fromPhoneticKey: String
         let toPhoneticKey: String
         /// True when CorrectionAdmission let it through to confusion_dictionary.
         let admitted: Bool
-        /// Admission verdict tag — "homophone", "rewrite_too_far", … Why it was kept/dropped.
+        /// Admission verdict tag - "homophone", "rewrite_too_far", … Why it was kept/dropped.
         let reason: String
-        /// Length of the sentence the span sits in — the locality signal admission uses.
+        /// Length of the sentence the span sits in - the locality signal admission uses.
         let sentenceLen: Int
-        /// Did a correction run precede this edit on the same text? nil when unknown.
-        /// Non-nil links the miss back to the `Entry` whose prompt failed to fix it.
+        /// Did a correction run precede this edit on the same text?
         let precedingRunID: Int?
     }
 
@@ -245,8 +200,6 @@ actor VoiceCorrectionTrace {
                           admitted: Bool,
                           reason: String,
                           sentenceLen: Int) {
-        // Link to the most recent correction run over the same transcript, when there is
-        // one — that is the run whose prompt should have caught this and didn't.
         let precedingRunID = entries.last(where: {
             $0.transcript == before.trimmingCharacters(in: .whitespacesAndNewlines)
                 || $0.corrected == before.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -1,9 +1,6 @@
 //
 //  VideoPlayer.swift
-//  PsycheApp
-//
-//  Inline video thumbnail bubble + fullscreen player overlay +
-//  AVPlayerLayer UIViewRepresentable. Extracted from AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -20,11 +17,6 @@ struct PsycheVideoPlayerView: View {
     @State private var thumbnail: UIImage?
     @State private var showPlayer = false
     @State private var fileReady = false
-    // [T-attachment-size-invalidate] Guard against re-posting on cell
-    // reconfigure / view rebuild. Two separate transitions can grow the
-    // cell (placeholder→videoContent, then thumb-nil→thumb-set), so we
-    // need an idempotent post-on-grow gate per transition, but each
-    // transition must only fire its own notification once.
     @State private var didNotifyFileReady = false
     @State private var didNotifyThumbnail = false
 
@@ -57,7 +49,6 @@ struct PsycheVideoPlayerView: View {
                     .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
                 .onTapGesture { showPlayer = true }
             } else {
-                // Fixed-size placeholder matches mediaPlaceholderHeight to prevent layout jumps
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(ChatColors.secondaryBg)
@@ -92,9 +83,6 @@ struct PsycheVideoPlayerView: View {
         .fullScreenCover(isPresented: $showPlayer) {
             PsycheVideoFullscreenPlayer(fileURL: fileURL)
         }
-        // [T-applock-cover-bypass] Child presentation of the chat page: the
-        // lock's dismiss-all must close it, or the fullscreen player would sit
-        // above the lock screen with live controls.
         .modifier(DismissImmersiveCoversListener {
             if showPlayer { showPlayer = false }
         })
@@ -138,11 +126,8 @@ struct PsycheVideoPlayerView: View {
 
     private func loadThumbnail() {
         let cacheKey = fileURL.path
-        // Check cache first — avoids regenerating on cell recycle
         if let cached = PsycheMediaCache.shared.thumbnail(for: cacheKey) {
             thumbnail = cached
-            // [T-attachment-size-invalidate] Even cache hit changes layout
-            // (placeholder fixed height → aspect-fit thumbnail).
             notifyThumbnailOnce()
             return
         }
@@ -170,7 +155,6 @@ struct PsycheVideoPlayerView: View {
 struct PsycheVideoFullscreenPlayer: View {
     let fileURL: URL
     /// Optional externally-managed AVPlayer (e.g. from PlayerOffloadBridge).
-    /// When provided, the view skips creating its own player.
     let externalPlayer: AVPlayer?
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
@@ -182,7 +166,6 @@ struct PsycheVideoFullscreenPlayer: View {
         self.externalPlayer = externalPlayer
     }
 
-    // Custom controls state
     @State private var isPlaying = false
     @State private var currentTime: Double = 0
     @State private var duration: Double = 0
@@ -192,7 +175,6 @@ struct PsycheVideoFullscreenPlayer: View {
     @State private var hideTask: DispatchWorkItem?
     @State private var rateObservation: NSKeyValueObservation?
 
-    // Pull-to-dismiss state
     @State private var dragOffset: CGFloat = 0
     private let dismissThreshold: CGFloat = 120
 
@@ -210,7 +192,6 @@ struct PsycheVideoFullscreenPlayer: View {
                     .offset(y: dragOffset)
             }
 
-            // Tap target to toggle controls + drag to dismiss
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { toggleControls() }
@@ -218,7 +199,6 @@ struct PsycheVideoFullscreenPlayer: View {
                     DragGesture()
                         .onChanged { value in
                             let ty = value.translation.height
-                            // Only allow downward drag (rubber-band for upward)
                             dragOffset = ty > 0 ? ty : ty * 0.3
                         }
                         .onEnded { value in
@@ -233,9 +213,7 @@ struct PsycheVideoFullscreenPlayer: View {
                         }
                 )
 
-            // Overlays
             if showControls {
-                // Top bar overlay
                 VStack {
                     HStack {
                         Button {
@@ -297,17 +275,14 @@ struct PsycheVideoFullscreenPlayer: View {
                 .zIndex(10)
                 .transition(.opacity)
 
-                // Bottom controls overlay
                 VStack {
                     Spacer()
                     HStack(spacing: 16) {
-                        // Play / Pause
                         Button {
                             if isPlaying {
                                 player?.pause()
                                 isPlaying = false
                             } else {
-                                // If at end, seek to start
                                 if currentTime >= duration - 0.5 && duration > 0 {
                                     player?.seek(to: .zero)
                                     currentTime = 0
@@ -323,12 +298,10 @@ struct PsycheVideoFullscreenPlayer: View {
                                 .frame(width: 44, height: 44)
                         }
 
-                        // Current time
                         Text(formatTime(currentTime))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.8))
 
-                        // Progress slider
                         Slider(
                             value: $currentTime,
                             in: 0...max(duration, 1),
@@ -345,7 +318,6 @@ struct PsycheVideoFullscreenPlayer: View {
                         )
                         .tint(.white)
 
-                        // Duration
                         Text(formatTime(duration))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.8))
@@ -378,10 +350,8 @@ struct PsycheVideoFullscreenPlayer: View {
             }
             isPlaying = p.rate > 0
 
-            // Observe duration
             if let item = p.currentItem {
                 Task { @MainActor in
-                    // Wait for duration to become available
                     let dur = try? await item.asset.load(.duration)
                     if let dur, dur.isNumeric {
                         duration = dur.seconds
@@ -389,23 +359,19 @@ struct PsycheVideoFullscreenPlayer: View {
                 }
             }
 
-            // Periodic time observer
             let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
             timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
                 guard !isScrubbing else { return }
                 currentTime = time.seconds
-                // Update duration if not yet set
                 if duration == 0, let item = p.currentItem, item.duration.isNumeric {
                     duration = item.duration.seconds
                 }
-                // Detect playback ended
                 if let item = p.currentItem, item.duration.isNumeric,
                    time.seconds >= item.duration.seconds - 0.1 {
                     isPlaying = false
                 }
             }
 
-            // Observe rate changes (e.g. system pause on background)
             rateObservation = p.observe(\.rate, options: [.new]) { _, change in
                 Task { @MainActor in
                     if let newRate = change.newValue {
@@ -476,7 +442,7 @@ struct PsycheVideoFullscreenPlayer: View {
     }
 }
 
-/// Raw AVPlayerLayer wrapper – renders video with no system controls.
+/// Raw AVPlayerLayer wrapper - renders video with no system controls.
 struct PsycheAVPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
 

@@ -1,14 +1,8 @@
-// [T-ctx-builder] iOS-E scenario table (catalog B): C01-C32, numbered as on
-// Android. Each row builds its conversation with the Session DSL, then the
-// runner captures the request on the live turn and again after restart() and
-// serializes it for all five providers.
 //
-// `current` checks characterize what the code does TODAY (measured by running
-// the real functions; they must pass). `desired` checks state the behaviour
-// we want; a failing one prints KNOWN GAP and does not fail the run. Flipping
-// a gap after a fix is the point of the table.
+//  Scenarios.swift
+//  Psyche
 //
-// Guarded like Kit.swift.
+
 #if IMAGE_CTX_IOS_E
 import Foundation
 import UIKit
@@ -22,9 +16,8 @@ final class Ctx {
     var notes: [String] = []
     var metrics: [String: Any] = [:]
     var captures: [String: Capture] = [:]
-    /// Images the conversation produced (user + tool), counted on the live
-    /// history; a request that carries fewer and shows no placeholder for the
-    /// rest dropped them silently.
+    /// Images the conversation produced (user + tool), counted on the live history; a request that carries
+    /// fewer and shows no placeholder for the rest dropped them silently.
     var producedImages = 0
     var session: Session!
 
@@ -36,8 +29,8 @@ final class Ctx {
     func metric(_ k: String, _ v: Any) { metrics[k] = v }
 
     var sessionsMade = 0
-    /// Session ids are UUIDs (SessionStorageCleanup only removes UUID-named
-    /// directories), derived from the scenario number so runs are stable.
+    /// Session ids are UUIDs (SessionStorageCleanup only removes UUID-named directories), derived from the
+    /// scenario number so runs are stable.
     func newSession(_ suffix: String = "") -> Session {
         sessionsMade += 1
         let n = Int(id.dropFirst())! * 16 + sessionsMade
@@ -192,8 +185,6 @@ let scenarios: [Scenario] = [
         let s = c.newSession()
         await s.user("describe", [Kit.image(1200, 900, .heic)])
         await c.liveAndRestart(s)
-        // [T-image-gate] Was: HEIC bytes sent as is, labelled image/jpeg (KNOWN GAP
-        // "MIME matches the bytes"). The request gate transcodes them.
         for p in c.all {
             c.current("\(p): the request gate transcodes the HEIC to a JPEG labelled image/jpeg, live and restart",
                       c.images("live", p).first?.fmt == "jpeg" && c.images("live", p).first?.mime == "image/jpeg"
@@ -216,8 +207,6 @@ let scenarios: [Scenario] = [
                   live[0] == small.data && exifOrientation(live[0]) == 6)
         c.current("big: re-rendered upright 1500x2000, tag dropped", probe(live[1]).w == 1500 && probe(live[1]).h == 2000 && exifOrientation(live[1]) == 1)
         c.desired("small: pixels upright without relying on the EXIF tag", exifOrientation(live[0]) == 1)
-        // [T-image-gate] The stored intake bytes above keep the tag (intake is not
-        // the gate's file); what the model gets is upright on every provider.
         for p in c.all {
             c.current("\(p): the request carries the small photo upright (900x1200, no EXIF tag), live and restart",
                       ["live", "restart"].allSatisfy { ph in c.images(ph, p).first.map { $0.w == 900 && $0.h == 1200 } == true })
@@ -250,8 +239,6 @@ let scenarios: [Scenario] = [
         let imgs = c.images("live", .chat)
         c.metric("queue", "\(imgs.first.map { "\($0.mime) \($0.fmt) \($0.w)x\($0.h)" } ?? "-")")
         c.metric("send", "\(imgs.dropFirst().first.map { "\($0.mime) \($0.fmt) \($0.w)x\($0.h)" } ?? "-")")
-        // [T-image-gate] Was: the queue route's image/gif label went out on JPEG
-        // bytes (KNOWN GAP "MIME matches bytes"). The gate labels by the bytes.
         c.current("queue: the request labels the JPEG bytes image/jpeg (was image/gif)", imgs.first?.mime == "image/jpeg" && imgs.first?.fmt == "jpeg")
         c.current("send: image/jpeg on JPEG bytes", imgs.dropFirst().first?.mime == "image/jpeg" && imgs.dropFirst().first?.fmt == "jpeg")
         for p in c.all { c.current("\(p): MIME matches bytes", !c.inv("live", p).flags.contains("MIME")) }
@@ -262,8 +249,6 @@ let scenarios: [Scenario] = [
         let s = c.newSession()
         await s.user("look", [Kit.renamed(Kit.image(800, 600, .jpeg), ext: "webp")])
         await c.liveAndRestart(s)
-        // [T-image-gate] Was: live labelled image/webp on JPEG bytes (KNOWN GAP
-        // "MIME from magic bytes"). The gate keeps the bytes and fixes the label.
         for p in c.all {
             c.current("\(p): live labels the JPEG bytes image/jpeg (original bytes kept)", c.images("live", p).first?.mime == "image/jpeg" && c.images("live", p).first?.fmt == "jpeg")
             c.metric("\(p).restartMime", c.images("restart", p).first?.mime ?? "-")
@@ -282,9 +267,6 @@ let scenarios: [Scenario] = [
             let imgs = c.images("live", p)
             c.metric("\(p).live", imgs.map { "\($0.bytes)B \($0.mime) fmt=\($0.fmt)" })
             c.metric("\(p).restart", c.images("restart", p).map { "\($0.bytes)B \($0.mime) fmt=\($0.fmt)" })
-            // [T-image-gate] Was KNOWN GAP: the 0-byte and non-image parts went
-            // out as image/jpeg. Now they become visible placeholders and the
-            // truncated JPEG is re-encoded to a decodable one.
             c.current("\(p): no undecodable bytes in the request", imgs.allSatisfy { $0.fmt != "?" })
             c.current("\(p): 0-byte and non-image parts become visible placeholders, the truncated JPEG goes out decodable, live and restart",
                       ["live", "restart"].allSatisfy { ph in
@@ -361,11 +343,7 @@ let scenarios: [Scenario] = [
         await c.liveAndRestart(s)
         c.metric("live", Dictionary(uniqueKeysWithValues: c.all.map { ($0.rawValue, c.dims("live", $0)) }))
         c.metric("restart", Dictionary(uniqueKeysWithValues: c.all.map { ($0.rawValue, c.dims("restart", $0)) }))
-        // [T-image-gate #412] The live turn sends the gate's output (was 925x2000
-        // from resizedImageData) and the snapshot stores it, so restart == live.
         for p in c.all { c.current("\(p): live 924x2000 (the gate's output)", c.dims("live", p) == ["924x2000"]) }
-        // [T-image-gate] Was: restart sent the stored 1170x2532 original. The
-        // request gate converts it (every provider, Anthropic included).
         for p in c.all { c.current("\(p): restart: the request gate converts the stored original to <= 2000 (924x2000)", c.dims("restart", p) == ["924x2000"]) }
         for p in c.all { c.current("\(p): restart == live", c.inv("restart", p).shas == c.inv("live", p).shas) }
     },
@@ -377,9 +355,7 @@ let scenarios: [Scenario] = [
         _ = await s.browserScreenshot("call_v2|fc_v2", pointW: 3000, pointH: 2000)
         await s.user("and?")
         await c.liveAndRestart(s)
-        // [T-image-gate #412] Was: live 2000x1334 (resizedImageData), restart 9000x6000.
         for p in c.all { c.current("\(p): live 2000x1333 (the gate's output)", c.dims("live", p) == ["2000x1333"]) }
-        // [T-image-gate] Was: restart 9000x6000.
         for p in c.all { c.current("\(p): restart: the request gate converts the stored original to 2000x1333", c.dims("restart", p) == ["2000x1333"]) }
         c.metric("anthropic.restart", c.dims("restart", .anthropic))
         for p in c.all { c.current("\(p): restart <= 2000 and == live", c.inv("restart", p).maxEdge <= 2000 && c.inv("restart", p).shas == c.inv("live", p).shas) }
@@ -392,17 +368,11 @@ let scenarios: [Scenario] = [
         _ = await s.browserScreenshot("call_fp|fc_fp", pointW: 920, pointH: 7297)
         await s.user("summarize")
         await c.liveAndRestart(s)
-        // [T-image-gate #412] Was: live 253x2000 (resizedImageData).
         for p in c.all { c.current("\(p): live 252x2000 (the gate's output)", c.dims("live", p) == ["252x2000"]) }
-        // [T-image-gate] Was: restart sent the 2760x21891 original (#412).
         for p in c.all { c.current("\(p): restart: the request gate converts the stored original to 252x2000, compliant",
                                    c.dims("restart", p) == ["252x2000"] && c.inv("restart", p).compliant) }
         for p in c.all { c.current("\(p): restart == live and compliant", c.inv("restart", p).shas == c.inv("live", p).shas && c.inv("restart", p).compliant) }
 
-        // [T-image-gate #412] A session stored BEFORE this fix: its snapshot holds
-        // the 2760x21891 original (the old tool path re-read the file). After a
-        // restart the request gate heals it on the next send - every provider
-        // gets the gate's 252x2000 image, never the original.
         let old = c.newSession("legacy")
         await old.user("capture the whole page")
         let shot = Kit.screenshot(pointW: 920, pointH: 7297)
@@ -450,11 +420,8 @@ let scenarios: [Scenario] = [
         await s.user("I will drive the browser")
         await s.takeover(Kit.screenshot(.VIEWPORT_BIG_9000x6000).data)
         await c.liveAndRestart(s)
-        // [T-image-gate] Was: live 9000x6000 on the four non-Anthropic providers.
         for p in c.all { c.current("\(p): live: the request gate converts it to 2000x1333", c.dims("live", p) == ["2000x1333"]) }
         c.metric("anthropic.live", c.dims("live", .anthropic))
-        // [T-image-gate #412] Was: gone after restart (never persisted), no
-        // placeholder. The takeover message is stored, with the gate's image.
         for p in c.all { c.current("\(p): after restart the stored screenshot, the same bytes as live", c.inv("restart", p).imageCount == 1
                                    && c.inv("restart", p).shas == c.inv("live", p).shas) }
         for p in c.all { c.current("\(p): <= 2000 live and still there after restart", c.inv("live", p).maxEdge <= 2000 && c.inv("restart", p).imageCount == 1) }
@@ -466,9 +433,7 @@ let scenarios: [Scenario] = [
         await s.user("read page.jpg")
         _ = await s.readImage("call_r1|fc_r1", Fixture(data: Kit.screenshot(pointW: 920, pointH: 7297).data, fileName: "page.jpg"))
         await c.liveAndRestart(s)
-        // [T-image-gate #412] Was: live 253x2000 (resizedImageData).
         for p in c.all { c.current("\(p): live 252x2000 (the gate's output)", c.dims("live", p) == ["252x2000"]) }
-        // [T-image-gate] Was: restart sent the 2760x21891 original (#412).
         for p in c.all { c.current("\(p): restart: the request gate converts the stored original to 252x2000, compliant",
                                    c.dims("restart", p) == ["252x2000"] && c.inv("restart", p).compliant) }
         for p in c.all { c.current("\(p): restart == live", c.inv("restart", p).shas == c.inv("live", p).shas) }
@@ -499,8 +464,6 @@ let scenarios: [Scenario] = [
             c.metric("\(p).live", c.images("live", p).map { "\($0.w)x\($0.h) \($0.mime)/\($0.fmt)" })
             c.metric("\(p).restart", c.images("restart", p).map { "\($0.w)x\($0.h) \($0.mime)/\($0.fmt)" })
         }
-        // [T-image-gate] Was: restart sent the HEIC original labelled image/jpeg,
-        // and Anthropic squashed the EXIF photo to 2000x1500 (KNOWN GAP below).
         let rh = c.images("restart", .chat).first
         c.current("restart (chat): the HEIC goes out as a JPEG 2000x1500", rh?.fmt == "jpeg" && rh?.mime == "image/jpeg" && rh?.w == 2000)
         let ra = c.images("restart", .anthropic).dropFirst().first
@@ -526,10 +489,6 @@ let scenarios: [Scenario] = [
             c.metric("\(phase).placeholders", inv.placeholders.map(normalized))
         }
         let inv = c.inv("live", .chat)
-        // [T-budget-position-ids] Was: the plan dropped 1, the rewrite dropped all
-        // six and every placeholder named noise5.jpg (KNOWN GAP below) - ids were
-        // ObjectIdentifier(data as AnyObject), a reused temporary address. Ids
-        // are now positions in the request's image list.
         c.current("planner reports one drop", plan?.droppedCount == 1)
         c.current("the rewrite drops only the oldest image (noise0.jpg); its placeholder names its own file",
                   inv.placeholders.count == 1 && inv.placeholders[0].contains("Original at /var/psyche/attachments/uploads/noise0.jpg "))
@@ -550,16 +509,12 @@ let scenarios: [Scenario] = [
         for p in c.all {
             let v = c.view("live", p)
             let i = v.firstIndex { $0.parts.contains { $0.text?.contains(summaryTag) == true } } ?? -1
-            // Responses emits each text part as its own message item; the others keep one user message.
             let txt = i < 0 ? "" : (p == .responses ? v[i...min(i + 1, v.count - 1)] : v[i...i])
                 .flatMap { $0.parts.compactMap { $0.text } }.joined(separator: "|")
             c.current("\(p): summary first, then \"third question\"\(p == .responses ? " (two adjacent user items)" : " in one user message")",
                       txt.hasPrefix(summaryTag) && txt.contains("third question"))
             c.current("\(p): adjacency holds", c.inv("live", p).adjacencyOK)
         }
-        // [T-404-summary-after-tool-results] The fix must not move the summary
-        // here: sha256 of every provider's serialized request, compared by the
-        // iOS-H report against the build before the fix (prompt cache).
         for phase in ["live", "restart"] {
             for (name, sha) in ctxRequestBodySha256(c.captures[phase]!.output.messages) { c.metric("bodySha.\(phase).\(name)", sha) }
         }
@@ -583,8 +538,6 @@ let scenarios: [Scenario] = [
             c.metric("\(p).adjacency", inv.adjacencyOK ? "ok" : inv.adjacencyNote)
             c.metric("\(p).order", order("live", p))
         }
-        // [T-404-summary-after-tool-results] Was KNOWN GAP (summary between
-        // function_call and function_call_output; dropped on Chat Completions).
         for p in c.all {
             for phase in ["live", "restart"] {
                 c.current("\(p) \(phase): tool_result right after tool_use", c.inv(phase, p).adjacencyOK)
@@ -618,9 +571,6 @@ let scenarios: [Scenario] = [
             c.metric("\(phase).distinctByteSets", Set(sets.map { $0.joined(separator: ",") }).count)
         }
         c.current("live: all five send identical bytes", Set(c.all.map { c.inv("live", $0).shas }).count == 1)
-        // [T-image-gate] Was: after restart Anthropic sent its own downscale and
-        // the other four the original (KNOWN GAP "all five identical"). Now all
-        // five get the request gate's output.
         c.current("restart: all five identical", Set(c.all.map { c.inv("restart", $0).shas }).count == 1)
     },
 
@@ -640,8 +590,6 @@ let scenarios: [Scenario] = [
         c.current("edit stores a second media copy; the old one is orphaned", media.count == 2)
         for p in c.all { c.current("\(p): request has the one image", c.inv("live", p).imageCount == 1 && c.inv("restart", p).imageCount == 1) }
         c.desired("edit stores nothing twice", uploads.count == 1 && media.count == 1)
-        // retry(fromIndex): retryFromMessage keeps the bubble and its history
-        // entry (cutAtUserBubble keepBubble: true) - nothing is re-stored.
         let r = c.newSession("-retry")
         await r.user("q", [Kit.image(.CAMERA_4032x3024)])
         await r.assistant("a")
@@ -662,8 +610,6 @@ let scenarios: [Scenario] = [
         c.metric("send", send.map { "\($0.w)x\($0.h) \($0.mime)/\($0.fmt) \($0.bytes)B" })
         c.metric("queue", queue.map { "\($0.w)x\($0.h) \($0.mime)/\($0.fmt) \($0.bytes)B" })
         c.current("JPEG: same bytes on both routes", send.count == 3 && queue.count == 3 && send[0].sha256 == queue[0].sha256)
-        // [T-image-gate] Was: the queue route's image/gif label reached the
-        // request (KNOWN GAP "identical parts"); the gate labels by the bytes.
         c.current("GIF: both routes label the JPEG bytes image/jpeg", send[1].mime == "image/jpeg" && queue[1].mime == "image/jpeg")
         c.current("both routes produce identical parts", zip(send, queue).allSatisfy { $0.sha256 == $1.sha256 && $0.mime == $1.mime })
     },
@@ -693,8 +639,6 @@ let scenarios: [Scenario] = [
         await s.user("next")
         await c.liveAndRestart(s)
         for p in c.all { c.current("\(p): one image live and after restart", c.inv("live", p).imageCount == 1 && c.inv("restart", p).imageCount == 1) }
-        // [T-image-gate #412] Was: after restart the 1170x2532 original, live
-        // 925x2000. Live is the gate's output and the snapshot stores it.
         c.current("live and after restart (chat) both 924x2000", c.dims("restart", .chat) == ["924x2000"] && c.dims("live", .chat) == ["924x2000"])
         for p in c.all { c.current("\(p): restart == live", c.inv("restart", p).shas == c.inv("live", p).shas) }
     },
@@ -709,8 +653,6 @@ let scenarios: [Scenario] = [
         for p in c.all { c.current("(a) \(p): image survives the rename (it is served from the media copy)", c.inv("restart", p).imageCount == 1) }
         c.current("(a) the [attached image: ...] text still names the old path",
                   c.texts("restart", .chat).contains("[attached image: /var/psyche/attachments/uploads/IMG_9.jpg]"))
-        // (b) SessionForkManager.duplicateSession copies parts verbatim: the
-        // mediaRef keeps the SOURCE session's relativePath.
         let fork = c.newSession("-fork")
         fork.rows = s.rows.map { RawMessage(id: $0.id, sessionId: fork.sid, role: $0.role, parts: $0.parts, createdAt: $0.createdAt) }
         await fork.restart()
@@ -726,8 +668,8 @@ let scenarios: [Scenario] = [
         c.note("(c) backup/restore: not runnable here - BackupManager needs the real ChatStore database; not covered.")
     },
 ]
-/// [T-404-summary-after-tool-results] sha256 of each provider's serialized
-/// request for `messages` (JSON with sorted keys; Anthropic's final body).
+/// sha256 of each provider's serialized request for `messages` (JSON with sorted keys; Anthropic's
+/// final body).
 func ctxRequestBodySha256(_ messages: [AgentMessage]) -> [String: String] {
     func json(_ v: Any) -> Data { (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys])) ?? Data() }
     let openai = OpenAIAgentProvider(model: openAIModel)

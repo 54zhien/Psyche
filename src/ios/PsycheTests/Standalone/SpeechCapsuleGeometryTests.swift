@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [GH#399] The read-replies capsule (pause / speed) vanished and stayed gone
-// across relaunches and re-enables.
-//
-// Root cause: the drag clamp let the capsule's top reach the nav band
-// (safeTop + 52) while the "no stable place" rule hid it (opacity 0, no hit
-// testing) unless its top was ≥ 8 pt below that band (32 pt to come back).
-// A capsule dragged to the top was persisted there → hidden forever.
-//
-// Compiles the shipping `SpeechCapsuleGeometry` block out of
-// Views/Chat/Voice/SpeechPlayerControl.swift and checks the fixed rules, then
-// pins the wiring.
-//
-// Run: swift SpeechCapsuleGeometryTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

@@ -1,16 +1,7 @@
 #!/usr/bin/env swift
-// [T-log-tee-nonblocking] Field 2026-10-02 19:10 (iPhone 17 Pro): the day's
-// log file stopped growing while the app kept running. LoggingManager's
-// writer tees every chunk back to the original stdout with a blocking
-// write(); once that console stops being read (Xcode / devicectl over a Wi-Fi
-// link that went away with the phone locked), the write never returns, the
-// writer queue stalls and the reader drops every later chunk. A failed open
-// of the log file also marked the day current, so it was never retried.
-//
-// Run: swift LogTeeNonBlockingTests.swift
 import Foundation
 
-signal(SIGPIPE, SIG_IGN)   // closing the read end below must not kill the test
+signal(SIGPIPE, SIG_IGN)
 var failures = 0
 func check(_ label: String, _ cond: Bool) {
     print(cond ? "  ✅ \(label)" : "  ❌ \(label) — expected true, got false")
@@ -23,7 +14,6 @@ let lm = (try? String(contentsOf: root.appendingPathComponent("Shared/LoggingMan
 print("▶️  1. A full, unread pipe: non-blocking write returns, blocking write would hang")
 var fds: [Int32] = [0, 0]
 guard pipe(&fds) == 0 else { print("pipe failed"); exit(1) }
-// Same helper as LoggingManager.setNonBlocking.
 func setNonBlocking(_ fd: Int32, _ on: Bool) {
     let flags = fcntl(fd, F_GETFL)
     _ = fcntl(fd, F_SETFL, on ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK))
@@ -43,13 +33,11 @@ let start = Date()
 let n = write(fds[1], chunk, chunk.count)
 check("one more tee write on the full pipe returns at once (dropped, not stuck)",
       n < 0 && errno == EAGAIN && Date().timeIntervalSince(start) < 0.5)
-// The blocking case, bounded: a writer thread on a blocking fd must still be
-// stuck after 1 s - the hang the fix removes.
 setNonBlocking(fds[1], false)
 let done = DispatchSemaphore(value: 0)
 Thread.detachNewThread { _ = write(fds[1], chunk, chunk.count); done.signal() }
 check("a BLOCKING write on the same full pipe is still stuck after 1 s", done.wait(timeout: .now() + 1) == .timedOut)
-close(fds[0])   // unblocks the stuck writer (EPIPE)
+close(fds[0])
 _ = done.wait(timeout: .now() + 2)
 
 print("\n▶️  2. LoggingManager wiring")

@@ -1,27 +1,7 @@
-// Tests for [T-config-path-dotted-id] — Psyche#390: `psyche-config` could not
-// address a model whose id contains a dot.
 //
-// Root cause: ConfigRegistry.resolveField split a path with `maxSplits: 2` into
-// exactly [base, id, leaf], so an id was cut at its FIRST dot:
+//  ConfigPathSplitTests.swift
+//  Psyche
 //
-//   models.<uuid>/mimo-v2.6-pro.contextWindow
-//     → id "<uuid>/mimo-v2", leaf "6-pro.contextWindow" → unknown_path
-//
-// Most model ids have a dot (glm-5.1, gpt-4.1, …). A 09-18 workaround escaped
-// dots as `~d`, but `get models` printed the raw id, the help never mentioned
-// `~d`, and the reporter tried four escape styles without guessing it.
-//
-// Fix: the topic runs to the FIRST dot, the field starts after the LAST dot,
-// and the id is everything between (splitCollectionPath). Fields are matched by
-// leaf, ModelsCollection publishes raw ids and still accepts the legacy `~d`
-// form, and unknown_path explains which part was wrong.
-//
-// Part 1 ports the splitter and runs the fixture table (shared with Android's
-// ConfigPathSplitTest). Part 2 runs the ported lookup and messages. Part 3 pins
-// them to the shipping source, including the one-segment-leaf invariant the
-// splitter depends on.
-//
-// Standalone: `swift ConfigPathSplitTests.swift`.
 
 import Foundation
 
@@ -136,8 +116,6 @@ check("an id literally containing ~d is found raw, not decoded",
 check("unknown leaf → nil", resolve("models.\(U)/glm-5.1.nope") == nil)
 check("two-part path → nil", resolve("models.\(U)/glm-5.1") == nil)
 do {
-    // The half-fix: splitting right but still comparing whole paths fails
-    // whenever the collection spells the id differently (here: legacy input).
     let path = "models.\(U)/mimo-v2~d6-pro.contextWindow"
     let (_, id, _) = splitCollectionPath(path)!
     check("whole-path comparison would still miss it (why leaf matching is needed)",
@@ -224,9 +202,6 @@ check("topic-help carries a path note for collections",
       objc.contains("payload[@\"path_note\"] = pathNote;") && bridge.contains("@objc public static func pathNoteForTopic("))
 
 print("\n▶️  5. every collection field has a one-segment leaf")
-// splitCollectionPath takes the field from the LAST dot, so a leaf like
-// "modality.video" would be misread as id "…modality", leaf "video". Any
-// `path: "<base>.\(…).<leaf>"` template must end in a single segment.
 do {
     let dir = root.appendingPathComponent("Shared/Config/Collections")
     let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.filter { $0.hasSuffix(".swift") } ?? []

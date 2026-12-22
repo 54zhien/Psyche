@@ -1,9 +1,6 @@
 import Foundation
 
-/// Exposes ModelGroup fields under `groups.<id>.…`. Includes member
-/// list reordering via the `members` field (writes a JSON array of
-/// entry UUIDs in the desired order). Add/remove fully supported —
-/// users frequently want to spin up named bundles for fallback.
+/// Exposes ModelGroup fields under `groups.<id>.
 @MainActor
 struct GroupsCollection: ConfigCollection {
     let basePath = "groups"
@@ -13,15 +10,7 @@ struct GroupsCollection: ConfigCollection {
     let removable = true
     let risk: ConfigRisk = .sensitive
 
-    /// Add payload schema (all optional except `name`):
-    /// {
-    ///   "name": "Fast group",
-    ///   "entries": ["<entry-uuid>", "<entry-uuid>"],   // or legacy "members"
-    ///   "strategy": "fallback" | "loadBalance",
-    ///   "fallback_strategy": "limited" | "always",
-    ///   "default_thinking_level": "off" | "low" | "medium" | "high" | "xhigh",
-    ///   "context_limit_tokens": 64000
-    /// }
+    /// Add payload schema (all optional except `name`).
     let addPayloadSchema: ConfigValueSchema = .json
 
     func childIds() -> [String] {
@@ -36,10 +25,6 @@ struct GroupsCollection: ConfigCollection {
             fallbackStrategyField(for: id),
             defaultThinkingLevelField(for: id),
             contextLimitField(for: id),
-            // Single canonical name — `entries` matches the aggregate
-            // `groups` summary's key. The earlier `members` alias was
-            // dropped to avoid showing two identical fields in
-            // topic-help.
             entriesField(for: id),
         ]
     }
@@ -51,8 +36,6 @@ struct GroupsCollection: ConfigCollection {
         guard case .string(let name)? = dict["name"], !name.isEmpty else {
             throw ConfigError.invalidValue("`name` required")
         }
-        // Accept either `entries` (matches the group's display field + the
-        // aggregate `groups` summary key) or the legacy `members` alias.
         var members: [String] = []
         if case .array(let arr)? = (dict["entries"] ?? dict["members"]) {
             for v in arr {
@@ -128,12 +111,7 @@ struct GroupsCollection: ConfigCollection {
         ProviderConfigStore.shared.config.modelGroups.first { $0.id == id }
     }
 
-    /// - Parameter field: [T-group-order-log] the field factory writing
-    ///   (`entriesField(for:)` and so on). It only names the writer in the
-    ///   `[GroupOrder]` log line (`via=GroupsCollection.<field>`), so a
-    ///   reorder that arrives through a field other than `entries` is visible
-    ///   as such. Who asked - the agent or the user, and from which session -
-    ///   is in the config audit entry written for the same change.
+    /// Parameter field: the field factory writing (`entriesField(for:)` and so on).
     private func mutate(_ id: String, field: String = #function, _ apply: (inout ModelGroup) -> Void) throws {
         guard var g = group(id) else { throw ConfigError.unknownPath("groups.\(id)") }
         apply(&g)
@@ -248,12 +226,7 @@ struct GroupsCollection: ConfigCollection {
         )
     }
 
-    /// Entries live as a JSON array of model entry UUIDs. Writing
-    /// replaces the whole list — the same path covers add / remove /
-    /// reorder in one operation. Use `groups.<id>.entries.append`
-    /// or `.remove` (handled by the bridge) for single-element ops.
-    /// The audit row carries the diff so the user can revert to the
-    /// old order.
+    /// Entries live as a JSON array of model entry UUIDs.
     private func entriesField(for id: String) -> ConfigField {
         ClosureField(
             path: "groups.\(id).entries",
@@ -271,8 +244,6 @@ struct GroupsCollection: ConfigCollection {
                 let ids: [String] = arr.compactMap {
                     if case .string(let s) = $0 { return s } else { return nil }
                 }
-                // Verify every id refers to an existing entry; reject
-                // the whole batch on first invalid id.
                 let validIds = Set(ProviderConfigStore.shared.config.modelEntries.map(\.id))
                 for entryId in ids where !validIds.contains(entryId) {
                     throw ConfigError.invalidValue("Unknown model entry uuid: \(entryId)")

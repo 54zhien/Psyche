@@ -3,21 +3,7 @@ import Network
 import CFNetwork
 
 // BEGIN ContainerDnsSettings
-/// [T-container-network-dns GH#396] What the Shell Container's /etc/resolv.conf
-/// should contain: the system's DNS (`auto`, the default) or a fixed list the
-/// user entered (`custom`).
-///
-/// Why both: some networks (LAN-only resolvers, Tailscale, private DNS) hand out
-/// servers that cannot resolve public names, so `apk add` / `pip` / `git` time
-/// out — those users need their own servers. But forcing public DNS for
-/// everyone breaks proxy apps in Fake-IP / TUN mode (Clash, Surge, sing-box),
-/// whose system DNS must stay in charge. So `auto` stays exactly as before and
-/// `custom` is opt-in: in `custom` the file is built only from the user's
-/// validated addresses and is no longer replaced when the network changes.
-///
-/// Pure (Foundation + inet_pton/inet_ntop) and exposed to Objective-C, so the
-/// kernel's `configureDns` asks it first and PsycheTests/Standalone/
-/// ISHContainerNetworkDnsTests.swift compiles this block by itself.
+/// should contain: the system's DNS (`auto`, the default) or a fixed list the user entered (`custom`).
 @objc(PsycheContainerDns)
 final class ContainerDnsSettings: NSObject {
     enum Mode: String, CaseIterable {
@@ -35,10 +21,7 @@ final class ContainerDnsSettings: NSObject {
         var invalid: [String]
     }
 
-    /// Split `text` on newlines, commas, semicolons and whitespace, and check
-    /// every token. IPv6 zone ids (`fe80::1%en0`), brackets and ports are not
-    /// addresses a resolver can use from inside the container, so they are
-    /// invalid rather than silently stripped.
+    /// Split `text` on newlines, commas, semicolons and whitespace, and check every token.
     static func parse(_ text: String) -> Parsed {
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;"))
         var out = Parsed(servers: [], invalid: [])
@@ -52,12 +35,9 @@ final class ContainerDnsSettings: NSObject {
         return out
     }
 
-    /// The address in canonical form (`2001:4860:4860::8888`, `10.0.0.1`), or
-    /// nil if `token` is not a literal IPv4 or IPv6 address.
+    /// The address in canonical form (`2001:4860:4860::8888`, `10.0.0.1`), or nil if `token` is not a
+    /// literal IPv4 or IPv6 address.
     static func canonicalAddress(_ token: String) -> String? {
-        // Darwin's inet_pton ACCEPTS a zone id and folds the interface index
-        // into the address (`fe80::1%en0` → `fe80:7::1`, a different, bogus
-        // address), so reject `%` before parsing.
         guard !token.contains("%") else { return nil }
         var v4 = in_addr()
         if inet_pton(AF_INET, token, &v4) == 1 {
@@ -74,8 +54,7 @@ final class ContainerDnsSettings: NSObject {
         return nil
     }
 
-    /// resolv.conf for a custom list: one `nameserver` line per address, in the
-    /// user's order. No `search` line — custom mode is exactly what was entered.
+    /// resolv.conf for a custom list: one `nameserver` line per address, in the user's order.
     static func resolvConf(servers: [String]) -> String {
         var out = "# Custom DNS set in Psyche (Rootfs > Container Network).\n"
             + "# Kept across network changes; set DNS Mode to Auto to follow the system.\n"
@@ -87,16 +66,13 @@ final class ContainerDnsSettings: NSObject {
         Mode(rawValue: defaults.string(forKey: modeKey) ?? "") ?? .auto
     }
 
-    /// The saved list, re-validated on read: a value written by an older build
-    /// or by hand can never put a malformed line into resolv.conf.
+    /// The saved list, re-validated on read: a value written by an older build or by hand can never put a
+    /// malformed line into resolv.conf.
     static func storedServers(_ defaults: UserDefaults = .standard) -> [String] {
         parse(defaults.string(forKey: serversKey) ?? "").servers
     }
 
-    /// The resolv.conf to write in custom mode, or nil when the system's DNS
-    /// should be used: mode `auto`, or `custom` with no valid server saved
-    /// (an empty resolv.conf would break every lookup, so custom-without-servers
-    /// falls back to auto instead).
+    /// The resolv.conf to write in custom mode, or nil when the system's DNS should be used.
     static func customResolvConf(_ defaults: UserDefaults = .standard) -> String? {
         guard mode(defaults) == .custom else { return nil }
         let servers = storedServers(defaults)
@@ -111,8 +87,8 @@ final class ContainerDnsSettings: NSObject {
 }
 // END ContainerDnsSettings
 
-/// Monitors network path changes and updates iSH's /etc/resolv.conf
-/// so DNS resolution stays current when switching between WiFi/cellular/etc.
+/// Monitors network path changes and updates iSH's /etc/resolv.conf so DNS resolution stays current
+/// when switching between WiFi/cellular/etc.
 final class NetworkMonitor {
     static let shared = NetworkMonitor()
 
@@ -129,9 +105,6 @@ final class NetworkMonitor {
         guard !isStarted else { return }
         isStarted = true
 
-        // Capture initial state and do an immediate DNS write so resolv.conf is
-        // populated before the first NWPathMonitor callback fires (which can be
-        // delayed by several hundred milliseconds).
         let initialPath = monitor.currentPath
         lastInterfaceTypes = activeInterfaceTypes(initialPath)
         logger.info("[Network] Monitor started — writing initial DNS config")
@@ -161,8 +134,6 @@ final class NetworkMonitor {
         let typesChanged = currentTypes != lastInterfaceTypes
         lastInterfaceTypes = currentTypes
 
-        // Always refresh DNS on any path update — even when unsatisfied, refreshDns
-        // will write the public-DNS fallback so resolv.conf is never left empty.
         if !satisfied {
             logger.info("[Network] Network unsatisfied — writing fallback DNS")
         } else if typesChanged {
@@ -174,14 +145,6 @@ final class NetworkMonitor {
         ISHKernel.shared.refreshDns()
         dumpSystemProxySettings(reason: typesChanged ? "interface-change" : "path-update")
 
-        // Evict LLM provider connection pools ONLY when the active interface
-        // set actually changed (WiFi <-> cellular, gained/lost connectivity,
-        // airplane toggle). After such a transition the pooled HTTP/2
-        // connections backing our long-lived streaming sessions can be dead
-        // sockets; reusing one on a retry hangs until the 600s timeout. A
-        // plain path tick with the SAME interfaces (signal-strength wobble,
-        // route refresh) does NOT evict, so steady-state requests and
-        // in-flight streams are never disturbed. Mirrors Android #740.
         if typesChanged {
             LLMSessionRegistry.shared.evictAllConnections(
                 reason: satisfied ? "interface-change" : "connectivity-lost")
@@ -189,8 +152,6 @@ final class NetworkMonitor {
     }
 
     /// Diagnostic: dump CFNetwork's view of the system proxy settings.
-    /// Used to verify what (if anything) we see on 5G + VPN scenarios before
-    /// deciding whether/how to inject http_proxy into the iSH shell.
     private func dumpSystemProxySettings(reason: String) {
         guard let cf = CFNetworkCopySystemProxySettings()?.takeRetainedValue(),
               let dict = cf as? [String: Any] else {
@@ -198,9 +159,6 @@ final class NetworkMonitor {
             return
         }
 
-        // Pull the keys we care about. iOS marks every CFNetworkProxies* CF
-        // constant unavailable, so we use the documented string literals (same
-        // values the macOS constants resolve to).
         let httpEnabled  = (dict["HTTPEnable"]   as? Int)    ?? 0
         let httpHost     =  dict["HTTPProxy"]    as? String
         let httpPort     =  dict["HTTPPort"]     as? Int
@@ -216,8 +174,6 @@ final class NetworkMonitor {
 
         logger.info("[Proxy] dump (\(reason)) http=\(httpEnabled):\(httpHost ?? "-"):\(httpPort.map(String.init) ?? "-") https=\(httpsEnabled):\(httpsHost ?? "-"):\(httpsPort.map(String.init) ?? "-") socks=\(socksEnabled):\(socksHost ?? "-"):\(socksPort.map(String.init) ?? "-") pac=\(pacEnabled):\(pacURL ?? "-") exceptions=\(exceptions ?? [])")
 
-        // Also dump every other key CFNetwork hands back so we don't miss
-        // VPN-specific or future fields.
         let knownKeys: Set<String> = [
             "HTTPEnable", "HTTPProxy", "HTTPPort",
             "HTTPSEnable", "HTTPSProxy", "HTTPSPort",
@@ -230,9 +186,6 @@ final class NetworkMonitor {
             logger.info("[Proxy] dump (\(reason)) extra keys: \(extras)")
         }
 
-        // Per-URL probe: ask CFNetwork what it would actually pick for a real
-        // request. On VPN-injected / PAC scenarios this may return a proxy
-        // even when the top-level dict above looks empty.
         if let probeURL = URL(string: "https://api.anthropic.com/v1/messages") {
             let arr = CFNetworkCopyProxiesForURL(probeURL as CFURL, cf).takeRetainedValue() as? [[String: Any]]
             logger.info("[Proxy] dump (\(reason)) CFNetworkCopyProxiesForURL(api.anthropic.com)=\(arr ?? [])")

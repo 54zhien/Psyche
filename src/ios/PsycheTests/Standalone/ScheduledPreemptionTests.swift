@@ -1,19 +1,12 @@
-// Tests for [T-scheduled-preempt]: a scheduled fire that lands while its
-// session is busy enters at the next tool gap as its own turn (one job per
-// gap, piled-up fires of a job coalesced into the newest, with a reminder to
-// finish the task in progress), instead of waiting for the whole turn and
-// being merged with every other queued prompt.
 //
-//   [1] QueueDeliveryPlanner at a tool gap / at a turn end (verbatim port)
-//   [2] reminder texts
-//   [3] wiring in the agent loop, the drain, the bridge and the resume nudge
+//  ScheduledPreemptionTests.swift
+//  Psyche
 //
-// Standalone: `swift ScheduledPreemptionTests.swift`.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -30,9 +23,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -56,8 +49,8 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 // MARK: - Port (verbatim from AIChatViewModel+ProgrammaticPrompt.swift)
 
 enum QueueDeliveryPoint: Equatable {
-    /// Between two tool steps: the batch's tool_results are committed and the
-    /// model asked to continue (stop reason tool_use).
+    /// Between two tool steps: the batch's tool_results are committed and the model asked to continue (stop
+    /// reason tool_use).
     case toolGap
     /// The turn converged (a reply without tool calls), or the session is idle.
     case turnEnd
@@ -67,8 +60,8 @@ enum QueueDeliveryPoint: Equatable {
 struct QueueTake: Equatable {
     /// Delivered, in queue order, together as ONE user turn.
     let deliver: [UUID]
-    /// Taken out WITHOUT being delivered: older fires of the same scheduled
-    /// job, superseded by the newest one in `deliver`.
+    /// Taken out WITHOUT being delivered: older fires of the same scheduled job, superseded by the newest
+    /// one in `deliver`.
     let coalesced: [UUID]
     /// Set when this take is one scheduled job's fire.
     let scheduledJobId: String?
@@ -78,8 +71,8 @@ struct QueueTake: Equatable {
 enum QueueDeliveryPlanner {
     struct Item: Equatable {
         let id: UUID
-        /// The user's own follow-up (or a CLI / Shortcut prompt): interrupts
-        /// the running plan at the next tool boundary.
+        /// The user's own follow-up (or a CLI / Shortcut prompt): interrupts the running plan at the next tool
+        /// boundary.
         let interruptsAtToolGap: Bool
         /// The job id when the prompt is a scheduled fire's envelope.
         let scheduledJobId: String?
@@ -95,21 +88,16 @@ enum QueueDeliveryPlanner {
         }
         switch point {
         case .toolGap:
-            // The user's follow-up first, exactly as before — but only theirs.
             let typed = items.filter(\.interruptsAtToolGap)
             if !typed.isEmpty {
                 return QueueTake(deliver: typed.map(\.id), coalesced: [], scheduledJobId: nil)
             }
-            // Then the scheduled job that has waited longest. Other jobs wait
-            // for the next gap; sub-agent callbacks wait for the turn to end.
             if let jobId = items.first(where: { $0.scheduledJobId != nil })?.scheduledJobId {
                 return scheduledTake(jobId)
             }
             return nil
         case .turnEnd:
             if let jobId = items[0].scheduledJobId { return scheduledTake(jobId) }
-            // Everything else still arrives together, as it always has; the
-            // scheduled fires behind it get their own turns afterwards.
             let rest = items.filter { $0.scheduledJobId == nil }
             return QueueTake(deliver: rest.map(\.id), coalesced: [], scheduledJobId: nil)
         }
@@ -117,8 +105,6 @@ enum QueueDeliveryPlanner {
 }
 
 /// The model-facing text added after an inserted scheduled fire's envelope.
-/// Wrapped in <system-reminder>, so the chat (which strips reminders from user
-/// rows) keeps showing just the fire's card.
 enum ScheduledInsertText {
     /// For a fire inserted between two tool steps of a running task.
     static func midTaskReminder(title: String, hasPreset: Bool, coalescedCount: Int) -> String {
@@ -129,14 +115,12 @@ enum ScheduledInsertText {
         if coalescedCount > 0 {
             s += " It also fired \(coalescedCount) more time\(coalescedCount == 1 ? "" : "s") while busy; only this latest is shown."
         }
-        // [T-bridge-to-reminder] Also carries what the old assistant bridge
-        // row said, now that no bridge precedes the fire.
         s += " Handle briefly, then resume your unfinished prior task.</system-reminder>"
         return s
     }
 
-    /// For a fire delivered at the end of a turn (or to an idle session) after
-    /// earlier fires of the same job piled up. nil when nothing was coalesced.
+    /// For a fire delivered at the end of a turn (or to an idle session) after earlier fires of the same
+    /// job piled up. nil when nothing was coalesced.
     static func coalescedNote(title: String, coalescedCount: Int) -> String? {
         guard coalescedCount > 0 else { return nil }
         return "<system-reminder>Scheduled task \"\(title)\" also fired \(coalescedCount) more time\(coalescedCount == 1 ? "" : "s") while busy; only the latest is shown above.</system-reminder>"
@@ -249,8 +233,6 @@ check("the reminder is its own text part AFTER the envelope",
       inject.contains("if let reminder { qCombinedParts.append(.text(reminder)) }")
       && (inject.range(of: "for prompt in queued {")?.lowerBound ?? inject.endIndex)
         < (inject.range(of: "if let reminder { qCombinedParts.append(.text(reminder)) }")?.lowerBound ?? inject.startIndex))
-// [T-bridge-to-reminder] No assistant bridge row any more: the fire's own
-// <system-reminder> (midTaskReminder) says to resume the unfinished task.
 check("a scheduled insert writes no bridge row; its reminder carries the resume note",
       !inject.contains("RawMessage.scheduledInsertBridgeText") && !inject.contains("AgentMessage(role: .assistant, parts: [.text(bridgeText)])")
       && inject.contains("if agentHistory.last?.role == .user, take.scheduledJobId == nil {"))

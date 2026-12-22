@@ -1,6 +1,6 @@
 //
 //  BotRoomStoreTests.swift
-//  PsycheTests - P2-4 SQLite Rooms CRUD, Private Bot Exclusion & Tool Exposure Tests
+//  Psyche
 //
 
 import XCTest
@@ -81,7 +81,6 @@ final class BotRoomStoreTests: XCTestCase {
         XCTAssertEqual(fetchedOld?.holds, ["bot-a": BotRoomHold(at: 100)])
         XCTAssertEqual(fetchedOld?.postBudget.posts.count, 1)
 
-        // Updating room replaces members atomically in savepoint.
         var updatedOld = fetchedOld!
         updatedOld.memberBotIds = ["bot-c"]
         updatedOld.updatedAt = t0.addingTimeInterval(40)
@@ -90,7 +89,6 @@ final class BotRoomStoreTests: XCTestCase {
         let reFetched = await store.getRoom("room-old")
         XCTAssertEqual(reFetched?.memberBotIds, ["bot-c"])
 
-        // Delete removes room, members, and messages.
         await store.appendRoomMessage(BotRoomMessage(
             id: "msg-del",
             roomId: "room-new",
@@ -165,7 +163,6 @@ final class BotRoomStoreTests: XCTestCase {
         await store.appendRoomMessage(m3)
         await store.appendRoomMessage(m4)
 
-        // Newest 2 returned oldest-first: [m3, m4].
         let latestTwo = await store.listRoomMessages(roomId: room.id, limit: 2)
         XCTAssertEqual(latestTwo.map(\.id), ["m3", "m4"])
         XCTAssertEqual(latestTwo.last?.passIndex, 2)
@@ -177,7 +174,6 @@ final class BotRoomStoreTests: XCTestCase {
         let lastHuman = await store.lastHumanMessageTimestamp(roomId: room.id)
         XCTAssertEqual(lastHuman, t0.addingTimeInterval(30).timeIntervalSince1970)
 
-        // Appending m4 bumped room updated_at.
         let reloadedRoom = await store.getRoom(room.id)
         XCTAssertEqual(reloadedRoom?.updatedAt.timeIntervalSince1970 ?? 0, t0.addingTimeInterval(40).timeIntervalSince1970, accuracy: 0.001)
     }

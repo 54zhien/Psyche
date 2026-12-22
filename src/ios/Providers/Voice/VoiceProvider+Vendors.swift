@@ -2,11 +2,6 @@ import Foundation
 import CryptoKit
 
 // MARK: - Vendor subclasses
-//
-// Each vendor overrides only what differs from the OpenAI-compatible base:
-// default model names, endpoint paths, request bodies, response envelopes, or
-// auth. Vendors that cannot be exercised in this environment (HMAC signing,
-// base64-wrapped audio) mirror their public API docs as closely as possible.
 
 // MARK: - Groq (ASR only, OpenAI-compatible, only the default model differs)
 
@@ -45,15 +40,8 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         throw VoiceProviderError.unsupported("MiniMax does not support speech recognition")
     }
 
-    /// [T-voice-minimax-tts-404] MiniMax's NATIVE TTS endpoint (`/v1/t2a_v2`)
-    /// lives at the API host ROOT — NOT under the `/anthropic` chat-proxy path.
-    /// Users configure the instance's base URL for chat as
-    /// `https://api.minimax.io/anthropic` (or `.../anthropic/v1`,
-    /// `https://api.minimaxi.com/anthropic`), so naively appending `/v1/t2a_v2`
-    /// produced `.../anthropic/v1/t2a_v2` → HTTP 404. Strip a trailing
-    /// `/anthropic` (and any `/v1`) segment so TTS hits the correct
-    /// `https://<host>/v1/t2a_v2`. Chat requests are unaffected — they go through
-    /// the OpenAI/Anthropic provider path, not this voice provider.
+    /// MiniMax's NATIVE TTS endpoint (`/v1/t2a_v2`) lives at the API host ROOT - not under the `/anthropic`
+    /// chat-proxy path.
     override func effectiveBaseURL() -> String {
         var base = super.effectiveBaseURL()
         while base.hasSuffix("/") { base.removeLast() }
@@ -74,22 +62,16 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        applyVoiceAuth(&urlRequest)  // Bearer {apiKey}, from base class
+        applyVoiceAuth(&urlRequest)
 
-        // MiniMax-specific shape: speed becomes an integer 0~200.
         let speedInt = Int((request.speed ?? 1.0) * 100)
-        // [T-voice-minimax-quicktest-2054] Quick Test (and any caller whose
-        // model entries double as voices) passes the MODEL id in `voice`.
-        // MiniMax voice ids are a separate namespace — sending the model id
-        // as voice_id fails with 2054 "voice id not exist". Treat
-        // voice == model as "no voice selected" and use the default.
         let requestedVoice = (request.voice == request.model) ? nil : request.voice
         let body: [String: Any] = [
             "model": request.model ?? defaultVoiceOutputModel(),
-            "text":  request.input,                                  // input -> text
+            "text":  request.input,
             "stream": false,
             "voice_setting": [
-                "voice_id": requestedVoice ?? defaultVoiceOutputVoice(),  // voice -> voice_id
+                "voice_id": requestedVoice ?? defaultVoiceOutputVoice(),
                 "speed":    speedInt,
                 "vol":      100,
                 "pitch":    0
@@ -104,25 +86,15 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         return urlRequest
     }
 
-    // MiniMax response: { "audio": { "audio": "base64..." }, "base_resp": { status_code, status_msg } }
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
         let urlRequest = try buildVoiceOutputRequest(request)
         let rawData = try await executeRequest(urlRequest)
         let json = try? JSONSerialization.jsonObject(with: rawData) as? [String: Any]
-        // [T-voice-minimax-tts-404] Surface MiniMax's own error (base_resp) instead
-        // of a generic "unexpected format" — on failure (e.g. status_code 1008
-        // "insufficient balance", 1004 auth) t2a_v2 returns NO audio, only
-        // base_resp. Reporting the real status_msg makes the cause obvious in the
-        // Quick Test / capsule instead of looking like a parser bug.
         if let base = json?["base_resp"] as? [String: Any],
            let code = base["status_code"] as? Int, code != 0 {
             let msg = (base["status_msg"] as? String) ?? "unknown error"
             throw VoiceProviderError.parseError("MiniMax TTS error [\(code)]: \(msg)")
         }
-        // [T-voice-minimax-quicktest-2054] Current t2a_v2 (api.minimaxi.com,
-        // verified 2026-07-24) nests HEX-encoded audio at `data.audio`
-        // (magic ID3 after unhex). Older deployments returned base64 at
-        // `audio.audio` — keep that as fallback.
         if let dataSec = json?["data"] as? [String: Any],
            let encoded = dataSec["audio"] as? String {
             if let hexData = Self.decodeHex(encoded) { return hexData }
@@ -139,9 +111,7 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         return audioData
     }
 
-    /// Strict hex → Data. Returns nil on odd length or any non-hex byte, so
-    /// base64 payloads (which contain '+', '/', '=' etc.) fall through to the
-    /// base64 branch instead of mis-decoding.
+    /// Strict hex → Data.
     private static func decodeHex(_ s: String) -> Data? {
         let bytes = Array(s.utf8)
         guard !bytes.isEmpty, bytes.count % 2 == 0 else { return nil }
@@ -182,7 +152,6 @@ final class DoubaoVoiceProvider: VoiceProvider {
         request.setValue(key, forHTTPHeaderField: "X-Api-Key")
     }
 
-    // -- TTS (v3 unidirectional streaming) ------------------------------------
 
     override func voiceOutputEndpointPath() -> String { "/api/v3/tts/unidirectional" }
 
@@ -221,8 +190,6 @@ final class DoubaoVoiceProvider: VoiceProvider {
         return urlRequest
     }
 
-    // v3 TTS returns HTTP chunked: each line is a JSON frame with base64 audio.
-    // Collect all frames, concatenate the decoded audio data.
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
         let urlRequest = try buildVoiceOutputRequest(request)
         let rawData = try await executeRequest(urlRequest)
@@ -242,7 +209,6 @@ final class DoubaoVoiceProvider: VoiceProvider {
         return audioChunks
     }
 
-    // -- ASR (v3 bigmodel flash recognize) ------------------------------------
 
     override func voiceInputEndpointPath() -> String { "/api/v3/auc/bigmodel/recognize/flash" }
 
@@ -268,7 +234,6 @@ final class DoubaoVoiceProvider: VoiceProvider {
         return urlRequest
     }
 
-    // v3 ASR response: { "result": { "text": "..." }, "audio_info": { ... } }
     override func parseVoiceInputResponse(_ data: Data,
                                           request: VoiceInputRequest) throws -> VoiceInputResponse {
         let rawPreview = String(data: data.prefix(500), encoding: .utf8) ?? "(binary)"
@@ -304,17 +269,15 @@ final class XunfeiVoiceProvider: VoiceProvider {
                    apiKey: apiKey)
     }
 
-    // Xunfei authenticates via a signed URL, not a header — no-op here.
     override func applyVoiceAuth(_ request: inout URLRequest) { }
 
     override var supportsVoiceOutput: Bool { true }
 
-    /// Default Xunfei TTS voice (Chinese female). Overridable via request.voice.
+    /// Default Xunfei TTS voice (Chinese female).
     private static let defaultTTSVoice = "xiaoyan"
 
-    /// Xunfei TTS is a WebSocket endpoint (tts-api.xfyun.cn/v2/tts) that streams
-    /// base64 PCM frames, signed with the same HMAC scheme as ASR. We collect all
-    /// frames and wrap the raw 16k PCM in a WAV header for AVAudioPlayer.
+    /// Xunfei TTS is a WebSocket endpoint (tts-api.xfyun.cn/v2/tts) that streams base64 PCM frames, signed
+    /// with the same HMAC scheme as ASR.
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
         let host = "tts-api.xfyun.cn"
         let path = "/v2/tts"
@@ -353,7 +316,7 @@ final class XunfeiVoiceProvider: VoiceProvider {
                    let b64 = data["audio"] as? String,
                    let chunk = Data(base64Encoded: b64) {
                     pcm.append(chunk)
-                    if (data["status"] as? Int) == 2 {   // last frame
+                    if (data["status"] as? Int) == 2 {
                         guard !pcm.isEmpty else { throw VoiceProviderError.parseError("Xunfei TTS empty audio") }
                         return Self.wrapPCM16WAV(pcm, sampleRate: 16000)
                     }
@@ -463,18 +426,13 @@ final class XunfeiVoiceProvider: VoiceProvider {
 
 // MARK: - Google Gemini (native TTS via generateContent + AUDIO modality)
 
-/// Gemini's TTS is NOT OpenAI-compatible: it uses
-/// `POST {base}/v1beta/models/{model}:generateContent` with the API key in a
-/// `?key=` query param and returns base64 raw PCM (24 kHz, 16-bit, mono) in
-/// `candidates[0].content.parts[].inlineData.data`. We wrap that PCM in a WAV
-/// header so AVAudioPlayer can play it.
+/// Gemini's TTS is not OpenAI-compatible: it uses `POST {base}/v1beta/models/{model}:generateContent`
+/// with the API key in a `?
 final class GeminiVoiceProvider: VoiceProvider {
 
-    /// Gemini prebuilt voices; default "Kore". Map an OpenAI-style voice name if
-    /// the request carries one we recognize, else fall back to Kore.
+    /// Gemini prebuilt voices; default "Kore".
     private static func geminiVoice(_ requested: String?) -> String {
         guard let v = requested, !v.isEmpty else { return "Kore" }
-        // If the caller already passed a Gemini voice name, use it verbatim.
         let known: Set<String> = ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Zephyr", "Leda", "Orus"]
         if known.contains(v) { return v }
         return "Kore"
@@ -487,7 +445,6 @@ final class GeminiVoiceProvider: VoiceProvider {
     override func buildVoiceOutputRequest(_ request: VoiceOutputRequest) throws -> URLRequest {
         let model = request.model ?? defaultVoiceOutputModel()
         var base = effectiveBaseURL()
-        // Normalize to a v1beta base (the configured base may be just the host).
         if !base.contains("/v1beta") {
             if base.hasSuffix("/") { base.removeLast() }
             base += "/v1beta"
@@ -526,13 +483,11 @@ final class GeminiVoiceProvider: VoiceProvider {
               let parts = content["parts"] as? [[String: Any]] else {
             throw VoiceProviderError.parseError("Unexpected Gemini TTS response")
         }
-        // Find the inlineData audio part.
         for part in parts {
             guard let inline = part["inlineData"] as? [String: Any],
                   let b64 = inline["data"] as? String,
                   let pcm = Data(base64Encoded: b64) else { continue }
             let mime = (inline["mimeType"] as? String) ?? "audio/L16;rate=24000"
-            // If it's already a container (wav), return as-is; else wrap raw PCM.
             if mime.lowercased().contains("wav") { return pcm }
             let rate = Self.sampleRate(fromMime: mime)
             return Self.wrapPCMInWAV(pcm, sampleRate: rate)
@@ -563,7 +518,7 @@ final class GeminiVoiceProvider: VoiceProvider {
         wav.append("WAVE".data(using: .ascii)!)
         wav.append("fmt ".data(using: .ascii)!)
         le32(16)
-        le16(1)                          // PCM
+        le16(1)
         le16(UInt16(channels))
         le32(UInt32(sampleRate))
         le32(UInt32(byteRate))
@@ -578,19 +533,16 @@ final class GeminiVoiceProvider: VoiceProvider {
 
 // MARK: - ElevenLabs (TTS) — REST, xi-api-key header, returns MP3
 
-/// ElevenLabs TTS. The model entry `id` carries the ElevenLabs voice_id; a fixed
-/// model_id (`eleven_multilingual_v2`) drives synthesis. Endpoint:
-/// POST {base}/v1/text-to-speech/{voice_id} → audio/mpeg (MP3).
+/// ElevenLabs TTS.
 final class ElevenLabsVoiceProvider: VoiceProvider {
 
-    private static let defaultVoiceId = "21m00Tcm4TlvDq8ikWAM" // Rachel
+    private static let defaultVoiceId = "21m00Tcm4TlvDq8ikWAM"
     private static let modelId = "eleven_multilingual_v2"
 
     override var supportsVoiceInput: Bool { false }
     override var supportsVoiceOutput: Bool { true }
 
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
-        // The selected model entry id is the ElevenLabs voice_id.
         let voiceId = (request.model?.isEmpty == false) ? request.model!
                     : ((request.voice?.isEmpty == false) ? request.voice! : Self.defaultVoiceId)
         var base = effectiveBaseURL()
@@ -610,14 +562,13 @@ final class ElevenLabsVoiceProvider: VoiceProvider {
             "voice_settings": ["stability": 0.5, "similarity_boost": 0.75]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return try await executeRequest(req)   // MP3 bytes
+        return try await executeRequest(req)
     }
 }
 
 // MARK: - Deepgram — ASR (/v1/listen) + TTS Aura (/v1/speak), Token header
 
-/// Deepgram. ASR posts raw audio to /v1/listen?model=…; TTS (Aura) posts text to
-/// /v1/speak?model=… and returns audio. Auth: `Authorization: Token <key>`.
+/// Deepgram.
 final class DeepgramVoiceProvider: VoiceProvider {
 
     private static let defaultASRModel = "nova-2"
@@ -633,7 +584,6 @@ final class DeepgramVoiceProvider: VoiceProvider {
         return base
     }
 
-    // -- TTS (Aura) --------------------------------------------------
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
         let model = (request.model?.isEmpty == false) ? request.model! : Self.defaultTTSModel
         guard let url = URL(string: "\(dgBase())/speak?model=\(model)") else {
@@ -644,10 +594,9 @@ final class DeepgramVoiceProvider: VoiceProvider {
         req.setValue("Token \(apiKey ?? "")", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["text": request.input])
-        return try await executeRequest(req)   // audio (mp3/wav per model)
+        return try await executeRequest(req)
     }
 
-    // -- ASR ---------------------------------------------------------
     override func buildVoiceInputRequest(_ request: VoiceInputRequest) throws -> URLRequest {
         let model = (request.model?.isEmpty == false) ? request.model! : Self.defaultASRModel
         var qs = "model=\(model)&smart_format=true"
@@ -719,7 +668,6 @@ final class AzureTTSVoiceProvider: VoiceProvider {
 }
 
 // MARK: - Xiaomi MiMo (ASR + TTS, both ride on /v1/chat/completions,
-// NOT the OpenAI /v1/audio/{transcriptions,speech} endpoints)
 
 final class MimoVoiceProvider: VoiceProvider {
 
@@ -731,7 +679,6 @@ final class MimoVoiceProvider: VoiceProvider {
     override func defaultVoiceOutputModel() -> String { "mimo-v2.5-tts" }
     override func defaultVoiceOutputVoice() -> String { "mimo_default" }
 
-    // -- ASR -----------------------------------------------------------------
 
     override func transcribe(_ request: VoiceInputRequest) async throws -> VoiceInputResponse {
         let urlStr = composedURLString(path: "/v1/chat/completions")
@@ -779,7 +726,6 @@ final class MimoVoiceProvider: VoiceProvider {
         return VoiceInputResponse(text: text, language: nil, duration: seconds)
     }
 
-    // -- TTS -----------------------------------------------------------------
 
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
         let urlStr = composedURLString(path: "/v1/chat/completions")
@@ -853,49 +799,13 @@ private extension String {
 
 // MARK: - OpenRouter — dedicated voice endpoints + chat-audio
 
-/// OpenRouter voice (Psyche#280 for the catalog roles; Android
-/// `OpenRouterVoiceProvider` must be kept in step).
-///
-/// OpenRouter serves voice on three routes, each taking a DISJOINT model set:
-///   • `POST /api/v1/audio/speech` — the models listed by
-///     `GET /models?output_modalities=speech` (fish-audio, minimax speech,
-///     kokoro, …; voiceRole "tts");
-///   • `POST /api/v1/audio/transcriptions` — the models listed by
-///     `?output_modalities=transcription` (whisper, gpt-4o-transcribe, nova-3,
-///     qwen3-asr, voxtral, …; voiceRole "stt");
-///   • `POST /api/v1/chat/completions` — chat models: audio-preview output for
-///     TTS (gpt-audio family only), an `input_audio` part for ASR.
-///
-/// Sending a model to another set's route fails, and on OpenRouter that
-/// failure can be a 401 whose body is NOT about the key — see
-/// `isAuthFailure`. So routing follows the catalog tag
-/// (`LLMModel.voiceRole`), and model-name guessing is only the fallback for
-/// untagged models. (An earlier version of this comment claimed
-/// `/audio/speech` does not exist. It does; the ids probed then — e.g.
-/// `openai/tts-1` — simply were not OpenRouter speech models.)
-///
-/// The chat-audio route carries three hard constraints (each verified against
-/// the live API with a real key):
-///   • `modalities: ["text","audio"]` + `audio: {voice, format}`;
-///   • `stream: true` is MANDATORY — otherwise
-///     `{"error":{"message":"Audio output requires stream: true"}}`;
-///   • while streaming, `audio.format` accepts ONLY `pcm16` — `wav` returns
-///     "does not support 'wav' when stream=true. Supported values are:
-///     'pcm16'".
-///
-/// Its SSE body is an ordinary chat-completions stream with two extra fields
-/// per delta: `audio.data` (base64 PCM16 chunk) and `audio.transcript`. We
-/// accumulate the PCM and wrap it in a WAV container, because `synthesize`
-/// must return something `AVAudioPlayer(data:)` can open and headerless PCM
-/// is not that.
+/// OpenRouter voice (Psyche#280 for the catalog roles; Android `OpenRouterVoiceProvider` must be kept
+/// in step).
 final class OpenRouterVoiceProvider: VoiceProvider {
 
     private let orLogger = AppLogger(category: "VoiceProvider")
 
-    /// OpenAI's audio-preview models emit 24 kHz mono PCM16; OpenRouter proxies
-    /// that stream unchanged. There is no field in the response announcing the
-    /// rate, so it is fixed here — a wrong value would play at the wrong pitch,
-    /// which is immediately audible if it ever changes.
+    /// OpenAI's audio-preview models emit 24 kHz mono PCM16; OpenRouter proxies that stream unchanged.
     private static let pcmSampleRate = 24000
 
     /// Where a TTS request goes.
@@ -908,13 +818,7 @@ final class OpenRouterVoiceProvider: VoiceProvider {
         return id.contains("gpt") || id.contains("openai")
     }
 
-    /// [T-openrouter-voice-catalog] Pick the TTS route. Tagged models go by
-    /// tag: "tts" → speech endpoint, the chat-audio allowlist → chat, any
-    /// other tag (a chat model such as Lyria, an ASR model) → unsupported,
-    /// raised as a clear error instead of a request that can only fail.
-    /// Untagged models keep the old name rule for chat-audio. Otherwise they go
-    /// to the speech endpoint when they declare audio output (they passed the
-    /// picker's gate) or their name says TTS.
+    /// Pick the TTS route.
     static func ttsRoute(modelId: String, model: LLMModel?) -> TTSRoute {
         if VoiceRole.openRouterChatAudioModels.contains(modelId) { return .chatAudio }
         switch model?.voiceRole {
@@ -931,17 +835,7 @@ final class OpenRouterVoiceProvider: VoiceProvider {
 
     // MARK: - ASR
 
-    /// OpenRouter splits transcription across TWO endpoints that serve
-    /// DISJOINT model sets: `/audio/transcriptions` takes only the models of
-    /// the transcription catalog, and `chat/completions` with `input_audio`
-    /// takes only chat models (it explicitly rejects whisper: "is a
-    /// transcription model and cannot be used with the chat/completions
-    /// endpoint"). So this is routed per model.
-    ///
-    /// [T-openrouter-voice-catalog] A tagged model goes by its tag ("stt" →
-    /// transcriptions, a chat model → chat). The name rule below is only the
-    /// fallback for untagged ids — 10 of the 22 live transcription models
-    /// (qwen3-asr, voxtral, parakeet, chirp-3, …) match none of its words.
+    /// OpenRouter splits transcription across TWO endpoints that serve DISJOINT model sets.
     override func usesChatBasedASR(model: LLMModel) -> Bool {
         Self.routesASRThroughChat(model)
     }
@@ -952,23 +846,18 @@ final class OpenRouterVoiceProvider: VoiceProvider {
         return !isDedicatedTranscriptionModel(model.id)
     }
 
-    /// FALLBACK ONLY, for models with no catalog tag (custom entries, models
-    /// saved before Psyche#280): ids that look like transcription models.
-    ///
-    /// Deepgram is matched VENDOR-qualified, never by the bare engine name:
-    /// `nova-2`/`nova-3` alone also matches `amazon/nova-2-lite-v1`, a chat
-    /// model that would then be misrouted.
+    /// FALLBACK only, for models with no catalog tag (custom entries, models saved before Psyche#280): ids
+    /// that look like transcription models.
     static func isDedicatedTranscriptionModel(_ modelId: String) -> Bool {
         let id = modelId.lowercased()
         return id.contains("whisper")
-            || id.contains("transcribe")     // gpt-4o[-mini]-transcribe
+            || id.contains("transcribe")
             || id.contains("deepgram/")
     }
 
     // MARK: - Auth + attribution
 
-    /// Response-body phrases OpenRouter uses when the credential itself is
-    /// rejected. Only these make a 401/403 an auth error.
+    /// Response-body phrases OpenRouter uses when the credential itself is rejected.
     private static let authFailurePhrases = [
         "user not found", "no auth credentials", "invalid api key", "invalid_api_key",
     ]
@@ -979,12 +868,7 @@ final class OpenRouterVoiceProvider: VoiceProvider {
         return authFailurePhrases.contains { text.contains($0) }
     }
 
-    /// [T-openrouter-voice-catalog] Psyche#280. A 401 on OpenRouter is not
-    /// always about the key: sending a model to a route it is not served on
-    /// also came back 401, and reporting that as "check the API key" sent users
-    /// hunting for a credential problem that did not exist. Only a body that
-    /// actually says so is an auth error; anything else keeps its status and
-    /// OpenRouter's own message (`VoiceProviderError.httpError`).
+    /// Psyche#280.
     override func isAuthFailure(status: Int, body: Data?) -> Bool {
         Self.isAuthFailureBody(status: status, body: body)
     }
@@ -998,27 +882,14 @@ final class OpenRouterVoiceProvider: VoiceProvider {
 
     // MARK: - TTS
 
-    /// The voices OpenAI's audio-preview models accept, as returned verbatim in
-    /// their own 400 ("Supported values are: …"). Used only to recognise a
-    /// valid name on the CHAT-AUDIO route, never to pick one — and never
-    /// applied to dedicated speech models, whose voices are their own.
+    /// The voices OpenAI's audio-preview models accept, as returned verbatim in their own 400 ("Supported
+    /// values are: …").
     private static let knownVoices: Set<String> = [
         "alloy", "echo", "fable", "onyx", "nova", "shimmer", "coral",
         "verse", "ballad", "ash", "sage", "marin", "cedar",
     ]
 
     /// Pick the `audio.voice` value for the CHAT-AUDIO route.
-    ///
-    /// Callers do not agree on what `VoiceOutputRequest.voice` means: for
-    /// vendors where a catalog entry IS a voice (ElevenLabs voice_id, Doubao
-    /// speaker) the entry id is passed straight through, and Quick Test follows
-    /// that convention by sending `entry.model.id`. For chat-audio the model
-    /// and the voice are separate axes, so that convention arrives as
-    /// `voice: "openai/gpt-audio"` and the upstream answers
-    /// "Invalid value: 'openai/gpt-audio'. Supported values are: 'alloy', …".
-    ///
-    /// So: honour a voice the vendor actually knows, and otherwise fall back to
-    /// the default rather than forwarding something that is certain to fail.
     private func resolvedVoice(_ requested: String?, modelId: String) -> String {
         guard let requested, !requested.isEmpty else { return defaultVoiceOutputVoice() }
         let lowered = requested.lowercased()
@@ -1027,11 +898,9 @@ final class OpenRouterVoiceProvider: VoiceProvider {
         return defaultVoiceOutputVoice()
     }
 
-    /// `voice` for the speech endpoint: forwarded as-is, because each vendor's
-    /// voices are its own (fish-audio reference ids, minimax voice_ids, kokoro
-    /// names) and OpenAI's list says nothing about them. Omitted when empty, or
-    /// when it is just the model id — Quick Test and read-aloud pass the entry
-    /// id as the voice, and a model id is never a voice.
+    /// `voice` for the speech endpoint: forwarded as-is, because each vendor's voices are its own
+    /// (fish-audio reference ids, minimax voice_ids, kokoro names) and OpenAI's list says nothing about
+    /// them.
     static func speechVoice(_ requested: String?, modelId: String) -> String? {
         guard let v = requested?.trimmingCharacters(in: .whitespaces), !v.isEmpty, v != modelId else { return nil }
         return v
@@ -1087,8 +956,6 @@ final class OpenRouterVoiceProvider: VoiceProvider {
             "modalities": ["text", "audio"],
             "audio": [
                 "voice": resolvedVoice(request.voice, modelId: modelId),
-                // pcm16 is the ONLY value accepted while streaming, and
-                // streaming is mandatory — so this is fixed, not a preference.
                 "format": "pcm16",
             ],
             "stream": true,
@@ -1103,8 +970,6 @@ final class OpenRouterVoiceProvider: VoiceProvider {
             throw VoiceProviderError.parseError("Non-HTTP response")
         }
         guard (200..<300).contains(http.statusCode) else {
-            // Drain the body so the server's message survives into the error —
-            // an opaque "HTTP 400" is what made this bug hard to place.
             var errData = Data()
             for try await b in bytes { errData.append(b) }
             if isAuthFailure(status: http.statusCode, body: errData) {
@@ -1144,8 +1009,8 @@ final class OpenRouterVoiceProvider: VoiceProvider {
         return Self.wrapPCM16InWAV(pcm, sampleRate: Self.pcmSampleRate)
     }
 
-    /// Wrap signed 16-bit little-endian mono PCM in a minimal WAV container so
-    /// `AVAudioPlayer(data:)` can open it.
+    /// Wrap signed 16-bit little-endian mono PCM in a minimal WAV container so `AVAudioPlayer(data:)` can
+    /// open it.
     static func wrapPCM16InWAV(_ pcm: Data, sampleRate: Int) -> Data {
         let channels = 1, bitsPerSample = 16
         let byteRate = sampleRate * channels * bitsPerSample / 8
@@ -1159,7 +1024,7 @@ final class OpenRouterVoiceProvider: VoiceProvider {
         wav.append("WAVE".data(using: .ascii)!)
         wav.append("fmt ".data(using: .ascii)!)
         le32(16)
-        le16(1)                          // PCM
+        le16(1)
         le16(UInt16(channels))
         le32(UInt32(sampleRate))
         le32(UInt32(byteRate))

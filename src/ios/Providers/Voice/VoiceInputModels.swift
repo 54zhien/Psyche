@@ -1,9 +1,6 @@
 import Foundation
 
 // MARK: - Request / Response models
-//
-// Shared value types for the voice subsystem. `VoiceInput*` covers speech
-// recognition (ASR); `VoiceOutput*` covers speech synthesis (TTS).
 
 /// A speech-recognition (ASR) request: audio in, text out.
 struct VoiceInputRequest {
@@ -15,13 +12,11 @@ struct VoiceInputRequest {
     let responseFormat: VoiceInputFormat
     /// Optional biasing prompt to improve recognition of domain terms.
     let prompt: String?
-    /// The resolved LLMModel — allows the provider to detect whether this model
-    /// uses dedicated ASR (Whisper API) or chat-based ASR (chat completions with
-    /// audio input + constrained system prompt).
+    /// The resolved LLMModel - allows the provider to detect whether this model uses dedicated ASR (Whisper
+    /// API) or chat-based ASR (chat completions with audio input + constrained system prompt).
     let resolvedModel: LLMModel?
-    /// System (Apple) ASR only: force on-device (`true`) vs server/cloud (`false`).
-    /// nil = provider default (prefer on-device when supported). Ignored by cloud
-    /// ASR providers.
+    /// System (Apple) ASR only: force on-device (`true`) vs server/cloud (`false`). nil = provider default
+    /// (prefer on-device when supported).
     let onDeviceRecognition: Bool?
 
     init(audioData: Data,
@@ -59,8 +54,8 @@ struct VoiceOutputRequest {
     /// 0.25 ~ 4.0, nil = 1.0 (provider default).
     let speed: Float?
     let responseFormat: VoiceOutputFormat
-    /// The resolved model — lets the provider route by catalog voice role
-    /// (`LLMModel.voiceRole`). nil = the provider only knows `model`.
+    /// The resolved model - lets the provider route by catalog voice role (`LLMModel.voiceRole`). nil = the
+    /// provider only knows `model`.
     let resolvedModel: LLMModel?
 
     init(input: String,
@@ -94,9 +89,7 @@ protocol VoiceOutputCapable {
     var supportsVoiceOutput: Bool { get }
 }
 
-/// A voice provider that can do both directions (ASR + TTS). The factory returns
-/// this so the built-in `SystemVoiceProvider` (not a `VoiceProvider` subclass) and
-/// the cloud `VoiceProvider` subclasses share one factory entry point.
+/// A voice provider that can do both directions (ASR + TTS).
 typealias VoiceProviderCapable = VoiceInputCapable & VoiceOutputCapable
 
 // MARK: - Errors
@@ -107,15 +100,10 @@ enum VoiceProviderError: LocalizedError {
     case parseError(String)
     case authError
     case noAudioData
-    /// [T-voice-mic-preempted] The audio session could not be activated because
-    /// another app holds the microphone (FaceTime, a phone call, another
-    /// recorder). Split out of `parseError` because "Parse failed: Microphone
-    /// input unavailable" described neither the cause nor the fix, and read as
-    /// an app bug (issue #283).
+    /// The audio session could not be activated because another app holds the microphone (FaceTime, a phone
+    /// call, another recorder).
     case audioSessionPreempted
-    /// [T-voice-asr-failure-retry-prompt] Recognition produced nothing before
-    /// its watchdog fired. A failure (so the audio is kept and the user asked
-    /// to retry), not an empty "you said nothing" result.
+    /// Recognition produced nothing before its watchdog fired.
     case timedOut
 
     var errorDescription: String? {
@@ -125,8 +113,6 @@ enum VoiceProviderError: LocalizedError {
         case .unsupported(let msg):
             return AppLocalized("Unsupported: \(msg)", comment: "Voice provider unsupported capability")
         case .httpError(let code, let body):
-            // Surface the server's own error message when present (most APIs put
-            // the reason in the body, e.g. {"error":{"message":"..."}}).
             if let detail = Self.serverMessage(from: body) {
                 return AppLocalized("Request failed (HTTP \(code)): \(detail)", comment: "Voice provider HTTP error with detail")
             }

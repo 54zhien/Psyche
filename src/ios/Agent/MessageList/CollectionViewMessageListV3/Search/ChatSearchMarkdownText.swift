@@ -1,25 +1,6 @@
 //
 //  ChatSearchMarkdownText.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  [T-in-chat-search] The text an assistant reply SHOWS, worked out from its
-//  parsed markdown without rendering it - so "Search in Chat" can search every
-//  reply, including the ones no cell has drawn yet, on a background thread.
-//
-//  It mirrors MarkdownNSRenderer piece by piece: the same paragraph separator,
-//  list bullets, numbers and checkboxes, link text without its URL, inline
-//  code without the backticks. The renderer turns code blocks and tables into
-//  attachments drawn by their own views; here they contribute their visible
-//  text (the code; the cells), and the other attachments (images, math, rules)
-//  contribute nothing. The cell's highlighter rebuilds the same string from
-//  the attributed string it displays (SelectableMarkdownTextView+SearchHighlight)
-//  using `normalized` and `tableText` below, so occurrence N here is occurrence
-//  N there.
-//
-//  Depends only on BlockNode / InlineNode (Agent/Markdown/PsycheMarkdownParser);
-//  PsycheTests/Standalone/ChatSearchEngineTests compiles it against those types.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import Foundation
@@ -27,9 +8,8 @@ import Foundation
 // BEGIN chat-search-markdown-text
 
 enum ChatSearchMarkdownText {
-    /// Visible text of `blocks`, plus a streaming reply's not-yet-parsed tail
-    /// (`splitStreamingTableTail`'s plain suffix, which the view appends to
-    /// the rendered body as plain text).
+    /// Visible text of `blocks`, plus a streaming reply's not-yet-parsed tail (`splitStreamingTableTail`'s
+    /// plain suffix, which the view appends to the rendered body as plain text).
     static func text(blocks: [BlockNode], plainSuffix: String = "") -> String {
         var out = ""
         appendSequence(blocks, listDepth: 0, to: &out)
@@ -37,11 +17,7 @@ enum ChatSearchMarkdownText {
         return out
     }
 
-    /// Characters the renderer inserts that no reader sees, and their stand-in
-    /// in search text: zero-width and hair spaces (CJK emphasis fix, breakable
-    /// inline code, inline code padding) vanish; a line separator (around
-    /// tables, beside images) reads as a line break; the attachment character
-    /// itself is replaced by the attachment's text by the caller.
+    /// Characters the renderer inserts that no reader sees, and their stand-in in search text.
     static func normalizedScalar(_ s: Unicode.Scalar) -> Unicode.Scalar?? {
         switch s.value {
         case 0x200B, 0x200A, 0xFFFC: return .some(nil)
@@ -72,7 +48,6 @@ enum ChatSearchMarkdownText {
     }
 
     /// A table's visible text: cells separated by a tab, rows by a newline.
-    /// Used for the renderer's TableAttachment by both sides.
     static func tableText(rows: [RawTableRow], columnCount: Int) -> String {
         rows.map { row in
             row.cells.prefix(columnCount).map { normalized(inlineText($0.content)) }.joined(separator: "\t")
@@ -95,12 +70,9 @@ enum ChatSearchMarkdownText {
             case .emphasis(let ch), .strong(let ch), .strikethrough(let ch), .link(_, let ch):
                 out += inlineText(ch)
             case .image, .inlineMath:
-                // Drawn by an attachment with no text form.
                 break
             case .html(let h): out += h
             case .softBreak:
-                // [T-md-image-own-line] A soft break touching an image becomes
-                // a line separator in the renderer.
                 out += isImage(at: i - 1, in: inlines) || isImage(at: i + 1, in: inlines) ? "\n" : " "
             case .lineBreak: out += "\n"
             }
@@ -129,7 +101,6 @@ enum ChatSearchMarkdownText {
         case .blockquote(let children):
             appendSequence(children, listDepth: listDepth, to: &out)
         case .bulletedList(_, let items):
-            // Same glyphs by depth as renderBulletedList.
             let glyph: String
             switch listDepth {
             case 0: glyph = "\u{2022}"
@@ -154,7 +125,6 @@ enum ChatSearchMarkdownText {
                 appendSequence(item.children, listDepth: listDepth + 1, to: &out)
             }
         case .table(let alignments, let rows):
-            // U+2028 + attachment + U+2028 in the renderer.
             out += "\n" + tableText(rows: rows, columnCount: alignments.count) + "\n"
         case .thematicBreak, .mathBlock:
             break

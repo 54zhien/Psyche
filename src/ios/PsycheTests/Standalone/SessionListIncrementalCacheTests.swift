@@ -1,25 +1,12 @@
-// Tests for [T-ios-listsessions-perf] Phase 3 — the session-list cache is
-// invalidated per session instead of wholesale.
 //
-// Before: one `sessionListCacheDirty: Bool`. ANY write — most often
-// touchSession bumping updated_at as an agent streams — threw away the whole
-// cached list, so the next refresh re-queried every session and re-derived
-// every preview. The profiled trace measured that at 4.4 s median with the
-// ChatStore actor held for the duration, and because every ChatSession value
-// was freshly minted SwiftUI also re-diffed all ~1772 sidebar rows.
+//  SessionListIncrementalCacheTests.swift
+//  Psyche
 //
-// After: `dirtySessionIds: Set<String>` for content changes plus
-// `sessionListNeedsFullRebuild: Bool` for row-set/ordering changes. This file
-// covers the patch logic and enforces the call-site classification.
-//
-// Standalone (`swift SessionListIncrementalCacheTests.swift`) like its
-// neighbours: deps/libs/libish_emu.a is device-only arm64, so the app cannot
-// link for a simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -47,8 +34,6 @@ func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
 // MARK: - Model of the cache (mirrors ChatStore's fields and listSessions gate)
 
 /// Stand-in for ChatSession carrying only what the patch logic touches.
-/// `token` identifies the VALUE, so a test can prove an untouched row was
-/// reused rather than re-decoded into an equal-but-new instance.
 struct Sess: Equatable {
     let id: String
     var updatedAt: Double
@@ -63,9 +48,7 @@ final class StoreModel {
     var dirtyIds: Set<String> = []
     var needsFullRebuild = true
 
-    /// Counts what the real code pays for: rows read out of SQLite and
-    /// previews re-derived. A full rebuild costs one per session; the
-    /// incremental path costs one per dirty session.
+    /// Counts what the real code pays for: rows read out of SQLite and previews re-derived.
     var rowsQueried = 0
     var fullRebuilds = 0
     var incrementalPatches = 0
@@ -91,7 +74,7 @@ final class StoreModel {
             out.reserveCapacity(cached.count)
             for row in cached {
                 guard dirtyIds.contains(row.id) else { out.append(row); continue }
-                if let fresh = decode(row.id) { out.append(fresh) }   // deleted → dropped
+                if let fresh = decode(row.id) { out.append(fresh) }
             }
             out.sort { $0.updatedAt == $1.updatedAt ? $0.id > $1.id : $0.updatedAt > $1.updatedAt }
             cache = out
@@ -148,8 +131,6 @@ checkEq("the changed row shows the new preview",
         after.first(where: { $0.id == "s0010" })?.preview, "a new answer")
 checkEq("and moved to the top (updated_at DESC)", after.first?.id, "s0010")
 
-// The value-identity guarantee: every untouched row must be the SAME value
-// (same token) the cache already held, so SwiftUI's diff sees no change.
 var reusedAll = true
 for row in after where row.id != "s0010" {
     if let old = base.first(where: { $0.id == row.id }), old.token != row.token { reusedAll = false }
@@ -199,7 +180,6 @@ check("and the dirty set is cleared by it", s5.dirtyIds.isEmpty)
 print("\n▶️  ordering")
 let s6 = makeStore(5)
 _ = s6.listSessions()
-// Give two rows the same updated_at to exercise the tie-break.
 s6.rows["s0001"]!.updatedAt = 42
 s6.rows["s0002"]!.updatedAt = 42
 s6.invalidate(sessionId: "s0001")
@@ -243,7 +223,6 @@ var perSession = 0, full = 0, undocumented: [Int] = []
 for (i, line) in srcLines.enumerated() {
     guard line.contains("invalidateSessionListCache("),
           !line.contains("func invalidateSessionListCache") else { continue }
-    // The four lines above a call must say which rule applies.
     let ctx = srcLines[max(0, i - 4)..<i].joined(separator: "\n")
     let documented = ctx.contains("FULL:") || ctx.contains("PER-SESSION:")
     if !documented { undocumented.append(i + 1) }
@@ -260,9 +239,6 @@ check("some sites use the targeted form", perSession > 0)
 check("some sites still need a full rebuild", full > 0)
 print("  📊 \(perSession) per-session, \(full) full-rebuild")
 
-// The hot path specifically MUST be targeted — it is the one the whole phase
-// exists for. A future edit that reverts it to a full invalidation would
-// silently restore the storm, so pin it by name.
 for fn in ["touchSession", "appendMessages"] {
     guard let at = srcLines.firstIndex(where: { $0.contains("func \(fn)(") }) else {
         check("found \(fn)", false); continue
@@ -272,8 +248,6 @@ for fn in ["touchSession", "appendMessages"] {
           body.contains("invalidateSessionListCache(sessionId:"))
 }
 
-// Row-set changes must NOT be targeted — a per-session patch cannot add or
-// remove a row, so using it there would drop a new session from the sidebar.
 for fn in ["createSession", "deleteSession", "mergeRemoteSession", "restoreSession"] {
     guard let at = srcLines.firstIndex(where: { $0.contains("func \(fn)(") }) else {
         check("found \(fn)", false); continue

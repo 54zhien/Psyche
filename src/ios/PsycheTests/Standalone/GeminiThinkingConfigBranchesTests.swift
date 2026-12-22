@@ -1,18 +1,8 @@
-// Tests for [T-gemini-thinking-config-branches] — round-2 item M15, iOS half.
 //
-// Pins d5d2aaba4 (3.7+ Flash off floors at "low", not "minimal"), 4b6121833
-// (Psyche#226: TTS / image / embedding ids get NO thinking config and NO
-// systemInstruction) and the three-way 2.5 branch that must never collapse by
-// substring: "gemini-2.5-flash-lite".contains("2.5-flash") is TRUE, so the
-// Flash branch has to exclude "lite" explicitly or Flash Lite receives a
-// thinkingBudget it does not support.
+//  GeminiThinkingConfigBranchesTests.swift
+//  Psyche
 //
-// Port: ThinkingRuleResolver.geminiThinkingConfig + geminiDottedMinorVersion
-// (Providers/Thinking/ThinkingRuleResolver.swift ~L712-790), verbatim.
-// GeminiProvider.rejectsSystemInstruction (~L311) is pinned by source grep —
-// it is keyed on the declared audioOutput modality, not on the id.
-//
-// Standalone (`swift GeminiThinkingConfigBranchesTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -97,8 +87,8 @@ func geminiThinkingConfig(modelId: String, level: ThinkingLevel) -> [String: Any
     return ["thinkingBudget": 0]
 }
 
-/// The PRE-4b6121833 shape, for contrast: the specialized-id test lived at the
-/// bottom of the off branch, below the family branches.
+/// The PRE-4b6121833 shape, for contrast: the specialized-id test lived at the bottom of the off
+/// branch, below the family branches.
 func preFixOffConfig(modelId: String) -> [String: Any] {
     let id = modelId.lowercased()
     if id.contains("gemini-3") { return ["thinkingLevel": id.contains("flash") ? "minimal" : "low"] }
@@ -116,14 +106,11 @@ do {
     checkEq("2.5-pro off → floor 128 (cannot disable)", json(geminiThinkingConfig(modelId: "gemini-2.5-pro", level: .off)), #"{"thinkingBudget":128}"#)
     checkEq("2.5-flash high → 8192", geminiThinkingConfig(modelId: "gemini-2.5-flash", level: .high)["thinkingBudget"] as? Int, 8192)
     checkEq("2.5-pro high → 16384 (a different table, not the Flash one)", geminiThinkingConfig(modelId: "gemini-2.5-pro", level: .high)["thinkingBudget"] as? Int, 16384)
-    // Flash Lite with thinking ON does not take the Flash table either — it falls
-    // to the conservative unknown-model table, whose floor is never 0.
     checkEq("2.5-flash-lite high → unknown-model table (8192), not the Flash table", geminiThinkingConfig(modelId: "gemini-2.5-flash-lite", level: .high)["thinkingBudget"] as? Int, 8192)
     checkEq("2.5-flash-lite low → 1024, never 0", geminiThinkingConfig(modelId: "gemini-2.5-flash-lite", level: .low)["thinkingBudget"] as? Int, 1024)
     check("preview suffixes ride the same branch", json(geminiThinkingConfig(modelId: "gemini-2.5-flash-lite-preview-06-17", level: .off)) == "{}"
           && geminiThinkingConfig(modelId: "gemini-2.5-flash-preview-05-20", level: .off)["thinkingBudget"] as? Int == 0)
     check("case-insensitive", json(geminiThinkingConfig(modelId: "Gemini-2.5-Flash-Lite", level: .off)) == "{}")
-    // A never-seen id takes the conservative table: 128 floor when on, 0 when off.
     checkEq("unknown id (gemini-4-flash) on → budget table with includeThoughts", json(geminiThinkingConfig(modelId: "gemini-4-flash", level: .medium)), #"{"includeThoughts":true,"thinkingBudget":4096}"#)
     checkEq("unknown id off → thinkingBudget 0", json(geminiThinkingConfig(modelId: "gemini-4-flash", level: .off)), #"{"thinkingBudget":0}"#)
 }
@@ -154,15 +141,12 @@ do {
     for id in specialized {
         check("\(id): empty at EVERY level", ThinkingLevel.allCases.allSatisfy { geminiThinkingConfig(modelId: id, level: $0).isEmpty })
     }
-    // Why the hoist mattered: the tts id also matches the gemini-3 family branch.
     checkEq("PRE-FIX: gemini-3.1-flash-tts-preview off → thinkingLevel minimal (the 400)", json(preFixOffConfig(modelId: "gemini-3.1-flash-tts-preview")), #"{"thinkingLevel":"minimal"}"#)
     checkEq("PRE-FIX: gemini-2.5-pro-preview-tts off → thinkingBudget 128 (the other 400)", json(preFixOffConfig(modelId: "gemini-2.5-pro-preview-tts")), #"{"thinkingBudget":128}"#)
     check("the suffix test is anchored: \"-tts\" as suffix or as \"-tts-\" segment only",
           geminiThinkingConfig(modelId: "gemini-2.5-flash-ttsx", level: .off).isEmpty == false)
     check("a text model whose name merely contains \"vision\" without the dash form still thinks",
           !geminiThinkingConfig(modelId: "gemini-2.5-flash-visionary", level: .off).isEmpty)
-    // GeminiProvider drops systemInstruction on audio-output models — keyed on the
-    // declared modality, not on the id suffix.
     let gp = source("Providers/Gemini/GeminiProvider.swift")
     if gp.isEmpty { print("  ⏭  GeminiProvider not readable") } else {
         check("rejectsSystemInstruction is keyed on the audioOutput modality", gp.contains("model.capabilities.supportedModalities.contains(.audioOutput)"))

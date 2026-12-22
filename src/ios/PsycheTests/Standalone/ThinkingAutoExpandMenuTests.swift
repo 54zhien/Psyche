@@ -1,15 +1,12 @@
-// Tests for [T-thinking-autoexpand-toggle-longpress] — a thinking block's
-// long-press menu switches "Expand Thinking While Streaming", the same setting
-// as Settings > Appearance > Deep Thinking, and applies it to the block that
-// is streaming right now unless the user already toggled that block by hand.
 //
-// Pure logic is mirrored below; the wiring is checked against the source.
-// Standalone (`swift ThinkingAutoExpandMenuTests.swift`).
+//  ThinkingAutoExpandMenuTests.swift
+//  Psyche
+//
+
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

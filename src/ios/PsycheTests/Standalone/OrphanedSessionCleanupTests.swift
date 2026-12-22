@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [T-storage-orphan-cleanup] Settings › Storage showed "Orphaned Session
-// Files" (126.6 MB for the user who reported it) with nothing to clear them.
-// They are session directories whose row is gone from the database, so they
-// are not in the Sessions list either - the only way to get the space back was
-// to reinstall the app.
-//
-// The page now has "Clean Up Orphaned Session Files". Because it removes
-// directories the user did not pick, the rules are deliberately narrow:
-//   - only UUID-named real directories directly under PsycheChat/psyche
-//     (never shared / skills / memory, loose files, or symlinks);
-//   - only when no session has that id, compared without case;
-//   - never a session the app is using right now;
-//   - never one that changed in the last hour (its row may still be syncing);
-//   - the directories are listed BEFORE the session ids are read.
-//
-// [1] compiles the shipping Agent/Chat/SessionDeletionSupport.swift with a
-//     harness and runs those rules against a real directory tree in tmp.
-// [2] pins how the Storage page uses them.
-//
-// Run: swift OrphanedSessionCleanupTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -263,7 +243,6 @@ check("a loading state while it runs, and a result afterwards",
 check("pull-to-refresh waits for a running clean-up",
       view.contains("guard !isSelecting, vm.processingIds.isEmpty, !vm.isCleaningOrphans else { return }"))
 
-// Every new string has zh-Hans and zh-Hant.
 let catalog = source("Localizable.xcstrings")
 let keys = ["Skills, Memory & Shared Files", "Clean Up Orphaned Session Files", "Clean Up Orphaned Session Files?", "Clean Up", "Cleaning…",
             "Orphaned Session Files Cleaned", "Nothing Was Cleaned", "Freed %@.", "No orphaned session files were found.",

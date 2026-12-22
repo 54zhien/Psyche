@@ -1,20 +1,8 @@
 #!/usr/bin/env swift
-// [T-error-banner-under-navbar] The chat's error banner and transient notice
-// sit under the navigation bar, stacked with the scheduled-task banner, not
-// at the top of the screen. On iOS 26 the chat content runs up behind the
-// bar, and these two used to live in a top inset INSIDE that content, so they
-// were drawn at y = 0 under the status bar's clock and battery, with the
-// dismiss button beside the battery (device repro, iPhone 11).
-//
-// Source guards (SwiftUI layout; the list-inset maths is shared with
-// ScheduledBannerTests).
-//
-// Run: swift TopBannersTests.swift
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

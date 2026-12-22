@@ -33,13 +33,13 @@ extension BrowserUseManager {
         }
         guard let url = URL(string: normalized) else { return }
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.navigationTimeout)
-        lastRequestedURL = url          // [T-ios-webview-error-ui]
+        lastRequestedURL = url
         loadError = nil
         webView.load(request)
         isLoading = true
     }
 
-    /// [T-ios-webview-error-ui] Retry the last requested URL after a failure.
+    /// Retry the last requested URL after a failure.
     func retryFailedLoad() {
         loadError = nil
         if let url = lastRequestedURL {
@@ -55,21 +55,8 @@ extension BrowserUseManager {
 
     func evaluateAndReturn(_ js: String) async throws -> BrowserActionResult {
         do {
-            // [T-browser-executejs-unbounded-ios] GH#234 follow-up. Bound the
-            // shared read-action helper (get_page_info and friends). These run
-            // self-contained synchronous scripts with no user code and no
-            // promises, so they can only stall when the JS thread is ALREADY
-            // pinned by something else — which device testing confirmed: after
-            // an execute_js wedge was correctly bounded at 45s and released its
-            // serial slot, a following get_page_info still sat 69.6s inside its
-            // OWN unbounded eval waiting for the pinned thread. The slot was
-            // free (manager_execute_start at 0ms), so this is a separate,
-            // narrower gap than the one that caused the reported pile-up.
-            // `readActionTimeout` is short: these scripts are milliseconds on a
-            // healthy page, so a long wait only ever means a pinned thread.
             let result = try await evaluateJavaScriptBounded(js, timeout: Self.readActionTimeout)
             if let str = result as? String {
-                // Check if the JS returned an error object
                 if let data = str.data(using: .utf8),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     if let error = json["error"] as? String {
@@ -84,10 +71,6 @@ extension BrowserUseManager {
             browserUseLogger.warning("[ReadAction] JS timeout after \(Int(Self.readActionTimeout))s — the page's JS main thread appears pinned")
             return .error("Timed out after \(Int(Self.readActionTimeout))s reading the page: its JavaScript main thread appears to be blocked by a long-running script. Wait for it to finish, reload the page, or open a new tab.")
         } catch {
-            // Extract detailed exception message from WKError userInfo.
-            // WKError.javaScriptExceptionOccurred only says "A JavaScript
-            // exception occurred" in localizedDescription; the actual JS error
-            // message is in the "WKJavaScriptExceptionMessage" userInfo key.
             return .error(BrowserJSErrorFormatter.message(error))
         }
     }
@@ -158,8 +141,6 @@ extension BrowserUseManager {
     /// — a normalizer that could itself throw would turn a working script into a
     /// tool error, which is a worse failure than the one being fixed.
     static func wrapExecuteJSReturn(_ script: String) -> String {
-        // The user script keeps top-level `return`/`await` by staying the body
-        // of its own async function, which we then await.
         """
         const __psycheNormalize = (function () {
             const MAX_DEPTH = 32;
@@ -226,12 +207,6 @@ extension BrowserUseManager {
     static func stringifyJSReturn(_ value: Any?) -> String {
         guard let value else { return "null" }
         if let str = value as? String { return str }
-        // `isValidJSONObject` accepts dictionaries/arrays containing NaN or
-        // ±Infinity, but `JSONSerialization.data(...)` then raises an
-        // NSInvalidArgumentException at write time. That's an Objective-C
-        // exception, not a Swift error, so `try?` cannot catch it and the
-        // app aborts. Replace any non-finite numbers with NSNull before
-        // serialising.
         let sanitized = sanitizeForJSON(value)
         if JSONSerialization.isValidJSONObject(sanitized) {
             if let data = try? JSONSerialization.data(withJSONObject: sanitized, options: []),
@@ -239,9 +214,6 @@ extension BrowserUseManager {
                 return s
             }
         }
-        // `isValidJSONObject` requires the top level to be an array or
-        // dictionary, so naked scalars (NSNumber, NSNull, Bool) fall here.
-        // Use `.fragmentsAllowed` which accepts any JSON value at the root.
         if let data = try? JSONSerialization.data(
             withJSONObject: sanitized, options: [.fragmentsAllowed]
         ), let s = String(data: data, encoding: .utf8) {
@@ -250,27 +222,14 @@ extension BrowserUseManager {
         return String(describing: value)
     }
 
-    /// [T-ios-browseruse-sanitize-recursion] Maximum nesting depth walked by
-    /// `sanitizeForJSON`. The input is a web page's JS return value, i.e.
-    /// attacker-influenceable, and the recursion overflowed the stack in the
-    /// field (crash DPiWjaIX, ~2900 frames). Real return values nest a handful
-    /// of levels; 64 matches the cap `OpenAIProvider.estimateSerializedSize`
-    /// uses for the same class of untrusted-nesting problem.
+    /// Maximum nesting depth walked by `sanitizeForJSON`.
     static let maxSanitizeDepth = 64
 
     /// Placeholder substituted for a subtree deeper than `maxSanitizeDepth`.
-    /// This value is read by an LLM as a tool result, so it says what happened
-    /// rather than silently becoming null.
     static let sanitizeTruncationMarker = "[truncated: nesting deeper than \(maxSanitizeDepth) levels]"
 
-    /// Recursively replace non-finite Doubles/Floats (NaN, ±Infinity) with
-    /// NSNull so the result is safe to hand to `JSONSerialization`. Other
-    /// values pass through unchanged.
-    ///
-    /// [T-ios-browseruse-sanitize-recursion] Bounded by `maxSanitizeDepth`:
-    /// past the cap the subtree is replaced with a readable marker instead of
-    /// being walked. A stack overflow is a SIGSEGV on the guard page, which no
-    /// `catch` can intercept, so the limit has to live inside the recursion.
+    /// Recursively replace non-finite Doubles/Floats (NaN, ±Infinity) with NSNull so the result is safe to
+    /// hand to `JSONSerialization`.
     static func sanitizeForJSON(_ value: Any, depth: Int = 0) -> Any {
         if depth > maxSanitizeDepth {
             browserUseLogger.warning("[JS] sanitizeForJSON hit the \(maxSanitizeDepth)-level depth cap — truncating the deeper subtree")
@@ -286,8 +245,6 @@ extension BrowserUseManager {
             return array.map { sanitizeForJSON($0, depth: depth + 1) }
         }
         if let number = value as? NSNumber {
-            // CFNumber represents Bool as a distinct type; leave booleans
-            // alone. For floats, swap non-finite values for null.
             let typeID = CFNumberGetType(number as CFNumber)
             if typeID == .float32Type || typeID == .float64Type || typeID == .cgFloatType {
                 let d = number.doubleValue
@@ -302,7 +259,6 @@ extension BrowserUseManager {
     static func formatJSONResult(_ json: [String: Any]) -> String {
         var lines: [String] = []
 
-        // Click results
         if json["clicked"] as? Bool == true {
             let tag = json["tag"] as? String ?? "?"
             lines.append("Clicked <\(tag)>")
@@ -313,13 +269,11 @@ extension BrowserUseManager {
                 lines.append("  Text: \(text.prefix(200))")
             }
         }
-        // Type results
         else if json["typed"] as? Bool == true {
             let sel = json["selector"] as? String ?? "?"
             let len = json["length"] as? Int ?? 0
             lines.append("Typed \(len) chars into \(sel)")
         }
-        // Scroll results
         else if json["scrolled"] as? Bool == true {
             let dir = json["direction"] as? String ?? "?"
             let amt = json["amount"] as? Int ?? 0
@@ -328,12 +282,10 @@ extension BrowserUseManager {
             if let h = json["scrollHeight"] { lines.append("  Page height: \(h)") }
             if let vh = json["viewportHeight"] { lines.append("  Viewport height: \(vh)") }
         }
-        // Scroll to element
         else if let sel = json["scrolledTo"] as? String {
             let tag = json["tag"] as? String ?? "?"
             lines.append("Scrolled to <\(tag)> (\(sel))")
         }
-        // Hover results
         else if json["hovered"] as? Bool == true {
             let tag = json["tag"] as? String ?? "?"
             lines.append("Hovered <\(tag)>")
@@ -341,7 +293,6 @@ extension BrowserUseManager {
                 lines.append("  Text: \(text.prefix(200))")
             }
         }
-        // getText results
         else if let text = json["text"] as? String, json["length"] != nil {
             if let title = json["title"] as? String, !title.isEmpty {
                 lines.append("Title: \(title)")
@@ -350,7 +301,6 @@ extension BrowserUseManager {
             lines.append("Text (\(len) chars):")
             lines.append(String(text.prefix(10000)))
         }
-        // findElements results
         else if let count = json["count"] as? Int, let elements = json["elements"] as? [[String: Any]] {
             let shown = json["shown"] as? Int ?? elements.count
             lines.append("Found \(count) element(s) (showing \(shown)):")
@@ -365,9 +315,7 @@ extension BrowserUseManager {
                 lines.append(desc)
             }
         }
-        // getPageInfo / generic
         else {
-            // Fallback: format each key-value pair
             for (key, value) in json.sorted(by: { $0.key < $1.key }) {
                 lines.append("  \(key): \(value)")
             }

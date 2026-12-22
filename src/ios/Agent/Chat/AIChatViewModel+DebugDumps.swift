@@ -1,12 +1,6 @@
 //
 //  AIChatViewModel+DebugDumps.swift
-//  Psyche - chat view model (Agent/Chat)
-//
-//  AIChatViewModel, diagnostics: log dumps of agentHistory tool_use /
-//  tool_result pairing, the prompt queue and candidate state ([PairDiag] and
-//  related greps).
-//
-//  Map of the AIChatViewModel files: AIChatViewModel.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -21,15 +15,7 @@ import os.log
 private let logger = AppLogger(category: "AIChatVM")
 
 extension AIChatViewModel {
-    /// [T-ios-retry-orphan-toolresult] Compact dump of the agentHistory
-    /// tool_use ↔ tool_result pairing. One line per entry showing role + the
-    /// tool_use ids it issues (TU:) and tool_result ids it answers (TR:), then a
-    /// summary flagging every orphan: a TR whose TU is absent, or a TU with no
-    /// answering TR. Grep `[PairDiag]`. Used around retryFromToolBlock's
-    /// sub-message cut to see whether the cut leaves a tool_result stranded
-    /// (which runAgentLoop's orphan-removal pass then has to delete, and which
-    /// is the suspected source of the "AI discusses douban but the user prompt
-    /// is gone" state).
+    /// Compact dump of the agentHistory tool_use ↔ tool_result pairing.
     func dumpHistoryPairing(_ tag: String) {
         var tuIds = Set<String>()
         var trIds = Set<String>()
@@ -48,7 +34,6 @@ extension AIChatViewModel {
             let textStr = hasText ? " text" : ""
             lines.append("  [\(i)] \(msg.role.rawValue)\(textStr)\(tuStr)\(trStr)")
         }
-        // Orphan detection (full-id compare).
         var orphanTR: [String] = []
         var orphanTU: [String] = []
         for (_, msg) in agentHistory.enumerated() {
@@ -67,12 +52,10 @@ extension AIChatViewModel {
         AppLogger(category: "PairDiag").info("[PairDiag] \(tag) count=\(self.agentHistory.count) \(verdict)\n\(lines.joined(separator: "\n"))")
     }
 
-    /// [T-ios-queued-candidate-not-onscreen] Snapshot the prompt queue
-    /// (`promptQueue`, the pending queued sends) and the on-screen message array
-    /// (`messages`) — last 20 of each as compact summaries — to trace the
-    /// "queued candidate executed but never rendered" bug. Grep `[QueueDiag]`.
+    /// Snapshot the prompt queue (`promptQueue`, the pending queued sends) and the on-screen message array
+    /// (`messages`) - last 20 of each as compact summaries - to trace the "queued candidate executed but
+    /// never rendered" bug.
     func dumpQueueSnapshot(_ tag: String) {
-        // On-screen message array (last 20).
         let msgTail = messages.suffix(20)
         let msgStartIdx = messages.count - msgTail.count
         var msgLines: [String] = []
@@ -93,7 +76,6 @@ extension AIChatViewModel {
             let preview = text.replacingOccurrences(of: "\n", with: "⏎").prefix(50)
             msgLines.append("  msg[\(idx)] \(roleStr) blocks=\(m.blocks.count)\(queuedMark) id=\(m.id.uuidString.prefix(8)) \"\(preview)\"")
         }
-        // Prompt queue (last 20).
         let queueTail = promptQueue.suffix(20)
         var queueLines: [String] = []
         for p in queueTail {
@@ -103,16 +85,11 @@ extension AIChatViewModel {
         logger.info("📋[QueueDiag] \(tag) — promptQueue=\(self.promptQueue.count) messages=\(self.messages.count) isProcessing=\(self.isProcessing)\nPROMPT-QUEUE (last \(queueTail.count)):\n\(queueLines.joined(separator: "\n"))\nMESSAGES (last \(msgTail.count)):\n\(msgLines.joined(separator: "\n"))")
     }
 
-    /// [T-ios-stop-candidate-message-lost] One-line-per-block dump of the
-    /// candidate (last assistant) message + the committed-count cursors. Use
-    /// `xcrun simctl spawn booted log stream | grep StopDiag` (or read the
-    /// daily LoggingManager file) to trace which blocks survive a Stop.
+    /// One-line-per-block dump of the candidate (last assistant) message + the committed-count cursors.
     func dumpCandidateState(_ tag: String) {
         let so = self.committedBlockCount
         let pso = self.prevCommittedBlockCount
         let histLast = agentHistory.last.map { "\($0.role.rawValue)[\($0.parts.count)p]" } ?? "nil"
-        // Resolve the candidate by the last ASSISTANT row (a queued .user
-        // message can sit after it), not messages.last.
         guard let candidateIdx = messages.lastIndex(where: { $0.role == .assistant }) else {
             logger.info("⏹️[StopDiag] \(tag) — no assistant message at all (messagesLast=\(self.messages.last?.role == .user ? "user" : "nil")) committed=\(so) prevCommitted=\(pso) histLast=\(histLast) canResume=\(self.canResume)")
             return
@@ -146,7 +123,7 @@ extension AIChatViewModel {
                 default: return "\(s)"
                 }
             }()
-            let committedMark = i < so ? "C" : "·"  // C = already committed to agentHistory
+            let committedMark = i < so ? "C" : "·"
             let preview = b.content.replacingOccurrences(of: "\n", with: "⏎").prefix(40)
             logger.info("⏹️[StopDiag]   [\(committedMark)] block[\(i)] kind=\(kindStr) status=\(statusStr) len=\(b.content.count) tuId=\(b.toolUseId?.prefix(8) ?? "-") \"\(preview)\"")
         }

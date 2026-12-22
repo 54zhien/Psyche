@@ -1,10 +1,6 @@
 //
 //  SessionOverrideListParts.swift
-//  PsycheApp
-//
-//  Pieces shared by the in-chat per-session override sheets ("Skills in
-//  Session", "MCPs in Session"): the Enable All / Disable All header, the
-//  footer that states the search scope, and the empty-state card.
+//  Psyche
 //
 
 import SwiftUI
@@ -24,20 +20,15 @@ enum SessionBulkToggleRules {
                      canDisable: enabledStates.contains(true))
     }
 
-    /// Whether the list is narrowed by a search, i.e. the bulk actions do not
-    /// cover every item. Matches the trimming the sheets' filters do.
+    /// Whether the list is narrowed by a search, i.e. the bulk actions do not cover every item.
     static func isFiltered(_ query: String) -> Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 // END SessionBulkToggleRules
 
-/// Enable All and Disable All as two fixed buttons, instead of one button
-/// whose title flipped with the current state. They sit in the list's section
-/// header rather than the toolbar because iOS hides the navigation bar while
-/// the search field is active, which made a toolbar button unreachable exactly
-/// when the list was filtered. Both act on what the list shows; a button that
-/// would change nothing is disabled rather than hidden so the pair stays put.
+/// Enable All and Disable All as two fixed buttons, instead of one button whose title flipped with the
+/// current state.
 struct SessionBulkToggleHeader: View {
     let availability: SessionBulkToggleRules.Availability
     let apply: (Bool) -> Void
@@ -50,7 +41,6 @@ struct SessionBulkToggleHeader: View {
             Button(AppLocalized("Disable All")) { apply(false) }
                 .disabled(!availability.canDisable)
         }
-        // Borderless so each button keeps its own hit area inside the list.
         .buttonStyle(.borderless)
         .font(.subheadline)
         .textCase(nil)
@@ -72,8 +62,7 @@ struct SessionOverrideListFooter: View {
     }
 }
 
-/// Shown when nothing is configured at all: says so and points to where items
-/// are added. Mirrors Android's EmptySkillsCard / EmptyMcpsCard.
+/// Shown when nothing is configured at all: says so and points to where items are added.
 struct SessionOverrideEmptyCard: View {
     let systemImage: String
     let title: String

@@ -1,13 +1,6 @@
 //
 //  ChatStore+Helpers.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, small helpers shared by the other ChatStore files: next sort
-//  order, touching a session's updated_at, optional text binding, file
-//  extension for a MIME type. Kept out of the actor body so calls to them stay
-//  direct, as they were while they were private.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -36,10 +29,6 @@ extension ChatStore {
     }
 
     func touchSession(_ sessionId: String) {
-        // PER-SESSION: bumps updated_at only. This is the single hottest
-        // invalidation on the agent path (every message write touches its
-        // session), and the reordering it causes is precisely what the patch's
-        // re-sort handles.
         invalidateSessionListCache(sessionId: sessionId)
         let sql = "UPDATE sessions SET updated_at = ? WHERE id = ?"
         var stmt: OpaquePointer?

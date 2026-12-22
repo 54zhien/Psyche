@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-stop-confirm] The composer's stop button asks "Stop this task?" before
-// stopping a running task, behind Settings > Appearance > Confirm Before
-// Stopping (default ON). Users kept hitting it by accident one-handed and lost
-// long runs.
-//
-//   [1] policy: confirm only from the busy stop button, setting OFF stops at
-//       once, the scheduled-tasks warning still wins
-//   [2] a dialog whose turn ended (even if a queued turn now runs) never stops
-//   [3] source guards: the dialog lives on the composer stop button only;
-//       programmatic cancels (debug RPC, New Chat's own alert) stay direct;
-//       setting defaults ON in both places with one key; strings localized
-//
-// Run: swift StopConfirmTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -83,7 +70,6 @@ if cc != 0 { print(ccOut) } else {
 }
 
 print("[3] source guards")
-// The decision sits inside the busy stop-button branch only.
 let stopBranch = between(button, "} else if isBusy && !canSend {", "// Typing while a sub agent runs") ?? ""
 check("confirmation is decided inside the busy stop branch", stopBranch.contains("StopConfirmPolicy.onTap("))
 check("the dialog is attached in that branch", stopBranch.contains(".alert(AppLocalized(\"Stop this task?\"), isPresented: $showStopConfirm)"))
@@ -96,7 +82,6 @@ check("busy branches stay inside body (other suites anchor there)", button.conta
 check("dialog closes when its turn ends (publisher, not onChange)",
       button.contains(".onReceive(vm.$isProcessing)") && button.contains("processingEndCount &+= 1"))
 check("dialog closes when the conversation goes idle", button.contains(".onChange(of: isBusy)") && button.contains("showStopConfirm = false"))
-// [T-stop-mode-longpress] Default flipped to OFF (stop at once), one constant for every reader.
 check("default is OFF (stop immediately)", button.contains("static let defaultValue = false"))
 check("button reads the setting with the shared default",
       button.contains("@AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue"))
@@ -118,7 +103,6 @@ check("settings toggle, same key, shared default",
       settings.contains("@AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue")
       && settings.contains("Toggle(AppLocalized(\"Confirm Before Stopping\"), isOn: $confirmBeforeStopping)"))
 
-// Programmatic stops bypass the dialog: they call the VM directly.
 let rpc = source("Debug/DebugRPCProviderChat.swift")
 check("debug RPC cancel still calls stopByUser directly", rpc.contains("cachedVM?.stopByUser()") && !rpc.contains("StopConfirmPolicy"))
 let chatView = source("Views/Chat/AIChatView/AIChatView.swift")

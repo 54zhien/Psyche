@@ -1,16 +1,6 @@
 //
 //  BotRoutineTools.swift
-//  Psyche - routine tool catalog & pure JSON-in/text-out handlers (Agent/Bots)
-//
-//  Tool names (Psyche namespace):
-//    routine_create  routine_list   routine_update  routine_pause
-//    routine_resume  routine_run    routine_remove  routine_undo
-//    routine_runs
-//  The catalog also publishes metadata for the proactivity tools
-//  (`offer_check_in`, `read_bot_findings`, `update_plan`).
-//
-//  Handlers are Foundation-only and drive `BotRoutineEngine`; the app maps
-//  `BotRoutineToolCatalog.specs` to `AgentToolDefinition` (see the handoff report).
+//  Psyche
 //
 
 import Foundation

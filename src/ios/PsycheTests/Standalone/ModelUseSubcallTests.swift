@@ -1,19 +1,7 @@
-// [T26] psyche-model-use sub-calls (iOS half): no identity-asserting default
-// persona when --system is absent, --system-file and --prompt-file share one
-// path resolver, input_audio blocks survive serialization into BOTH the Chat
-// Completions and Responses bodies, and an audio_output (TTS) model gets no
-// thinking config and no system instruction on the Gemini path.
 //
-// Issues: Psyche#103/#104/#105 (sub-model answered "I am Psyche" — the same
-// bug reported three times), #107/#108 (--system-file path resolution),
-// #67 (input_audio silently dropped), #135, #280, #226 (Gemini TTS 400 on
-// thinking / system instruction).
+//  ModelUseSubcallTests.swift
+//  Psyche
 //
-// Standalone (`swift ModelUseSubcallTests.swift`): deps/libs/libish_emu.a is
-// device-only arm64, so the app cannot link for a simulator and an XCTest
-// bundle has nowhere to run. Sections [1]-[4] port the CLI (ModelUseOffload.m)
-// and the request builders verbatim (file:line cited); section [5] re-reads
-// the shipping sources so the ports cannot drift.
 
 import Foundation
 
@@ -29,7 +17,6 @@ func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
 // MARK: - Ported: the CLI's system-prompt decision (ModelUseOffload.m:259-261, 276-300, 382-405)
 
 /// The default the CLI injects when neither --system nor --system-file was passed.
-/// Verbatim from ModelUseOffload.m:400-404.
 let defaultCallingContext =
     "You are being invoked as a sub-agent inside an app called Psyche. "
     + "This is the calling environment, not your identity — keep your own "
@@ -37,20 +24,19 @@ let defaultCallingContext =
     + "by the parent agent loop: answer the request directly and concisely, "
     + "without restating it or adding extra meta-commentary."
 
-/// The pre-[T-modeluse-identity-pollution] wording, kept so the test shows a difference.
+/// The pre- wording, kept so the test shows a difference.
 let preFixDefault = "You are Psyche, an on-device AI assistant running on iOS."
 
 struct CLIArgs {
-    var system: String? = nil          // --system
-    var systemFile: String? = nil      // --system-file
-    var promptFile: String? = nil      // --prompt-file
+    var system: String? = nil
+    var systemFile: String? = nil
+    var promptFile: String? = nil
 }
 
 enum CLIError: Error, Equatable { case systemFileNotFound(String); case promptFileNotFound(String) }
 
-/// Port of the --system / --system-file / default sequence. `files` stands in
-/// for the filesystem (host path → contents) and `resolve` for
-/// noff_resolve_existing_input_path.
+/// Port of the --system / --system-file / default sequence. `files` stands in for the filesystem (host
+/// path → contents) and `resolve` for noff_resolve_existing_input_path.
 func resolveSystemPrompt(_ args: CLIArgs, files: [String: String],
                          resolve: (String) -> String?) throws -> (prompt: String?, injected: Bool) {
     var systemPrompt = args.system
@@ -89,8 +75,8 @@ struct FakeFS {
         return dataRoot + "/" + relative
     }
 
-    /// noff_resolve_existing_input_path (ModelUseOffload.m:183) — the ONE
-    /// resolver --system-file, --prompt-file and --input all go through.
+    /// noff_resolve_existing_input_path (ModelUseOffload.m:183) - the ONE resolver --system-file,
+    /// --prompt-file and --input all go through.
     func resolveExistingInputPath(_ path: String) -> String? {
         if path.isEmpty { return nil }
         if path.hasPrefix("/var/psyche/") || path.hasPrefix("/home/") || path.hasPrefix("/tmp/") {
@@ -111,7 +97,7 @@ struct LLMMessage { var role: String; var content: String; var audios: [AudioAtt
 
 enum InputError: Error, Equatable { case invalid(String) }
 
-/// ModelUseOffloadBridge.parseOpenAIMessages — the input_audio branch (lines 1070-1096).
+/// ModelUseOffloadBridge.parseOpenAIMessages - the input_audio branch (lines 1070-1096).
 func parseOpenAIMessages(_ json: String) throws -> [LLMMessage] {
     guard let d = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
@@ -179,7 +165,7 @@ func responsesAPIMessageDict(_ msg: LLMMessage) -> [String: Any] {
     return ["role": msg.role, "content": parts]
 }
 
-/// OpenAIProvider.swift:1113-1121 — chat/completions body's system handling.
+/// OpenAIProvider.swift:1113-1121 - chat/completions body's system handling.
 func chatCompletionsBody(model: String, messages: [[String: Any]], systemPrompt: String?) -> [String: Any] {
     var allMessages = messages
     if let sys = systemPrompt, !sys.isEmpty {
@@ -188,7 +174,7 @@ func chatCompletionsBody(model: String, messages: [[String: Any]], systemPrompt:
     return ["model": model, "messages": allMessages]
 }
 
-/// OpenAIProvider.swift:1267-1269 — Responses body's system handling.
+/// OpenAIProvider.swift:1267-1269 - Responses body's system handling.
 func responsesBody(model: String, input: [[String: Any]], systemPrompt: String?) -> [String: Any] {
     var body: [String: Any] = ["model": model, "input": input]
     if let sys = systemPrompt, !sys.isEmpty { body["instructions"] = sys }
@@ -197,7 +183,7 @@ func responsesBody(model: String, input: [[String: Any]], systemPrompt: String?)
 
 // MARK: - Ported: Gemini audio_output path
 
-/// ThinkingRuleResolver.geminiThinkingConfig (ThinkingRuleResolver.swift:711-731) — the
+/// ThinkingRuleResolver.geminiThinkingConfig (ThinkingRuleResolver.swift:711-731) - the
 /// specialized-suffix short-circuit, plus the gemini-3 family branch it must beat.
 func geminiThinkingConfig(modelId: String, levelEnabled: Bool) -> [String: Any] {
     let id = modelId.lowercased()
@@ -208,8 +194,8 @@ func geminiThinkingConfig(modelId: String, levelEnabled: Bool) -> [String: Any] 
     return [:]
 }
 
-/// GeminiProvider.buildBody (GeminiProvider.swift:308-310, 360-378) — the parts
-/// that depend on the audio_output modality.
+/// GeminiProvider.buildBody (GeminiProvider.swift:308-310, 360-378) - the parts that depend on the
+/// audio_output modality.
 func geminiBody(modelId: String, audioOutput: Bool, systemPrompt: String?, levelEnabled: Bool) -> [String: Any] {
     var body: [String: Any] = [:]
     let rejectsSystemInstruction = audioOutput
@@ -241,7 +227,6 @@ do {
     check("the default says it is NOT the model's identity", r.prompt!.contains("not your identity"))
     check("PRE-FIX: the old default was a bare identity assertion", preFixDefault.hasPrefix("You are Psyche"))
 
-    // Explicit empty --system is preserved: no default, and the body carries no system field.
     let empty = try! resolveSystemPrompt(CLIArgs(system: ""), files: [:], resolve: { _ in nil })
     check("--system \"\" is preserved (no default)", !empty.injected && empty.prompt == "")
     let chat = chatCompletionsBody(model: "m", messages: [["role": "user", "content": "hi"]], systemPrompt: empty.prompt)
@@ -250,7 +235,6 @@ do {
     let resp = responsesBody(model: "m", input: [], systemPrompt: empty.prompt)
     check("--system \"\" → responses body has no instructions", resp["instructions"] == nil)
 
-    // Explicit --system wins over --system-file (the file is not even resolved).
     var resolved = false
     let both = try! resolveSystemPrompt(CLIArgs(system: "be terse", systemFile: "/var/psyche/workspace/s.md"),
                                         files: [:], resolve: { _ in resolved = true; return nil })
@@ -258,7 +242,6 @@ do {
     check("…and --system-file is not resolved at all", resolved, false)
     check("an explicit system is never flagged as injected", both.injected, false)
 
-    // A system role inside the input JSON is ignored: --system is the only channel.
     let msgs = try! parseOpenAIMessages(#"{"messages":[{"role":"system","content":"You are Psyche"},{"role":"user","content":"hi"}]}"#)
     check("a system message in --input JSON is dropped (system only via --system)",
           msgs.map(\.role) == ["user"])
@@ -281,18 +264,15 @@ do {
     check("same directory in, same directory out (one resolver for both flags)",
           (sysHost! as NSString).deletingLastPathComponent == (promptHost! as NSString).deletingLastPathComponent)
 
-    // Through the CLI port: the system file's CONTENTS become the prompt.
     let files = [sysHost!: "# persona from file"]
     let r = try! resolveSystemPrompt(CLIArgs(systemFile: sysGuest), files: files, resolve: fs.resolveExistingInputPath)
     checkEq("--system-file contents are used verbatim", r.prompt, "# persona from file")
     check("…and nothing is injected", r.injected, false)
 
-    // A host-side path (already translated by exec_handler) passes through unchanged.
     let host = "/var/mobile/Containers/Data/Application/APP/Documents/attach/host.md"
     checkEq("an already-host path is returned literally", fs.resolveExistingInputPath(host), host)
     checkEq("noff_resolve_host_path is idempotent for sandbox paths", fs.resolveHostPath(host), host)
 
-    // GH#108: a missing file is reported with the FULL path the caller typed.
     do {
         _ = try resolveSystemPrompt(CLIArgs(systemFile: "/var/psyche/workspace/missing/s.txt"), files: [:], resolve: fs.resolveExistingInputPath)
         check("missing system file throws", false)
@@ -338,14 +318,12 @@ do {
     check("responses text part is `input_text`",
           contentParts(resp).contains { ($0["type"] as? String) == "input_text" })
 
-    // Audio-only (no text) still produces a part list, not an empty string body.
     let audioOnly = try! parseOpenAIMessages(#"{"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"\#(wav)"}}]}]}"#)
     checkEq("audio-only message is kept (no text needed)", audioOnly.count, 1)
     checkEq("format defaults to wav", audioOnly[0].audios.first?.format, "wav")
     check("audio-only chat dict has no empty text part",
           !contentParts(openAIMessageDict(audioOnly[0])).contains { ($0["type"] as? String) == "text" })
 
-    // Malformed blocks are a hard error, not a silent drop (the GH#67 regression).
     do {
         _ = try parseOpenAIMessages(#"{"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"format":"wav"}}]}]}"#)
         check("malformed input_audio throws", false)
@@ -371,12 +349,10 @@ do {
     check("no thinkingConfig for a -tts model", cfg["thinkingConfig"] == nil)
     check("no systemInstruction for an audio_output model (400 otherwise)", tts["systemInstruction"] == nil)
 
-    // The #226 failure: the family rule matched "gemini-3" first and sent thinkingLevel.
     let pre = geminiThinkingConfig(modelId: "gemini-3.1-flash-tts-preview", levelEnabled: true)
     check("even an explicitly enabled level cannot reintroduce thinking on a TTS id", pre.isEmpty)
     check("the suffix rule also matches a mid-id `-tts-`", geminiThinkingConfig(modelId: "gemini-2.5-pro-preview-tts", levelEnabled: false).isEmpty)
 
-    // Control: a text model on the same family keeps both.
     let text = geminiBody(modelId: "gemini-3.1-flash", audioOutput: false,
                           systemPrompt: defaultCallingContext, levelEnabled: false)
     check("a text model keeps systemInstruction", text["systemInstruction"] != nil)

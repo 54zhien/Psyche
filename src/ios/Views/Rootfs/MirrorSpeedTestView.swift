@@ -1,8 +1,6 @@
 //
 //  MirrorSpeedTestView.swift
-//  PsycheApp
-//
-//  Auto-detect fastest mirrors for Alpine APK, Python pip, and Node.js npm.
+//  Psyche
 //
 
 import SwiftUI
@@ -49,12 +47,12 @@ enum MirrorCategory: String, CaseIterable, Identifiable {
 }
 
 struct MirrorEntry: Identifiable, Hashable {
-    let id: String          // unique key e.g. "alpine.tuna"
+    let id: String
     let name: String
-    let baseURL: String     // e.g. "https://mirrors.tuna.tsinghua.edu.cn/alpine/"
-    let testURL: String     // full URL for HEAD request
+    let baseURL: String
+    let testURL: String
     let category: MirrorCategory
-    let region: String      // "China", "Europe", "Asia", "Global"
+    let region: String
     let isOfficial: Bool
 
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -64,7 +62,7 @@ struct MirrorEntry: Identifiable, Hashable {
 struct MirrorTestResult: Identifiable {
     let id = UUID()
     let mirror: MirrorEntry
-    let latencyMs: Int?     // nil = failed/timeout
+    let latencyMs: Int?
     let error: String?
 
     var isSuccess: Bool { latencyMs != nil }
@@ -140,14 +138,12 @@ private let logger = AppLogger(category: "MirrorSpeedTest")
 final class MirrorSpeedTestViewModel: ObservableObject {
     static let shared = MirrorSpeedTestViewModel()
 
-    // In-memory test results (not persisted)
     @Published var results: [MirrorCategory: [MirrorTestResult]] = [:]
     @Published var isTesting = false
     @Published var testProgress: Double = 0
 
-    // Persisted selections
-    @Published var selectedMirrorId: [MirrorCategory: String] = [:]   // category → mirror.id
-    @Published var useCustomMirror: [MirrorCategory: Bool] = [:]      // category → enabled
+    @Published var selectedMirrorId: [MirrorCategory: String] = [:]
+    @Published var useCustomMirror: [MirrorCategory: Bool] = [:]
 
     private var testTask: Task<Void, Never>?
 
@@ -180,8 +176,6 @@ final class MirrorSpeedTestViewModel: ObservableObject {
     // MARK: - Auto-Detect on First Use
 
     /// Run mirror speed test once after a fresh rootfs install, pick the fastest, and apply.
-    /// Triggers when `rootfs.freshInstall` flag is set (by RootfsManager.installIfNeeded).
-    /// Safe to call multiple times — only fires once per fresh install.
     func autoDetectOnceIfNeeded() {
         let ud = UserDefaults.standard
         guard ud.bool(forKey: "rootfs.freshInstall") else { return }
@@ -189,14 +183,11 @@ final class MirrorSpeedTestViewModel: ObservableObject {
         logger.info("Fresh rootfs detected — running auto mirror detection")
 
         Task {
-            // Reuse the normal test flow
             await runAllTestsAndWait()
 
-            // Enable custom mirror and apply for every category that got a successful result
             for cat in MirrorCategory.allCases {
                 guard let fastest = results[cat]?.first(where: { $0.isSuccess }),
                       !fastest.mirror.isOfficial else { continue }
-                // Only apply if the fastest is NOT the official — otherwise no benefit
                 selectedMirrorId[cat] = fastest.mirror.id
                 useCustomMirror[cat] = true
                 persistSelection(for: cat)
@@ -210,9 +201,7 @@ final class MirrorSpeedTestViewModel: ObservableObject {
     private func runAllTestsAndWait() async {
         await withCheckedContinuation { continuation in
             runAllTests()
-            // Observe isTesting to know when done
             Task {
-                // Wait for the test task to finish
                 await testTask?.value
                 continuation.resume()
             }
@@ -252,7 +241,6 @@ final class MirrorSpeedTestViewModel: ObservableObject {
                 return
             }
 
-            // Sort: successful by latency, then failed at end
             for (cat, list) in categoryResults {
                 categoryResults[cat] = list.sorted {
                     switch ($0.latencyMs, $1.latencyMs) {
@@ -266,7 +254,6 @@ final class MirrorSpeedTestViewModel: ObservableObject {
 
             results = categoryResults
 
-            // Auto-select fastest for categories without prior selection
             for cat in MirrorCategory.allCases {
                 if selectedMirrorId[cat] == nil,
                    let fastest = categoryResults[cat]?.first(where: { $0.isSuccess }) {
@@ -365,7 +352,7 @@ final class MirrorSpeedTestViewModel: ObservableObject {
         }
     }
 
-    /// Apply selected mirror to the rootfs config file. Backs up original as .bak first.
+    /// Apply selected mirror to the rootfs config file.
     func applyMirror(for category: MirrorCategory) {
         guard let mirrorId = selectedMirrorId[category],
               let mirror = MirrorEntry.allMirrors.first(where: { $0.id == mirrorId }) else { return }
@@ -376,7 +363,6 @@ final class MirrorSpeedTestViewModel: ObservableObject {
 
         let fm = FileManager.default
 
-        // Backup original if .bak doesn't exist yet
         if !fm.fileExists(atPath: bakURL.path), fm.fileExists(atPath: configURL.path) {
             do {
                 try fm.copyItem(at: configURL, to: bakURL)
@@ -386,7 +372,6 @@ final class MirrorSpeedTestViewModel: ObservableObject {
             }
         }
 
-        // Write new config
         let content: String
         switch category {
         case .alpine:
@@ -545,7 +530,7 @@ struct MirrorsSectionView: View {
     }
 }
 
-/// Detail view for a single mirror category — shows all test results, allows selection.
+/// Detail view for a single mirror category - shows all test results, allows selection.
 struct MirrorCategoryDetailView: View {
     let category: MirrorCategory
     @ObservedObject private var vm = MirrorSpeedTestViewModel.shared
@@ -590,7 +575,6 @@ struct MirrorCategoryDetailView: View {
 
             Section {
                 if sortedResults.isEmpty {
-                    // Show all mirrors for this category (no test results yet)
                     ForEach(MirrorEntry.mirrors(for: category), id: \.id) { mirror in
                         Button {
                             vm.selectMirror(mirror)

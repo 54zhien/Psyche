@@ -1,18 +1,6 @@
 //
 //  BotPausePolicy.swift
-//  Psyche - per-Bot pause state and gates
-//
-//  Foundation-only pure policy mirroring upstream docs/pausing-bots.md:
-//  a paused Bot takes no new work:
-//  - routines/webhooks are skipped quietly;
-//  - a room skips the paused member and continues for everyone else;
-//  - a direct message is refused with a line explaining it is paused and how
-//    to resume;
-//  - a handoff is told the Bot is paused;
-//  - API/headless callers get 409 `bot_held`;
-//  - running conversations/routines stop immediately when pause begins;
-//  - conversations, memory, settings, and routines are retained; resuming
-//    makes the Bot pick up again.
+//  Psyche
 //
 
 import Foundation
@@ -76,7 +64,6 @@ enum BotPausePolicy {
     }
 
     /// Idempotently pauses a profile, preserving the original pause timestamp.
-    /// Returns true when this call actually changed the profile.
     @discardableResult
     static func pause(_ profile: inout BotProfile, at date: Date = Date()) -> Bool {
         guard profile.pausedAt == nil else { return false }
@@ -84,7 +71,7 @@ enum BotPausePolicy {
         return true
     }
 
-    /// Clears the pause timestamp. Returns true when the profile was paused.
+    /// Clears the pause timestamp.
     @discardableResult
     static func resume(_ profile: inout BotProfile) -> Bool {
         guard profile.pausedAt != nil else { return false }
@@ -92,8 +79,7 @@ enum BotPausePolicy {
         return true
     }
 
-    /// Value for a toggle/edit path: pausing keeps an existing pause date;
-    /// resuming always clears it.
+    /// Value for a toggle/edit path: pausing keeps an existing pause date; resuming always clears it.
     static func pausedAt(
         afterSetting paused: Bool,
         existing: Date?,
@@ -103,7 +89,7 @@ enum BotPausePolicy {
         return nil
     }
 
-    /// Assigning a pause must stop running work immediately. Resuming does not.
+    /// Assigning a pause must stop running work immediately.
     static func shouldStopRunningWork(wasPaused: Bool, isPaused: Bool) -> Bool {
         !wasPaused && isPaused
     }
@@ -144,8 +130,7 @@ enum BotPausePolicy {
         evaluate(.api, profile: profile)
     }
 
-    /// User-facing text for a refused direct message or handoff; nil when the
-    /// gate allowed the action.
+    /// User-facing text for a refused direct message or handoff; nil when the gate allowed the action.
     static func refusalMessage(for decision: BotPauseDecision, gate: BotPauseGate) -> String? {
         guard case .refused = decision else { return nil }
         switch gate {

@@ -1,23 +1,4 @@
 #!/usr/bin/env swift
-// [T-restore-result-severity] The restore result screen showed "files not in
-// the backup" lines in red (missingBlobs) or grey (size-capped), with wording
-// that ended "— the backup is incomplete". Users whose restore had actually
-// SUCCEEDED read the red as a crash or data corruption.
-//
-// Product decision: two tiers, told apart by colour AND icon.
-//   • red, no icon  — `failed`: the category's restore itself failed;
-//   • orange + ⚠️   — sizeSkippedInPackage, notDownloadedInPackage,
-//                     missingBlobs, rolledBack: the restore worked, some files
-//                     were never in the package.
-//
-// Two things this pins that are easy to regress:
-//   * the ⚠️ is an `Image`, not a character in the string — every one of these
-//     lines is a localized key with 17–18 translations, and prefixing the key
-//     would orphan them all and drop every locale back to English;
-//   * missingBlobs is still SURFACED (review S7 made it visible after it used
-//     to be swallowed as a clean success) — only its tier changed.
-//
-// Run: swift RestoreResultSeverityTests.swift
 import Foundation
 
 var failures = 0
@@ -55,8 +36,6 @@ do {
     check("the failed line is still red",
           report.contains("Text(\"\\(displayNameRaw(c.category)): \\(failed)\")")
           && report.contains(".foregroundStyle(.red)"))
-    // Exactly one red in the section — the failure line. Anything else red is
-    // the regression this change exists to remove.
     check("…and it is the ONLY red in the result section",
           report.components(separatedBy: ".foregroundStyle(.red)").count - 1 == 1)
 }
@@ -70,7 +49,6 @@ do {
         "Rolled back: ",
     ]
     for l in lines {
-        // Each must sit inside a restoreNotice(...) call on its own line.
         let wrapped = report.components(separatedBy: "\n").contains {
             $0.contains("restoreNotice(Text(") && $0.contains(l)
         }
@@ -85,8 +63,6 @@ do {
     check("the helper exists", view.contains("private func restoreNotice(_ text: Text) -> some View {"))
     check("…orange", view.contains(".foregroundStyle(.orange)"))
     check("…with a warning-triangle Image", view.contains("PsycheIconView(systemName: \"exclamationmark.triangle.fill\")"))
-    // The ⚠️ must NOT be baked into any localized key — that orphans 17–18
-    // translations per line.
     check("no ⚠️ character inside the view's string literals", !view.contains("⚠️"))
 }
 
@@ -107,8 +83,6 @@ do {
        let entry = strings[newKey] as? [String: Any],
        let locs = entry["localizations"] as? [String: Any] {
         check("…with at least 17 locales (was 18 on the old key)", locs.count >= 17)
-        // Every translation must keep its format specifiers, or it crashes or
-        // prints garbage at runtime.
         var allSpecifiersKept = true
         for (loc, v) in locs {
             let s = ((v as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String ?? ""
@@ -119,8 +93,6 @@ do {
     } else {
         check("catalog parsed", false)
     }
-    // The three keys whose text did not change must keep their translations —
-    // which is why the ⚠️ is an Image, not a prefix.
     for k in ["%@: %lld file(s) weren't in the backup (size limit)",
               "%@: %lld file(s) weren't in the backup (not downloaded from iCloud on the source device)",
               "Rolled back: %@"] {

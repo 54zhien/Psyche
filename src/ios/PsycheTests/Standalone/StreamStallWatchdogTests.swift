@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-stream-watchdog-single-timer] Tests for StreamStallWatchdog, the per-stream
-// stall watchdog in Agent/Chat/AIChatViewModel+SSEStream.swift.
-//
-// The SSE loop used to race every event against a fresh 120s Task.sleep; a
-// TestFlight build on iOS 27.0.1 crashed inside that sleep's dispatch_after
-// ("BUG IN CLIENT OF LIBDISPATCH: Setting interval to 0"). The watchdog replaces
-// it with one tick task per stream and a timer-free racer. This compiles the
-// SHIPPING class and checks:
-//   [1] an event that wins releases the racer (no hang, no throw)
-//   [2] a cancel that lands before the continuation is stored still resumes it
-//   [3] fire() throws into the waiting racer, and into any later wait
-//   [4] waitStart is only set while the loop waits (processing is not stall time)
-//   [5] source guards: the loop no longer sleeps per event; one tick per stream
-//
-// Run: swift StreamStallWatchdogTests.swift
 import Foundation
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

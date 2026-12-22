@@ -1,12 +1,6 @@
 //
 //  ChatStore+Bots.swift
-//  Psyche - bot persistence (Agent/Chat)
-//
-//  ChatStore, first-class Bots: profile CRUD (list / get / upsert / pin /
-//  touch / delete), active-session wiring, and the continuous segment
-//  sessions a Bot's /new-part creates.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -20,8 +14,7 @@ private let logger = AppLogger(category: "ChatStore")
 extension ChatStore {
     // MARK: - Bot profile reads
 
-    /// Every Bot: Main Bot first, then pinned (newest pin first), then most
-    /// recently updated. Mirrors the ordering of the `bots` index.
+    /// Every Bot: Main Bot first, then pinned (newest pin first), then most recently updated.
     func listBots() -> [BotProfile] {
         let sql = """
             SELECT id, name, accent_hex, role_summary, is_main, is_private,
@@ -72,14 +65,10 @@ extension ChatStore {
         return bot
     }
 
-    /// Decode one row of the 16-column SELECT above. JSON columns degrade to
-    /// their documented defaults (`.localIOS` / `.default`) instead of
-    /// dropping the whole Bot — a corrupt policy blob must not hide the row.
+    /// Decode one row of the 16-column SELECT above.
     private func decodeBotRow(_ stmt: OpaquePointer?) -> BotProfile? {
         guard let stmt else { return nil }
         let id = Self.colText(stmt, 0)
-        // Same guard as listSessions / listFolders: a row with no primary key
-        // cannot be opened, updated, or deleted by id.
         guard !id.isEmpty else { return nil }
 
         let executionTarget: BotExecutionTarget
@@ -145,8 +134,8 @@ extension ChatStore {
 
     // MARK: - Bot profile writes
 
-    /// Insert or replace one Bot. `created_at` is preserved on conflict: the
-    /// profile's creation time is identity, not a field an update rewrites.
+    /// Insert or replace one Bot. `created_at` is preserved on conflict: the profile's creation time is
+    /// identity, not a field an update rewrites.
     @discardableResult
     func upsertBot(_ bot: BotProfile) -> Bool {
         let executionTargetJSON = Self.encodeBotJSON(bot.executionTarget)
@@ -241,8 +230,7 @@ extension ChatStore {
         return succeeded
     }
 
-    /// Point a Bot at its current live segment. Does not touch the session
-    /// list cache: the pointer is Bot metadata, not a `sessions` row.
+    /// Point a Bot at its current live segment.
     func updateBotActiveSession(botId: String, sessionId: String?, updatedAt: Date = Date()) {
         let sql = "UPDATE bots SET active_session_id = ?, updated_at = ? WHERE id = ?"
         var stmt: OpaquePointer?
@@ -282,17 +270,13 @@ extension ChatStore {
         sqlite3_finalize(stmt)
     }
 
-    /// Delete a Bot. The Main Bot (by stable id OR by the stored `is_main`
-    /// flag) is never deletable. `deleteSessions` decides whether its segment
-    /// sessions go with it or are merely unbound from the Bot.
+    /// Delete a Bot.
     func deleteBot(_ botId: String, deleteSessions: Bool) {
         guard botId != BotProfile.defaultMainId else { return }
         guard !botIsMain(botId) else { return }
 
         exec("SAVEPOINT delete_bot")
         if deleteSessions {
-            // Full funnel per session: child cascade, cloud tombstone, local
-            // rows, recent-delete guard — same as deleting from the sidebar.
             for sessionId in botSessionIds(botId) {
                 deleteSession(sessionId)
             }
@@ -304,7 +288,6 @@ extension ChatStore {
                 sqlite3_step(stmt)
             }
             sqlite3_finalize(stmt)
-            // FULL: the rows' bot/archive fields all changed at once.
             invalidateSessionListCache()
         }
 
@@ -320,9 +303,7 @@ extension ChatStore {
 
     // MARK: - Bot segments
 
-    /// All segments of a Bot, newest segment first. Reads `sessions` directly
-    /// (preview_text is the last-message proxy) instead of the sidebar's
-    /// 4-subquery list SQL — this is a per-Bot small query, not a main list.
+    /// All segments of a Bot, newest segment first.
     func listBotSegments(botId: String) -> [ChatSession] {
         let sql = """
             SELECT s.id, s.title, s.model_id, s.created_at, s.updated_at, s.category, s.source,
@@ -342,8 +323,6 @@ extension ChatStore {
                 guard !id.isEmpty else { continue }
                 let pinnedAt: Date? = sqlite3_column_type(stmt, 7) != SQLITE_NULL
                     ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7)) : nil
-                // preview_text's empty-string sentinel (computed, nothing
-                // displayable) surfaces as nil, exactly like the sidebar.
                 let storedPreview = Self.colTextOpt(stmt, 9)
                 let lastMessage = (storedPreview?.isEmpty ?? true) ? nil : storedPreview
 
@@ -369,10 +348,8 @@ extension ChatStore {
         return segments
     }
 
-    /// Create the next continuous segment (Part N) for a Bot: archive every
-    /// open segment, allocate `MAX(segment_index) + 1`, insert the session,
-    /// and re-point the Bot's active session at it. One savepoint so a Bot
-    /// never ends up with zero open segments because a later step failed.
+    /// Create the next continuous segment (Part N) for a Bot: archive every open segment, allocate
+    /// `MAX(segment_index) + 1`, insert the session, and re-point the Bot's active session at it.
     @discardableResult
     func createBotSegment(botId: String, modelId: String, title: String? = nil) -> ChatSession {
         exec("SAVEPOINT create_bot_segment")
@@ -387,7 +364,6 @@ extension ChatStore {
             isArchivedSegment: false
         )
         updateBotActiveSession(botId: botId, sessionId: newSession.id, updatedAt: newSession.updatedAt)
-        // FULL: the archive UPDATE above changed rows the sidebar may show.
         invalidateSessionListCache()
         exec("RELEASE create_bot_segment")
         return newSession
@@ -399,9 +375,7 @@ extension ChatStore {
         return includeArchived ? all : all.filter { !$0.isArchivedBotSegment }
     }
 
-    /// The session a Bot's next message should land in, creating Part 1 when
-    /// the Bot has none. Repairs a dangling / archived `active_session_id`
-    /// from the most recent non-archived segment before creating a new one.
+    /// The session a Bot's next message should land in, creating Part 1 when the Bot has none.
     func ensureActiveSession(forBot botId: String, defaultModelId: String, title: String? = nil) -> ChatSession {
         if let bot = getBot(botId),
            let activeId = bot.activeSessionId,
@@ -416,9 +390,8 @@ extension ChatStore {
         return createBotSegment(botId: botId, modelId: defaultModelId, title: title)
     }
 
-    /// Adopt any legacy non-child sessions (`bot_id IS NULL OR bot_id = ''`) into
-    /// the Main Bot's archive so zero orphan sessions exist while preserving all
-    /// user conversation history.
+    /// Adopt any legacy non-child sessions (`bot_id IS NULL OR bot_id = ''`) into the Main Bot's archive so
+    /// zero orphan sessions exist while preserving all user conversation history.
     @discardableResult
     func adoptOrphanSessionsIntoMainBot(mainBotId: String = BotProfile.defaultMainId) -> Int {
         let sql = """
@@ -472,8 +445,8 @@ extension ChatStore {
         return ids
     }
 
-    /// `MAX(segment_index) + 1`, floored at 1 so a Bot with no segments (or a
-    /// legacy row with a NULL/0 index) starts at Part 1.
+    /// `MAX(segment_index) + 1`, floored at 1 so a Bot with no segments (or a legacy row with a NULL/0
+    /// index) starts at Part 1.
     private func nextBotSegmentIndex(botId: String) -> Int {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
@@ -497,9 +470,7 @@ extension ChatStore {
         sqlite3_finalize(stmt)
     }
 
-    /// JSON codecs for the two Bot value columns. Kept generic and local so
-    /// `BotModels.swift` stays Foundation-only and the store never needs to
-    /// know the value shapes.
+    /// JSON codecs for the two Bot value columns.
     private static func decodeBotJSON<T: Decodable>(_ type: T.Type, from json: String) -> T? {
         guard let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(type, from: data)

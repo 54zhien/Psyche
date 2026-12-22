@@ -4,8 +4,8 @@ import os.log
 
 private let logger = AppLogger(category: "ProviderMigration")
 
-/// Migrates existing provider configuration (AuthMode, API keys, OAuth state)
-/// into the new ProviderInstance / ModelEntry / ModelGroup system.
+/// Migrates existing provider configuration (AuthMode, API keys, OAuth state) into the new
+/// ProviderInstance / ModelEntry / ModelGroup system.
 @MainActor
 enum ProviderMigration {
 
@@ -35,7 +35,6 @@ enum ProviderMigration {
         for instance in store.instances where instance.credentialType == .oauth {
             switch instance.providerType {
             case .anthropic:
-                // Skip if per-instance token already exists
                 if ProviderKeychainHelper.loadOAuthToken(instanceId: instance.id, as: ClaudeTokenStorage.self) != nil {
                     continue
                 }
@@ -54,7 +53,6 @@ enum ProviderMigration {
                     GeminiOAuthManager.deleteLegacyToken()
                     logger.info("Migrated Gemini OAuth token to instance \(instance.id)")
                 }
-                // Migrate email and project ID from UserDefaults
                 if let email = UserDefaults.standard.string(forKey: GeminiOAuthManager.legacyEmailKey) {
                     ProviderKeychainHelper.saveOAuthString(email, instanceId: instance.id, account: "oauth-email")
                     UserDefaults.standard.removeObject(forKey: GeminiOAuthManager.legacyEmailKey)
@@ -75,21 +73,16 @@ enum ProviderMigration {
                 }
 
             case .antigravity:
-                // No legacy tokens to migrate for Antigravity (new provider)
                 break
             case .openRouter:
-                // No legacy tokens to migrate for OpenRouter (new provider)
                 break
             case .openAIResponses:
                 break
             case .xAI:
-                // xAI is a new provider; no legacy singleton tokens to migrate.
                 break
             case .kimiCode:
-                // Kimi is a new provider; no legacy singleton tokens to migrate.
                 break
             case .githubCopilot:
-                // [T-copilot-provider] Also new — never had a singleton token.
                 break
             case .unsupported:
                 break
@@ -107,7 +100,6 @@ enum ProviderMigration {
 
         // MARK: - Anthropic
 
-        // API Key
         if let key = readLegacyKeychain(service: "com.psyche.app.anthropic-api-key") {
             let instance = ProviderInstance(
                 label: "Anthropic API Key",
@@ -119,7 +111,6 @@ enum ProviderMigration {
                 ModelEntry(providerInstanceId: instance.id, model: $0)
             }
             config.modelEntries.append(contentsOf: entries)
-            // Save key to new keychain location
             ProviderKeychainHelper.saveAPIKey(key, instanceId: instance.id)
 
             if isLegacyActiveProvider("API Key") {
@@ -127,7 +118,6 @@ enum ProviderMigration {
             }
         }
 
-        // OAuth — check legacy singleton keychain directly
         if ClaudeOAuthManager.loadLegacyToken() != nil {
             let instance = ProviderInstance(
                 label: "Claude OAuth",
@@ -147,7 +137,6 @@ enum ProviderMigration {
 
         // MARK: - Gemini
 
-        // API Key
         if let key = readLegacyKeychain(service: "com.psyche.app.gemini-api-key") {
             let instance = ProviderInstance(
                 label: "Gemini API Key",
@@ -166,7 +155,6 @@ enum ProviderMigration {
             }
         }
 
-        // OAuth
         if GeminiOAuthManager.loadLegacyToken() != nil {
             let instance = ProviderInstance(
                 label: "Gemini OAuth",
@@ -186,7 +174,6 @@ enum ProviderMigration {
 
         // MARK: - OpenAI
 
-        // API Key
         if let key = readLegacyKeychain(service: "com.psyche.app.openai-api-key") {
             let instance = ProviderInstance(
                 label: "OpenAI API Key",
@@ -225,13 +212,10 @@ enum ProviderMigration {
 
         // MARK: - Default Group
 
-        // If we found an active provider, narrow the group to the last selected model if possible
         if !firstGroupEntryIds.isEmpty {
-            // Try to match legacy AgentModelSettings primary model IDs
             let legacySettings = Self.loadLegacyAgentModelSettings()
             let primaryIds = legacySettings.primaryModelIds
 
-            // Filter to just entries matching the legacy primary model IDs
             let matchedEntries = firstGroupEntryIds.filter { entryId in
                 primaryIds.contains(where: { entryId.hasSuffix(":\($0)") })
             }
@@ -246,7 +230,6 @@ enum ProviderMigration {
             config.modelGroups.append(defaultGroup)
             config.defaultPrimaryGroupId = defaultGroup.id
 
-            // Sub-model group from legacy settings
             let subIds = legacySettings.subModelIds.isEmpty ? legacySettings.primaryModelIds : legacySettings.subModelIds
             if subIds != primaryIds {
                 let subEntries = firstGroupEntryIds.filter { entryId in

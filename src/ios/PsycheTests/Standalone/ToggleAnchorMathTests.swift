@@ -1,26 +1,8 @@
 #!/usr/bin/env swift
-// [T-user-ask-toggle-drift] Tapping an answered user_ask card open / shut must
-// keep the card's top where it is and only move its bottom.
-//
-// Field report (screen recording, 60 fps): every expand grew the card UPWARD
-// (content below stayed, measured -6pt) and every collapse kept its top fixed
-// (content below jumped up, measured -142pt), so each expand/collapse pair
-// moved the whole list up by the card's height change. Root cause: after the
-// toggle cleared the height caches, the shrink to the estimate landed in
-// prepare() with no offset change, while the growth back to the real height
-// took MessageListLayout's visible-cell contentOffsetAdjustment (+delta).
-//
-//   [1] anchoredOffset / revealShift / skipsVisibleCompensation (shipping code,
-//       compiled standalone from MessageListLayout.swift)
-//   [2] a simulated list: N expand/collapse cycles, old rules vs new rules
-//   [3] source guards: layout skip, Coordinator anchored path, card opt-in
-//
-// Run: swift ToggleAnchorMathTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -216,7 +198,6 @@ if let r0 = v3.range(of: "func remeasureKeepingTop("),
           browse != nil && measure != nil && browse!.lowerBound < measure!.lowerBound)
     check("list: the top is restored with anchoredOffset", body.contains("ToggleAnchorMath.anchoredOffset("))
     check("list: the reveal only runs when the cell grew", body.contains("if frame.height > oldHeight + 0.5 {"))
-    // [T-user-ask-expand-anim] one pass: state flip + new height + anchored offset, animated together
     check("anim: everything runs in ONE UIView.animate (0.2 s ease-out, interruptible, no spring)",
           body.contains("UIView.animate(withDuration: duration, delay: 0,")
           && body.contains("options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction],")
@@ -226,7 +207,6 @@ if let r0 = v3.range(of: "func remeasureKeepingTop("),
           && body.contains("} else {\n                changes()\n                finish()"))
     check("anim: the cell's height goes straight to the new measure (no drop to the estimate)",
           body.contains("layout.setMeasuredHeight(fitted.size.height, at: i)"))
-    // [T-user-ask-expand-overlap] streaming: the measure must see the NEW state
     if let flip = body.range(of: "_ = request?.run()"),
        let conf = body.range(of: "self.configureCell(cell, item: item, indexPath: ip)"),
        let lay = body.range(of: "cell.contentView.layoutIfNeeded()"),

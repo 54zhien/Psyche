@@ -1,9 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Crisp visible hairline stroke and pure surface fills matching the outlined-capsule Settings design:
-/// - Light mode: pure white canvas (#FFFFFF) + pure white capsule surface (#FFFFFF) + 1pt crisp hairline stroke
-/// - Dark mode: pure black canvas (#000000) + elevated dark capsule surface (#181818) + 1pt crisp hairline stroke
+/// Crisp visible hairline stroke and pure surface fills matching the outlined-capsule Settings design.
 enum PsycheSettingsHairline {
     static let strokeColor = Color(
         uiColor: PsycheUIColors.dynamic(
@@ -33,8 +31,7 @@ enum PsycheSettingsHairline {
     static let capsuleRadius: CGFloat = 27
 }
 
-/// Whether Settings rows should render their optional leading icon. Only the Settings root opts in;
-/// secondary pages and deeper destinations inherit `false` and render clean text-first rows.
+/// Whether Settings rows should render their optional leading icon.
 private struct PsycheSettingsShowsLeadingIconsKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -46,8 +43,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Full-page ScrollView host for Nova Settings screens over a clean pure canvas (`bgCanvas`),
-/// letting hairline-outlined 27pt capsule cards stand out cleanly with zero default SwiftUI `List` chrome.
+/// Full-page ScrollView host for Nova Settings screens over a clean pure canvas (`bgCanvas`), letting
+/// hairline-outlined 27pt capsule cards stand out cleanly with zero default SwiftUI `List` chrome.
 struct PsycheSettingsScrollPage<Content: View>: View {
     var bottomInset: CGFloat = PsycheSpacing.xxxl
     @ViewBuilder let content: () -> Content
@@ -73,7 +70,8 @@ struct PsycheSettingsScrollPage<Content: View>: View {
     }
 }
 
-/// Outlined 28pt capsule card section (single-row = true full capsule pill; multi-row = capsule-ended outlined group).
+/// Outlined 28pt capsule card section (single-row = true full capsule pill; multi-row = capsule-ended
+/// outlined group).
 struct PsycheSettingsNovaSection<Content: View>: View {
     let title: LocalizedStringKey?
     let footer: LocalizedStringKey?
@@ -176,7 +174,6 @@ extension View {
 }
 
 /// Delicate 0.5pt hairline divider inside a multi-row outlined capsule section.
-/// Pass `leadingInset: 54` when rows have leading monochrome icons, or `18` when rows are text-only.
 struct PsycheSettingsNovaDivider: View {
     var leadingInset: CGFloat = 0
 
@@ -190,7 +187,6 @@ struct PsycheSettingsNovaDivider: View {
 }
 
 /// Outlined-capsule Settings navigation row (56pt single-line, 70pt with subtitle).
-/// Uses clean monochrome line icons (no colored square/circle background boxes) and a subtle disclosure chevron.
 struct PsycheSettingsNovaNavRow<Destination: View, Trailing: View>: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey?
@@ -392,7 +388,8 @@ struct PsycheSettingsNovaToggleRow: View {
     }
 }
 
-/// Shared layout body for outlined-capsule settings rows (monochrome line icon, airy 56pt/70pt row height, delicate chevron).
+/// Shared layout body for outlined-capsule settings rows (monochrome line icon, airy 56pt/70pt row
+/// height, delicate chevron).
 struct PsycheSettingsNovaRowContent<Trailing: View>: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey?
@@ -470,7 +467,8 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
     }
 }
 
-/// Compact hero account/soul row usable inside the top outlined capsule card (avatar on left, label, trailing name + chevron).
+/// Compact hero account/soul row usable inside the top outlined capsule card (avatar on left, label,
+/// trailing name + chevron).
 struct PsycheSettingsProfileCard<Avatar: View, Destination: View>: View {
     let name: String
     let subtitle: String

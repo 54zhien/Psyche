@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Lists all configured provider instances grouped by provider type.
-/// Replaces the old ProvidersView for the new multi-instance model.
 struct ProviderInstancesView: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -12,22 +11,13 @@ struct ProviderInstancesView: View {
     @State private var showImportResult = false
     @State private var forceSyncToast: String?
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
-    /// [T-provider-group-swipe-actions] Swipe-to-edit target. Value-driven so
-    /// the swipe opens the SAME detail screen the row's NavigationLink does,
-    /// rather than a second editor that could drift from it.
+    /// Swipe-to-edit target.
     @State private var editingInstanceId: String?
-    /// Swipe-to-delete target. Deletion goes through the existing confirmation
-    /// alert — a provider carries API keys and every model entry under it, so
-    /// it must never be a one-swipe irreversible act.
+    /// Swipe-to-delete target.
     @State private var pendingDeleteInstance: ProviderInstance?
 
     var body: some View {
         List {
-            // [T-mimo-shadow-voice] EVERY instance appears under its providerType
-            // section now (no voice-only exclusion) — a mixed vendor like MiMo
-            // shows its text models here AND a shadow voice row below ("dual
-            // visibility"). Pure-voice vendors (ElevenLabs etc.) still appear here
-            // too; they just have no usable text models, which is expected.
             ForEach(ProviderType.allCases, id: \.self) { type in
                 let instancesOfType = store.instances.filter { $0.providerType == type }
                 if !instancesOfType.isEmpty {
@@ -39,18 +29,7 @@ struct ProviderInstancesView: View {
                                 InstanceRow(instance: instance)
                             }
                             .psycheSettingsFlatRow()
-                            // [T-provider-group-swipe-actions] Swipe actions and
-                            // `.onMove` coexist without extra work: UIKit routes a
-                            // horizontal drag to the row's swipe actions and a
-                            // vertical one to the reorder engine, and in edit mode
-                            // the drag handles take over entirely. No custom
-                            // gesture is introduced here precisely so that
-                            // arbitration stays UIKit's.
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                // Destructive first = rightmost, the platform's
-                                // position for Delete. `allowsFullSwipe: false`
-                                // so a long swipe cannot delete a provider (and
-                                // its keys) without the confirmation below.
                                 Button(role: .destructive) {
                                     pendingDeleteInstance = instance
                                 } label: {
@@ -73,16 +52,10 @@ struct ProviderInstancesView: View {
                     }
                 }
             }
-            // [T-mimo-shadow-voice] Voice Services = a read-only SHADOW view of any
-            // instance that has audio-modality models, FOLDED by base URL so two
-            // instances on the same host show one row (shares that instance's
-            // credential/endpoint). Tapping opens the shadow detail (voice models
-            // + a "disable this voice row" toggle).
             let shadows = store.shadowVoiceProviders()
             if !shadows.isEmpty {
                 Section {
                     if store.hasFoldedShadowDuplicates() {
-                        // Non-destructive hint: same MiMo service configured twice.
                         HStack(alignment: .top, spacing: PsycheSpacing.sm) {
                             PsycheIconView(systemName: "info.circle")
                                 .foregroundStyle(PsycheColors.iconSecondary)
@@ -192,26 +165,9 @@ struct ProviderInstancesView: View {
                 break
             }
         }
-        // [T-provider-group-swipe-actions] Swipe-Edit lands on the very screen
-        // the row taps into, so there is one provider editor, not two.
-        //
-        // [T-swipe-edit-white-screen] The destination is built from the id
-        // captured at push time, NOT re-read from `editingInstanceId` inside
-        // the closure. The previous form guarded the destination with
-        // `if let id = editingInstanceId, store.instances.contains(id)`, which
-        // yielded NO content whenever that read came back empty during the
-        // swipe's retraction — pushing an opaque blank screen the user was
-        // stuck on. See SwipeEditDestination.swift for the full mechanism.
-        //
-        // The deleted-while-open case that guard was aiming at is handled by
-        // ProviderInstanceDetailView itself, which is reached the same way by
-        // the row tap and so must already tolerate a vanishing instance.
         .swipeEditDestination(item: $editingInstanceId) { id in
             ProviderInstanceDetailView(instanceId: id)
         }
-        // Same wording and same call (`store.removeInstance`) as the Delete
-        // button inside ProviderInstanceDetailView — the swipe is a shortcut to
-        // the existing flow, not a second deletion path with its own semantics.
         .alert(
             AppLocalized("Delete Provider"),
             isPresented: Binding(
@@ -256,9 +212,6 @@ struct ProviderInstancesView: View {
 
     @available(iOS 17.0, *)
     private func forceSyncProviders() async {
-        // [T-provider-forcesync-v3] markProvidersDirty now re-marks every v3
-        // instance/entry/group/rule row (not just the v2 whole-file record that
-        // v3 peers drop) and resets the pull-side full-history anchors.
         _ = await ForceSyncHelper.markProvidersDirty()
         await ForceSyncHelper.bidirectionalSync(recordTypes: [
             "ProviderConfig", "ProviderConfigV2",
@@ -272,19 +225,8 @@ struct ProviderInstancesView: View {
         }
     }
 
-    // Section .onMove hands us section-relative indices. Map them back onto the
-    // global store.instances order so the new order persists to disk and flows
-    // through to SessionModelPicker.
     private func moveInstances(in type: ProviderType, from source: IndexSet, to destination: Int) {
         let all = store.instances
-        // [T-ios-provider-reorder] The section's ForEach renders llmInstances
-        // (voice-only providers filtered OUT into their own section), so the
-        // section-relative indices from onMove address THAT list. The filter
-        // here must match exactly — including voice-only instances of the same
-        // providerType shifted every index and made drops land on the wrong
-        // element (item jumps elsewhere / bounces back).
-        // [T-mimo-shadow-voice] All instances of this type are section members
-        // now (voice-only exclusion removed) — the section renders the full list.
         let isSectionMember: (ProviderInstance) -> Bool = {
             $0.providerType == type
         }
@@ -292,8 +234,6 @@ struct ProviderInstancesView: View {
         var reorderedSectionIds = sectionIds
         reorderedSectionIds.move(fromOffsets: source, toOffset: destination)
 
-        // Rebuild global order: walk `all`, and whenever we hit a member of
-        // this section, emit the next id from the reordered section list.
         var sectionIter = reorderedSectionIds.makeIterator()
         let newGlobalIds: [String] = all.map { inst in
             isSectionMember(inst) ? (sectionIter.next() ?? inst.id) : inst.id
@@ -304,41 +244,19 @@ struct ProviderInstancesView: View {
 
 // MARK: - Instance Row
 
-/// [T-ios-provider-row-keychain-in-body] Per-row credential display state, resolved
-/// ONCE per (instance, authRevision) instead of on every SwiftUI body evaluation.
-///
-/// `isConfigured` and `credentialSummary` were each reading Keychain directly from
-/// `body`. Every `SecItemCopyMatching` is a synchronous XPC round-trip to
-/// `securityd`, so one body pass over N provider rows cost 2N blocking IPCs on the
-/// MAIN THREAD — a real user log shows 110 `caller=isConfigured` +
-/// 110 `caller=credentialSummary` reads in a single session (655 Keychain reads
-/// overall). A crash report from that same session caught the main thread parked
-/// inside `SecItemCopyMatching` under `InstanceRow.body`.
-///
-/// This is the same hazard `ProviderCredentialCache`
-/// ([T-new-session-hang-credential-cache]) already exists for; the row simply
-/// bypassed it. A separate cache is used rather than `hasAnyCredential` because
-/// the row needs strictly more than a Bool — it renders the MASKED KEY, and its
-/// OAuth notion of "authenticated" is per-provider-manager, not the router's
-/// any-credential test. Reusing `hasAnyCredential` here would silently change
-/// what the row displays.
-///
-/// Keying on `authRevision` (bumped by `notifyAuthChanged` on every credential
-/// write/delete) makes invalidation exact: the UI still updates immediately after
-/// the user adds or removes a key. The TTL is only a backstop for credential
-/// changes that happen outside the app (Keychain iCloud sync).
+/// Per-row credential display state, resolved ONCE per (instance, authRevision) instead of on every
+/// SwiftUI body evaluation.
 final class ProviderRowCredentialCache: @unchecked Sendable {
     static let shared = ProviderRowCredentialCache()
 
     struct Display {
         let isConfigured: Bool
         let summary: String
-        /// [T-oauth-keep-credentials] OAuth credential kept but its refresh was
-        /// rejected — row renders red until the user signs in again.
+        /// OAuth credential kept but its refresh was rejected - row renders red until the user signs in again.
         var needsReauth = false
     }
 
-    /// Backstop only — `authRevision` is the primary invalidation signal.
+    /// Backstop only - `authRevision` is the primary invalidation signal.
     private static let ttl: TimeInterval = 15
 
     private let lock = NSLock()
@@ -346,10 +264,7 @@ final class ProviderRowCredentialCache: @unchecked Sendable {
 
     private init() {}
 
-    /// Drop everything. Called from the SAME places that clear
-    /// `ProviderCredentialCache`, because those events (Keychain iCloud
-    /// `view-change`, app foreground) change credentials WITHOUT bumping
-    /// `authRevision` — so the revision key alone would not notice them.
+    /// Drop everything.
     func invalidateAll() {
         lock.lock()
         entries.removeAll()
@@ -366,8 +281,6 @@ final class ProviderRowCredentialCache: @unchecked Sendable {
         }
         lock.unlock()
 
-        // Probe runs OUTSIDE the lock — it does Keychain XPC and must not
-        // serialize concurrent probes for different instances.
         let fresh = probe()
 
         lock.lock()
@@ -381,8 +294,8 @@ private struct InstanceRow: View {
     let instance: ProviderInstance
     @ObservedObject private var store = ProviderConfigStore.shared
 
-    /// Both display properties come from one cached probe, so a body pass costs
-    /// zero Keychain round-trips once warm.
+    /// Both display properties come from one cached probe, so a body pass costs zero Keychain round-trips
+    /// once warm.
     private var credentialDisplay: ProviderRowCredentialCache.Display {
         ProviderRowCredentialCache.shared.value(for: instance.id, revision: store.authRevision) {
             let configured: Bool
@@ -390,12 +303,7 @@ private struct InstanceRow: View {
             var needsReauth = false
             switch instance.credentialType {
             case .apiKey:
-                // Single Keychain read serves BOTH the dot and the masked subtitle;
-                // previously these were two independent reads of the same item.
                 let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)
-                // [T-empty-key-compat-endpoints] A keyless third-party
-                // compatible endpoint is configured-by-definition; say so
-                // instead of the alarming "No API key".
                 if key == nil, instance.allowsEmptyAPIKey {
                     configured = true
                     summary = AppLocalized("No key required")
@@ -419,10 +327,9 @@ private struct InstanceRow: View {
 
     private var credentialSummary: String { credentialDisplay.summary }
 
-    /// The uncached OAuth probe. `static` so the cache closure can call it without
-    /// capturing `self` (the row is a short-lived struct; the cache outlives it).
+    /// The uncached OAuth probe. `static` so the cache closure can call it without capturing `self` (the
+    /// row is a short-lived struct; the cache outlives it).
     private static func probeOAuthAuthenticated(_ instance: ProviderInstance) -> Bool {
-        // Manual OAuth token is always considered authenticated
         if ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") != nil {
             return true
         }
@@ -432,11 +339,11 @@ private struct InstanceRow: View {
         case .openAI: return CodexOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .antigravity: return AntigravityOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .openRouter: return OpenRouterOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .openAIResponses: return false // API key only
+        case .openAIResponses: return false
         case .xAI: return XAIOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .kimiCode: return KimiOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .githubCopilot: return CopilotOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .unsupported: return false // synced from newer build
+        case .unsupported: return false
         }
     }
 
@@ -445,7 +352,7 @@ private struct InstanceRow: View {
     }
 
     var body: some View {
-        let _ = store.authRevision  // subscribe to OAuth state changes
+        let _ = store.authRevision
         let visual = PsycheProviderVisuals.icon(for: instance.providerType)
         HStack(spacing: PsycheSpacing.md) {
             PsycheSettingsIconBadge(systemImage: visual.systemImage, tint: visual.tint)
@@ -501,8 +408,8 @@ private struct InstanceRow: View {
         }
     }
 
-    /// `static` (was an instance method) so the credential-cache probe closure can
-    /// call it without capturing `self`. Pure function — no behaviour change.
+    /// `static` (was an instance method) so the credential-cache probe closure can call it without
+    /// capturing `self`.
     private static func maskKey(_ key: String) -> String {
         guard key.count > 8 else { return "****" }
         return String(key.prefix(6)) + "..." + String(key.suffix(4))

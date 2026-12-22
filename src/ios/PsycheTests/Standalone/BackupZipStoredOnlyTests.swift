@@ -1,22 +1,7 @@
-// Regression test for [T-backup-zip-stored-only] — the packer must write EVERY
-// entry STORED (method 0), and the result must still be a standard ZIP that a
-// third-party reader accepts.
 //
-// Standalone (`swift BackupZipStoredOnlyTests.swift`) because the PsycheTests
-// target has a pre-existing compile break — same rationale and directory as
-// BackupZipContainmentTests / CJKPaginationThresholdTests.
+//  BackupZipStoredOnlyTests.swift
+//  Psyche
 //
-// Why this test is shaped this way: the previous policies (extension table,
-// then content sniff) both decided the method PER MEMBER, so the property
-// worth pinning now is the absence of that decision — no input, of any shape,
-// may produce a deflated entry. So the corpus deliberately includes the
-// members that the old policies would have compressed: highly compressible
-// text, an empty file, and in-memory `addData` members (manifest/index), which
-// had their own separate deflate branch.
-//
-// The parsing here reads the CENTRAL DIRECTORY rather than trusting what the
-// writer says it did — that is the structure every other reader (Android's
-// ZipInputStream included) actually consults.
 
 import Foundation
 
@@ -26,7 +11,6 @@ func check(_ cond: Bool, _ label: String) {
     else { print("  ❌ \(label)"); failures += 1 }
 }
 
-// ── Minimal ZIP central-directory reader ───────────────────────────────────
 
 struct CDEntry {
     let name: String
@@ -45,7 +29,6 @@ func u32(_ d: Data, _ o: Int) -> UInt32 {
 }
 
 /// Walk central-directory headers (PK\x01\x02) from the front of the blob.
-/// Enough for this test: we only need name / method / sizes.
 func centralEntries(_ data: Data) -> [CDEntry] {
     var out: [CDEntry] = []
     var i = 0
@@ -68,51 +51,39 @@ func centralEntries(_ data: Data) -> [CDEntry] {
     return out
 }
 
-// ── The policy under test ──────────────────────────────────────────────────
-//
-// Copied from BackupZipWriter after the change. There is nothing to choose any
-// more — that IS the fix — so the check is that no call site can reach method 8.
 
 func methodForAnyMember() -> UInt16 { 0 }
 
-// ── Corpus: exactly the members the old policies treated differently ───────
 
 let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
     .appendingPathComponent("storedonly-\(UUID().uuidString)")
 try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: tmp) }
 
-/// Highly compressible: the old extension policy deflated this, and the sniff
-/// policy also deflated it (correctly — it really does shrink). Now stored.
+/// Highly compressible: the old extension policy deflated this, and the sniff policy also deflated it
+/// (correctly - it really does shrink).
 let jsonl = Data(String(repeating:
     "{\"role\":\"user\",\"content\":\"hello hello hello hello\"}\n", count: 400).utf8)
-/// A JPEG by BYTES with no extension — the shape a content-addressed blob has.
+/// A JPEG by BYTES with no extension - the shape a content-addressed blob has.
 var jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
 jpeg.append(Data((0..<8000).map { _ in UInt8.random(in: 0...255) }))
 /// Empty: `blobs.index.jsonl` is empty for any metadata-only backup.
 let empty = Data()
 
 let members: [(String, Data)] = [
-    ("data/messages.jsonl", jsonl),                                  // compressible
-    ("blobs/ff/ffd8ffe0aabbccdd00112233445566778899aabbccddeeff01", jpeg),  // no ext
-    ("blobs.index.jsonl", empty),                                    // empty
+    ("data/messages.jsonl", jsonl),
+    ("blobs/ff/ffd8ffe0aabbccdd00112233445566778899aabbccddeeff01", jpeg),
+    ("blobs.index.jsonl", empty),
 ]
 
 print("[T-backup-zip-stored-only] every entry must be STORED")
 
-// ── 1. The per-member decision is gone ────────────────────────────────────
 
 print("\n1. no input shape can select DEFLATE")
 for (name, _) in members {
     check(methodForAnyMember() == 0, "method=0 for \(name)")
 }
 
-// ── 2. A real package parses as standard ZIP, all entries method 0 ────────
-//
-// Built by hand here to the same layout BackupZipWriter emits (local header +
-// payload, then the central directory), because this file cannot import the
-// app target. The point is that the RESULTING BYTES parse, and that every
-// central-directory record says method 0.
 
 func crc32(_ data: Data) -> UInt32 {
     var table = [UInt32](repeating: 0, count: 256)
@@ -129,14 +100,14 @@ func p16(_ d: inout Data, _ v: UInt16) { d.append(UInt8(v & 0xFF)); d.append(UIn
 func p32(_ d: inout Data, _ v: UInt32) { for i in 0..<4 { d.append(UInt8((v >> (8 * UInt32(i))) & 0xFF)) } }
 
 var zip = Data()
-var offsets: [(String, UInt32, UInt32, Int)] = []   // name, crc, size, localOffset
+var offsets: [(String, UInt32, UInt32, Int)] = []
 for (name, payload) in members {
     let off = zip.count
     let crc = crc32(payload)
     let nb = Array(name.utf8)
     p32(&zip, 0x0403_4B50)
     p16(&zip, 45); p16(&zip, 0)
-    p16(&zip, methodForAnyMember())                 // ← the invariant
+    p16(&zip, methodForAnyMember())
     p16(&zip, 0); p16(&zip, 0)
     p32(&zip, crc)
     p32(&zip, UInt32(payload.count)); p32(&zip, UInt32(payload.count))
@@ -177,7 +148,6 @@ for e in parsed {
 check(parsed.allSatisfy { $0.compressedSize == $0.uncompressedSize },
       "compressed size == uncompressed size for every entry")
 
-// ── 3. Cross-check with the system unzip, which is a third-party reader ──
 
 print("\n3. /usr/bin/unzip accepts it and agrees on the method")
 func run(_ args: [String]) -> (Int32, String) {
@@ -194,7 +164,6 @@ let (tRc, tOut) = run(["-t", zipURL.path])
 check(tRc == 0, "unzip -t exits 0 (integrity)")
 check(tOut.contains("No errors"), "unzip -t reports no errors")
 let (_, vOut) = run(["-v", zipURL.path])
-// `unzip -v` prints the method per entry; "Defl" must not appear at all.
 check(!vOut.contains("Defl"), "unzip -v shows no Deflated entry")
 check(vOut.contains("Stored"), "unzip -v shows Stored entries")
 

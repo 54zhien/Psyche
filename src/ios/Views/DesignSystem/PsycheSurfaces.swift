@@ -152,9 +152,9 @@ struct PsycheProgressBar: View {
     }
 }
 
-/// Groups sibling `.glassEffect` surfaces inside Apple's `GlassEffectContainer`
-/// so neighboring glass bulbs coalesce dynamically when dragged within `spacing`
-/// while remaining cleanly separated at larger resting distances.
+/// Groups sibling `.glassEffect` surfaces inside Apple's `GlassEffectContainer` so neighboring glass
+/// bulbs coalesce dynamically when dragged within `spacing` while remaining cleanly separated at larger
+/// resting distances.
 struct PsycheLiquidGlassContainer<Content: View>: View {
     let spacing: CGFloat
     @ViewBuilder let content: () -> Content

@@ -1,36 +1,8 @@
-// Tests for [T-model-release-ranking] — round-2 item M22, iOS half.
 //
-// A picker whose first entries are stale models is an active hazard, not just
-// untidy: Psyche#83 was filed as "GPT-5.3 CodeX Spark cannot call tools", but
-// the Codex backend simply refuses that model on a ChatGPT account and the
-// refusal renders as an EMPTY assistant turn. Alphabetical order put a dead
-// model at the top, so a new user read the app as broken. Ranking by release
-// date puts the callable models first with no hand-maintained list.
+//  ModelReleaseRankingTests.swift
+//  Psyche
 //
-// What this pins:
-//   * the Rank ordering — newest first, then output price, then context window,
-//     then display name; an UNDATED model sorts last but is never hidden
-//     (custom / local / relay entries legitimately have no catalog row);
-//   * the comparator is a TOTAL order with an id tiebreak, so `sorted` cannot
-//     reshuffle equal elements between reads and make the list jitter;
-//   * id resolution order — full id BEFORE tail (namespaced-only entries such
-//     as `aion-labs/aion-2.0` are lost by a tail-first lookup), then a
-//     `-20YYMMDD` strip, then a token-by-token family walk, and NO fuzzy
-//     fallback (an earlier prototype matched a Bedrock opus-4-5 id onto
-//     `claude-opus-5`, six months off);
-//   * index dedup — the same bare id is republished by many vendors with
-//     disagreeing dates, and the NEWEST wins, so a lagging relay cannot drag a
-//     current model down the list;
-//   * rank-once-per-sort. Android 710b43a64 fixed an ANR here: its comparator
-//     ranked BOTH sides of every comparison, i.e. O(n log n) rank calls (~18,600
-//     for a 939-entry device) on the main thread. Section 5 measures iOS's own
-//     comparator the same way and records where it stands.
-//
-// Ports: ModelReleaseIndex.Rank / resolve / clean / stripVendorDotPrefix /
-// stripDateSuffix / parseReleaseDate (ModelReleaseIndex.swift), the index build
-// (ModelsDevAPI.swift ~L623-645), ProviderConfigStore.releaseRankOrder (~L1486).
-//
-// Standalone (`swift ModelReleaseRankingTests.swift`) like its neighbours.
+
 import Foundation
 
 var failures = 0
@@ -128,7 +100,7 @@ func rank(modelId: String, displayName: String, contextWindow: Int?, index: Rele
                 contextWindow: contextWindow ?? hit.entry?.context ?? 0, displayName: displayName)
 }
 
-/// ModelReleaseIndex.parseReleaseDate — accepts YYYY-MM-DD and YYYY-MM.
+/// ModelReleaseIndex.parseReleaseDate - accepts YYYY-MM-DD and YYYY-MM.
 let gregorian = Calendar(identifier: .gregorian)
 let epoch = DateComponents(calendar: gregorian, timeZone: TimeZone(secondsFromGMT: 0), year: 1970, month: 1, day: 1).date!
 func parseReleaseDate(_ raw: String) -> (date: Date, day: Int)? {
@@ -165,7 +137,7 @@ func buildIndex(_ rows: [(id: String, releaseDate: String?, outputCost: Double?,
 /// A ModelEntry, reduced to what the comparator reads.
 struct Entry: Equatable { let id: String; let displayName: String; let contextWindow: Int? }
 
-/// ProviderConfigStore.releaseRankOrder — ranks inside the comparator.
+/// ProviderConfigStore.releaseRankOrder - ranks inside the comparator.
 func releaseRankOrder(_ a: Entry, _ b: Entry, index: ReleaseIndex?) -> Bool {
     let ra = rank(modelId: a.id, displayName: a.displayName, contextWindow: a.contextWindow, index: index)
     let rb = rank(modelId: b.id, displayName: b.displayName, contextWindow: b.contextWindow, index: index)
@@ -184,14 +156,12 @@ func rankedOnce(_ entries: [Entry], index: ReleaseIndex?) -> [Entry] {
         .map(\.e)
 }
 
-// A catalog shaped like the real one: the same bare id republished by several
-// vendors with disagreeing dates, dated and undated rows, namespaced-only rows.
 let catalog = buildIndex([
     ("gpt-5.6-sol", "2026-08-14", 30, 400_000),
     ("gpt-5.6", "2026-07-01", 20, 400_000),
     ("gpt-5.3-codex-spark", "2025-11-02", 4, 272_000),
-    ("openai/gpt-5.6-sol", "2026-08-01", 31, 400_000),          // relay lags the vendor
-    ("aion-labs/aion-2.0", "2026-03-10", 12, 131_072),          // namespaced-only
+    ("openai/gpt-5.6-sol", "2026-08-01", 31, 400_000),
+    ("aion-labs/aion-2.0", "2026-03-10", 12, 131_072),
     ("amazon/nova-lite-v1", "2025-01-20", 0.6, 300_000),
     ("claude-opus-4-5", "2025-11-01", 75, 200_000),
     ("claude-sonnet-5", "2026-06-11", 15, 1_000_000),
@@ -204,12 +174,10 @@ let catalog = buildIndex([
 print("▶️  1. resolution order: full id, then tail, then date strip, then family walk")
 do {
     checkEq("exact full id wins", resolve("gpt-5.6-sol", in: catalog).tier, .exact)
-    // The measured regression: a namespaced-only entry is LOST by tail-first.
     checkEq("aion-labs/aion-2.0 resolves (full id, not tail)", resolve("aion-labs/aion-2.0", in: catalog).tier, .exact)
     checkEq("amazon/nova-lite-v1 resolves", resolve("amazon/nova-lite-v1", in: catalog).tier, .exact)
     checkEq("a vendor-prefixed id not in the index falls to the tail", resolve("someproxy/gpt-5.6-sol", in: catalog).tier, .tail)
     checkEq("…and gets the SAME entry as the bare id", resolve("someproxy/gpt-5.6-sol", in: catalog).entry?.day, resolve("gpt-5.6-sol", in: catalog).entry?.day)
-    // Decorations: `:free`, `@default`, Bedrock region prefixes.
     checkEq("kimi-k2-6:free → the `:free` suffix is cleaned off, then an exact hit", resolve("kimi-k2-6:free", in: catalog).tier, .exact)
     checkEq("…same entry as the undecorated id", resolve("kimi-k2-6:free", in: catalog).entry?.day, resolve("kimi-k2-6", in: catalog).entry?.day)
     checkEq("openrouter/kimi-k2-6:free → both decorations handled", resolve("openrouter/kimi-k2-6:free", in: catalog).tier, .tail)
@@ -218,29 +186,23 @@ do {
             resolve("us.anthropic.claude-opus-4-5-20251101-v1:0", in: catalog).entry?.day, catalog.byTail["claude-opus-4-5"]?.day)
     checkEq("global./eu./apac. region prefixes too", resolve("eu.anthropic.claude-opus-4-5-20251101", in: catalog).entry?.day, catalog.byTail["claude-opus-4-5"]?.day)
     checkEq("a plain dated id strips its snapshot stamp", resolve("claude-opus-4-5-20251101", in: catalog).tier, .tail)
-    // The family walk, one token at a time.
     checkEq("gpt-5.6-terra (unknown) walks up to gpt-5.6", resolve("gpt-5.6-terra", in: catalog).entry?.day, catalog.byTail["gpt-5.6"]?.day)
     checkEq("…and is reported as a prefix match", resolve("gpt-5.6-terra", in: catalog).tier, .prefix)
-    // NO fuzzy fallback: the prototype that matched a Bedrock opus-4-5 onto
-    // claude-opus-5 put a six-month-old model at the top of the list.
     checkEq("claude-opus-5 is not invented from claude-opus-4-5", resolve("claude-opus-5", in: catalog).tier, .miss)
     checkEq("a wholly unknown id misses rather than guessing", resolve("llama-9-titan", in: catalog).tier, .miss)
     checkEq("an undated catalog row is absent from the index (miss, not day 0)", resolve("no-date-model", in: catalog).tier, .miss)
     checkEq("empty id misses", resolve("", in: catalog).tier, .miss)
     check("a nil index makes everything a miss", resolve("gpt-5.6-sol", in: nil).entry == nil)
 
-    // stripVendorDotPrefix must not eat a version dot.
     checkEq("gpt-5.6 keeps its version dot", stripVendorDotPrefix("gpt-5.6"), "gpt-5.6")
     checkEq("anthropic.claude-x loses the namespace", stripVendorDotPrefix("anthropic.claude-x"), "claude-x")
     checkEq("a leading dot is not a namespace", stripVendorDotPrefix(".weird"), ".weird")
     checkEq("gpt-4.1-mini keeps its dot", stripVendorDotPrefix("gpt-4.1-mini"), "gpt-4.1-mini")
-    // stripDateSuffix is exact about the shape.
     checkEq("-20260115 is stripped", stripDateSuffix("claude-opus-9-20260115"), "claude-opus-9")
     checkEq("-19991231 is NOT (must start 20)", stripDateSuffix("model-19991231"), "model-19991231")
     checkEq("-2026011 (7 digits) is NOT", stripDateSuffix("model-2026011"), "model-2026011")
     checkEq("-2026-01-15 is NOT (not one token)", stripDateSuffix("model-2026-01-15"), "model-2026-01-15")
     checkEq("a bare date-looking id is left alone", stripDateSuffix("-20260115"), "-20260115")
-    // parseReleaseDate takes the short form (181 bundled entries use it).
     check("YYYY-MM parses", parseReleaseDate("2026-08") != nil)
     check("YYYY-MM-DD parses", parseReleaseDate("2026-08-14") != nil)
     check("YYYY alone does not", parseReleaseDate("2026") == nil)
@@ -253,20 +215,16 @@ do {
 
 print("▶️  2. dedup across vendor prefixes keeps the NEWEST date")
 do {
-    // openai/gpt-5.6-sol (2026-08-01) and gpt-5.6-sol (2026-08-14) share a tail.
     checkEq("the shared tail carries the newer of the two", catalog.byTail["gpt-5.6-sol"]?.day, parseReleaseDate("2026-08-14")?.day)
     checkEq("each full id keeps its own date", catalog.byFullId["openai/gpt-5.6-sol"]?.day, parseReleaseDate("2026-08-01")?.day)
-    // zai/glm-5.2 (2026-05-20) is NEWER than the bare glm-5.2 (2026-02-01).
     checkEq("a newer republish raises the shared tail", catalog.byTail["glm-5.2"]?.day, parseReleaseDate("2026-05-20")?.day)
     checkEq("…but the bare full id is untouched", catalog.byFullId["glm-5.2"]?.day, parseReleaseDate("2026-02-01")?.day)
-    // Order-independence: the dedup must not depend on dictionary iteration order.
     let rows: [(id: String, releaseDate: String?, outputCost: Double?, context: Int?)] = [
         ("a/m", "2026-01-01", 1, 100), ("b/m", "2026-09-09", 2, 200), ("c/m", "2025-05-05", 3, 300),
     ]
     let forward = buildIndex(rows), backward = buildIndex(rows.reversed())
     checkEq("newest wins whichever order rows arrive in", forward.byTail["m"]?.day, backward.byTail["m"]?.day)
     checkEq("…and it is the 2026-09-09 row", forward.byTail["m"]?.day, parseReleaseDate("2026-09-09")?.day)
-    // An undated row must never displace a dated one.
     let mixed = buildIndex([("x/m2", "2026-01-01", 1, 100), ("y/m2", nil, 9, 900)])
     checkEq("an undated republish does not erase the dated entry", mixed.byTail["m2"]?.day, parseReleaseDate("2026-01-01")?.day)
     checkEq("…and its own full id is absent entirely", mixed.byFullId["y/m2"]?.day, nil)
@@ -288,7 +246,6 @@ do {
     check("…and the reverse is false", !(r(100, 5, 1000, "Beta") < r(100, 5, 1000, "alpha")))
     check("a Rank is never less than itself", !(r(100, 5, 1000, "m") < r(100, 5, 1000, "m")))
 
-    // #83 in miniature: the alphabetical list led with the model that 400s.
     let codex = [
         Entry(id: "gpt-5.3-codex-spark", displayName: "GPT-5.3 CodeX Spark", contextWindow: 272_000),
         Entry(id: "gpt-5.6-sol", displayName: "GPT-5.6 Sol", contextWindow: 400_000),
@@ -298,7 +255,6 @@ do {
     let ranked = rankedOnce(codex, index: catalog)
     checkEq("ranked: newest first", ranked.map(\.id), ["gpt-5.6-sol", "gpt-5.6", "gpt-5.3-codex-spark"])
 
-    // Undated custom / local / relay entries stay in the list, at the end.
     let withCustom = codex + [
         Entry(id: "my-local-llama", displayName: "My Local Llama", contextWindow: 8192),
         Entry(id: "another-local", displayName: "Another Local", contextWindow: 8192),
@@ -311,14 +267,11 @@ do {
 
 print("▶️  4. the comparator is a total order — the list cannot jitter")
 do {
-    // Two entries that rank IDENTICALLY (both undated, no price, same context):
-    // without the id tiebreak `sorted` may return either order.
     let a = Entry(id: "zeta-local", displayName: "Same Name", contextWindow: 8192)
     let b = Entry(id: "alpha-local", displayName: "Same Name", contextWindow: 8192)
     check("a < b by id", releaseRankOrder(b, a, index: catalog))
     check("…and not the reverse", !releaseRankOrder(a, b, index: catalog))
     check("irreflexive", !releaseRankOrder(a, a, index: catalog))
-    // Repeated sorts of a shuffled input must produce one identical order.
     let pool = [
         Entry(id: "gpt-5.6-sol", displayName: "GPT-5.6 Sol", contextWindow: 400_000),
         Entry(id: "claude-sonnet-5", displayName: "Claude Sonnet 5", contextWindow: 1_000_000),
@@ -332,14 +285,11 @@ do {
     var stable = true
     for seed in 0..<12 {
         var shuffled = pool
-        // A deterministic rotation rather than a random shuffle, so a failure is
-        // reproducible.
         shuffled = Array(shuffled[(seed % pool.count)...] + shuffled[..<(seed % pool.count)])
         if shuffled.sorted(by: { releaseRankOrder($0, $1, index: catalog) }).map(\.id) != reference { stable = false }
     }
     check("12 different input orders all sort to the same output", stable)
     checkEq("…and that output is newest-first", reference.first, "gpt-5.6-sol")
-    // The decorate-sort-undecorate form must produce a BIT-IDENTICAL order.
     checkEq("rank-once ordering == rank-in-comparator ordering", rankedOnce(pool, index: catalog).map(\.id), reference)
 }
 
@@ -356,11 +306,6 @@ do {
     checkEq("decorate-sort-undecorate ranks exactly once per entry", onceEach, n)
     check("ranking inside the comparator costs O(n log n) instead", inComparator > 4 * n)
     print("     (n=\(n): in-comparator \(inComparator) resolve calls vs rank-once \(onceEach))")
-    // iOS used to rank both sides inside the comparator, the exact shape Android
-    // 710b43a64 replaced after a Pixel 4a ANR'd opening a chat (939 entries →
-    // ~18,600 rank calls on the main thread, the first of which also paid for the
-    // lazy catalog parse). `sortedByReleaseRank` now ranks each entry once; the
-    // ordering is bit-for-bit unchanged — section 4 asserts the two forms agree.
     let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     if store.isEmpty { print("  ⏭  source not readable") } else {
         check("iOS ranks each entry once per sort, not once per comparison",
@@ -399,9 +344,6 @@ do {
         check("the comparator has an id tiebreak for a total order", store.contains("return a.baseModel.id < b.baseModel.id"))
         check("both entry getters share that one sort", store.contains("Self.sortedByReleaseRank("))
         checkEq("…and neither has drifted to another sort", store.components(separatedBy: "Self.sortedByReleaseRank(").count - 1, 2)
-        // The pairwise comparator survives only as a tiebreak inside another
-        // comparator (the picker's search-relevance sort), never as a whole-list
-        // sort — that is the shape that cost O(n log n) rank calls.
         checkEq("no caller sorts a whole list through the pairwise comparator",
                 (store + source("Views/Providers/UnifiedModelPicker.swift"))
                     .components(separatedBy: "sorted(by: ProviderConfigStore.releaseRankOrder)").count - 1, 0)

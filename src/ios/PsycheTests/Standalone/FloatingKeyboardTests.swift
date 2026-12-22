@@ -1,15 +1,12 @@
-// Tests for [T-ipad-floating-keyboard] — on iPad, a floating / undocked
-// keyboard must not lift the chat composer by a docked keyboard's height.
 //
-// Compiles the real KeyboardDockRules out of ChatInputBar.swift and checks it
-// against iPad keyboard geometry (screen coordinates), then greps AIChatView
-// for the wiring. Standalone: `swift FloatingKeyboardTests.swift` from this
-// directory.
+//  FloatingKeyboardTests.swift
+//  Psyche
+//
+
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

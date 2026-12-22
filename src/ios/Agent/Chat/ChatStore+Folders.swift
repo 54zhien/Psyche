@@ -1,11 +1,6 @@
 //
 //  ChatStore+Folders.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, folders (groups): list / create / rename / pin / dissolve,
-//  membership, last activity, and applying remote folder changes.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -30,8 +25,6 @@ extension ChatStore {
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             while sqlite3_step(stmt) == SQLITE_ROW {
                 let id = Self.colText(stmt, 0)
-                // Same guard as listSessions: a row with no primary key can't be
-                // opened, moved into, or synced by id — skip rather than surface.
                 guard !id.isEmpty else { continue }
                 let pinnedAt: Date? = sqlite3_column_type(stmt, 8) != SQLITE_NULL
                     ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 8)) : nil
@@ -53,8 +46,8 @@ extension ChatStore {
         return folders
     }
 
-    /// Create a folder and return it. `id` is a fresh UUID. `desc` is the
-    /// one-sentence auto-grouping context, capped at 100 characters.
+    /// Create a folder and return it. `id` is a fresh UUID. `desc` is the one-sentence auto-grouping
+    /// context, capped at 100 characters.
     @discardableResult
     func createFolder(name: String, icon: String? = nil, color: String? = nil, origin: String = "manual", desc: String? = nil) -> ChatFolder {
         let cappedDesc = desc.flatMap { d -> String? in
@@ -92,11 +85,7 @@ extension ChatStore {
         return folder
     }
 
-    /// Rename a folder and (optionally) update its description. Field edits
-    /// only — the UUID key is what keeps members untouched and lets the
-    /// change merge as LWW fields rather than delete+create+migrate across
-    /// devices. `desc: nil` leaves the stored description alone; an empty
-    /// string clears it.
+    /// Rename a folder and (optionally) update its description.
     func renameFolder(_ id: String, name: String, desc: String? = nil) {
         let cappedDesc = desc.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100)) }
         let sql = cappedDesc != nil
@@ -123,11 +112,9 @@ extension ChatStore {
         markDirty(recordType: "Folder", recordId: id)
     }
 
-    /// Toggle a folder's pin. Mirrors toggleSessionPin; also bumps
-    /// updated_at so the change rides FolderV2's LWW cleanly.
+    /// Toggle a folder's pin.
     @discardableResult
     func toggleFolderPin(_ id: String) -> Bool {
-        // FULL: folder ordering affects how the whole list is arranged.
         invalidateSessionListCache()
         var isPinned = false
         var checkStmt: OpaquePointer?
@@ -156,16 +143,9 @@ extension ChatStore {
         return newPinned
     }
 
-    /// Dissolve a folder: delete the folder row and clear its members'
-    /// `folder_id`. **No session is deleted.** Returns the ids of the sessions
-    /// that were moved back to ungrouped.
-    ///
-    /// The same clearing runs when a peer's FolderV2 tombstone arrives, so
-    /// "folder deleted" always means "members become ungrouped", never
-    /// "members are deleted".
+    /// Dissolve a folder: delete the folder row and clear its members' `folder_id`.
     @discardableResult
     func dissolveFolder(_ id: String) -> [String] {
-        // FULL: re-homes every member session at once.
         invalidateSessionListCache()
         let memberIds = sessionIdsInFolder(id)
 
@@ -185,7 +165,6 @@ extension ChatStore {
         }
         sqlite3_finalize(stmt)
 
-        // Each freed session needs its own push — folder_id lives on SessionV2.
         for sid in memberIds {
             markDirty(recordType: "Session", recordId: sid)
         }
@@ -212,7 +191,6 @@ extension ChatStore {
     /// Move sessions into `folderId`, or out of any folder when it is nil.
     func setFolder(_ folderId: String?, forSessions sessionIds: [String]) {
         guard !sessionIds.isEmpty else { return }
-        // FULL: a folder move changes grouping for a whole set of rows.
         invalidateSessionListCache()
         let sql = "UPDATE sessions SET folder_id = ? WHERE id = ?"
         for sid in sessionIds {
@@ -231,17 +209,9 @@ extension ChatStore {
         }
     }
 
-    /// Set a session's folder only if it is currently ungrouped. Returns true
-    /// if the write happened.
-    ///
-    /// This is the automatic-grouping write path: a user who has already filed
-    /// a session by hand must never have that overridden by the sub-model's
-    /// guess, and the check has to be part of the same statement rather than a
-    /// read-then-write in the caller.
+    /// Set a session's folder only if it is currently ungrouped.
     @discardableResult
     func setFolderIfUnfiled(_ folderId: String, forSession sessionId: String) -> Bool {
-        // FULL: folder membership feeds the sidebar's grouping, which is part
-        // of how rows are arranged rather than a field of one row.
         invalidateSessionListCache()
         let sql = "UPDATE sessions SET folder_id = ? WHERE id = ? AND folder_id IS NULL"
         var changed = false
@@ -259,15 +229,7 @@ extension ChatStore {
         return changed
     }
 
-    /// Resolve a folder *name* to a folder, for the sub-model paths that emit
-    /// names rather than ids.
-    ///
-    /// Matching is trimmed and case-insensitive so a model answering "work"
-    /// still finds "Work". Because duplicate names are allowed by design, this
-    /// can match several folders; the most recently *active* one wins — active
-    /// meaning the folder with the newest member session, NOT the newest
-    /// `folders.updated_at` (which only tracks renames, so a long-abandoned
-    /// folder renamed yesterday would otherwise beat one in daily use).
+    /// Resolve a folder *name* to a folder, for the sub-model paths that emit names rather than ids.
     func findFolderByName(_ name: String) -> ChatFolder? {
         let needle = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return nil }
@@ -282,17 +244,14 @@ extension ChatStore {
             let bKey = activity[b.id]
             switch (aKey, bKey) {
             case let (x?, y?): return x < y
-            // A folder with any member outranks an empty one.
             case (nil, _?): return true
             case (_?, nil): return false
-            // Both empty — fall back to the older folder, which is more likely
-            // to be the one the user thinks of as "the" folder by that name.
             case (nil, nil): return a.createdAt > b.createdAt
             }
         }
     }
 
-    /// folderId → newest member `updated_at`. Folders with no members are absent.
+    /// folderId → newest member `updated_at`.
     func folderLastActivity() -> [String: Date] {
         let sql = """
             SELECT folder_id, MAX(updated_at) FROM sessions
@@ -311,9 +270,7 @@ extension ChatStore {
         return out
     }
 
-    /// Apply an inbound FolderV2 upsert: LWW by updatedAt against the local
-    /// row; missing locally → insert. Local-only — never marks dirty (the
-    /// cloud already holds this state; re-queueing would ping-pong).
+    /// Apply an inbound FolderV2 upsert: LWW by updatedAt against the local row; missing locally → insert.
     func applyRemoteFolder(_ f: ChatFolder) {
         var localUpdatedAt: Double?
         var checkStmt: OpaquePointer?
@@ -329,7 +286,6 @@ extension ChatStore {
             iCloudLogger.info("[iCloud] applyRemoteFolder SKIP (local newer/equal): id=\(f.id.prefix(8))")
             return
         }
-        // FULL: a remote folder create/rename re-groups the sidebar.
         invalidateSessionListCache()
         let sql = """
             INSERT INTO folders (id, name, icon, color, origin, sort_index, pinned_at, description, created_at, updated_at)
@@ -363,13 +319,8 @@ extension ChatStore {
         iCloudLogger.info("[iCloud] applyRemoteFolder APPLIED: id=\(f.id.prefix(8)) name=\(f.name)")
     }
 
-    /// Apply an inbound FolderV2 tombstone: clear members' folder_id and drop
-    /// the folder row. **Never deletes a session** — folder deletion means
-    /// "members become ungrouped" on every device. Local-only (no markDirty):
-    /// the deleting peer already pushed both its tombstone and its members'
-    /// folder_id=NULL session updates; re-queueing here would delete-loop.
+    /// Apply an inbound FolderV2 tombstone: clear members' folder_id and drop the folder row.
     func applyRemoteFolderDeletion(id: String) {
-        // FULL: unfiles every session that was in the deleted folder.
         invalidateSessionListCache()
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "UPDATE sessions SET folder_id = NULL WHERE folder_id = ?", -1, &stmt, nil) == SQLITE_OK {
@@ -383,8 +334,6 @@ extension ChatStore {
             sqlite3_step(stmt)
         }
         sqlite3_finalize(stmt)
-        // Match dissolveFolder's local behavior: leave a tombstone so a
-        // fetchRecentV2 race can't resurrect the folder record we just dropped.
         recordDeletedRecordTombstone(type: "Folder", id: id)
         iCloudLogger.info("[iCloud] applyRemoteFolderDeletion: id=\(id.prefix(8))")
     }

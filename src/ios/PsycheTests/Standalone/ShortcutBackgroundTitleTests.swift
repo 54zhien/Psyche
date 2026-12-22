@@ -1,27 +1,9 @@
 #!/usr/bin/env swift
-// [T-shortcut-bg-title] A session run from Shortcuts got no title.
-//
-// Field log (Telegram report, 2026-09-25): the Shortcuts run's only turn ended
-// at 17:13:10 with
-//   [StreamEnd] FINAL FLUSH text len=668 blockContent len=0 uiSuspended=true appState=2
-//   [StreamText] DEFERRED — uiSuspended=true …
-// and no [TitleGen] line at all. The title appeared only after the user's
-// second message, in the foreground ("[TitleGen] Summary … userTurns=2").
-//
-// Root cause: in the agent loop, title generation ran BEFORE the deferred
-// streaming text was flushed into the message blocks. While the UI is
-// suspended — app in background (every Shortcuts run), a session-switch
-// transition, a scroll — the final text lives only in the deferred queue, so
-// generateSessionTitleIfNeeded read an empty text block, found no tool calls to
-// fall back on, and returned silently without counting an attempt. A text-only
-// turn has one iteration, so nothing retried.
-//
-// Run: swift ShortcutBackgroundTitleTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -50,8 +32,8 @@ func source(_ rel: String) -> String {
 // MARK: - [1] Model of the stream-end sequence
 
 print("══ [1] a turn that ends while the UI is suspended ══")
-/// Minimal model: the text block, the deferred queue, and the title gate
-/// (generateSessionTitleIfNeeded: assistant block text, else tool-call args).
+/// Minimal model: the text block, the deferred queue, and the title gate (generateSessionTitleIfNeeded:
+/// assistant block text, else tool-call args).
 final class Turn {
     var blockText = ""
     var deferred: String? = nil
@@ -83,7 +65,6 @@ do {
     let titleCall = "generateSessionTitleIfNeeded(toolEntries: toolEntries.map { (name: $0.name, args: $0.args) })"
     check("exactly one title call site in the loop", vm.components(separatedBy: titleCall).count - 1 == 1)
     if let t = vm.range(of: titleCall) {
-        // The flush must be the call immediately preceding the title call.
         let before = vm[..<t.lowerBound]
         let lastFlush = before.range(of: "flushDeferredStreamingTextUpdateIfNeeded()", options: .backwards)
         let lastFinalFlushLog = before.range(of: "[StreamEnd] FINAL FLUSH", options: .backwards)
@@ -92,8 +73,6 @@ do {
         let between = lastFlush.map { String(vm[$0.upperBound..<t.lowerBound]) } ?? ""
         check("…with nothing but comments between them",
               between.split(separator: "\n").allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty || $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") })
-        // And no second flush left behind after it in the same block (would
-        // mean the move was a copy, not a move).
         let after = vm[t.upperBound...]
         let nextPersist = after.range(of: "var assistantParts: [AgentContentPart] = []")
         let flushAfter = after.range(of: "flushDeferredStreamingTextUpdateIfNeeded()")

@@ -19,9 +19,8 @@
 // Run: swift ScheduledActiveSessionTests.swift
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -32,9 +31,8 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -46,8 +44,8 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -64,9 +62,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -81,9 +79,9 @@ func chatViewModelSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift
-/// and AppearanceSettingsView.swift, formerly the single file ContentView.swift -
-/// read as one text with the files in path order.
+/// The home screen sources - Views/ContentView/ plus Views/Settings/SettingsSheet.swift and
+/// AppearanceSettingsView.swift, formerly the single file ContentView.swift - read as one text with the
+/// files in path order.
 func contentViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -132,8 +130,6 @@ guard let a = registry.range(of: "// BEGIN sessionsKeptActiveBySchedule\n"),
     print("❌ rule markers not found"); exit(1)
 }
 let rule = String(registry[a.upperBound..<b.lowerBound])
-// The stub enums must carry exactly the real cases, or the extracted switch
-// would compile against a different shape than it ships with.
 for c in ["case immediate", "case once(after: TimeInterval)", "case loop(interval: TimeInterval, count: Int?)",
           "case onCompletion(ofJobId: String)", "case new", "case followUp(sessionId: String)",
           "case rerun(sessionId: String, messageId: String)", "case childOfCurrent(parentSessionId: String, parentToolUseId: String?)",
@@ -258,9 +254,6 @@ check("audio reclaim, debounce, interruption read the active set",
       && bka.contains("let sessionCount = SessionActivityTracker.shared.busySessions.count\n        let shouldDebounce"))
 check("app badge counts active conversations", bka.contains("refreshActiveTaskBadge(\n            sessions: SessionActivityTracker.shared.busySessions,")
       && bka.contains("SessionActivityTracker.shared.$busySessions,\n            $backgroundNotificationsEnabled"))
-// [T-live-activity-scheduled] The cards: running loops, plus a waiting card
-// per conversation its own schedule keeps active (pill data, one source).
-// Sub agent parents get no card: their sub agents have their own.
 let lam = src("Agent/Background/AgentLiveActivityManager.swift")
 let pillPage = src("Views/Chat/ScheduledTaskDetailView.swift")
 check("Live Activity cards: running loops + waiting cards for scheduled conversations",
@@ -283,8 +276,6 @@ check("scheduled set changes refresh the cards, except when nothing is busy (dea
 check("Live Activity finish decision reads the active set", bgTask.contains("let otherActive = SessionActivityTracker.shared.busySessions"))
 check("…and a run of a conversation its schedule keeps active neither finishes the activity nor marks it completed",
       bgTask.contains("let keptBySchedule = !sid.isEmpty && SessionActivityTracker.shared.scheduledSessions.contains(sid)")
-      // [T-bgnotif-outcome] An interrupted turn's branch now sits between
-      // them; the schedule check still comes first.
       && bgTask.contains("if keptBySchedule {\n                    BackgroundKeepAliveManager.shared.updateLiveActivityIfNeeded(source: \"scheduledRunEnded\")\n                } else if outcome == .interrupted {"))
 let widget = src("AgentWidget/AgentLiveActivityWidget.swift")
 check("widget: a waiting card counts down with a system timer (no per-second pushes)",

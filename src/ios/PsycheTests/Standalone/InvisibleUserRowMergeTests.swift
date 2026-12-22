@@ -1,17 +1,4 @@
 #!/usr/bin/env swift
-// [T-invisible-user-row-merge] On reload, loadSession merges one agent run's
-// assistant rows into a single ChatMessage and breaks the chain at a real user
-// message. The app's own mid-loop persona reminder is persisted as a separate
-// user row ("<system-reminder>[Psyche runtime reminder] …") that renders
-// nothing, yet it broke the chain: the run came back as two assistant messages
-// with nothing visible between them, and per-message tool-call folding saw two
-// halves (field session 20A89273, rows 69–76: tool, remark, tool, tool |
-// reminder | remark, tool, reply — neither half reached two tools).
-//
-// Source guards on the merge loop, plus a port of the chain rule run over that
-// session's row shape.
-//
-// Run: swift InvisibleUserRowMergeTests.swift
 import Foundation
 
 var failures = 0
@@ -45,22 +32,19 @@ if let breakLog, let end = src.range(of: "loadedUIMessages.append(msg)\n        
 } else { check("break-to-append span found", false) }
 
 print("\n▶️  chain rule over the field session's shape")
-// Row kinds: A = assistant, R = tool-result-only user row, I = invisible user
-// row (renders nothing), U = visible user message. Returns the number of
-// assistant UI messages, fixed vs old rule.
 func assistantMessages(_ rows: String, skipInvisibleFirst: Bool) -> Int {
     var count = 0, open = false
     for r in rows {
         switch r {
         case "A": if !open { count += 1; open = true }
         case "R": continue
-        case "I": if skipInvisibleFirst { continue }; open = false   // old: break, then skip
+        case "I": if skipInvisibleFirst { continue }; open = false
         default: open = false
         }
     }
     return count
 }
-let field = "UARARIARA"   // 68 user, 69 A, 70 R, 71 A, 72 R, 73 reminder, 74 A, 75 R, 76 A
+let field = "UARARIARA"
 check("old rule: the reminder split the run into 2 messages", assistantMessages(field, skipInvisibleFirst: false) == 2)
 check("fixed: one run, one message", assistantMessages(field, skipInvisibleFirst: true) == 1)
 check("a visible user message still starts a new turn", assistantMessages("UARAUARA", skipInvisibleFirst: true) == 2)

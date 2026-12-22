@@ -1,38 +1,14 @@
 //
 //  SelectableMarkdownTextView+SearchHighlight.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: TextKit - SelectableMarkdownTextView, "Search in Chat" highlights.
-//
-//  [T-in-chat-search] An assistant text block draws its search matches here.
-//  The search counted "occurrence N of the query in this block's visible
-//  text" (ChatSearchMarkdownText); this file rebuilds that same visible text
-//  from the attributed string on screen - invisible spacers dropped, line
-//  separators read as newlines, a code block / table attachment replaced by
-//  its text - remembers where each character came from, and finds the same
-//  occurrences again.
-//
-//  Drawing never touches the attributed string or the layout:
-//    - text matches are filled under the glyphs by PsycheLayoutManager
-//      (drawBackground), so a highlight cannot change a line break, a height
-//      or what Copy puts on the pasteboard;
-//    - a match inside a code block or table is shown as an outline around
-//      that block (its view draws above the text, so a fill would be hidden).
-//      Highlighting inside those views is not done yet.
-//
-//  The view observes one ChatSearchHighlightToken (its block's), bound by
-//  SelectableMarkdownView.updateUIView. Moving the current result redraws
-//  only the two blocks involved.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import Combine
 import SwiftUI
 import UIKit
 
-/// The search's view of a rendered block: its visible text, and for every
-/// UTF-16 unit of that text the storage index it came from.
+/// The search's view of a rendered block: its visible text, and for every UTF-16 unit of that text the
+/// storage index it came from.
 struct ChatSearchComposite {
     let text: String
     /// Storage index of each UTF-16 unit of `text`.
@@ -82,8 +58,8 @@ struct ChatSearchComposite {
                                    storageIndex: index, fromAttachment: attach)
     }
 
-    /// Where a match (a range of `text`) lies in the storage: the text span it
-    /// covers, and the attachment it falls in, if any.
+    /// Where a match (a range of `text`) lies in the storage: the text span it covers, and the attachment
+    /// it falls in, if any.
     func locate(_ match: NSRange) -> (textRange: NSRange?, attachment: Int?) {
         let lo = max(0, match.location), hi = min(storageIndex.count, NSMaxRange(match))
         guard lo < hi else { return (nil, nil) }
@@ -109,8 +85,7 @@ struct ChatSearchHit {
 }
 
 extension SelectableMarkdownTextView {
-    /// Binds this view to the highlight of the block it shows. Called on every
-    /// updateUIView; cheap when nothing changed.
+    /// Binds this view to the highlight of the block it shows.
     func bindSearchHighlight(center: ChatSearchHighlightCenter?, key: ChatSearchUnitKey?, dimmed: Bool) {
         let token = key.flatMap { center?.token(for: $0) }
         let dimmedChanged = dimmed != searchHighlightDimmed
@@ -118,7 +93,6 @@ extension SelectableMarkdownTextView {
         if token !== searchHighlightToken {
             searchHighlightToken = token
             // @Published emits in willSet: use the delivered value, the
-            // token's property still holds the old one at this point.
             searchHighlightSub = token?.$state
                 .dropFirst()
                 .removeDuplicates()
@@ -131,8 +105,7 @@ extension SelectableMarkdownTextView {
 
     var psycheLayoutManager: PsycheLayoutManager? { layoutManager as? PsycheLayoutManager }
 
-    /// The text changed (streaming, re-render): find the occurrences again
-    /// once the edit has finished.
+    /// The text changed (streaming, re-render): find the occurrences again once the edit has finished.
     func scheduleSearchHighlightRefresh() {
         guard !searchHighlightRefreshScheduled else { return }
         searchHighlightRefreshScheduled = true
@@ -143,14 +116,12 @@ extension SelectableMarkdownTextView {
         }
     }
 
-    /// Recomputes and redraws this view's highlights from its token
-    /// (`incoming`: a state being published, before the token stores it).
+    /// Recomputes and redraws this view's highlights from its token (`incoming`: a state being published,
+    /// before the token stores it).
     func refreshSearchHighlight(_ incoming: ChatSearchUnitHighlight?? = nil) {
         guard let lm = psycheLayoutManager else { return }
         let state: ChatSearchUnitHighlight? = incoming ?? searchHighlightToken?.state
         let hadAny = !lm.searchHighlightRanges.isEmpty || !searchHits.isEmpty
-        // Follow edits (streaming) only while there is something to keep
-        // highlighted; every chat text view has a token, most never use it.
         lm.onTextStorageEdited = state == nil ? nil : { [weak self] in
             self?.scheduleSearchHighlightRefresh()
         }
@@ -183,8 +154,7 @@ extension SelectableMarkdownTextView {
         updateSearchAttachmentOutlines()
     }
 
-    /// Outlines around code blocks / tables holding a match. Re-run on
-    /// layout, since the attachment's position moves with the text.
+    /// Outlines around code blocks / tables holding a match.
     func updateSearchAttachmentOutlines() {
         let attachmentHits = searchHits.enumerated().compactMap { i, hit in
             hit.attachmentIndex.map { (index: $0, isCurrent: i == searchHighlightCurrentOrdinal) }
@@ -229,8 +199,7 @@ extension SelectableMarkdownTextView {
         current.strokeColor = ChatSearchHighlightStyle.currentColor(dimmed: true).cgColor
     }
 
-    /// Rect of `ordinal`'s occurrence in this view's coordinates, for
-    /// scrolling a result into view.
+    /// Rect of `ordinal`'s occurrence in this view's coordinates, for scrolling a result into view.
     func searchMatchRect(ordinal: Int) -> CGRect? {
         guard searchHits.indices.contains(ordinal) else { return nil }
         let hit = searchHits[ordinal]
@@ -251,8 +220,7 @@ extension SelectableMarkdownTextView {
 }
 
 extension PsycheLayoutManager {
-    /// [T-in-chat-search] Fills the search highlights under the glyphs. Pure
-    /// drawing: the storage and the layout are left exactly as they were.
+    /// Fills the search highlights under the glyphs.
     func drawSearchHighlights(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         guard !searchHighlightRanges.isEmpty, let tc = textContainers.first,
               let context = UIGraphicsGetCurrentContext() else { return }

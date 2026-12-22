@@ -31,7 +31,7 @@ final class CodexOAuthManager: NSObject, ObservableObject {
     private var callbackServer: OAuthCallbackServer?
     private weak var safariVC: SFSafariViewController?
 
-    /// [T-oauth-refresh-race] Instance-level single-flight for token refresh.
+    /// Instance-level single-flight for token refresh.
     private let refreshSingleFlight = OAuthRefreshSingleFlight<CodexTokenStorage>()
 
     private override init() {
@@ -59,7 +59,6 @@ final class CodexOAuthManager: NSObject, ObservableObject {
 
     func login(instanceId: String) async throws {
         logger.info("=== Codex OAuth login started (instance: \(instanceId)) ===")
-        // Defensive cleanup: stop any leftover server from a previous failed attempt
         callbackServer?.stop()
         callbackServer = nil
         isAuthenticating = true
@@ -75,13 +74,11 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         let state = generateState()
         logger.info("PKCE generated — verifier length: \(verifier.count), challenge: \(challenge.prefix(16))...")
 
-        // 1. Start local HTTP server
         let server = OAuthCallbackServer(port: callbackPort, callbackPath: "/auth/callback")
         self.callbackServer = server
         try server.start()
         logger.info("Callback server started on port \(self.callbackPort)")
 
-        // 2. Build authorization URL
         var components = URLComponents(string: authURL)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -98,21 +95,17 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         let authorizationURL = components.url!
         logger.info("Authorization URL: \(authorizationURL.absoluteString)")
 
-        // 3. Open in-app Safari
         presentSafariViewController(url: authorizationURL)
 
-        // 4. Wait for callback (5 min timeout)
         logger.info("Waiting for callback...")
         let result = try await server.waitForCallback(timeout: 300)
         logger.info("Callback received — code length: \(result.code.count), state match: \(result.state == state)")
 
-        // 5. Validate state
         guard result.state == state else {
             logger.error("State mismatch!")
             throw LLMError.providerError(message: "OAuth state mismatch")
         }
 
-        // 6. Exchange code for token
         logger.info("Exchanging code for token...")
         let token = try await exchangeCode(result.code, verifier: verifier)
         logger.info("Token exchange successful")
@@ -144,14 +137,8 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         return token
     }
 
-    /// Returns true when the refresh error indicates the refresh token itself
-    /// is invalid (revoked, expired, already used) vs a transient network issue.
-    /// [T-oauth-refresh-race-classify] Structured classification via the shared
-    /// classifier. Codex (ChatGPT OAuth) rotates + rejects reused refresh tokens.
-    /// The old bare `refresh_token` substring is dropped: it was the widest
-    /// false-positive source (matched benign mentions like refresh_token_expiry);
-    /// the precise `invalid_grant` / `refresh_token_reused` codes + auth statuses
-    /// cover real revocation without it.
+    /// Returns true when the refresh error indicates the refresh token itself is invalid (revoked, expired,
+    /// already used) vs a transient network issue.
     private func isRefreshTokenInvalid(_ error: LLMError) -> Bool {
         OAuthRefreshErrorClassifier.isTokenInvalid(
             error,
@@ -160,9 +147,8 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         )
     }
 
-    /// [T-oauth-refresh-race] Refresh under instance-level single-flight, with a
-    /// compare-before-delete backstop on failure so a stale concurrent refresh
-    /// never wipes a token another caller just rotated. Mirrors ClaudeOAuthManager.
+    /// Refresh under instance-level single-flight, with a compare-before-delete backstop on failure so a
+    /// stale concurrent refresh never wipes a token another caller just rotated.
     private func refreshTokenGuarded(instanceId: String, existingStorage: CodexTokenStorage) async throws -> CodexTokenStorage {
         let staleRefreshToken = existingStorage.refreshToken!
         do {
@@ -257,8 +243,6 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         ]
 
         var storage = try await postTokenRequest(body: body, context: "Token refresh")
-        // OpenAI may not return a new refresh token on every refresh;
-        // preserve the existing one so subsequent refreshes keep working.
         if storage.refreshToken == nil {
             storage = CodexTokenStorage(
                 accessToken: storage.accessToken,
@@ -296,7 +280,6 @@ final class CodexOAuthManager: NSObject, ObservableObject {
             #else
             logger.error("\(context) FAILED — status \(statusCode)")
             #endif
-            // [T-oauth-refresh-race-classify] Embed real HTTP status structurally.
             throw LLMError.providerError(message: "\(context) failed: " + OAuthRefreshErrorClassifier.makeErrorMessage(status: statusCode, body: responseBody))
         }
 
@@ -316,7 +299,6 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         let expireDate = expiresIn.map { Date().addingTimeInterval($0) }
         let idToken = json["id_token"] as? String
 
-        // Parse JWT id_token to extract account info
         var extractedAccountId: String?
         var extractedPlanType: String?
         if let idToken {
@@ -352,7 +334,6 @@ final class CodexOAuthManager: NSObject, ObservableObject {
         var base64 = String(segments[1])
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
-        // Pad to multiple of 4
         let remainder = base64.count % 4
         if remainder > 0 {
             base64 += String(repeating: "=", count: 4 - remainder)

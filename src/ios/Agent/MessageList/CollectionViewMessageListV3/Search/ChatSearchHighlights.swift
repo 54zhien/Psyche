@@ -1,42 +1,21 @@
 //
 //  ChatSearchHighlights.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  [T-in-chat-search] How search highlights reach the cells without touching
-//  the list.
-//
-//  Each piece of visible text observes one small token (per unit key), not
-//  the search as a whole. Moving to the next result changes two tokens - the
-//  unit losing the current mark and the unit gaining it - so exactly those
-//  two views redraw, and nothing reconfigures a cell, clears a height cache
-//  or re-measures: a highlight never changes a text's size.
-//
-//    ChatSearchController --apply/setCurrent--> ChatSearchHighlightCenter
-//        --token(for: key).state--> SearchHighlightText (SwiftUI Text rows)
-//                                 \-> SelectableMarkdownTextView (TextKit,
-//                                     draws in PsycheLayoutManager)
-//
-//  The center reaches a cell through the `chatSearchHighlights` environment
-//  value, injected by the list's cell configuration (a UIHostingConfiguration
-//  does not inherit the chat view's environment). Anything rendered outside
-//  the list (share export, previews) has no center and draws plain text.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import SwiftUI
 import UIKit
 import Combine
 
-/// What one unit highlights: the first `count` occurrences of `query`, with
-/// occurrence `current` (if any) drawn as the current result.
+/// What one unit highlights: the first `count` occurrences of `query`, with occurrence `current` (if
+/// any) drawn as the current result.
 struct ChatSearchUnitHighlight: Equatable {
     let query: String
     let count: Int
     let current: Int?
 
-    /// Occurrences to draw: the first `ChatSearchEngine.perUnitLimit`, and
-    /// the current one is always among them (it is < count <= limit).
+    /// Occurrences to draw: the first `ChatSearchEngine.perUnitLimit`, and the current one is always among
+    /// them (it is < count <= limit).
     var drawLimit: Int { min(count, ChatSearchEngine.perUnitLimit) }
 }
 
@@ -49,21 +28,16 @@ final class ChatSearchHighlightToken: ObservableObject {
 
 @MainActor
 final class ChatSearchHighlightCenter {
-    /// Opens the chat's search bar with an optional query. Set by the chat
-    /// page while it shows this conversation (nil in lists with no search
-    /// bar, such as a sub agent's transcript), so the long-press menus can
-    /// offer "Search in Chat" without a callback threaded through every cell.
+    /// Opens the chat's search bar with an optional query.
     var openSearch: ((String?) -> Void)?
-    /// Which chat page installed `openSearch`, so a page going away cannot
-    /// clear the opener a newer page for the same conversation installed.
+    /// Which chat page installed `openSearch`, so a page going away cannot clear the opener a newer page
+    /// for the same conversation installed.
     var openSearchOwner: UUID?
 
     private var tokens: [ChatSearchUnitKey: ChatSearchHighlightToken] = [:]
     private var states: [ChatSearchUnitKey: ChatSearchUnitHighlight] = [:]
 
     /// The token for `key`, created on first use with the current state.
-    /// Tokens live as long as the center (one per chat view model), so a view
-    /// that keeps its token across cell reuse still receives later updates.
     func token(for key: ChatSearchUnitKey) -> ChatSearchHighlightToken {
         if let t = tokens[key] { return t }
         let t = ChatSearchHighlightToken(state: states[key])
@@ -73,7 +47,7 @@ final class ChatSearchHighlightCenter {
 
     func state(for key: ChatSearchUnitKey) -> ChatSearchUnitHighlight? { states[key] }
 
-    /// A new result set. Only units whose state actually changed publish.
+    /// A new result set.
     func apply(result: ChatSearchResult, query: String, current: ChatSearchMatch?) {
         var next: [ChatSearchUnitKey: ChatSearchUnitHighlight] = [:]
         next.reserveCapacity(result.countByUnit.count)
@@ -130,15 +104,15 @@ extension EnvironmentValues {
         set { self[ChatSearchHighlightsKey.self] = newValue }
     }
 
-    /// The row is drawn at reduced opacity (compacted history): highlights
-    /// use stronger colours so they still read through the fade.
+    /// The row is drawn at reduced opacity (compacted history): highlights use stronger colours so they
+    /// still read through the fade.
     var chatSearchDimmed: Bool {
         get { self[ChatSearchDimmedKey.self] }
         set { self[ChatSearchDimmedKey.self] = newValue }
     }
 
-    /// The message a block view belongs to, for views that only hold the
-    /// block (tool capsule, sub agent card, user_ask card).
+    /// The message a block view belongs to, for views that only hold the block (tool capsule, sub agent
+    /// card, user_ask card).
     var chatSearchMessageId: UUID? {
         get { self[ChatSearchMessageIdKey.self] }
         set { self[ChatSearchMessageIdKey.self] = newValue }
@@ -161,14 +135,7 @@ enum ChatSearchHighlightStyle {
 
 // MARK: - SwiftUI text with highlights
 
-/// Drop-in for `Text(text)` on a searchable row. Outside the message list (no
-/// highlight center) it IS `Text(text)`. Font, colour and line limits applied
-/// to it reach the inner Text through the environment, as with a plain Text.
-///
-/// `searchOffset` skips a leading part of `text` that is drawn but not
-/// searched (the agent callback card's "Agent result · " label): matches are
-/// counted in `text` from that character on, the same string the search unit
-/// holds.
+/// Drop-in for `Text(text)` on a searchable row.
 struct SearchHighlightText: View {
     let text: String
     let key: ChatSearchUnitKey?
@@ -210,9 +177,7 @@ struct SearchHighlightText: View {
         }
     }
 
-    /// `text` with its first `state.drawLimit` occurrences backed in yellow
-    /// and the current one in orange. Built piecewise, so its cost is linear
-    /// in the text however many highlights it carries.
+    /// `text` with its first `state.drawLimit` occurrences backed in yellow and the current one in orange.
     static func attributed(_ text: String, searchOffset: Int, state: ChatSearchUnitHighlight,
                            dimmed: Bool) -> AttributedString {
         let start = text.index(text.startIndex, offsetBy: min(max(searchOffset, 0), text.count))

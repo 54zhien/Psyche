@@ -2,8 +2,8 @@ import SwiftUI
 
 private let pickerLog = AppLogger(category: "ModelPicker")
 
-/// In-session model picker — thin wrapper around `UnifiedModelPicker` that adds
-/// session binding logic and the non-text-output confirmation alert.
+/// In-session model picker - thin wrapper around `UnifiedModelPicker` that adds session binding logic
+/// and the non-text-output confirmation alert.
 struct SessionModelPicker: View {
     let sessionId: String?
     var ensureSessionId: (() async -> String)?
@@ -239,11 +239,8 @@ struct SessionModelDisplay {
         return resolvedDetail(forGroupId: groupId)
     }
 
-    /// [T-codex-fast-mode] Resolve the ProviderInstance AND model id behind
-    /// the session's active model — same resolution order as resolvedDetail
-    /// (draft group → binding → default group). Callers inspect
-    /// credentialType/providerType/model (e.g. the "..." menu's Fast Mode
-    /// gate: Responses-API providers with a gpt-family model).
+    /// Resolve the ProviderInstance AND model id behind the session's active model - same resolution order
+    /// as resolvedDetail (draft group → binding → default group).
     func resolvedInstanceAndModel(for sessionId: String?) -> (instance: ProviderInstance, modelId: String)? {
         if sessionId == nil, let gid = draftGroupId {
             return resolvedInstanceAndModel(forGroupId: gid)

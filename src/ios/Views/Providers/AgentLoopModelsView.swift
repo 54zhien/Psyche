@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Inline section for ModelGroupsView — manages models available via psyche-model-use.
-/// Supports both individual model entries and entire model groups.
-/// Sheet bindings are passed in from the parent to avoid hanging .sheet on a Section inside a List.
+/// Inline section for ModelGroupsView - manages models available via psyche-model-use.
 struct AgentLoopModelsSection: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @Binding var showAddModels: Bool
@@ -146,14 +144,6 @@ struct AgentLoopModelsSection: View {
 
     // MARK: - Actions
 
-    // The IndexSet SwiftUI hands us is based on `currentEntries`, which is the raw
-    // id array filtered through `compactMap { store.entry(for: $0) }`. If the raw
-    // `agentLoopModelEntryIds` contains any orphan ids (entries that no longer
-    // resolve — e.g. from deleted providers or iCloud-synced ids with no local
-    // counterpart), the two arrays have different lengths and indexing into the
-    // raw array with visible indices corrupts the result — reorders snap back,
-    // deletes remove the wrong row. Work on visible ids and drop orphans in the
-    // same pass so the store stays clean.
     private func moveEntries(from source: IndexSet, to destination: Int) {
         var visibleIds = currentEntries.map { $0.id }
         visibleIds.move(fromOffsets: source, toOffset: destination)

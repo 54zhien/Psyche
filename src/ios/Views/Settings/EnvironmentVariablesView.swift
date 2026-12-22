@@ -14,9 +14,8 @@ struct EnvironmentVariablesView: View {
     @State private var prefillKey = ""
     @State private var prefillValue = ""
     @State private var prefillNote = ""
-    /// [T-envvar-disable] A `create_key` deep link for a name that already
-    /// exists opens that variable's editor; these carry the link's value (if
-    /// any) and whether to call out its "Enabled" switch (it is off).
+    /// A `create_key` deep link for a name that already exists opens that variable's editor; these carry
+    /// the link's value (if any) and whether to call out its "Enabled" switch (it is off).
     @State private var deepLinkValue: String?
     @State private var highlightEnabledFor: String?
 
@@ -93,10 +92,6 @@ struct EnvironmentVariablesView: View {
                 let normalizedKey = pending.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 deepLink.pendingEnvVarCreate = nil
                 if let existing = store.entries.first(where: { $0.key == normalizedKey }) {
-                    // [T-envvar-disable] Open the existing variable's editor
-                    // instead of writing to it: the user sees (and decides
-                    // about) its current value and its Enabled switch. Saving
-                    // never turns a disabled variable back on by itself.
                     deepLinkValue = pending.value.isEmpty ? nil : pending.value
                     highlightEnabledFor = store.isEnabled(id: existing.id) ? nil : existing.id
                     editingEntry = existing
@@ -147,8 +142,6 @@ struct EnvironmentVariablesView: View {
                         .fontWeight(.medium)
                         .foregroundStyle(isEnabled ? .primary : .secondary)
                     if !isEnabled {
-                        // Own key, not the shared "Disabled": zh-Hans reads 已禁用
-                        // here (matching Android), while other screens keep 已停用.
                         EnvVarBadge(text: AppLocalized("Disabled (environment variable)"), color: .secondary)
                     }
                     if isDuplicate {
@@ -158,8 +151,6 @@ struct EnvironmentVariablesView: View {
                 Text(isRevealed ? currentValue : String(repeating: "\u{2022}", count: min(currentValue.count, 20)))
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    // [T-shortcut-envvar] Shortcut-stored values can be long,
-                    // multi-line text; keep the row compact when revealed.
                     .lineLimit(6)
                 if !entry.note.isEmpty {
                     Text(entry.note)
@@ -212,10 +203,6 @@ struct EnvironmentVariablesView: View {
         .accessibilityAction(named: Text("Edit")) {
             editingEntry = entry
         }
-        // [T-envvar-disable] Swiping left shows Delete and, beside it,
-        // Disable / Enable. Declaring swipeActions replaces the implicit
-        // onDelete swipe, so Delete is listed here (first = full swipe, as
-        // before).
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 store.delete(id: entry.id)
@@ -249,7 +236,7 @@ private struct EnvVarFormSheet: View {
     var initialKey: String = ""
     var initialValue: String = ""
     var initialNote: String = ""
-    /// [T-envvar-disable] nil in add mode (a new variable starts enabled).
+    /// nil in add mode (a new variable starts enabled).
     var initialEnabled: Bool? = nil
     /// Call out the switch (a deep link landed on a disabled variable).
     var highlightEnabled: Bool = false
@@ -295,7 +282,6 @@ private struct EnvVarFormSheet: View {
                 }
 
                 if EnvVarStore.isShortcutKey(key) {
-                    // [T-shortcut-envvar] Shortcut values can span lines.
                     TextField("Value", text: $value, axis: .vertical)
                         .lineLimit(1...8)
                         .font(.system(.body, design: .monospaced))
@@ -382,23 +368,11 @@ private struct EnvVarFormSheet: View {
             note = initialNote
             enabled = initialEnabled ?? true
         }
-        // Use .task instead of onAppear+DispatchQueue: the wait is cancellable
-        // (sheet dismissed mid-animation cancels cleanly) and we can resign any
-        // existing first responder in the parent view tree first — otherwise
-        // the chat input / iSH terminal can keep firstResponder and iOS
-        // suppresses the sheet's keyboard intermittently.
         .task {
-            // Resign any first responder owned by the presenting view tree so
-            // UIKit doesn't hand the keyboard back to it when the sheet's
-            // TextField asks for focus.
             UIApplication.shared.sendAction(
                 #selector(UIResponder.resignFirstResponder),
                 to: nil, from: nil, for: nil
             )
-            // Wait for the sheet's present/detent animation to settle before
-            // requesting focus. 0.45s covers both .medium and .large detents
-            // on slower devices; if the sheet is dismissed sooner, .task is
-            // cancelled and focus is never set.
             try? await Task.sleep(nanoseconds: 450_000_000)
             if mode == .add {
                 focusedField = .key
@@ -407,7 +381,7 @@ private struct EnvVarFormSheet: View {
     }
 }
 
-/// [T-envvar-disable] Small capsule tag on a variable row.
+/// Small capsule tag on a variable row.
 private struct EnvVarBadge: View {
     let text: String
     let color: Color

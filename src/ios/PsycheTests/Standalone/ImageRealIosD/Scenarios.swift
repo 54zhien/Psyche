@@ -1,10 +1,8 @@
-// [T-image-real-seams] iOS-D scenarios: the request bodies all five
-// serializers produce for a browser_use screenshot, on the live turn and after
-// a reload, plus the gate idempotence of P-i6. Anthropic goes through the real
-// `requestBody(...)` entry (conversion + SDK encoding + URLProtocol patches).
-// Results go to the JSON file named by argv[1].
 //
-// Guarded like Fixtures.swift; the driver's main.swift calls runScenarios().
+//  Scenarios.swift
+//  Psyche
+//
+
 #if IMAGE_REAL_IOS_D
 import Foundation
 import UIKit
@@ -47,8 +45,6 @@ func bodies(_ phase: String, _ history: [AgentMessage]) {
 }
 
 func runScenarios() {
-    // P-i2: the browser_use original and its live-turn image (what browser_use
-    // sends live: resizedImageData(original) ?? original).
     let original = encode(makeCGImage(w: 2760, h: 21891, pattern: .page), type: .jpeg, quality: 0.8)
     let live = AIChatViewModel.resizedImageData(original, maxLongEdge: 2000) ?? original
     R("p2.original.sha", String(sha256(original).prefix(16)))
@@ -56,7 +52,6 @@ func runScenarios() {
     bodies("live", screenshotHistory(live))
     bodies("rebuilt", screenshotHistory(original))
 
-    // Anthropic, API key / manual token route.
     let keyAuth = AnthropicAgentProvider(provider: AnthropicProvider(model: claudeModel, isClaudeCode: false))
     let keyBody = try! keyAuth.requestBody(messages: screenshotHistory(original), systemPrompt: "harness", tools: [],
                                            maxTokens: 1024, route: .keyAuth)!
@@ -72,10 +67,6 @@ func runScenarios() {
     }
     R("p2.keyAuth.toolResultIsText", toolResultIsText)
 
-    // [T-anthropic-keyauth-toolimages] 20 rounds of cancelled (staged, never
-    // sent) + key-auth + OAuth requests through the real RequestBodyPatcher.
-    // OAuth tokens sort FIRST, cancelled ones LAST: the old eviction dropped
-    // the smallest tokens past 16 entries, i.e. the OAuth request's own entry.
     let small = encode(makeCGImage(w: 320, h: 240, pattern: .photo), type: .jpeg, quality: 0.8)
     func toolResultBody(_ id: String) -> Data {
         try! JSONSerialization.data(withJSONObject: [
@@ -100,7 +91,6 @@ func runScenarios() {
     }
     R("interleave.oauthDelivered", oauthDelivered); R("interleave.keyDelivered", keyDelivered); R("interleave.tokenLeaked", tokenLeaked)
 
-    // P-i6: gate(gate(x)) vs gate(x).
     R("p6.resizeNilWithin", AIChatViewModel.resizedImageData(live, maxLongEdge: 2000) == nil)
     let once = AIChatViewModel.jpegEncode(original, maxLongEdge: 2000, quality: 0.85)!
     let twice = AIChatViewModel.jpegEncode(once, maxLongEdge: 2000, quality: 0.85)!

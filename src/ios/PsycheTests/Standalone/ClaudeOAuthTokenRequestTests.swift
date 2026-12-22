@@ -1,31 +1,4 @@
 #!/usr/bin/env swift
-// [T-oauth-cloudflare-403] issue #360 — Claude OAuth login and silent refresh
-// were answered with HTTP 403 and a Cloudflare "Just a moment…" challenge page
-// instead of JSON, so a login could never complete and a refresh could never
-// succeed.
-//
-// Two causes, both pinned here:
-//
-//  1. `tokenURL` still pointed at the legacy `console.anthropic.com` host the
-//     CLI has moved off. It must be `https://claude.ai/v1/oauth/token`.
-//  2. The TOKEN path sent none of the Claude CLI mimicry headers, while the CHAT
-//     path has sent them since the OAuth transport was written. Cloudflare Bot
-//     Management decides from exactly that header set whether the caller looks
-//     like the official CLI, so the asymmetry read to the user as "chat works
-//     but I can't log in".
-//
-// The headers now live in ONE place (`ClaudeCLIMimicry` in OAuthHTTPClient.swift)
-// and both call sites read it, because a drift between two copies IS #360.
-//
-// Run: swift ClaudeOAuthTokenRequestTests.swift
-//
-// Convention: a bare `swift` script — `deps/libs/libish_emu.a` is device-arm64
-// only, so the app cannot link for the simulator and an XCTest bundle has
-// nowhere to run. Section [3] therefore does the real thing this test is for: it
-// installs a URLProtocol, issues an actual URLSession request built the way
-// `postTokenRequest` builds one, and asserts on the headers that were genuinely
-// put on the wire — not on source text. Sections [1] and [2] read the shipping
-// source so the ported request builder cannot silently diverge from it.
 import Foundation
 
 var failures = 0
@@ -49,9 +22,8 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-/// Strip `//` comment lines before matching, so a doc comment that QUOTES a
-/// value is never mistaken for the value being declared. An earlier guard in
-/// this code base matched its own prose exactly that way.
+/// Strip `//` comment lines before matching, so a doc comment that QUOTES a value is never mistaken for
+/// the value being declared.
 func codeOnly(_ src: String) -> String {
     src.components(separatedBy: "\n")
         .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -66,9 +38,6 @@ guard !manager.isEmpty, !httpClient.isEmpty else {
     exit(0)
 }
 
-// The 11 headers, as the shipping source declares them. Parsed OUT of
-// `ClaudeCLIMimicry` rather than retyped, so this test cannot pass against a
-// source that lost one — and cannot drift from the values it is meant to pin.
 func parseMimicryHeaders() -> [String: String] {
     guard let block = httpClient.range(of: "static let headers: [String: String] = ["),
           let end = httpClient.range(of: "]", range: block.upperBound..<httpClient.endIndex) else { return [:] }
@@ -91,8 +60,6 @@ do {
             manager.contains("private let tokenURL = \"https://claude.ai/v1/oauth/token\""), true)
     check("the legacy console.anthropic.com token endpoint is gone",
           !manager.contains("console.anthropic.com/v1/oauth/token"))
-    // The authorize URL is a different endpoint and was already correct — guard
-    // it so a careless search-and-replace on the host cannot take it with it.
     check("the authorize endpoint is untouched",
           manager.contains("private let authURL = \"https://claude.ai/oauth/authorize\""))
 }
@@ -108,24 +75,17 @@ do {
         check("…includes \(field)", mimicry[field] != nil)
     }
     checkEq("User-Agent names the CLI", mimicry["User-Agent"], "claude-cli/2.1.280 (external, cli)")
-    // Both call sites must READ the shared constant. A re-inlined copy in either
-    // file is the drift that produced #360.
     check("the token path applies the shared constant",
           manager.contains("ClaudeCLIMimicry.apply(to: &request)"))
     check("the chat path applies the shared constant",
           codeOnly(httpClient).contains("ClaudeCLIMimicry.apply(to: mutable)"))
     check("the chat path no longer spells the values out inline",
           !codeOnly(httpClient).contains("forHTTPHeaderField: \"X-Stainless-Lang\""))
-    // anthropic-beta is a chat-feature negotiation header; sending it on a token
-    // request is a gratuitous difference from what the real CLI does.
     check("the mimicry set excludes anthropic-beta", mimicry["anthropic-beta"] == nil)
 }
 
 print("\n▶️  3. what actually reaches the wire (real URLProtocol interception)")
 do {
-    // Port of `postTokenRequest`'s request construction
-    // (ClaudeOAuthManager.swift ~:360). Everything below this line exercises a
-    // genuine URLSession round trip.
     final class CapturingProtocol: URLProtocol {
         nonisolated(unsafe) static var captured: URLRequest?
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -155,7 +115,6 @@ do {
     config.protocolClasses = [CapturingProtocol.self]
     let session = URLSession(configuration: config)
 
-    // Both call sites: exchange (authorization_code) and refresh (refresh_token).
     for (label, body) in [
         ("token exchange", ["grant_type": "authorization_code", "code": "x", "client_id": "c"]),
         ("token refresh", ["grant_type": "refresh_token", "refresh_token": "r", "client_id": "c"]),
@@ -177,7 +136,6 @@ do {
 
         var missing: [String] = []
         for (field, expected) in mimicry {
-            // URLSession normalises header field case; value is what matters.
             if sent.value(forHTTPHeaderField: field) != expected { missing.append(field) }
         }
         check("\(label): all 11 mimicry headers on the wire — missing \(missing.sorted())",

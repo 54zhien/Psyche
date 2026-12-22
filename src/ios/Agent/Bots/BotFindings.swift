@@ -53,8 +53,8 @@ enum BotFindingOrigin: String, Codable, Equatable, Sendable {
     case imported
 }
 
-/// Where a finding came from: who raised it, which run/thread produced it,
-/// and which outside app/ref/link backs it.
+/// Where a finding came from: who raised it, which run/thread produced it, and which outside
+/// app/ref/link backs it.
 struct BotFindingProvenance: Codable, Equatable, Sendable {
     var origin: BotFindingOrigin
     var raisedByBotId: String
@@ -285,8 +285,8 @@ struct BotFindingsFileStore: Sendable {
 
 // MARK: - Store
 
-/// Actor-isolated per-bot findings store: write/list/read latest with
-/// timestamps, provenance, and bounded retention.
+/// Actor-isolated per-bot findings store: write/list/read latest with timestamps, provenance, and
+/// bounded retention.
 actor BotFindingsStore {
     private let clock: @Sendable () -> TimeInterval
     private let makeId: @Sendable () -> String
@@ -573,8 +573,7 @@ enum BotFindingsTool {
     static let upstreamReadToolName = "openbot_read_bot_findings"
     static let acceptedToolNames: Set<String> = [readToolName, upstreamReadToolName]
 
-    /// Parses `bot_ids` (array or single string), `bots`, or `bot_id`. Returns
-    /// nil when no target was named (read every reachable peer).
+    /// Parses `bot_ids` (array or single string), `bots`, or `bot_id`.
     static func parseTargets(_ args: [String: Any]) -> [String]? {
         var raw: [String] = []
         if let array = args["bot_ids"] as? [String] {
@@ -598,9 +597,8 @@ enum BotFindingsTool {
         return cleaned.isEmpty ? nil : cleaned
     }
 
-    /// Pure read: only the bots this asking bot can reach right now are read;
-    /// explicitly requested unreachable/unknown bots get a `refused` entry
-    /// naming the bot and why. Reachability is re-evaluated on every call.
+    /// Pure read: only the bots this asking bot can reach right now are read; explicitly requested
+    /// unreachable/unknown bots get a `refused` entry naming the bot and why.
     static func readFindings(
         askingBot: BotRosterMember,
         rosterMembers: [BotRosterMember],
@@ -656,9 +654,7 @@ enum BotFindingsTool {
         )
     }
 
-    /// Tool execution handler: returns `(output, success)` matching Psyche's
-    /// `execute*` convention. The output is JSON with `ok: true` plus the
-    /// OpenBot-shaped `findings` (and `refused` when any bot was refused).
+    /// Tool execution handler: returns `(output, success)` matching Psyche's `execute*` convention.
     static func handleRead(
         args: [String: Any],
         askingBot: BotRosterMember,

@@ -1,15 +1,7 @@
-// [T-composer-typing-lag] Typing in the composer lagged while a reply streamed
-// or a shell tool ran (iPhone 8 / iOS 16.1 Time Profiler, 37 s: 24 main-thread
-// hangs, main thread at 71% of a core).
 //
-//   AppLocalized → String(localized:)   18.3% of main (15% from ToolCapsuleView.body)
-//   ProviderConfigStore.entry(for:)     ~15% (≈6 calls per AIChatView.body)
+//  ComposerTypingLagTests.swift
+//  Psyche
 //
-// Both run once per body evaluation, and the chat body re-runs per streamed
-// token. Fixes: memoize argument-free AppLocalized keys per bundle; index
-// entry(for:) instead of up to four linear scans.
-//
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift ComposerTypingLagTests.swift`
 
 import Foundation
 
@@ -29,14 +21,6 @@ let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigS
 check("sources found", !loc.isEmpty && !store.isEmpty)
 
 print("\n▶️  1. plain literals resolve to the cached StaticString overload")
-// Round 2 (second iOS 16 trace): the first version recovered the key from a
-// LocalizationValue by reflection; its layout differs on iOS 16, the cache
-// never hit and AppLocalized was still 25% of the main thread. Overload
-// resolution picks the key at compile time instead.
-// Round 3 (third trace, idle typing): an unlabeled LocalizedStringResource
-// overload also accepts string literals and WON for every call without
-// `comment:` (and for interpolated ones), so the cache still never hit. The
-// resource overload is labeled `resource:` now; the model includes it.
 @_disfavoredOverload func pick(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String { "LV" }
 func pick(_ key: StaticString, comment: StaticString? = nil) -> String { "SS:\(key)" }
 func pick(resource: LocalizedStringResource) -> String { "RES" }

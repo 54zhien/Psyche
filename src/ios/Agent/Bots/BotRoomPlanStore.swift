@@ -1,9 +1,6 @@
 //
 //  BotRoomPlanStore.swift
-//  Psyche - Room shared plan/goal pages, activities log, and plan prompt/reminder core.
-//
-//  Foundation-only adaptation of OpenMausBot/server/room-plan-store.ts,
-//  room-activities.ts and the room plan prompt helpers.
+//  Psyche
 //
 
 import Foundation
@@ -484,7 +481,6 @@ final class BotRoomPlanStore: @unchecked Sendable {
 
     private func ensureCapacity(_ file: inout PlanFile, incomingSlug: String) throws {
         guard file.pages.count >= Self.maxPages else { return }
-        // Only handoff pages may evict, and only the oldest handoff page.
         let handoffs = file.pages.values
             .filter { $0.kind == .handoff }
             .sorted { $0.updatedAt < $1.updatedAt }
@@ -554,7 +550,6 @@ enum BotRoomPlanPrompt {
     }
 
     /// Builds the room plan prompt block, mirroring upstream `planPrompt`.
-    /// Returns an empty string when the room has no goal, summary or pages.
     static func prompt(
         room: BotRoom,
         snapshot: BotRoomPlanSnapshot,
@@ -636,7 +631,7 @@ final class BotRoomActivityLog: @unchecked Sendable {
         self.maxEntriesPerRoom = max(1, maxEntriesPerRoom)
     }
 
-    /// Records a bot's activity. Returns false when unchanged (default idle).
+    /// Records a bot's activity.
     @discardableResult
     func set(
         roomId: String,

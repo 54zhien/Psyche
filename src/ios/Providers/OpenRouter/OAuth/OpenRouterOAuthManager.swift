@@ -58,13 +58,11 @@ final class OpenRouterOAuthManager: NSObject, ObservableObject {
         let (verifier, challenge) = generatePKCE()
         logger.info("PKCE generated — verifier length: \(verifier.count), challenge: \(challenge.prefix(16))...")
 
-        // 1. Start local HTTP server
         let server = OAuthCallbackServer(port: callbackPort, callbackPath: "/callback")
         self.callbackServer = server
         try server.start()
         logger.info("Callback server started on port \(self.callbackPort)")
 
-        // 2. Build authorization URL
         var components = URLComponents(string: authBaseURL)!
         components.queryItems = [
             URLQueryItem(name: "callback_url", value: callbackURL),
@@ -74,26 +72,21 @@ final class OpenRouterOAuthManager: NSObject, ObservableObject {
         let authorizationURL = components.url!
         logger.info("Authorization URL: \(authorizationURL.absoluteString)")
 
-        // 3. Open in-app Safari
         presentSafariViewController(url: authorizationURL)
         logger.info("Opened in-app Safari for OpenRouter authorization")
 
-        // 4. Wait for callback (5 min timeout)
         logger.info("Waiting for callback...")
         let result = try await server.waitForCallback(timeout: 300)
         logger.info("Callback received — code length: \(result.code.count)")
 
-        // 5. Exchange code for permanent API key
         logger.info("Exchanging code for API key...")
         let apiKey = try await exchangeCode(result.code, verifier: verifier)
         #if DEBUG
-        // [T-log-redaction] Length only - never a key prefix.
         logger.info("API key received — \(LogRedaction.secret(apiKey))")
         #else
         logger.info("API key received")
         #endif
 
-        // 6. Store as permanent API key (not OAuth token — it's a permanent key)
         ProviderKeychainHelper.saveAPIKey(apiKey, instanceId: instanceId)
         logger.info("=== OpenRouter OAuth login complete (instance: \(instanceId)) ===")
     }

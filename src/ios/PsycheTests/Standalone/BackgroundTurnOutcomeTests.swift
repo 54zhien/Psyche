@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-bgnotif-outcome] A task that did not finish was notified "✅ completed"
-// (user report: a task ended by a lost network showed "task completed").
-// endBackgroundProcessing decided success from `messages.last?.error` alone,
-// so three endings slipped through as completed:
-//   - the background-task expiry (loop suspended mid-run, nothing sets an error)
-//   - the context-full stop (a systemInfo row + canResume, no error)
-//   - an error on the turn's assistant row with a queued / status row after it
-//
-//   [1] the shipping BackgroundTurnOutcome block, compiled standalone: the
-//       decision table and the "this turn's last assistant row" search
-//   [2] source guards: the expiry handler, the notification, the Live
-//       Activity and the context-full stop all use it; strings localized
-//
-// Run: swift BackgroundTurnOutcomeTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

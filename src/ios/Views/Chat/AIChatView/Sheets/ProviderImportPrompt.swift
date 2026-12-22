@@ -1,21 +1,13 @@
 //
 //  ProviderImportPrompt.swift
-//  Psyche - chat page (AIChatView)
-//
-//  Shared / opened Provider-export JSON: ProviderImportPromptModifier presents
-//  ProviderImportSheet, which offers "Import as Provider" or "Add as Chat
-//  Attachment".
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
 
 // MARK: - Provider Import Prompt
 
-/// Presents the import-vs-attach choice for a shared/opened Provider-export
-/// JSON, plus a result alert. Extracted from AIChatView.body so the (already
-/// large) body's type-checker stays cheap. [T-ios-json-open-provider-import-prompt]
+/// Presents the import-vs-attach choice for a shared/opened Provider-export JSON, plus a result alert.
 struct ProviderImportPromptModifier: ViewModifier {
     @Binding var pending: AIChatView.PendingProviderImport?
     @Binding var result: String?
@@ -26,13 +18,6 @@ struct ProviderImportPromptModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // [T-ios-provider-import-prompt-bottom-sheet] Use a real bottom
-            // sheet, not .confirmationDialog. On iPad / regular width SwiftUI
-            // renders .confirmationDialog (and a UIAlertController .actionSheet)
-            // as a SOURCE-ANCHORED POPOVER; with no anchor it floats a centered
-            // rounded card over the messages — the "not a system dialog" look
-            // the user reported. A `.sheet` with detents is a genuine
-            // bottom-pinned sheet on BOTH iPhone and iPad.
             .sheet(item: $pending) { item in
                 ProviderImportSheet(
                     onImport: {
@@ -70,17 +55,15 @@ struct ProviderImportPromptModifier: ViewModifier {
 
 // MARK: - Provider Import Bottom Sheet
 
-/// Bottom sheet offering "Import as Provider" vs "Add as Chat Attachment" for a
-/// shared/opened Provider-export JSON. A real sheet (not .confirmationDialog)
-/// so it pins to the bottom on iPad too, instead of floating a centered popover
-/// card. [T-ios-provider-import-prompt-bottom-sheet]
+/// Bottom sheet offering "Import as Provider" vs "Add as Chat Attachment" for a shared/opened
+/// Provider-export JSON.
 private struct ProviderImportSheet: View {
     let onImport: () -> Void
     let onAttach: () -> Void
     let onCancel: () -> Void
 
-    /// Set once the user taps any explicit button, so the `.onDisappear`
-    /// safety-cleanup only fires for a genuine swipe-to-dismiss (no choice).
+    /// Set once the user taps any explicit button, so the `.onDisappear` safety-cleanup only fires for a
+    /// genuine swipe-to-dismiss (no choice).
     @State private var chose = false
 
     var body: some View {
@@ -152,7 +135,6 @@ private struct ProviderImportSheet: View {
         .background(PsycheColors.bgGrouped)
         .presentationDetents([.height(390), .medium])
         .presentationDragIndicator(.visible)
-        // Swipe-to-dismiss without tapping a button still needs cleanup.
         .onDisappear { if !chose { onCancel() } }
     }
 }

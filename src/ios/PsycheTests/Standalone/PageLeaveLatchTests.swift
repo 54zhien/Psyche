@@ -1,19 +1,4 @@
 #!/usr/bin/env swift
-// [T-pop-keyboard-late-autofocus] New chat, Back within ~0.66 s: the draft's
-// delayed autofocus (asyncAfter 0.6 s) fired AFTER the pop had finished but
-// BEFORE onDisappear cleared isChatViewVisible, so the keyboard rose over the
-// home screen (iPhone 11 / iOS 27.2: 9/9 at Back 360-630 ms after appear).
-//
-//   [1] PageLeaveLatch (BEGIN/END block in ViewWillDisappearHook.swift),
-//       compiled and driven through device-measured timelines: quick Back is
-//       refused, a normal stay still focuses, Back after focus is unchanged,
-//       a cancelled swipe keeps the focus, a cover clears the latch on return,
-//       the latch never carries into the next entry.
-//   [2] Source guards: the hook latches on the COMMITTED path only, clears on
-//       viewWillAppear and onAppear, and all four delayed composer focus
-//       timers go through canRunDelayedComposerFocus.
-//
-// Run: swift PageLeaveLatchTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -45,9 +30,6 @@ guard let latchBlock = between(hookFile, "// BEGIN PageLeaveLatch", "// END Page
     print("❌ PageLeaveLatch block not found"); exit(1)
 }
 
-// The harness replays a page's life as timed events (ms after the page
-// appeared), the way the device log showed them, and records whether the
-// delayed focus timer would raise the keyboard.
 let harness = """
 import Foundation
 \(latchBlock)

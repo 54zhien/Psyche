@@ -1,20 +1,5 @@
 import Foundation
 
-// "About me" — the user profile every bot reads (adapted from OpenMausBot's
-// about-me.ts and profile-learned.ts).
-//
-// Storage decision: ONE user-level profile shared by all bots, stored in an
-// injected profile directory — by convention `<psycheAppGroupRoot>/profile/`:
-//   ABOUT_ME.md          the profile itself (plain markdown, sanitized on write)
-//   about-me-state.json  learned facts, removed-fact identities, forgotten passages
-//
-// It deliberately lives OUTSIDE `memory/` and outside every bot's `bots/<id>/memory/`
-// directory so the existing memory_get / daily-log scan never conflates the user
-// profile with a bot's memory. Because it is user-level, private bots must NOT
-// receive it (Psyche keeps private bots isolated from the user's global profile):
-// callers should use `BotAboutMe.shouldInject(isPrivate:)` before wiring the
-// prompt fragment. The directory is injected (no dependency on AIChatViewModel or
-// BotDirectoryLayout) so the standalone checks compile this file alone.
 
 struct BotAboutMeBot: Equatable {
     var id: String
@@ -397,7 +382,6 @@ struct BotAboutMe {
         var known = Set(state.removed)
         known.formUnion(BotAboutMe.aboutMeIdentities(aboutMe))
         if known.contains(identity) { return .known }
-        // Said again now, it holds again, even after the person had it forgotten.
         let keptForgotten = state.forgotten.filter { passage in
             guard let matcher = BotMemoryCore.passageMatcher(passage) else { return true }
             return !matcher(clean)
@@ -430,9 +414,7 @@ struct BotAboutMe {
 
     // MARK: - Prompt fragment
 
-    /// Sanitized profile text for prompt injection: strips control/bidi characters,
-    /// redacts secrets, and leaves wording intact so the caller can pass it to
-    /// BotPromptBuilder.userProfileSystemPrompt(aboutMe:) or promptFragment(person:).
+    /// Sanitized profile text for prompt injection.
     func promptText() -> String? {
         let raw = readAboutMe()
         if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }

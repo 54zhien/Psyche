@@ -1,10 +1,6 @@
 import Foundation
 
 /// Convenience wrappers for the most common backend (UserDefaults).
-/// These cover ~70% of the registered fields without writing custom
-/// closures. Add new variants here when a different primitive type
-/// (Float, Date, …) starts to recur — the bridge cares only about
-/// `ConfigValue` shape, so the wrappers translate.
 
 struct AppStorageBoolField: ConfigField {
     let path: String
@@ -42,7 +38,7 @@ struct AppStorageIntField: ConfigField {
     var access: ConfigAccess = .readwrite
     var risk: ConfigRisk = .normal
     var revertable: Bool = true
-    /// [T-config-readable] Unit, and the label shown for 0 (e.g. "Off").
+    /// Unit, and the label shown for 0.
     var unit: NumberUnit = .plain
     var zeroLabel: String? = nil
     var valueSchema: ConfigValueSchema { .int(min: min, max: max) }
@@ -104,8 +100,8 @@ struct AppStorageStringField: ConfigField {
     var access: ConfigAccess = .readwrite
     var risk: ConfigRisk = .normal
     var revertable: Bool = true
-    /// [T-config-readable] Required: a string field's values can be ids,
-    /// language codes, free text… only the registration knows which.
+    /// Required: a string field's values can be ids, language codes, free text… only the registration knows
+    /// which.
     let readable: ConfigReadable
     var valueSchema: ConfigValueSchema { .string(maxLength: maxLength, regex: regex) }
 
@@ -119,16 +115,14 @@ struct AppStorageStringField: ConfigField {
     }
 }
 
-/// String-enum stored as raw string in UserDefaults. The schema's
-/// `stringEnum` variant validates the value before write; readers see
-/// the same token they'd see via @AppStorage.
+/// String-enum stored as raw string in UserDefaults.
 struct AppStorageEnumField: ConfigField {
     let path: String
     let displayName: String
     let description: String
     let userDefaultsKey: String
     let cases: [String]
-    /// [T-config-readable] Required: raw case → label key, covering every case.
+    /// Required: raw case → label key, covering every case.
     let valueLabels: [String: String]
     let defaultValue: String
     var access: ConfigAccess = .readwrite
@@ -148,9 +142,8 @@ struct AppStorageEnumField: ConfigField {
     }
 }
 
-/// Some legacy app preferences store the picker index (Int) but we
-/// surface it as a clean string enum to the agent. Reads map index→case;
-/// writes map case→index. Keeps the existing UI bindings unbroken.
+/// Some legacy app preferences store the picker index (Int) but the implementation surface it as a
+/// clean string enum to the agent.
 struct AppStorageIntCodedEnumField: ConfigField {
     let path: String
     let displayName: String
@@ -158,7 +151,7 @@ struct AppStorageIntCodedEnumField: ConfigField {
     let userDefaultsKey: String
     /// Cases ordered by their persisted Int value. cases[0] ↔ stored 0, etc.
     let cases: [String]
-    /// [T-config-readable] Required: raw case → label key, covering every case.
+    /// Required: raw case → label key, covering every case.
     let valueLabels: [String: String]
     let defaultIndex: Int
     var access: ConfigAccess = .readwrite

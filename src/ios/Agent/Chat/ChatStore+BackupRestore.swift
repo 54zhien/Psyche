@@ -1,12 +1,6 @@
 //
 //  ChatStore+BackupRestore.swift
-//  Psyche - chat persistence (Agent/Chat)
-//
-//  ChatStore, backup restore writes (docs/backup-restore-design.md section
-//  8): restoring sessions, messages and compaction markers, and clearing
-//  restore tombstones.
-//
-//  Map of the ChatStore files: ChatStore.swift.
+//  Psyche
 //
 
 import Foundation
@@ -20,36 +14,12 @@ private let logger = AppLogger(category: "ChatStore")
 // MARK: - Backup Restore (docs/backup-restore-design.md §8)
 
 /// Restore-side writes for the backup importer (docs/backup-restore-design.md §8.3).
-///
-/// These deliberately do NOT reuse `mergeRemoteSession` / `mergeRemoteMessage`.
-/// Those are the CloudKit inbound path and carry three behaviours that are
-/// correct for sync and wrong for a restore:
-///
-///  1. **`remote_origin_device_id`** — the sync insert stamps the originating
-///     device, which makes the row render with a ☁️ remote badge and become
-///     eligible for `deleteLocalSessionIfFromDevice`. Restored data is THIS
-///     device's data; it must be indistinguishable from locally-authored rows,
-///     so this column stays NULL. (The parameter is a non-optional `String`, so
-///     the sync path physically cannot write NULL — passing "" would read back
-///     as non-nil and still show the badge.)
-///  2. **Tombstone resurrection guards** — `isResurrectionOfDeleted` silently
-///     drops a record whose id was recently deleted locally. That is right for
-///     a late CloudKit echo and wrong for a user explicitly asking to restore a
-///     backup: they would get a "success" report with rows missing. The
-///     importer clears the tombstone first (see `clearRestoreTombstone`).
-///  3. **`SessionActivityTracker` deferral** — a running agent loop makes the
-///     sync path skip the session entirely. A restore must not silently skip;
-///     the importer refuses to touch a running session up front and reports it
-///     instead.
-///
-/// Everything here is "last-writer-wins by updated_at", matching §8.2's Merge
-/// semantics, and none of it writes `sync_pushed_records` or tombstones (§8.3).
 extension ChatStore {
 
     enum RestoreOutcome {
         case inserted
         case updated
-        /// Local copy is newer — Merge mode keeps it (§8.2).
+        /// Local copy is newer - Merge mode keeps it (§8.2).
         case skippedLocalNewer
         /// Parent session missing, so the row would dangle.
         case skippedNoParent
@@ -58,13 +28,9 @@ extension ChatStore {
     // MARK: - Sessions
 
     /// Upsert a session as locally-authored data.
-    ///
-    /// LWW on `updated_at`, so re-running a restore is a no-op and a newer local
-    /// edit survives.
     func restoreSession(_ session: ChatSession,
                         memoryEnabled: Bool,
                         modelBinding: String?) -> RestoreOutcome {
-        // FULL: backup restore rewrites rows in bulk and can add sessions.
         invalidateSessionListCache()
 
         let incoming = session.updatedAt.timeIntervalSince1970
@@ -111,8 +77,6 @@ extension ChatStore {
             return .updated
         }
 
-        // NOTE: remote_origin_device_id is intentionally omitted from the column
-        // list so it defaults to NULL — see the type doc above.
         let sql = """
             INSERT INTO sessions (id, title, category, model_id, created_at, updated_at,
                                   memory_enabled, model_binding, pinned_at, folder_id,
@@ -148,18 +112,10 @@ extension ChatStore {
     // MARK: - Messages
 
     /// Upsert one message, preserving its id and its ORIGINAL `sort_order`.
-    ///
-    /// The append path (`appendMessages`) can't be used: it re-derives
-    /// `sort_order` from the local tail and bumps the session's `updated_at` to
-    /// now, which would both reorder a restored transcript and destroy the
-    /// timestamps the session LWW depends on.
     func restoreMessage(id: String, sessionId: String, role: String, partsJson: String,
                         createdAt: Date, tokenUsageJson: String?, sortOrder: Int,
                         reasoningContent: String?, streamInterruptCount: Int,
                         updatedAt: Date,
-                        // [T-token-attribution-snapshot] Carried through backup
-                        // restore so a restored package keeps its attribution.
-                        // nil for packages written before the fields existed.
                         modelId: String? = nil, modelDisplayName: String? = nil,
                         providerType: String? = nil, providerInstanceId: String? = nil) -> RestoreOutcome {
         var exists = false
@@ -184,9 +140,6 @@ extension ChatStore {
         let incoming = updatedAt.timeIntervalSince1970
         if let local = localUpdated, incoming <= local { return .skippedLocalNewer }
 
-        // part_flags is a derived column the list query uses for previews; it is
-        // computed from parts_json by the same SQL expression the sync backfill
-        // uses, so restored rows behave identically in listSessions.
         let sql = """
             INSERT OR REPLACE INTO messages
               (id, session_id, role, parts_json, created_at, token_usage, sort_order,
@@ -222,13 +175,7 @@ extension ChatStore {
 
     // MARK: - Compact markers
 
-    /// Markers are immutable, so presence alone decides — no LWW needed.
-    ///
-    /// Delegates the write to `insertCompactMarker` rather than re-deriving its
-    /// column list: that table has eleven columns including four legacy
-    /// migration fields, and a hand-written copy here would silently rot the
-    /// next time one is added. Its internal `markDirty` is exactly what §8.3
-    /// asks for, so it is left in place.
+    /// Markers are immutable, so presence alone decides - no LWW needed.
     func restoreCompactMarker(_ marker: CompactMarker) -> RestoreOutcome {
         var parentExists = false
         var stmt: OpaquePointer?
@@ -254,18 +201,8 @@ extension ChatStore {
 
     // MARK: - Tombstones
 
-    /// Clear any local delete tombstone for `sessionId` so a restore can put the
-    /// session back.
-    ///
-    /// Without this the resurrection guards would silently drop exactly the rows
-    /// a user is asking to recover — the "I deleted it, then restored an older
-    /// backup to get it back" case, which is a primary reason to have backups at
-    /// all. Restoring is an explicit user action, so it outranks the guard.
+    /// Clear any local delete tombstone for `sessionId` so a restore can put the session back.
     func clearRestoreTombstone(sessionId: String) {
-        // Both tables: the session tombstone blocks the session itself, and the
-        // per-record table (keyed by record_type + record_id) blocks its
-        // messages / compact markers. Matching on record_id alone clears every
-        // type for this id, which is what a full-session restore needs.
         for sql in ["DELETE FROM deleted_session_tombstones WHERE session_id = ?",
                     "DELETE FROM deleted_record_tombstones WHERE record_id = ?"] {
             var stmt: OpaquePointer?
@@ -277,8 +214,7 @@ extension ChatStore {
         }
     }
 
-    /// True when a session is mid agent-loop. The importer refuses to write into
-    /// one rather than silently skipping it the way the sync path does.
+    /// True when a session is mid agent-loop.
     nonisolated func isSessionRunning(_ sessionId: String) -> Bool {
         SessionActivityTracker.isActiveThreadSafe(sessionId)
     }

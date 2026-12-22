@@ -1,20 +1,4 @@
 #!/usr/bin/env swift
-// [T-browser-pool-caller-session] Concurrent chats driving the browser through
-// `psyche-browser-use` navigated each other's tabs (two xiaohongshu sessions and
-// one goofish session kept being switched to each other's pages).
-//
-// Root cause: BrowserUseOffloadBridge picked the tab pool from
-// `ISHExecutionCoordinator.mountedSessionIdSnapshot` — the most recently
-// mounted session, process-wide. Shell commands from different chats run
-// concurrently, so every CLI call went to whichever chat started a command last.
-// Now the handler reads the CALLING task's fs_context on its own guest thread
-// (`noff_current_fs_context()` → current->group->fs_context, stamped per chat by
-// the executor and inherited through fork) and the bridge maps it back to that
-// chat with PsycheFsRouter.
-//
-// [1] models the resolution rule, [2] pins the wiring in the shipping sources.
-//
-// Run: swift BrowserPoolCallerSessionTests.swift
 import Foundation
 
 var failures = 0
@@ -36,11 +20,10 @@ func source(_ rel: String) -> String {
 print("1. Resolution rule (model of callerSessionId)")
 do {
     let router: [UInt64: String] = [11: "xhs-1", 12: "xhs-2", 13: "goofish"]
-    var mounted: String? = "goofish"   // whoever started a command last
+    var mounted: String? = "goofish"
     func resolve(_ ctx: UInt64) -> String? { router[ctx] ?? mounted }
     func old(_ ctx: UInt64) -> String? { mounted }
 
-    // Three chats' CLI calls interleave while the goofish chat mounted last.
     let calls: [(chat: String, ctx: UInt64)] = [("xhs-1", 11), ("xhs-2", 12), ("goofish", 13)]
     check("OLD: every call went to the last-mounted chat (the reported crosstalk)",
           calls.allSatisfy { old($0.ctx) == "goofish" })

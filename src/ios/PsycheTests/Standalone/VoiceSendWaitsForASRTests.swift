@@ -1,26 +1,12 @@
-// Voice mode: Send waits for recognition, and failed recognition asks to retry.
 //
-//   [1] T-voice-send-waits-for-asr
-//       Tapping Send while voice input still owes text (mic capturing, audio
-//       held below the segment threshold, or a transcription in flight) stops
-//       the mic, flushes every sample to ASR, waits, copies the final
-//       transcript into the composer and only then sends. Before, Send
-//       invalidated the in-flight transcription and dropped pending audio, so
-//       the last sentence before the tap was lost.
-//   [2] T-voice-asr-failure-retry-prompt
-//       Every failed transcription (error or timeout) keeps its audio and asks
-//       Retry / Discard, one utterance at a time. Before, only network errors
-//       were retried (once, on a countdown) and everything else was dropped.
-//   [3] System ASR watchdog scales with the audio and an empty timeout is a
-//       failure, not "no speech".
+//  VoiceSendWaitsForASRTests.swift
+//  Psyche
 //
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift VoiceSendWaitsForASRTests.swift`
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -95,8 +81,6 @@ check("source: VM owes text only for DETECTED speech, pending audio or in-flight
 check("source: an open-but-silent mic does not make a typed send wait",
       panel.contains("state = .recording\n        speechAwaitingSegment = true")
       && panel.contains("speechAwaitingSegment = false\n        guard !audioData.isEmpty else { return }"))
-// [T-voice-send-lock] The wait is now keyed by an attempt (VoiceSendGate, see
-// VoiceSendGateTests); these pins follow the same rules to their new places.
 check("source: repeated sends while finishing are ignored",
       panel.contains("guard !sendGate.isWaiting else {"))
 check("source: nothing owed → completes synchronously (normal send unchanged)",

@@ -1,28 +1,4 @@
 #!/usr/bin/env swift
-// [T-new-session-first-block-jump] New session, first message (screen
-// recording 2026-10-08 14:05-14:06, session D058EF2D): ~5 s after the user
-// bubble appeared, when the first reply block (the thinking chip) replaced the
-// "Pikachu is thinking..." row, the whole list (user bubble + reply header)
-// jumped UP 18pt for exactly one frame (frame 346 of the 60 fps recording: rows
-// at y 360/593 px -> 344/539 px, back on the next frame). The log caught the
-// offset of that frame: `[SCR] offset=-98 ... cs=132 mode=auto`, against the
-// resting -116 (the top limit).
-//
-// MessageListLayout.invalidationContext glues the content's bottom to the
-// composer while auto-scroll is pinned: a streaming row that grows by delta
-// moves the offset by delta in the same layout pass. That assumes the content
-// already reaches the composer. A new session's content (132pt in a ~630pt
-// viewport) sits at the top instead, so the adjustment just pushed it up by the
-// growth until the bottom pin clamped the offset back to the top limit on the
-// next frame.
-//
-// Now only the part of the growth that pushes the content's bottom past the
-// pin line moves the offset (StreamGrowthPin).
-//
-//   [1] the rule, compiled from the shipping source, on the device numbers
-//   [2] source guards: the branch uses it with the right inputs
-//
-// Run: swift NewSessionFirstBlockJumpTests.swift
 import Foundation
 
 var failures = 0
@@ -57,7 +33,6 @@ print("[1] The rule, on the device numbers")
 let rule = between(layout, "// BEGIN StreamGrowthPin", "// END StreamGrowthPin") ?? ""
 check("StreamGrowthPin block found", rule.contains("enum StreamGrowthPin"))
 
-// Device: bounds 874pt, top limit -116, composer inset ~126, content 132pt.
 let harness = """
 import CoreGraphics
 \(rule)

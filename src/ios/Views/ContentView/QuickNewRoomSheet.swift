@@ -1,6 +1,6 @@
 //
 //  QuickNewRoomSheet.swift
-//  PsycheApp (split from HomeBotListView.swift)
+//  Psyche
 //
 
 import SwiftUI

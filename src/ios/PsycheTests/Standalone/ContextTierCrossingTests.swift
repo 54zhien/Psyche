@@ -1,18 +1,13 @@
-// Tests for [T-ios-context-usage-realtime-crossing] — the mid-loop "first
-// crossing" hint for the composer's context-usage line.
 //
-// Pins the pure decision logic (a copy of ContextTierCrossingTracker from
-// src/ios/Agent/Chat/ChatModels.swift) and greps the view model for the
-// wiring invariants: the loop observes every API call's usage, the loop-end
-// path dedups against a just-fired crossing, and session load resets the
-// baseline.
+//  ContextTierCrossingTests.swift
+//  Psyche
 //
-// Standalone (`swift ContextTierCrossingTests.swift`) like its neighbours.
+
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -48,9 +43,6 @@ struct ContextTierCrossingTracker: Equatable {
         let previous = lastTier
         lastTier = tier
         guard tier.rank > previous.rank else { return false }
-        // Rate limit only re-announcing a tier at or below the last one shown
-        // (threshold flapping); a genuine rise past a HIGHER line is never
-        // held back by the interval.
         if let firedAt = lastFiredAt, now.timeIntervalSince(firedAt) < Self.minInterval,
            tier.rank <= (lastFiredTier?.rank ?? -1) { return false }
         return true
@@ -100,11 +92,11 @@ print("▶️  3. fall back to normal (compaction / model switch), then rise aga
 do {
     var h = Harness()
     h.midLoop(.warning, at: 0)
-    h.midLoop(.normal, at: 30)        // compaction shrank the numerator
+    h.midLoop(.normal, at: 30)
     check("falling does not fire", h.hintsShown.count == 1)
     h.midLoop(.warning, at: 60)
     check("re-crossing the same line later fires again", h.hintsShown == [.warning, .warning])
-    h.midLoop(.critical, at: 61)       // model switch shrank the window
+    h.midLoop(.critical, at: 61)
     check("crossing two lines in one update fires once for the new tier", h.hintsShown == [.warning, .warning, .critical])
 }
 
@@ -127,9 +119,9 @@ do {
 print("▶️  5. threshold flapping within seconds is rate-limited")
 do {
     var h = Harness()
-    h.midLoop(.warning, at: 0)        // 71%
-    h.midLoop(.normal, at: 0.5)       // 69%
-    h.midLoop(.warning, at: 1.0)      // 71% again
+    h.midLoop(.warning, at: 0)
+    h.midLoop(.normal, at: 0.5)
+    h.midLoop(.warning, at: 1.0)
     h.midLoop(.normal, at: 1.5)
     h.midLoop(.warning, at: 2.0)
     check("only the first flap fires within the interval", h.hintsShown == [.warning])

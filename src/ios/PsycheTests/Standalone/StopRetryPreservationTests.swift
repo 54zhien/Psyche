@@ -1,30 +1,12 @@
-// [T29] Stop / Retry keep what was already generated; errors are cleared
-// only where they should be; error attribution between the top banner and
-// the assistant bubble is deterministic and survives a session switch.
 //
-// Pins:
-//   d2f282e04  mid-stream retry / fallback clears only the UNCOMMITTED tail
-//              (clearUncommittedStreamTail), never committed prior-round text
-//   bdc8d0a5f  retry()/resume() use the same helper instead of a blind
-//              removeSubrange(committedBlockCount...) that lagged behind
-//   6854085e1  a queued user bubble trailing the assistant no longer sends the
-//              error to the top banner (messages.last(where: .assistant))
-//   40633da8d  an error with no assistant row gets a persisted carrier row
-//              (reportTurnFailure) so it survives leaving and coming back
-//   4dd44b317  clearSupersededErrors: clear every errored row, drop empty
-//              carriers, keep the resume target, clear the persisted copy
-//   8889d9c71  error_info persisted on the assistant row and restored on reload
+//  StopRetryPreservationTests.swift
+//  Psyche
 //
-// Standalone (`swift StopRetryPreservationTests.swift`): the app cannot link
-// for a simulator (deps/libs/libish_emu.a is device-only arm64). The
-// ChatMessage model and the four functions under test are ported verbatim
-// from AIChatViewModel.swift (file:line cited); section [5] re-reads the
-// shipping source so the ports cannot drift.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -41,9 +23,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -140,7 +122,7 @@ final class VM {
     var messages: [ChatMessage] = []
     var agentHistory: [AgentMessage] = []
     var errorMessage: String? = nil                  // the top banner
-    var persistedErrorInfo: String? = nil            // the DB row's error_info (last assistant)
+    var persistedErrorInfo: String? = nil
     var committedBlockCount = 0
     var prevCommittedBlockCount = 0
     var userDidCancel = false
@@ -148,7 +130,7 @@ final class VM {
 
     func persistErrorInfo(_ e: String?) { persistedErrorInfo = e }
 
-    /// AIChatViewModel.swift:5324-5330
+    /// AIChatViewModel.swift:5324-5330.
     func reportTurnFailure(_ displayDesc: String) {
         errorMessage = displayDesc
         let carrier = ChatMessage(role: .assistant, content: "", blocks: [])
@@ -157,8 +139,8 @@ final class VM {
         persistErrorInfo(displayDesc)
     }
 
-    /// The error epilogue shared by send / retry / retryFrom / rerun /
-    /// queued-drain (AIChatViewModel.swift:3273 and siblings), post-6854085e1.
+    /// The error epilogue shared by send / retry / retryFrom / rerun / queued-drain
+    /// (AIChatViewModel.swift:3273 and siblings), post-6854085e1.
     func attachError(_ displayDesc: String) {
         if let last = messages.last(where: { $0.role == .assistant }) {
             last.error = displayDesc
@@ -178,11 +160,11 @@ final class VM {
         if let last = messages.last, last.role == .assistant {
             last.error = displayDesc
         } else {
-            errorMessage = displayDesc               // in-memory only
+            errorMessage = displayDesc
         }
     }
 
-    /// AIChatViewModel.swift:5361-5392
+    /// AIChatViewModel.swift:5361-5392.
     func clearSupersededErrors(reason: String, keeping keep: ChatMessage? = nil) {
         var erroredRows: [ObjectIdentifier: Bool] = [:]
         for msg in messages where msg.error != nil {
@@ -207,9 +189,7 @@ final class VM {
         persistErrorInfo(nil)
     }
 
-    /// AIChatViewModel.swift:5403-5596 — handleUserCancelledCleanup, the
-    /// userDidCancel branch. Case 1 = tool cancel, Case 0 = thinking-only
-    /// placeholder, Case 2 = text/param cancel.
+    /// AIChatViewModel.swift:5403-5596 - handleUserCancelledCleanup, the userDidCancel branch.
     func handleUserCancelledCleanup() {
         guard userDidCancel else { return }
         userDidCancel = false
@@ -277,8 +257,8 @@ final class VM {
         }
     }
 
-    /// The reload half of 8889d9c71: `toChatMessage` restores error_info,
-    /// normalising empty / whitespace to nil.
+    /// The reload half of 8889d9c71: `toChatMessage` restores error_info, normalising empty / whitespace to
+    /// nil.
     static func reloadedError(_ persisted: String?) -> String? {
         guard let p = persisted?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty else { return nil }
         return p
@@ -304,8 +284,8 @@ do {
     let asst = ChatMessage(role: .assistant, content: "", blocks: [
         AssistantBlock(kind: .text, content: "Running the sync now."),
         AssistantBlock(kind: .tool, content: "shell_execute", toolStatus: .completed),
-        AssistantBlock(kind: .text, content: "It finished; next I will"),          // post-tool text, uncommitted
-        AssistantBlock(kind: .tool, content: "read_file", toolStatus: .running),    // in flight at Stop
+        AssistantBlock(kind: .text, content: "It finished; next I will"),
+        AssistantBlock(kind: .tool, content: "read_file", toolStatus: .running),
     ])
     vm.messages.append(asst)
     vm.agentHistory = [
@@ -327,7 +307,6 @@ do {
     check("the turn is resumable", vm.canResume)
     checkEq("committedBlockCount now covers the flushed tail", vm.committedBlockCount, 4)
 
-    // Text-only Stop (Case 2): partial text is kept and committed once.
     let vm2 = VM()
     vm2.messages = [ChatMessage(role: .user, content: "hi")]
     let a2 = ChatMessage(role: .assistant, content: "", blocks: [
@@ -344,7 +323,6 @@ do {
           vm2.agentHistory.last?.parts.first == .text("Half an answ"))
     check("resumable", vm2.canResume)
 
-    // Case 0: a thinking-only placeholder with nothing committed is removed.
     let vm3 = VM()
     vm3.messages = [ChatMessage(role: .user, content: "hi"),
                     ChatMessage(role: .assistant, content: "", blocks: [AssistantBlock(kind: .thinking, content: "…")])]
@@ -391,7 +369,7 @@ do {
     carrier1.error = "Rate limited"
     let carrier2 = ChatMessage(role: .assistant, content: "", blocks: [])
     carrier2.error = "Rate limited again"
-    let liveEmpty = ChatMessage(role: .assistant, content: "", blocks: [])   // the in-flight bubble: no error
+    let liveEmpty = ChatMessage(role: .assistant, content: "", blocks: [])
     let withUsage = ChatMessage(role: .assistant, content: "", blocks: [])
     withUsage.error = "x"; withUsage.usage = 1200
     vm.messages = [ChatMessage(role: .user, content: "q"), good, carrier1, carrier2, withUsage, liveEmpty]
@@ -408,7 +386,6 @@ do {
     check("the persisted copy is cleared", vm.persistedErrorInfo == nil)
     check("no row carries an error afterwards", vm.messages.allSatisfy { $0.error == nil })
 
-    // keeping: the resume target is a bare carrier and must survive.
     let vm2 = VM()
     let target = ChatMessage(role: .assistant, content: "", blocks: [])
     target.error = "network"
@@ -417,7 +394,6 @@ do {
     check("the resume target survives the sweep", vm2.messages.contains { $0 === target })
     check("…with its error cleared", target.error == nil)
 
-    // Nothing to do → nothing persisted.
     let vm3 = VM()
     vm3.messages = [ChatMessage(role: .assistant, content: "", blocks: [AssistantBlock(kind: .text, content: "ok")])]
     vm3.persistedErrorInfo = "stale"
@@ -433,7 +409,7 @@ do {
         AssistantBlock(kind: .text, content: "Round 1 text (persisted)"),
         AssistantBlock(kind: .tool, content: "shell_execute", toolStatus: .completed),
         AssistantBlock(kind: .text, content: "Round 2 partial"),
-        AssistantBlock(kind: .tool, content: "read_file", toolStatus: .completed),   // completed in the tail: kept
+        AssistantBlock(kind: .tool, content: "read_file", toolStatus: .completed),
         AssistantBlock(kind: .tool, content: "browser_use", toolStatus: .streaming),
         AssistantBlock(kind: .thinking, content: "…"),
     ])
@@ -449,7 +425,6 @@ do {
     clearStreamBlocks_preFix(pre)
     checkEq("PRE-d2f282e04: EVERY text block vanished, only the error stayed", kinds(pre), ["tool:completed"])
 
-    // bdc8d0a5f: committedBlockCount lags (error paths never update it).
     let lag = ChatMessage(role: .assistant, content: "", blocks: [
         AssistantBlock(kind: .text, content: "committed text"),
         AssistantBlock(kind: .tool, content: "shell_execute", toolStatus: .completed),
@@ -457,13 +432,12 @@ do {
         AssistantBlock(kind: .tool, content: "read_file", toolStatus: .running),
     ])
     let lagCopy = ChatMessage(role: .assistant, content: "", blocks: lag.blocks.map { AssistantBlock(kind: $0.kind, content: $0.content, toolStatus: $0.toolStatus) })
-    clearUncommittedStreamTail(lag, committedBlockCount: 1)          // lagging count
+    clearUncommittedStreamTail(lag, committedBlockCount: 1)
     checkEq("retry with a lagging committedBlockCount keeps committed text and terminal tools",
             kinds(lag), ["t(committed text)", "tool:completed"])
     blindTrim_preFix(lagCopy, committedBlockCount: 1)
     checkEq("PRE-bdc8d0a5f: the blind trim wiped the committed tool and text", kinds(lagCopy), ["t(committed text)"])
 
-    // Degenerate bounds.
     let e = ChatMessage(role: .assistant, content: "", blocks: [AssistantBlock(kind: .text, content: "x")])
     clearUncommittedStreamTail(e, committedBlockCount: 5)
     checkEq("count beyond the array is a no-op", e.blocks.count, 1)
@@ -483,7 +457,6 @@ do {
     check("the banner is set too (immediate feedback)", vm.errorMessage == "Bad API key")
     checkEq("the error is persisted", vm.persistedErrorInfo, "Bad API key")
 
-    // Leave and come back: the view model is destroyed; only the DB survives.
     let reloaded = VM.reloadedError(vm.persistedErrorInfo)
     checkEq("reload restores the error from error_info", reloaded, "Bad API key")
     check("a blank persisted value never shows an empty banner", VM.reloadedError("  \n") == nil)
@@ -494,7 +467,6 @@ do {
     check("PRE-40633da8d: banner only, nothing persisted → lost on switch",
           pre.errorMessage != nil && pre.persistedErrorInfo == nil && pre.messages.count == 1)
 
-    // …and the carrier is exactly what clearSupersededErrors removes on recovery.
     vm.clearSupersededErrors(reason: "retry")
     checkEq("recovery removes the empty carrier", vm.messages.count, 1)
     check("…and clears the persisted error", vm.persistedErrorInfo == nil)
@@ -521,7 +493,6 @@ if vmSrc.isEmpty || fb.isEmpty || store.isEmpty || persist.isEmpty {
     print("  ⏭  a source is not readable"); failures += 1
 } else {
     func count(_ needle: String, in s: String) -> Int { s.components(separatedBy: needle).count - 1 }
-    // Attribution
     let attach = count("if let last = self.messages.last(where: { $0.role == .assistant }) {", in: vmSrc)
     check("error epilogues key on the last ASSISTANT row (\(attach) sites, need ≥5)", attach >= 5)
     check("no epilogue keys on messages.last + role (the queued-bubble trap)",
@@ -529,7 +500,6 @@ if vmSrc.isEmpty || fb.isEmpty || store.isEmpty || persist.isEmpty {
     check("the else branch reports through reportTurnFailure", count("self.reportTurnFailure(displayDesc)", in: vmSrc) >= 5)
     check("reportTurnFailure appends a carrier and persists it",
           vmSrc.contains("let carrier = ChatMessage(role: .assistant, content: \"\", blocks: [])\n        carrier.error = displayDesc\n        messages.append(carrier)\n        Task { await self.persistErrorInfo(displayDesc) }"))
-    // Sweep
     check("clearSupersededErrors clears every errored row", vmSrc.contains("for msg in messages where msg.error != nil {"))
     check("…removes only empty carriers", vmSrc.contains("let isEmptyCarrier = msg.role == .assistant\n                && msg.blocks.isEmpty\n                && msg.content.isEmpty\n                && msg.usage == nil"))
     check("…keeps the resume target", vmSrc.contains("guard msg !== keep else { return false }"))
@@ -539,7 +509,6 @@ if vmSrc.isEmpty || fb.isEmpty || store.isEmpty || persist.isEmpty {
           vmSrc.range(of: "clearSupersededErrors(reason: \"retry\", keeping: lastMsg)")!.lowerBound
           < vmSrc.range(of: "let existingMsgIdx = messages.count - 1", range: vmSrc.range(of: "    func retry() {")!.lowerBound..<vmSrc.endIndex)!.lowerBound)
     check("resume() sweeps too", vmSrc.contains("clearSupersededErrors(reason: \"resume\""))
-    // Tail clears
     check("clearUncommittedStreamTail keeps the committed prefix",
           vmSrc.contains("var kept = Array(message.blocks[0..<lowerBound])"))
     check("retry() uses the helper, not a blind trim",
@@ -548,11 +517,9 @@ if vmSrc.isEmpty || fb.isEmpty || store.isEmpty || persist.isEmpty {
           !vmSrc.contains("lastMsg.blocks.removeSubrange(committedBlockCount...)"))
     check("the mid-stream catch uses the helper", count("Self.clearUncommittedStreamTail(messages[msgIdx], committedBlockCount: committedBlockCount)", in: vmSrc) >= 2)
     check("the fallback-until-content loop uses the helper", fb.contains("clearUncommittedStreamTail("))
-    // Stop keeps blocks
     check("Stop marks in-flight tools cancelled rather than removing them (Case 1)",
           vmSrc.contains("case .streaming, .running:\n                            block.toolStatus = .cancelled"))
     check("Stop flushes post-tool text into agentHistory", vmSrc.contains("Case 1: flushed"))
-    // Persistence
     check("error_info round-trips through the store (updateMessageErrorInfo + persistErrorInfo)",
           store.contains("func updateMessageErrorInfo(") && store.contains("errorInfo") && persist.contains("func persistErrorInfo("))
 }

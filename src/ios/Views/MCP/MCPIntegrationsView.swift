@@ -1,18 +1,13 @@
 //
 //  MCPIntegrationsView.swift
-//  PsycheApp
-//
-//  Management screen for MCP (Model Context Protocol) servers. Mirrors
-//  SkillsManagementView: a list of servers with status dot + name + transport,
-//  swipe-to-delete, and a toolbar "+" menu offering form-add or JSON-import.
+//  Psyche
 //
 
 import SwiftUI
 
 struct MCPIntegrationsView: View {
-    /// [T-mcp-oauth-deeplink] When set (psyche://settings/mcp-servers/<id>),
-    /// open this server's edit form on appear — that's where the Authorize
-    /// button lives. Unknown/deleted ids fall through to the plain list.
+    /// When set (psyche://settings/mcp-servers/<id>), open this server's edit form on appear - that is
+    /// where the Authorize button lives.
     var initialEditServerId: String? = nil
 
     @ObservedObject private var store = MCPStore.shared
@@ -21,7 +16,7 @@ struct MCPIntegrationsView: View {
     @State private var editingServer: MCPServerConfig?
     @State private var showAddForm = false
     @State private var showJSONImport = false
-    /// [T-mcp-tools-refresh] Server whose tools sheet is presented.
+    /// Server whose tools sheet is presented.
     @State private var toolsServer: MCPServerConfig?
     /// One-shot consumption of initialEditServerId.
     @State private var consumedInitialEdit = false
@@ -55,8 +50,6 @@ struct MCPIntegrationsView: View {
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .psycheSettingsFlatRow()
-                        // [T-mcp-tools-refresh] Per-server tools entry: opens the
-                        // sheet, which force-reconnects + re-pulls tools/list.
                         .contextMenu {
                             Button {
                                 toolsServer = server
@@ -83,16 +76,8 @@ struct MCPIntegrationsView: View {
         .psycheSettingsFlatListCanvas()
         .navigationTitle(Text("MCP Integrations"))
         .navigationBarTitleDisplayMode(.inline)
-        // [T-ios-mcp-list-reload-on-appear] Re-read servers.json on appear so a
-        // server written by psyche-mcp-cli after launch shows up without an app
-        // restart (MCPStore.load() otherwise runs only in init). Mirrors
-        // SkillsManagementView's .onAppear { store.reload() }.
         .onAppear {
             store.load()
-            // [T-mcp-oauth-deeplink] Deep-linked server → open its edit form
-            // once. Slightly deferred so the sheet presents after the push
-            // animation settles (presenting during the transition is dropped
-            // by UIKit on some iOS versions).
             if !consumedInitialEdit, let id = initialEditServerId {
                 consumedInitialEdit = true
                 if let server = store.servers.first(where: { $0.id == id }) {
@@ -175,10 +160,7 @@ struct MCPIntegrationsView: View {
 
 // MARK: - Tools sheet [T-mcp-tools-refresh]
 
-/// Live tools list for one server. Opening the sheet performs a FORCED
-/// refresh (`psyche-mcp-cli refresh <name>`: evict the daemon session,
-/// re-handshake, tools/list) so tools the remote server added after we first
-/// connected appear without restarting the app or the daemon.
+/// Live tools list for one server.
 struct MCPToolsSheet: View {
     let serverName: String
     @Environment(\.dismiss) private var dismiss

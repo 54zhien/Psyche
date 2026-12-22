@@ -1,8 +1,6 @@
 //
 //  SkillStore+Remote.swift
-//  PsycheApp
-//
-//  GitHub download and fakefs metadata helpers (split from SkillStore.swift).
+//  Psyche
 //
 
 import Foundation
@@ -77,13 +75,11 @@ extension SkillStore {
 
     // MARK: - Helpers
 
-    /// Derive a human-readable name from a URL path (e.g. "user/repo/path/to/SKILL.md")
+    /// Derive a human-readable name from a URL path (e.g. "user/repo/path/to/SKILL.md").
     static func nameFromURL(_ urlString: String) -> String {
         guard let url = URL(string: urlString) else { return urlString }
-        // Strip "SKILL.md" leaf so the path identifies the skill location
         var parts = url.pathComponents.filter { $0 != "/" }
         if parts.last?.uppercased() == "SKILL.MD" { parts.removeLast() }
-        // For GitHub URLs, drop "blob/<branch>" segment
         if url.host == "github.com", parts.count >= 4,
            parts[2] == "blob" || parts[2] == "tree" {
             parts.removeSubrange(2...3)
@@ -106,18 +102,16 @@ extension SkillStore {
         let user: String
         let repo: String
         let branch: String
-        /// Directory path (without SKILL.md leaf)
+        /// Directory path (without SKILL.md leaf).
         let dirPath: String
     }
 
-    /// Parse a GitHub URL into components. Returns nil for non-GitHub URLs.
+    /// Parse a GitHub URL into components.
     static func parseGitHubURL(_ urlString: String) -> GitHubInfo? {
         let normalized = normalizeURL(urlString)
-        // Handle raw.githubusercontent.com URLs
         if normalized.contains("raw.githubusercontent.com") {
             guard let url = URL(string: normalized) else { return nil }
             let parts = url.pathComponents.filter { $0 != "/" }
-            // raw URL: /user/repo/branch/path/to/SKILL.md
             guard parts.count >= 3 else { return nil }
             let user = parts[0], repo = parts[1], branch = parts[2]
             let pathParts = Array(parts[3...])
@@ -128,7 +122,6 @@ extension SkillStore {
 
         guard let url = URL(string: normalized), url.host == "github.com" else { return nil }
         let parts = url.pathComponents.filter { $0 != "/" }
-        // github.com/user/repo/blob|tree/branch/path/...
         guard parts.count >= 4 else { return nil }
         let user = parts[0], repo = parts[1], branch = parts[3]
         var pathParts = Array(parts[4...])
@@ -137,8 +130,6 @@ extension SkillStore {
     }
 
     /// Aggregate outcome of a sibling-file download walk.
-    /// Mirrors Android `SiblingDownloadOutcome`. `reason` is non-nil when the
-    /// recursion bailed before listing or when at least one file failed.
     struct SiblingDownloadOutcome {
         let filesWritten: Int
         let filesFailed: Int
@@ -146,10 +137,7 @@ extension SkillStore {
         var isComplete: Bool { filesFailed == 0 && reason == nil }
     }
 
-    /// Mutable accumulator threaded through the recursion. Records counts
-    /// plus the FIRST human-readable reason so the UI can show one specific
-    /// cause (e.g. "GitHub API 403 (rate limited)") rather than a generic
-    /// "some files failed".
+    /// Mutable accumulator threaded through the recursion.
     private final class AggregateOutcome {
         var filesWritten = 0
         var filesFailed = 0
@@ -163,9 +151,8 @@ extension SkillStore {
         }
     }
 
-    /// Recursively download all files from the GitHub directory containing SKILL.md,
-    /// including subdirectories.
-    /// Uses the public GitHub Contents API: GET /repos/:owner/:repo/contents/:path?ref=:branch
+    /// Recursively download all files from the GitHub directory containing SKILL.md, including
+    /// subdirectories.
     func downloadSiblingFiles(ghInfo: GitHubInfo, destDir: URL, skill: Skill) async -> SiblingDownloadOutcome {
         let logger = AppLogger(category: "SkillStore")
         logger.info("[siblings] start skill=\(skill.id) dir=\(ghInfo.dirPath) repo=\(ghInfo.user)/\(ghInfo.repo)@\(ghInfo.branch)")
@@ -184,11 +171,7 @@ extension SkillStore {
         )
     }
 
-    /// Recursively download a GitHub directory's contents.
-    /// - Parameters:
-    ///   - remotePath: The full path in the repo (e.g. "bilibili-hub" or "bilibili-hub/src")
-    ///   - localDir: The skill's root directory on disk
-    ///   - relativeTo: The relative subdirectory path (e.g. "" or "src/utils")
+    /// Recursively download a GitHub directory's contents. - Parameters.
     private func downloadGitHubDirectory(
         user: String, repo: String, branch: String,
         remotePath: String, localDir: URL, relativeTo: String,
@@ -205,8 +188,6 @@ extension SkillStore {
         let encodedPath = remotePath.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? remotePath
         let apiURL = "https://api.github.com/repos/\(user)/\(repo)/contents/\(encodedPath)?ref=\(branch)"
 
-        // 1-shot retry on transient failures (HTTP 403/429/5xx, network exception).
-        // Mirrors the Android side; 403 is almost always anonymous rate limit.
         guard let body = await fetchContentsWithRetry(apiURL: apiURL, outcome: outcome) else { return }
 
         let items: [[String: Any]]
@@ -233,7 +214,6 @@ extension SkillStore {
             let relPath = relativeTo.isEmpty ? name : "\(relativeTo)/\(name)"
 
             if type == "dir" {
-                // Recurse into subdirectory
                 let subRemote = remotePath.isEmpty ? name : "\(remotePath)/\(name)"
                 await downloadGitHubDirectory(
                     user: user, repo: repo, branch: branch,
@@ -244,7 +224,6 @@ extension SkillStore {
             }
 
             guard type == "file",
-                  // Skip SKILL.md at root (already imported)
                   !(relativeTo.isEmpty && name.uppercased() == "SKILL.MD")
             else { continue }
             guard let downloadURL = item["download_url"] as? String, !downloadURL.isEmpty else {
@@ -260,14 +239,12 @@ extension SkillStore {
                 continue
             }
 
-            // Write to Library skill dir only if content changed or new
             let destFile = localDir.appendingPathComponent(relPath)
             try? fm.createDirectory(at: destFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             let existingData = try? Data(contentsOf: destFile)
             if existingData != fileData {
                 try? fileData.write(to: destFile)
 
-                // Sync to rootfs only when file changed
                 let rootfsDir = rootfsSkillsDir.appendingPathComponent(skill.id)
                 let rootfsDest = rootfsDir.appendingPathComponent(relPath)
                 try? fm.createDirectory(at: rootfsDest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -278,17 +255,13 @@ extension SkillStore {
             }
             outcome.filesWritten += 1
 
-            // Ensure fakefs metadata for file and parent dirs
             let linuxPath = "/var/psyche/skills/\(skill.id)/\(relPath)"
             ensureParentDirsInMetaDB(for: linuxPath)
             ensureFakefsMetadata(for: linuxPath, isDirectory: false)
         }
     }
 
-    /// Fetch a GitHub Contents-API URL, retrying once on transient failure
-    /// (HTTP 403/429/5xx, URLError). Returns the response body on success or
-    /// nil on permanent failure — in which case the failure reason is
-    /// recorded into [outcome] so the UI can surface it.
+    /// Fetch a GitHub Contents-API URL, retrying once on transient failure (HTTP 403/429/5xx, URLError).
     private func fetchContentsWithRetry(apiURL: String, outcome: AggregateOutcome) async -> Data? {
         let logger = AppLogger(category: "SkillStore")
         guard let url = URL(string: apiURL) else {

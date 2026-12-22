@@ -1,18 +1,16 @@
 import XCTest
 @testable import Psyche
 
-/// [T-modeluse-transient-retry] ModelUseOffloadBridge.withTransientRetry —
-/// the CLI-level bounded backoff for `Psyche.LLMError.transientError` (Gemini
-/// 500/502/503/504/529 etc.). Sleeps are injected so the suite runs in
-/// milliseconds while still asserting the real 1s/2s/4s schedule.
+/// ModelUseOffloadBridge.withTransientRetry - the CLI-level bounded backoff for
+/// `Psyche.LLMError.transientError` (Gemini 500/502/503/504/529 etc.).
 final class ModelUseTransientRetryTests: XCTestCase {
 
     private func transient(_ n: Int) -> Psyche.LLMError {
         .transientError(message: "Gemini API error 503 (attempt \(n))")
     }
 
-    /// A 503 on the first two attempts, success on the third: the caller sees
-    /// the success, and the recorded delays follow the exponential schedule.
+    /// A 503 on the first two attempts, success on the third: the caller sees the success, and the recorded
+    /// delays follow the exponential schedule.
     func testTransientErrorRetriesUntilSuccessWithExponentialBackoff() async throws {
         var attempts = 0
         var delays: [UInt64] = []
@@ -26,14 +24,11 @@ final class ModelUseTransientRetryTests: XCTestCase {
         }
         XCTAssertEqual(result, "ok")
         XCTAssertEqual(attempts, 3)
-        // [T-modeluse-503-budget] Schedule now starts at 2s and doubles.
         XCTAssertEqual(delays, [2_000_000_000, 4_000_000_000])
     }
 
-    /// [T-modeluse-503-budget] The image-bearing gemini-3.7-flash case that
-    /// motivated the larger budget: curl repro showed 503s on the first three
-    /// attempts with success on the FOURTH. The old budget (3 retries) made
-    /// that the exhaustion case; the new one must still be mid-flight there.
+    /// The image-bearing gemini-3.7-flash case that motivated the larger budget: curl repro showed 503s on
+    /// the first three attempts with success on the FOURTH.
     func testLargeRequestPatternSucceedsOnFourthAttempt() async throws {
         var attempts = 0
         var delays: [UInt64] = []
@@ -50,8 +45,8 @@ final class ModelUseTransientRetryTests: XCTestCase {
         XCTAssertEqual(delays, [2_000_000_000, 4_000_000_000, 8_000_000_000])
     }
 
-    /// Retries are bounded: maxRetries=5 → 6 attempts total (~62s of waiting),
-    /// then the last transient error surfaces to the caller.
+    /// Retries are bounded: maxRetries=5 → 6 attempts total (~62s of waiting), then the last transient
+    /// error surfaces to the caller.
     func testTransientErrorExhaustsRetriesThenThrows() async {
         var attempts = 0
         var delays: [UInt64] = []
@@ -72,14 +67,11 @@ final class ModelUseTransientRetryTests: XCTestCase {
         XCTAssertEqual(attempts, 6)
         XCTAssertEqual(delays, [2_000_000_000, 4_000_000_000, 8_000_000_000,
                                 16_000_000_000, 32_000_000_000])
-        // Total wait stays bounded at ~62s — long enough for the observed
-        // congestion window, short enough that a genuinely dead endpoint
-        // still reports back inside a minute.
         XCTAssertEqual(delays.reduce(0, +), 62_000_000_000)
     }
 
-    /// Non-transient LLM errors (bad input → 400 providerError) keep the
-    /// original fail-fast behaviour: one attempt, no sleeps.
+    /// Non-transient LLM errors (bad input → 400 providerError) keep the original fail-fast behaviour: one
+    /// attempt, no sleeps.
     func testProviderErrorFailsFastWithoutRetry() async {
         var attempts = 0
         var delays: [UInt64] = []
@@ -101,8 +93,7 @@ final class ModelUseTransientRetryTests: XCTestCase {
         XCTAssertTrue(delays.isEmpty)
     }
 
-    /// Non-Psyche.LLMError failures are also untouched (no retry, error passes
-    /// through unchanged).
+    /// Non-Psyche.LLMError failures are also untouched (no retry, error passes through unchanged).
     func testUnrelatedErrorPassesThrough() async {
         struct Boom: Error {}
         var attempts = 0
@@ -113,17 +104,14 @@ final class ModelUseTransientRetryTests: XCTestCase {
             }
             XCTFail("expected Boom")
         } catch is Boom {
-            // expected
         } catch {
             XCTFail("unexpected error type: \(error)")
         }
         XCTAssertEqual(attempts, 1)
     }
 
-    /// [T-modeluse-503-budget] The streaming path's veto must NOT fire for the
-    /// reported failure mode: a 503 raised while OPENING the stream (large
-    /// image body, nothing emitted yet). Models the real wrapper — emittedOutput
-    /// flips only after a chunk is written — and asserts the retry proceeds.
+    /// The streaming path's veto must not fire for the reported failure mode: a 503 raised while OPENING
+    /// the stream (large image body, nothing emitted yet).
     func testStreamOpenFailureIsStillRetriedWhenNothingEmitted() async throws {
         var attempts = 0
         var delays: [UInt64] = []
@@ -134,7 +122,6 @@ final class ModelUseTransientRetryTests: XCTestCase {
             sleeper: { delays.append($0) }
         ) { () throws -> String in
             attempts += 1
-            // Stream open fails before any chunk on the first two tries.
             if attempts < 3 { throw self.transient(attempts) }
             emittedOutput = true
             return "streamed"
@@ -144,9 +131,9 @@ final class ModelUseTransientRetryTests: XCTestCase {
         XCTAssertEqual(delays, [2_000_000_000, 4_000_000_000])
     }
 
-    /// The streaming veto: once output bytes have been emitted, canRetry
-    /// returns false and a mid-stream transient error surfaces immediately
-    /// (retrying would duplicate text already written to the caller's fd).
+    /// The streaming veto: once output bytes have been emitted, canRetry returns false and a mid-stream
+    /// transient error surfaces immediately (retrying would duplicate text already written to the caller's
+    /// fd).
     func testCanRetryFalseSurfacesTransientErrorImmediately() async {
         var attempts = 0
         var delays: [UInt64] = []
@@ -158,12 +145,11 @@ final class ModelUseTransientRetryTests: XCTestCase {
                 sleeper: { delays.append($0) }
             ) { () throws -> String in
                 attempts += 1
-                emittedOutput = true   // chunk reached the fd before the drop
+                emittedOutput = true
                 throw self.transient(attempts)
             }
             XCTFail("expected transientError")
         } catch Psyche.LLMError.transientError {
-            // expected
         } catch {
             XCTFail("unexpected error type: \(error)")
         }

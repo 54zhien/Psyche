@@ -2,17 +2,15 @@ import AppIntents
 import Foundation
 
 /// Represents a user message in a session, selectable in Shortcuts.
-/// Gated behind iOS 17+ because UserMessageEntityQuery uses
-/// @IntentParameterDependency which crashes Swift metadata resolution on iOS 16.
 @available(iOS 17.0, *)
 struct UserMessageEntity: AppEntity {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "User Message")
     static var defaultQuery = UserMessageEntityQuery()
 
-    var id: String          // "sessionId:index"
+    var id: String
     var sessionId: String
-    var preview: String     // Truncated text content
-    var index: Int          // 1-based index among user messages
+    var preview: String
+    var index: Int
     var sessionTitle: String
 
     var displayRepresentation: DisplayRepresentation {
@@ -75,7 +73,6 @@ struct UserMessageEntityQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [UserMessageEntity] {
-        // Show only the selected session's messages when available
         if let sessionEntity = retryIntent?.session {
             return await UserMessageEntity.loadFromDB(
                 sessionId: sessionEntity.id,
@@ -83,8 +80,6 @@ struct UserMessageEntityQuery: EntityQuery {
             )
         }
 
-        // Fallback (no session selected): recent sessions' messages.
-        // [T-child-session-leak] Hidden agent child sessions stay hidden here.
         let sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
         var entities: [UserMessageEntity] = []
         for session in sessions.prefix(10) {

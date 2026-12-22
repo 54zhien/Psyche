@@ -1,16 +1,4 @@
 #!/usr/bin/env swift
-// [T-hang-symbol-section] HangDetector labelled a PC in the app's __stubs with
-// the nearest preceding exported symbol: field report 2026-10-03 (1.15 (8))
-// showed "Psyche +0xeb98160 restore_termios" on top of the main thread, which
-// is really the __stubs entry for swift_bridgeObjectRelease (+0xeb98178 =
-// swift_bridgeObjectRetain) called from ChatSession's value witnesses - no
-// terminal code involved. hd_nonCodeTextSection names the __TEXT section
-// instead whenever the PC is not in __text.
-//
-// Extracts the shipped C function from Debug/HangDetector.m, compiles it into
-// a tiny C program and checks it against that program's own __stubs / __text.
-//
-// Run: swift HangSymbolSectionTests.swift
 import Foundation
 
 var failures = 0

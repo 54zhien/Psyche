@@ -1,12 +1,6 @@
 //
 //  BotSummaryCache.swift
-//  Psyche - Bot hierarchical chunked summarization & prompt-cache summary store (Agent/Bots)
-//
-//  1:1 port of OpenBot/shared/context-summary.ts (lines 36-200).
-//
-//  Foundation-only on purpose: this file must compile standalone via
-//  `xcrun swiftc src/ios/Agent/Bots/BotSummaryCache.swift ...` without UIKit,
-//  SwiftUI, SQLite3, or LLMTypes.
+//  Psyche
 //
 
 import Foundation
@@ -20,7 +14,7 @@ enum BotContextSummaryRole: String, Equatable, Sendable {
 struct BotSaidEntry: Equatable, Sendable {
     let role: BotContextSummaryRole
     let text: String
-    /// For a call: the tool's name. For a result: the tool that returned it.
+    /// For a call: the tool's name.
     let tool: String?
 
     init(role: BotContextSummaryRole, text: String, tool: String? = nil) {
@@ -54,7 +48,7 @@ enum BotContextSummary {
     private static let entryCharsCall = 600
     private static let entryCharsResult = 1_500
 
-    /// What the summarizer is told. Written for the model.
+    /// What the summarizer is told.
     static let summaryInstructions: String = [
         "You are summarizing the earlier part of a conversation between a person and an AI assistant, so the assistant can carry on within its model's context window without the original messages.",
         "Keep: what the person asked for, and every instruction, preference and correction they gave; decisions made; the facts, names, numbers, IDs, links and file names the work depends on; what the assistant did and found, including which tools it used and what they returned that still matters; and anything left unfinished or promised.",
@@ -136,8 +130,8 @@ enum BotContextSummary {
         return pieces
     }
 
-    /// A summary of `transcript`, made in pieces that each fit `roomTokens` of the model's window,
-    /// and the pieces' summaries summarized again until one fits. Throws when the model gives nothing.
+    /// A summary of `transcript`, made in pieces that each fit `roomTokens` of the model's window, and the
+    /// pieces' summaries summarized again until one fits.
     static func summarize(
         transcript: String,
         roomTokens: Int,
@@ -211,9 +205,8 @@ actor BotSummaryCache {
         self.maxEntries = max(1, maxEntries)
     }
 
-    /// The summary of `transcript`, made once and then the same words for every step that
-    /// sends the same earlier part. A failed summary fails the same way for `failedSummaryTTL`,
-    /// after which a step may ask again.
+    /// The summary of `transcript`, made once and then the same words for every step that sends the same
+    /// earlier part.
     func cachedSummary(
         transcript: String,
         roomTokens: Int,

@@ -1,31 +1,13 @@
-// Tests for [T-stream-drop-silent] — a stream that ends WITHOUT a terminal
-// finish event is an interruption, not a completed turn and not "the model
-// returned nothing".
 //
-// Provider layer (AIChatViewModel+SSEStream.swift processStreamEvents):
-//   * `result.stopReason` is set ONLY by a `.done(stopReason:)` event; a stream
-//     that simply returns leaves it nil.
-//   * `result.isStreamInterrupted` is set ONLY when the stream THROWS
-//     (catch block ~1011). A silent EOF does not throw, so it stays false.
-// Loop layer (AIChatViewModel.swift):
-//   * `isEmptyResponse` (~6434): nil stop + no text + no tool → EMPTY →
-//     `LLMError.transientError` → auto-retry → group fallback. (This is the
-//     path Android's fcf438048 cites as "iOS already treats this as a
-//     transient error".)
-//   * no-tool exit (~6886) and post-tool exit (~7318): a nil stopReason with
-//     content is surfaced as "The connection dropped — this reply may be
-//     incomplete" with `canResume = true`; with no content as "Response ended
-//     unexpectedly". Before that fix a partial reply was persisted as complete.
+//  StreamDropNoFinishTests.swift
+//  Psyche
 //
-// Android's StreamDropNoFinishTest pins the provider half; iOS had nothing.
-// This script ports the event reduction and the loop classification and
-// greps the sources for the wiring. Standalone (`swift StreamDropNoFinishTests.swift`).
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -72,8 +54,8 @@ struct StreamResult: Equatable {
     var sawContentBlockStart = false
 }
 
-/// Port of processStreamEvents' reduction: events fold into the result; a
-/// throw marks `isStreamInterrupted`; a plain end of the sequence sets NOTHING.
+/// Port of processStreamEvents' reduction: events fold into the result; a throw marks
+/// `isStreamInterrupted`; a plain end of the sequence sets NOTHING.
 func reduce(_ events: [StreamEvent], throwsAfter: Int? = nil) -> StreamResult {
     var r = StreamResult()
     do {
@@ -104,10 +86,10 @@ func isEmptyResponse(_ r: StreamResult) -> Bool {
 
 /// The loop's verdict on a finished stream, in shipping order.
 enum Verdict: Equatable {
-    case transientRetry                    // isEmptyResponse → transientError → auto-retry / fallback
-    case interruptedResume(partial: Bool)  // nil stopReason surfaced with Resume (partial = text arrived)
-    case resumePath                        // stream threw → isStreamInterrupted (Resume path owns it)
-    case completed                         // concrete stopReason, normal handling
+    case transientRetry
+    case interruptedResume(partial: Bool)
+    case resumePath
+    case completed
 }
 func verdict(_ r: StreamResult) -> Verdict {
     if isEmptyResponse(r) { return .transientRetry }
@@ -129,15 +111,11 @@ do {
             verdict(r), .interruptedResume(partial: true))
     check("never treated as a completed turn", verdict(r) != .completed)
 
-    // A block started but no text ever arrived: nothing to keep, so the
-    // empty classifier takes it first and it goes through transient retry
-    // rather than being persisted as an empty completed turn.
     let r2 = reduce([.contentBlockStart(.text)])
     check("block start only: sawContentBlockStart", r2.sawContentBlockStart)
     checkEq("block start only: stopReason nil", r2.stopReason, nil)
     checkEq("block start only → transient retry (not success)", verdict(r2), .transientRetry)
 
-    // Tool block started, never completed, no stop: nothing usable.
     let r3 = reduce([.contentBlockStart(.toolUse(id: "t1", name: "shell_execute"))])
     checkEq("tool block start without completion → transient retry", verdict(r3), .transientRetry)
     check("…no tool entry was materialised", r3.toolEntries.isEmpty)
@@ -150,9 +128,6 @@ do {
     let r = reduce([])
     checkEq("result is the zero value", r, StreamResult())
     check("isStreamInterrupted=false (no throw)", r.isStreamInterrupted, false)
-    // iOS routes this through the transient path, which is what a dropped
-    // connection with nothing received should do: retry the same model, then
-    // fall back. It is NOT success and it is NOT the interrupted/Resume path.
     check("isEmptyResponse=true", isEmptyResponse(r))
     checkEq("verdict: transient retry", verdict(r), .transientRetry)
     check("never completed", verdict(r) != .completed)
@@ -172,8 +147,6 @@ do {
                        .toolCallComplete(id: "t1", name: "shell_execute"), .done(stopReason: .toolUse)])
     checkEq("tool turn with stop → completed", verdict(tool), .completed)
 
-    // An empty body WITH a concrete endTurn is still empty (the gpt-5.5 shape),
-    // and takes the transient path — that classification is unchanged.
     let emptyStop = reduce([.done(stopReason: .endTurn)])
     checkEq("endTurn with no content → transient retry", verdict(emptyStop), .transientRetry)
 }
@@ -227,7 +200,6 @@ check("…and the no-content variant is distinct",
 check("post-tool exit also surfaces nil stopReason with Resume",
       vm.contains("logger.warning(\"Agent loop stopped: stream ended without stop reason\")"))
 check("both sites arm canResume", {
-    // Each nil-stop block must be followed by `canResume = true` before the next 'hitTurnLimit'.
     var ok = true
     for needle in ["if stopReason == nil {", "logger.warning(\"Agent loop stopped: stream ended without stop reason\")"] {
         guard let r = vm.range(of: needle) else { ok = false; continue }

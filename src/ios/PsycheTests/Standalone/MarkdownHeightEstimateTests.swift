@@ -1,25 +1,8 @@
 #!/usr/bin/env swift
-// [T-scroll-estimate-fidelity] Scroll shake from estimate corrections.
-//
-// Rows on an estimate are measured as they scroll into view, and the list does
-// not compensate a correction while it moves (no contentOffsetAdjustment during
-// tracking / deceleration), so every point of error shows as content jumping
-// mid-fling. Measured on device (2026-10-03, 348-row session):
-//   - assistant headers: estimate 30, real 26 -> -4 pt on every header (48x);
-//   - unrendered text blocks: +225 pt on average, up to +736 pt.
-//
-// 1. compiles the shipping MarkdownHeightEstimate with the real
-//    TableColumnPlanner and checks it against the renderer's layout rules on
-//    synthetic text (no user content in fixtures);
-// 2. pins the wiring: learned header estimate, the cross-load memo used as an
-//    estimate only (never a seed), and the cache-clearing rules.
-//
-// Run: swift MarkdownHeightEstimateTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -184,9 +167,6 @@ check("cross-load memo is written from real self-sizes, via the content-hash lin
 check("…and read as PRECALC (an estimate), never as a seed that skips measuring",
       listSrc.contains("if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {\n                        layout.setPrecalcHeight(remembered, at: i)")
       && !listSrc.contains("seedMeasuredHeight(remembered"))
-// [T-stream-precalc-freeze] A still-growing message's rows get no precalc at
-// all: a content-hash hit gave a brand-new EMPTY text block the ~32 pt of an
-// earlier empty block, and the streaming cell returned precalc unmeasured.
 check("…and never for a row of a message that is still growing",
       listSrc.contains("let growingIds = Self.liveAssistantMessageIds(messages: messages, isProcessing: vm.isProcessing)")
       && listSrc.contains("if isGrowing { layout.clearPrecalcHeight(at: i) }")

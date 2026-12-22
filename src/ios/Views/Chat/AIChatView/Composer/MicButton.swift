@@ -1,11 +1,6 @@
 //
 //  MicButton.swift
-//  Psyche - chat page (AIChatView)
-//
-//  The composer's mic button: starts voice input on touch release (finger
-//  lift) so a brushing touch does not activate it.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -22,17 +17,16 @@ import WebKit
 // MARK: - Mic Button (touch-release activation)
 
 /// Mic button that triggers on touch-release (finger lift) to avoid accidental activation.
-/// Press highlight is provided via GestureState.
 struct MicButton: View {
     @ObservedObject var speechManager: SpeechRecognitionManager
     @Binding var inputFocused: Bool
     /// Opens the voice-input (VAD) panel on quick tap or upward lock.
     var onTap: () -> Void = {}
-    /// Called if the user holds to dictate and slides left to cancel, passing the cancelled
-    /// recognized text so the composer can strip any partial transcript cleanly.
+    /// Called if the user holds to dictate and slides left to cancel, passing the cancelled recognized text
+    /// so the composer can strip any partial transcript cleanly.
     var onCancelHoldDictation: ((String) -> Void)? = nil
-    /// True while inline voice mode is active — the button flips to a keyboard glyph
-    /// that switches back to text input.
+    /// True while inline voice mode is active - the button flips to a keyboard glyph that switches back to
+    /// text input.
     var isVoiceActive: Bool = false
     /// Press feedback for the custom-gesture button.
     @State private var micPressed = false
@@ -55,10 +49,6 @@ struct MicButton: View {
     private var isRecording: Bool { speechManager.state == .recording }
 
     var body: some View {
-        // Supports both:
-        // - Quick tap (release inside within <0.26s, <10pt movement): toggles inline voice mode.
-        // - Press-and-hold (>=0.26s): lifts the mic button and starts live dictation;
-        //   slide left to cancel, slide up to lock into full voice mode, or release to finish.
         Group {
             if isVoiceActive {
                 PsycheIconView(.keyboard, size: 24)
@@ -194,7 +184,6 @@ struct MicButton: View {
                 isHoldingDictation = true
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             } catch {
-                // Fall back silently if audio session is unavailable.
             }
         }
     }

@@ -1,6 +1,6 @@
 //
 //  BotRoutineListView.swift
-//  Psyche - Bot routines management (list, enable/pause, run now, delete, create)
+//  Psyche
 //
 
 import SwiftUI

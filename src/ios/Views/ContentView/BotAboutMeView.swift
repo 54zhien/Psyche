@@ -1,6 +1,6 @@
 //
 //  BotAboutMeView.swift
-//  Psyche - user-level About Me profile editor and learned facts
+//  Psyche
 //
 
 import SwiftUI

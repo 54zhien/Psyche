@@ -1,11 +1,6 @@
 //
 //  BotProactivity.swift
-//  Psyche - proactive Bot helpers: check-in offer, live check-in framing, look state,
-//  proactivity switches, Bot findings, routine checklist and update_plan reminders.
-//
-//  Self-contained and Foundation-only, adapted from OpenBot's shared/proactivity/*
-//  (check-in-offer.ts, live-check-in.ts, paused-look.ts, bot-looking.ts,
-//  bot-findings.ts, plan-reminder.ts, routine-checklist.ts) for Psyche's iOS app.
+//  Psyche
 //
 
 import Foundation
@@ -34,7 +29,7 @@ struct BotCheckInOffer: Codable, Equatable, Sendable {
         self.link = link
     }
 
-    /// Parses `offer_check_in` arguments. Returns nil when `subject` is missing or blank.
+    /// Parses `offer_check_in` arguments.
     static func parse(args: [String: Any]) -> BotCheckInOffer? {
         guard let rawSubject = args["subject"] as? String else { return nil }
         let subject = rawSubject.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -60,8 +55,7 @@ struct BotCheckInOffer: Codable, Equatable, Sendable {
 
 // MARK: - Live check-in framing
 
-/// The words that open a check-in a person is watching. The first look a Bot takes right
-/// after the person set it up runs live in their conversation with it.
+/// The words that open a check-in a person is watching.
 enum BotLiveCheckIn {
     static let frameLines: [String] = [
         "This is a check-in your person just asked for, and they are watching this conversation now.",
@@ -76,8 +70,6 @@ enum BotLiveCheckIn {
     }
 
     /// The instruction back out of a framed message, or nil when this is not a live check-in.
-    /// Matching the whole frame (not just the first sentence) keeps a person quoting it
-    /// from being redrawn as a check-in.
     static func read(_ text: String) -> String? {
         guard text.hasPrefix(prefix) else { return nil }
         return String(text.dropFirst(prefix.count))
@@ -357,7 +349,6 @@ enum BotPlanReminder {
     static let reminderText = "Your plan hasn't been updated in a while. If you've finished a step or moved on to the next, send the plan again with them marked, in the same step as your next call."
 
     /// The statuses of a plan's steps from `update_plan` arguments (object form).
-    /// Returns nil when there is no non-empty `steps` array.
     static func statusesOf(args: [String: Any]) -> [String]? {
         guard let steps = args["steps"] as? [Any], !steps.isEmpty else { return nil }
         return steps.map { step in
@@ -384,9 +375,8 @@ enum BotPlanReminder {
         return statuses.contains { $0 == "pending" || $0 == "in_progress" }
     }
 
-    /// Where plan reminders go: the index of each message a reminder follows, the last result
-    /// of the step that ended a stale stretch. The model's messages in a row are one step.
-    /// Never between results and the person's own next words, and only after results.
+    /// Where plan reminders go: the index of each message a reminder follows, the last result of the step
+    /// that ended a stale stretch.
     static func planReminderPlaces(entries: [BotPlanReminderEntry]) -> [Int] {
         struct Unit {
             var kind: String
@@ -454,8 +444,7 @@ enum BotPlanReminder {
         return places
     }
 
-    /// Each place a reminder goes, with the words it says there, merged when two land on
-    /// the same results.
+    /// Each place a reminder goes, with the words it says there, merged when two land on the same results.
     static func remindersAt(_ reminders: [(places: [Int], text: String)]) -> [Int: String] {
         var at: [Int: String] = [:]
         for reminder in reminders {
@@ -491,7 +480,6 @@ enum BotRoutineChecklist {
     private static let numberedPattern = "^(?:part|item|step)?\\s*#?(\\d{1,2})\\s*(?:[.):|\\]–—-]|\\s(?=done|blocked|skipped))"
 
     /// The parts of an instruction written as a list, or none.
-    /// Only the outermost list counts; fewer than two or more than `mostParts` items is none.
     static func routineParts(_ instruction: String) -> [String] {
         var items: [(indent: Int, text: String)] = []
         guard let regex = try? NSRegularExpression(
@@ -518,8 +506,7 @@ enum BotRoutineChecklist {
         return parts.count >= 2 && parts.count <= mostParts ? parts : []
     }
 
-    /// The parts nothing in `said` has closed yet. A part is closed by a line that names it
-    /// and says Done, Blocked or Skipped, by number or by the start of its own words.
+    /// The parts nothing in `said` has closed yet.
     static func openParts(parts: [String], said: String) -> [BotOpenPart] {
         var closed = Set<Int>()
         let statusRegex = try? NSRegularExpression(pattern: statusPattern, options: [.caseInsensitive])

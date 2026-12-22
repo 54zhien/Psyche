@@ -1,13 +1,6 @@
 //
 //  AIChatViewModel+AutoPlayAudio.swift
-//  Psyche - chat view model (Agent/Chat)
-//
-//  AIChatViewModel, static media helpers: auto-play of audio links marked
-//  ?auto_play=true in assistant text (works in the background, e.g. from
-//  Shortcuts), resolving their psyche:// URLs, and image MIME detection used
-//  by the concurrent tool extensions.
-//
-//  Map of the AIChatViewModel files: AIChatViewModel.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -24,18 +17,15 @@ private let logger = AppLogger(category: "AIChatVM")
 extension AIChatViewModel {
     // MARK: - Auto-Play Audio
 
-    /// Regex to find Markdown image syntax with audio extensions and ?auto_play=true query.
-    /// Matches: ![...](psyche://attachments/file.mp3?auto_play=true)
+    /// Regex to find Markdown image syntax with audio extensions and ?
     private static let autoPlayAudioPattern: NSRegularExpression? = {
-        // Match ![alt](url) where url ends with audio extension and has auto_play=true/1
         try? NSRegularExpression(
             pattern: #"!\[[^\]]*\]\(([^)]+\.(?:mp3|m4a|wav|aac|ogg|flac)\?[^)]*auto_play=(?:true|1)[^)]*)\)"#,
             options: .caseInsensitive
         )
     }()
 
-    /// Scan assistant text for audio URLs with ?auto_play=true and trigger playback
-    /// directly via GlobalAudioPlayer. Works even in background (Shortcuts intents).
+    /// Scan assistant text for audio URLs with ?
     static func triggerAutoPlayAudio(in text: String) {
         guard !text.isEmpty, let regex = autoPlayAudioPattern else { return }
         let range = NSRange(text.startIndex..., in: text)
@@ -44,13 +34,11 @@ extension AIChatViewModel {
               let urlRange = Range(firstMatch.range(at: 1), in: text) else { return }
         let rawURL = String(text[urlRange])
 
-        // Strip query parameters to get clean file URL
         guard let url = URL(string: rawURL),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         components.queryItems = nil
         guard let cleanURL = components.url else { return }
 
-        // Resolve psyche:// to file URL
         let fileURL: URL?
         if cleanURL.scheme == "psyche" {
             fileURL = resolvePsycheFileURLForAutoPlay(url: cleanURL)
@@ -64,20 +52,15 @@ extension AIChatViewModel {
         }
 
         logger.info("⏵ auto_play: triggering playback for \(resolved.lastPathComponent)")
-        // GlobalAudioPlayer.play() configures the audio session itself (without
-        // .mixWithOthers) so that it appears in Control Center / lock screen.
         GlobalAudioPlayer.shared.play(url: resolved)
     }
 
     /// Resolve psyche:// URL to local file URL (standalone, no UI dependency).
     private static func resolvePsycheFileURLForAutoPlay(url: URL) -> URL? {
         guard url.scheme == "psyche", let host = url.host else { return nil }
-        // Tolerate double-encoded links alongside single-encoded.
-        // [T-fix-double-encoding]
         let subPaths = PsycheURLPathDecoding.subPathCandidates(for: url)
         let fm = FileManager.default
 
-        // Global directories resolve without session ID
         let globalDirs = ["memory", "skills", "shared"]
         if globalDirs.contains(host) {
             let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
@@ -98,14 +81,6 @@ extension AIChatViewModel {
             }
         }
 
-        // [T-ios-psycheurl-cross-session-isolation] Fallback to the iSH-visible
-        // /var/psyche data dir ONLY for the global, non-session-scoped
-        // namespaces (memory/skills/shared). For a session-scoped host like
-        // `attachments`, /var/psyche/<host> binds to whichever session is
-        // currently MOUNTED — which may not be the session whose message is
-        // being rendered — so reaching it here would be a cross-session leak.
-        // Session-scoped resolution already happened above against
-        // activeSessionId; not-found is correct beyond that.
         if globalDirs.contains(host) {
             let dataPath = RootfsManager.shared.dataPath
             for subPath in subPaths {
@@ -119,7 +94,6 @@ extension AIChatViewModel {
     }
 
     /// Detect image MIME type from magic bytes; defaults to image/jpeg.
-    /// Internal-access so concurrent tool extensions can call it. [T-concurrent-tools]
     static func detectImageMime(_ data: Data) -> String {
         guard data.count >= 4 else { return "image/jpeg" }
         let b = [UInt8](data.prefix(4))

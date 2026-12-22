@@ -1,12 +1,6 @@
 //
 //  AppearanceSettingsView.swift
-//  Psyche - home screen (session list, navigation, settings entry)
-//
-//  Settings > Appearance: theme, app icon, language (supportedLanguages - also
-//  edited by scripts/register_locale.py), font scale and related toggles.
-//  Opened from SettingsSheet.
-//
-//  Map of the ContentView files: ContentView/ContentView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -16,24 +10,15 @@ import SwiftUI
 private struct AppIconOption: Identifiable {
     let id: Int
     let title: String
-    let iconName: String?  // nil = automatic (default asset catalog icon)
+    let iconName: String?
 }
 
 private struct LanguageOption: Identifiable {
-    let id: String   // language code, "" = system
-    let name: String  // native name
+    let id: String
+    let name: String
     let flag: String
 }
 
-// Native names are deliberately NOT localized: a language picker shows each
-// option in its own language so a user who cannot read the current UI language
-// can still find theirs.
-//
-// [T-ios-inapp-language-string-localized] zh-Hant was missing even though the
-// catalog carries a full Traditional Chinese translation, so those users could
-// not select it in-app; es is new. Every id here must have a matching .lproj in
-// the bundle — `Bundle.setLanguage(_:)` looks the directory up by this string
-// and silently falls back to the system language if it is absent.
 private let supportedLanguages: [LanguageOption] = [
     LanguageOption(id: "",       name: "System", flag: ""),
     LanguageOption(id: "en",     name: "English", flag: "🇺🇸"),
@@ -115,7 +100,6 @@ private struct FontScaleRow: View {
 }
 
 /// A custom stepped slider that supports both drag and tap-to-snap.
-/// Uses local gesture state to avoid layout feedback loops from SwiftUI's Slider.
 private struct SteppedSlider: View {
     let value: Int
     let steps: Int
@@ -141,20 +125,17 @@ private struct SteppedSlider: View {
             let maxStep = CGFloat(steps - 1)
 
             ZStack(alignment: .leading) {
-                // Track background
                 Capsule()
                     .fill(reduceTransparency ? PsycheColors.interactiveControlDefault : PsycheColors.bgProgressTrack)
                     .frame(width: trackWidth, height: trackHeight)
                     .position(x: totalW / 2, y: midY)
 
-                // Filled portion
                 let fillW = maxStep > 0 ? trackWidth * CGFloat(displayValue) / maxStep : 0
                 Capsule()
                     .fill(PsycheColors.interactiveProgressFill)
                     .frame(width: fillW, height: trackHeight)
                     .position(x: inset + fillW / 2, y: midY)
 
-                // Tick marks
                 ForEach(0..<steps, id: \.self) { i in
                     let x = inset + (maxStep > 0 ? trackWidth * CGFloat(i) / maxStep : 0)
                     Circle()
@@ -163,7 +144,6 @@ private struct SteppedSlider: View {
                         .position(x: x, y: midY)
                 }
 
-                // Thumb
                 let thumbX = inset + fillW
                 Circle()
                     .fill(PsycheColors.bgCanvas)
@@ -204,23 +184,14 @@ struct AppearanceSettingsView: View {
     @AppStorage("appLanguage") private var appLanguage: String = ""
     /// 0 = Return inserts a newline (default), 1 = Return sends the message.
     @AppStorage("returnKeyBehavior") private var returnKeyBehavior: Int = 0
-    /// [T-keyboard-auto-pop default flip] When true, the input field becomes
-    /// the first responder ~1.5 s after the model finishes a reply (the
-    /// historical behavior). ON by default — most users want the composer
-    /// ready for a follow-up immediately. Existing users who explicitly
-    /// toggled OFF keep their stored false; users who never opened the
-    /// toggle get the new ON default via @AppStorage's fallback.
+    /// the first responder ~1.5 s after the model finishes a reply (the historical behavior).
     @AppStorage("chat.autoFocusAfterReply") private var autoFocusAfterReply: Bool = true
-    /// [T-stop-confirm] Ask before the composer's stop button stops a running
-    /// task. Read by ChatSendButton through `StopConfirmPolicy.settingsKey`;
-    /// [T-stop-mode-longpress] OFF by default, also set from the stop button's long-press.
+    /// Ask before the composer's stop button stops a running task.
     @AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue
-    /// [T-thinking-auto-expand-toggle] When true (default, historical
-    /// behavior) a NEW streaming thinking block auto-expands while reasoning
-    /// streams. When false it stays collapsed until tapped. Read at
-    /// block-mount time in ThinkingBlockView.
+    /// When true (default, historical behavior) a NEW streaming thinking block auto-expands while reasoning
+    /// streams.
     @AppStorage("chat.autoExpandThinking") private var autoExpandThinking: Bool = true
-    /// [T-fold-consecutive-tools] Mirrors `ToolFoldPlanner.settingsKey`.
+    /// Mirrors `ToolFoldPlanner.settingsKey`.
     @AppStorage("chat.foldConsecutiveTools") private var foldConsecutiveTools: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
 
@@ -347,7 +318,6 @@ struct AppearanceSettingsView: View {
 
     private func changeLanguage(_ id: String) {
         guard appLanguage != id else { return }
-        // Save the return destination and keep active agents alive across the root language remount.
         UserDefaults.standard.set("appearance", forKey: "pendingSettingsReopen")
         ViewModelCache.shared.suspendAllForTreeRemount()
         appLanguage = id
@@ -430,9 +400,8 @@ struct AppearanceSettingsView: View {
         .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
     }
 
-    /// UserDefaults-backed binding (not @AppStorage: the key is read at
-    /// title-generation time in AIChatViewModel, so a plain defaults write is
-    /// the single source of truth).
+    /// UserDefaults-backed binding (not @AppStorage: the key is read at title-generation time in
+    /// AIChatViewModel, so a plain defaults write is the single source of truth).
     private var autoGroupingBinding: Binding<Bool> {
         Binding(
             get: { UserDefaults.standard.bool(forKey: "autoGroupingEnabled") },
@@ -442,15 +411,13 @@ struct AppearanceSettingsView: View {
 }
 
 struct SettingsKeepAwakeSection: View {
-    /// When true, holds `UIApplication.isIdleTimerDisabled` while any session
-    /// is running a task. See `KeepScreenAwakeController`.
+    /// When true, holds `UIApplication.isIdleTimerDisabled` while any session is running a task.
     @AppStorage("keepScreenAwakeDuringTasks") private var keepScreenAwakeDuringTasks: Bool = false
-    /// [T-always-on-idle-setting] Screen Saver: seconds without a touch before
-    /// the black screen, 0 = Off (default). See `AlwaysOnController.idleDelay`.
+    /// Screen Saver: seconds without a touch before the black screen, 0 = Off (default).
     @AppStorage(AlwaysOnController.idleSecondsKey) private var alwaysOnIdleSeconds: Int = 0
 
-    /// Settings' choices, plus a value set from `psyche-config` that is not one
-    /// of them, so the picker never shows an empty selection.
+    /// Settings' choices, plus a value set from `psyche-config` that is not one of them, so the picker
+    /// never shows an empty selection.
     private var screenSaverChoices: [Int] {
         let base = AlwaysOnController.idleChoices
         return base.contains(alwaysOnIdleSeconds) ? base : (base + [alwaysOnIdleSeconds]).sorted()
@@ -505,8 +472,8 @@ struct SettingsKeepAwakeSection: View {
     }
 }
 
-/// Disables the navigation controller's interactive pop gesture on the hosting page
-/// to prevent conflict with horizontal Slider drag.
+/// Disables the navigation controller's interactive pop gesture on the hosting page to prevent conflict
+/// with horizontal Slider drag.
 private struct InteractivePopGestureDisabler: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = GestureDisablerView()
@@ -524,7 +491,6 @@ private struct InteractivePopGestureDisabler: UIViewRepresentable {
             if newWindow == nil { setPopGesture(enabled: true) }
         }
         private func setPopGesture(enabled: Bool) {
-            // Walk the responder chain to find the UINavigationController
             var responder: UIResponder? = self
             while let r = responder {
                 if let nav = r as? UINavigationController {

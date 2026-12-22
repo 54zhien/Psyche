@@ -272,7 +272,6 @@ enum BotHandoffTickChecks {
         expect(state.tickCount == 4, "ticks at 0.25/0.5/0.75/1.0s run before the budget is exceeded")
         expect(clock.sleepCalls == [250, 250, 250, 250, 250], "background loop keeps busy 250ms cadence")
 
-        // Foreground clears the background window.
         let clock2 = BotTickCheckClock(now: 0)
         let box2 = BotTickCheckBox(records: [queued])
         let runner2 = BotHandoffTickRunner(
@@ -289,7 +288,6 @@ enum BotHandoffTickChecks {
         expect(state2.stopReason == .maxTicksReached, "foreground clearing background budget leaves maxTicks as the stop")
         expect(state2.tickCount == 2, "maxTicks bounds the loop")
 
-        // Per-background tick cap.
         let clock3 = BotTickCheckClock(now: 0)
         let box3 = BotTickCheckBox(records: [queued])
         let runner3 = BotHandoffTickRunner(
@@ -371,7 +369,6 @@ enum BotHandoffTickChecks {
         expect(stoppedState.tickCount == 0, "stopped sleep never fires a tick")
         expect(box.advanceCalls == 0, "advance not called after stop during sleep")
 
-        // Manual pumping still works on a stopped runner (tests/coordinator hooks).
         let report = await runner.tickOnce(now: 1)
         expect(!report.skipped, "manual tickOnce works after stop")
         expect(report.tick == 1, "manual tick is numbered 1")
@@ -388,7 +385,6 @@ enum BotHandoffTickChecks {
     static func checkReentrancyAndInFlightStop() async {
         let queued = makeRecord(id: "h-queued", status: .queued)
 
-        // Concurrent tickOnce calls: the second is skipped, never overlapped.
         let entered = BotCheckAsyncGate()
         let release = BotCheckAsyncGate()
         let box = BotTickCheckBox(records: [queued])
@@ -417,7 +413,6 @@ enum BotHandoffTickChecks {
         expect(first.advance.advanced == 1, "first tick keeps advance counts")
         expect(box.advanceCalls == 1, "advance invoked once across reentrant calls")
 
-        // stop() while advance is suspended: the awaited result is discarded.
         let enteredStop = BotCheckAsyncGate()
         let releaseStop = BotCheckAsyncGate()
         let stopBox = BotTickCheckBox(records: [queued])
@@ -500,7 +495,6 @@ enum BotHandoffTickChecks {
         let overLimit = await store.followUp(id: first.id, owner: owner, question: "One too many", answer: "No")
         expect(overLimit == .full, "twenty-first exchange is rejected as full")
 
-        // Ownership: only (bot, thread, actor) can read, continue, or close.
         let ownRead = await store.get(id: first.id, owner: owner)
         expect(ownRead?.exchangeCount == 20, "owner reads the full session")
         let actorRead = await store.get(id: first.id, owner: otherActor)
@@ -525,7 +519,6 @@ enum BotHandoffTickChecks {
         let closeAgain = await store.close(id: first.id, owner: owner)
         expect(!closeAgain, "closing twice returns false")
 
-        // beginAnswering guard (one in-flight answer per side session).
         let guardOutcome = await store.create(owner: owner, anchorId: "m2", question: "Q", answer: "A")
         guard case .created(let guarded) = guardOutcome else {
             expect(false, "second session creates")
@@ -584,7 +577,6 @@ enum BotHandoffTickChecks {
             "overlong answer is clipped to answerChars plus ellipsis"
         )
 
-        // Idle boundary: exactly one hour survives, one second more expires.
         clock.advance(by: BotSideQuestionLimits.idleInterval)
         let atBoundary = await store.get(id: first.id, owner: owner)
         expect(atBoundary != nil, "session survives exactly one hour idle")
@@ -604,7 +596,6 @@ enum BotHandoffTickChecks {
         let afterPurge = await store.sessionCount()
         expect(afterPurge == 0, "store is empty after purge")
 
-        // closeAll(forBotId:) only drops that bot's sessions.
         let closeStore = BotSideQuestionStore(
             now: { clock.now },
             idGenerator: { clock.nextId("close") }
@@ -622,7 +613,6 @@ enum BotHandoffTickChecks {
         let botBRemaining = await closeStore.sessionsSnapshot()
         expect(botBRemaining.first?.owner.botId == "bot-b", "remaining session belongs to bot-b")
 
-        // Max conversations: the least recently touched session is evicted.
         let capClock = BotTickCheckClock(now: 0)
         let capStore = BotSideQuestionStore(
             now: { capClock.now },
@@ -650,7 +640,6 @@ enum BotHandoffTickChecks {
         let retained = await capStore.get(id: "cap-2", owner: owner)
         expect(retained != nil, "next oldest session is retained")
 
-        // Persistence roundtrip through the injected file store.
         let location = tempLocation("side-questions.json")
         defer { try? FileManager.default.removeItem(at: location.directory) }
         let persistClock = BotTickCheckClock(now: 500)
@@ -786,7 +775,6 @@ enum BotHandoffTickChecks {
             "webhook context adds data-not-instructions guidance"
         )
 
-        // parseArgs
         switch BotSideQuestionTool.parseArgs(["question": "  Why?  ", "side_id": "side_1", "anchor_id": "m1"]) {
         case .ok(let input):
             expect(input.question == "Why?", "parseArgs trims question")
@@ -808,7 +796,6 @@ enum BotHandoffTickChecks {
             expect(code == BotSideQuestionTool.tooLongCode, "overlong question uses too_long")
         }
 
-        // handleAsk: create, follow-up, busy, ended, refusal, no-text, full.
         let clock = BotTickCheckClock(now: 2_000)
         let store = BotSideQuestionStore(
             now: { clock.now },
@@ -882,7 +869,6 @@ enum BotHandoffTickChecks {
             expect(false, "answerer called twice total")
         }
 
-        // Busy guard: one answer at a time per side session.
         let busyStarted = await store.beginAnswering(sessionId: sideId)
         expect(busyStarted, "beginAnswering succeeds before busy test")
         let busyResult = await BotSideQuestionTool.handleAsk(
@@ -896,7 +882,6 @@ enum BotHandoffTickChecks {
         expect(!busyResult.success && busyResult.code == BotSideQuestionTool.busyCode, "busy side session returns busy")
         await store.endAnswering(sessionId: sideId)
 
-        // Ended: an existing side conversation whose anchor disappeared.
         let endedResult = await BotSideQuestionTool.handleAsk(
             input: BotSideQuestionToolInput(question: "Still there?", sideId: sideId),
             owner: owner,
@@ -907,7 +892,6 @@ enum BotHandoffTickChecks {
         )
         expect(!endedResult.success && endedResult.code == BotSideQuestionTool.endedCode, "missing anchor returns ended")
 
-        // No text to read for context.
         let noTextResult = await BotSideQuestionTool.handleAsk(
             input: BotSideQuestionToolInput(question: "Anything?"),
             owner: owner,
@@ -918,7 +902,6 @@ enum BotHandoffTickChecks {
         )
         expect(!noTextResult.success && noTextResult.code == BotSideQuestionTool.noTextCode, "no text context returns no_text")
 
-        // Refusal before calling the answerer or creating a session.
         let refusalResult = await BotSideQuestionTool.handleAsk(
             input: BotSideQuestionToolInput(question: "Why?", anchorId: "a1"),
             owner: owner,
@@ -936,7 +919,6 @@ enum BotHandoffTickChecks {
         let countAfterRefusal = await store.sessionCount()
         expect(countAfterRefusal == 1, "failed asks do not create sessions")
 
-        // Full: fill the session to 20 exchanges, then the tool refuses.
         for _ in 0..<(BotSideQuestionLimits.maxExchanges - 2) {
             let fill = await store.ask(
                 sessionId: sideId,
@@ -964,7 +946,6 @@ enum BotHandoffTickChecks {
         let finalSessionCount = await store.sessionCount()
         expect(finalSessionCount == 1, "full rejection does not create a new session")
 
-        // Result encoding.
         let encodedSuccess = BotSideQuestionTool.encode(createdResult)
         if let data = encodedSuccess.data(using: .utf8),
            let raw = try? JSONSerialization.jsonObject(with: data),
@@ -1043,7 +1024,6 @@ enum BotHandoffTickChecks {
             fileURL: location.fileURL
         )
 
-        // 25 open items for bot-a, one per second.
         for index in 1...25 {
             clock.advance(by: 1)
             do {
@@ -1091,7 +1071,6 @@ enum BotHandoffTickChecks {
         expect(initialSummary.recentRoutines.isEmpty, "summary starts without routines")
         expect(initialSummary.bot.id == "bot-a" && initialSummary.bot.name == "Alpha", "summary bot ref matches")
 
-        // Proactive run + routine results.
         clock.advance(by: 100)
         let proactiveSaved = await store.recordProactiveRun(
             botId: "bot-a",
@@ -1123,7 +1102,6 @@ enum BotHandoffTickChecks {
         expect(withRuns.recentRoutines.first?.at == 607, "routine timestamp kept")
         expect(withRuns.recentRoutines.last?.routine == "routine-3", "oldest of recent five is routine-3")
 
-        // Resolve newest item: open list drops it, full list keeps it.
         let newest = await store.latestItem(botId: "bot-a", includeResolved: false)
         guard let newest else {
             expect(false, "newest open item exists before resolve")
@@ -1150,7 +1128,6 @@ enum BotHandoffTickChecks {
         let resolveWrongBot = await store.resolveItem(botId: "bot-other", itemId: newest.id)
         expect(!resolveWrongBot, "resolving under wrong bot returns false")
 
-        // Clipping of item/provenance/routine text and name fallbacks.
         let longTitle = String(repeating: "t", count: BotFindingsLimits.titleMax + 40)
         let longDetail = String(repeating: "d", count: BotFindingsLimits.detailMax + 40)
         let longRef = String(repeating: "r", count: BotFindingsLimits.sourceRefMax + 40)
@@ -1210,7 +1187,6 @@ enum BotHandoffTickChecks {
             expect(false, "clipped routine result is present")
         }
 
-        // Validation errors.
         do {
             _ = try await store.writeItem(findingDraft(botId: "   ", botName: "X", title: "x"))
             expect(false, "empty bot id throws")
@@ -1232,7 +1208,6 @@ enum BotHandoffTickChecks {
         let badRoutine = await store.recordRoutineResult(botId: "bot-a", botName: "Alpha", routine: "  ", outcome: "ok")
         expect(!badRoutine, "blank routine name is rejected")
 
-        // Same explicit id overwrites instead of duplicating.
         do {
             let firstDup = try await store.writeItem(
                 BotFindingDraft(
@@ -1262,7 +1237,6 @@ enum BotHandoffTickChecks {
             expect(false, "duplicate id write failed: \(error)")
         }
 
-        // Persistence roundtrip: reload every stored field we assert on.
         let expectedSummary = await store.summary(botId: "bot-a")
         let expectedProactive = expectedSummary.lastProactive
         let storeTwo = BotFindingsStore(
@@ -1285,7 +1259,6 @@ enum BotHandoffTickChecks {
         let persistErrorTwo = await storeTwo.lastPersistenceError()
         expect(persistErrorOne == nil && persistErrorTwo == nil, "findings file persistence reports no errors")
 
-        // Snapshot + removeBot.
         let snapshot = await store.recordSnapshot(botId: "bot-a")
         expect(snapshot?.items.count == 25, "snapshot exposes stored items")
         let removed = await store.removeBot(botId: "bot-dup")
@@ -1316,7 +1289,6 @@ enum BotHandoffTickChecks {
         let okSelf = await writeFinding(store, botId: "bot-worker", botName: "Nib", title: "Own bug")
         expect(okChecker && okHidden && okSecret && okSelf, "seed findings written")
 
-        // Default read: only reachable peers (not self, hidden, or private).
         let defaultResponse = await BotFindingsTool.readFindings(
             askingBot: requester,
             rosterMembers: roster,
@@ -1328,7 +1300,6 @@ enum BotHandoffTickChecks {
         expect(defaultResponse.findings.first?.botName == "Vera", "summary uses roster name")
         expect(defaultResponse.findings.first?.openItems.first?.title == "Checker bug", "summary carries open findings")
 
-        // Explicit targets: reachable read once (id and name dedupe), rest refused.
         let explicitResponse = await BotFindingsTool.readFindings(
             askingBot: requester,
             rosterMembers: roster,
@@ -1348,7 +1319,6 @@ enum BotHandoffTickChecks {
         expect(ghostRefusal?.why.isEmpty == false, "unknown bot refusal has a reason")
         expect(secretRefusal != nil && hiddenRefusal != nil && ghostRefusal != nil, "all three refusals present")
 
-        // Private asking bot cannot reach anyone.
         let vault = BotRosterMember(id: "bot-vault", name: "Vault", isPrivate: true)
         let vaultRoster = [vault, checker]
         let privateDefault = await BotFindingsTool.readFindings(
@@ -1369,7 +1339,6 @@ enum BotHandoffTickChecks {
         expect(privateExplicit.refused?.count == 1, "private explicit read returns one refusal")
         expect(privateExplicit.refused?.first?.why.contains("Private Bot") == true, "private asking bot refusal explains isolation")
 
-        // Reachability is re-evaluated on every call (target turned private).
         let checkerNowPrivate = BotRosterMember(id: "bot-checker", name: "Vera", isPrivate: true)
         let rechecked = await BotFindingsTool.readFindings(
             askingBot: requester,
@@ -1387,7 +1356,6 @@ enum BotHandoffTickChecks {
         )
         expect(reverted.findings.map { $0.botId } == ["bot-checker"], "name resolution still reaches public peer")
 
-        // parseTargets helper.
         expect(BotFindingsTool.parseTargets([:]) == nil, "no target argument means every reachable peer")
         expect(
             BotFindingsTool.parseTargets(["bot_ids": [" bot-a ", "", "bot-b"]]) == ["bot-a", "bot-b"],
@@ -1401,7 +1369,6 @@ enum BotHandoffTickChecks {
         )
         expect(BotFindingsTool.parseTargets(["bot_ids": ["  ", ""]]) == nil, "blank-only target list means every reachable peer")
 
-        // Tool handler JSON output shape.
         let (output, success) = await BotFindingsTool.handleRead(
             args: ["bot_ids": ["bot-checker"]],
             askingBot: requester,
@@ -1444,7 +1411,6 @@ enum BotHandoffTickChecks {
             expect(false, "handleRead output is valid JSON")
         }
 
-        // Refusal JSON output shape.
         let (refusedOutput, refusedSuccess) = await BotFindingsTool.handleRead(
             args: ["bot_ids": ["bot-secret"]],
             askingBot: requester,
@@ -1466,7 +1432,6 @@ enum BotHandoffTickChecks {
             expect(false, "refused handleRead output is valid JSON")
         }
 
-        // Bot cap: 25 reachable peers, findings limited to 20 in roster order.
         let manyRoster = [requester] + (1...25).map { BotRosterMember(id: "bot-p\($0)", name: "Peer \($0)") }
         for index in 1...25 {
             let written = await writeFinding(
@@ -1491,7 +1456,6 @@ enum BotHandoffTickChecks {
         expect(capped.findings.last?.botId == "bot-p20", "bot cap preserves roster order (last)")
         expect(capped.findings.first?.openItems.first?.title == "Peer finding 1", "capped summaries carry their findings")
 
-        // Summary-level item/routine caps are visible through the tool too.
         for index in 1...20 {
             let written = await writeFinding(
                 store,

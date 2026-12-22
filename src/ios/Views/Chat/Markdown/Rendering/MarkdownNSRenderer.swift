@@ -1,25 +1,6 @@
 //
 //  MarkdownNSRenderer.swift
-//  Psyche - markdown renderer module (Views/Chat/Markdown)
-//
-//  Layer: Rendering.
-//
-//  Turns [BlockNode] (from Agent/Markdown/PsycheMarkdownParser) into the
-//  NSAttributedString shown by SelectableMarkdownTextView. Text becomes
-//  attributed runs; anything TextKit cannot draw by itself (code blocks,
-//  tables, math, images, video, audio, rules) becomes an NSTextAttachment
-//  subclass from Attachments/.
-//
-//  Attachments are cached on the renderer instance (per content key or slot)
-//  so a streaming re-render reuses the same attachment objects - and therefore
-//  the same on-screen views. The bridge keeps one renderer per message
-//  (rendererCache in Bridge/SelectableMarkdownView.swift); dropping a renderer
-//  drops those caches.
-//
-//  A new block type is rendered here; if it needs a live view, add an
-//  attachment - see the checklist in the module map.
-//
-//  Module map and conventions: Bridge/SelectableMarkdownView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -35,14 +16,9 @@ import UIKit
 final class MarkdownNSRenderer {
     private(set) var theme: SelectableMarkdownTheme
 
-    /// Assistant message this renderer belongs to. Set by `SelectableMarkdownView`
-    /// before each `render(blocks:)` call so inline image attachments can route
-    /// tap gestures back to a paged gallery of all sibling images in the message.
-    /// nil for contexts that don't provide a message (e.g. standalone previews).
+    /// Assistant message this renderer belongs to.
     var messageId: UUID?
-    /// Block identity for table slot-cache disambiguation. Set per render()
-    /// call; when non-nil the slot key is simply messageId:blockId — immune
-    /// to content collisions between tables with identical rows.
+    /// Block identity for table slot-cache disambiguation.
     var blockId: UUID?
 
     init(baseFontSize: CGFloat? = nil) {
@@ -66,45 +42,17 @@ final class MarkdownNSRenderer {
     var codeBlockAttachmentCache: [Int: CodeBlockAttachment] = [:]
     /// Content hashes for code blocks, keyed by sequential index.
     var codeBlockContentHashes: [Int: Int] = [:]
-    /// Reuse table attachments by content hash so the same table layout
-    /// can be reused even when re-rendered in a different message slot
-    /// or after the renderer was wiped for an unrelated reason.
-    ///
-    /// HangFix(2026-05-14): the previous `[Int: …]` keyed by streaming
-    /// index meant that whenever `isNewMessage` triggered a renderer wipe
-    /// (e.g. when the cell is reused with a different assistant message),
-    /// every TableAttachment was rebuilt and its `cachedLayout` reset to
-    /// nil — forcing typesetter to run a full per-cell `boundingRect`
-    /// pass on each `attachmentBounds` query. On a 6-table message that
-    /// was 27 s of main-thread typesetter pin (ips Psyche-2026-05-14-094312).
-    /// Keying by contentHash lets re-rendered identical tables hit the
-    /// previously-built attachment + its `cachedLayout`.
+    /// Reuse table attachments by content hash so the same table layout can be reused even when re-rendered
+    /// in a different message slot or after the renderer was wiped for an unrelated reason.
     var tableAttachmentCache: [Int: TableAttachment] = [:]
-    /// LRU eviction order for `tableAttachmentCache` so the cache can't
-    /// grow without bound when the user scrolls through long history.
-    /// Most-recently-touched contentHash sits at the end.
+    /// LRU eviction order for `tableAttachmentCache` so the cache cannot grow without bound when the user
+    /// scrolls through long history.
     var tableAttachmentLRU: [Int] = []
     private let tableAttachmentCacheCap = 64
-    /// HangFix(2026-05-14) — per-slot identity preservation for in-progress
-    /// streaming tables. When a table at the same `tableIndex` keeps
-    /// growing row-by-row, its content hash changes every flush but it's
-    /// the *same* visual table. Calling `update()` on the existing
-    /// TableAttachment instance preserves NSTextAttachment identity, which
-    /// keeps `updateUIView`'s prefix-equality fast path alive and lets
-    /// `updateAttachmentViews` swap only the affected TableScrollView in
-    /// place rather than tearing down every attachment view. Without this,
-    /// every streamed token rebuilds every attachment subview → flicker +
-    /// O(N) work per flush.
-    /// Key: "<messageUUID>:<tableIndex>". Without messageId, two different
-    /// messages that both have a table at idx=2 would falsely share a
-    /// slot during render — the new message's first render would call
-    /// `update()` on the previous message's table data. Tracking by
-    /// (messageId, idx) keeps streaming-growth detection scoped to the
-    /// single message that's actually growing.
+    /// HangFix(2026-05-14) - per-slot identity preservation for in-progress streaming tables.
     var tableSlotCache: [String: TableAttachment] = [:]
-    /// Map TableAttachment instance → its current contentHash key in
-    /// `tableAttachmentCache` so we can re-key when `update()` mutates an
-    /// in-place attachment. Keyed by ObjectIdentifier hashValue.
+    /// Map TableAttachment instance → its current contentHash key in `tableAttachmentCache` so the
+    /// implementation can re-key when `update()` mutates an in-place attachment.
     var tableAttachmentReverseKey: [ObjectIdentifier: Int] = [:]
     var mathAttachmentCache: [String: MathAttachment] = [:]
     private var codeBlockIndex = 0
@@ -136,14 +84,8 @@ final class MarkdownNSRenderer {
         let result = renderBlockSequence(blocks, listDepth: 0, quoteDepth: 0, tightSpacing: false).attributed
         let elapsed = (CFAbsoluteTimeGetCurrent() - t0) * 1000
 
-        // Only log noisy cases to keep signal-to-noise high: slow renders, or
-        // renders that touched tables (streaming table bug suspect).
         if elapsed >= 20 || tableIndex > 0 {
             let level = elapsed >= 100 ? "🔥" : ""
-            // [T-ios-markdown-rerender-burst] Include messageId + rendererPtr so
-            // we can distinguish "1 textView rendering N times" from "N
-            // different textViews rendering the same content" (cell reuse vs
-            // SwiftUI re-invalidation of the same coordinator).
             let mid = messageId?.uuidString.prefix(8) ?? "?"
             let rId = String(ObjectIdentifier(self).hashValue & 0xFFFFFF, radix: 16)
             Self.rendererLogger.info("[RND]\(level) mid=\(mid) rnd=\(rId) blocks=\(blocks.count) tables=\(tableIndex) codeBlocks=\(codeBlockIndex) attrLen=\(result.length) \(String(format: "%.1f", elapsed))ms tableCache=\(tableCountBefore)→\(tableAttachmentCache.count)")
@@ -203,7 +145,6 @@ final class MarkdownNSRenderer {
             let spacing = previous.isDivider || current.isDivider
                 ? PsycheSpacing.sm
                 : max(current.topMargin ?? 0, previousBottom)
-            // Apply spacing as paragraphSpacing on the last paragraph of the accumulated result
             addSpacingAfterBlock(result, spacing: spacing)
             result.append(blockSeparator(height: spacing))
             result.append(current.attributed)
@@ -217,10 +158,6 @@ final class MarkdownNSRenderer {
     }
 
     private func blockSeparator(height: CGFloat) -> NSAttributedString {
-        // Strategy: inject paragraphSpacing (after) on the previous block's trailing \n,
-        // rather than trying to create an independent spacer paragraph.
-        // This is handled by addSpacingAfterLastParagraph on the previous block.
-        // Here we just return a plain \n to separate paragraphs.
         let separator = NSMutableAttributedString(string: "\n")
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = 0
@@ -233,11 +170,10 @@ final class MarkdownNSRenderer {
         return separator
     }
 
-    /// Sets `paragraphSpacing` on the last paragraph of the attributed string
-    /// so TextKit adds space after it.
+    /// Sets `paragraphSpacing` on the last paragraph of the attributed string so TextKit adds space after
+    /// it.
     private func addSpacingAfterBlock(_ attrStr: NSMutableAttributedString, spacing: CGFloat) {
         guard attrStr.length > 0 else { return }
-        // Find the last paragraph's range
         let text = attrStr.string as NSString
         let lastParaRange = text.paragraphRange(for: NSRange(location: max(text.length - 1, 0), length: 0))
         let style: NSMutableParagraphStyle
@@ -286,10 +222,6 @@ final class MarkdownNSRenderer {
     // MARK: Code Block (NSTextAttachment)
 
     private func renderCodeBlockAttachment(fenceInfo: String?, content: String, quoteDepth: Int = 0) -> RenderedBlock {
-        // [T-ios-codeblock-default-text-lang] A fence with no info string (a bare
-        // ``` block) has no language. Default it to "text" so every code block
-        // shows a language label (and reserves the header space) uniformly —
-        // an unlabeled block now reads as "text" instead of being blank.
         let parsedLang = fenceInfo?.split(separator: " ").first.map(String.init)
         let language = (parsedLang?.isEmpty == false) ? parsedLang : "text"
         let trimmed = content.hasSuffix("\n") ? String(content.dropLast()) : content
@@ -303,12 +235,9 @@ final class MarkdownNSRenderer {
 
         let attachment: CodeBlockAttachment
         if let cached = codeBlockAttachmentCache[idx], codeBlockContentHashes[idx] == contentHash {
-            // Exact same content — reuse object so TextKit skips attachmentBounds recalc
             cached.blockIndex = idx
             attachment = cached
         } else {
-            // Content changed or first time — create fresh object so TextKit recalculates bounds.
-            // The previous view will be updated in-place by updateAttachmentViews via codeBlockViewCache.
             attachment = CodeBlockAttachment(code: trimmed, language: language, theme: theme, quoteDepth: quoteDepth, contentFingerprint: contentHash)
             attachment.blockIndex = idx
             codeBlockAttachmentCache[idx] = attachment
@@ -331,15 +260,8 @@ final class MarkdownNSRenderer {
         let newDepth = quoteDepth + 1
         let renderedChildren = renderBlockSequence(children, listDepth: listDepth, quoteDepth: newDepth, tightSpacing: false)
         let result = NSMutableAttributedString(attributedString: renderedChildren.attributed)
-        // Mark the entire range with blockquote depth for bar drawing
         let fullRange = NSRange(location: 0, length: result.length)
         if fullRange.length > 0 {
-            // Only fill in ranges that are missing a depth or carry a
-            // shallower one. Children have already been rendered at
-            // `newDepth + 1`…, so a blanket addAttribute (replace semantics)
-            // used to stomp a nested quote's depth=2 back down to the outer
-            // depth=1 — the text still indented for two levels (paragraph
-            // style records that separately) but only one bar was drawn.
             var deeperRanges: [NSRange] = []
             result.enumerateAttribute(.blockquoteDepth, in: fullRange, options: []) { value, range, _ in
                 let existing = (value as? Int) ?? 0
@@ -348,7 +270,6 @@ final class MarkdownNSRenderer {
             for range in deeperRanges {
                 result.addAttribute(.blockquoteDepth, value: newDepth, range: range)
             }
-            // psycheChat blockquote uses secondaryText color
             result.addAttribute(.foregroundColor, value: theme.secondaryLabelColor, range: fullRange)
         }
         return RenderedBlock(
@@ -365,39 +286,16 @@ final class MarkdownNSRenderer {
         let itemStartIndent = CGFloat(quoteDepth) * Self.quoteIndentPerLevel + CGFloat(listDepth) * Self.listIndentPerLevel
         let itemContentIndent = itemStartIndent + Self.listIndentPerLevel
 
-        // HangFix(2026-05-13, re-restored 2026-05-14 with .ips evidence) —
-        // Bullet glyphs MUST be Unicode characters, NOT NSTextAttachments.
-        // Build 13 reverted bullets to SF-symbol NSTextAttachments per
-        // user request to restore visual size — within 90s of install the
-        // device hit a fresh 0x8BADF00D watchdog (ips Psyche-2026-05-14-
-        // 163330). Main-thread frame #1: `NSConcreteTextStorage
-        // attribute:atIndex:effectiveRange:` — fillLayoutHole scanning
-        // attribute runs. A 6-item list produces 6 image-attachment runs;
-        // typesetter cost is O(glyphs × runs) and explodes whenever
-        // setSize: forces a full re-layout.
-        //
-        // To keep bullets visually prominent (the original complaint about
-        // "list got smaller") without paying the attachment-run tax, render the
-        // Unicode glyph at 1.25× baseFont with bold weight + a small
-        // baseline offset so it reads as an emphasized punctuation mark.
-        // Depth → glyph:
-        //   0  filled circle   "•"  U+2022
-        //   1  hollow circle   "◦"  U+25E6
-        //   2+ filled square   "▪"  U+25AA
         let bulletGlyph: String
         switch listDepth {
-        case 0: bulletGlyph = "\u{2022}"   // •
-        case 1: bulletGlyph = "\u{25E6}"   // ◦
-        default: bulletGlyph = "\u{25AA}"  // ▪
+        case 0: bulletGlyph = "\u{2022}"
+        case 1: bulletGlyph = "\u{25E6}"
+        default: bulletGlyph = "\u{25AA}"
         }
         let bulletColor = quoteDepth > 0 ? theme.secondaryLabelColor : theme.labelColor
         var bulletAttrs = baseAttributes(quoteDepth: quoteDepth)
         bulletAttrs[.foregroundColor] = bulletColor
-        // 1.25× bold makes the Unicode bullet read at roughly the same
-        // visual weight as the prior SF-symbol filled circle.
         bulletAttrs[.font] = UIFont.systemFont(ofSize: theme.baseFontSize * 1.25, weight: .bold)
-        // Small negative baseline offset so the bullet sits near the
-        // body text's x-height rather than its cap-height.
         bulletAttrs[.baselineOffset] = -theme.baseFontSize * 0.05
 
         for item in items {
@@ -541,67 +439,21 @@ final class MarkdownNSRenderer {
         hasher.combine(rows)
         let contentHash = hasher.finalize()
 
-        // [ios_session_open_last_cell_occluded] Slot key. The slot cache (Step 2
-        // below) keeps a TableAttachment's identity stable while its content GROWS
-        // during streaming, so a still-arriving table updates in place instead of
-        // rebuilding every token. It must therefore be keyed by something that:
-        //   (a) stays the SAME as one table streams in, but
-        //   (b) DIFFERS between two genuinely distinct tables in the same message.
-        //
-        // The old key was "messageId:tableIndex". `tableIndex` resets to 0 at the
-        // top of every `render(blocks:)` call — and in the V3 cell-per-block list
-        // each assistant block (each table) is rendered by its OWN render() call,
-        // so every table got tableIndex == 0. Two different tables in one message
-        // therefore collided on "messageId:0", shared one attachment via Step 2,
-        // and `update()`-overwrote each other → the on-screen table showed another
-        // table's content (correct on first paint, swapped after a reuse pass):
-        // two distinct tables in one message both keyed "<msgId>:0", same slot,
-        // same shared TableAttachment, content flipping between them.
-        //
-        // Fix: always include tableIndex in the slot key. tableIndex
-        // increments within a single render() call, so two tables in the
-        // same block (same render pass) always get distinct keys — even if
-        // their content is byte-for-byte identical.
-        //
-        // When blockId is available (V3 cell-per-block), include it to
-        // also disambiguate tables across blocks that happen to share the
-        // same tableIndex (e.g. each block's render() resets idx to 0).
-        //
-        // tableIndex resets per render() call, which is the right scope:
-        // a streaming re-render of the same block sees the same table at
-        // the same idx, so the slot key stays stable for in-place update.
         let slotKey = "\(messageId?.uuidString ?? "nil"):\(blockId?.uuidString ?? "_"):\(idx)"
 
         let attachment: TableAttachment
-        // Step 1: same-content cache (any slot, any message). Lets the
-        // SAME identical table that already lives in another cell share
-        // its precomputed `cachedLayout` — the historical-message hang
-        // fix from the 27s ips capture.
         if let cached = tableAttachmentCache[contentHash] {
             attachment = cached
-            // Refresh LRU position.
             if let pos = tableAttachmentLRU.firstIndex(of: contentHash) {
                 tableAttachmentLRU.remove(at: pos)
             }
             tableAttachmentLRU.append(contentHash)
-            // Also pin this attachment to the current (message,slot) so
-            // subsequent streaming growth at this slot updates it in
-            // place rather than creating a new attachment instance.
             tableSlotCache[slotKey] = cached
             tableAttachmentReverseKey[ObjectIdentifier(cached)] = contentHash
             Self.rendererLogger.info("[RND] table#\(idx) CACHE HIT rows=\(rows.count) cols=\(alignments.count) hash=\(contentHash)")
         } else if let slotAttachment = tableSlotCache[slotKey] {
-            // Step 2: streaming growth — same (message,slot), new content
-            // hash. Mutate in place to keep NSTextAttachment identity
-            // stable so the updateUIView prefix-equality fast path stays
-            // alive and updateAttachmentViews swaps only this attachment's
-            // TableScrollView (not every attachment view in the cell).
-            // Without this, every streamed token would rebuild every
-            // attachment subview — flicker + O(N) work per flush.
             slotAttachment.update(alignments: alignments, rows: rows)
             attachment = slotAttachment
-            // Re-key the by-content cache: drop the old hash entry (if
-            // any), insert under the new hash, refresh LRU.
             if let oldHash = tableAttachmentReverseKey[ObjectIdentifier(slotAttachment)] {
                 if let pos = tableAttachmentLRU.firstIndex(of: oldHash) {
                     tableAttachmentLRU.remove(at: pos)
@@ -613,21 +465,15 @@ final class MarkdownNSRenderer {
             tableAttachmentReverseKey[ObjectIdentifier(slotAttachment)] = contentHash
             Self.rendererLogger.info("[RND] table#\(idx) CACHE UPDATE rows=\(rows.count) cols=\(alignments.count) newHash=\(contentHash)")
         } else {
-            // Step 3: brand new — neither same content nor same slot
-            // recognized. Create a fresh TableAttachment.
             attachment = TableAttachment(alignments: alignments, rows: rows, theme: theme)
             tableAttachmentCache[contentHash] = attachment
             tableAttachmentLRU.append(contentHash)
             tableSlotCache[slotKey] = attachment
             tableAttachmentReverseKey[ObjectIdentifier(attachment)] = contentHash
-            // LRU evict — keep the by-content cache bounded.
             while tableAttachmentLRU.count > tableAttachmentCacheCap {
                 let evict = tableAttachmentLRU.removeFirst()
                 if let dropped = tableAttachmentCache.removeValue(forKey: evict) {
                     tableAttachmentReverseKey.removeValue(forKey: ObjectIdentifier(dropped))
-                    // Drop matching slot entries that point at the same
-                    // attachment we just evicted — keeps tableSlotCache
-                    // consistent with tableAttachmentCache.
                     for (slot, att) in tableSlotCache where att === dropped {
                         tableSlotCache.removeValue(forKey: slot)
                     }
@@ -636,26 +482,11 @@ final class MarkdownNSRenderer {
             Self.rendererLogger.info("[RND] table#\(idx) CACHE MISS rows=\(rows.count) cols=\(alignments.count) newHash=\(contentHash) cacheSize=\(tableAttachmentCache.count)")
         }
 
-        // Wrap the table attachment with U+2028 (LINE SEPARATOR) on both
-        // sides. This forces TextKit1 to place the attachment in its own
-        // line fragment and prevents `_fillLayoutHole` from trying to merge
-        // it with adjacent content. Without these separators, when a tall
-        // table (observed at ≥ 9 rows ~ 400pt) arrives via streaming,
-        // TextKit1's line-break-fitting routine enters an infinite loop
-        // inside `_performTextKit1LayoutCalculation` and hangs the main
-        // thread long enough to trip the 10s scene-update watchdog
-        // (0x8BADF00D). The U+2028 wrap was verified to work around this
-        // on iOS 26 TextKit1. Replace with TextKit2 long-term.
         let result = NSMutableAttributedString()
         let separatorPara = NSMutableParagraphStyle()
         separatorPara.paragraphSpacing = 0
         separatorPara.paragraphSpacingBefore = 0
         separatorPara.lineSpacing = 0
-        // Tiny font collapses the U+2028 line fragment to ~0pt. The separator's
-        // only job is to force TextKit1 to place the table attachment in its own
-        // line fragment (workaround for the 9+-row _fillLayoutHole hang); it
-        // should not contribute visible vertical space. Previously used
-        // theme.baseFont (16.5pt), which ate ~20pt above and below every table.
         let sepAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 0.01),
             .paragraphStyle: separatorPara,
@@ -701,12 +532,7 @@ final class MarkdownNSRenderer {
         if let cached = imageAttachmentCache[source] {
             AppLogger(category: "AttachHotPath").info("[IMG][RENDER] REUSE src=\(ImageAttachment.shortSrc(source)) ptr=\(ObjectIdentifier(cached).hashValue & 0xFFFFFF) loaded=\(cached.loadedImage != nil)")
             imgLogger.info("[PsycheImage][RenderAttach] REUSE cached attachment src=\(source) loaded=\(cached.loadedImage != nil) imgSize=\(cached.loadedImage.map { "\($0.size.width)x\($0.size.height)" } ?? "nil")")
-            // Keep messageId fresh on reused attachments — the same renderer
-            // instance may survive across different messages during cell reuse.
             cached.messageId = messageId
-            // Fingerprint check: if the underlying file has been rewritten
-            // since we last loaded (size or mtime changed), drop the
-            // cached bitmap so the next draw re-reads from disk.
             let currentFp = psycheMediaCacheKey(for: source)
             if let loadedFp = cached.loadedFingerprint, loadedFp != currentFp {
                 AppLogger(category: "AttachHotPath").info("[IMG][RENDER] FINGERPRINT-DROP src=\(ImageAttachment.shortSrc(source)) old=\(loadedFp) new=\(currentFp) — bitmap invalidated, will reload")
@@ -753,45 +579,16 @@ final class MarkdownNSRenderer {
 
     // MARK: Inline Rendering
 
-    /// Build the URL stored in a markdown link's `.link` attribute, undoing a
-    /// double percent-encoding when present.
-    ///
-    /// [T-ios-file-preview-stale-cache] file_write returns a singly-encoded
-    /// psyche_url (e.g. `psyche://workspace/GitHub%E7%83%AD….md`). When the model
-    /// embeds it in `[text](url)` and it passes through the markdown render
-    /// pipeline, the literal `%` can get re-encoded to `%25`, yielding a
-    /// double-encoded destination (`…%25E7…`). `URL(string:).path` then only
-    /// peels one layer, leaving `%E7…`, which matches no file on disk — so the
-    /// tap falls through to the parent workspace folder (the reported `.bin`
-    /// folder symptom) instead of previewing the file. Detect that case and
-    /// decode one extra layer before building the URL, so the `.link` carries
-    /// the correct singly-encoded URL the tap handler / resolver expects. The
-    /// resolver-side `subPathCandidates` tolerance stays as a backstop.
+    /// Build the URL stored in a markdown link's `.link` attribute, undoing a double percent-encoding when
+    /// present.
     private func normalizedLinkURL(from destination: String) -> URL? {
         let fallback = URL(string: destination)
-        // Only psyche:// links are affected; everything else is untouched.
         guard destination.hasPrefix("psyche://") else {
             return fallback
         }
-        // [T-psyche-url-fullwidth-pipe-ios] URL(string:) returned nil — on iOS
-        // Foundation this happens when the destination carries raw non-ASCII in
-        // the path (e.g. a filename with U+FF5C `｜`, CJK, emoji that the LLM
-        // emitted unencoded inside a psyche:// link). The link would otherwise be
-        // dead (no .link attribute → not tappable). Percent-encode the path
-        // portion segment-by-segment and retry. Idempotent: a segment that is
-        // ALREADY validly encoded is left untouched, so an already-%EF%BD%9C URL
-        // is never double-encoded (it also wouldn't reach here, since URL(string:)
-        // accepts it — this is belt-and-suspenders).
         guard let base = fallback else {
             return encodeRawPsycheURL(destination)
         }
-        // A correctly singly-encoded psyche_url decodes cleanly: `base.path`
-        // contains no stray `%`. A double-encoded one (`%25E7…`) peels only one
-        // layer here, leaving a literal `%E7…` in `.path`. That residual `%` is
-        // the double-encoding signal — decode one more layer. A filename that
-        // legitimately contains `%` is recovered to the same path either way
-        // (the `%XX` of a real byte can't reappear), and the resolve-time
-        // existence check (subPathCandidates) remains the final disambiguator.
         guard base.path.contains("%"),
               let once = destination.removingPercentEncoding,
               once.hasPrefix("psyche://"),
@@ -805,14 +602,6 @@ final class MarkdownNSRenderer {
     private func renderInlines(_ inlines: [InlineNode], baseAttributes attrs: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for (i, inline) in inlines.enumerated() {
-            // [T-md-image-own-line] An image written on its own line under a caption
-            // ("**① Title**\n![](…)") is one paragraph joined by a soft break, which
-            // renders as a space. On a phone the image never fits beside the text, so
-            // it wrapped onto its own line; at iPad width it fits, and sat beside the
-            // caption on the caption's baseline — at an x that varied with the
-            // caption's length. A soft break touching an image becomes a line
-            // separator (U+2028: new line, same paragraph, no paragraph spacing), so
-            // images always start their own line, left-aligned, at any width.
             if case .softBreak = inline, Self.isImage(at: i - 1, in: inlines) || Self.isImage(at: i + 1, in: inlines) {
                 result.append(NSAttributedString(string: "\u{2028}", attributes: attrs))
                 continue
@@ -827,44 +616,14 @@ final class MarkdownNSRenderer {
         return true
     }
 
-    /// [T-ios-inline-code-long-path-wrap] Insert zero-width spaces after the
-    /// separators inside an inline code span so TextKit can wrap a long token.
-    ///
-    /// Problem: a path like `/tmp/project_release_checklist_draft_2026.md` is
-    /// a single unbreakable "word" under `.byWordWrapping` except at `/`. On a
-    /// narrow screen TextKit therefore breaks after `/tmp/` — leaving half the
-    /// first line empty and a full-width background pill around four visible
-    /// characters — and then, since the 45-char remainder still overflows, it
-    /// falls back to breaking mid-token, stranding a character or two on a
-    /// third line. That is exactly the reported rendering.
-    ///
-    /// Fix: give TextKit legal break opportunities at the separators a reader
-    /// already perceives as segment boundaries (`/ _ - .`), so a long span
-    /// fills each line and breaks where a human would. U+200B is zero-width, so
-    /// the rendered span is pixel-identical when it does NOT need to wrap —
-    /// verified equal to 3 decimal places against the unmodified string — and
-    /// short spans keep laying out on one line exactly as before.
-    ///
-    /// Copy safety: `plainTextWithTables` (the single choke point for selection
-    /// copy, Read Selection and Add to Chat Input) already strips U+200B and
-    /// U+200A, because the CJK emphasis pre-pass [T-md-cjk-emphasis-pairs]
-    /// injects the same character. Tap-to-copy is unaffected either way — it
-    /// reads the pristine string from `.inlineCodeText`, which is deliberately
-    /// still set from the ORIGINAL `code`, not this padded form.
-    ///
-    /// Scope: body inline code only. Table-cell inline code (`renderCellInline`)
-    /// is left alone — cell width is driven by measured content rather than a
-    /// fixed container, so it has neither the symptom nor the same wrap model.
+    /// Insert zero-width spaces after the separators inside an inline code span so TextKit can wrap a long
+    /// token.
     static func breakableInlineCode(_ code: String) -> String {
-        // Nothing to gain on spans that cannot overflow a line; skip the work
-        // and keep the string byte-identical for the overwhelmingly common case.
         guard code.count > 24 else { return code }
         var out = ""
         out.reserveCapacity(code.count * 2)
         for ch in code {
             out.append(ch)
-            // Only after a separator, never before: breaking before `/` would
-            // orphan the separator onto the next line, which reads worse.
             if ch == "/" || ch == "_" || ch == "-" || ch == "." {
                 out.append("\u{200B}")
             }
@@ -879,10 +638,6 @@ final class MarkdownNSRenderer {
 
         case .code(let code):
             var codeAttrs = attrs
-            // [T-md-inline-code-context-font] Scale to the surrounding font
-            // (heading vs body) and center the code span's x-height on the
-            // context's x-height — Menlo's x-height ratio differs from SF's,
-            // so pure baseline alignment reads visually low in big headings.
             let contextFont = attrs[.font] as? UIFont
             let codeFont = theme.inlineCodeFont(matching: contextFont)
             codeAttrs[.font] = codeFont
@@ -893,22 +648,9 @@ final class MarkdownNSRenderer {
             codeAttrs[.foregroundColor] = theme.inlineCodeColor
             codeAttrs[.inlineCodeBackground] = true
             codeAttrs[.inlineCodeText] = code
-            // Set .backgroundColor to trigger fillBackgroundRectArray in PsycheLayoutManager
-            // The actual color is drawn there with rounded corners; this just triggers the callback.
             codeAttrs[.backgroundColor] = theme.inlineCodeBackground
-            // Add hair spaces for visual padding inside the background highlight.
-            // (In Menlo U+200A is a full 0.6em cell, so this is ~8pt a side.)
             let span = NSAttributedString(string: "\u{200A}\(Self.breakableInlineCode(code))\u{200A}",
                                           attributes: codeAttrs)
-            // [T-ios-inline-code-pad-gap] A full-width punctuation mark
-            // ("：", "，") directly followed by the Menlo run makes TextKit
-            // (iOS 26.5 and macOS 27, measured) squeeze the mark to half width
-            // (16.4 -> 8.3pt) and add ~7pt to the LAST glyph of the code run,
-            // so the chip sits in a ~21pt gap instead of ~13pt. One hair
-            // space in the surrounding font between them stops it (0.8pt);
-            // a zero-width character does not. It carries no code attributes,
-            // so the pill and tap-to-copy are unchanged, and copy / search
-            // already drop U+200A.
             let joined = NSMutableAttributedString(string: "\u{200A}", attributes: attrs)
             joined.append(span)
             return joined
@@ -956,7 +698,6 @@ final class MarkdownNSRenderer {
                 imgLogger.info("[PsycheImage][InlineParse] routing to IMAGE attachment src=\(source)")
                 return renderImageAttachment(source: source)
             } else {
-                // Unknown extension — render as image attachment (best guess)
                 imgLogger.info("[PsycheImage][InlineParse] unknown ext=\(ext), routing to IMAGE attachment (best guess) src=\(source)")
                 return renderImageAttachment(source: source)
             }
@@ -977,7 +718,7 @@ final class MarkdownNSRenderer {
 
     // MARK: Helpers
 
-    /// Per-depth indent: 3pt bar + 10pt leading padding (matches psycheChat blockquote padding)
+    /// Per-depth indent: 3pt bar + 10pt leading padding (matches psycheChat blockquote padding).
     private static let quoteIndentPerLevel: CGFloat = 13
     private static let listIndentPerLevel: CGFloat = 24
 

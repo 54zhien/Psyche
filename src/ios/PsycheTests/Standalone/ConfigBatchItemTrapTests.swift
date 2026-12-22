@@ -1,21 +1,4 @@
 #!/usr/bin/env swift
-// [T-config-batch-item-trap] `psyche-config set-batch` crashed the app when the
-// agent's stdin array held an element that is not an object.
-//
-// Crashpoint DKEDqFIVLasBSujebmMWbR, 1.15 (8), iPhone14,3 / iOS 16.3: SIGTRAP in
-// _ArrayBuffer._getElementSlowPath <- IndexingIterator.next <-
-// ConfigOffloadBridge.performWriteBatch <- writeFields. cmd_set_batch only
-// checked "is an array"; the NSArray reached Swift as `[NSDictionary]`, whose
-// lazy bridge type-checks each element on access and traps on a string,
-// number, null or nested array.
-//
-//   [1] repro: the old `[NSDictionary]` shape traps on such input, the new
-//       `[Any]` shape does not (both run in child processes)
-//   [2] ConfigBatchItemRules, compiled from the shipping file
-//   [3] source guards: the entry takes [Any], checks before use, the ObjC
-//       declaration matches
-//
-// Run: swift ConfigBatchItemTrapTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0
@@ -59,7 +42,6 @@ func build(_ name: String, _ files: [String: String]) -> (Int32, String, String)
     return (cc, out, bin)
 }
 
-// The JSON the agent pipes in, parsed the way cmd_set_batch parses it.
 let badJSON = #"[{"path":"appearance.theme","value_json":"\"dark\""}, "appearance.theme"]"#
 
 print("[1] Repro")

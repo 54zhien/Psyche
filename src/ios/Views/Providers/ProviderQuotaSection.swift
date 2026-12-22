@@ -1,26 +1,14 @@
 //
 //  ProviderQuotaSection.swift
-//  PsycheApp
-//
-//  [T-provider-quota] "Quota" section of the provider detail page (design
-//  §9.2): the upstream balance / quota of this instance's account, from the
-//  vendor itself — never Psyche's own token counts.
-//
-//  - Shared pools appear once, labelled as shared by every model on the account.
-//  - Amounts are shown in their own unit; a prepaid balance has no bar and no
-//    percent.
-//  - Windows are listed side by side with their own reset time, never summed.
-//  - Colour carries state only: no green, so "nothing shown" never reads as
-//    "plenty left".
+//  Psyche
 //
 
 import SwiftUI
 
 struct ProviderQuotaSection: View {
     let instance: ProviderInstance
-    /// [T-quota-console-links] Owned by the detail view, which presents the
-    /// in-app browser: a .sheet on a Section inside a Form has no stable host
-    /// ([T-thinking-rules-ui-fix]).
+    /// Owned by the detail view, which presents the in-app browser: a .sheet on a Section inside a Form has
+    /// no stable host ().
     @Binding var consoleURL: URL?
 
     @ObservedObject private var quota = QuotaStore.shared
@@ -40,8 +28,6 @@ struct ProviderQuotaSection: View {
             } footer: {
                 footer(display)
             }
-            // [T-quota-attention-refresh] Refreshes on open when due, and keeps
-            // the watched interval while the page is open.
             .quotaWatch(instanceId: instance.id, reason: "detailAppeared")
         }
     }
@@ -100,8 +86,7 @@ struct ProviderQuotaSection: View {
         }
     }
 
-    /// [T-quota-relay-probe] "Relay type: Sub2API · /v1/usage (detected 2 h ago)"
-    /// or what was checked when nothing answered.
+    /// "Relay type: Sub2API · /v1/usage (detected 2 h ago)" or what was checked when nothing answered.
     static func relayDetectionText(_ d: (text: String, found: Bool, at: Date)) -> String {
         d.found
             ? String(format: String(localized: "Relay type: %@ (detected %@)"), d.text, relative(d.at))
@@ -248,8 +233,7 @@ struct ProviderQuotaSection: View {
 // MARK: - Shared quota visuals (section row, detail sheet)
 
 extension QuotaTone {
-    /// Text / accent colour. Green only for `.healthy` (a reliable percent that
-    /// is fine); an unmeasured balance stays neutral.
+    /// Text / accent colour.
     var color: Color {
         switch self {
         case .normal: return PsycheColors.textSecondary
@@ -310,8 +294,8 @@ extension QuotaStatus {
     }
 }
 
-/// A progress bar drawn ONLY from a reliable fraction (QuotaBarRules), aligned
-/// with PsycheProgressBar metrics (`8pt` height, `4pt` radius, `bgProgressTrack`).
+/// A progress bar drawn only from a reliable fraction (QuotaBarRules), aligned with PsycheProgressBar
+/// metrics (`8pt` height, `4pt` radius, `bgProgressTrack`).
 struct QuotaUsageBar: View {
     let fraction: Double
     let tone: QuotaTone
@@ -411,8 +395,8 @@ struct QuotaWindowLine: View {
 
 // MARK: - Pool row
 
-/// A pool in the provider page's Quota section, and (with `detailed`) a full
-/// card in QuotaDetailSheet: the same view, so both read the same numbers.
+/// A pool in the provider page's Quota section, and (with `detailed`) a full card in QuotaDetailSheet:
+/// the same view, so both read the same numbers.
 struct QuotaPoolRow: View {
     let pool: QuotaPool
     let status: PoolStatus
@@ -509,9 +493,8 @@ struct QuotaPoolRow: View {
 
 // MARK: - Official usage page link
 
-/// [T-quota-console-links] "Usage on the provider's website" + its host, in
-/// the Settings row-icon style; tapping opens the in-app browser (the host
-/// view presents PsycheLinkPreviewView).
+/// "Usage on the provider's website" + its host, in the Settings row-icon style; tapping opens the
+/// in-app browser (the host view presents PsycheLinkPreviewView).
 struct QuotaConsoleLinkRow: View {
     let url: URL
     let onOpen: () -> Void

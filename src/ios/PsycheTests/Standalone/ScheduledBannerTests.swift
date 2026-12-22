@@ -1,18 +1,8 @@
 #!/usr/bin/env swift
-// [T-scheduled-banner] The chat's top banner: "next run of <task> in 00:48".
-//
-//   [1] the pure model (which job, which phase, countdown text, ring share),
-//       compiled out of ScheduledTaskDetailView.swift between its markers
-//   [2] data source: published from AgentJobRegistry.jobsDidChange (no poll)
-//   [3] mounting, ticking, tap route, accessibility, styling
-//   [4] localization
-//
-// Run: swift ScheduledBannerTests.swift
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -23,9 +13,8 @@ func messageListV3Source() -> String {
         .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -244,9 +233,6 @@ check("pill styling: capsule, material + amber wash, hairline, soft shadow",
 check("compact: centered, hugging its content (no full-width card)",
       pill.contains(".padding(.bottom, 4)\n        .frame(maxWidth: .infinity)\n")
       && !pill.contains("Spacer(") && !pill.contains("chevron.right"))
-// [T-sched-pill-adaptive] User feedback on device: a fixed 80 pt glyph
-// segment left a wide gap between the ring and the clock. The pill hugs its
-// content: [ring][+N][clock] with fixed gaps, no segments.
 check("hugs its content: no fixed segment width, no segment tint",
       !face.contains("glyphSegmentWidth") && !face.contains(".frame(width: Self.") && !face.contains("maxHeight: .infinity")
       && !face.contains(".background(ScheduledAccent.color.opacity(0.12))"))
@@ -256,16 +242,10 @@ check("ring leading, inset like above and below (concentric in the capsule end);
       && face.contains(".padding(.leading, Self.plusGap)")
       && face.contains("            .padding(.leading, Self.clockGap)\n            .padding(.vertical, 7)")
       && face.contains("        }\n        .padding(.trailing, Self.clockTrailing)"))
-// [T-sched-pill-clock-big] Clock one size up; clock and counter on one text
-// baseline; the counter trailing-aligned in its floor so it ends at the
-// capsule's trailing inset (the floor's slack sits between the two).
 check("clock keeps its format's widest width (no twitch while counting), one size up (headline)",
       face.contains("} else {\n                        Text(verbatim: Self.clockWidthTemplate(clock)).hidden()\n                        Text(clock)")
       && face.contains(".font(.system(.headline, design: .rounded).weight(.semibold).monospacedDigit())")
       && !face.contains(".subheadline"))
-// [T-sched-pill-vcenter] Everything centred on the pill's middle line (a
-// shared baseline put the smaller counter low); a status word is smaller
-// than the clock but keeps its height.
 check("clock, counter, +N and ring are centred on one middle line (no text-baseline alignment)",
       face.contains("HStack(alignment: .center, spacing: 0) {") && !face.contains(".firstTextBaseline")
       && face.contains("// Content-hugging: [ring][+N][clock], fixed gaps, no segments.\n        HStack(spacing: 0) {"))
@@ -290,7 +270,6 @@ check("VoiceOver reads the counter as a sentence",
 check("width changes (+N, clock format) are eased, not under Reduce Motion",
       face.contains(".animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: others)")
       && face.contains(".animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: Self.clockWidthTemplate(clock))"))
-// clockWidthTemplate is pure: compile the face block (SwiftUI on macOS) and run it.
 let faceHarness = "import SwiftUI\nenum ScheduledAccent { static let color = Color.orange; static let icon = \"x\" }\n" + face + #"""
 for c in ["00:48", "59:59", "1h 5m", "12h 30m", "1d 3h", "Running", "1 h 5 min", "1小时5分钟"] {
     print("T[\(c)]=\(ScheduledPillFace.clockWidthTemplate(c))")

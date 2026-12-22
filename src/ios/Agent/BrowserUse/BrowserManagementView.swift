@@ -12,12 +12,10 @@ struct BrowserManagementView: View {
     @State private var searchText: String = ""
     @State private var customUA: String = ""
 
-    /// Draft viewport inputs. Kept as strings so the user can type freely;
-    /// pushed into the pool on commit.
+    /// Draft viewport inputs.
     @State private var viewportWidthText: String = ""
     @State private var viewportHeightText: String = ""
-    /// Controls whether the width/height editor row is visible below the
-    /// Custom selector. Initialized from the pool on appear.
+    /// Controls whether the width/height editor row is visible below the Custom selector.
     @State private var showCustomViewportEditor: Bool = false
 
     /// Unique domains derived from current cookies.
@@ -73,8 +71,6 @@ struct BrowserManagementView: View {
             Text("Viewport: \(vp.width)×\(vp.height)")
                 .settingsSectionFooter()
         }
-        // psyche-config writes these settings straight to UserDefaults; show
-        // what is stored now, not what this pool read when it was created.
         .onAppear { pool.syncGlobalDefaultsFromStore() }
     }
 
@@ -264,9 +260,7 @@ struct BrowserManagementView: View {
         .psycheGroupedRow()
     }
 
-    /// Common viewport presets shown under the editor. Mix of mobile and
-    /// desktop sizes that roughly match what agents and users pick in
-    /// practice.
+    /// Common viewport presets shown under the editor.
     private static let viewportPresets: [(label: String, width: Int, height: Int)] = [
         ("iPhone",      390,  844),
         ("iPhone Pro",  430,  932),
@@ -276,9 +270,7 @@ struct BrowserManagementView: View {
         ("Full HD",    1920, 1080),
     ]
 
-    /// Expanded editor row shown only while the user is configuring a custom
-    /// viewport. Visually distinct from the selector row above so the sizes
-    /// read as a single value rather than a separate choice.
+    /// Expanded editor row shown only while the user is configuring a custom viewport.
     private var customViewportEditor: some View {
         VStack(alignment: .center, spacing: PsycheSpacing.smPlus) {
             HStack(spacing: PsycheSpacing.smPlus) {
@@ -315,13 +307,9 @@ struct BrowserManagementView: View {
             .onSubmit { commitCustomViewport() }
     }
 
-    /// Returns a warning message when the active viewport width crosses the
-    /// mobile/desktop breakpoint for the current UA profile — sites using
-    /// UA-sniffing (not just CSS media queries) will hand back layouts the
-    /// other form factor can't render cleanly.
+    /// Returns a warning message when the active viewport width crosses the mobile/desktop breakpoint for
+    /// the current UA profile.
     private var viewportUAMismatchWarning: String? {
-        // Prefer the staged text so the banner updates as the user types;
-        // fall back to the committed pool value when fields are empty.
         let width: Int
         if let w = Int(viewportWidthText.trimmingCharacters(in: .whitespaces)), w > 0 {
             width = w
@@ -494,8 +482,8 @@ struct BrowserManagementView: View {
 
     // MARK: - Data
 
-    /// All browser WKWebViews share `.default()` data store, so query it directly
-    /// instead of going through activeManager (which may be nil).
+    /// All browser WKWebViews share `.default()` data store, so query it directly instead of going through
+    /// activeManager (which may be nil).
     private var cookieStore: WKHTTPCookieStore {
         WKWebsiteDataStore.default().httpCookieStore
     }
@@ -512,7 +500,6 @@ struct BrowserManagementView: View {
         dataStore.removeData(ofTypes: dataTypes, modifiedSince: .distantPast) {
             cookies = []
             cookieCount = 0
-            // Also wipe the anti-ITP backup so nothing is restored on next sync.
             Task { await CookieBackupStore.shared.forgetAll() }
         }
     }
@@ -524,12 +511,8 @@ struct BrowserManagementView: View {
             for cookie in toDelete {
                 await store.deleteCookie(cookie)
             }
-            // Update local state directly instead of re-fetching from store,
-            // which may return stale data before deletions are fully persisted.
             cookies.removeAll { $0.domain == domain }
             cookieCount = cookies.count
-            // Reconcile the backup so the deleted cookies aren't resurrected
-            // on the next sync (keeps any sibling-subdomain cookies still live).
             await CookieBackupStore.shared.reconcileDomainAfterUserEdit(domain)
         }
     }

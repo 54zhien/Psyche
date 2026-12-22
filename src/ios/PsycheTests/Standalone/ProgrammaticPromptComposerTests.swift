@@ -1,17 +1,13 @@
-// Tests for [T-programmatic-prompt-no-composer] — a prompt nobody typed must
-// never travel through `inputText`, the composer's two-way binding.
 //
-// Standalone (`swift ProgrammaticPromptComposerTests.swift`) like its
-// neighbours: the PsycheTests target has a pre-existing compile break, and
-// AIChatViewModel cannot be instantiated headlessly. A minimal model of the
-// composer + send/enqueue contract is reproduced here, and section [5]
-// re-reads the shipping sources so the model cannot drift from them.
+//  ProgrammaticPromptComposerTests.swift
+//  Psyche
+//
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -37,9 +33,7 @@ func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
 // MARK: - Model of the composer + send path
 
 final class VMModel {
-    /// The composer binding. Every write is counted: the real one is @Published
-    /// with a didSet driving the slash/mention menus, so an extra write is a
-    /// visible UI event, not a no-op.
+    /// The composer binding.
     var inputText = "" { didSet { inputWrites += 1 } }
     var inputWrites = 0
     var attachments: [String] = []
@@ -138,7 +132,6 @@ do {
 
 print("\n[4] The compact-before-send holding area keeps provenance")
 do {
-    // A programmatic prompt parked for compaction, then the user cancels.
     let vm = VMModel()
     vm.inputText = draft
     vm.needsCompact = true
@@ -149,7 +142,6 @@ do {
     vm.cancelCompactBeforeSend()
     checkEq("cancelling does NOT pour the job's text into the composer", vm.inputText, draft)
 
-    // The user's own text parked the same way IS restored on cancel.
     let vm2 = VMModel()
     vm2.inputText = "my long question"
     vm2.needsCompact = true
@@ -183,10 +175,6 @@ if vmSrc.isEmpty || progSrc.isEmpty { print("  ⏭  sources not readable from th
     check("…and reads the draft only as the fallback",
           miscSrc.contains("let text = (overrideText ?? inputText).trimmingCharacters"))
 
-    // The whole point: no unguarded clear survives on the send path. Scoped to
-    // send() itself — `cancelEdit()` also clears the composer, and should: it
-    // is the user tapping cancel on their own edit, with no programmatic
-    // caller. A repo-wide match would be asserting the wrong invariant.
     let sendBody: String = {
         guard let start = vmSrc.range(of: "func send(overrideText: String? = nil) {"),
               let end = vmSrc.range(of: "\n    func ", range: start.upperBound..<vmSrc.endIndex)
@@ -217,7 +205,6 @@ if vmSrc.isEmpty || progSrc.isEmpty { print("  ⏭  sources not readable from th
     check("cancel restores only the user's own text",
           compSrc.contains("if pendingSendIsFromComposer {"))
 
-    // The three App Intents that bypassed the entry point entirely.
     for f in ["Agent/Intents/FollowUpSessionIntent.swift",
               "Agent/Intents/AskPsycheIntent.swift",
               "Agent/Intents/QuickTaskIntent.swift"] {

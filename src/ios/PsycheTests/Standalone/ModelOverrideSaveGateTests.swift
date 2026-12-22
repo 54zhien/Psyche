@@ -1,37 +1,4 @@
 #!/usr/bin/env swift
-// [T-model-override-silent-drop] The model detail sheet silently discarded a
-// user's edit when the typed value happened to equal the current auto-detected
-// value.
-//
-// Reported: a model's context window was set to 400000 and saved; hours later it
-// read 1048576 again. The daily model refresh had run in between
-// (`refreshAllModelsIfNeeded: FIRE` at 09:24:53 in the device log), and the
-// vendor value came through because there was no override to suppress it.
-//
-// Root cause: the sheet LOADS every editable field from `entry.model` — overrides
-// overlaid on baseModel — but the save gate compared the typed value against
-// `entry.baseModel`. That asymmetry means:
-//
-//   • typing a value equal to today's auto value records NOTHING, so the next
-//     vendor bump shows straight through;
-//   • an EXISTING override is cleared the moment the vendor catches up to it,
-//     because the sheet shows the override's value and it now equals base.
-//
-// Confirmed on device (iPhone 11, 2026-09-21): typing 1000000 into a field whose
-// auto value was already 1000000 and pressing Save left `overrides.contextWindow`
-// null.
-//
-// The rule the UI actually promises is "leave empty to use the auto-detected
-// value", so EMPTY is the way back to auto and a filled field is a choice that
-// must persist. Toggles have no empty state, so for those the rule is "differs
-// from what the sheet showed, OR an override already exists".
-//
-// Run: swift ModelOverrideSaveGateTests.swift
-//
-// Convention: a bare `swift` script — `deps/libs/libish_emu.a` is device-arm64
-// only, so the app cannot link for the simulator. The save gate is ported
-// verbatim below; section [4] greps the shipping source so a rewrite fails here
-// rather than silently passing a stale copy.
 import Foundation
 
 var failures = 0
@@ -74,14 +41,14 @@ struct Base {
 struct Entry {
     var base: Base
     var overrides: Overrides
-    /// `ModelEntry.model` — overrides overlaid on baseModel.
+    /// `ModelEntry.model` - overrides overlaid on baseModel.
     var effectiveContextWindow: Int? { overrides.contextWindow ?? base.contextWindow }
     var effectiveSupportsReasoning: Bool? { overrides.supportsReasoning ?? base.supportsReasoning }
     var effectiveModality: Set<String> { overrides.modality ?? base.modality }
 }
 
-/// What `loadFromEntry` puts in the sheet (ProviderInstanceDetailView.swift ~:1686-1700):
-/// every editable field comes from the EFFECTIVE value.
+/// What `loadFromEntry` puts in the sheet (ProviderInstanceDetailView.swift ~:1686-1700): every
+/// editable field comes from the EFFECTIVE value.
 func sheetFields(_ e: Entry) -> (ctxText: String, thinking: Bool, modality: Set<String>) {
     (e.effectiveContextWindow.map(String.init) ?? "",
      e.effectiveSupportsReasoning ?? false,
@@ -121,7 +88,6 @@ let textOnly: Set<String> = ["text"]
 
 print("▶️  1. the reported bug: typing a value equal to the auto value")
 do {
-    // deepseek-v4-pro on device: base 1000000, no override.
     let e = Entry(base: Base(contextWindow: 1_000_000, supportsReasoning: nil, modality: textOnly),
                   overrides: Overrides())
     let f = sheetFields(e)
@@ -130,11 +96,9 @@ do {
     let saved = saveGate(entry: e, ctxText: "1000000", thinking: f.thinking, modality: f.modality)
     checkEq("the override IS now recorded", saved.contextWindow, 1_000_000)
 
-    // Exactly what was measured on device before the fix.
     let old = oldSaveGate(entry: e, ctxText: "1000000", thinking: f.thinking, modality: f.modality)
     check("PRE-FIX this recorded nothing (the device measurement)", old.contextWindow == nil)
 
-    // And the consequence: a vendor bump would show straight through.
     var bumped = e
     bumped.base.contextWindow = 1_048_576
     bumped.overrides = old
@@ -156,15 +120,12 @@ do {
 
     var after = e; after.overrides = cleared
     checkEq("…so the auto value takes over again", after.effectiveContextWindow, 1_048_576)
-    // Whitespace must count as empty, or a stray space would pin a nil override.
     let blank = saveGate(entry: e, ctxText: "   ", thinking: false, modality: textOnly)
     check("a whitespace-only field also means auto", blank.contextWindow == nil)
 }
 
 print("\n▶️  3. an existing override survives the vendor catching up")
 do {
-    // The second half of the bug: base moves TO the override's value, and a
-    // no-op re-save used to clear the override.
     let e = Entry(base: Base(contextWindow: 400_000, supportsReasoning: true, modality: textOnly),
                   overrides: Overrides(contextWindow: 400_000, supportsReasoning: true))
     let f = sheetFields(e)
@@ -177,7 +138,6 @@ do {
     check("PRE-FIX both were silently dropped",
           old.contextWindow == nil && old.supportsReasoning == nil)
 
-    // And then a vendor flip back would have lost the user's choice.
     var flipped = e
     flipped.base.supportsReasoning = false
     flipped.overrides = old
@@ -190,8 +150,6 @@ do {
 
 print("\n▶️  4. untouched fields still inherit vendor updates")
 do {
-    // The fix must not pin every field forever — a user who never opened the
-    // sheet keeps receiving vendor capability bumps.
     let e = Entry(base: Base(contextWindow: 128_000, supportsReasoning: false, modality: textOnly),
                   overrides: Overrides())
     let f = sheetFields(e)
@@ -205,7 +163,6 @@ do {
     checkEq("…so a vendor capability bump still flows through",
             bumped.effectiveSupportsReasoning, true)
 
-    // Changing a toggle IS recorded.
     let toggled = saveGate(entry: e, ctxText: f.ctxText, thinking: true, modality: f.modality)
     checkEq("flipping the toggle records it", toggled.supportsReasoning, true)
 }
@@ -226,8 +183,6 @@ do {
               src.contains("let baselineThinking = entry.model.supportsReasoning ?? false"))
         check("…and keeps an existing override alive",
               src.contains("|| entry.overrides.supportsReasoning != nil {"))
-        // baseModel must remain API truth — the file's own comment explains why
-        // anything written there dies at the next refresh.
         check("baseModel is still copied through untouched",
               src.contains("contextWindow: entry.baseModel.contextWindow,"))
     }

@@ -1,30 +1,6 @@
 //
 //  MCPOAuthController.swift
-//  PsycheApp
-//
-//  [T-mcp-static-oauth] Native OAuth for MCP servers — Static mode (user-supplied
-//  Client ID + optional Client Secret, PKCE Authorization Code flow).
-//
-//  Ownership split with the in-guest psyche-mcp-cli:
-//    • Native (this file): interactive authorization (ASWebAuthenticationSession),
-//      token exchange, credential storage (Keychain, non-synchronizable), and
-//      materializing the "token bridge" file the guest transport reads.
-//    • Guest (transport/http.py): attaches Authorization from the bridge file,
-//      refreshes autonomously via refresh_token when a call hits 401/expiry, and
-//      rewrites the bridge file so both sides stay current.
-//
-//  Storage decisions (deliberate):
-//    1. client_secret + tokens live in the LOCAL Keychain (kSecAttrSynchronizable
-//       = false) — never in servers.json, so the iCloud MCPServerItem sync ships
-//       only the non-secret oauth config (endpoints/clientId). A peer device
-//       receives the server and simply shows "Not authorized" until the user
-//       authorizes there.
-//    2. The guest bridge file (<PsycheConfig>/mcp-servers/oauth/<name>.json,
-//       chmod 600) duplicates access/refresh tokens + client credentials so the
-//       daemon can self-refresh while the app is backgrounded. It sits OUTSIDE
-//       servers.json and outside every sync fingerprint — container-local only.
-//       This is the same practical trust level as the pre-existing plaintext
-//       `Authorization: Bearer <token>` headers in servers.json, minus the sync.
+//  Psyche
 //
 
 import Foundation
@@ -36,16 +12,15 @@ import UIKit
 
 /// Non-secret OAuth config stored inside servers.json (syncs with the server).
 struct MCPOAuthConfig: Codable, Hashable {
-    /// "static" = user-supplied client credentials (this implementation);
-    /// "dynamic" reserved for discovery+DCR (design-only for now).
+    /// "static" = user-supplied client credentials (this implementation); "dynamic" reserved for
+    /// discovery+DCR (design-only for now).
     var mode: String = "static"
     var clientId: String = ""
     var authorizationEndpoint: String = ""
     var tokenEndpoint: String = ""
     /// Space-separated scopes, e.g. "openid email https://www.googleapis.com/auth/calendar".
     var scopes: String?
-    /// Custom redirect URI. Default psyche-mcp://oauth/callback; Google installed
-    /// apps need the reversed-client-id scheme (com.googleusercontent.apps.X:/oauth2redirect).
+    /// Custom redirect URI.
     var redirectURI: String?
 }
 
@@ -55,31 +30,21 @@ final class MCPOAuthController: NSObject, ObservableObject {
 
     private let logger = AppLogger(category: "MCPOAuth")
     private var activeSession: ASWebAuthenticationSession?
-    /// [T-mcp-oauth-loopback] Loopback path state (RFC 8252): local HTTP
-    /// server + in-app Safari, same pattern as ClaudeOAuthManager /
-    /// CodexOAuthManager. OAuthCallbackServer is the shared implementation
-    /// from ClaudeOAuthManager.swift (internal — same target).
+    /// Loopback path state (RFC 8252): local HTTP server + in-app Safari, same pattern as
+    /// ClaudeOAuthManager / CodexOAuthManager.
     private var callbackServer: OAuthCallbackServer?
     private weak var safariVC: SFSafariViewController?
 
-    /// [T-mcp-oauth-loopback] Fixed loopback port for MCP OAuth. Chosen clear
-    /// of the ports the other managers hold: Claude 54545, Codex 1455,
-    /// Gemini 8085, Antigravity 8086, OpenRouter 3000, xAI 56121.
+    /// Fixed loopback port for MCP OAuth.
     static let loopbackPort: UInt16 = 54546
-    /// Default redirect: loopback HTTP (Google "Web application"/"Desktop"
-    /// clients accept http://localhost:*; custom schemes they reject).
-    /// A custom-scheme redirect (e.g. reversed Google iOS client id) still
-    /// works — authorize() auto-falls back to ASWebAuthenticationSession
-    /// when the redirect URI isn't http(s)://localhost|127.0.0.1.
+    /// Default redirect: loopback HTTP (Google "Web application"/"Desktop" clients accept
+    /// http://localhost:*; custom schemes they reject).
     static let defaultRedirectURI = "http://localhost:\(loopbackPort)/callback"
 
     enum OAuthError: LocalizedError {
         case badConfig(String)
         case cancelled
-        /// [T-mcp-oauth-dcr] The user pressed Deny on the consent page. Kept
-        /// apart from `exchangeFailed` so the UI can say something human
-        /// instead of surfacing the raw `access_denied` OAuth code — a
-        /// deliberate decision by the user is not a malfunction.
+        /// The user pressed Deny on the consent page.
         case denied
         case exchangeFailed(String)
 
@@ -158,11 +123,8 @@ final class MCPOAuthController: NSObject, ObservableObject {
 
     // MARK: - CLI-seeded client secret [T-mcp-cli-oauth-flags]
 
-    /// `psyche-mcp-cli add --oauth-client-secret` can't reach the Keychain from
-    /// the guest, so it seeds <mcp-servers>/oauth/<name>.secret. Import it
-    /// into the Keychain (the authority) and delete the file. Called when the
-    /// server's edit form opens and before authorize — the seed is a handoff,
-    /// not a storage location. Returns true when a seed was imported.
+    /// `psyche-mcp-cli add --oauth-client-secret` cannot reach the Keychain from the guest, so it seeds
+    /// <mcp-servers>/oauth/<name>.secret.
     @discardableResult
     static func importPendingSecretIfAny(server: String) -> Bool {
         let url = AIChatViewModel.psycheMcpServersPersistentDir
@@ -187,11 +149,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
         var expiresAt: TimeInterval
     }
 
-    /// [T-ios-backup-credential-restore] Write tokens back from a backup.
-    ///
-    /// Narrow entry point so the importer doesn't need `keychainSet` (private)
-    /// widened for everyone. Takes the already-decoded blob so the importer
-    /// never has to know this type's storage layout.
+    /// Write tokens back from a backup.
     static func restoreTokens(_ tokens: StoredTokens, server: String) {
         guard let data = try? JSONEncoder().encode(tokens) else { return }
         keychainSet(data, account: "\(server)#tokens")
@@ -206,8 +164,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
         tokens(server: server) != nil
     }
 
-    /// Sign out: drop Keychain tokens + the guest bridge file. Client secret is
-    /// kept (it's configuration, not a session).
+    /// Sign out: drop Keychain tokens + the guest bridge file.
     static func signOut(server: String) {
         keychainDelete(account: "\(server)#tokens")
         try? FileManager.default.removeItem(at: bridgeFileURL(server: server))
@@ -221,11 +178,9 @@ final class MCPOAuthController: NSObject, ObservableObject {
 
     // MARK: - RFC 8707 resource indicator [T-mcp-oauth-resource]
 
-    /// Canonical MCP server URI for the `resource` parameter (RFC 8707 §2,
-    /// required by the MCP authorization spec in both authorization and
-    /// token requests): absolute URI, fragment stripped, no trailing slash.
-    /// Returns nil for empty/scheme-less values — the parameter is then
-    /// simply omitted (older configs keep working).
+    /// Canonical MCP server URI for the `resource` parameter (RFC 8707 §2, required by the MCP
+    /// authorization spec in both authorization and token requests): absolute URI, fragment stripped, no
+    /// trailing slash.
     static func canonicalResourceURI(_ raw: String?) -> String? {
         guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
         if let hash = s.firstIndex(of: "#") { s = String(s[..<hash]) }
@@ -234,33 +189,23 @@ final class MCPOAuthController: NSObject, ObservableObject {
         return s
     }
 
-    /// Resource URI for a configured server — reads the server's current
-    /// `url` from MCPStore so authorize / bridge writes never disagree.
+    /// Resource URI for a configured server - reads the server's current `url` from MCPStore so authorize /
+    /// bridge writes never disagree.
     private static func resourceURI(server: String) -> String? {
         canonicalResourceURI(MCPStore.shared.servers.first(where: { $0.id == server })?.url)
     }
 
     // MARK: - Guest bridge file
 
-    /// Host URL of the guest-visible token bridge for `server`
-    /// (bind-mounted at /var/psyche/mcp-servers/oauth/<name>.json).
+    /// Host URL of the guest-visible token bridge for `server` (bind-mounted at
+    /// /var/psyche/mcp-servers/oauth/<name>.json).
     nonisolated static func bridgeFileURL(server: String) -> URL {
         AIChatViewModel.psycheMcpServersPersistentDir
             .appendingPathComponent("oauth", isDirectory: true)
             .appendingPathComponent("\(server).json")
     }
 
-    /// Write the bridge file the guest transport reads. Includes refresh
-    /// material so the daemon can renew tokens without the app's help.
-    /// [T-mcp-bridge-unreachable issue #380] Throws when the bridge file cannot be
-    /// written OR cannot be read back, so an authorization is never reported as
-    /// successful while the guest is unable to see the token.
-    ///
-    /// The failure this guards against is silent by construction: the host writes
-    /// into its App Group and reports success, while the sandbox reads
-    /// `/var/psyche/mcp-servers` — a symlink that a guest-created placeholder
-    /// directory can shadow. Everything on the host side looks fine; the guest
-    /// simply never finds a token and reports "not authorized" forever.
+    /// Write the bridge file the guest transport reads.
     private static func materializeBridge(server: String, oauth: MCPOAuthConfig, tokens: StoredTokens) throws {
         var obj: [String: Any] = [
             "access_token": tokens.accessToken,
@@ -272,9 +217,6 @@ final class MCPOAuthController: NSObject, ObservableObject {
         if let secret = clientSecret(server: server), !secret.isEmpty {
             obj["client_secret"] = secret
         }
-        // [T-mcp-oauth-resource] Ship the canonical resource URI so the
-        // guest's refresh_token grant sends the same RFC 8707 parameter
-        // without recomputing or hardcoding it.
         if let resource = resourceURI(server: server) {
             obj["resource"] = resource
         }
@@ -294,9 +236,6 @@ final class MCPOAuthController: NSObject, ObservableObject {
             )
         }
 
-        // Read back what was just written. A write that "succeeded" into a
-        // directory the guest cannot reach is the #380 failure mode, and it is
-        // indistinguishable from success unless the bytes are verified here.
         do {
             let readBack = try Data(contentsOf: url)
             guard let parsed = try JSONSerialization.jsonObject(with: readBack) as? [String: Any],
@@ -315,9 +254,6 @@ final class MCPOAuthController: NSObject, ObservableObject {
                 + " (\(error.localizedDescription))"
             )
         }
-        // [T-mcp-bridge-guest-verify] The read-back above uses the host URL it
-        // just wrote, so it cannot fail in the #380 state. Verify through the
-        // guest-visible path in the rootfs data tree as well.
         let guestDir = RootfsManager.shared.dataPath
             .appendingPathComponent(String(AIChatViewModel.psycheMcpServersLinuxDir.dropFirst()), isDirectory: true)
         if let problem = guestBridgeProblem(guestDir: guestDir, server: server, accessToken: tokens.accessToken) {
@@ -329,12 +265,8 @@ final class MCPOAuthController: NSObject, ObservableObject {
         log.info("[Bridge] materialized + verified for '\(server)' (expiresAt=\(Int(tokens.expiresAt)))")
     }
 
-    /// [T-mcp-bridge-guest-verify] Why the guest cannot read the bridge file at
-    /// `guestDir` (the host location of `/var/psyche/mcp-servers`), or nil when
-    /// it can. lstat, not stat: a guest-made real directory at that path is
-    /// exactly the #380 shadow, and following links would hide the difference.
-    /// A missing path is accepted: the rootfs has not been mounted yet, and the
-    /// next mount links it to the persistent dir that already holds the file.
+    /// Why the guest cannot read the bridge file at `guestDir` (the host location of
+    /// `/var/psyche/mcp-servers`), or nil when it can.
     private static func guestBridgeProblem(guestDir: URL, server: String, accessToken: String) -> String? {
         var st = stat()
         guard lstat(guestDir.path, &st) == 0 else {
@@ -342,9 +274,6 @@ final class MCPOAuthController: NSObject, ObservableObject {
             return "lstat \(guestDir.path) failed: errno=\(errno)"
         }
         guard (st.st_mode & S_IFMT) == S_IFLNK else {
-            // Before the kernel boots, a real directory here (e.g. the legacy
-            // pre-mount layout) is migrated and replaced by the link on the
-            // next performMount, so the guest will still see the file.
             if !ISHKernel.shared.isBooted { return nil }
             return "\(guestDir.path) is not a link to the config dir (mode=0o\(String(st.st_mode & S_IFMT, radix: 8))); a guest-created directory is shadowing it"
         }
@@ -366,9 +295,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
 
     // MARK: - PKCE Authorization Code flow
 
-    /// Run the interactive authorization for `server`. Presents the system
-    /// auth sheet; on success stores tokens (Keychain) and materializes the
-    /// guest bridge file.
+    /// Run the interactive authorization for `server`.
     func authorize(server: String, oauth: MCPOAuthConfig) async throws {
         guard !oauth.clientId.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw OAuthError.badConfig(AppLocalized("Client ID is required."))
@@ -384,13 +311,9 @@ final class MCPOAuthController: NSObject, ObservableObject {
         guard let redirectURL = URL(string: redirect), let scheme = redirectURL.scheme else {
             throw OAuthError.badConfig(AppLocalized("Redirect URI is invalid."))
         }
-        // [T-mcp-oauth-loopback] Loopback redirect (the default) → local HTTP
-        // server + in-app Safari (RFC 8252; what Google et al. accept).
-        // Anything else (custom scheme) → ASWebAuthenticationSession fallback.
         let isLoopback = (scheme == "http" || scheme == "https")
             && ["localhost", "127.0.0.1"].contains(redirectURL.host?.lowercased() ?? "")
 
-        // PKCE verifier/challenge (RFC 7636, S256).
         let verifier = Self.randomURLSafe(length: 64)
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8)))
             .base64EncodedString()
@@ -408,16 +331,9 @@ final class MCPOAuthController: NSObject, ObservableObject {
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
-            // Ask for a refresh token where the provider supports these hints
-            // (Google requires both; other providers ignore unknown params).
             URLQueryItem(name: "access_type", value: "offline"),
             URLQueryItem(name: "prompt", value: "consent"),
         ])
-        // [T-mcp-oauth-resource] RFC 8707 Resource Indicator — the MCP auth
-        // spec REQUIRES it on both the authorization and token requests,
-        // valued as the MCP server's canonical URI. Servers that don't
-        // understand it must ignore unknown parameters (RFC 6749 §3.1), so
-        // this is a compatibility-safe addition.
         let resource = Self.resourceURI(server: server)
         if let resource {
             items.append(URLQueryItem(name: "resource", value: resource))
@@ -435,14 +351,11 @@ final class MCPOAuthController: NSObject, ObservableObject {
         if isLoopback {
             code = try await runLoopbackFlow(authURL: authURL, redirectURL: redirectURL, state: state)
         } else if scheme == "http" || scheme == "https" {
-            // A public http(s) redirect can't be intercepted by a native app
-            // (that's a web-app flow). Point the user at the loopback form.
             throw OAuthError.badConfig(AppLocalized("An http(s) Redirect URI must use localhost, e.g. \(Self.defaultRedirectURI)."))
         } else {
             code = try await runSchemeFlow(authURL: authURL, scheme: scheme, state: state)
         }
 
-        // Token exchange.
         var form: [String: String] = [
             "grant_type": "authorization_code",
             "code": code,
@@ -453,7 +366,6 @@ final class MCPOAuthController: NSObject, ObservableObject {
         if let secret = Self.clientSecret(server: server), !secret.isEmpty {
             form["client_secret"] = secret
         }
-        // [T-mcp-oauth-resource] Same RFC 8707 parameter on the token request.
         if let resource {
             form["resource"] = resource
         }
@@ -485,10 +397,8 @@ final class MCPOAuthController: NSObject, ObservableObject {
 
     // MARK: - Presentation flows
 
-    /// [T-mcp-oauth-loopback] RFC 8252 loopback: local HTTP server on the
-    /// redirect URI's port/path + in-app Safari. Mirrors ClaudeOAuthManager.
+    /// RFC 8252 loopback: local HTTP server on the redirect URI's port/path + in-app Safari.
     private func runLoopbackFlow(authURL: URL, redirectURL: URL, state: String) async throws -> String {
-        // Defensive cleanup of a previous failed attempt.
         callbackServer?.stop()
         callbackServer = nil
         defer {
@@ -508,10 +418,6 @@ final class MCPOAuthController: NSObject, ObservableObject {
         do {
             result = try await server.waitForCallback(timeout: 300)
         } catch {
-            // [T-mcp-oauth-dcr] OAuthCallbackServer is shared with the Claude /
-            // Codex managers, so it reports an error-only callback as a generic
-            // provider error. Recognise the deny case here rather than widening
-            // OAuthCallbackResult, which those flows also depend on.
             if error.localizedDescription.contains("access_denied") { throw OAuthError.denied }
             throw error
         }
@@ -521,7 +427,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
         return result.code
     }
 
-    /// Custom-scheme fallback (e.g. Google iOS-client reversed client id).
+    /// Custom-scheme fallback.
     private func runSchemeFlow(authURL: URL, scheme: String, state: String) async throws -> String {
         let callbackURL: URL = try await withCheckedThrowingContinuation { cont in
             let session = ASWebAuthenticationSession(url: authURL, callbackURLScheme: scheme) { url, error in
@@ -548,16 +454,14 @@ final class MCPOAuthController: NSObject, ObservableObject {
         }
         guard let code = cbComps?.queryItems?.first(where: { $0.name == "code" })?.value else {
             let err = cbComps?.queryItems?.first(where: { $0.name == "error" })?.value ?? "no code"
-            // [T-mcp-oauth-dcr] `access_denied` is the user saying no on the
-            // consent page — report it as a decision, not a raw error code.
             if err == "access_denied" { throw OAuthError.denied }
             throw OAuthError.exchangeFailed(AppLocalized("Authorization failed: \(err)"))
         }
         return code
     }
 
-    /// Present the authorization page in in-app Safari, on top of whatever is
-    /// currently presented (the MCP form sheet). Mirrors ClaudeOAuthManager.
+    /// Present the authorization page in in-app Safari, on top of whatever is currently presented (the MCP
+    /// form sheet).
     private func presentSafari(url: URL) {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
@@ -570,15 +474,10 @@ final class MCPOAuthController: NSObject, ObservableObject {
         safariVC = vc
     }
 
-    /// Re-materialize the bridge (e.g. after the user edits the client secret
-    /// while already authorized, so the guest sees the new refresh material).
+    /// Re-materialize the bridge (e.g. after the user edits the client secret while already authorized, so
+    /// the guest sees the new refresh material).
     static func refreshBridgeIfAuthorized(server: String, oauth: MCPOAuthConfig) {
         guard let t = tokens(server: server) else { return }
-        // [issue #380] Best-effort: this runs on a settings edit, not on an
-        // authorization, so there is no result to report and nothing to abort.
-        // It is still logged as an error — the same unreachable-bridge condition
-        // that fails an authorize will fail here, and a silent catch is what made
-        // #380 invisible in the first place.
         do {
             try materializeBridge(server: server, oauth: oauth, tokens: t)
         } catch {
@@ -601,9 +500,9 @@ final class MCPOAuthController: NSObject, ObservableObject {
 }
 
 extension MCPOAuthController: SFSafariViewControllerDelegate {
-    /// User closed Safari manually — stop the server, which resumes the
-    /// in-flight waitForCallback with "cancelled" (OAuthCallbackServer.stop
-    /// serializes against a racing successful callback, see its comments).
+    /// User closed Safari manually - stop the server, which resumes the in-flight waitForCallback with
+    /// "cancelled" (OAuthCallbackServer.stop serializes against a racing successful callback, see its
+    /// comments).
     nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
         MainActor.assumeIsolated {
             callbackServer?.stop()

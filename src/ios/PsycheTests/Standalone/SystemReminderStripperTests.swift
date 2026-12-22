@@ -1,23 +1,8 @@
 #!/usr/bin/env swift
-// [T-user-bubble-reminder-strip] A user's bubble showed the note meant for the
-// model: the answer to a deferred user_ask arrives as a user message ending in
-// <system-reminder>…</system-reminder>, and the live bubble printed it (the
-// reload path already stripped it, case-sensitively and only when closed).
-//
-//   [1] the shipping SystemReminderStripper (BEGIN/END block in
-//       RawMessage+Conversion.swift), compiled standalone: single, several,
-//       multi-line, any case, unclosed, nested, stray close, no tag, answer
-//       lines kept, the attached-files block, non-ASCII around tags
-//   [2] source guards: one implementation, used by the bubble, its height
-//       measurement, the reload conversion, the session preview and search;
-//       the message sent to the model still carries the reminder
-//
-// Run: swift SystemReminderStripperTests.swift   (needs swiftc)
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -55,7 +40,6 @@ guard let block = between(conversion, "// BEGIN SystemReminderStripper", "// END
     print("❌ SystemReminderStripper block not found"); exit(1)
 }
 
-// Cases: name ⇒ (input, expected strip(), expected userBubbleText()).
 let harness = #"""
 import Foundation
 let cases: [(String, String)] = [

@@ -11,14 +11,8 @@ extension CloudSyncEngine {
 
     // MARK: - Secret Export/Import (base64 via CloudKit)
 
-    /// Export provider API keys as JSON:
-    ///   [{"instanceId": "...", "apiKey": "<b64>", "updatedAt": <unix_ts>}]
-    ///
-    /// `updatedAt` is the local UserDefaults-tracked time this key was last saved
-    /// via `ProviderKeychainHelper.saveAPIKey`. It lets receiving devices do
-    /// last-write-wins on key rotation — without this, the import path defaults
-    /// to "only write if empty", silently blocking any rotated key from
-    /// propagating across devices.
+    /// Export provider API keys as JSON: [{"instanceId": "...", "apiKey": "<b64>", "updatedAt":
+    /// <unix_ts>}].
     static func exportProviderSecrets(configJson: String) -> String {
         guard let data = configJson.data(using: .utf8),
               let config = try? JSONDecoder().decode(ProviderConfig.self, from: data) else { return "[]" }
@@ -39,12 +33,7 @@ extension CloudSyncEngine {
         return jsonStr
     }
 
-    /// Import provider API keys from JSON. Conflict resolution (per instance):
-    ///   - Keychain empty locally → always write.
-    ///   - Remote entry has no `updatedAt` (legacy payload from old app version) →
-    ///     write only if local is empty (current behavior for pre-LWW data).
-    ///   - Remote `updatedAt` > local `savedAt` → remote is newer, overwrite.
-    ///   - Otherwise → skip (local is newer or equal).
+    /// Import provider API keys from JSON.
     static func importProviderSecrets(secretsJson: String) {
         guard let data = secretsJson.data(using: .utf8),
               let secrets = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
@@ -80,18 +69,12 @@ extension CloudSyncEngine {
                     reason = "local-newer-or-equal(\(localSavedAt) >= \(remoteTs))"
                 }
             } else {
-                // Legacy payload (no timestamp) — preserve the old "only-if-empty"
-                // behavior to avoid quietly stomping on keys the user has already set.
                 shouldWrite = false
                 reason = "legacy-payload-no-timestamp"
             }
 
             if shouldWrite {
                 ProviderKeychainHelper.saveAPIKey(key, instanceId: instanceId)
-                // saveAPIKey stamps local savedAt to Date() via UserDefaults. But since
-                // this write was a sync-in, the correct stamp is the REMOTE timestamp
-                // (so subsequent merges on this device compare against the winning value
-                // and we don't ping-pong).
                 if let remoteTs = remoteUpdatedAt {
                     ProviderKeychainHelper.stampAPIKeySavedAt(remoteTs, instanceId: instanceId)
                 }
@@ -102,7 +85,7 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Export env var values as base64 JSON: [{"key": "VAR_NAME", "value": "base64..."}]
+    /// Export env var values as base64 JSON: [{"key": "VAR_NAME", "value": "base64..."}].
     static func exportEnvVarSecrets(envJson: String) -> String {
         guard let data = envJson.data(using: .utf8),
               let entries = try? JSONDecoder().decode([EnvVarEntry].self, from: data) else { return "[]" }
@@ -118,7 +101,7 @@ extension CloudSyncEngine {
         return jsonStr
     }
 
-    /// Import env var values from base64 JSON. Only writes if Keychain doesn't already have the value.
+    /// Import env var values from base64 JSON.
     static func importEnvVarSecrets(secretsJson: String) {
         guard let data = secretsJson.data(using: .utf8),
               let secrets = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] else { return }
@@ -135,20 +118,6 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Merge remote ProviderConfig into local.
-    /// - Instances: union by id, conflicts → newer file wins
-    /// - ModelEntries: only user-modified remote entries are consumed; API-truth is
-    ///   dropped. Overlay uses (providerInstanceId, baseModel.id) alignment with
-    ///   timestamp-based conflict resolution via `userModifiedAt`.
-    /// - ModelGroups: union by id, with same-name different-id collapse (so two
-    ///   devices that independently created a "Coding" group converge to one).
-    /// - Defaults / agent loop IDs / sessionBindings / sessionInferenceConfigs:
-    ///   keep local (per-device independent).
-    /// Outcome of a `mergeProviderConfig(remoteJson:)` call. Lets callers
-    /// log honestly — the previous "applied via v1 merger" log was
-    /// printed even when one of the early-skip guards bailed out, which
-    /// masked the dirty-zombie ping-pong that kept two devices' provider
-    /// lists out of sync (mergeProviderConfig was returning early on
-    /// every inbound, but the hydrator's blanket log made it look like
-    /// the merge had run).
+    /// Merge remote ProviderConfig into local. - Instances: union by id, conflicts → newer file wins -
+    /// ModelEntries: only user-modified remote entries are consumed; API-truth is dropped.
 }

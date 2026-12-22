@@ -1,16 +1,6 @@
 //
 //  ChatSearchBar.swift
-//  Psyche - chat page (AIChatView)
-//
-//  [T-in-chat-search] The bar "Search in Chat" opens under the navigation
-//  bar: query field, "3/12" counter, previous (older) / next (newer), Done.
-//  Mounted in AIChatView's `topBanners`, so the list's top inset already
-//  makes room for it. Observes only the search controller - typing here
-//  never re-renders the chat page.
-//
-//  Keys: Return = next result, Shift-Return = previous.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import SwiftUI
@@ -46,8 +36,6 @@ struct ChatSearchBar: View {
                     .focused($fieldFocused)
                     .onSubmit {
                         search.next()
-                        // Return must not dismiss the keyboard: the user is
-                        // stepping through results.
                         fieldFocused = true
                     }
                     .accessibilityIdentifier("chatSearchField")
@@ -171,11 +159,7 @@ struct ChatSearchBar: View {
     }
 }
 
-/// [T-in-chat-search] The chat page's side of search, kept out of AIChatView's
-/// body: offers "Search in Chat" to the long-press menus while this page shows
-/// the conversation, mirrors whether the bar is open into `isActive` (which
-/// shows the bar and hides the composer), and closes the bar when the page
-/// goes away.
+/// The chat page's side of search, kept out of AIChatView's body.
 struct ChatSearchHostModifier: ViewModifier {
     let search: ChatSearchController
     @Binding var isActive: Bool
@@ -192,8 +176,6 @@ struct ChatSearchHostModifier: ViewModifier {
                 }
             }
             .onDisappear {
-                // A page re-created for the same conversation may already have
-                // taken over (its onAppear can run before this onDisappear).
                 guard search.highlights.openSearchOwner == ownerId else { return }
                 search.deactivate()
                 search.highlights.openSearch = nil
@@ -201,18 +183,13 @@ struct ChatSearchHostModifier: ViewModifier {
             }
             .onReceive(search.$isActive.removeDuplicates()) { active in
                 guard active != isActive else { return }
-                // The composer is hidden while searching: two text fields
-                // would fight over the keyboard.
                 if active { inputFocused = false }
                 isActive = active
             }
     }
 }
 
-/// [T-in-chat-search] Hides the composer while the search bar is open. It
-/// keeps its place in the layout (only fades out and stops taking touches), so
-/// the list's bottom inset - and with it the scroll position - is the same
-/// before, during and after a search.
+/// Hides the composer while the search bar is open.
 struct ChatSearchComposerHider: ViewModifier {
     let hidden: Bool
 

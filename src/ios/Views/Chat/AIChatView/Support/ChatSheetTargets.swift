@@ -1,11 +1,6 @@
 //
 //  ChatSheetTargets.swift
-//  Psyche - chat page (AIChatView)
-//
-//  Sheet items for the downloads panel: PsycheFolderBrowseTarget (open the file
-//  browser at a folder) and DownloadLocateTarget (highlight a downloaded file).
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -20,9 +15,8 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
-/// [T-browser-download-ux-v2] Sheet item for "Show in Files" from the
-/// downloads panel: opens the file browser rooted at the session workspace
-/// and highlights this filename.
+/// Sheet item for "Show in Files" from the downloads panel: opens the file browser rooted at the
+/// session workspace and highlights this filename.
 struct PsycheFolderBrowseTarget: Identifiable {
     let root: URL
     let folder: URL

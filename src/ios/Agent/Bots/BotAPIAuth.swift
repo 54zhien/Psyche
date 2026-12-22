@@ -20,12 +20,6 @@ enum BotAPIAuthError: Error, Equatable, Sendable, LocalizedError {
 }
 
 /// Bot API key generation, hashing and request authentication.
-///
-/// Keys look like `bak_<base64url(32 random bytes)>` and are shown once.
-/// Only the SHA-256 hex hash is stored. Requests authenticate with
-/// `Authorization: Bearer <key>`; optional HMAC-SHA256 request signing uses
-/// `X-Bot-Timestamp` and `X-Bot-Signature: sha256=<hex>` over
-/// `"<timestamp>\n<body>"`, with a default 300 second tolerance.
 enum BotAPIAuth {
     static let keyPrefix = "bak_"
     static let keyByteCount = 32
@@ -196,10 +190,6 @@ enum BotAPIAuth {
     // MARK: - Authorization
 
     /// Returns `nil` when the request is authorized.
-    ///
-    /// Bearer key checking always applies. Timestamp/signature checking is
-    /// optional unless `requiresSignature` is true; supplying either header
-    /// opts into it, and both must then be valid.
     static func authorize(
         key: String?,
         storedHashHex: String,
@@ -249,8 +239,7 @@ enum BotAPIFenceDecision: Equatable, Sendable {
     }
 }
 
-/// Allow-only policy fence. Every list starts empty, so a fresh policy denies
-/// all methods, paths, tools and parts until explicitly allowed.
+/// Allow-only policy fence.
 struct BotAPIFencePolicy: Codable, Equatable, Sendable {
     var allowedMethods: [String]
     var allowedPaths: [String]
@@ -272,8 +261,8 @@ struct BotAPIFencePolicy: Codable, Equatable, Sendable {
     /// Explicitly allows nothing.
     static let denyAll = BotAPIFencePolicy()
 
-    /// Policy used for bot webhook API endpoints: only the message send/poll
-    /// and status endpoints, and only the `hooks` tool plus the bot API parts.
+    /// Policy used for bot webhook API endpoints: only the message send/poll and status endpoints, and only
+    /// the `hooks` tool plus the bot API parts.
     static let botAPIDefault = BotAPIFencePolicy(
         allowedMethods: ["POST", "GET"],
         allowedPaths: [
@@ -317,9 +306,7 @@ struct BotAPIFencePolicy: Codable, Equatable, Sendable {
     }
 }
 
-/// Constants and checks matching upstream `bot-api-fence.ts`: only the Bot API
-/// webhook routes and the `hooks` tool are allowed by default; the internal
-/// tool-result and engine-hook routes are never reachable through the Bot API.
+/// Constants and checks matching upstream `bot-api-fence.ts`.
 enum BotAPIFence {
     static let refusal = "This call came in through the Bot API, so it can only answer from what this bot already knows."
     static let engineRefusal = "This thread came in through the Bot API, and this bot's AI can't work in it. Start a new conversation."
@@ -357,8 +344,7 @@ enum BotAPIFence {
         return normalized
     }
 
-    /// Segment-aware path matching: `*` matches one segment, `**` matches zero
-    /// or more trailing segments.
+    /// Segment-aware path matching: `*` matches one segment, `**` matches zero or more trailing segments.
     static func pathMatches(pattern: String, path: String) -> Bool {
         let patternSegments = normalizedPath(pattern)
             .split(separator: "/", omittingEmptySubsequences: true)
@@ -391,8 +377,8 @@ enum BotAPIFence {
         return dp[patternCount][pathCount]
     }
 
-    /// True when the route is not one of the routes the Bot API may call at
-    /// all (the upstream allow-only list).
+    /// True when the route is not one of the routes the Bot API may call at all (the upstream allow-only
+    /// list).
     static func routeRefused(method: String, path: String) -> Bool {
         let normalizedMethodValue = normalizedMethod(method)
         let normalizedPathValue = normalizedPath(path)

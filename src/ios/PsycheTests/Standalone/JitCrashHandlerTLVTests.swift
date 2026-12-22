@@ -1,30 +1,4 @@
 #!/usr/bin/env swift
-// [T-crash-quickaction-tlv] Crash 2026-10-05 19:21 (1.15, iOS 27.0.1, voice input
-// + several streaming replies): main thread EXC_BAD_ACCESS at PC 0, CODESIGNING
-// "Invalid Page", via jit_crash_handler+92 <- _sigtramp <-
-// _swift_updateClassMetadataImpl <- QuickActionWorkflow metadata completion <-
-// QuickActionWorkflow.shared one-time init <- QuickActionObserverModifier.body.
-//
-// What the report shows (verified against the same-configuration archive,
-// where jit_crash_handler+92 is the return address of `blr x8` after
-// `adrp x0, in_jit@TLV; ldr x8, [x0]`): x8 = 0, x0 = the `in_jit` TLV
-// descriptor. The descriptor thunk, QuickActionWorkflow.shared's once token
-// and its metadata cache had ALL reverted to zero (ContentView.body
-// initialises the singleton at launch, two hours earlier) - the app's own
-// static data around ISHKernel.m's 128 KB static signal altstack was
-// overwritten.
-//
-//   [1] JitAltstack (BEGIN/END block in ISHKernel.m) compiled into a C program:
-//       the altstack is its own mapping, writable inside, PROT_NONE one page
-//       below and one page above (read back with mach_vm_region), page-rounded.
-//   [2] a write one byte past either end faults (child process dies by
-//       SIGSEGV/SIGBUS) instead of landing in neighbouring data.
-//   [3] Source guards: the handler forwards main-thread signals before any
-//       `__thread` read; the installer gives each thread its own guarded
-//       altstack and no static altstack array is left; canaries are set and
-//       checked.
-//
-// Run: swift JitCrashHandlerTLVTests.swift   (needs clang)
 import Foundation
 
 var failures = 0

@@ -2,25 +2,17 @@
 //  UserAskSettings.swift
 //  Psyche
 //
-//  [T-user-ask] Settings for the user_ask tool (Settings › Agent Tools, and
-//  `psyche-config agentTools.userAsk.*`). Foundation only, so
-//  PsycheTests/Standalone/UserAskSettingsTests.swift compiles the block below.
-//
 
 import Foundation
 
 // BEGIN UserAskSettings
 struct UserAskSettings: Equatable {
-    // UserDefaults keys. `enabledKey` is AgentToolSwitch.userAsk's key.
     static let enabledKey = "agent.tools.userAsk.enabled"
     static let timeoutMinutesKey = "agent.tools.userAsk.timeoutMinutes"
     static let notifyInBackgroundKey = "agent.tools.userAsk.notifyInBackground"
-    /// [T-user-ask-fallback] The one-shot "your reply ends with a question —
-    /// ask it with user_ask" nudge. No settings row; off unless set to true
-    /// (its detector is a first cut, to be judged on real turn-end logs).
+    /// The one-shot "your reply ends with a question - ask it with user_ask" nudge.
     static let textAskNudgeKey = "agent.tools.userAsk.textAskNudge"
 
-    // psyche-config paths (topic `agentTools`).
     static let configPathPrefix = "agentTools.userAsk."
     static let enabledPath = configPathPrefix + "enabled"
     static let timeoutMinutesPath = configPathPrefix + "timeoutMinutes"
@@ -50,9 +42,7 @@ struct UserAskSettings: Equatable {
 
     static func clampTimeout(_ m: Int) -> Int { min(max(m, 0), maxTimeoutMinutes) }
 
-    /// [T-user-ask-no-policy] Keys of the removed "Always allow" rules and
-    /// "apply the model's default on timeout" mode. Deleted at launch so an
-    /// old rule or mode can never come back into effect.
+    /// Keys of the removed "Always allow" rules and "apply the model's default on timeout" mode.
     static let legacyKeys = [
         "agent.tools.userAsk.alwaysAllowRules",
         "agent.tools.userAsk.autoDefaultMode",

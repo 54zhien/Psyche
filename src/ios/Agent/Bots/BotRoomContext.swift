@@ -1,12 +1,6 @@
 //
 //  BotRoomContext.swift
-//  Psyche - Per-Thread, Per-Bot Room Context Window & Compaction Tracker (Agent/Bots)
-//
-//  1:1 strict port of OpenMausBot/server/room-context.ts.
-//
-//  Foundation-only on purpose: this file must typecheck on its own via
-//  `xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift src/ios/Agent/Bots/BotRoomEngine.swift src/ios/Agent/Bots/BotRoomContext.swift ...`,
-//  so it may not reference UIKit / SwiftUI / SQLite3 / Providers anywhere.
+//  Psyche
 //
 
 import Foundation
@@ -61,8 +55,8 @@ struct BotRoomContextSettings: Codable, Equatable, Sendable {
         roomSessions = try c.decodeIfPresent(Bool.self, forKey: .roomSessions) ?? false
     }
 
-    /// Mirrors upstream roomSessionsEnabled: env `OMB_ROOM_SESSIONS` trims to
-    /// "1" (on) or "0" (off), otherwise the room setting decides.
+    /// Mirrors upstream roomSessionsEnabled: env `OMB_ROOM_SESSIONS` trims to "1" (on) or "0" (off),
+    /// otherwise the room setting decides.
     static func roomSessionsEnabled(
         _ settings: BotRoomContextSettings?,
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -213,7 +207,8 @@ final class BotRoomContextTracker: @unchecked Sendable {
         return (reset, displaced)
     }
 
-    /// Each engine keeps one warm session per thread, so this turn closes the other members' sessions on its engine.
+    /// Each engine keeps one warm session per thread, so this turn closes the other members' sessions on
+    /// its engine.
     @discardableResult
     func dispatched(threadId: String, botId: String, engineId: String) -> Bool {
         lock.lock()
@@ -237,8 +232,8 @@ final class BotRoomContextTracker: @unchecked Sendable {
         )
     }
 
-    /// Clears a pending plan-handoff request once the bot has written its
-    /// handoff page (or the caller decided not to wait for one).
+    /// Clears a pending plan-handoff request once the bot has written its handoff page (or the caller
+    /// decided not to wait for one).
     @discardableResult
     func markPlanHandoffWritten(threadId: String, botId: String) -> Bool {
         lock.lock()
@@ -277,7 +272,6 @@ final class BotRoomContextTracker: @unchecked Sendable {
         guard var members = threads[threadId] else { return false }
         var dropped = false
         for (other, reading) in Array(members) {
-            // A reading from before its engine was known is assumed to share it.
             if other == botId { continue }
             if let knownInstance = reading.instanceId, knownInstance != engineId { continue }
             members.removeValue(forKey: other)
@@ -312,8 +306,6 @@ final class BotRoomContextTracker: @unchecked Sendable {
             reason = nil
         }
         guard let reason else { return nil }
-        // Two-stage reset: ask for a plan handoff first, let the bot finish
-        // writing it, then reset on the next dispatch.
         if waitForPlanHandoff && !current.planHandoff {
             current.compactRequested = false
             current.planHandoff = true

@@ -1,16 +1,8 @@
-// Tests for [T-ipad-sheet-keyboard-crash] — no interactive keyboard dismissal
-// in sheet-hosted editors.
 //
-// Field crash, iPadOS 27.0 (iPad13,4, Psyche 1.15 build 5, 2026-09-30): editing
-// a model's Context Window in the Model Details sheet and dragging the sheet
-// down aborted inside UIKit (NSLayoutConstraint activation under
-// UIInputWindowControllerHostingItem, reached from
-// -[UIKeyboardImpl presentationControllerShouldDismiss:] re-maximizing a
-// MINIMIZED keyboard). `.scrollDismissesKeyboard(.interactively)` is what leaves
-// the keyboard minimized mid-drag, and inside a sheet that drag is also the
-// sheet's drag-to-dismiss. Source-level guard: the modifier must not come back.
+//  SheetKeyboardDismissTests.swift
+//  Psyche
 //
-// Standalone: `swift SheetKeyboardDismissTests.swift` from this directory.
+
 import Foundation
 
 var failures = 0
@@ -36,8 +28,6 @@ check("Cancel / Save end editing before the sheet goes away",
       detail.contains("Self.endEditing()\n                        dismiss()")
       && detail.contains("Self.endEditing()\n                        save()"))
 
-// Repo-wide: no view uses interactive keyboard dismissal (every one we had sat
-// in a sheet; a new one should be a deliberate, reviewed exception).
 let fm = FileManager.default
 var offenders: [String] = []
 for dir in ["Views", "Agent", "Shared"] {

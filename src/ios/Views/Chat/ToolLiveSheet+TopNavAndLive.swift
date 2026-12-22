@@ -20,11 +20,6 @@ extension ToolLiveSheet {
 
                 Spacer()
 
-                // [T-step-timestamp v3 aa8b1128] Sheet nav bar reverted to a
-                // single-line title. The HH:mm:ss · duration line was moved
-                // out to the step pill's trailing column (under the
-                // elapsed-duration "5s" text) so it lives next to where the
-                // user is already scanning timing info.
                 Text("Psyche Computer")
                     .font(.system(size: 15, weight: .semibold))
 
@@ -125,10 +120,6 @@ extension ToolLiveSheet {
                             .clipShape(Circle())
                     }
                 } else if case .delegateTool = block.kind {
-                    // [T-sub-agents-resume] Only for a run the app lost when it
-                    // was killed. A finished / cancelled / timed-out agent is
-                    // not offered this: those ended by decision, and a button
-                    // inviting the user around that decision would be wrong.
                     if isInterruptedAgent(block) {
                         Button {
                             let childId = block.helperChildSessionId
@@ -152,12 +143,7 @@ extension ToolLiveSheet {
                         }
                         .accessibilityLabel(Text("Resume sub agent", comment: "VoiceOver label for the button that restarts an interrupted sub agent"))
                     }
-                    // [T-agent-detail-buttons] An agent block has no shell
-                    // command to prefill; its top-right action is the child's
-                    // live conversation, behind a chat-bubble glyph.
                     Button {
-                        // [T-subagent-link-survives-reload] Last resort: the live
-                        // job that this block started, by tool_use id.
                         let childId = block.helperChildSessionId
                             ?? (AIChatViewModel.parseDelegateResult(block.content)?["child_session_id"] as? String)
                             ?? block.toolUseId.flatMap { AgentJobRegistry.shared.childSessionId(forToolUseId: $0) }
@@ -166,20 +152,6 @@ extension ToolLiveSheet {
                             AppLogger(category: "ToolLiveSheet").warning("[agent] transcript button: no child session for tool=\(block.toolUseId?.prefix(12) ?? "nil") — nothing to open")
                             return
                         }
-                        // [T-agent-transcript-halfsheet] Stack the transcript ON
-                        // TOP of this tool sheet, so closing it returns here.
-                        //
-                        // This used to dismiss this sheet and have the chat page
-                        // present a full-screen cover, which is exactly what
-                        // users hit: going "back" landed on the chat, not on the
-                        // tool sheet they had opened it from.
-                        //
-                        // The earlier nested attempt failed because the cover was
-                        // attached to a view inside the per-block content, which
-                        // is torn down whenever a running agent's block
-                        // re-renders. `activeSheet` is ToolLiveSheet's own
-                        // root-level @State and its `.sheet(item:)` sits on the
-                        // root of the body, so a block re-render cannot reach it.
                         let title = block.toolSummary ?? block.toolDescription
                         activeSheet = .agentTranscript(HelperSheetTarget(id: childId, title: title))
                     } label: {
@@ -209,9 +181,6 @@ extension ToolLiveSheet {
         .background(Color(UIColor.systemBackground))
         .fullScreenCover(isPresented: $showTerminal) {
             NavigationStack {
-                // Pre-fill the shell command the tool is currently running,
-                // WITHOUT a trailing newline — the user can review/edit and
-                // press Enter themselves (intentional, not auto-run).
                 ISHTerminalView(
                     sessionId: sessionId,
                     showCloseButton: true,
@@ -220,18 +189,12 @@ extension ToolLiveSheet {
             }
             .preferredColorScheme(.dark)
         }
-        // [T-applock-cover-bypass] A tool sheet is a child presentation of the
-        // chat page, so the app lock's dismiss-all must reach this cover too;
-        // otherwise the terminal stays live above the lock screen.
         .modifier(DismissImmersiveCoversListener {
             if showTerminal { showTerminal = false }
         })
     }
 
-    /// Command to pre-fill in the terminal when the top-right terminal button
-    /// is tapped. Only shell_execute tools carry a runnable command; all other
-    /// tool kinds fall through to no pre-fill so the terminal just opens on a
-    /// fresh prompt.
+    /// Command to pre-fill in the terminal when the top-right terminal button is tapped.
     private var terminalPrefillCommand: String? {
         if case .shellTool(let cmd) = block.kind, !cmd.isEmpty {
             return cmd
@@ -294,11 +257,8 @@ extension ToolLiveSheet {
     @ViewBuilder
     var liveContent: some View {
         if case .userAskTool = block.kind {
-            // [T-user-ask-thumbnail] The same digest as the tile, never the
-            // raw stream placeholder or the result JSON.
             UserAskSummaryView(block: block, compact: false)
         } else if isLive {
-            // Currently executing — show live content
             switch block.kind {
             case .browserTool: browserContent
             case .fileWriteTool:
@@ -323,10 +283,8 @@ extension ToolLiveSheet {
             default: textContent
             }
         } else if case .delegateTool = block.kind {
-            // A helper's persisted snapshot is the result JSON — never show it raw.
             HelperDetailCard(block: block)
         } else if let snap = currentSnapshot {
-            // Completed with a persisted snapshot — render it
             snapshotContent(snap)
         } else {
             // Fallback to block content
@@ -346,7 +304,6 @@ extension ToolLiveSheet {
             case .fileEditTool:
                 fileDiffContent()
             case .fileWriteTool(let path), .fileReadTool(let path):
-                // Try reading actual file content from disk
                 let hostURL = RootfsManager.shared.dataPath.appendingPathComponent(String(path.dropFirst()))
                 let diskContent = (try? String(contentsOf: hostURL, encoding: .utf8)) ?? ""
                 if !diskContent.isEmpty {
@@ -413,7 +370,6 @@ extension ToolLiveSheet {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // Action + URL capsules
                 if !action.isEmpty || !url.isEmpty {
                     HStack(spacing: 8) {
                         if !action.isEmpty {
@@ -433,18 +389,10 @@ extension ToolLiveSheet {
                     .padding(.top, 12)
                 }
 
-                // JS script card for execute_js
                 if let script {
                     jsScriptCard(script)
                 }
 
-                // Screenshot — shadowed card matching read_image style.
-                // Use .scaledToFit + frame(maxWidth:.infinity) so the image
-                // shrinks to the container width regardless of its intrinsic
-                // pixel size; previously a GeometryReader-based explicit
-                // .frame(width:height:) sometimes ended up applying a
-                // proposed-size that was larger than the visible viewport,
-                // leaving the right edge clipped.
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
@@ -461,10 +409,8 @@ extension ToolLiveSheet {
                     .padding(.horizontal, 12)
                     .padding(.top, action.isEmpty && url.isEmpty ? 12 : 0)
 
-                    // Result text — file editor style card
                     if !text.isEmpty {
                         VStack(spacing: 0) {
-                            // Title bar
                             HStack(spacing: 6) {
                                 PsycheIconView(systemName: "globe")
                                     .font(.system(size: 12))
@@ -480,10 +426,6 @@ extension ToolLiveSheet {
 
                             Divider()
 
-                            // Result content — chunked + windowed, and now
-                            // sanitized: this path used to feed raw text
-                            // (ANSI codes, unbounded line length) straight
-                            // into CoreText.
                             VStack(alignment: .leading, spacing: 0) {
                                 LazyRevealChunks(chunks: Self.chunkedLines(text), resetKey: block.id) { t in
                                     Text(t)
@@ -517,7 +459,6 @@ extension ToolLiveSheet {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // Action + URL capsules
                 if !action.isEmpty || !url.isEmpty {
                     HStack(spacing: 8) {
                         if !action.isEmpty {
@@ -537,15 +478,12 @@ extension ToolLiveSheet {
                     .padding(.top, 12)
                 }
 
-                // JS script card for execute_js
                 if let script {
                     jsScriptCard(script)
                 }
 
-                // Result text — file editor style card
                 if !text.isEmpty {
                     VStack(spacing: 0) {
-                        // Title bar
                         HStack(spacing: 6) {
                             PsycheIconView(systemName: "globe")
                                 .font(.system(size: 12))
@@ -561,8 +499,6 @@ extension ToolLiveSheet {
 
                         Divider()
 
-                        // Result content — chunked + windowed (was one Text
-                        // holding the whole result).
                         VStack(alignment: .leading, spacing: 0) {
                             LazyRevealChunks(chunks: Self.chunkedLines(text), resetKey: block.id) { t in
                                 Text(t)
@@ -593,12 +529,10 @@ extension ToolLiveSheet {
     /// Rendered snapshot text (last N lines of tool output).
     func snapshotTextContent(_ text: String) -> some View {
         GeometryReader { geo in
-            let cardWidth = geo.size.width - 24 // 12pt horizontal padding each side
+            let cardWidth = geo.size.width - 24
             let cardMinHeight = cardWidth * 3.0 / 4.0
             Group {
                 if case .shellTool(let cmd) = block.kind {
-                    // Shell: command header + chunked output. Chunking avoids the
-                    // SwiftUI `Text` soft-truncation ceiling on long output.
                     let cmdPrefix = "$ \(cmd)\n"
                     let output = text.hasPrefix(cmdPrefix) ? String(text.dropFirst(cmdPrefix.count)) : text
                     let chunks = Self.chunkedLines(output.isEmpty ? " " : output)
@@ -642,10 +576,6 @@ extension ToolLiveSheet {
                                     .frame(maxWidth: .infinity, alignment: .center)
                             }
 
-                            // [T-ios-tool-sheet-watchdog] Chunked + windowed:
-                            // this generic snapshot path is where any tool
-                            // without a dedicated renderer lands, so a 50KB
-                            // subagent result used to be one giant Text.
                             VStack(alignment: .leading, spacing: 0) {
                                 LazyRevealChunks(chunks: Self.chunkedLines(text.isEmpty ? " " : text), resetKey: block.id) { t in
                                     Text(t)
@@ -669,7 +599,7 @@ extension ToolLiveSheet {
         }
     }
 
-    /// Minimal info stub for file_read in snapshot view — avoids duplicating content already shown in chat.
+    /// Minimal info stub for file_read in snapshot view - avoids duplicating content already shown in chat.
     private func fileReadInfoView(fileName: String, charCount: Int) -> some View {
         HStack(spacing: 6) {
             PsycheIconView(systemName: "doc.text")
@@ -689,6 +619,4 @@ extension ToolLiveSheet {
     }
 
     /// Editor-style preview for file_read / file_write tool results.
-    /// - Parameter fileContent: The actual file content to display in the editor.
-    /// - Parameter toolResult: Optional tool result info (psyche_url etc.) shown below the editor.
 }

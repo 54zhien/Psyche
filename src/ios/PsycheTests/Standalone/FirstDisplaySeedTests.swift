@@ -1,21 +1,8 @@
 #!/usr/bin/env swift
-// [T-scroll-first-build-once] A finished assistant text block that has not
-// been measured is seeded with its exact height instead of being measured
-// through SwiftUI, because a row measured before its first display has its
-// text view built twice (on-device A/B, 2026-10-03: 40-65 ms per long reply).
-//
-// A seed is the cell's hard height, so the guards that keep it exact are the
-// point of this test: finished blocks only, no attachment other than tables,
-// the same attributed string and rounding as sizeThatFits, the same text
-// column and padding as the cell, and never for a block that is still
-// streaming or already has a measured height.
-//
-// Run: swift FirstDisplaySeedTests.swift
 import Foundation
 
-/// [T-messagelist-v3-split] CollectionViewMessageListV3.swift became the folder
-/// Agent/MessageList/CollectionViewMessageListV3/ (code moved verbatim); read all
-/// of it as one text, the way the single file used to be read.
+/// CollectionViewMessageListV3.swift became the folder Agent/MessageList/CollectionViewMessageListV3/
+/// (code moved verbatim); read all of it as one text, the way the single file used to be read.
 func messageListV3Source() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

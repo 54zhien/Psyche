@@ -13,74 +13,20 @@ private let logger = AppLogger(category: "BackgroundKeepAlive")
 // MARK: - Continued processing (iOS 26+) [T-bka-continued-processing]
 
 /// iOS 26's BGContinuedProcessingTask as the FALLBACK keep-alive.
-///
-/// [T-bka-continued-preferred-switch] Opt-in: the settings switch "Prefer
-/// Continued Background Processing (iOS 26+)" (continuedProcessingPreferred)
-/// is OFF by default.
-///   - Off: the usual scheme - silent audio keeps the app alive, the standing
-///     location session keeps the Live Activity rendering (see
-///     LocationLAMode; without it the Lock Screen freezes ~30s after
-///     backgrounding, iOS 26 and 27 alike). No continued task.
-///   - On: every run started in the foreground gets a continued task, and
-///     while it runs the location keep-alive stands down - the task keeps the
-///     Live Activity refreshing instead, with no location indicator. Silent
-///     audio is untouched (it keeps full background CPU, which the task alone
-///     does not get - about a fifth in the device bench). If the task cannot
-///     be submitted (a run started in the background) or ends early (system
-///     expiry, Stop on its card), location comes back for the rest of the run.
-///   The task shows the system's own task card with a Stop button, hence
-///   opt-in.
-///
-/// Modes under the switch (UserDefaults bka.continuedProcessingMode, DEBUG RPC
-/// debug.bka.setContinuedMode):
-///   - preferred (default): as above;
-///   - fallback: only for runs without the silent-audio keep-alive, and
-///     location is not suppressed (the T-bka-continued-fallback scheme);
-///   - off: never.
-///
-/// The system only accepts the request from the foreground app, so it is
-/// submitted when a run starts while the app is active; a run that starts in
-/// the background (a scheduled job, a relaunch) gets no continued task. The
-/// task must report progress, or it is expired as stalled: a 2s timer
-/// advances it and mirrors the first busy session's title / status.
 extension BackgroundKeepAliveManager {
     enum ContinuedMode: String { case off, preferred, fallback }
 
     static let continuedModeKey = "bka.continuedProcessingMode"
     static let continuedIdPrefix = "com.imzhien.psyche.continued."
 
-    /// The settings switch wins: off (the default) means never. When it is on,
-    /// a DEBUG override (bka.continuedProcessingMode) may pick another mode;
-    /// otherwise preferred. An unknown stored value (an older build's
-    /// replaceLocation / always / alongside) reads as preferred.
+    /// The settings switch wins: off (the default) means never.
     static var continuedMode: ContinuedMode {
         let d = UserDefaults.standard
         guard (d.object(forKey: continuedPreferredKey) as? Bool) ?? false else { return .off }
         return ContinuedMode(rawValue: d.string(forKey: continuedModeKey) ?? "") ?? .preferred
     }
 
-    /// [T-bka-loc-pulse] How location keeps the Live Activity refreshing in
-    /// the background:
-    ///   - continuous (default, every iOS version): one session for the
-    ///     whole background period;
-    ///   - off (experiment only): none.
-    /// A "pulse" mode (a session every 15s, closed at its first fix) was
-    /// tried and removed: see the results below.
-    ///
-    /// [T-bka-location-continuous-ios27] Device results, iPhone 17 Pro,
-    /// iOS 27.0.1, 2026-10-02/03, app alive in the background on silent
-    /// audio and pushing every 5s (each update() returned, activityState
-    /// active):
-    ///   - no location: the Lock Screen stops changing ~30s after backgrounding;
-    ///   - pulse: every pulse was answered from a fresh system fix in ~20ms
-    ///     (11-14m accuracy despite asking for 3 km), so each session lived
-    ///     ~20ms - the Lock Screen still froze;
-    ///   - a brief continued-processing task at willResignActive
-    ///     (T-bka-continued-kick): froze at ~10s;
-    ///   - continuous: kept updating.
-    /// So only a standing location session keeps the Live Activity rendering.
-    /// Override: UserDefaults bka.locationLAMode / DEBUG RPC
-    /// debug.bka.setLocationMode.
+    /// How location keeps the Live Activity refreshing in the background.
     enum LocationLAMode: String { case continuous, off }
     nonisolated static let locationLAModeKey = "bka.locationLAMode"
 
@@ -92,18 +38,15 @@ extension BackgroundKeepAliveManager {
 
     nonisolated static var locationKeepAliveUsed: Bool { locationLAMode != .off }
 
-    /// [T-bka-la-after-task] Experiment, DEBUG-switchable (setProfile
-    /// laRestartAfterTask): re-create the Live Activity after the continued
-    /// task is up, so it is the newest system activity. off (default) /
-    /// taskStart (when the task starts, ~60ms after submit) / resignActive
-    /// (as the app leaves the foreground, if the task runs).
+    /// Experiment, DEBUG-switchable (setProfile laRestartAfterTask): re-create the Live Activity after the
+    /// continued task is up, so it is the newest system activity.
     nonisolated static let laRestartAfterTaskKey = "bka.laRestartAfterTask"
     nonisolated static var laRestartAfterTask: String {
         UserDefaults.standard.string(forKey: laRestartAfterTaskKey) ?? "off"
     }
 
-    /// Whether this run should have a continued task: always in preferred
-    /// mode, only without the silent-audio keep-alive in fallback mode.
+    /// Whether this run should have a continued task: always in preferred mode, only without the
+    /// silent-audio keep-alive in fallback mode.
     var continuedWanted: Bool {
         switch Self.continuedMode {
         case .off: return false
@@ -112,26 +55,18 @@ extension BackgroundKeepAliveManager {
         }
     }
 
-    /// While the task runs in preferred mode, it - not location - keeps the
-    /// Live Activity refreshing, so both location legs stand down.
+    /// While the task runs in preferred mode, it - not location - keeps the Live Activity refreshing, so
+    /// both location legs stand down.
     var continuedReplacesLocation: Bool {
         continuedTask != nil && Self.continuedMode == .preferred
     }
 
-    /// [T-bka-continued-card-copy] What the system's task card shows.
-    /// [T-bka-continued-card-status] Title stays fixed; the subtitle now says
-    /// what the most recently active session is doing, like the Live Activity:
-    /// "Thinking deeply…", "Replying…", or the tool and its title ("Shell ·
-    /// Build the project"), prefixed with the session count when more than one
-    /// runs. Task Status Privacy keeps the old content-free text (session count
-    /// and "please don't stop"), as it redacts the Live Activity. Refreshed with
-    /// every progress tick (2s), so it follows the run.
+    /// What the system's task card shows.
     private func continuedCardText() -> (title: String, subtitle: String) {
         let tracker = SessionActivityTracker.shared
         let n = max(1, tracker.busySessions.count)
         let title = AppLocalized("Psyche is Processing…")
         if liveActivityPrivacyMode {
-            // Kept short: the card truncates long subtitles (seen on device).
             let subtitle = n == 1
                 ? AppLocalized("1 session running, please don't stop")
                 : String(format: AppLocalized("%lld sessions running, please don't stop"), n)
@@ -148,16 +83,14 @@ extension BackgroundKeepAliveManager {
 
     var continuedTaskRunning: Bool { continuedTask != nil }
 
-    /// [T-crash-keepalive-heartbeat] What is holding the app in the background
-    /// right now, for the crash heartbeat: with it, a kill after the keep-alive
-    /// audio was lost is classified as that instead of "cause undetermined".
+    /// What is holding the app in the background right now, for the crash heartbeat: with it, a kill after
+    /// the keep-alive audio was lost is classified as that instead of "cause undetermined".
     var keepAliveHeartbeat: [String: Any] {
         let remaining = UIApplication.shared.backgroundTimeRemaining
         var d: [String: Any] = [
             "configured": enhancedBackgroundEffective,
             "audioPlaying": silentAudioIsPlaying,
             "continued": continuedTaskRunning,
-            // -1 = unlimited (foreground, or a background mode is holding the app)
             "bgRemaining": remaining > 99_999 ? -1 : Int(remaining),
         ]
         if let at = lastAudioInterruptionAt {
@@ -167,20 +100,13 @@ extension BackgroundKeepAliveManager {
         return d
     }
 
-    /// Run `body` once if the continued task ends while the run is still
-    /// going. AIChatViewModel ends its expiring UIKit background task while
-    /// the continued task holds the app (see its expiry handler); this lets
-    /// it take a fresh one when the hold goes away, so the usual expiry path
-    /// (re-arm under silent audio, or suspend and resume in the foreground)
-    /// applies again instead of the app being frozen mid-call. Dropped
-    /// without running when the run ends.
+    /// Run `body` once if the continued task ends while the run is still going.
     func onContinuedTaskEndedMidRun(_ body: @escaping () -> Void) {
         continuedEndCallbacks.append(body)
     }
 
     func evaluateContinuedProcessing(caller: String) {
         guard #available(iOS 26.0, *) else { return }
-        // An iPad app on a Mac is never suspended in the background.
         if ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp { return }
         let mode = Self.continuedMode
         guard continuedBusy, continuedWanted else {
@@ -189,11 +115,6 @@ extension BackgroundKeepAliveManager {
         }
         guard continuedTask == nil, continuedPendingId == nil, !continuedUnavailableThisRun else { return }
         guard UIApplication.shared.applicationState == .active else {
-            // [T-bka-continued-retry-foreground] Not `continuedUnavailableThisRun`:
-            // that gave up for the whole run, so a run that (re)started in the
-            // background never got a task even after the user opened the app
-            // (2026-10-09: none from 17:23 to the kill at 18:01, across three
-            // foreground visits).
             if !continuedAwaitingForeground {
                 logger.info("[BKA][Continued] not submitted (caller=\(caller)) - app not in the foreground; will ask again when it is")
             }
@@ -206,21 +127,15 @@ extension BackgroundKeepAliveManager {
 
     @available(iOS 26.0, *)
     func submitContinuedTask(caller: String) {
-        // A fresh identifier per request: registering one identifier twice
-        // kills the app (BGTaskScheduler).
         let id = Self.continuedIdPrefix + UUID().uuidString.prefix(8)
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] task in
             guard let task = task as? BGContinuedProcessingTask else { task.setTaskCompleted(success: false); return }
-            // Logged here, on the handler's own thread: a hop to the main actor
-            // first would lose the line if the process is suspended right after.
             task.expirationHandler = {
                 NSLog("[BackgroundKeepAlive] [WARN] [BKA][Continued] expirationHandler fired id=%@", id)
                 Task { @MainActor [weak self] in self?.continuedTaskExpired(id: id) }
             }
             let hold = DispatchSemaphore(value: 0)
             Task { @MainActor [weak self] in self?.continuedTaskStarted(task, id: id, hold: hold) }
-            // Keep the launch handler running until the task is completed
-            // (Apple's examples do the work inside the handler).
             hold.wait()
             NSLog("[BackgroundKeepAlive] [INFO] [BKA][Continued] launch handler returned id=%@", id)
         }
@@ -264,7 +179,6 @@ extension BackgroundKeepAliveManager {
         continuedProgressTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tickContinuedProgress() }
         }
-        // Preferred mode: location stands down while the task runs.
         evaluateLocationUpdates()
         evaluateBackgroundActivitySession()
     }
@@ -273,7 +187,6 @@ extension BackgroundKeepAliveManager {
     func tickContinuedProgress() {
         guard let task = continuedTask as? BGContinuedProcessingTask else { return }
         let p = task.progress
-        // Unknown length: keep moving, never reaching the end.
         if p.totalUnitCount - p.completedUnitCount < 10 { p.totalUnitCount += 100 }
         p.completedUnitCount += 1
         let card = continuedCardText()
@@ -288,8 +201,6 @@ extension BackgroundKeepAliveManager {
     }
 
     func continuedTaskExpired(id: String) {
-        // Also what the card's Stop button produces: the API does not tell the
-        // two apart. No new request this run.
         logger.warning("[BKA][Continued] task EXPIRED id=\(id) (system expiry or Stop on the card)")
         continuedUnavailableThisRun = true
         finishContinuedTask(success: false, reason: "expired")
@@ -308,7 +219,6 @@ extension BackgroundKeepAliveManager {
         continuedHandlerHold?.signal()
         continuedHandlerHold = nil
         logger.info("[BKA][Continued] task COMPLETED success=\(success) reason=\(reason) busy=\(continuedBusy) endCallbacks=\(callbacks.count)")
-        // Location takes over again if the run goes on (no-op once it ended).
         evaluateLocationUpdates()
         evaluateBackgroundActivitySession()
         if continuedBusy { callbacks.forEach { $0() } }

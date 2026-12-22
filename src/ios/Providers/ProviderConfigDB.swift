@@ -4,22 +4,6 @@ import SQLite3
 private let logger = AppLogger(category: "ProviderConfigDB")
 
 /// SQLite-backed persistence for ProviderConfig (v3 sync architecture).
-///
-/// Replaces the file-level last-write-wins of `provider-config.json` with
-/// per-row storage so each instance / entry / group can be synced as its
-/// own CloudKit record. Deletes propagate via CKRecord `op="delete"`
-/// instead of application-layer tombstones — a deleted row is gone for
-/// good and cannot be resurrected by a peer's stale snapshot.
-///
-/// **Downgrade safety**: `provider-config.json` is kept side-by-side and
-/// rewritten on every mutate so a user reverting to a v2 build sees a
-/// fully-current ProviderConfig snapshot. The JSON is read-only-by-v3
-/// after the initial migration; SQLite is authoritative.
-///
-/// **Threading**: this is an `actor`, so callers must `await` mutates.
-/// `ProviderConfigStore` (the `@MainActor` ObservableObject) keeps an
-/// in-memory cache that UI reads synchronously; mutates kick off
-/// `Task { await db.* }` for the DB write. See S3 for the wire-up.
 actor ProviderConfigDB {
 
     // MARK: - File locations
@@ -38,12 +22,8 @@ actor ProviderConfigDB {
     private let dbURL: URL
     var db: OpaquePointer?
 
-    /// [T-icloud-agentloop-wipe] Set by the most recent `dumpProviderConfig()`
-    /// when the local-only agent-loop table could not be READ. The dumped
-    /// config then carries `[]` for those fields, which is indistinguishable
-    /// from a genuine empty selection — so any caller about to write that
-    /// config back (notably the inbound-sync replace path) must check this and
-    /// skip, or it will erase the user's agent-loop choice. (Psyche#98.)
+    /// Set by the most recent `dumpProviderConfig()` when the local-only agent-loop table could not be
+    /// READ.
     private(set) var agentLoopReadFailed = false
 
     // MARK: - Init / schema
@@ -61,8 +41,6 @@ actor ProviderConfigDB {
         }
         self.db = handle
 
-        // WAL mode: same as psyche.db. Tolerates concurrent reads while we
-        // upsert per-row from the sync inbound path.
         Self.exec(db: handle, "PRAGMA journal_mode = WAL")
         Self.exec(db: handle, "PRAGMA foreign_keys = ON")
         Self.exec(db: handle, "PRAGMA synchronous = NORMAL")
@@ -78,10 +56,7 @@ actor ProviderConfigDB {
 
     // MARK: - Schema (DDL)
 
-    /// Applies any pending schema migrations up to `schemaVersion`. Idempotent.
-    /// Tracks current version via `PRAGMA user_version`. Each upgrade step is
-    /// a single TRANSACTION so a crash partway leaves the DB at the previous
-    /// version (which the next launch re-attempts cleanly).
+    /// Applies any pending schema migrations up to `schemaVersion`.
     private static func runMigrations(db: OpaquePointer) throws {
         var current: Int32 = 0
         var stmt: OpaquePointer?
@@ -91,24 +66,9 @@ actor ProviderConfigDB {
         }
         sqlite3_finalize(stmt)
 
-        // [T-provider-custom-user-agent-persist] Idempotent column backstops MUST
-        // run on EVERY open, BEFORE the version-gated early return below. The
-        // `custom_user_agent` column was added WITHOUT a schemaVersion bump, so a
-        // DB already at the current user_version (the common case for existing
-        // installs) would hit the early return and never gain the column — then
-        // the SELECT/INSERT that reference it fail to prepare, loadAllInstanceRows
-        // returns [], and EVERY provider silently disappears. Running the ensure
-        // here repairs any DB regardless of user_version. (The group-tombstone
-        // backstop also belongs here for the same reason; kept idempotent.)
         Self.ensureInstanceCustomUAColumn(db: db)
         Self.ensureGroupTombstoneColumns(db: db)
-        // [T-icloud-agentloop-wipe] Same reasoning: provider_agent_loop_ids was
-        // created ONLY inside the `current < 1` block, so a DB that reached this
-        // version by another route has no such table and every agent-loop
-        // read/write against it fails silently.
         Self.ensureAgentLoopTable(db: db)
-        // [T-thinking-rules-phase2] Same unconditional placement and same reason: a DB
-        // already at the current user_version must still gain this table.
         Self.ensureThinkingRulesTable(db: db)
 
         if current >= schemaVersion {
@@ -120,13 +80,6 @@ actor ProviderConfigDB {
         exec(db: db, "BEGIN IMMEDIATE")
 
         if current < 1 {
-            // ── v1: initial schema ──
-            //
-            // Sync-domain tables: one row per CloudKit V3 record. updated_at
-            // drives LWW. extras_json carries unknown fields from newer
-            // builds so we don't round-trip-strip them (the exact failure
-            // mode that pinned v2 into a ping-pong loop when a stale build
-            // dropped the deletedInstances field).
 
             exec(db: db, """
                 CREATE TABLE provider_instances (
@@ -184,7 +137,6 @@ actor ProviderConfigDB {
                 )
             """)
 
-            // ── local-only tables (NOT synced, per-device state) ──
 
             exec(db: db, """
                 CREATE TABLE provider_local_kv (
@@ -220,43 +172,15 @@ actor ProviderConfigDB {
         }
 
         if current < 2 {
-            // ── v2: member-level add/remove tombstones on groups ──
-            //
-            // [T-icloud-provider-sync-consistency] Group memberEntryIds are
-            // merged as a per-member timestamp CRDT on inbound (two devices
-            // each adding a model never clobber each other). added_members_json
-            // / removed_members_json map entryId → epoch seconds. Both columns
-            // are added idempotently below.
-            //
-            // IMPORTANT: these ALTERs run via ensureGroupTombstoneColumns(),
-            // NOT inline, because an earlier build of this migration added ONLY
-            // removed_members_json and then bumped user_version to 2 — on those
-            // DBs `current >= 2` skips this block entirely, leaving
-            // added_members_json missing forever. A SELECT that lists the
-            // missing column then fails to prepare and returns ZERO group rows,
-            // which save() promptly persisted back as "no groups" and pushed to
-            // iCloud — wiping every group. The fix is to make column creation
-            // idempotent AND run it unconditionally on every open (below),
-            // independent of user_version.
         }
 
         exec(db: db, "PRAGMA user_version = \(schemaVersion)")
         exec(db: db, "COMMIT")
         logger.info("[v3] schema migration complete")
 
-        // Both idempotent column backstops now run UNCONDITIONALLY at the top of
-        // this function (before the version-gated early return), so they are not
-        // repeated here. See the note there.
     }
 
-    /// Add `custom_user_agent` to provider_instances if absent. Idempotent —
-    /// safe to call on every DB open. The column was introduced after the
-    /// original v1 schema, so any DB created by an earlier build lacks it; a
-    /// SELECT/INSERT that references the missing column would otherwise fail to
-    /// prepare and silently drop the per-provider custom UA (it round-trips
-    /// only through in-memory + JSON mirror, so it looked set until a cold
-    /// start reloaded from this DB and read it back as nil → "UA reverts to
-    /// default after a while"). [T-provider-custom-user-agent-persist]
+    /// Add `custom_user_agent` to provider_instances if absent.
     private static func ensureInstanceCustomUAColumn(db: OpaquePointer) {
         var existing = Set<String>()
         var stmt: OpaquePointer?
@@ -266,27 +190,18 @@ actor ProviderConfigDB {
             }
         }
         sqlite3_finalize(stmt)
-        // Empty set = table doesn't exist yet (brand-new DB, before the v1
-        // CREATE TABLE runs — which already includes the column). Skip the ALTER
-        // so we don't log a spurious "no such table" error; nothing to repair.
         guard !existing.isEmpty else { return }
         if !existing.contains("custom_user_agent") {
             exec(db: db, "ALTER TABLE provider_instances ADD COLUMN custom_user_agent TEXT")
             logger.info("[v3] schema repair: added missing column custom_user_agent")
         }
-        // [T-ios-azure-openai] Same idempotent backstop for the azure_mode column
-        // (added after v1 schema, no schemaVersion bump). Without it, a DB at the
-        // current user_version never gains the column → the instance SELECT/INSERT
-        // that reference it fail to prepare and every provider disappears.
         if !existing.contains("azure_mode") {
             exec(db: db, "ALTER TABLE provider_instances ADD COLUMN azure_mode INTEGER NOT NULL DEFAULT 0")
             logger.info("[v3] schema repair: added missing column azure_mode")
         }
     }
 
-    /// Add `removed_members_json` / `added_members_json` to provider_model_groups
-    /// if absent. Idempotent — safe to call on every DB open. Guards against a
-    /// partial earlier migration that left only one of the two columns.
+    /// Add `removed_members_json` / `added_members_json` to provider_model_groups if absent.
     private static func ensureGroupTombstoneColumns(db: OpaquePointer) {
         var existing = Set<String>()
         var stmt: OpaquePointer?
@@ -307,10 +222,6 @@ actor ProviderConfigDB {
     }
 
     // MARK: - Member-timestamp map JSON codec
-    // [T-icloud-provider-sync-consistency] addedMembers/removedMembers travel
-    // as a JSON object {entryId: epochSeconds}. Decoding tolerates nil/empty/
-    // malformed input (returns [:]) so a pre-v2 group or a corrupt blob never
-    // throws inside the sync hot path.
 
     static func decodeMemberTimestamps(_ json: String?) -> [String: Date] {
         guard let json, !json.isEmpty, json != "{}",
@@ -346,8 +257,7 @@ actor ProviderConfigDB {
 
     // MARK: - Read API (used by ProviderConfigStore cache hydration in S3)
 
-    /// Whether the DB has been populated. False = newly created, expects
-    /// migration from `provider-config.json` next (Stage S2).
+    /// Whether the DB has been populated.
     func isEmpty() -> Bool {
         guard let db else { return true }
         var stmt: OpaquePointer?
@@ -359,11 +269,7 @@ actor ProviderConfigDB {
         return sqlite3_column_int(stmt, 0) == 0
     }
 
-    /// Fetch every row in `provider_instances` ordered by `sort_order`,
-    /// returning the raw SQL row dicts. The caller (ProviderConfigStore in
-    /// S3) maps these into `ProviderInstance` values. Returning dicts here
-    /// rather than typed structs lets the read-only API stay decoupled
-    /// from the model layer for now — S3 wires the mapping.
+    /// Fetch every row in `provider_instances` ordered by `sort_order`, returning the raw SQL row dicts.
     func loadAllInstanceRows() -> [[String: Any]] {
         guard let db else { return [] }
         var stmt: OpaquePointer?
@@ -435,12 +341,6 @@ actor ProviderConfigDB {
 
     func loadAllGroupRows() -> [[String: Any]] {
         guard let db else { return [] }
-        // [T-icloud-provider-sync-consistency] Self-heal: guarantee the two
-        // member-tombstone columns exist before SELECTing them. A DB left by a
-        // partial earlier migration (removed_members_json present,
-        // added_members_json missing) would otherwise fail to prepare the SELECT
-        // below — returning ZERO rows, which dumpProviderConfig + save() then
-        // persisted as "no groups" and pushed to iCloud, wiping every group.
         Self.ensureGroupTombstoneColumns(db: db)
 
         var stmt: OpaquePointer?
@@ -454,8 +354,6 @@ actor ProviderConfigDB {
             ORDER BY sort_order ASC
         """
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            // Hard defensive fallback: if the full SELECT still won't prepare,
-            // read the core columns only so groups are NEVER silently dropped.
             logger.error("[v3] loadAllGroupRows: full SELECT failed to prepare — falling back to core columns to avoid dropping groups")
             return loadAllGroupRowsCore()
         }
@@ -480,8 +378,7 @@ actor ProviderConfigDB {
         return rows
     }
 
-    /// Minimal group read using only columns present since schema v1. Used as a
-    /// last-resort fallback so a schema anomaly can never cause groups to vanish.
+    /// Minimal group read using only columns present since schema v1.
     private func loadAllGroupRowsCore() -> [[String: Any]] {
         guard let db else { return [] }
         var stmt: OpaquePointer?
@@ -515,8 +412,7 @@ actor ProviderConfigDB {
         return rows
     }
 
-    /// Returns the value previously set via `setLocalKV` for the given key,
-    /// or nil if no row exists. Used for `defaultPrimaryGroupId` etc.
+    /// Returns the value previously set via `setLocalKV` for the given key, or nil if no row exists.
     func localKV(_ key: String) -> String? {
         guard let db else { return nil }
         var stmt: OpaquePointer?
@@ -531,44 +427,16 @@ actor ProviderConfigDB {
 
     // MARK: - Write API (used by migration + S3 mutate-path redirects)
 
-    /// Bulk-replace the entire sync-domain content of the DB from a
-    /// `ProviderConfig` value. Used during one-shot migration from
-    /// `provider-config.json` (Stage S2) and from
-    /// `ProviderConfigStore.applyMergedConfigFromSync` (Stage S3).
-    ///
-    /// Wraps the whole replace in a single transaction so a crash partway
-    /// leaves the prior contents intact. Per-row updated_at defaults to
-    /// the legacy `userModifiedAt` if present, otherwise the per-row
-    /// createdAt, otherwise `now`.
-    /// - Parameter preserveLocalOnlyStateIfEmpty: guard for the INBOUND-SYNC
-    ///   caller only. See the agent-loop block below — the guard must NOT be on
-    ///   for a user-initiated save, because clearing every agent-loop model is a
-    ///   legitimate action that also funnels through here via `save()`.
+    /// Bulk-replace the entire sync-domain content of the DB from a `ProviderConfig` value.
     func bulkReplace(from config: ProviderConfig, preserveLocalOnlyStateIfEmpty: Bool = false) {
         guard let db else { return }
         let now = Date().timeIntervalSince1970
 
         Self.exec(db: db, "BEGIN IMMEDIATE")
-        // [T-icloud-sync-tier3-row-level] Synced tables (instances, entries,
-        // groups) are no longer wiped and rewritten. The old shape —
-        // `DELETE FROM` all three, then INSERT OR REPLACE every row with
-        // `updated_at = now` — meant that ANY save re-stamped EVERY row:
-        // measured 1005/1013 entry rows sharing one timestamp, and a single
-        // provider import re-pushing 23 unchanged instances (server:
-        // conflict=8). Last-writer-wins on such a timestamp compares "who
-        // saved last", not "what changed". Now each row is compared against
-        // its stored content (secrets and extras excluded — this path never
-        // carries them) and upserted only when different, keeping its stored
-        // `updated_at` otherwise; rows absent from the snapshot are deleted
-        // explicitly. Callers see the same "snapshot wins" result; only the
-        // timestamps become honest. The four local-only tables below keep
-        // their delete-and-rewrite shape — they do not sync.
         let storedInst = Dictionary(uniqueKeysWithValues: loadAllInstanceRows().compactMap { r in (r["id"] as? String).map { ($0, r) } })
         let storedEntry = Dictionary(uniqueKeysWithValues: loadAllEntryRows().compactMap { r in (r["id"] as? String).map { ($0, r) } })
         let storedGroup = Dictionary(uniqueKeysWithValues: loadAllGroupRows().compactMap { r in (r["id"] as? String).map { ($0, r) } })
         var instChanged = 0, entryChanged = 0, groupChanged = 0
-        // [T-group-order-log] Lines about group rows whose updated_at is
-        // re-stamped below; written out after COMMIT, not inside the transaction.
         var groupRewriteNotes: [String] = []
 
         Self.exec(db: db, "DELETE FROM provider_local_kv")
@@ -583,7 +451,6 @@ actor ProviderConfigDB {
             Self.exec(db: db, "DELETE FROM provider_agent_loop_ids")
         }
 
-        // Instances
         for (idx, inst) in config.instances.enumerated() {
             let providerType = inst.unknownProviderTypeRaw ?? inst.providerType.rawValue
             if let r = storedInst[inst.id],
@@ -598,7 +465,7 @@ actor ProviderConfigDB {
                (r["sort_order"] as? Int) == idx,
                (r["custom_user_agent"] as? String) == inst.customUserAgent,
                ((r["azure_mode"] as? Int) ?? ((r["azure_mode"] as? Bool) == true ? 1 : 0)) == (inst.azureMode ? 1 : 0) {
-                continue   // identical — keep the stored row and its updated_at
+                continue
             }
             instChanged += 1
             upsertInstanceRow(
@@ -625,7 +492,6 @@ actor ProviderConfigDB {
         let keepInst = Set(config.instances.map(\.id))
         for id in storedInst.keys where !keepInst.contains(id) { deleteInstanceRow(id: id) }
 
-        // Entries
         for (idx, entry) in config.modelEntries.enumerated() {
             let baseJSON = (try? Self.jsonString(entry.baseModel)) ?? "{}"
             let overridesJSON: String? = entry.overrides.isEmpty ? nil : (try? Self.jsonString(entry.overrides))
@@ -657,7 +523,6 @@ actor ProviderConfigDB {
         let keepEntry = Set(config.modelEntries.map(\.uuid))
         for id in storedEntry.keys where !keepEntry.contains(id) { deleteEntryRow(id: id) }
 
-        // Groups
         for (idx, group) in config.modelGroups.enumerated() {
             let memberJSON = (try? Self.jsonString(group.memberEntryIds)) ?? "[]"
             let removedJSON = Self.encodeMemberTimestamps(group.removedMembers)
@@ -701,21 +566,18 @@ actor ProviderConfigDB {
         for id in storedGroup.keys where !keepGroup.contains(id) { deleteGroupRow(id: id) }
         logger.info("[v3] bulkReplace row-level: changed inst=\(instChanged) entry=\(entryChanged) group=\(groupChanged) of \(config.instances.count)/\(config.modelEntries.count)/\(config.modelGroups.count)")
 
-        // Per-device fields — never synced.
         if let v = config.defaultPrimaryGroupId {
             setLocalKVRow("defaultPrimaryGroupId", value: v)
         }
         if let v = config.defaultSubGroupId {
             setLocalKVRow("defaultSubGroupId", value: v)
         }
-        // Voice group selectors — per-device, like the default group ids.
         if let v = config.voiceInputGroupId {
             setLocalKVRow("voiceInputGroupId", value: v)
         }
         if let v = config.voiceOutputGroupId {
             setLocalKVRow("voiceOutputGroupId", value: v)
         }
-        // Vision group selector — per-device, same as the voice group ids.
         if let v = config.visionGroupId {
             setLocalKVRow("visionGroupId", value: v)
         }
@@ -729,9 +591,6 @@ actor ProviderConfigDB {
                 upsertSessionInferenceConfigRow(sessionId: sid, configJson: json, updatedAt: now)
             }
         }
-        // Skipped entirely when the guard above kept the existing rows —
-        // re-inserting an empty list would be a no-op, but stepping over it
-        // keeps the "preserve" branch obviously side-effect-free.
         if !preserveAgentLoop {
             for (idx, eid) in config.agentLoopModelEntryIds.enumerated() {
                 insertAgentLoopIdRow(kind: "entry", targetId: eid, sortOrder: idx)
@@ -747,17 +606,8 @@ actor ProviderConfigDB {
         logger.info("[v3] bulkReplace done: instances=\(c.instances) entries=\(c.entries) groups=\(c.groups)")
     }
 
-    /// [T-group-order-log] Why `bulkReplace` is about to rewrite an existing
-    /// group row and stamp it `updated_at = now`: which of the compared fields
-    /// differ from the stored row. Read-only; mirrors the comparison above
-    /// field by field.
-    ///
-    /// The case to watch is `updatedAt-bump-sortorder-only`: the group itself
-    /// was not edited, but another group was added, deleted or dragged, so
-    /// this one's position in the list (`sort_order`) moved - and the rewrite
-    /// gives it a fresh `updated_at`. On inbound sync the side with the newer
-    /// group `updated_at` decides the MEMBER order, so such a stamp can make
-    /// this device's member order win over a reorder really made elsewhere.
+    /// Why `bulkReplace` is about to rewrite an existing group row and stamp it `updated_at = now`: which
+    /// of the compared fields differ from the stored row.
     // BEGIN GroupRewriteNote
     static func groupRewriteNote(stored r: [String: Any], group: ModelGroup, sortOrder idx: Int,
                                  memberJSON: String, removedJSON: String, addedJSON: String,
@@ -794,9 +644,6 @@ actor ProviderConfigDB {
     // END GroupRewriteNote
 
     /// Build a `ProviderConfig` value from the current DB contents.
-    /// Used by ProviderConfigStore (S3) to (a) hydrate its in-memory
-    /// cache after launch and (b) re-serialize provider-config.json as
-    /// the downgrade safety mirror after every mutate.
     func dumpProviderConfig() -> ProviderConfig {
         let instanceRows = loadAllInstanceRows()
         let entryRows = loadAllEntryRows()
@@ -807,25 +654,14 @@ actor ProviderConfigDB {
             guard let id = row["id"] as? String,
                   let label = row["label"] as? String,
                   let typeRaw = row["provider_type"] as? String else {
-                // Missing the absolute primary keys (id/label/type string) —
-                // an unwritable row, nothing we can salvage. Still log it so a
-                // disappearance is never silent.
                 logger.error("[v3] dumpProviderConfig: instance row missing id/label/provider_type — skipping (id=\((row["id"] as? String)?.prefix(8) ?? "nil"))")
                 continue
             }
-            // [T-icloud-provider-sync-consistency] If the provider_type string
-            // is from a NEWER build this enum can't decode, do NOT drop the
-            // whole instance (that's how forward-incompatible data silently
-            // vanishes and — combined with sync — propagates a delete). Keep
-            // the row with a best-effort fallback type so it survives the
-            // round-trip; the newer build still owns the authoritative copy.
             let parsedType = ProviderType(rawValue: typeRaw)
             let providerType: ProviderType = parsedType ?? {
                 logger.error("[v3] dumpProviderConfig: instance \(id.prefix(8)) has unknown provider_type='\(typeRaw)' — marking .unsupported (raw preserved) to avoid data loss")
                 return .unsupported
             }()
-            // Preserve the original raw type string so a re-save round-trips it
-            // unchanged instead of overwriting with the sentinel.
             let unknownTypeRaw: String? = (parsedType == nil) ? typeRaw : nil
             let credentialType: ProviderCredential = {
                 if let s = row["credential_type"] as? String,
@@ -873,12 +709,6 @@ actor ProviderConfigDB {
                   let baseJSON = row["base_model_json"] as? String,
                   let baseData = baseJSON.data(using: .utf8),
                   let baseModel = try? decoder.decode(LLMModel.self, from: baseData) else {
-                // [T-icloud-provider-sync-consistency] Never let an
-                // unparseable base_model_json silently drop an entry without a
-                // trace. The entry stays in the DB (we don't delete it here);
-                // it just isn't surfaced this dump. emitV3MarkDirty no longer
-                // diff-infers entry deletes, so this does NOT propagate a
-                // removal — the row and its cloud record survive.
                 logger.error("[v3] dumpProviderConfig: entry \((row["id"] as? String)?.prefix(8) ?? "nil") has unparseable base_model_json — preserved in DB, skipped this dump")
                 continue
             }
@@ -936,21 +766,10 @@ actor ProviderConfigDB {
             groups.append(group)
         }
 
-        // Local-only fields.
         let defaultPrimary = localKV("defaultPrimaryGroupId")
         let defaultSub = localKV("defaultSubGroupId")
         let bindings = loadAllSessionBindings()
         let inferCfgs = loadAllSessionInferenceConfigs()
-        // [T-icloud-agentloop-wipe] nil means the READ failed, not "empty".
-        // dumpProviderConfig has no in-memory state to fall back to, so it still
-        // yields `[]` — but it records the failure on `agentLoopReadFailed` so
-        // the condition is observable (and logged by loadAgentLoopIds) rather
-        // than silently indistinguishable from a genuinely empty selection.
-        //
-        // The actual protection against the wipe lives in bulkReplace's
-        // `preserveLocalOnlyStateIfEmpty` guard, which refuses to delete
-        // non-empty on-disk rows for an empty INBOUND config regardless of why
-        // the list came back empty.
         let agentLoopEntriesRead = loadAgentLoopIds(kind: "entry")
         let agentLoopGroupsRead = loadAgentLoopIds(kind: "group")
         agentLoopReadFailed = (agentLoopEntriesRead == nil || agentLoopGroupsRead == nil)
@@ -976,9 +795,7 @@ actor ProviderConfigDB {
         )
     }
 
-    /// One-shot migration from `provider-config.json` into DB. Idempotent
-    /// (gated by a UserDefaults flag — caller checks it before invoking).
-    /// Called by `ProviderConfigStore` in S3 on first launch of a v3 build.
+    /// One-shot migration from `provider-config.json` into DB.
     func migrateFromLegacyJSON(at jsonURL: URL) -> Bool {
         guard let data = try? Data(contentsOf: jsonURL),
               let config = try? JSONDecoder().decode(ProviderConfig.self, from: data) else {
@@ -992,8 +809,7 @@ actor ProviderConfigDB {
 
     // MARK: - Per-record API (used by V3 hydrator inbound merges in S5)
 
-    /// Fetch a single instance row. Returns nil if id not present. Used by
-    /// the V3 sync builder to package an outbound record.
+    /// Fetch a single instance row.
     func instanceRow(id: String) -> [String: Any]? {
         return loadAllInstanceRows().first { ($0["id"] as? String) == id }
     }
@@ -1007,8 +823,6 @@ actor ProviderConfigDB {
     }
 
     /// LWW-guarded upsert from an inbound V3 SyncedProviderInstanceV3.
-    /// Returns true if applied, false if skipped (local row has newer
-    /// updated_at). Used by mergeProviderInstanceV3 hydrator inbound.
     func upsertInstanceFromInbound(
         id: String, label: String, providerType: String,
         credentialType: String?, customBaseURL: String?, appendV1Suffix: Bool,
@@ -1020,7 +834,6 @@ actor ProviderConfigDB {
         azureMode: Bool = false
     ) -> Bool {
         guard let db else { return false }
-        // LWW: skip if local row has updated_at >= incoming.
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "SELECT updated_at FROM provider_instances WHERE id = ?", -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_text(stmt, 1, id, -1, Self.SQLITE_TRANSIENT)
@@ -1076,23 +889,6 @@ actor ProviderConfigDB {
         sqlite3_finalize(stmt)
         if let localTs, localTs >= updatedAt { return false }
 
-        // [T-ios-hidden-models-restored] Overlay guard — mirror the V2 merge's
-        // userModifiedAt-aware conflict resolution (CloudSyncEngine
-        // mergeProviderConfig) that this V3 per-record path was missing.
-        //
-        // The row-level updated_at LWW above is blind to WHO made the change:
-        // bulkReplace stamps updated_at = userModifiedAt ?? now, so a peer
-        // device's never-touched entry re-stamps to "now" on every save and
-        // perpetually looks fresher than a locally-hidden entry whose
-        // updated_at is frozen at the hide time. After an app update changes
-        // model metadata, the peer marks ALL its entries dirty and the inbound
-        // batch stomped every local isHidden back to false — the "100+ hidden
-        // models all restored" report.
-        //
-        // Rule: the USER-INTENT overlay (isHidden / overrides / userModifiedAt)
-        // only moves forward — a remote with no userModifiedAt (never edited
-        // there) or an older stamp keeps the local overlay; the remote's
-        // API-truth fields (baseModelJson etc.) still apply via updated_at LWW.
         var effIsHidden = isHidden
         var effOverridesJson = overridesJson
         var effUserModifiedAt = userModifiedAt
@@ -1112,24 +908,7 @@ actor ProviderConfigDB {
         return true
     }
 
-    /// [T-icloud-provider-sync-consistency] Inbound merge for a group record.
-    ///
-    /// Two independent merge tracks:
-    ///   • SCALAR fields (name, strategy, limits, sortOrder) — last-write-wins
-    ///     by `updatedAt`. Skipped when the local row is newer.
-    ///   • MEMBER set — ALWAYS merged as a per-member timestamp CRDT, even when
-    ///     the scalar LWW says "local newer". This is the core fix: a member
-    ///     addition/removal from a peer is never dropped just because this
-    ///     device touched the group's scalar fields more recently.
-    ///
-    /// Member merge:
-    ///   addedMerged[m]   = max over local+inbound addedMembers[m]
-    ///   removedMerged[m] = max over local+inbound removedMembers[m]
-    ///   m is PRESENT  iff  added[m] (default .distantPast) >= removed[m] (default .distantPast)
-    ///   final order   = local order first (kept stable), then inbound-only
-    ///                   present members appended — both filtered to present.
-    ///
-    /// Returns true if anything (scalar or members) changed and was written.
+    /// Inbound merge for a group record.
     func upsertGroupFromInbound(
         id: String, name: String, strategy: String, fallbackStrategy: String,
         defaultThinkingLevel: String?, contextLimitTokens: Int?,
@@ -1141,7 +920,6 @@ actor ProviderConfigDB {
     ) -> Bool {
         guard let db else { return false }
 
-        // Read local row (scalar ts + member state) if present.
         var localTs: Double? = nil
         var localMemberJSON = "[]"
         var localAdded: [String: Date] = [:]
@@ -1160,7 +938,6 @@ actor ProviderConfigDB {
 
         let scalarIsNewer = (localTs == nil) || (updatedAt > localTs!)
 
-        // Parse inbound member order.
         let inboundMembers: [String] = {
             guard let d = memberEntryIdsJson.data(using: .utf8),
                   let a = try? JSONDecoder().decode([String].self, from: d) else { return [] }
@@ -1172,17 +949,11 @@ actor ProviderConfigDB {
             return a
         }()
 
-        // Backfill add timestamps for members that predate the v2 schema:
-        // any member currently listed with no addedMembers entry is treated as
-        // "added at distantPast" so an explicit removal (which always carries a
-        // real timestamp) wins, but a bare presence on one side doesn't get
-        // resurrected over a real removal on the other.
         func backfill(_ members: [String], into map: inout [String: Date]) {
             for m in members where map[m] == nil { map[m] = .distantPast }
         }
         backfill(localMembers, into: &localAdded)
 
-        // Merge add/remove maps by max-time.
         func mergeMax(_ a: [String: Date], _ b: [String: Date]) -> [String: Date] {
             var out = a
             for (k, v) in b { if let cur = out[k] { out[k] = max(cur, v) } else { out[k] = v } }
@@ -1193,53 +964,27 @@ actor ProviderConfigDB {
         let addedMerged = mergeMax(localAdded, inboundAdded)
         let removedMerged = mergeMax(localRemoved, inboundRemovedMembers)
 
-        // Determine present members: added >= removed.
         func isPresent(_ m: String) -> Bool {
             let a = addedMerged[m] ?? .distantPast
             let r = removedMerged[m] ?? .distantPast
             return a >= r
         }
-        // [T-icloud-provider-sync-consistency] Final ORDER follows the group's
-        // LWW: the side with the newer group updatedAt wins the member order, so
-        // a reorder on the most-recently-edited device converges on every peer
-        // (fallback priority is the member order, so divergent order = divergent
-        // priority — a real bug if order were just "local first"). Set MEMBERS
-        // is still a union (timestamp CRDT below decides presence) so no addition
-        // is lost; only the ORDERING defers to the newer side. The newer side's
-        // order leads; any present member it doesn't list (a concurrent add the
-        // newer side hadn't seen) is appended after, in the other side's order.
         let primaryOrder = scalarIsNewer ? inboundMembers : localMembers
         let secondaryOrder = scalarIsNewer ? localMembers : inboundMembers
         var finalMembers: [String] = []
         var seen = Set<String>()
         for m in primaryOrder where isPresent(m) && !seen.contains(m) { finalMembers.append(m); seen.insert(m) }
         for m in secondaryOrder where isPresent(m) && !seen.contains(m) { finalMembers.append(m); seen.insert(m) }
-        // Defensive: any present member only in addedMerged keys (order entry
-        // dropped somewhere) — appended last.
         for m in addedMerged.keys where isPresent(m) && !seen.contains(m) { finalMembers.append(m); seen.insert(m) }
 
-        // Prune tombstones for members that are no longer referenced anywhere
-        // (keeps the maps from growing unbounded). A removed member with no
-        // chance of re-add reference can drop its add entry; keep removed
-        // entries only while they still dominate.
         let referenced = Set(finalMembers)
         let finalAdded = addedMerged.filter { referenced.contains($0.key) }
-        // Keep removed entries that are NOT present (active tombstones) so a
-        // future inbound re-add is correctly arbitrated; drop those already
-        // present (their removal lost).
         let finalRemoved = removedMerged.filter { !referenced.contains($0.key) }
 
-        // Decide scalar values: newer side wins; if local newer, keep local
-        // scalars (re-read not needed — only members changed).
         let memberChanged = finalMembers != localMembers
             || Self.encodeMemberTimestamps(finalAdded) != Self.encodeMemberTimestamps(localAdded.filter { referenced.contains($0.key) })
             || Self.encodeMemberTimestamps(finalRemoved) != Self.encodeMemberTimestamps(localRemoved.filter { !referenced.contains($0.key) })
 
-        // [T-group-order-log] An inbound record is about to change this
-        // group's member list. Say which side's order was taken and why (the
-        // newer group updated_at leads), with all three orders. A warning when
-        // the members that stay changed places; info when only the set did.
-        // Skipped for a group this device did not have: nothing to reorder.
         if localTs != nil, finalMembers != localMembers {
             let s = GroupOrderDiff.summary(before: localMembers, after: finalMembers)
             if !s.isUnchanged {
@@ -1261,14 +1006,11 @@ actor ProviderConfigDB {
             return false  // nothing to do
         }
 
-        // Resolve scalar fields: if inbound scalar is newer use inbound,
-        // otherwise preserve local scalars by re-reading them.
         var useName = name, useStrategy = strategy, useFallback = fallbackStrategy
         var useThinking = defaultThinkingLevel, useCtx = contextLimitTokens
         var useCtxRem = contextLimitRemembered, useSort = sortOrder
         var useUpdatedAt = updatedAt, useExtras = extrasJson
         if !scalarIsNewer {
-            // Local scalars win; re-read them.
             var s2: OpaquePointer?
             if sqlite3_prepare_v2(db, "SELECT name, strategy, fallback_strategy, default_thinking_level, context_limit_tokens, context_limit_remembered, sort_order, updated_at, extras_json FROM provider_model_groups WHERE id = ?", -1, &s2, nil) == SQLITE_OK {
                 sqlite3_bind_text(s2, 1, id, -1, Self.SQLITE_TRANSIENT)
@@ -1301,9 +1043,7 @@ actor ProviderConfigDB {
         return true
     }
 
-    /// Delete a row by id. Used by V3 deletionApplier paths. Cascading FK
-    /// on provider_model_entries.provider_instance_id removes dependent
-    /// entries when an instance is deleted.
+    /// Delete a row by id.
     func deleteInstanceRow(id: String) {
         guard let db else { return }
         var stmt: OpaquePointer?
@@ -1450,8 +1190,8 @@ actor ProviderConfigDB {
         sqlite3_step(stmt)
     }
 
-    /// [T-provider-entry-composite-key] Persist the legacyUuid→compositeKey map
-    /// (JSON) into provider_local_kv so deferred normalization survives restarts.
+    /// Persist the legacyUuid→compositeKey map (JSON) into provider_local_kv so deferred normalization
+    /// survives restarts.
     func setLegacyUuidMapKV(_ json: String) {
         setLocalKVRow("legacyUuidMap", value: json)
     }
@@ -1528,11 +1268,7 @@ actor ProviderConfigDB {
         return result
     }
 
-    /// [T-icloud-agentloop-wipe] Row count of the local-only agent-loop table.
-    /// Returns 0 when the table is missing or unreadable — callers use this
-    /// only to decide whether an empty inbound list would DESTROY something, so
-    /// failing to 0 is the safe direction (it just skips the preserve guard and
-    /// behaves as before).
+    /// Row count of the local-only agent-loop table.
     private func agentLoopRowCount() -> Int {
         guard let db else { return 0 }
         var stmt: OpaquePointer?
@@ -1542,14 +1278,7 @@ actor ProviderConfigDB {
         return Int(sqlite3_column_int(stmt, 0))
     }
 
-    /// [T-icloud-agentloop-wipe] Idempotent creation backstop.
-    ///
-    /// `provider_agent_loop_ids` was only ever created inside the `if current < 1`
-    /// migration block, with no `ensure…` counterpart — the exact shape of the
-    /// documented add-column trap in this file, where a table that exists only
-    /// in a version-gated branch goes missing on a DB that skipped that branch
-    /// and every read/write against it then fails silently. Called on open so
-    /// the table is guaranteed present regardless of migration history.
+    /// Idempotent creation backstop.
     static func ensureAgentLoopTable(db: OpaquePointer) {
         exec(db: db, """
             CREATE TABLE IF NOT EXISTS provider_agent_loop_ids (
@@ -1561,29 +1290,7 @@ actor ProviderConfigDB {
         """)
     }
 
-    /// [T-thinking-rules-phase2] User-authored thinking rules, one row per rule.
-    ///
-    /// A SEPARATE TABLE rather than a column on `provider_instances`, for three reasons:
-    ///   1. It is a one-to-many relation with an explicit order — exactly what the other
-    ///      ordered local-only state (`provider_agent_loop_ids`) already models this way.
-    ///   2. `bulkReplace` DELETEs the seven config tables and rewrites them from an
-    ///      inbound sync payload. This table is deliberately NOT in that list, so a
-    ///      provider-config sync from another device cannot wipe rules the peer's build
-    ///      does not know about — the failure mode that erased agent-loop selections in
-    ///      Psyche#98 and cost days to characterise.
-    ///   3. Adding a column would have to be written into BOTH the `CREATE TABLE` DDL and
-    ///      an idempotent ensure*, and forgetting either half is precisely how
-    ///      `custom_user_agent` made every provider vanish. A new table has one
-    ///      creation site and no such asymmetry.
-    ///
-    /// Called unconditionally on every open, BEFORE the version-gated early return, for
-    /// the same reason the three ensures above it are: a DB already at the current
-    /// user_version would otherwise skip creation entirely and every read/write against
-    /// this table would fail silently.
-    ///
-    /// `wire_format_json` stores the encoded `ThinkingWireFormat`; keeping it as JSON
-    /// rather than exploding it into typed columns means adding a wire-format case later
-    /// is a pure code change with no migration.
+    /// User-authored thinking rules, one row per rule.
     static func ensureThinkingRulesTable(db: OpaquePointer) {
         exec(db: db, """
             CREATE TABLE IF NOT EXISTS provider_thinking_rules (
@@ -1601,25 +1308,13 @@ actor ProviderConfigDB {
                 updated_at        REAL NOT NULL DEFAULT 0
             )
         """)
-        // Ordered reads are the hot path (every request resolves rules for one instance).
         exec(db: db, """
             CREATE INDEX IF NOT EXISTS idx_thinking_rules_instance
             ON provider_thinking_rules (instance_id, sort_order)
         """)
     }
 
-    /// [T-icloud-agentloop-wipe] Returns nil when the READ ITSELF failed, and
-    /// `[]` only for a successful scan that found no rows.
-    ///
-    /// This distinction is load-bearing. `provider_agent_loop_ids` is local-only
-    /// state, but every inbound V3 provider record triggers a whole-config
-    /// replace (`dumpProviderConfig` → `applyMergedConfigFromSync` →
-    /// `bulkReplace`), and `bulkReplace` DELETEs this table before rewriting it
-    /// from `config.agentLoopModelEntryIds`. When this function swallowed a
-    /// prepare failure as `[]`, that empty list round-tripped into the DELETE
-    /// and silently erased the user's agent-loop selection — indistinguishable
-    /// from "the user really had none". Callers now preserve their in-memory
-    /// state on nil instead. (Psyche#98 defect 2.)
+    /// Returns nil when the READ ITSELF failed, and `[]` only for a successful scan that found no rows.
     private func loadAgentLoopIds(kind: String) -> [String]? {
         guard let db else {
             logger.error("[AgentLoopIds] read FAILED (db not open) kind=\(kind) — preserving in-memory state")
@@ -1671,8 +1366,7 @@ actor ProviderConfigDB {
         return String(data: data, encoding: .utf8) ?? "{}"
     }
 
-    /// Convenience: counts across the four sync-domain tables. Helpful for
-    /// debug RPC + post-migration sanity checks.
+    /// Convenience: counts across the four sync-domain tables.
     func counts() -> (instances: Int, entries: Int, groups: Int) {
         guard let db else { return (0, 0, 0) }
         func one(_ sql: String) -> Int {

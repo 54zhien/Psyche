@@ -1,13 +1,7 @@
-// Tests for [T-offload-readback-loop] — GH#343. Content the offloader wrote,
-// fetched back by file_read, must not be offloaded again.
 //
-// Reproduced on an iPhone 11 before the fix: context oscillated
-// 123K→108K→124K→109K chars over four rounds while the number of full payloads
-// in context stayed at 6, one new offload file per lap and no net progress.
+//  OffloadReadbackLoopTests.swift
+//  Psyche
 //
-// Standalone (`swift OffloadReadbackLoopTests.swift`) like its neighbours:
-// deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
-// simulator and an XCTest bundle has nowhere to run.
 
 import Foundation
 
@@ -46,7 +40,7 @@ struct ScanResult {
     var skippedTooSmall = 0
 }
 
-/// Mirrors PATH A — the history candidate scanner, post-fix ordering.
+/// Mirrors PATH A - the history candidate scanner, post-fix ordering.
 func scan(_ parts: [Part]) -> ScanResult {
     var r = ScanResult()
     for (i, p) in parts.enumerated() {
@@ -58,27 +52,23 @@ func scan(_ parts: [Part]) -> ScanResult {
     return r
 }
 
-/// Mirrors PATH B — the >15K truncation branch. Returns whether a NEW file
-/// would be written.
+/// Mirrors PATH B - the >15K truncation branch.
 func wouldWriteCopy(outputChars: Int, isOffloadReadback: Bool, cap: Int = 15_000) -> Bool {
     guard outputChars > cap else { return false }
     return !isOffloadReadback
 }
 
-let big = String(repeating: "MOCK-BIG-PAYLOAD line xxxxxxxx\n", count: 800)   // ~24K chars
+let big = String(repeating: "MOCK-BIG-PAYLOAD line xxxxxxxx\n", count: 800)
 
 print("\n[1] The path predicate")
 do {
     check("linux offload path", isOffloadStorePath("/var/psyche/offloads/tools/file_read_c-1.txt"))
     check("psyche:// offload path", isOffloadStorePath("psyche://offloads/file_read_x.txt"))
     check("surrounding whitespace tolerated", isOffloadStorePath("  /var/psyche/offloads/a.txt "))
-    // Deliberately narrower than isPersistentPsychePath: these are real sources
-    // whose large results SHOULD still be offloadable.
     check("workspace is NOT an offload path", isOffloadStorePath("/var/psyche/workspace/notes.md"), false)
     check("browser is NOT an offload path", isOffloadStorePath("/var/psyche/browser/s/shot.jpg"), false)
     check("attachments is NOT an offload path", isOffloadStorePath("/var/psyche/attachments/a.png"), false)
     check("/tmp is NOT an offload path", isOffloadStorePath("/tmp/gh343_big.txt"), false)
-    // A path merely CONTAINING the word must not match.
     check("a lookalike path does not match", isOffloadStorePath("/var/psyche/workspace/offloads/x"), false)
 }
 
@@ -88,13 +78,10 @@ do {
           tagFor(tool: "file_read", args: ["path": "/var/psyche/offloads/tools/a.txt"]))
     check("file_read of a normal file is not",
           tagFor(tool: "file_read", args: ["path": "/tmp/gh343_big.txt"]), false)
-    // Other tools reaching that directory produce genuinely new output.
     check("shell_execute is never tagged",
           tagFor(tool: "shell_execute", args: ["path": "/var/psyche/offloads/a.txt"]), false)
     check("a missing path argument is not tagged",
           tagFor(tool: "file_read", args: [:]), false)
-    // The content itself carries file_read's own header and the original
-    // payload — the very thing a prefix check cannot tell apart.
     let readback = Part(content: "[/var/psyche/offloads/tools/a.txt | 15220 bytes | 258 lines]\n" + big,
                         isOffloadReadback: true)
     check("read-back content does NOT start with the stub marker",
@@ -107,7 +94,7 @@ do {
     let parts = [
         Part(content: "[CONTEXT OFFLOADED] Content (~4406 tokens) saved to: /var/psyche/offloads/tools/a.txt"),
         Part(content: "[/var/psyche/offloads/tools/a.txt | …]\n" + big, isOffloadReadback: true),
-        Part(content: big),                    // genuine new material
+        Part(content: big),
         Part(content: "ok"),                   // too small
     ]
     let r = scan(parts)
@@ -116,8 +103,6 @@ do {
     checkEq("the read-back has its OWN counter", r.skippedOffloadReadback, 1)
     checkEq("small parts still counted separately", r.skippedTooSmall, 1)
 
-    // The pre-fix behaviour, for contrast: without the flag the read-back
-    // becomes a candidate and the loop starts.
     var unflagged = parts
     unflagged[1].isOffloadReadback = false
     let before = scan(unflagged)
@@ -140,20 +125,15 @@ do {
 
 print("\n[5] The loop terminates")
 do {
-    // Simulate the observed cycle: each lap the model reads the newest stub.
-    // Pre-fix, every lap appends a candidate and writes a file. Post-fix the
-    // read-back is inert, so the count stops growing.
     func lapsUntilStable(fixed: Bool, laps: Int = 6) -> Int {
-        var parts = [Part(content: big)]          // the original large result
+        var parts = [Part(content: big)]
         var filesWritten = 0
         for _ in 0..<laps {
             let r = scan(parts)
             for _ in r.candidates { filesWritten += 1 }
-            // Everything offloaded becomes a stub…
             parts = r.candidates.map { _ in
                 Part(content: "[CONTEXT OFFLOADED] Content saved to: /var/psyche/offloads/tools/x.txt")
             } + parts.filter { $0.isOffloadReadback || $0.content.count <= 500 }
-            // …and the model reads the newest one back.
             parts.append(Part(content: "[/var/psyche/offloads/tools/x.txt | …]\n" + big,
                               isOffloadReadback: fixed))
         }
@@ -192,7 +172,6 @@ if agentProv.isEmpty || offl.isEmpty { print("  ⏭  sources not readable") } el
     check("the tag is derived from the file_read ARGUMENT",
           conc.contains("guard tu.name == \"file_read\",")
           && conc.contains("return AIChatViewModel.isOffloadStorePath(path)"))
-    // PATH A
     check("the scanner skips a tagged part",
           offl.contains("if isReadback {") && offl.contains("skippedOffloadReadback += 1"))
     check("…before the prefix test, not after",
@@ -200,14 +179,12 @@ if agentProv.isEmpty || offl.isEmpty { print("  ⏭  sources not readable") } el
           < offl.range(of: "skippedAlreadyOffloaded += 1")!.lowerBound)
     check("the counter is in the log line",
           offl.contains("\\(skippedOffloadReadback) offload readback"))
-    // PATH B
     check("the truncation branch is gated on the tag",
           conc.contains("} else if toolOutput.count > maxToolResultLength && isOffloadReadback {"))
     check("…and writes no file in that branch",
           !conc.range(of: "&& isOffloadReadback {").map {
               String(conc[$0.upperBound...]).prefix(700).contains("offloadToolOutput(")
           }!)
-    // The flag must survive every part rebuild, or a reminder launders it.
     checkEq("every rebuild site carries the flag forward",
             (pers + budget + offl).components(separatedBy: "isOffloadReadback: isReadback").count - 1, 4)
 }

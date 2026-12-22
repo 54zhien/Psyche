@@ -24,73 +24,38 @@ final class BrowserTabPool: ObservableObject {
     struct Tab: Identifiable {
         let id: Int
         let manager: BrowserUseManager
-        /// True while a browser action is executing on this tab AND through a
-        /// 15-second grace window after it completes. Implicit-tab requests
-        /// (input.tabId == nil) skip a tab that's `inUse` — fanning out to a
-        /// fresh tab when capacity allows — so back-to-back navigates can't
-        /// land on tab 0 mid-load and stomp each other. The grace is re-armed
-        /// by every subsequent action against this same tab (typically via
-        /// explicit tab_id), so the agent's own follow-up reads/scrolls stay
-        /// on its tab while another agent's fresh `navigate` fans out.
-        /// [T-browser-implicit-tab-inuse-until-load-ios]
+        /// True while a browser action is executing on this tab AND through a 15-second grace window after it
+        /// completes.
         var inUse: Bool = false
-        /// Outstanding Task that will flip `inUse` back to false at the end of
-        /// the current grace window. Each new completion cancels the previous
-        /// task and arms a fresh 15-second timer.
+        /// Outstanding Task that will flip `inUse` back to false at the end of the current grace window.
         var graceExpiryTask: Task<Void, Never>? = nil
         /// When this tab was last actively used (action executed or released).
         var lastActivityDate: Date = Date()
     }
 
-    /// Grace window kept after each action completes — see `Tab.inUse`.
-    /// Matches the user's spec for #594 ("15s grace, re-armed on every action").
+    /// Grace window kept after each action completes - see `Tab.inUse`.
     static let postActionGraceSeconds: TimeInterval = 15
 
     /// URLs saved from evicted tabs, keyed by tab ID, for restoration on next use.
     private var savedURLs: [Int: String] = [:]
 
-    /// Tab IDs that the registry preempted while still inUse. Each entry
-    /// fires one "tab was reclaimed, please retry" error on the next
-    /// `execute(action:)` for that tab and is then cleared. The agent's
-    /// retry will go through `acquireTab` again, restoring the URL.
+    /// Tab IDs that the registry preempted while still inUse.
     private var preemptedTabIds: Set<Int> = []
 
     // MARK: - Per-tab serialization (T-browser-use-per-tab-serial-ios)
 
-    /// Tail of each tab id's serial chain. Concurrent tool execution (TaskGroup)
-    /// can call `execute(action:)` for the SAME tab id at the same time; the
-    /// pool is @MainActor but each call `await`s `manager.execute`, releasing the
-    /// actor and letting a sibling operate the same WKWebView mid-flight — the
-    /// two stomp on each other (the "9to5Mac" red tool error). We serialize per
-    /// tab id: an operation awaits the previous one for that tab before touching
-    /// the manager. Different tab ids keep independent chains and stay parallel.
-    /// Each tail is tagged with a monotonic token so the tail-cleanup compares by
-    /// value (Task is a struct — no identity `===`).
+    /// Tail of each tab id's serial chain.
     private var tabSerialChains: [Int: (token: UInt64, task: Task<Void, Never>)] = [:]
     private var nextSerialToken: UInt64 = 0
 
-    /// [T-browser-cli-timeout-reclaim] Psyche#245. The action currently
-    /// holding each tab's serial slot, as a trigger that ends its
-    /// `withDeadOnTimeout` race early. Firing it runs the ordinary dead-tab
-    /// path — op task cancelled, tab rebuilt, slot released by the caller's
-    /// `defer` — so an external caller (the CLI giving up at 90s) reclaims the
-    /// tab without waiting out the 300s ceiling. Tagged with a token so a
-    /// finished action only removes its own entry.
+    /// Psyche#245.
     private var inFlightAborts: [Int: (token: UInt64, abort: () -> Void)] = [:]
 
-    /// Max time a browser_use call waits to acquire a tab id's serial slot, i.e.
-    /// for the in-flight operation on that SAME tab to finish. This is the
-    /// LOCK-WAIT timeout ONLY — it is deliberately separate from the per-action
-    /// browser timeout (which is unchanged and applies AFTER the slot is held).
-    /// Down from 60 s: with per-agent tab ownership the only thing that can
-    /// be ahead in a tab's queue is the same caller's previous action.
+    /// Max time a browser_use call waits to acquire a tab id's serial slot, i.e. for the in-flight
+    /// operation on that same tab to finish.
     private static let serialWaitTimeout: TimeInterval = 20
 
     @Published var tabs: [Tab] = []
-    // [T-p2-shared-workspace] One pool can now serve a parent agent and its
-    // helpers. Each agent (`owner` = its session id) keeps its own default
-    // tab, so an implicit-tab action from one agent never lands on the tab
-    // the other is driving; explicit `tab_id` still reaches any tab.
     /// tab id → owner session id (the agent that opened / last drove it).
     private(set) var tabOwner: [Int: String] = [:]
     /// owner session id → the tab it acted on most recently.
@@ -98,22 +63,14 @@ final class BrowserTabPool: ObservableObject {
 
     /// The tab an implicit-tab action from `owner` should default to.
     // MARK: Ownership (T-browser-agent-isolation)
-    //
-    // One pool is shared by a chat and every agent it delegates to. Tabs are
-    // tagged with the session id that created them; the chat itself and a
-    // human taking over (`owner == nil`) may use any tab, an AGENT may only
-    // use its own. Agents get a small quota, never see other owners' tabs in
-    // list_tabs, never move the chat's selected tab, and give their tabs back
-    // when their job ends. This is what stops three parallel research agents
-    // from navigating each other's pages away (seen on device 2026-09-04).
 
     /// Tabs an agent may open at once; the chat itself keeps `maxTabs`.
     static let agentTabQuota = 2
-    /// Absolute pool ceiling while agents run (the registry's global cap and
-    /// memory-pressure reclaim still apply on top).
+    /// Absolute pool ceiling while agents run (the registry's global cap and memory-pressure reclaim still
+    /// apply on top).
     static let maxTabsWithAgents = 6
 
-    /// The chat that owns this pool, or a human (nil) — full access.
+    /// The chat that owns this pool, or a human (nil) - full access.
     private func isPrivileged(_ owner: String?) -> Bool {
         owner == nil || owner == sessionId
     }
@@ -141,9 +98,7 @@ final class BrowserTabPool: ObservableObject {
         return .error("Tab \(tabId) belongs to another agent or to the main chat and cannot be used from here — \(hint). list_tabs shows only your tabs.")
     }
 
-    /// Close every tab an agent owns and forget its bookkeeping. Called when
-    /// the agent's job ends so the slots go back to the chat and to other
-    /// agents. Idempotent.
+    /// Close every tab an agent owns and forget its bookkeeping.
     func releaseTabs(owner: String) {
         let mine = tabIds(ownedBy: owner)
         for id in mine { _ = closeTab(id: id) }
@@ -156,19 +111,14 @@ final class BrowserTabPool: ObservableObject {
         return id
     }
 
-    /// Tabs currently attributed to `owner`. Only live tabs count: a stale
-    /// entry left behind by an eviction would otherwise keep the agent at its
-    /// quota forever.
+    /// Tabs currently attributed to `owner`.
     func tabIds(ownedBy owner: String) -> [Int] {
         tabOwner.compactMap { (id, tabOwnerId) in
             (tabOwnerId == owner && tabs.contains(where: { $0.id == id })) ? id : nil
         }.sorted()
     }
 
-    /// Forget ownership bookkeeping for a tab leaving the pool (closed,
-    /// evicted, preempted or rebuilt). Without this, `tabIds(ownedBy:)` kept
-    /// returning dead ids — wedging the agent quota — and a later tab reusing
-    /// the same id could inherit a stale owner.
+    /// Forget ownership bookkeeping for a tab leaving the pool (closed, evicted, preempted or rebuilt).
     private func forgetOwnership(of id: Int) {
         tabOwner.removeValue(forKey: id)
         for (o, t) in lastTabByOwner where t == id { lastTabByOwner.removeValue(forKey: o) }
@@ -177,25 +127,16 @@ final class BrowserTabPool: ObservableObject {
     @Published var selectedTabId: Int = 0 {
         didSet { rebindLoadingObservation() }
     }
-    /// The GLOBAL default profile (Browser Settings / psyche-config), as this
-    /// pool last read it from UserDefaults. It decides what a tab is CREATED
-    /// with; it does not describe the tabs that are already open - each tab
-    /// keeps the profile it was created or last switched with, in its own
-    /// `BrowserUseManager.currentProfile`. See `syncGlobalDefaultsFromStore()`.
+    /// The GLOBAL default profile (Browser Settings / psyche-config), as this pool last read it from
+    /// UserDefaults.
     @Published var userAgentProfile: UserAgentProfile = .mobileSafari
     @Published var customUserAgentString: String = ""
 
-    /// Global custom viewport. Zero means "use the UA profile default".
-    /// Persisted across launches via UserDefaults, and like the profile above
-    /// only a default for tabs created later. Session-level overrides
-    /// live in `sessionViewportWidth`/`sessionViewportHeight`.
+    /// Global custom viewport.
     @Published var customViewportWidth: Int = 0
     @Published var customViewportHeight: Int = 0
 
     /// Per-session viewport override set via the `set_viewport` action.
-    /// When both > 0 these shadow the global custom viewport. Persisted in
-    /// the session tabs file, not UserDefaults, and cleared by
-    /// `set_viewport --reset`.
     @Published private(set) var sessionViewportWidth: Int = 0
     @Published private(set) var sessionViewportHeight: Int = 0
 
@@ -207,7 +148,7 @@ final class BrowserTabPool: ObservableObject {
     private static let viewportWidthKey = "BrowserCustomViewportWidth"
     private static let viewportHeightKey = "BrowserCustomViewportHeight"
 
-    /// Session ID for disk persistence. Set by AIChatViewModel.
+    /// Session ID for disk persistence.
     var sessionId: String? {
         didSet {
             if let sessionId, sessionId != oldValue {
@@ -233,20 +174,13 @@ final class BrowserTabPool: ObservableObject {
         tabs.first { $0.id == selectedTabId }?.manager
     }
 
-    /// True when any tab is mid-navigation — used by the per-tool-call stop
-    /// button to decide whether there's a browser load worth cancelling.
-    /// [T-ios-browser-tool-stop-button]
+    /// True when any tab is mid-navigation - used by the per-tool-call stop button to decide whether there
+    /// is a browser load worth cancelling.
     var hasLoadingTab: Bool {
         tabs.contains { $0.manager.isLoading }
     }
 
-    /// Stop in-flight page loads on EVERY tab. A hung `navigate` awaits the
-    /// manager's navigationContinuation, which `stopLoading()` resolves (WebKit
-    /// fires didFailProvisionalNavigation/cancelled), so the awaited
-    /// `execute(action:)` returns and the tool call completes. Mirrors the
-    /// "one stop tap cancels every in-flight shell" semantics for the browser
-    /// side. Returns the number of tabs that were actually loading.
-    /// [T-ios-browser-tool-stop-button]
+    /// Stop in-flight page loads on every tab.
     @discardableResult
     func stopAllLoading() -> Int {
         var stopped = 0
@@ -258,8 +192,6 @@ final class BrowserTabPool: ObservableObject {
     }
 
     init() {
-        // Restore the persisted UA preference and global custom viewport
-        // (0 = not set → fall back to UA).
         syncGlobalDefaultsFromStore()
         startIdleTimer()
         BrowserTabPoolRegistry.shared.register(self)
@@ -270,9 +202,6 @@ final class BrowserTabPool: ObservableObject {
 
     deinit {
         idleTimer?.invalidate()
-        // Registry holds a weak ref and lazily compacts stale entries on
-        // every operation, so we don't need to unregister explicitly here
-        // (deinit is nonisolated; hopping to MainActor isn't safe).
     }
 
     /// Re-subscribe to the active manager's `isLoading` so `isBrowserLoading` stays in sync.
@@ -292,19 +221,13 @@ final class BrowserTabPool: ObservableObject {
 
     // MARK: - Tab Lifecycle
 
-    /// Acquire or create a tab for agent use. Returns the tab ID and marks it inUse.
+    /// Acquire or create a tab for agent use.
     func acquireTab() -> Int {
-        // If tab 0 exists and is available, use it
         if let idx = tabs.firstIndex(where: { $0.id == 0 }) {
             tabs[idx].inUse = true
             tabs[idx].lastActivityDate = Date()
             return 0
         }
-        // Otherwise create tab 0, restoring saved URL if available.
-        // Ask the registry for a global slot — may evict an idle tab in
-        // another session's pool. If denied (everyone is busy), we still
-        // create the tab: the agent needs *some* surface to act on, and
-        // failing here would surface as an unrecoverable tool error.
         BrowserTabPoolRegistry.shared.requestSlot(for: self)
         let manager = makeManager()
         let tab = Tab(id: 0, manager: manager, inUse: true)
@@ -318,9 +241,6 @@ final class BrowserTabPool: ObservableObject {
     /// Ensure tab 0 exists for UI display without marking it as agent-busy.
     func ensureTabForUI() {
         if !tabs.contains(where: { $0.id == 0 }) {
-            // Pure UI prefetch — if we're at the global cap and can't evict
-            // anyone, skip the prefetch. The user can still tap to create
-            // it via acquireTab/newTab, which prioritise creation.
             guard BrowserTabPoolRegistry.shared.requestSlot(for: self) else {
                 logger.info("Skipping UI prefetch tab — global cap reached and no idle siblings to evict")
                 return
@@ -334,7 +254,7 @@ final class BrowserTabPool: ObservableObject {
         }
     }
 
-    /// Create a new tab (up to maxTabs). Returns a result with the new tab ID or an error.
+    /// Create a new tab (up to maxTabs).
     func newTab(url: String? = nil, owner: String? = nil) -> BrowserActionResult {
         if let owner, !isPrivileged(owner) {
             let mine = tabIds(ownedBy: owner)
@@ -348,15 +268,10 @@ final class BrowserTabPool: ObservableObject {
                 ? .error("Maximum of \(ceiling) tabs reached. Close a tab first with close_tab.")
                 : .error("The browser is at its tab limit right now (\(ceiling)). Reuse one of your own tabs, or close_tab one of yours and retry.")
         }
-        // Try to make room globally. Unlike acquireTab, newTab is an
-        // explicit "open another" — falling back to "load in current tab"
-        // would be more confusing than a clear error, so refuse on denial.
         guard BrowserTabPoolRegistry.shared.requestSlot(for: self) else {
             return .error("Browser memory cap reached across all sessions (\(BrowserTabPoolRegistry.globalTabCap) tabs). Close a tab here or in another session first.")
         }
         let nextId = (tabs.map(\.id).max() ?? -1) + 1
-        // A reused id must not inherit a stale owner left behind by a tab
-        // that was evicted or preempted earlier.
         tabOwner.removeValue(forKey: nextId)
         for (o, t) in lastTabByOwner where t == nextId { lastTabByOwner.removeValue(forKey: o) }
         let manager = makeManager()
@@ -364,11 +279,6 @@ final class BrowserTabPool: ObservableObject {
         tabs.append(tab)
         selectedTabId = nextId
         if let owner { tabOwner[nextId] = owner; lastTabByOwner[owner] = nextId }
-        // If the agent supplied a URL with new_tab, load it. Previously the
-        // url was silently dropped (the tool said "Opened new tab 0" but the
-        // tab was blank) — restoreSavedURL only fires for tabs that had a
-        // persisted URL, which a brand-new tab never has.
-        // [T-ios-new-tab-url-dropped]
         let trimmedUrl = url?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let loadUrl = trimmedUrl, !loadUrl.isEmpty {
             manager.loadURL(loadUrl)
@@ -388,27 +298,20 @@ final class BrowserTabPool: ObservableObject {
             _ = newTab()
             activeManager?.loadURL(url.absoluteString)
         } else {
-            // At capacity — load in current tab
             touchActivity()
             activeManager?.loadURL(url.absoluteString)
         }
     }
 
     /// Create a new tab using a pre-built WKWebViewConfiguration (for window.open / OAuth popups).
-    /// Returns the new tab's WKWebView so the opener retains a window.opener reference.
-    /// WebKit will automatically load the navigation into the returned WKWebView.
     @discardableResult
     func openWithConfiguration(_ configuration: WKWebViewConfiguration, url: URL?) -> WKWebView? {
         guard tabs.count < Self.maxTabs else {
-            // At capacity — load in current tab instead
             if let url {
                 activeManager?.loadURL(url.absoluteString)
             }
             return nil
         }
-        // Apply the same global gate as newTab. window.open opened by JS
-        // is rare enough that returning nil (= cancel the popup) is the
-        // least-bad outcome when memory is tight.
         guard BrowserTabPoolRegistry.shared.requestSlot(for: self) else {
             logger.info("Suppressing window.open popup — global tab cap reached")
             if let url {
@@ -417,8 +320,6 @@ final class BrowserTabPool: ObservableObject {
             return nil
         }
         let nextId = (tabs.map(\.id).max() ?? -1) + 1
-        // A popup is a new tab like any other: it starts from the global
-        // default as it stands now, not from what this pool read at init.
         syncGlobalDefaultsFromStore()
         let ua = resolvedUserAgentString()
         let vp = resolvedViewportSize()
@@ -445,13 +346,11 @@ final class BrowserTabPool: ObservableObject {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else {
             return .error("No tab with id \(id)")
         }
-        // Don't save URL on explicit close — user intentionally closed it
         savedURLs.removeValue(forKey: id)
         tabs.remove(at: idx)
         forgetOwnership(of: id)
         logger.info("Closed tab \(id), remaining: \(self.tabs.count)")
 
-        // If the closed tab was selected, switch to another
         if selectedTabId == id {
             selectedTabId = tabs.first?.id ?? 0
         }
@@ -462,8 +361,6 @@ final class BrowserTabPool: ObservableObject {
 
     /// List all open tabs with their URLs and titles.
     func listTabs(owner: String? = nil) -> BrowserActionResult {
-        // An agent sees only its own tabs; the chat / a human sees everything
-        // with each agent's tabs tagged.
         let visible = isPrivileged(owner) ? tabs : tabs.filter { tabOwner[$0.id] == owner }
         if visible.isEmpty {
             return BrowserActionResult(text: isPrivileged(owner)
@@ -483,34 +380,11 @@ final class BrowserTabPool: ObservableObject {
         return BrowserActionResult(text: lines.joined(separator: "\n"))
     }
 
-    /// Acquire the serial slot for `tabId`, waiting at most `serialWaitTimeout`
-    /// for the previous operation on that tab to finish. Returns a `release`
-    /// closure on success (MUST be called when the operation completes, via
-    /// `defer`), or `nil` if the wait timed out (caller should return the
-    /// open-a-new-tab guidance error). The release is also what lets the NEXT
-    /// queued operation for this tab proceed.
-    ///
-    /// Implementation: each caller appends a gated `Task` to the tab's chain and
-    /// awaits the PREVIOUS tail (with a timeout). Its own gate is only completed
-    /// by `release`, so the next caller blocks on it. The timeout races the
-    /// predecessor await against a sleep — it does NOT cancel the predecessor's
-    /// real browser work, only this caller's willingness to keep waiting.
+    /// Acquire the serial slot for `tabId`, waiting at most `serialWaitTimeout` for the previous operation
+    /// on that tab to finish.
     private func acquireSerialSlot(tabId: Int) async -> (() -> Void)? {
         let predecessor = tabSerialChains[tabId]?.task
 
-        // Our gate: completed by `release`. The successor awaits this.
-        // We previously stored the resume closure in an IUO populated INSIDE the
-        // gate `Task { ... }` body. Under memory pressure the gate Task can be
-        // scheduled late, so `release()` would run before the IUO was assigned
-        // and crash on `nil!` (P0 SIGTRAP — 7 hits on a single iPhone 14 PM in
-        // 8 minutes, all paired with mach_vm_allocate_kernel failed kernel
-        // triage). [T-ios-browsertabpool-serialslot-nil-crash]
-        //
-        // Fix: store the gate as a one-shot box that can hold EITHER a
-        // resume closure OR a pre-arrived `release()` signal. The gate Task
-        // installs its continuation atomically; if release fired first, the
-        // continuation resumes synchronously the moment it's installed. Either
-        // ordering is safe — no IUO, no race.
         let token = nextSerialToken
         nextSerialToken &+= 1
 
@@ -519,9 +393,7 @@ final class BrowserTabPool: ObservableObject {
             private var resume: (() -> Void)?
             private var preFired = false
 
-            /// Called by `release()`. If the gate Task has already installed
-            /// its continuation, fire it; otherwise mark pre-fired so the
-            /// installer fires immediately on arrival.
+            /// Called by `release()`.
             func signal() {
                 os_unfair_lock_lock(&lock)
                 if let r = resume {
@@ -534,8 +406,7 @@ final class BrowserTabPool: ObservableObject {
                 }
             }
 
-            /// Called from the gate Task once `withCheckedContinuation` hands
-            /// it the resume closure. If release already fired, drain it now.
+            /// Called from the gate Task once `withCheckedContinuation` hands it the resume closure.
             func install(_ r: @escaping () -> Void) {
                 os_unfair_lock_lock(&lock)
                 if preFired {
@@ -560,8 +431,6 @@ final class BrowserTabPool: ObservableObject {
             guard !released else { return }
             released = true
             gateBox.signal()
-            // Clear the chain entry if we're still the tail (no one queued after
-            // us) — compare by token since Task is a struct.
             Task { @MainActor in
                 guard let self else { return }
                 if self.tabSerialChains[tabId]?.token == token {
@@ -571,11 +440,9 @@ final class BrowserTabPool: ObservableObject {
         }
 
         guard let predecessor else {
-            // No one ahead — slot is free immediately.
             return release
         }
 
-        // Wait for the predecessor, but no longer than serialWaitTimeout.
         let waited = await withTaskGroup(of: Bool.self) { group -> Bool in
             group.addTask { await predecessor.value; return true }
             group.addTask {
@@ -590,12 +457,6 @@ final class BrowserTabPool: ObservableObject {
         if waited {
             return release
         } else {
-            // Timed out waiting for the slot. Do NOT signal our own gate now:
-            // a successor that queued behind us awaits OUR gate, and firing it
-            // while the predecessor is still running would let successor and
-            // predecessor execute on the same tab at once. Hand our gate off
-            // to the predecessor instead — once it finishes, our gate fires and
-            // the successor proceeds. Return nil so this caller bails.
             logger.warning("[SerialDiag] tab \(tabId): serial-wait timed out after \(Int(Self.serialWaitTimeout))s — chaining own gate behind predecessor, returning open-new-tab guidance")
             released = true
             Task { @MainActor [weak self] in
@@ -611,29 +472,6 @@ final class BrowserTabPool: ObservableObject {
     }
 
     /// Execute a browser action on the specified tab (or default tab 0).
-    ///
-    /// `singleTab` (T-browser-executejs-stale-context-ios): when true, the
-    /// implicit-tab fan-out below is bypassed and an action with no explicit
-    /// `tab_id` always targets `selectedTabId` (the current / most-recently
-    /// navigated tab), even while that tab is inside its inUse post-action
-    /// grace window. This is the `psyche-browser-use` CLI path: a human/script
-    /// drives a SERIAL sequence (navigate → execute_js → navigate → …) and
-    /// expects "read the page I just navigated to", so spreading the read
-    /// across fan-out tabs (which the grace-based fan-out does, to keep the
-    /// agent's CONCURRENT navigates from stomping each other) is wrong here.
-    /// The per-tab serial slot below is still honoured, so concurrent calls
-    /// on the same tab stay safe. Explicit `--tab-id` still routes normally.
-    /// The agent tool path leaves this false → fan-out behaviour unchanged.
-    /// [BrowserToolDiag] Resource/lifecycle tracing wrapper for the
-    /// backgrounded-hang investigation (a browser action was observed not
-    /// returning for ~287 minutes). This is the single chokepoint every browser
-    /// action passes through, so instrumenting it covers the whole tool surface.
-    ///
-    /// The real body lives in `executeInner`. Wrapping rather than sprinkling
-    /// `defer`s inside it is deliberate: `executeInner` has a dozen early
-    /// `return`s plus a `throw` path, and a wrapper cannot be escaped by a
-    /// future one — whereas an in-body flag would silently mis-report the day
-    /// someone adds another `return`.
     func execute(
         action input: BrowserActionInput,
         singleTab: Bool = false,
@@ -649,9 +487,6 @@ final class BrowserTabPool: ObservableObject {
             BrowserResourceMonitor.shared.actionDidFinish(
                 diagId,
                 success: result.success,
-                // A failed action carries its reason in `text` — worth keeping,
-                // since a background-suspension failure will read differently
-                // from an ordinary page error.
                 error: result.success ? nil : result.text
             )
             return result
@@ -671,16 +506,11 @@ final class BrowserTabPool: ObservableObject {
         owner: String?
     ) async throws -> BrowserActionResult {
         let poolStart = CFAbsoluteTimeGetCurrent()
-        // The tab an implicit (no tab_id) action from this agent falls back to.
         let implicitDefault = preferredTab(for: owner) ?? selectedTabId
         logger.info("[PoolTiming] enter action=\(input.action.rawValue) tab_id=\(input.tabId.map(String.init) ?? "nil") singleTab=\(singleTab)")
 
-        // Handle tab management actions
         switch input.action {
         case .newTab:
-            // Pass input.url through so the new tab actually loads it — Android
-            // already does this (BrowserTabPool.kt NEW_TAB branch).
-            // [T-ios-new-tab-url-dropped]
             return newTab(url: input.url, owner: owner)
         case .closeTab:
             let tabId = input.tabId ?? implicitDefault
@@ -692,9 +522,6 @@ final class BrowserTabPool: ObservableObject {
             break
         }
 
-        // set_user_agent with a missing or unknown profile is an error, said
-        // before any tab is picked or created. It used to fall back to mobile
-        // Safari silently, so `user_agent: "desktop"` switched to MOBILE.
         if input.action == .setUserAgent, input.userAgent == nil {
             return .error(UserAgentProfile.invalidArgumentMessage(raw: input.userAgentRaw))
         }
@@ -712,21 +539,8 @@ final class BrowserTabPool: ObservableObject {
         // (T-browser-use-per-tab-serial-ios — user's "should create two tabs, not
         // deadlock"). Only same explicit tab_id gets serialized below.
         let explicitTabId = input.tabId != nil
-        // [T-ios-browser-readaction-tabid-monotonic-leak] Only *open-page*
-        // actions (navigate) may fan out / create a fresh tab. Every other
-        // action — read (get_readable, screenshot, get_text, get_page_info,
-        // find_elements, get_backbone, get_cookies), exec (execute_js), and
-        // operate (click, type, scroll, hover, …) — must run on an EXISTING
-        // tab: the explicit tab_id if given, else the current / most-recently
-        // active tab. Without this, a read action issued right after a
-        // navigate saw tab 0 still `inUse` inside its 15s post-action grace,
-        // found "no free tab", and fanned out to a blank new tab (the
-        // monotonic 0→1→2 leak that returned empty text / blank screenshots).
         let isOpenPageAction = (input.action == .navigate)
         let targetId: Int
-        // Set when an implicit navigate REUSES an idle tab that held a different
-        // page — surfaced in the result so the model isn't left thinking the tab
-        // still shows its old site. [T-browser-tab-reuse-silent-switch]
         var reusedTabSwitch: (tabId: Int, oldURL: String)? = nil
         if let requestedId = input.tabId, tabs.contains(where: { $0.id == requestedId }) {
             if let owner, !mayUse(tabId: requestedId, owner: owner) {
@@ -734,19 +548,11 @@ final class BrowserTabPool: ObservableObject {
             }
             targetId = requestedId
         } else if let requestedId = input.tabId, !tabs.isEmpty || requestedId != 0 {
-            // An explicit tab_id that matches no open tab must not silently
-            // fall back to the default/selected tab: that skipped `mayUse` and
-            // let an agent drive (and re-own) the main chat's tab. (With no
-            // tabs open at all, `tab_id: 0` still goes through
-            // ensureDefaultTab() below, as before.)
             if preemptedTabIds.remove(requestedId) != nil {
                 return .error("Browser tab \(requestedId) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
             }
             return .error("No tab with id \(requestedId). Use list_tabs to see open tabs.")
         } else if let owner, !isPrivileged(owner), !explicitTabId {
-            // An agent's implicit target: its own last tab, else a free tab it
-            // owns, else a fresh tab within its quota — NEVER the chat's
-            // selected tab or another agent's.
             if let own = preferredTab(for: owner), mayUse(tabId: own, owner: owner) {
                 targetId = own
             } else if let free = tabs.first(where: { !$0.inUse && tabOwner[$0.id] == owner }) {
@@ -757,11 +563,6 @@ final class BrowserTabPool: ObservableObject {
                 targetId = id
             }
         } else if !isOpenPageAction {
-            // Read / exec / operate action without a valid explicit tab_id:
-            // follow the current tab (selectedTabId) when it exists; otherwise
-            // open the default tab. NEVER fan out to a fresh blank tab and
-            // never block on a serial slot to acquire one — just target the
-            // tab the agent is already looking at.
             let probe = input.tabId ?? implicitDefault
             if preemptedTabIds.remove(probe) != nil {
                 return .error("Browser tab \(probe) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
@@ -770,46 +571,19 @@ final class BrowserTabPool: ObservableObject {
                 ? implicitDefault
                 : ensureDefaultTab()
         } else {
-            // Before creating a default tab, surface a one-shot preempt
-            // notice if the requested-or-default id was just reclaimed.
-            // The agent's retry of this same action will sail through.
             let probe = input.tabId ?? 0
             if preemptedTabIds.remove(probe) != nil {
                 return .error("Browser tab \(probe) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
             }
-            // Implicit-tab content action: per spec [T-browser-implicit-tab-inuse-until-load-ios]
-            // NEVER dispatch onto a tab that's still inUse (action in flight OR
-            // within the 15s post-action grace). Otherwise back-to-back
-            // navigates land on tab 0 and stomp each other's URLs. Try:
-            //   1. Pick any existing tab whose `inUse=false` (prefers reuse).
-            //   2. Otherwise, if capacity remains, fan out to a fresh tab.
-            //   3. Otherwise, fall back to ensureDefaultTab() — at full
-            //      capacity with everything busy, the agent will hit the
-            //      serial-slot wait below or return a busy hint.
             if singleTab {
-                // CLI single-tab mode: never fan out. Stick to the current /
-                // most-recently navigated tab so a serial navigate → read
-                // sequence reads the page it just loaded. ensureDefaultTab()
-                // already returns selectedTabId when that tab exists, and
-                // creates tab 0 (selecting it) when the pool is empty.
                 targetId = tabs.contains(where: { $0.id == implicitDefault })
                     ? implicitDefault
                     : ensureDefaultTab()
             } else if !explicitTabId {
-                // [T-p2-shared-workspace] Only reuse a tab that is free AND
-                // either unowned or this agent's own: the parent's idle tab
-                // must not be navigated away by a helper's implicit open
-                // (device run 20:57 clobbered example.com with wikipedia).
                 if let freeTab = tabs.first(where: { t in
                     !t.inUse && (owner == nil || tabOwner[t.id] == nil || tabOwner[t.id] == owner)
                 }) {
                     targetId = freeTab.id
-                    // [T-browser-tab-reuse-silent-switch] We're about to REUSE an
-                    // idle tab that already holds a page (not a blank fresh tab)
-                    // for a new navigate. Its id stays the same but its content is
-                    // about to change out from under any earlier task that still
-                    // thinks "tab N == the old site". Capture the old URL so the
-                    // navigate result can tell the model the tab was repurposed.
                     let oldURL = freeTab.manager.currentURL
                     if !oldURL.isEmpty, oldURL != "about:blank",
                        let newURL = input.url, oldURL != newURL {
@@ -830,9 +604,6 @@ final class BrowserTabPool: ObservableObject {
                 targetId = ensureDefaultTab()
             }
         }
-        // Final ownership gate: a non-privileged agent may only act on a tab it
-        // owns or on an unowned tab (which it then claims below) — never on
-        // another agent's or the main chat's tab, whatever path picked it.
         if let owner, !isPrivileged(owner), let tabOwnerId = tabOwner[targetId], tabOwnerId != owner {
             return notYourTabError(targetId, owner: owner)
         }
@@ -846,11 +617,6 @@ final class BrowserTabPool: ObservableObject {
         let tabResolvedMs = Int((CFAbsoluteTimeGetCurrent() - poolStart) * 1000)
         logger.info("[PoolTiming] tab_resolved elapsed=\(tabResolvedMs)ms targetId=\(targetId) action=\(input.action.rawValue)")
 
-        // Mark in use, touch activity, and select for UI. inUse stays true
-        // through the post-action grace window — `armPostActionGrace` cancels
-        // any previous timer for this tab and arms a fresh 15s one. That
-        // window is what blocks back-to-back implicit-tab navigates from
-        // stomping each other on tab 0 (T-browser-implicit-tab-inuse-until-load-ios).
         tabs[idx].inUse = true
         tabs[idx].graceExpiryTask?.cancel()
         tabs[idx].graceExpiryTask = nil
@@ -867,7 +633,6 @@ final class BrowserTabPool: ObservableObject {
             }
         }
 
-        // Session-scoped viewport override. --reset clears, otherwise set.
         if input.action == .setViewport {
             if input.viewportReset == true {
                 resetSessionViewport()
@@ -886,11 +651,6 @@ final class BrowserTabPool: ObservableObject {
             )
         }
 
-        // [T-browser-use-per-tab-serial-ios] Serialize per tab id. Acquire the
-        // tab's serial slot, waiting at most serialWaitTimeout (60s) for any
-        // in-flight op on this SAME tab. On timeout, tell the model to open a
-        // fresh tab instead of contending. This wait is independent of the
-        // per-action browser timeout below (manager.execute), which is unchanged.
         let serialWaitStart = CFAbsoluteTimeGetCurrent()
         guard let releaseSerialSlot = await acquireSerialSlot(tabId: targetId) else {
             let serialWaitMs = Int((CFAbsoluteTimeGetCurrent() - serialWaitStart) * 1000)
@@ -903,21 +663,12 @@ final class BrowserTabPool: ObservableObject {
         }
         defer { releaseSerialSlot() }
 
-        // Re-resolve the tab by id — `idx` was computed before the serial-slot
-        // await, during which the tabs array may have changed (idle reclaim,
-        // close, registry preempt). Indexing the stale `idx` could trap.
         guard let liveIdx = tabs.firstIndex(where: { $0.id == targetId }) else {
             return .error("No tab with id \(targetId). Use list_tabs to see open tabs.")
         }
 
-        // Delegate to the tab's BrowserUseManager.
-        // Capture the manager reference before await — the tabs array may mutate
-        // (e.g. closeTab / idle reclaim / registry preempt) while we're suspended.
         let manager = tabs[liveIdx].manager
 
-        // set_user_agent switches THIS tab and nothing else. Done here, inside
-        // the tab's serial slot, so the WebView is not swapped under another
-        // action that is still running on the same tab.
         if input.action == .setUserAgent, let profile = input.userAgent {
             return setUserAgent(profile, onTab: targetId, manager: manager)
         }
@@ -925,15 +676,6 @@ final class BrowserTabPool: ObservableObject {
         logger.info("[PoolTiming] manager_execute_start elapsed=\(Int((managerStart - poolStart) * 1000))ms tab=\(targetId) action=\(input.action.rawValue)")
         let result: BrowserActionResult
         do {
-            // [T-browser-bg-stuck-diag] Hard wall-clock ceiling on a single
-            // browser action. Beyond this the tab is considered DEAD, not slow:
-            // on-device testing proved a WebContent process whose JS main thread
-            // is pinned cannot be recovered by stopLoading / reload / loadBlank
-            // (those messages queue behind the wedged thread and never run) — the
-            // ONLY recovery is to drop the whole WKWebView and open a fresh tab
-            // (a new tab gets its own WebContent process, verified responsive in
-            // ~3ms). So on timeout we do exactly that and hand the model the new
-            // tab id plus the reason, letting it decide whether to retry there.
             var r = try await withDeadOnTimeout(
                 targetId: targetId,
                 action: input.action.rawValue,
@@ -943,10 +685,6 @@ final class BrowserTabPool: ObservableObject {
             }
             let managerMs = Int((CFAbsoluteTimeGetCurrent() - managerStart) * 1000)
             logger.info("[PoolTiming] manager_execute_done elapsed=\(managerMs)ms tab=\(targetId) action=\(input.action.rawValue)")
-            // If the registry preempted this tab while we were awaiting,
-            // surface the friendly retry hint instead of whatever WebKit
-            // produced as the final state. Consume the flag so the agent's
-            // retry sails through.
             if preemptedTabIds.remove(targetId) != nil {
                 return .error("Browser tab \(targetId) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
             }
@@ -954,45 +692,15 @@ final class BrowserTabPool: ObservableObject {
             if !pageURL.isEmpty {
                 r.pageURL = pageURL
             }
-            // Stamp the verified targetId — NOT selectedTabId or anything else
-            // the manager might infer from global state — onto both the
-            // structured result and the human-readable text. Fan-out paths can
-            // mutate selectedTabId mid-flight, so only `targetId` (computed at
-            // dispatch time) is guaranteed to identify the tab this action
-            // actually ran on. [T-ios-browser-result-tab-id]
-            // [T-browser-tab-reuse-silent-switch] If this navigate repurposed an
-            // idle tab that had a different page, prepend an explicit heads-up so
-            // the model updates its mental model (tab N is now this URL, no longer
-            // the old one) rather than operating on stale assumptions.
             if let sw = reusedTabSwitch, sw.tabId == targetId, r.success {
                 r.text = "[Note] Reused existing tab \(targetId): it previously showed \(sw.oldURL) and has now been navigated to the new URL. Any earlier content on tab \(targetId) is gone; use tab_id \(targetId) to operate on THIS page.\n" + r.text
             }
-            // [T-ios-js-dialogs-256] If this tab's page tried to open an
-            // alert/confirm/prompt, the agent browser answered it with a
-            // default rather than showing a modal (which would hang an
-            // unattended loop). Surface that here, on the next result for this
-            // tab, so the model can react — otherwise the interception is
-            // invisible and it keeps assuming the page did what it asked.
-            // Prepended so it is read before the result it qualifies; draining
-            // clears the queue, so each dialog is reported exactly once.
             if let dialogReport = manager.drainInterceptedDialogReport() {
                 r.text = dialogReport + r.text
             }
             result = Self.stampTabId(r, targetId: targetId)
         } catch let dead as ActionDeadTimeout {
-            // [T-browser-bg-stuck-diag] The action blew past actionDeadTimeout
-            // — or [T-browser-cli-timeout-reclaim] its caller gave up on it
-            // first (`abortedByCaller`) and asked for the tab back.
-            // The tab is wedged and unrecoverable in place; drop it and open a
-            // fresh one, then tell the model exactly what happened, on which new
-            // tab it can continue, and (if known) the URL that hung — so it can
-            // decide to retry there, try a different approach, or give up.
             let elapsed = Int(CFAbsoluteTimeGetCurrent() - managerStart)
-            // [T-ios-js-dialogs-256] Drain BEFORE rebuildDeadTab, which destroys
-            // this manager and would take the queue with it. A page that opened
-            // a confirm() and then wedged is precisely the case where knowing
-            // about the dialog explains the wedge, so this is the last chance to
-            // tell the model — losing it here would be a silent, permanent drop.
             let deadTabDialogReport = manager.drainInterceptedDialogReport()
             let (newId, deadURL) = rebuildDeadTab(oldId: targetId)
             logger.warning("[PoolTiming] action_DEAD elapsed=\(elapsed)s tab=\(targetId) action=\(input.action.rawValue) abortedByCaller=\(dead.abortedByCaller) → rebuilt as tab \(newId)")
@@ -1006,8 +714,6 @@ final class BrowserTabPool: ObservableObject {
             r.pageURL = deadURL.isEmpty ? nil : deadURL
             return r
         } catch {
-            // Same check on the error path — preempt may have torn the
-            // WebView out from under the action.
             if preemptedTabIds.remove(targetId) != nil {
                 return .error("Browser tab \(targetId) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
             }
@@ -1019,32 +725,23 @@ final class BrowserTabPool: ObservableObject {
         return result
     }
 
-    /// Hard ceiling for a single browser action. Past this the tab is treated as
-    /// DEAD (WebContent wedged / navigation never completing / JS thread pinned),
-    /// not merely slow, and is dropped-and-rebuilt. Chosen well above any
-    /// legitimate action: navigation's own timeout is 30s and the serial wait is
-    /// 60s, so 300s only ever trips on a genuine wedge. [T-browser-bg-stuck-diag]
+    /// Hard ceiling for a single browser action.
     #if DEBUG
-    /// Test override so device tests can trip the dead-tab path without waiting
-    /// the full 300s. Set via debug.browser.setDeadTimeout; nil → the real value.
+    /// Test override so device tests can trip the dead-tab path without waiting the full 300s.
     static var actionDeadTimeoutOverride: TimeInterval?
     static var actionDeadTimeout: TimeInterval { actionDeadTimeoutOverride ?? 300 }
     #else
     static let actionDeadTimeout: TimeInterval = 300
     #endif
 
-    /// Thrown internally by `withDeadOnTimeout` when the wall clock elapses, or
-    /// when the action is aborted from outside (`abortedByCaller`: the awaiting
-    /// task was cancelled, or `abortAndRebuildTab` fired).
+    /// Thrown internally by `withDeadOnTimeout` when the wall clock elapses, or when the action is aborted
+    /// from outside (`abortedByCaller`: the awaiting task was cancelled, or `abortAndRebuildTab` fired).
     private struct ActionDeadTimeout: Error {
         var abortedByCaller = false
     }
 
-    /// One-shot race arbiter: exactly one of {operation completes, timer fires}
-    /// resumes the awaiting continuation; the other's `finish` is dropped. The
-    /// two racers land on different threads (a Task vs a GCD timer queue), hence
-    /// the lock + `@unchecked Sendable`. `finish` may be called before `attach`
-    /// (timer wins instantly), so a pending result is buffered until attach.
+    /// One-shot race arbiter: exactly one of {operation completes, timer fires} resumes the awaiting
+    /// continuation; the other's `finish` is dropped.
     private final class RaceBox: @unchecked Sendable {
         private let lock = NSLock()
         private var done = false
@@ -1054,7 +751,7 @@ final class BrowserTabPool: ObservableObject {
 
         func attach(_ c: CheckedContinuation<BrowserActionResult, Error>) {
             lock.lock()
-            if let p = pending {                 // result already arrived
+            if let p = pending {
                 lock.unlock(); c.resume(with: p); return
             }
             cont = c
@@ -1066,7 +763,7 @@ final class BrowserTabPool: ObservableObject {
             if done { lock.unlock(); return }
             done = true
             let c = cont; cont = nil
-            if c == nil { pending = result }     // finished before attach
+            if c == nil { pending = result }
             let cleanup = onFinish; onFinish = nil
             lock.unlock()
             cleanup?()
@@ -1074,17 +771,7 @@ final class BrowserTabPool: ObservableObject {
         }
     }
 
-    /// Run `operation` with a wall-clock deadline. If it completes first, return
-    /// its result. If the deadline hits first, the underlying WKWebView is
-    /// unrecoverable (proven on device: stopLoading/reload/loadBlank all fail to
-    /// unwedge a pinned WebContent) — so close the poisoned tab, open a fresh one
-    /// (fresh WebContent process), and return an informative result carrying the
-    /// NEW tab id and the reason, so the model can decide whether to retry there.
-    ///
-    /// The timer is a GCD wall-clock source, NOT `Task.sleep`: on-device testing
-    /// showed Task timers get stretched several-fold under background CPU
-    /// throttling even when the app is kept alive by audio, whereas a GCD timer
-    /// on a background queue keeps firing on schedule.
+    /// Run `operation` with a wall-clock deadline.
     private func withDeadOnTimeout(
         targetId: Int,
         action: String,
@@ -1092,21 +779,8 @@ final class BrowserTabPool: ObservableObject {
         _ operation: @escaping () async throws -> BrowserActionResult
     ) async throws -> BrowserActionResult {
         let start = CFAbsoluteTimeGetCurrent()
-        // Read the MainActor-isolated timeout once, here, so the nonisolated
-        // timer task below captures a plain value.
         let deadline = Self.actionDeadTimeout
         logger.info("[DeadTimeout] armed deadline=\(Int(deadline))s tab=\(targetId) action=\(action)")
-        // A structured TaskGroup will NOT work here: it implicitly awaits ALL
-        // child tasks before returning, and the wedged `operation()` doesn't
-        // honour cooperative cancellation (it's parked on a WebKit callback that
-        // never fires), so the group would block on it for the full 40s+ anyway
-        // — verified on device. Instead race two independent tasks through a
-        // one-shot box: whoever resumes first wins, and we DON'T wait for the
-        // loser. The wedged operation task is abandoned (it leaks until its
-        // WebView is torn down by the tab rebuild, which is exactly what we do).
-        // A caller that has already given up must not start work on the tab:
-        // its cancellation would fire the abort below at once and rebuild a
-        // tab that was never wedged.
         try Task.checkCancellation()
         let box = RaceBox()
         let opTask = Task {
@@ -1122,12 +796,6 @@ final class BrowserTabPool: ObservableObject {
         timer.resume()
         box.onFinish = { timer.cancel(); opTask.cancel() }
 
-        // [T-browser-cli-timeout-reclaim] Let the action be ended from outside
-        // too — by `abortAndRebuildTab`, or by cancelling the task awaiting us
-        // (the CLI bridge does that when the sandbox's 90s wait expires). The
-        // continuation below ignores cancellation on its own, so without this a
-        // caller that already gave up kept the tab's serial slot for the full
-        // `deadline`, and every follow-up command on that tab timed out on it.
         let abortToken = nextSerialToken
         nextSerialToken &+= 1
         let abort: @Sendable () -> Void = {
@@ -1151,18 +819,7 @@ final class BrowserTabPool: ObservableObject {
         return raced
     }
 
-    /// [T-browser-cli-timeout-reclaim] Psyche#245. Abort the action holding
-    /// `tabId`'s serial slot and replace the tab with a fresh WebView.
-    ///
-    /// Everything runs through the action's own dead-tab path: its op task is
-    /// cancelled, `rebuildDeadTab` swaps in a fresh tab, and the slot is
-    /// released by `executeInner`'s `defer`. That way the slot is never freed
-    /// while the old action still thinks it holds it, and the tab is never
-    /// rebuilt twice.
-    ///
-    /// Returns false when nothing is running on `tabId`. The tab is then left
-    /// alone: nothing shows it is wedged, and rebuilding it would throw away a
-    /// working page.
+    /// Psyche#245.
     @discardableResult
     func abortAndRebuildTab(tabId: Int) -> Bool {
         guard let entry = inFlightAborts[tabId] else {
@@ -1173,15 +830,8 @@ final class BrowserTabPool: ObservableObject {
         return true
     }
 
-    /// Drop a wedged tab and open a fresh replacement. Returns the new tab id.
-    /// Separated so both the timeout path and future callers can reuse it.
-    /// Returns (newTabId, deadURL). deadURL is the last-known URL of the wedged
-    /// tab, surfaced to the model so it can choose to re-navigate.
+    /// Drop a wedged tab and open a fresh replacement.
     private func rebuildDeadTab(oldId: Int) -> (newId: Int, deadURL: String) {
-        // Force-remove the poisoned tab. Its WKWebView is unrecoverable (proven
-        // on device), so we simply drop it — removing it from `tabs` frees its
-        // slot in the registry, which counts live tabs directly (no separate
-        // release call). Stash the last-known URL for the model.
         let deadURL = tabs.first(where: { $0.id == oldId })?.manager.currentURL ?? ""
         let owner = tabOwner[oldId]
         tabs.removeAll { $0.id == oldId }
@@ -1189,11 +839,6 @@ final class BrowserTabPool: ObservableObject {
         for (o, t) in lastTabByOwner where t == oldId { lastTabByOwner.removeValue(forKey: o) }
         if selectedTabId == oldId { selectedTabId = tabs.first?.id ?? 0 }
 
-        // Open a fresh tab (its own WebContent process). newTab selects it.
-        // Carry the dead tab's owner over so an agent gets its replacement back
-        // (otherwise its next action on the new id is refused as "another
-        // agent's tab"), and drop it out of `inUse` so it is not pinned until
-        // the next idle sweep.
         let r = newTab(url: nil, owner: owner)
         let newId = r.tabId ?? selectedTabId
         if r.tabId != nil, let i = tabs.firstIndex(where: { $0.id == newId }) {
@@ -1203,8 +848,7 @@ final class BrowserTabPool: ObservableObject {
         return (newId, deadURL)
     }
 
-    /// Release all tabs (called when isProcessing → false). Keeps WKWebViews alive
-    /// but stamps lastActivityDate so the idle timer can reclaim them later.
+    /// Release all tabs (called when isProcessing → false).
     func releaseAllTabs() {
         let now = Date()
         for i in tabs.indices {
@@ -1217,20 +861,12 @@ final class BrowserTabPool: ObservableObject {
         logger.info("Released all tabs (\(self.tabs.count) total)")
     }
 
-    /// Stamp `targetId` onto a tab-contextual result so the Agent can see
-    /// exactly which tab it just operated on, with no need to guess for
-    /// follow-up reads/scrolls. Sets the structured `tabId` field and appends
-    /// a `  tab_id: <N>` line to the human-readable text in the same indent
-    /// style as the existing `Title:` / `Viewport:` lines. Idempotent — if
-    /// the text already mentions `tab_id:` (e.g. `newTab` already embeds it
-    /// in its narrative), skip the append. [T-ios-browser-result-tab-id]
+    /// Stamp `targetId` onto a tab-contextual result so the Agent can see exactly which tab it just
+    /// operated on, with no need to guess for follow-up reads/scrolls.
     private static func stampTabId(_ result: BrowserActionResult, targetId: Int) -> BrowserActionResult {
         var r = result
         r.tabId = targetId
         if !r.text.contains("tab_id:") {
-            // Append on its own indented line, matching the existing key:value
-            // style. Adds a leading newline iff the text isn't empty and
-            // doesn't already end with one.
             let needsNewline = !r.text.isEmpty && !r.text.hasSuffix("\n")
             r.text = r.text + (needsNewline ? "\n" : "") + "  tab_id: \(targetId)"
         }
@@ -1238,12 +874,6 @@ final class BrowserTabPool: ObservableObject {
     }
 
     /// Arm a 15-second grace window during which `inUse` stays true for `tabId`.
-    /// Re-arming cancels any earlier in-flight grace task for the same tab, so
-    /// a back-to-back action against this tab simply pushes the release
-    /// further out — the agent's follow-up reads/scrolls keep the tab to
-    /// themselves while another agent's parallel implicit-tab `navigate` will
-    /// see `inUse=true` and fan out to a fresh tab.
-    /// [T-browser-implicit-tab-inuse-until-load-ios]
     private func armPostActionGrace(tabId: Int) {
         guard let idx = tabs.firstIndex(where: { $0.id == tabId }) else { return }
         tabs[idx].graceExpiryTask?.cancel()
@@ -1276,7 +906,6 @@ final class BrowserTabPool: ObservableObject {
     }
 
     /// Remove tabs that have been idle (not in use) for longer than `idleTimeout`.
-    /// Saves their URLs so they can be restored on next use.
     private func evictIdleTabs() {
         let now = Date()
         var evictedIds: [Int] = []
@@ -1284,7 +913,6 @@ final class BrowserTabPool: ObservableObject {
             guard !tab.inUse else { return false }
             let idle = now.timeIntervalSince(tab.lastActivityDate)
             if idle >= Self.idleTimeout {
-                // Save URL for restoration
                 let url = tab.manager.currentURL
                 if !url.isEmpty {
                     savedURLs[tab.id] = url
@@ -1298,7 +926,6 @@ final class BrowserTabPool: ObservableObject {
         let evicted = evictedIds.count
         for id in evictedIds { forgetOwnership(of: id) }
         if evicted > 0 {
-            // Fix selected tab if it was evicted
             if !tabs.contains(where: { $0.id == selectedTabId }) {
                 selectedTabId = tabs.first?.id ?? 0
             }
@@ -1310,8 +937,6 @@ final class BrowserTabPool: ObservableObject {
     // MARK: - Registry-driven Eviction
 
     /// Evict a specific tab on behalf of the registry (cross-pool reclaim).
-    /// Saves the URL like the idle timer does so it restores on next use.
-    /// Caller has already confirmed the tab is non-inUse.
     func evictTabForRegistry(id: Int) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         let tab = tabs[idx]
@@ -1329,13 +954,7 @@ final class BrowserTabPool: ObservableObject {
         logger.info("Evicted tab \(id) at registry request (url=\(url.prefix(60)))")
     }
 
-    /// Preempt an in-use tab on behalf of the registry. Saves the URL,
-    /// stops any ongoing load, and tears the WKWebView down. The agent
-    /// driving this tab is currently `await`ing inside execute() — it
-    /// will throw or return whatever WebKit produces when its webView is
-    /// dropped. The tab id is added to `preemptedTabIds` so the agent's
-    /// next call into `execute(action:)` returns a friendly retry hint
-    /// instead of silently re-creating the tab.
+    /// Preempt an in-use tab on behalf of the registry.
     func preemptTabForRegistry(id: Int) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         let tab = tabs[idx]
@@ -1354,8 +973,7 @@ final class BrowserTabPool: ObservableObject {
         logger.info("Preempted in-use tab \(id) at registry request (url=\(url.prefix(60)))")
     }
 
-    /// Evict all non-inUse tabs in response to a memory warning. Returns
-    /// the number evicted so the registry can log a single summary line.
+    /// Evict all non-inUse tabs in response to a memory warning.
     func evictAllIdleForMemoryWarning() -> Int {
         var evictedIds: [Int] = []
         tabs.removeAll { tab in
@@ -1399,13 +1017,7 @@ final class BrowserTabPool: ObservableObject {
         manager.closeHandler = { [weak self] webView in
             self?.closeWebView(webView)
         }
-        // Downloads land in this session's /var/psyche/workspace/ so the agent
-        // can read and operate on them in follow-up turns.
         manager.sessionIdProvider = { [weak self] in self?.sessionId }
-        // [BrowserToolDiag] Let the manager name its own tab when its WebContent
-        // process dies. Resolved by identity at call time rather than captured:
-        // wireManager runs before the Tab is appended, and ids don't move once
-        // assigned, so a lookup stays correct across close/reclaim/fan-out.
         manager.tabIdProvider = { [weak self, weak manager] in
             guard let self, let manager else { return nil }
             return self.tabs.first(where: { $0.manager === manager })?.id
@@ -1421,14 +1033,12 @@ final class BrowserTabPool: ObservableObject {
     }
 
     /// Resolved viewport for new WKWebViews and `desktopViewportScript` width.
-    /// Priority: session override > global custom > UA profile default.
     func resolvedViewportSize() -> (width: Int, height: Int) {
         resolvedViewportSize(for: userAgentProfile)
     }
 
-    /// The same priority for a tab whose own profile is `profile` - a tab can
-    /// differ from the global default after `set_user_agent`, or because the
-    /// default changed after the tab was opened.
+    /// The same priority for a tab whose own profile is `profile` - a tab can differ from the global
+    /// default after `set_user_agent`, or because the default changed after the tab was opened.
     func resolvedViewportSize(for profile: UserAgentProfile) -> (width: Int, height: Int) {
         if sessionViewportWidth > 0 && sessionViewportHeight > 0 {
             return (sessionViewportWidth, sessionViewportHeight)
@@ -1439,25 +1049,14 @@ final class BrowserTabPool: ObservableObject {
         return profile.viewportSize
     }
 
-    /// Bring this pool's copy of the GLOBAL browser defaults (UA profile,
-    /// custom UA string, global custom viewport) up to what UserDefaults holds
-    /// now. Called before every tab is created, never to change a tab that is
-    /// already open.
-    ///
-    /// Each chat owns a pool, and a pool used to read these keys once, in
-    /// `init`. Browser Settings edits the home screen's own pool and
-    /// psyche-config writes UserDefaults directly, so a chat that was already
-    /// in memory kept opening tabs with the profile it had read at creation -
-    /// "the browser is set to desktop but the session is still mobile"
-    /// (ISS-033) - until the app was relaunched.
+    /// Bring this pool's copy of the GLOBAL browser defaults (UA profile, custom UA string, global custom
+    /// viewport) up to what UserDefaults holds now.
     func syncGlobalDefaultsFromStore() {
         let defaults = UserDefaults.standard
         let profile = defaults.string(forKey: Self.uaProfileKey).flatMap(UserAgentProfile.init) ?? .mobileSafari
         let custom = defaults.string(forKey: Self.uaCustomStringKey) ?? ""
         let width = defaults.integer(forKey: Self.viewportWidthKey)
         let height = defaults.integer(forKey: Self.viewportHeightKey)
-        // Assign only on change: these are @Published and every open browser
-        // panel observes the pool.
         if userAgentProfile != profile { userAgentProfile = profile }
         if customUserAgentString != custom { customUserAgentString = custom }
         if customViewportWidth != width { customViewportWidth = width }
@@ -1470,10 +1069,7 @@ final class BrowserTabPool: ObservableObject {
             || (customViewportWidth > 0 && customViewportHeight > 0)
     }
 
-    /// Set the global custom viewport (Browser Settings). Persists to
-    /// UserDefaults as the default for tabs opened from now on, in every chat.
-    /// Tabs that are already open keep the size they have. Pass
-    /// width=height=0 to clear.
+    /// Set the global custom viewport (Browser Settings).
     func setGlobalViewport(width: Int, height: Int) {
         customViewportWidth = max(0, width)
         customViewportHeight = max(0, height)
@@ -1481,9 +1077,7 @@ final class BrowserTabPool: ObservableObject {
         UserDefaults.standard.set(customViewportHeight, forKey: Self.viewportHeightKey)
     }
 
-    /// Set a session-scoped viewport override. Persisted alongside the
-    /// session's tab URL file so reopening the session restores it.
-    /// Rebuilds all existing tab WebViews.
+    /// Set a session-scoped viewport override.
     func setSessionViewport(width: Int, height: Int) {
         sessionViewportWidth = max(0, width)
         sessionViewportHeight = max(0, height)
@@ -1491,8 +1085,7 @@ final class BrowserTabPool: ObservableObject {
         persistURLs()
     }
 
-    /// Clear the session viewport override so tabs fall back to the global
-    /// setting. Does not touch UserDefaults.
+    /// Clear the session viewport override so tabs fall back to the global setting.
     func resetSessionViewport() {
         sessionViewportWidth = 0
         sessionViewportHeight = 0
@@ -1501,9 +1094,6 @@ final class BrowserTabPool: ObservableObject {
     }
 
     /// Re-apply the session viewport (set or just cleared) to every live tab.
-    /// Each tab keeps its OWN profile and UA string; only its size changes, and
-    /// with no session override it falls back to the global custom viewport as
-    /// it stands now, then to its own profile's default.
     private func applyViewportToAllTabs() {
         syncGlobalDefaultsFromStore()
         for tab in tabs {
@@ -1515,25 +1105,15 @@ final class BrowserTabPool: ObservableObject {
     }
 
     /// Browser Settings: make `profile` the global default and persist it.
-    /// Every pool reads it back when it next creates a tab
-    /// (`syncGlobalDefaultsFromStore`), so it applies to new tabs in every
-    /// chat, old or new. Tabs that are already open are left exactly as they
-    /// are - same UA, same viewport, same loaded page.
     func setUserAgentProfile(_ profile: UserAgentProfile) {
         userAgentProfile = profile
         UserDefaults.standard.set(profile.rawValue, forKey: Self.uaProfileKey)
-        // Always persist the latest custom string so edits made while already
-        // on the custom profile survive across launches.
         UserDefaults.standard.set(customUserAgentString, forKey: Self.uaCustomStringKey)
     }
 
-    /// `set_user_agent`: switch ONE tab to `profile`. Nothing is persisted and
-    /// neither the global default nor any other tab changes; the tab goes back
-    /// to the global default when it is rebuilt (closed and reopened, reclaimed
-    /// while idle, replaced after a crash or timeout).
+    /// `set_user_agent`: switch ONE tab to `profile`.
     private func setUserAgent(_ profile: UserAgentProfile, onTab tabId: Int,
                               manager: BrowserUseManager) -> BrowserActionResult {
-        // The custom string and the global viewport are global settings too.
         syncGlobalDefaultsFromStore()
         let ua: String?
         if profile == .custom {
@@ -1544,17 +1124,8 @@ final class BrowserTabPool: ObservableObject {
         } else {
             ua = profile.userAgentString
         }
-        // The viewport is recomputed for the NEW profile (session > global >
-        // profile default) and applied in the same rebuild. Switching the UA
-        // alone kept the old 390×844 frame, so `screenshot()`'s
-        // `WKSnapshotConfiguration.rect = (0, 0, 390, 844)` captured only the
-        // left half of a page laid out at desktop width - the "screenshot is
-        // cropped" bug. `setViewport` sets profile, UA and size together and
-        // rebuilds the WebView once.
         let vp = resolvedViewportSize(for: profile)
         manager.setViewport(width: vp.width, height: vp.height, profile: profile, customUA: ua)
-        // The panel's title icon follows the selected tab's profile, which
-        // lives on the manager; tell the pool's observers it may have changed.
         objectWillChange.send()
         logger.info("set_user_agent tab=\(tabId) profile=\(profile.rawValue) viewport=\(vp.width)x\(vp.height) globalDefault=\(self.userAgentProfile.rawValue)")
         return BrowserActionResult(
@@ -1583,7 +1154,7 @@ final class BrowserTabPool: ObservableObject {
 
     /// On-disk model for saved tab URLs.
     private struct PersistedTabs: Codable {
-        var tabURLs: [Int: String]    // tab ID → URL (live + evicted)
+        var tabURLs: [Int: String]
         var selectedTabId: Int
         /// Session-scoped viewport override. nil = no override, fall back to global.
         var sessionViewportWidth: Int?
@@ -1607,11 +1178,8 @@ final class BrowserTabPool: ObservableObject {
                 allURLs[tab.id] = url
             }
         }
-        // A session viewport override is worth persisting even when there are
-        // no tabs yet, so set_viewport survives an empty-session reopen.
         let hasSessionViewport = sessionViewportWidth > 0 && sessionViewportHeight > 0
         guard !allURLs.isEmpty || hasSessionViewport else {
-            // Nothing to persist — remove file if it exists
             let url = Self.storeURL(for: sessionId)
             try? FileManager.default.removeItem(at: url)
             return
@@ -1639,7 +1207,6 @@ final class BrowserTabPool: ObservableObject {
         do {
             let data = try Data(contentsOf: url)
             let persisted = try JSONDecoder().decode(PersistedTabs.self, from: data)
-            // Merge persisted URLs into savedURLs (don't overwrite already-live tabs)
             let liveIds = Set(tabs.map(\.id))
             for (tabId, tabURL) in persisted.tabURLs where !liveIds.contains(tabId) {
                 savedURLs[tabId] = tabURL
@@ -1651,8 +1218,6 @@ final class BrowserTabPool: ObservableObject {
                w > 0, h > 0 {
                 sessionViewportWidth = w
                 sessionViewportHeight = h
-                // Re-apply to any live tabs that predate load (rare: usually
-                // sessionId is set before tabs exist, but be safe).
                 if !tabs.isEmpty {
                     applyViewportToAllTabs()
                 }

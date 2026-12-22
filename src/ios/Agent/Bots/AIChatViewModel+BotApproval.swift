@@ -1,15 +1,6 @@
 //
 //  AIChatViewModel+BotApproval.swift
-//  Psyche - runtime gate and glue for per-Bot tool approval
-//
-//  `BotApprovalPolicy` is the pure classifier; this file is the execution-time
-//  gate that turns its `.ask` into a real pause, its `.deny` into a refusal,
-//  and `.allow` into normal execution. Called from
-//  `executeSingleToolUse` right after `botPolicyDenial` and before any tool
-//  side effect, so it covers every tool in the organized path.
-//
-//  Lives in Agent/Bots (file-system synchronized Xcode group) alongside
-//  `AIChatViewModel+BotExtraTools.swift` so no pbxproj edit is needed.
+//  Psyche
 //
 
 import Foundation
@@ -18,12 +9,11 @@ import Foundation
 enum BotApprovalGateResult {
     /// Execute the tool normally.
     case proceed
-    /// Refuse the call without executing it. `uiMessage` is what the tool
-    /// block shows, `modelMessage` is the tool_result content handed to the
-    /// model, and `logReason` is a short tag for logs.
+    /// Refuse the call without executing it. `uiMessage` is what the tool block shows, `modelMessage` is
+    /// the tool_result content handed to the model, and `logReason` is a short tag for logs.
     case denied(uiMessage: String, modelMessage: String, logReason: String)
-    /// Abandon the call because the run was stopped while waiting (or before
-    /// waiting). `content` is the synthetic tool result for the transcript.
+    /// Abandon the call because the run was stopped while waiting (or before waiting). `content` is the
+    /// synthetic tool result for the transcript.
     case cancelled(content: String)
 }
 
@@ -33,10 +23,8 @@ extension AIChatViewModel {
 
     // MARK: - Context
 
-    /// Policy context for the owning Bot: its own workspace directory is the
-    /// only root trusted for safe-read auto-approval. `ownFilesRead` stays
-    /// false, so a file read has to prove its path is inside that root rather
-    /// than being allowed wholesale.
+    /// Policy context for the owning Bot: its own workspace directory is the only root trusted for
+    /// safe-read auto-approval.
     nonisolated static func botApprovalContext(for profile: BotProfile) -> BotApprovalContext {
         guard BotDirectoryLayout.isValidBotId(profile.id) else {
             return BotApprovalContext()
@@ -51,10 +39,7 @@ extension AIChatViewModel {
         )
     }
 
-    /// Session the approval banner is shown under. A helper (sub-agent /
-    /// scheduled child) runs in a hidden child session that inherits its
-    /// parent's Bot policy, so its request must surface on the parent
-    /// conversation the human is actually looking at.
+    /// Session the approval banner is shown under.
     var botApprovalSurfaceSessionId: String? {
         helperConfig?.parentSessionId ?? sessionId
     }
@@ -93,9 +78,6 @@ extension AIChatViewModel {
             return .proceed
 
         case .deny:
-            // `botPolicyDenial` already refused exact `toolsOff` names and
-            // disabled tool groups before this gate runs; this arm catches
-            // glob `toolsOff` patterns (and any future policy-level deny).
             botApprovalGateLogger.warning(
                 "[BotApproval] DENIED-BY-POLICY tool=\(toolName) id=\(toolUseId) reason=\(assessment.reason.rawValue)"
             )
@@ -110,8 +92,6 @@ extension AIChatViewModel {
                 return .cancelled(content: Self.botApprovalUserCancelReminder)
             }
 
-            // No visible conversation to show the prompt in: fail closed
-            // instead of leaving the tool task blocked on a card no one can see.
             guard let surfaceSession = botApprovalSurfaceSessionId, !surfaceSession.isEmpty else {
                 botApprovalGateLogger.warning(
                     "[BotApproval] NO-SURFACE tool=\(toolName) id=\(toolUseId) — refusing rather than blocking forever"
@@ -135,7 +115,6 @@ extension AIChatViewModel {
             )
             let outcome = await BotApprovalCenter.shared.request(request)
 
-            // Stop wins over every answer, even one that raced the tap.
             if Task.isCancelled || self.userDidCancel {
                 return .cancelled(content: Self.botApprovalUserCancelReminder)
             }
@@ -148,10 +127,6 @@ extension AIChatViewModel {
                 botApprovalGateLogger.info("[BotApproval] DENIED-BY-USER tool=\(toolName) id=\(toolUseId)")
                 return Self.botApprovalUserDenial(toolName: toolName)
             case .cancelled:
-                // Not Stop (checked above): the prompt was dismissed because
-                // the Bot's profile changed under the waiting call. Refuse
-                // this call so nothing runs under a stale policy; the model
-                // gets a clear result and can re-issue under the new policy.
                 botApprovalGateLogger.info("[BotApproval] DISMISSED tool=\(toolName) id=\(toolUseId)")
                 return Self.botApprovalDismissal(toolName: toolName)
             }
@@ -198,10 +173,8 @@ extension AIChatViewModel {
         return .denied(uiMessage: uiMessage, modelMessage: modelMessage, logReason: "user-deny")
     }
 
-    /// Refusal when the pending prompt was dismissed without an answer (the
-    /// Bot's profile changed while the call was waiting). Returned as a
-    /// normal denial so the model can re-evaluate under the current policy
-    /// instead of the whole turn being marked user-cancelled.
+    /// Refusal when the pending prompt was dismissed without an answer (the Bot's profile changed while the
+    /// call was waiting).
     private static func botApprovalDismissal(toolName: String) -> BotApprovalGateResult {
         let uiMessage = AppLocalized("Approval request cancelled")
         let modelMessage: String
@@ -219,8 +192,8 @@ extension AIChatViewModel {
         return .denied(uiMessage: uiMessage, modelMessage: modelMessage, logReason: "approval-cancelled")
     }
 
-    /// Fail-closed refusal when the Bot-governed call has no conversation to
-    /// surface the approval prompt in. Nothing executes.
+    /// Fail-closed refusal when the Bot-governed call has no conversation to surface the approval prompt
+    /// in.
     private static func botApprovalNoSurfaceDenial(toolName: String) -> BotApprovalGateResult {
         let uiMessage = AppLocalized("Approval prompt unavailable")
         let modelMessage: String

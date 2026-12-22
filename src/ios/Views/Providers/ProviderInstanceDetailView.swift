@@ -1,7 +1,6 @@
 import SwiftUI
 
 /// Detail view for a single ProviderInstance.
-/// Allows editing label, managing credential, viewing/hiding models, and deleting.
 struct ProviderInstanceDetailView: View {
     @ScaledMetric(relativeTo: .caption2) private var modalityIconSize: CGFloat = 12
 
@@ -11,17 +10,17 @@ struct ProviderInstanceDetailView: View {
 
     @State private var editingLabel = ""
     @State private var showKimiLogin = false
-    /// [T-copilot-provider] Same device-code shape as Kimi's.
+    /// Same device-code shape as Kimi's.
     @State private var showCopilotLogin = false
     @State private var keyInputText = ""
     @State private var isFetchingModels = false
-    /// [T-thinking-rules-ui-fix] Owned HERE, not inside ThinkingRulesSection: a .sheet on a
-    /// Section inside a Form has no stable host and dismissed the whole settings stack.
+    /// Owned HERE, not inside ThinkingRulesSection: a .sheet on a Section inside a Form has no stable host
+    /// and dismissed the whole settings stack.
     @State private var thinkingEditorRequest: ThinkingRuleEditorRequest?
-    /// [T-quota-console-links] The vendor usage page opened from the quota section.
+    /// The vendor usage page opened from the quota section.
     @State private var quotaConsoleURL: URL?
     @State private var fetchError: String?
-    /// [T-ios-model-refresh-visible] What the last tap on Refresh did.
+    /// What the last tap on Refresh did.
     @State private var refreshOutcome: ModelRefreshOutcome?
     @State private var showDeleteConfirm = false
     @State private var showExportShare = false
@@ -29,7 +28,6 @@ struct ProviderInstanceDetailView: View {
     @State private var oauthRefreshTrigger = false
     @State private var editingCustomBaseURL = ""
     @State private var editingCustomUserAgent = ""
-    // [T-sse-idle-timeout] Response idle timeout row (OpenAI-compatible only).
     @State private var responseIdleSeconds = ResponseIdleTimeoutSetting.defaultSeconds
     @State private var responseIdleIsCustom = false
     @State private var responseIdleCustomText = ""
@@ -90,9 +88,6 @@ struct ProviderInstanceDetailView: View {
         }
         .sheet(isPresented: $showCopilotLogin) {
             if let instance = instance {
-                // [T-copilot-provider] Device-code sheet, same post-sign-in
-                // model reconcile as Kimi — the catalog is empty until the
-                // server has been asked, so this refresh is what populates it.
                 CopilotDeviceLoginSheet(instanceId: instance.id) { success in
                     oauthRefreshTrigger.toggle()
                     if success, instance.providerType.oauthSupportsModelDiscovery {
@@ -105,12 +100,6 @@ struct ProviderInstanceDetailView: View {
             if let instance = instance {
                 KimiDeviceLoginSheet(instanceId: instance.id) { success in
                     oauthRefreshTrigger.toggle()
-                    // [T-provider-oauth-model-discovery] Kimi Code signs in
-                    // through a device-code sheet rather than `oauthLogin`, so
-                    // it needs the same post-sign-in reconcile — otherwise this
-                    // one provider keeps the stale-catalog behaviour GH#265 is
-                    // about. Gated on `success`: a cancelled or timed-out
-                    // device flow leaves no usable token to fetch with.
                     if success, instance.providerType.oauthSupportsModelDiscovery {
                         Task { await store.refreshModels(for: instance) }
                     }
@@ -123,18 +112,6 @@ struct ProviderInstanceDetailView: View {
                     Section {
                         SecureField("Bearer token", text: $manualTokenInputText)
                             .font(PsycheTypography.code)
-                            // [T-provider-label-keyboard issue #364] Opt this
-                            // field OUT of AutoFill's password association, the
-                            // same declaration AddProviderView has carried since
-                            // 3825397ca. An undeclared SecureField is
-                            // `secure=YES, textContentType=nil` — a password field
-                            // with no marker — which leaves the strong-password /
-                            // keychain heuristic free to run and to claim the
-                            // nearest preceding text field as its username.
-                            // `.oneTimeCode` is the reliable "credential, but not
-                            // a saveable account password" marker: it suppresses
-                            // the strong-password flow while SecureField keeps
-                            // masking.
                             .textContentType(.oneTimeCode)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -202,22 +179,7 @@ struct ProviderInstanceDetailView: View {
             // MARK: Label
             Section {
                 TextField("Label", text: $editingLabel)
-                    // [T-provider-label-keyboard] Same reason as the Add flow: this
-                    // screen also hosts `.numberPad` fields (Context Window, Max
-                    // Output Tokens), and an undeclared keyboardType can inherit
-                    // the numeric type from whichever field was focused last.
                     .keyboardType(.default)
-                    // [T-provider-label-keyboard issue #364] `.nickname`, not
-                    // `.none`. `.textContentType(.none)` compiles to nil — byte
-                    // identical to declaring nothing — so it only withholds an
-                    // explicit type and leaves the heuristic free to guess. A
-                    // POSITIVE non-credential marker tells AutoFill what the field
-                    // actually is. Never `.username`: that is precisely the pairing
-                    // AutoFill looks for beside a password field.
-                    //
-                    // This is the belt to the credential field's braces, not a
-                    // replacement for it — the earlier attempt proved the
-                    // Label-side declaration alone does not break the pairing.
                     .textContentType(.nickname)
                     .textInputAutocapitalization(.words)
                     .onAppear { editingLabel = instance.label }
@@ -245,13 +207,6 @@ struct ProviderInstanceDetailView: View {
             // MARK: Custom Base URL
             customBaseURLSection(instance)
 
-            // [T-mimo-shadow-voice] These LLM-config fields are gated by their own
-            // providerType/capability checks (supportsCustomUserAgent, API-format
-            // = OpenAI, supportsAzureMode, supportsImageEndpointSetting), so they
-            // already show only where relevant. The old `!isVoiceOnlyProvider`
-            // wrapper is removed: an instance is no longer classified voice-only,
-            // and a mixed vendor (MiMo) is a normal OpenAI-compat provider that
-            // should expose these settings.
 
             // MARK: Custom User-Agent (custom-base OpenAI/Anthropic-compat only)
             if instance.supportsCustomUserAgent {
@@ -259,8 +214,6 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Response idle timeout (OpenAI-compatible Chat Completions only)
-            // [T-sse-idle-timeout] Not for Codex sign-in (Responses API), nor
-            // for any other provider type: their streams keep the 120 s default.
             if instance.providerType == .openAI
                 && !(instance.credentialType == .oauth && instance.effectiveCustomBaseURL == nil) {
                 responseIdleTimeoutSection(instance)
@@ -273,11 +226,6 @@ struct ProviderInstanceDetailView: View {
                     Picker("API Format", selection: Binding(
                         get: { instance.providerType == .openAIResponses },
                         set: { useResponses in
-                            // Swap between .openAI and .openAIResponses
-                            // This requires recreating the instance since providerType is let.
-                            // Carry ALL other fields forward — otherwise switching the
-                            // format would silently reset imageEndpointMode / customUserAgent
-                            // / azureMode to their defaults. [T-ios-azure-openai]
                             let newInstance = ProviderInstance(
                                 id: instance.id,
                                 label: instance.label,
@@ -312,21 +260,11 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Image Generation Endpoint (OpenAI-compatible providers)
-            // Lets the user override the auto-probe choice between
-            // /v1/images/generations and /v1/chat/completions for image output.
             if instance.supportsImageEndpointSetting {
                 imageEndpointSection(instance)
             }
 
             // MARK: Manual OAuth Token (for OAuth instances with manual token)
-            //
-            // [T-copilot-oauth-only] Copilot is excluded for the same reason
-            // Antigravity is: `makeCopilotProvider` wires `oauthTokenProvider`
-            // to the session-token minter unconditionally and never reads the
-            // `manual-oauth-token` account this section writes. A token pasted
-            // here was stored, shown as "Configured", and then ignored on every
-            // request. The Add Provider screen already excludes it; this is the
-            // second entry point, which that fix missed.
             if instance.credentialType == .oauth
                 && instance.providerType != .antigravity
                 && instance.providerType != .githubCopilot {
@@ -354,15 +292,9 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Quota
-            // [T-provider-quota] The account's upstream balance / quota, between
-            // Status and Thinking Rules (design §9.2). Hidden for a disabled
-            // instance or one without a credential.
             ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
 
             // MARK: Thinking Rules (Phase 2 §3)
-            // Placed directly above Models because a rule's scope is written against
-            // model ids — having the model list in view while authoring a pattern is
-            // what makes the pattern easy to get right.
             ThinkingRulesSection(
                 instanceId: instance.id,
                 sampleModelId: store.entries(for: instance.id).first?.baseModel.id,
@@ -377,10 +309,6 @@ struct ProviderInstanceDetailView: View {
                     Text("Models")
                         .psycheSectionHeaderText()
                     Spacer()
-                    // [T-mimo-shadow-voice] Refresh always available now — the
-                    // fetch never wipes voice seed entries (replaceEntries
-                    // preserves them), so even a vendor whose /v1/models omits its
-                    // voice models can safely refresh to pull its text models.
                     do {
                         Button {
                             refreshModels(instance)
@@ -411,8 +339,6 @@ struct ProviderInstanceDetailView: View {
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                    // [T-ios-model-refresh-visible] The result of the last
-                    // Refresh: what was found, or why the list did not change.
                     if let outcome = refreshOutcome {
                         let summary = ModelRefreshSummary(outcome)
                         PsycheLabel(summary.text, systemName: summary.systemImage, iconSize: 14)
@@ -425,7 +351,6 @@ struct ProviderInstanceDetailView: View {
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
                     }
-                    // Error (red)
                     if let error = fetchError {
                         let lines = error.components(separatedBy: .newlines)
                         let truncated = lines.prefix(4).joined(separator: "\n")
@@ -519,39 +444,14 @@ struct ProviderInstanceDetailView: View {
         let rawKey = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)
 
         HStack {
-            // Always use TextField to keep the normal keyboard (SecureField
-            // switches to a password keyboard that blocks some characters).
-            // When hidden, overlay bullet characters to mask the value.
-            //
-            // [T-provider-key-field-masked-untappable] Masking via
-            // `.opacity(0)` made the field UNEDITABLE while hidden: UIKit's
-            // hit-testing ignores views with alpha < 0.01, so taps never
-            // reached the text field and the user had to press the eye first
-            // to get a cursor. Mask by making the GLYPHS clear instead — the
-            // field stays fully tappable/focusable (and the caret stays
-            // visible as feedback), while the bullet overlay keeps the value
-            // unreadable.
             ZStack(alignment: .leading) {
                 TextField(keyPlaceholder(instance.providerType), text: $keyInputText)
-                    // [T-provider-label-keyboard issue #364] The credential half of
-                    // the AutoFill opt-out. This field and the Label field live in
-                    // the SAME List (Section "Label", then Section "Credential"),
-                    // which is the shape that makes iOS offer the password bar on
-                    // the Label. AddProviderView declared this on all three of its
-                    // credential fields; this screen was left with only the Label
-                    // half, so the pairing was never actually broken here.
-                    //
-                    // Declared even though this is a plain TextField rather than a
-                    // SecureField (masking is done by clearing the glyph colour —
-                    // see [T-provider-key-field-masked-untappable]): the field still
-                    // holds a credential, and saying so costs nothing.
                     .textContentType(.oneTimeCode)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .foregroundStyle(showKeyRevealed ? PsycheColors.textPrimary : Color.clear)
 
                 if !showKeyRevealed {
-                    // Show bullet mask over the clear-glyph text field
                     Text(keyInputText.isEmpty ? "" : String(repeating: "•", count: keyInputText.count))
                         .foregroundStyle(PsycheColors.textPrimary)
                         .allowsHitTesting(false)
@@ -596,11 +496,8 @@ struct ProviderInstanceDetailView: View {
     @ViewBuilder
     private func oauthCredentialView(_ instance: ProviderInstance) -> some View {
         let isAuth = oauthIsAuthenticated(instance)
-        // [T-oauth-keep-credentials] Refresh was rejected: the credential is kept
-        // (never auto-deleted) but unusable until the user signs in again.
         let needsReauth = isAuth && ProviderKeychainHelper.oauthNeedsReauth(instanceId: instance.id)
         let detail = oauthDetail(instance)
-        // Subscribe to auth state changes (Keychain token save/delete)
         let _ = oauthRefreshTrigger
         let _ = store.authRevision
 
@@ -670,7 +567,6 @@ struct ProviderInstanceDetailView: View {
     }
 
     private func oauthStartSignIn(_ instance: ProviderInstance) {
-        // Kimi uses the RFC 8628 device-code sheet; others run inline.
         if instance.providerType == .kimiCode {
             showKimiLogin = true
         } else if instance.providerType == .githubCopilot {
@@ -715,8 +611,6 @@ struct ProviderInstanceDetailView: View {
                 .onDisappear { saveCustomBaseURL(instance) }
                 .psycheSettingsFlatRow()
 
-            // [T-mimo-shadow-voice] /v1 toggle always shown — instances are no
-            // longer classified voice-only; this is a normal endpoint setting.
             Toggle("Auto Append \"/v1\"", isOn: Binding(
                 get: { instance.appendV1Suffix },
                 set: { newValue in
@@ -739,10 +633,6 @@ struct ProviderInstanceDetailView: View {
     // MARK: - Custom User-Agent
 
     @ViewBuilder
-    // [T-ios-azure-openai] Azure OpenAI toggle. Orthogonal to the API Format
-    // (Chat / Responses) picker above — Azure changes only the auth header
-    // (api-key:) and URL style (the user pastes the full Azure endpoint, incl.
-    // ?api-version, into Custom API Base). Off by default.
     private func azureModeSection(_ instance: ProviderInstance) -> some View {
         Section {
             Toggle(AppLocalized("Azure OpenAI"), isOn: Binding(
@@ -870,7 +760,6 @@ struct ProviderInstanceDetailView: View {
                 set: { newMode in
                     var updated = instance
                     updated.imageEndpointMode = newMode
-                    // User-forced mode supersedes any cached probe result.
                     if newMode != .auto {
                         updated.imageEndpointResolved = nil
                     }
@@ -1015,10 +904,6 @@ struct ProviderInstanceDetailView: View {
                     if entry.isCustom {
                         PsycheStatusPill("Custom", tone: .warning)
                     }
-                    // [T-model-absence-grace] The provider stopped listing this
-                    // model. The entry (and its overrides) is kept for the grace
-                    // window, so say why it is greyed out instead of letting it
-                    // look normal — or, as before, letting it silently vanish.
                     if entry.isUnavailableFromProvider {
                         PsycheStatusPill("Not listed by provider", tone: .warning)
                     }
@@ -1072,15 +957,7 @@ struct ProviderInstanceDetailView: View {
 
     private func modalityIcons(for model: LLMModel) -> some View {
         let modality = model.modalityOverride ?? model.capabilities.supportedModalities
-        // [T-ios-model-capability-output-tags] The list only
-        // rendered INPUT modalities (image/pdf/audio/video _input) — output
-        // modalities were never iterated, so a generator like gpt-image-2
-        // (image_output) or an audio_output model showed no capability badge.
-        // Render both directions. Output badges use a "generate"-style glyph
-        // (arrow.up.* / *.badge.plus) + tint so they read distinctly from the
-        // muted input badges. Accessibility labels are localized.
         return HStack(spacing: 3) {
-            // Input modalities (muted/secondary).
             if modality.contains(.imageInput) {
                 PsycheIconView(.photo, size: modalityIconSize)
                     .foregroundStyle(PsycheColors.iconSecondary)
@@ -1103,7 +980,6 @@ struct ProviderInstanceDetailView: View {
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("Video input"))
             }
-            // Output modalities (tinted, generate-style glyphs).
             if modality.contains(.imageOutput) {
                 PsycheIconView(.photoGenerate, size: modalityIconSize)
                     .foregroundStyle(PsycheCategoryTint.blue.color)
@@ -1126,16 +1002,13 @@ struct ProviderInstanceDetailView: View {
     // MARK: - Actions
 
     private func refreshModels(_ instance: ProviderInstance) {
-        // Save any pending edits (e.g. custom base URL) before refreshing
         saveCustomBaseURL(instance)
-        // Re-read from store so we use the just-saved values
         guard let freshInstance = store.instance(for: instance.id) else { return }
         isFetchingModels = true
         fetchError = nil
         refreshOutcome = nil
         Task {
             defer { isFetchingModels = false }
-            // Never throws: a failed refresh comes back as `.kept` with the reason.
             refreshOutcome = await store.refreshModels(for: freshInstance, caller: "refreshModels(detail-view)")
         }
     }
@@ -1152,16 +1025,15 @@ struct ProviderInstanceDetailView: View {
         case .openAI: return CodexOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .antigravity: return AntigravityOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .openRouter: return OpenRouterOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .openAIResponses: return false // API key only
+        case .openAIResponses: return false
         case .xAI: return XAIOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .kimiCode: return KimiOAuthManager.shared.isAuthenticated(instanceId: instance.id)
         case .githubCopilot: return CopilotOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .unsupported: return false // synced from newer build
+        case .unsupported: return false
         }
     }
 
     private func oauthDetail(_ instance: ProviderInstance) -> String {
-        // Manual OAuth token — show masked token
         if ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") != nil {
             return AppLocalized("Authenticated (manual token)")
         }
@@ -1204,7 +1076,7 @@ struct ProviderInstanceDetailView: View {
             }
             return AppLocalized("Not authenticated")
         case .openAIResponses:
-            return AppLocalized("Not applicable") // API key only
+            return AppLocalized("Not applicable")
         case .xAI:
             if XAIOAuthManager.shared.isAuthenticated(instanceId: instance.id) {
                 let parts = [
@@ -1250,35 +1122,10 @@ struct ProviderInstanceDetailView: View {
             case .openRouter: try await OpenRouterOAuthManager.shared.login(instanceId: instance.id)
             case .openAIResponses: break
             case .xAI: try await XAIOAuthManager.shared.login(instanceId: instance.id)
-            case .kimiCode: break // device-code flow runs in KimiDeviceLoginSheet
-            case .githubCopilot: break // device-code flow runs in CopilotDeviceLoginSheet
+            case .kimiCode: break
+            case .githubCopilot: break
             case .unsupported: break
             }
-            // [T-provider-oauth-model-discovery] Reconcile models on a
-            // SUCCESSFUL sign-in here too, not only when the instance is first
-            // added (GH#265).
-            //
-            // This is the same moment for an existing instance that
-            // `addInstance` is for a new one: credentials just became valid, so
-            // the model list can be checked against the vendor for the first
-            // time — or for the first time since it expired. Re-authenticating
-            // is also exactly what a user does when a provider has been sitting
-            // unused for a while, which is when its catalog is most likely to
-            // have moved on.
-            //
-            // Only reached when `login` did not throw, so a cancelled or failed
-            // sign-in changes nothing. Failure inside the refresh is contained:
-            // `refreshModels` logs and returns, leaving the existing entries.
-            //
-            // [T-issue265-reauth-refresh-detached] Fired, not awaited - the
-            // same shape as `addInstance` and the device-code sheets. Awaiting
-            // it here held back `oauthStartSignIn`'s `oauthRefreshTrigger`
-            // toggle until the whole /models fetch (with its models.dev
-            // fallback) finished, so after a successful sign-in the section
-            // kept showing "Not authenticated" for seconds, or for the full
-            // request timeout on a slow network. An unstructured Task is not
-            // tied to this view, so leaving the page does not cancel it; the
-            // store publishes the new entries to every observer when it lands.
             if instance.providerType.oauthSupportsModelDiscovery {
                 Task { await store.refreshModels(for: instance) }
             }
@@ -1296,7 +1143,7 @@ struct ProviderInstanceDetailView: View {
         case .openAI: CodexOAuthManager.shared.logout(instanceId: instance.id)
         case .antigravity: AntigravityOAuthManager.shared.logout(instanceId: instance.id)
         case .openRouter: OpenRouterOAuthManager.shared.logout(instanceId: instance.id)
-        case .openAIResponses: break // API key only
+        case .openAIResponses: break
         case .xAI: XAIOAuthManager.shared.logout(instanceId: instance.id)
         case .kimiCode: KimiOAuthManager.shared.logout(instanceId: instance.id)
         case .githubCopilot: CopilotOAuthManager.shared.logout(instanceId: instance.id)

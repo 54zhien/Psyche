@@ -1,33 +1,13 @@
-// [T28] A retry after the 120 s stream timeout must pass the context check
-// before the same oversized payload is re-sent, and every `messages[msgIdx]`
-// on the retry / fallback paths must be re-resolved by stable id after each
-// suspension point.
 //
-// Pins:
-//   1b625fe96  capture `runMsgId`, resync at both catch entries, bounds-guard
-//              the MainActor.run mutations
-//   6f137c42c  re-resync after every MainActor.run suspension (3 sites)
-//   bfe9d4bcd  resync before the fallback-notice insert (applyFallbackSwitch)
-//   22631d5ae  resync before the empty-reminder request and the per-round
-//              main request (compaction runs in between)
-//   71993e213  retryFromToolBlock snapshots the trimmed entry by VALUE
-//   ad2f354d3  tool_use/tool_result pairing diagnostics around that sub-cut
-//   issues #181 (120 s timeout + Retry resends the identical payload → death
-//   spiral), #138 / #264 (timeout configuration)
+//  RetryPayloadAndIndexTests.swift
+//  Psyche
 //
-// Standalone (`swift RetryPayloadAndIndexTests.swift`): the app cannot link
-// for a simulator (deps/libs/libish_emu.a is device-only arm64). Section [1]
-// ports ContextPolicy + checkContextBeforeSend and the retry → runAgentLoop
-// per-round guard; section [2] ports the resync rule and replays the array
-// mutations that crashed in the field; section [3] scans the shipping catch
-// region and asserts that no `messages[msgIdx]` follows a suspension without
-// a resync in between.
 
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -93,14 +73,8 @@ struct ContextPolicy {
     }
 }
 
-/// [T-ctx-measure-outbound] AIChatViewModel+Compaction.measureOutboundContextTokens,
-/// reduced to the numbers these scenarios vary: the outbound estimate NOW, and
-/// the provider's count for a request we estimated at `estimatedAtReport`
-/// (default: the same history — nothing has changed since the report). The
-/// calibration ratio is report ÷ that estimate, clamped to 0.8…3.0; with no
-/// report the estimate stands alone. So with nothing changed the measurement
-/// equals the report, exactly as the old max() did for a report above the
-/// estimate — the difference is only in what happens after the history changes.
+/// AIChatViewModel+Compaction.measureOutboundContextTokens, reduced to the numbers these scenarios
+/// vary.
 func measuredTokens(estimated: Int, apiReported: Int, estimatedAtReport: Int? = nil) -> Int {
     let basis = estimatedAtReport ?? estimated
     guard apiReported > 0, basis > 0 else { return estimated }
@@ -108,8 +82,8 @@ func measuredTokens(estimated: Int, apiReported: Int, estimatedAtReport: Int? = 
     return Int((Double(estimated) * ratio).rounded(.up))
 }
 
-/// AIChatViewModel+Compaction.checkContextBeforeSend — judges the calibrated
-/// measurement of the outbound request.
+/// AIChatViewModel+Compaction.checkContextBeforeSend - judges the calibrated measurement of the
+/// outbound request.
 func checkContextBeforeSend(estimated: Int, apiReported: Int, contextWindow: Int, isUserCap: Bool = false) -> ContextPolicy.CheckResult {
     guard contextWindow > 0 else { return .ok }
     let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: isUserCap)
@@ -119,16 +93,14 @@ func checkContextBeforeSend(estimated: Int, apiReported: Int, contextWindow: Int
 /// What the retry does with the payload, per round.
 enum RetryRoundAction: Equatable { case compactThenContinue, stopExhausted, sendAsIs }
 
-/// retry() → runAgentLoop(resumingAt:) → the in-loop guard
-/// (AIChatViewModel.swift:6135-6150) runs BEFORE the round's request is built.
+/// retry() → runAgentLoop(resumingAt:) → the in-loop guard (AIChatViewModel.swift:6135-6150) runs
+/// BEFORE the round's request is built.
 func retryRound(estimated: Int, apiReported: Int, contextWindow: Int,
                 compactionsThisLoop: Int = 0, maxInLoopCompactions: Int = 2) -> RetryRoundAction {
     switch checkContextBeforeSend(estimated: estimated, apiReported: apiReported, contextWindow: contextWindow) {
     case .ok: return .sendAsIs
     case .needsCompact:
         if compactionsThisLoop < maxInLoopCompactions { return .compactThenContinue }
-        // [T-ctx-measure-outbound] Budget spent: above the compact THRESHOLD is
-        // still sendable while the request fits the window.
         return measuredTokens(estimated: estimated, apiReported: apiReported) < contextWindow
             ? .sendAsIs : .stopExhausted
     case .exhausted: return .stopExhausted
@@ -144,10 +116,8 @@ struct Row: Equatable { let id: UUID; var writes: Int = 0 }
 
 enum Resync: Equatable { case kept, resynced(Int), aborted }
 
-/// AIChatViewModel.swift:6325-6331 / :6527-6533 — "verify index + identity,
-/// else re-find by runMsgId, else abort the round". Deliberately NOT a bare
-/// bounds check (bfe9d4bcd: an in-range index pointing at the WRONG row is
-/// worse than a crash).
+/// AIChatViewModel.swift:6325-6331 / :6527-6533 - "verify index + identity, else re-find by runMsgId,
+/// else abort the round".
 func resync(_ msgIdx: inout Int, runMsgId: UUID, messages: [Row]) -> Resync {
     if msgIdx < 0 || msgIdx >= messages.count || messages[msgIdx].id != runMsgId {
         guard let resynced = messages.firstIndex(where: { $0.id == runMsgId }) else { return .aborted }
@@ -164,8 +134,7 @@ func resyncOrThrow(_ msgIdx: inout Int, runMsgId: UUID, messages: [Row]) -> Bool
     return true
 }
 
-/// The pre-fix "fix": clamp the index into range. Compiles, never traps,
-/// silently writes to the wrong row.
+/// The pre-fix "fix": clamp the index into range.
 func clampOnly(_ msgIdx: inout Int, messages: [Row]) -> Bool {
     guard !messages.isEmpty else { return false }
     msgIdx = min(msgIdx, messages.count - 1)
@@ -179,26 +148,21 @@ func writeAt(_ msgIdx: Int, _ messages: inout [Row]) { messages[msgIdx].writes +
 
 print("\n[1] Retry after a 120 s timeout re-checks context before re-sending")
 do {
-    // #181: Grok 4.5, ~128K window, a tool-heavy session estimated well past
-    // the compact line. The old Retry re-sent the identical payload.
     let window = 131_072
     let oversized = 125_000
     checkEq("estimate past the compact line → compact before the request",
             retryRound(estimated: oversized, apiReported: 0, contextWindow: window), .compactThenContinue)
     checkEq("PRE-FIX: the identical payload went straight back out", retryRound_preFix(), .sendAsIs)
 
-    // The provider's own number counts, even when the local estimate is calm.
     checkEq("local estimate calm but API reported 108% → NOT sent as-is",
             retryRound(estimated: 60_000, apiReported: 138_800, contextWindow: 128_000), .compactThenContinue)
     checkEq("under both thresholds → send", retryRound(estimated: 60_000, apiReported: 70_000, contextWindow: 128_000), .sendAsIs)
 
-    // Exactly at the compact threshold (window − 20K for ≥128K).
     checkEq("at the ≥128K compact line (window−20K) → compact",
             retryRound(estimated: 128_000 - 20_000, apiReported: 0, contextWindow: 128_000), .compactThenContinue)
     checkEq("one token under the line → send",
             retryRound(estimated: 128_000 - 20_001, apiReported: 0, contextWindow: 128_000), .sendAsIs)
 
-    // Small windows cannot compact: stop with a resumable notice instead of a spiral.
     checkEq("<32K window past 90% → exhausted (no compaction possible)",
             retryRound(estimated: 15_000, apiReported: 0, contextWindow: 16_000), .stopExhausted)
     checkEq("32K–64K window past the offload line → exhausted (no auto-compact tier)",
@@ -206,22 +170,16 @@ do {
     checkEq("64K–128K window: compact at window−10K",
             retryRound(estimated: 90_000 - 10_000, apiReported: 0, contextWindow: 90_000), .compactThenContinue)
 
-    // Past the ceiling outright.
     checkEq("over the ceiling on a compactable tier → compact",
             retryRound(estimated: 140_000, apiReported: 0, contextWindow: 128_000), .compactThenContinue)
     checkEq("over the ceiling on a non-compactable tier → exhausted",
             retryRound(estimated: 20_000, apiReported: 0, contextWindow: 16_000), .stopExhausted)
 
-    // The compaction budget: a loop that keeps compacting must not run forever.
-    // [T-ctx-measure-outbound] Budget spent never loops. It used to stop the
-    // turn outright; it now sends when the request still fits the window
-    // (the compact line sits 20K under it by design) and stops only when not.
     checkEq("compaction budget spent, still within the window → send, not abort",
             retryRound(estimated: 125_000, apiReported: 0, contextWindow: 131_072, compactionsThisLoop: 2), .sendAsIs)
     checkEq("compaction budget spent and over the window → stop rather than a compact loop",
             retryRound(estimated: 132_000, apiReported: 0, contextWindow: 131_072, compactionsThisLoop: 2), .stopExhausted)
 
-    // User-capped window is proportional.
     checkEq("user cap 32K: compact at 85%", checkContextBeforeSend(estimated: 27_200, apiReported: 0, contextWindow: 32_000, isUserCap: true), .needsCompact)
     checkEq("no window known → ok (nothing to judge against)", checkContextBeforeSend(estimated: 1_000_000, apiReported: 0, contextWindow: 0), .ok)
 }
@@ -235,9 +193,6 @@ do {
     var msgIdx = messages.count - 1            // captured at turn start
     let runMsgId = messages[msgIdx].id
 
-    // Case: a row is INSERTED before the run row during the await (iCloud
-    // inbound / compaction divider). The stale index now points at `run`'s
-    // old slot, which is a different row.
     messages.insert(Row(id: UUID()), at: 0)
     let r1 = resync(&msgIdx, runMsgId: runMsgId, messages: messages)
     checkEq("insert during await → index resynced to the run row", r1, .resynced(3))
@@ -245,23 +200,19 @@ do {
     check("the write lands on the original message", messages.first { $0.id == runMsgId }!.writes == 1)
     check("…and not on the row that now sits at the stale slot", messages[2].writes == 0)
 
-    // Case: nothing changed → cheap no-op.
     checkEq("unchanged array → kept", resync(&msgIdx, runMsgId: runMsgId, messages: messages), .kept)
 
-    // Case: a leading row is DELETED (the 22631d5ae repro: chat.debugRemoveMessages).
     messages.removeFirst(2)
     let r2 = resync(&msgIdx, runMsgId: runMsgId, messages: messages)
     checkEq("delete during await → resynced, not out of range", r2, .resynced(1))
     writeAt(msgIdx, &messages)
     check("second write also hits the original message", messages.first { $0.id == runMsgId }!.writes == 2)
 
-    // Case: the run row itself is gone → abort, never subscript.
     messages.removeAll { $0.id == runMsgId }
     checkEq("run row gone → abort the round", resync(&msgIdx, runMsgId: runMsgId, messages: messages), .aborted)
     check("catch-entry variant reports the miss instead of trapping",
           resyncOrThrow(&msgIdx, runMsgId: runMsgId, messages: messages), false)
 
-    // Case: REORDER (sync HEAL) — in range, wrong row. The lesson of bfe9d4bcd.
     var reordered = [run, a, b]
     var idx = 2
     let clamped = clampOnly(&idx, messages: reordered)
@@ -271,7 +222,6 @@ do {
     writeAt(idx, &reordered)
     check("the write lands on the run row", reordered[0].writes == 1 && reordered[0].id == runMsgId)
 
-    // Case: the array shrank below the stale index (the 1b625fe96 crash shape).
     var shrunk = [run]
     var stale = 5
     check("PRE-FIX: a bare subscript at the stale index would trap", stale >= shrunk.count)
@@ -279,12 +229,11 @@ do {
     writeAt(stale, &shrunk)
     check("write succeeds after recovery", shrunk[0].writes == 1)
 
-    // Case: 71993e213 — snapshot by value survives a shrink; indexing does not.
     struct Entry: Equatable { let id: String; var parts: [String] }
     var agentHistory = (0..<19).map { Entry(id: "e\($0)", parts: ["p\($0)"]) }
     let entryIdx = 18
-    let trimmedEntry = agentHistory[entryIdx]                 // by value, before the await
-    agentHistory.removeAll { $0.id == "e3" }                  // orphan-tool_result sweep during the await: 19 → 18
+    let trimmedEntry = agentHistory[entryIdx]
+    agentHistory.removeAll { $0.id == "e3" }
     check("PRE-FIX: agentHistory[entryIdx] after the await is out of range", entryIdx >= agentHistory.count)
     checkEq("the value snapshot still carries the trimmed parts", trimmedEntry.parts, ["p18"])
 }
@@ -308,8 +257,6 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
         for i in from..<lines.count where lines[i].contains(needle) { return i }
         return nil
     }
-    // The retry / fallback region: from the mid-stream catch to the end of
-    // the nested retry-exhausted fallback (its applyFallbackSwitch).
     guard let catchStart = lineIndex(containing: "catch let streamError as LLMError where streamError.isRetryable"),
           let nestedCatch = lineIndex(containing: "catch let retryError as LLMError where", from: catchStart),
           let regionEnd = lineIndex(containing: "await applyFallbackSwitch()", from: nestedCatch) else {
@@ -317,11 +264,6 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
     }
     check("retry / fallback catch region located", true)
 
-    // Statements that genuinely suspend and CLOSE before the next line — a
-    // subscript after one of these needs a fresh resync. `await` calls whose
-    // argument list itself contains the subscript (streamWithAutoRetry /
-    // streamWithGroupFallbackUntilContent) evaluate it before suspending and
-    // are covered by the resync that precedes the call.
     func isClosedSuspension(_ l: String) -> Bool {
         let t = l.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("//") { return false }
@@ -338,9 +280,6 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
         let l = lines[i]
         guard l.contains("messages[msgIdx]"), !l.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
         subscripts += 1
-        // Inside a `await MainActor.run { guard msgIdx < messages.count else { return }` block
-        // the guard is the protection; otherwise walk back for the nearest resync
-        // vs the nearest closed suspension.
         var j = i - 1
         var guarded = false
         while j >= catchStart {
@@ -356,7 +295,6 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
     check("no messages[msgIdx] in the region follows a suspension without a resync/guard (unguarded lines: \(unguarded))",
           unguarded.isEmpty)
 
-    // The specific sites each commit added.
     check("runMsgId is captured at turn start",
           vm.contains("var runMsgId: UUID = msgIdx < messages.count ? messages[msgIdx].id : UUID()"))
     check("outer catch entry resyncs", vm.contains("🔁STREAM mid-stream catch: assistant message id="))
@@ -376,8 +314,6 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
           vm.contains("let trimmedEntry = agentHistory[entryIdx]") && vm.contains("buildRawMessage(trimmedEntry)")
           && !vm.contains("buildRawMessage(self.agentHistory[entryIdx])"))
 
-    // The retry payload check: retry() resumes through runAgentLoop, whose
-    // per-round guard runs checkContextBeforeSend BEFORE the request is built.
     let retryFn = lineIndex(containing: "    func retry() {")!
     check("retry() resumes the loop rather than re-sending directly",
           lines[retryFn..<min(retryFn + 260, lines.count)].contains { $0.contains("try await self.runAgentLoop(resumingAt: existingMsgIdx, committedBlocks: existingBlockCount)") })

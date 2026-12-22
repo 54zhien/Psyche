@@ -1,22 +1,9 @@
 #!/usr/bin/env swift
-// [T-double-stop-empty-bubble] Two Stops in a row must not leave an empty
-// assistant bubble. Follow-up to T-stop-queued-cancel-error (7b70aba71): Stop
-// turn A with a prompt queued, the queue drains into turn B, Stop again before
-// B's first token → a bare assistant row (avatar, no content) stays on screen.
-//
-// Root cause: handleUserCancelledCleanup drops an empty placeholder only when
-// the vm-wide `prevCommittedBlockCount` is 0. That mark is written when an
-// iteration commits and was reset only by send(), so a turn started from the
-// queue inherited turn A's value. With it > 0 the cleanup took the rollback
-// branch instead: kept the empty row and removed A's committed reply from
-// agentHistory.
-//
-// Run: swift DoubleStopEmptyBubbleTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -42,27 +29,26 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 
-/// The branch decision of handleUserCancelledCleanup for a candidate row
-/// (tool-cancel Case 1 excluded: history does not end in a tool_result).
-struct Row { var blocks: [String] }   // block contents
+/// The branch decision of handleUserCancelledCleanup for a candidate row (tool-cancel Case 1 excluded:
+/// history does not end in a tool_result).
+struct Row { var blocks: [String] }
 enum Outcome: Equatable { case removedPlaceholder, keptEmptyAndRolledBackHistory, keptContent }
 func cleanup(_ row: Row, prevCommitted: Int, history: inout [String]) -> Outcome {
     let hasText = row.blocks.contains { !$0.isEmpty }
-    if !hasText && prevCommitted == 0 { return .removedPlaceholder }          // Case 0
-    if hasText { return .keptContent }                                        // Case 2 visible
-    if prevCommitted > 0 {                                                    // Case 2 branch B
+    if !hasText && prevCommitted == 0 { return .removedPlaceholder }
+    if hasText { return .keptContent }
+    if prevCommitted > 0 {
         if history.last?.hasPrefix("assistant") == true { history.removeLast() }
         return .keptEmptyAndRolledBackHistory
     }
-    return .removedPlaceholder                                                // Case 2 branch C
+    return .removedPlaceholder
 }
 
-/// Turn A: one tool round committed (prev→0, committed→2), then streaming text;
-/// Stop #1 → Case 2 with visible content → prev = committed (2).
+/// Turn A: one tool round committed (prev→0, committed→2), then streaming text; Stop #1 → Case 2 with
+/// visible content → prev = committed (2).
 func afterStopOne() -> (prev: Int, history: [String]) {
     var prev = 0, committed = 0
-    prev = committed; committed = 2          // iteration 1 commit (tool_use + result)
-    // Stop #1, Case 2 visible content:
+    prev = committed; committed = 2
     prev = committed; committed = 3
     _ = committed
     return (prev, ["user A", "assistant A-tool", "user tool_result", "assistant A-partial", "user B"])
@@ -74,11 +60,11 @@ do {
     check("turn A leaves prevCommittedBlockCount > 0 (\(prevAfterA))", prevAfterA > 0)
 
     var oldHist = hist
-    let old = cleanup(Row(blocks: []), prevCommitted: prevAfterA, history: &oldHist)   // OLD: inherited
+    let old = cleanup(Row(blocks: []), prevCommitted: prevAfterA, history: &oldHist)
     check("OLD: reproduces — empty bubble kept", old == .keptEmptyAndRolledBackHistory)
 
     var newHist = hist
-    let new = cleanup(Row(blocks: []), prevCommitted: 0, history: &newHist)            // NEW: fresh bubble resets to 0
+    let new = cleanup(Row(blocks: []), prevCommitted: 0, history: &newHist)
     check("NEW: empty placeholder removed", new == .removedPlaceholder)
     check("NEW: history untouched", newHist == hist)
 }
@@ -91,7 +77,6 @@ do {
 
 print("\n══ [3] superseded-turn epilogue ══")
 do {
-    // finishStoppedTurn: flag false + task cancelled → no cleanup at all.
     func decides(flag: Bool, cancelled: Bool) -> Bool { !( !flag && cancelled ) }
     check("user Stop (flag set) → cleanup runs", decides(flag: true, cancelled: true))
     check("superseded (flag already reset, task cancelled) → touches nothing", !decides(flag: false, cancelled: true))

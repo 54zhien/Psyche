@@ -1,35 +1,8 @@
 #!/usr/bin/env swift
-// [T-bubble-span] One locator for retry, delete-from-here and edit.
-//
-// Field report 2026-09-28: the user stopped a turn, edited the message that
-// started it and re-sent; the next request carried the whole previous prompt
-// (old message included) plus the new text. All three operations matched chat
-// bubbles to agentHistory entries by ordinal ("the n-th user bubble is the
-// n-th bubble entry"), which breaks when the two are not 1:1 — a queue drain
-// folds several queued bubbles into one entry. Every user bubble is now linked
-// to its entry by anchor; the ordinal rule is only the unlinked fallback.
-// Edit = delete-from-here + an ordinary send.
-//
-//   [1] locateUserBubble — pure unit tests (linked / pending / unlinked,
-//       merged group first/middle/last, first/last message, empty history)
-//   [2] cutPoints — pure unit tests (every span × keep/remove, edges)
-//   [3] retry — end-to-end over a session
-//   [4] delete-from-here — end-to-end
-//   [5] edit — end-to-end
-//   [6] regression: the field report (queue merge + stop + edit leaked)
-//   [7] Stop race: a stopped send landing after an edit / delete
-//   [8] source guards: link sites, bubble-creation allowlist, wiring
-//
-// [3]–[7] drive the byte-identical ports of the two pure functions through a
-// session model that mirrors AIChatViewModel.cutAtUserBubble and send()'s
-// landing step (the view model itself cannot be instantiated in a script);
-// [8] pins the view model to exactly those calls.
-//
-// Run: swift BubbleSpanTests.swift
 import Foundation
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -46,9 +19,9 @@ func chatStoreSource() -> String {
         .joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift -
-/// the class body plus the AIChatViewModel+<Concern>.swift files it was split
-/// into (the older extension files are NOT included) - read as one text.
+/// The sources that used to be the single file Agent/Chat/AIChatViewModel.swift - the class body plus
+/// the AIChatViewModel+<Concern>.swift files it was split into (the older extension files are not
+/// included).
 func chatViewModelSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -121,8 +94,6 @@ typealias Span = AIChatViewModel.UserBubbleSpan
 print("▶️  1. locateUserBubble — pure")
 do {
     let a1 = UUID(), g = UUID(), a2 = UUID()
-    // chat:    0 u1 | 1 asst | 2 q1 | 3 q2 | 4 q3 | 5 asst | 6 u2
-    // history: 0 u1 | 1 asst | 2 tool_result | 3 q1+q2+q3 | 4 asst | 5 u2
     let ui: [(isUser: Bool, anchor: UUID?)] = [(true, a1), (false, nil), (true, g), (true, g), (true, g), (false, nil), (true, a2)]
     let hist: [(anchor: UUID, isBubble: Bool)] = [(a1, true), (UUID(), false), (UUID(), false), (g, true), (UUID(), false), (a2, true)]
     func loc(_ i: Int, pending: Bool = false, _ u: [(isUser: Bool, anchor: UUID?)]? = nil,
@@ -130,7 +101,6 @@ do {
         VM.locateUserBubble(at: i, uiRows: u ?? ui, pending: pending, historyRows: h ?? hist)
     }
 
-    // linked
     check("linked: first message", loc(0) == .linked(entry: 0, firstBubble: 0, lastBubble: 0))
     check("linked: last message", loc(6) == .linked(entry: 5, firstBubble: 6, lastBubble: 6))
     check("linked: merged group — FIRST bubble reports the whole group", loc(2) == .linked(entry: 3, firstBubble: 2, lastBubble: 4))
@@ -144,14 +114,12 @@ do {
     check("linked: an assistant row never joins a group, even with a stray anchor",
           loc(0, [(true, g), (false, g)], [(g, true)]) == .linked(entry: 0, firstBubble: 0, lastBubble: 0))
 
-    // pending
     let pendUI: [(isUser: Bool, anchor: UUID?)] = [(true, a1), (false, nil), (true, nil)]
     check("pending: send() has not landed the entry", loc(2, pending: true, pendUI, [(a1, true), (UUID(), false)]) == .pending)
     check("pending: an anchor whose entry is gone does not hide the pending state",
           loc(0, pending: true, [(true, UUID())], [(a1, true)]) == .pending)
     check("pending: on an empty history", loc(0, pending: true, [(true, nil)], []) == .pending)
 
-    // unlinked (ordinal fallback)
     let plainUI: [(isUser: Bool, anchor: UUID?)] = [(true, nil), (false, nil), (true, nil), (false, nil), (true, nil)]
     let plainH: [(anchor: UUID, isBubble: Bool)] = [(UUID(), true), (UUID(), false), (UUID(), false), (UUID(), true), (UUID(), false), (UUID(), true)]
     check("unlinked: first message → first bubble entry", loc(0, plainUI, plainH) == .unlinked(entry: 0))
@@ -203,14 +171,14 @@ struct HRow { let label: String; let anchor: UUID; let isBubble: Bool; var dbId:
 struct Session {
     var ui: [UIRow] = []
     var history: [HRow] = []
-    var abandoned: Set<String> = []   // abandonedPendingSendIds
+    var abandoned: Set<String> = []
     var keptEntry: Int?
     var span: Span?
 
     /// send() whose entry landed (linked).
     mutating func user(_ l: String) { let a = UUID(); ui.append(UIRow(label: l, isUser: true, anchor: a)); history.append(HRow(label: l, anchor: a, isBubble: true)) }
     mutating func asst(_ l: String) { ui.append(UIRow(label: l, isUser: false, anchor: nil)); history.append(HRow(label: l, anchor: UUID(), isBubble: false)) }
-    /// History-only rows: tool_result carriers, reminders, the preempt bridge.
+    /// only rows: tool_result carriers, reminders, the preempt bridge.
     mutating func synthetic(_ l: String) { history.append(HRow(label: l, anchor: UUID(), isBubble: false)) }
     /// A queue drain: N bubbles, ONE entry.
     mutating func merged(_ ls: [String]) {
@@ -256,8 +224,8 @@ struct Session {
 
     var uiLabels: [String] { ui.map(\.label) }
     var historyLabels: [String] { history.map(\.label) }
-    /// What the chat shows is what the model keeps: every linked bubble's entry
-    /// is in history, and every bubble entry is shown by at least one bubble.
+    /// What the chat shows is what the model keeps: every linked bubble's entry is in history, and every
+    /// bubble entry is shown by at least one bubble.
     var consistent: Bool {
         let bubbleAnchors = Set(ui.filter(\.isUser).compactMap(\.anchor))
         let entryAnchors = Set(history.filter(\.isBubble).map(\.anchor))
@@ -265,8 +233,6 @@ struct Session {
     }
 }
 
-// The pre-fix ordinal rules, for before/after comparisons: the history each
-// operation used to leave.
 func oldRetry(_ s: Session, _ label: String) -> [String] {
     let idx = s.ui.firstIndex(where: { $0.label == label })!
     let n = s.ui[...idx].filter(\.isUser).count
@@ -283,13 +249,13 @@ func oldDelete(_ s: Session, _ label: String) -> [String] {
 }
 func oldEdit(_ s: Session, _ label: String, to new: String) -> [String] { oldDelete(s, label) + [new] }
 
-/// u1 a1 (tool) u2 a2 u3 a3 — aligned, linked.
+/// u1 a1 (tool) u2 a2 u3 a3 - aligned, linked.
 func aligned() -> Session {
     var s = Session()
     s.user("u1"); s.asst("a1"); s.synthetic("tool_result"); s.asst("a1b"); s.user("u2"); s.asst("a2"); s.user("u3"); s.asst("a3")
     return s
 }
-/// u1 a1 [q1 q2 q3 → one entry] a2 u3 a3 u4 a4 — misaligned for the ordinal rule.
+/// u1 a1 [q1 q2 q3 → one entry] a2 u3 a3 u4 a4 - misaligned for the ordinal rule.
 func mergedSession() -> Session {
     var s = Session()
     s.user("u1"); s.asst("a1"); s.merged(["q1", "q2", "q3"]); s.asst("a2"); s.user("u3"); s.asst("a3"); s.user("u4"); s.asst("a4")
@@ -401,10 +367,6 @@ do {
 
 print("\n▶️  6. regression — queue merge, stop, edit (field report 2026-09-28)")
 do {
-    // The reported session's shape: a task with tool rounds, a mid-task user
-    // interjection (preempt bridge), two sub-agent callbacks, a later queue
-    // drain that merged two queued messages, then the message that was
-    // stopped before any answer and edited.
     var s = Session()
     s.user("telegram task"); s.asst("tool_use"); s.synthetic("tool_result")
     s.synthetic("bridge: interrupted mid-task"); s.user("不要用关键字过滤，仔细阅读")
@@ -412,7 +374,7 @@ do {
     s.user("<agent_callback 1>"); s.asst("batch 1 done"); s.user("<agent_callback 2>"); s.asst("report")
     s.merged(["恢复备份…他原话怎么说", "这个应该修复过了？去看看commit"]); s.asst("answer")
     s.user("review the always-on fix"); s.asst("要不要我把这个用户感知层面的困惑…")
-    s.user("关闭不用持久化，否则太多了")   // request #4 — stopped: its answer never committed
+    s.user("关闭不用持久化，否则太多了")
     let prefix = Array(s.historyLabels.dropLast())
     check("OLD: reproduces — request #5 carried the old message AND the new one",
           oldEdit(s, "关闭不用持久化，否则太多了", to: "现在关闭之后的设置持久化放在哪里?").suffix(2)
@@ -425,12 +387,10 @@ do {
           && !e.uiLabels.contains("关闭不用持久化，否则太多了") && e.consistent)
     check("NEW: the cut was an exact anchor match", e.span == .linked(entry: prefix.count, firstBubble: e.uiLabels.count - 1, lastBubble: e.uiLabels.count - 1))
 
-    // Variant: the answer to #4 WAS committed before the edit.
     var a = s; a.asst("answer to #4"); a.edit("关闭不用持久化，否则太多了", to: "现在关闭之后的设置持久化放在哪里?")
     check("variant, answered: old message and its answer both leave the context",
           a.historyLabels == prefix + ["现在关闭之后的设置持久化放在哪里?"])
 
-    // Variant: Stop hit before the old message's entry even landed.
     var p = s; p.history.removeLast(); p.ui.removeLast(); p.pendingSend("关闭不用持久化，否则太多了")
     p.edit("关闭不用持久化，否则太多了", to: "现在关闭之后的设置持久化放在哪里?")
     p.land("关闭不用持久化，否则太多了")
@@ -474,12 +434,10 @@ do {
     rr.land("old"); rr.retry("old")
     check("…and works once the entry landed", rr.historyLabels == ["u1", "a1", "old"] && rr.keptEntry == 2)
 
-    // DB-id write-back: send() awaits persist AFTER appending; a Stop + edit
-    // in that window replaces the entry at the same index.
     var h: [HRow] = [HRow(label: "u1", anchor: UUID(), isBubble: true), HRow(label: "a1", anchor: UUID(), isBubble: false)]
     let oldAnchor = UUID(); let oldIdx = h.count
-    h.append(HRow(label: "old", anchor: oldAnchor, isBubble: true))   // appended, persist in flight
-    h.removeLast(); h.append(HRow(label: "new", anchor: UUID(), isBubble: true))  // edit cut + new send
+    h.append(HRow(label: "old", anchor: oldAnchor, isBubble: true))
+    h.removeLast(); h.append(HRow(label: "new", anchor: UUID(), isBubble: true))
     var byIndex = h; if oldIdx < byIndex.count { byIndex[oldIdx].dbId = "db-old" }
     check("OLD: reproduces — index write-back stamps the old row's id on the new entry", byIndex[oldIdx].dbId == "db-old")
     var byAnchor = h; if let i = byAnchor.firstIndex(where: { $0.anchor == oldAnchor }) { byAnchor[i].dbId = "db-old" }
@@ -519,7 +477,6 @@ check("…feeding it user-only anchors and bubble entries",
       && cutFn.contains("pending: messages[idx].awaitingHistoryEntry")
       && cutFn.contains("historyRows: agentHistory.map { ($0.anchorId, Self.isUserBubbleEntry($0)) }"))
 
-// Link sites.
 let persistence = source("Agent/Chat/AIChatViewModel+Persistence.swift")
 check("AgentMessage carries an in-memory anchorId", source("Providers/AgentProvider.swift").contains("    var anchorId = UUID()\n}"))
 check("ChatMessage carries historyAnchorId + awaitingHistoryEntry",
@@ -538,7 +495,6 @@ check("link 5/5 loadSession: bubble and entry from the same row",
 check("anchors are never persisted (ChatStore does not know them)",
       !chatStoreSource().contains("anchorId"))
 
-// Bubble-creation allowlist: a new site must be linked and listed here.
 var creations: [String: Int] = [:]
 var loadCalls: [String: Int] = [:]
 if let walker = FileManager.default.enumerator(at: iosRoot, includingPropertiesForKeys: nil) {
@@ -553,11 +509,11 @@ if let walker = FileManager.default.enumerator(at: iosRoot, includingPropertiesF
     }
 }
 let allowed: [String: Int] = [
-    "Agent/Chat/AIChatViewModel+Send.swift": 1,        // send() (link 1)
-    "Agent/Chat/AIChatViewModel+AgentLoop.swift": 1,   // steer (link 4)
-    "Agent/Chat/AIChatViewModel+Misc.swift": 1,        // enqueuePrompt → linked at drain / inject (2, 3)
-    "Agent/Chat/AIChatViewModel+Compaction.swift": 1,  // compact-and-send queue → drain (2)
-    "Debug/SessionDataSimulator.swift": 1,             // debug playback, UI only, no agentHistory
+    "Agent/Chat/AIChatViewModel+Send.swift": 1,
+    "Agent/Chat/AIChatViewModel+AgentLoop.swift": 1,
+    "Agent/Chat/AIChatViewModel+Misc.swift": 1,
+    "Agent/Chat/AIChatViewModel+Compaction.swift": 1,
+    "Debug/SessionDataSimulator.swift": 1,
 ]
 check("every user-bubble creation site is on the allowlist (new site? link it, then list it) — found \(creations)",
       creations == allowed)
@@ -567,7 +523,6 @@ check("queued bubbles (enqueue / compact-and-send) carry the queuedPromptId the 
       source("Agent/Chat/AIChatViewModel+Misc.swift").contains("chatMsg.queuedPromptId = prompt.id")
       && source("Agent/Chat/AIChatViewModel+Compaction.swift").contains("chatMsg.queuedPromptId ="))
 
-// Operations.
 let retryFn = between(vm, "    func retryFromMessage(", "\n    }\n")
 let deleteFn = between(vm, "    func deleteFromMessage(", "\n    }\n")
 let sendFn = between(vm, "    func send(overrideText: String? = nil) {", "\n    }\n")

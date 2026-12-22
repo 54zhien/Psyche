@@ -1,58 +1,39 @@
 //
 //  QuotaModels.swift
-//  PsycheApp
-//
-//  [T-provider-quota] Upstream quota / balance domain model (design v3 §4–§5,
-//  plus the confirmed product decisions: manual mappings, daily capability
-//  probing, 10-minute refresh).
-//
-//  "Quota" here means ONLY what the upstream model service itself reports or
-//  enforces: prepaid balances, credits, request/token allowances, subscription
-//  windows, rate limits. Psyche's own token telemetry, cost estimates and relay
-//  usage logs are NOT quota and have no representation in this file — there is
-//  deliberately no `QuotaSource` case for them.
-//
-//  Foundation only: the standalone tests compile this file directly.
+//  Psyche
 //
 
 import Foundation
 
 // MARK: - Identity
 
-/// The upstream vendor a provider instance's quota comes from. Decided by
-/// `QuotaVendorDetector` from provider type + credential + base URL host.
+/// The upstream vendor a provider instance's quota comes from.
 enum QuotaVendor: String, Codable, Sendable, CaseIterable {
     case deepSeek, moonshot, siliconFlow, openRouter
     case codexSubscription, openAIPlatform
     case claudeSubscription, anthropicPlatform
     case geminiAPIKey, geminiCodeAssist, antigravity
     case xAI, kimiCode, githubCopilot
-    /// Xiaomi MiMo: its balance is only exposed to the web console's login
-    /// session, never to the `sk-` API key.
+    /// Xiaomi MiMo: its balance is only exposed to the web console's login session, never to the `sk-` API
+    /// key.
     case xiaomiMiMo
-    /// [ISS-031] MiniMax (api.minimax.io / api.minimaxi.com). Its Token Plan
-    /// FAQ documents `GET /v1/token_plan/remains`, but not the response fields,
-    /// so no adapter: console link only.
+    /// [ISS-031] MiniMax (api.minimax.io / api.minimaxi.com).
     case miniMax
-    /// [ISS-031] OpenCode Zen / Go (an instance on the OpenCode channel). No
-    /// usage or balance API is documented: console link only.
+    /// [ISS-031] OpenCode Zen / Go (an instance on the OpenCode channel).
     case openCode
     case customRelay, unknown
 }
 
-/// Owner of a set of quota pools. Two instances resolving to the same subject
-/// (same vendor + same API key) share every pool and are queried once.
+/// Owner of a set of quota pools.
 struct QuotaSubjectID: Hashable, Codable, Sendable, CustomStringConvertible {
     let vendor: QuotaVendor
     /// SHA-256 prefix of the API key, an upstream account id, or "instance:<id>".
-    /// Never the credential itself.
     let accountKey: String
 
     var description: String { "\(vendor.rawValue):\(accountKey)" }
 }
 
 /// Canonical, adapter-stable pool key: "<vendor>:<accountKey>:<family>[:<qualifier>]".
-/// The store keeps each pool ONCE under this key; bindings reference it.
 struct QuotaPoolKey: Hashable, Codable, Sendable, RawRepresentable, CustomStringConvertible {
     let rawValue: String
     init(rawValue: String) { self.rawValue = rawValue }
@@ -80,7 +61,7 @@ struct QuotaSubject: Codable, Sendable, Identifiable, Equatable {
     var parent: QuotaSubjectID?
     /// Every instance resolving here (usually one).
     var instanceIds: Set<String>
-    /// Masked key ("sk-…a1b2") — never the full credential.
+    /// Masked key ("sk-…a1b2") - never the full credential.
     var accountLabel: String?
     var plan: QuotaPlan?
     var state: State
@@ -106,9 +87,8 @@ struct QuotaSubject: Codable, Sendable, Identifiable, Equatable {
         case unknownVendor
         /// The provider type/credential shape does not fit any adapter.
         case providerTypeUnsupported
-        /// The vendor only exposes quota passively (headers / stream events), and
-        /// passive observation is not implemented yet. Reported honestly instead
-        /// of promising "shown after your next message".
+        /// The vendor only exposes quota passively (headers / stream events), and passive observation is not
+        /// implemented yet.
         case passiveNotImplemented
         /// Capability probe or a query answered 404 / an unreadable structure.
         case capabilityProbeFailed
@@ -125,8 +105,7 @@ struct QuotaPlan: Codable, Sendable, Equatable {
 
 // MARK: - Snapshot (one fetch / one observation)
 
-/// The unit of one fetch. Carries provenance and the pools/bindings of THIS
-/// fetch only; the store merges it (see `QuotaMerge`).
+/// The unit of one fetch.
 struct UpstreamQuotaSnapshot: Codable, Sendable, Identifiable, Equatable {
     let id: UUID
     let subjectId: QuotaSubjectID
@@ -142,8 +121,7 @@ struct UpstreamQuotaSnapshot: Codable, Sendable, Identifiable, Equatable {
     var accountAvailable: Bool?
 }
 
-/// Persisted digest of the latest snapshot per (subject, source). No bodies,
-/// no headers — just what an audit/debug view needs.
+/// Persisted digest of the latest snapshot per (subject, source).
 struct QuotaSnapshotSummary: Codable, Sendable, Equatable {
     let subjectId: QuotaSubjectID
     var source: QuotaSource
@@ -169,7 +147,7 @@ enum QuotaSource: String, Codable, Sendable, CaseIterable {
     case officialHeaders
     /// e.g. codex.rate_limits.
     case officialStreamEvent
-    /// 429 body, e.g. Gemini QuotaFailure.
+    /// 429 body, e.g.
     case officialErrorSignal
     /// Vendor dashboard / console API that is not documented as public.
     case providerDashboardAPI
@@ -179,7 +157,6 @@ enum QuotaSource: String, Codable, Sendable, CaseIterable {
     case relayAccountLedger
     /// Psyche-computed from the above (reset passed, etc.).
     case derived
-    // Deliberately absent: any local telemetry / relay usage log / cost estimate.
 }
 
 enum QuotaConfidence: String, Codable, Sendable {
@@ -224,7 +201,7 @@ struct QuotaPool: Codable, Sendable, Identifiable, Equatable {
         case allowance
         /// Subscription rolling windows (Codex, Claude, Antigravity).
         case usageWindow
-        /// Throughput (RPM/TPM/concurrency) — NOT consumable quota.
+        /// Throughput (RPM/TPM/concurrency) - not consumable quota.
         case rateLimit
     }
     enum Verdict: String, Codable, Sendable { case allowed, warning, rejected }
@@ -246,8 +223,7 @@ enum QuotaUnit: Codable, Hashable, Sendable {
     enum RateMetric: String, Codable, Sendable { case requests, tokens, inputTokens, outputTokens, concurrency }
 }
 
-/// All in the pool's unit; all optional; `Decimal` only. Persisted as strings
-/// so no amount ever round-trips through `Double`.
+/// All in the pool's unit; all optional; `Decimal` only.
 struct QuotaAmounts: Codable, Sendable, Equatable {
     var total: Decimal?
     var used: Decimal?
@@ -309,7 +285,7 @@ struct QuotaAmounts: Codable, Sendable, Equatable {
 }
 
 struct QuotaWindow: Codable, Sendable, Equatable, Identifiable {
-    /// "5h", "7d", "day", "month", "300m" — stable per pool.
+    /// "5h", "7d", "day", "month", "300m" - stable per pool.
     var id: String
     var duration: TimeInterval?
     var calendarPeriod: CalendarPeriod?
@@ -384,9 +360,9 @@ struct QuotaPoolBinding: Codable, Sendable, Hashable {
     enum Target: Codable, Sendable, Hashable {
         /// Every model under the subject.
         case subject
-        /// Normalized upstream model key — ONLY with .explicitUpstream or .userManualMapping.
+        /// Normalized upstream model key - only with .explicitUpstream or .userManualMapping.
         case model(key: String)
-        /// Glob — ONLY with .explicitUpstream or .vendorDocumented.
+        /// Glob - only with .explicitUpstream or .vendorDocumented.
         case modelFamily(pattern: String)
         /// Non-model product ("code_review").
         case product(name: String)
@@ -398,9 +374,7 @@ struct QuotaPoolBinding: Codable, Sendable, Hashable {
         case vendorDocumented
         /// Scope unstated → treated as shared (default).
         case assumedSubjectWide
-        /// The USER declared this model draws on the pool. Never produced by an
-        /// adapter; lives only in `QuotaManualMapping` and is merged at read time,
-        /// so it can never overwrite or masquerade as an upstream binding.
+        /// The USER declared this model draws on the pool.
         case userManualMapping
 
         /// Higher wins when de-duplicating the same (pool, target).
@@ -415,16 +389,7 @@ struct QuotaPoolBinding: Codable, Sendable, Hashable {
     }
 }
 
-/// [T-provider-quota] User-declared "model X of instance Y draws on pool P".
-///
-/// Stored separately from adapter bindings so it can be edited/deleted without
-/// touching them, and so an adapter refresh can never erase it. Keyed by
-/// instance + Psyche model id + target pool key; holds no secret.
-///
-/// Invalidation: when the target pool no longer exists for the instance's
-/// subject, or the model is gone from the instance, the mapping is kept but
-/// reported as invalid (`QuotaMappingValidity`) so the user can fix or delete
-/// it — it is never silently re-pointed.
+/// User-declared "model X of instance Y draws on pool P".
 struct QuotaManualMapping: Codable, Sendable, Identifiable, Equatable {
     let id: UUID
     var instanceId: String
@@ -438,8 +403,8 @@ struct QuotaManualMapping: Codable, Sendable, Identifiable, Equatable {
 
 enum QuotaMappingValidity: String, Sendable, Equatable {
     case valid
-    /// The target pool is not among the subject's pools (vendor stopped returning it,
-    /// the key changed, or the instance now resolves to another subject).
+    /// The target pool is not among the subject's pools (vendor stopped returning it, the key changed, or
+    /// the instance now resolves to another subject).
     case poolMissing
     /// The instance no longer has this model.
     case modelMissing
@@ -449,12 +414,11 @@ enum QuotaMappingValidity: String, Sendable, Equatable {
 
 // MARK: - Capability
 
-/// "Provider type + normalized base URL" — the unit of capability probing,
-/// limited to once per day.
+/// "Provider type + normalized base URL" - the unit of capability probing, limited to once per day.
 struct QuotaCapabilityKey: Hashable, Codable, Sendable, CustomStringConvertible {
     var providerType: String
-    /// Lower-cased scheme://host[:port][/path] with trailing "/" and "/v1" removed;
-    /// "default" when the instance uses the provider's built-in endpoint.
+    /// Lower-cased scheme://host[:port][/path] with trailing "/" and "/v1" removed; "default" when the
+    /// instance uses the provider's built-in endpoint.
     var baseURL: String
     var description: String { "\(providerType)@\(baseURL)" }
 
@@ -505,8 +469,8 @@ struct QuotaCapabilityRecord: Codable, Sendable, Equatable {
         case supported
         /// Nothing to query for this endpoint.
         case unsupported
-        /// A probe or a query hit 404 / an unsupported structure: stop until the
-        /// next daily probe or an explicit user re-probe.
+        /// A probe or a query hit 404 / an unsupported structure: stop until the next daily probe or an
+        /// explicit user re-probe.
         case failed
     }
 }
@@ -519,7 +483,7 @@ struct QuotaRefreshRecord: Codable, Sendable, Equatable {
     var error: QuotaError?
     /// Earliest time an AUTOMATIC refresh may run again.
     var nextAllowedAt: Date?
-    /// Server-imposed cooldown (Retry-After) — binds manual refreshes too.
+    /// Server-imposed cooldown (Retry-After) - binds manual refreshes too.
     var serverCooldownUntil: Date?
     /// Consecutive failures, for exponential backoff.
     var consecutiveFailures: Int = 0
@@ -529,7 +493,7 @@ struct QuotaRefreshRecord: Codable, Sendable, Equatable {
 
 struct QuotaError: Codable, Sendable, Equatable {
     var kind: Kind
-    /// Short, non-sensitive, NOT localized (the UI localizes by `kind`).
+    /// Short, non-sensitive, not localized (the UI localizes by `kind`).
     var detail: String
     var httpStatus: Int?
     var at: Date
@@ -611,8 +575,6 @@ struct QuotaThresholds: Sendable {
     var lowPercent: Decimal = 80
     var exhaustedPercent: Decimal = 100
     /// Optional per-subject, per-currency user thresholds for prepaid balances.
-    /// Empty by default: without one a prepaid balance is never judged "low"
-    /// (product decision still open, design §13.2).
     var lowBalance: [QuotaSubjectID: [String: Decimal]] = [:]
     /// Sentinels meaning "unlimited" for specific adapters (e.g. relay hard_limit_usd 1e8).
     var unlimitedSentinels: [String: Decimal] = [:]
@@ -622,8 +584,8 @@ struct QuotaThresholds: Sendable {
 
 // MARK: - Decimal coding
 
-/// Decimals are persisted as strings: `JSONDecoder` reads a JSON number into a
-/// `Double` before building the `Decimal`, which can change a stored amount.
+/// Decimals are persisted as strings: `JSONDecoder` reads a JSON number into a `Double` before building
+/// the `Decimal`, which can change a stored amount.
 enum QuotaDecimalCoding {
     static func encode<K: CodingKey>(_ value: Decimal?, _ c: inout KeyedEncodingContainer<K>, _ key: K) throws {
         guard let value else { return }
@@ -645,8 +607,7 @@ extension Decimal {
     }
 }
 
-/// Parses upstream amounts. Strings and JSON numbers are accepted; anything
-/// unparseable is nil — NEVER zero (design §3.1).
+/// Parses upstream amounts.
 enum QuotaDecimalParser {
     private static let posix = Locale(identifier: "en_US_POSIX")
 
@@ -655,9 +616,7 @@ enum QuotaDecimalParser {
         case let s as String:
             return parse(string: s)
         case let n as NSNumber:
-            // Bool is bridged as NSNumber; a boolean is never an amount.
             if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
-            // stringValue avoids binary-float artefacts (0.1 → "0.1").
             return parse(string: n.stringValue)
         case let d as Decimal:
             return d
@@ -669,8 +628,6 @@ enum QuotaDecimalParser {
     static func parse(string raw: String) -> Decimal? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
-        // Whole-string validation: Decimal(string:) accepts a numeric PREFIX
-        // ("12abc" → 12), which would turn a malformed field into a number.
         let allowed = CharacterSet(charactersIn: "0123456789.-+eE")
         guard s.unicodeScalars.allSatisfy({ allowed.contains($0) }),
               s.contains(where: { $0.isNumber }) else { return nil }

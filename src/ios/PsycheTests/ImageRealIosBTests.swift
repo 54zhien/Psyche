@@ -4,23 +4,8 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import Psyche
 
-/// [T-image-seams iOS-B] Tool images (browser_use, read_image) through the REAL
-/// production functions, linked from the app: ingest → live-turn bytes → disk
-/// copies → persisted tool result → `RawMessage.toAgentMessage` (reload) →
-/// provider serializers. Propositions P-i1, P-i3, P-i9; scenarios S1, S2, S5, S7.
-///
-/// Characterization tests pin TODAY's behaviour (several of them describe the
-/// #412 family of bugs and must keep passing until the fix lands). Desired
-/// behaviour is wrapped in `XCTExpectFailure` (KNOWN GAP): it does not fail the
-/// run today, and turns into a failure the day a fix makes it pass — remove the
-/// wrapper then.
-///
-/// Writes only under a throw-away session id in the app's own container and
-/// deletes it in tearDown. No network: providers are constructed, never called.
-///
-/// Run: xcodebuild test -project src/ios/Psyche.xcodeproj -scheme Psyche \
-///        -destination id=<My Mac (Designed for iPad) id> \
-///        -only-testing:PsycheTests/ImageRealIosBTests
+/// production functions, linked from the app: ingest → live-turn bytes → disk copies → persisted tool
+/// result → `RawMessage.toAgentMessage` (reload) → provider serializers.
 @MainActor
 final class ImageRealIosBTests: XCTestCase {
 
@@ -28,9 +13,7 @@ final class ImageRealIosBTests: XCTestCase {
     private let visionModel = LLMModel(id: "gpt-repro", displayName: "repro", provider: "openai", modalityOverride: .vision)
     private let geminiModel = LLMModel(id: "gemini-2.5-pro", displayName: "repro", provider: "gemini", modalityOverride: .vision)
 
-    /// [T-ios-unit-test-infra] Every test gets its own media store under a temp dir.
-    /// `ChatStore.testOverride` points the app helpers that use `store`
-    /// internally (snapshot / browser media) at the same store.
+    /// Every test gets its own media store under a temp dir.
     private var storeRoot: URL!
     private var store: ChatStore!
 
@@ -103,8 +86,8 @@ final class ImageRealIosBTests: XCTestCase {
 
     // MARK: - Reload + serialize (real RawMessage / ChatStore / providers)
 
-    /// Persist the tool result the way the DB row looks (parts_json), then
-    /// rebuild it with the real `toAgentMessage` and the real media resolver.
+    /// Persist the tool result the way the DB row looks (parts_json), then rebuild it with the real
+    /// `toAgentMessage` and the real media resolver.
     private func reloadToolResult(id: String, name: String, ref: MediaRef) async -> [AgentMessage] {
         let rows: [(MessageRole, [ContentPart])] = [
             (.user, [.text("look at it")]),
@@ -113,8 +96,6 @@ final class ImageRealIosBTests: XCTestCase {
                                             mediaRef: ref, snapshot: nil, pageURL: nil, status: "success"))]),
             (.user, [.text("next question")]),
         ]
-        // The resolver closure is not Sendable (Swift 6 test target), so resolve
-        // through the same actor method it wraps: psycheBaseURL + relativePath.
         let url = await store.mediaFileURL(for: ref)
         return rows.enumerated().map { i, row in
             let parts = try! JSONDecoder().decode([ContentPart].self, from: try! JSONEncoder().encode(row.1))
@@ -134,9 +115,7 @@ final class ImageRealIosBTests: XCTestCase {
         return nil
     }
 
-    /// First image each serializer puts on the wire (Responses, Chat
-    /// Completions, Gemini, Antigravity). Anthropic is not here: its
-    /// `convertMessages` is private and outside this task's files.
+    /// First image each serializer puts on the wire (Responses, Chat Completions, Gemini, Antigravity).
     private func wire(_ history: [AgentMessage]) -> [String: (data: Data, mime: String)] {
         let openai = OpenAIAgentProvider(provider: OpenAIProvider(apiKey: "test", model: visionModel))
         let bodies: [(String, Any)] = [
@@ -174,16 +153,13 @@ final class ImageRealIosBTests: XCTestCase {
         let shot = screenshot(pointW: 920, pointH: 7297)
         XCTAssertEqual(probe(shot.data), Probe(w: 2760, h: 21891, fmt: "jpeg"))
 
-        // P-i9: the metadata line reports UIImage.size — points, not pixels.
         let line = BrowserUseManager.screenshotImageLine(imageSize: shot.image.size, fileSize: shot.data.count)
         XCTAssertTrue(line.hasPrefix("  Image: 920x7297 ("), line)
 
-        // P-i1 live: <= 2000 JPEG.
         let live = AIChatViewModel.browserUseInferenceImage(shot.data)
         XCTAssertEqual(probe(live.data), Probe(w: 253, h: 2000, fmt: "jpeg"))
         XCTAssertEqual(live.mimeType, "image/jpeg")
 
-        // B2 (`psyche_url`) and the snapshot media file are both the ORIGINAL.
         let linuxPath = AIChatViewModel.writeBrowserScreenshotCopy(shot.data, sessionId: sid)
         XCTAssertTrue(linuxPath.hasPrefix("/var/psyche/browser/screenshot_") && linuxPath.hasSuffix(".jpg"), linuxPath)
         let b2 = AIChatViewModel.psycheBrowserPersistentDir(for: sid).appendingPathComponent((linuxPath as NSString).lastPathComponent)
@@ -196,14 +172,11 @@ final class ImageRealIosBTests: XCTestCase {
         let persisted = try Data(contentsOf: persistedURL)
         XCTAssertEqual(persisted, shot.data, "P-i1: the persisted snapshot is the original, not the live bytes")
 
-        // S7 / reload: the tool image survives — as the original.
         let rebuilt = await reloadToolResult(id: "call_s1|fc_s1", name: "browser_use", ref: ref)
         let rebuiltImage = try XCTUnwrap(toolImage(rebuilt))
         XCTAssertEqual(rebuiltImage.data, shot.data)
         XCTAssertNotEqual(rebuiltImage.data, live.data)
 
-        // Wire: live is <= 2000 everywhere; after reload every serializer here
-        // carries the 21891-px original.
         let liveWire = wire(liveToolHistory(id: "call_s1|fc_s1", name: "browser_use", image: live.data, mime: live.mimeType))
         let rebuiltWire = wire(rebuilt)
         XCTAssertEqual(Set(liveWire.keys), ["responses", "chat", "gemini", "antigravity"])
@@ -218,7 +191,6 @@ final class ImageRealIosBTests: XCTestCase {
     // MARK: - S2: viewport screenshots
 
     func testS2ViewportScreenshots() async throws {
-        // Default viewport (390x844 pt @3): within 8192 even after reload.
         let small = screenshot(pointW: 390, pointH: 844)
         XCTAssertEqual(probe(small.data), Probe(w: 1170, h: 2532, fmt: "jpeg"))
         XCTAssertEqual(longEdge(AIChatViewModel.browserUseInferenceImage(small.data).data), 2000)
@@ -226,7 +198,6 @@ final class ImageRealIosBTests: XCTestCase {
         let smallRebuilt = await reloadToolResult(id: "call_s2a|fc", name: "browser_use", ref: smallRef)
         XCTAssertEqual(try XCTUnwrap(toolImage(smallRebuilt)).data, small.data)
 
-        // Big custom viewport (3000x2000 pt @3 = 9000x6000 px): > 8192 after reload.
         let big = screenshot(pointW: 3000, pointH: 2000)
         XCTAssertEqual(probe(big.data), Probe(w: 9000, h: 6000, fmt: "jpeg"))
         XCTAssertEqual(probe(AIChatViewModel.browserUseInferenceImage(big.data).data).w, 2000)
@@ -250,7 +221,6 @@ final class ImageRealIosBTests: XCTestCase {
         XCTAssertEqual(inference.mimeType, "image/jpeg")
         XCTAssertEqual([inference.originalW, inference.originalH, inference.resizedW, inference.resizedH], [2760, 21891, 253, 2000])
 
-        // R1: a copy of the ORIGINAL file under images/.
         let ref = await AIChatViewModel.saveReadImageSnapshotMedia(imagePath: file.path, imageData: page, sessionId: sid,
                                                                    linuxPath: "/var/psyche/attachments/uploads/page.jpg")
         XCTAssertEqual(ref.relativePath.split(separator: "/").dropFirst().first, "images")

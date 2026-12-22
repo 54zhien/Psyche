@@ -1,13 +1,6 @@
 //
 //  AIChatView+NavigationTitle.swift
-//  Psyche - chat page (AIChatView)
-//
-//  AIChatView, navigation title: the principal toolbar content hosted by
-//  ChatToolbarHost and its equatable keys, the title / model selector view,
-//  speed tier and fast-mode availability, the thinking-level badge, and the
-//  session title snapshot used by the title pill.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Psyche
 //
 
 import AVFoundation
@@ -25,32 +18,10 @@ import WebKit
 extension AIChatView {
     // MARK: - Navigation Title + Model Selector
 
-    /// [T-ios-navbar-toolbar-host] Principal toolbar content, extracted from
-    /// the old inline ToolbarItem so ChatToolbarHost can render it. Layout
-    /// preserved verbatim:
-    /// [T-navbar-title-centering] iOS 18 and below let the principal toolbar
-    /// item shrink to its content width and anchor it left-of-center; iOS 19+
-    /// centers natively — wrap in an infinite-width HStack with bookend
-    /// Spacers on legacy iOS, and cap the width to (screen − ~140pt chrome)
-    /// so long titles truncate instead of pushing through the trailing menu.
+    /// Principal toolbar content, extracted from the old inline ToolbarItem so ChatToolbarHost can render
+    /// it.
     @ViewBuilder
     var chatNavPrincipalContent: some View {
-        // Cap the title width to (screen − chrome) on ALL versions.
-        //
-        // [NavTitleGestureTruncation 2026-07-24] iOS 19+ previously left the
-        // titleView unconstrained, letting the system principal toolbar decide
-        // the truncation width from whatever space the left/right bar items
-        // leave. During an INTERACTIVE pop (edge-swipe), the system snapshots
-        // the nav bar and interpolates bar-item positions; at some drag/cancel
-        // frames the principal's available width widens, so lineLimit(1) stops
-        // truncating and a long title momentarily "un-truncates" to its full
-        // form — a jarring jump when the user cancels the swipe. Pinning an
-        // explicit, version-stable cap makes the truncation point identical in
-        // the steady state and every transition frame, so the title never
-        // pops to full. Does not affect normal-length titles (they're under
-        // the cap). This is a MITIGATION of the system snapshot behavior, not
-        // a fix of it: the top-crop of the snapshot itself is UIKit-level and
-        // out of SwiftUI's reach.
         let cap = max(120, UIScreen.main.bounds.width - 140)
         if #available(iOS 19, *) {
             titleView
@@ -66,9 +37,8 @@ extension AIChatView {
         }
     }
 
-    /// [T-ios-navbar-toolbar-host] Everything the toolbar DISPLAYS (principal
-    /// title + trailing menu), snapshotted as one Equatable key gating the
-    /// whole ToolbarContent rebuild.
+    /// Everything the toolbar DISPLAYS (principal title + trailing menu), snapshotted as one Equatable key
+    /// gating the whole ToolbarContent rebuild.
     var chatToolbarKey: ChatToolbarKey {
         ChatToolbarKey(
             navTitle: navTitleKey,
@@ -90,23 +60,13 @@ extension AIChatView {
         )
     }
 
-    /// [T-codex-fast-mode] True when the session's active model can use Fast
-    /// Mode. Broadened from Codex-OAuth-only to: ANY
-    /// Responses-API provider + a gpt-family model. Concretely the request
-    /// must travel the Responses API path — providerType .openAIResponses
-    /// (any credential/base, e.g. sub2api relays, which pass service_tier
-    /// through), or the genuine Codex OAuth route (.openAI + OAuth + no
-    /// custom base) — and the model id must contain "gpt" (mirrors the
-    /// official fast catalog: gpt-5.6-sol/terra/luna, gpt-5.5, gpt-5.4).
-    /// [T-codex-speed-tier] The chosen tier (tier key, else the legacy Bool).
+    /// True when the session's active model can use Fast Mode.
     private var storedSpeedTier: SpeedTier {
         SpeedTier(rawValue: speedTierRaw) ?? (codexFastModeEnabled ? .fast : .standard)
     }
 
-    /// [T-codex-speed-tier] Ultrafast is offered on top of Fast only for a
-    /// whitelisted model on the Responses / Codex OAuth route — never xAI,
-    /// whose Priority Processing has no Ultrafast. The whitelist and why it is
-    /// one: SpeedTierSettings.supportsUltrafast.
+    /// Ultrafast is offered on top of Fast only for a whitelisted model on the Responses / Codex OAuth
+    /// route - never xAI, whose Priority Processing has no Ultrafast.
     var activeModelSupportsUltrafast: Bool {
         guard activeModelSupportsFastMode else { return false }
         let display = SessionModelDisplay(store: configStore, draftGroupId: vm.initialGroupId)
@@ -115,9 +75,8 @@ extension AIChatView {
         return SpeedTierSettings.supportsUltrafast(modelId: modelId)
     }
 
-    /// [T-codex-speed-tier] The tier the menu and the badge show — the one the
-    /// request will use: Ultrafast chosen but not offered for this model reads
-    /// (and is sent) as Fast.
+    /// The tier the menu and the badge show - the one the request will use: Ultrafast chosen but not
+    /// offered for this model reads (and is sent) as Fast.
     var displayedSpeedTier: SpeedTier {
         guard activeModelSupportsFastMode else { return .standard }
         let stored = storedSpeedTier
@@ -128,14 +87,6 @@ extension AIChatView {
     var activeModelSupportsFastMode: Bool {
         let display = SessionModelDisplay(store: configStore, draftGroupId: vm.initialGroupId)
         guard let (instance, modelId) = display.resolvedInstanceAndModel(for: vm.sessionId) else { return false }
-        // [T-xai-priority-processing] xAI Priority Processing is the same
-        // user-facing feature (pay more, go faster) reached through the same
-        // "…" menu switch, so xAI models offer it too. Checked BEFORE the
-        // gpt-family guard below: xAI ships grok-*, so requiring "gpt" in the
-        // model id would silently never show the switch. Provider-type match
-        // rather than a URL sniff, mirroring how the OpenAI branches identify
-        // their route; the request-side `isXAI` host check in OpenAIProvider
-        // stays as the second gate.
         if instance.providerType == .xAI { return true }
         guard modelId.lowercased().contains("gpt") else { return false }
         if instance.providerType == .openAIResponses { return true }
@@ -144,9 +95,8 @@ extension AIChatView {
             && (instance.customBaseURL?.isEmpty ?? true)
     }
 
-    /// [T-ios-navbar-principal-streaming-stability] Snapshot of everything
-    /// titleView displays — must stay in lockstep with titleView's reads
-    /// (see NavTitleKey doc). Cheap to compute per body pass.
+    /// Snapshot of everything titleView displays - must stay in lockstep with titleView's reads (see
+    /// NavTitleKey doc).
     private var navTitleKey: NavTitleKey {
         #if DEBUG
         NavbarEvalStats.toolbarPass += 1
@@ -216,7 +166,6 @@ extension AIChatView {
             soulName = name.isEmpty ? "Psyche" : name
         }
         .modifier(NavTitleFrameModifier())
-        // The system toolbar has a fixed vertical band.
         .dynamicTypeSize(...DynamicTypeSize.large)
         .blur(radius: titleIsVisuallyLocked ? 8 : 0)
         .allowsHitTesting(!titleIsVisuallyLocked)
@@ -225,9 +174,8 @@ extension AIChatView {
                    value: titleIsVisuallyLocked)
     }
 
-    /// WP-5: a Bot session shows its own identity (avatar + Bot name) in the
-    /// navbar principal slot, with a compact Part badge once it has rolled
-    /// past the first continuous segment. Legacy sessions keep the title text.
+    /// WP-5: a Bot session shows its own identity (avatar + Bot name) in the navbar principal slot, with a
+    /// compact Part badge once it has rolled past the first continuous segment.
     @ViewBuilder
     private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
         if let botName = key.botName, !botName.isEmpty {
@@ -295,9 +243,8 @@ extension AIChatView {
         }
     }
 
-    /// True when the current session's navbar title must render blurred —
-    /// observed via `@ObservedObject lockStore` so toggles to the lock
-    /// state push a re-render of the toolbar synchronously with the gate.
+    /// True when the current session's navbar title must render blurred - observed via `@ObservedObject
+    /// lockStore` so toggles to the lock state push a re-render of the toolbar synchronously with the gate.
     var titleIsVisuallyLocked: Bool {
         guard let sid = vm.sessionId, !sid.isEmpty else { return false }
         return lockStore.isVisuallyLocked(sid)
@@ -310,10 +257,6 @@ extension AIChatView {
             titlePillSession = nil
             return
         }
-        // ChatStore is an actor — must await off the main actor. Bouncing
-        // back to the main actor before mutating @State avoids the strlen /
-        // SQLite data race that crashed when called synchronously from the
-        // view body (concurrent with sync engine writes).
         Task {
             let next = await ChatStore.shared.getSession(sid)
             await MainActor.run {
@@ -321,10 +264,6 @@ extension AIChatView {
                 if next?.id != titlePillSession?.id
                     || next?.title != titlePillSession?.title
                     || next?.category != titlePillSession?.category {
-                    // Direct replace — animating the toolbar title makes the
-                    // old "Psyche" string slide before the real title swaps
-                    // in, which looks broken. SwiftUI's default crossfade
-                    // for non-animated text changes is what we want.
                     titlePillSession = next
                 }
             }
@@ -332,8 +271,8 @@ extension AIChatView {
     }
 }
 
-/// Standard iOS 26 interactive Liquid Glass capsule surface for the chat header title capsule,
-/// with clean translucent fallback on iOS 16–25 and Reduce Transparency.
+/// Standard iOS 26 interactive Liquid Glass capsule surface for the chat header title capsule, with
+/// clean translucent fallback on iOS 16 - 25 and Reduce Transparency.
 private struct NovaModelPillSurface: ViewModifier {
     let fallbackPulseOpacity: Double
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency

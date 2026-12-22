@@ -1,11 +1,6 @@
 //
 //  BotAvatarView.swift
-//  Psyche - default Bot avatar: solid color circle + first character of the name.
-//
-//  The circle color is picked from a fixed high-contrast palette using a
-//  stable hash of the Bot name, so the same Bot keeps the same color across
-//  launches and devices. Multi-Bot rooms stack these avatars with an
-//  app-background-colored ring drawn around each one.
+//  Psyche
 //
 
 import SwiftUI
@@ -13,8 +8,8 @@ import SwiftUI
 struct BotAvatarView: View {
     let name: String
     let size: CGFloat
-    /// Optional ring drawn around the circle, used by stacked room avatars
-    /// with the adaptive app background color (`PsycheColors.bgCanvas`).
+    /// Optional ring drawn around the circle, used by stacked room avatars with the adaptive app background
+    /// color (`PsycheColors.bgCanvas`).
     var ringColor: Color? = nil
     var ringWidth: CGFloat = 0
 
@@ -39,7 +34,6 @@ struct BotAvatarView: View {
     }
 
     /// First character of the trimmed name, uppercased for Latin letters.
-    /// Falls back to "?" for an empty name.
     static func initial(for name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = trimmed.first else { return "?" }
@@ -47,8 +41,7 @@ struct BotAvatarView: View {
         return upper.isEmpty ? String(first) : String(upper.prefix(1))
     }
 
-    /// Deterministic palette pick. Uses FNV-1a instead of Swift's randomized
-    /// `hashValue` so a Bot's color does not change between app launches.
+    /// Deterministic palette pick.
     static func color(for name: String) -> Color {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var hash: UInt64 = 0xcbf29ce484222325
@@ -66,20 +59,19 @@ struct BotAvatarView: View {
         )
     }
 
-    /// Solid, mid-to-dark colors chosen for white-text contrast in both light
-    /// and dark appearance.
+    /// Solid, mid-to-dark colors chosen for white-text contrast in both light and dark appearance.
     private static let paletteHex: [UInt32] = [
-        0xDC2626, // red
-        0xC2410C, // orange
-        0xB45309, // amber
-        0x15803D, // green
-        0x0F766E, // teal
-        0x0E7490, // cyan
-        0x2563EB, // blue
-        0x4F46E5, // indigo
-        0x7C3AED, // violet
-        0xA21CAF, // fuchsia
-        0xDB2777, // pink
-        0x475569, // slate
+        0xDC2626,
+        0xC2410C,
+        0xB45309,
+        0x15803D,
+        0x0F766E,
+        0x0E7490,
+        0x2563EB,
+        0x4F46E5,
+        0x7C3AED,
+        0xA21CAF,
+        0xDB2777,
+        0x475569,
     ]
 }

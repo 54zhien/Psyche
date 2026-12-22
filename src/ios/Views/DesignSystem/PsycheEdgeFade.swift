@@ -41,12 +41,6 @@ struct PsycheEdgeFadeBar: View {
 
 extension UIScrollView {
     /// Engage the native iOS 26 scroll-edge effect once the scroll view has an on-screen layout.
-    ///
-    /// The system only renders a `.soft` edge effect after the scroll view's content has moved at
-    /// least once. A 1pt non-animated nudge and immediate restore forces that first pass without
-    /// moving the visible content. Callers can safely call this repeatedly; it returns `false`
-    /// (and does nothing) while the scroll view is off-screen, not yet laid out, or driven by the
-    /// user's finger / deceleration.
     @discardableResult
     func settlePsycheScrollEdgeEffect() -> Bool {
         guard #available(iOS 26.0, *), window != nil, bounds.height > 0,
@@ -91,14 +85,9 @@ struct PsycheBottomScrollEdgeHost: ViewModifier {
     }
 }
 
-/// Extends Apple's native iOS 26 `.soft` top scroll-edge effect on any SwiftUI ScrollView / List
-/// to cover the top bar plus `extraHeight` without adding resting whitespace above the first
-/// scrolled item or intercepting touches.
-///
-/// Self-sufficient: the embedded UIKit host finds the nearest vertical scroll view itself, keeps
-/// the interaction host pinned directly above it in window coordinates (whether the page has a
-/// visible navigation bar or a floating bar such as Home's), re-asserts the system edge-effect
-/// flags SwiftUI may reset, and settles the effect as soon as the page has laid-out content.
+/// Extends Apple's native iOS 26 `.soft` top scroll-edge effect on any SwiftUI ScrollView / List to
+/// cover the top bar plus `extraHeight` without adding resting whitespace above the first scrolled item
+/// or intercepting.
 struct PsycheTopScrollEdgeHostModifier: ViewModifier {
     var extraHeight: CGFloat = PsycheMetrics.Conversation.topFadeExtraHeight
     var minimumTopBarHeight: CGFloat = 52
@@ -123,12 +112,8 @@ struct PsycheTopScrollEdgeHostModifier: ViewModifier {
     }
 }
 
-/// Extends Apple's native iOS 26 `.soft` bottom scroll-edge effect on Home above the floating
-/// bottom dock (respecting the live keyboard frame when visible).
-///
-/// Self-sufficient: the embedded UIKit host resolves the scroll view itself, pins the interaction
-/// host to the scroll view's bottom edge (measured in window coordinates) offset by the dock and
-/// the live keyboard overlap, and re-asserts/settles the system effect as content appears.
+/// Extends Apple's native iOS 26 `.soft` bottom scroll-edge effect on Home above the floating bottom
+/// dock (respecting the live keyboard frame when visible).
 struct PsycheHomeBottomScrollEdgeHostModifier: ViewModifier {
     var dockHeight: CGFloat = 56
     var extraHeight: CGFloat = PsycheMetrics.Conversation.homeBottomFadeExtraHeight
@@ -203,10 +188,7 @@ private struct PsycheBottomScrollEdgeHostOverlay: UIViewRepresentable {
     }
 }
 
-/// Shared plumbing for the iOS 26 scroll-edge hosts: locates the page's own vertical scroll
-/// view, keeps an invisible `UIScrollEdgeElementContainerInteraction` host directly above it
-/// (sized to the requested edge band), re-asserts the system edge-effect flags SwiftUI may
-/// reset, and triggers the settle nudge whenever the effect first becomes usable.
+/// Shared plumbing for the iOS 26 scroll-edge hosts.
 @available(iOS 26.0, *)
 private class PsycheScrollEdgeHostContainerView: UIView {
     let edgeHost = UIView(frame: .zero)
@@ -214,7 +196,6 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     let interaction = UIScrollEdgeElementContainerInteraction()
     private(set) weak var boundScrollView: UIScrollView?
 
-    // Invalidated from `deinit`, which is nonisolated.
     nonisolated(unsafe) private var observers: [NSKeyValueObservation] = []
     private var retryAttempt = 0
     private var retryScheduled = false
@@ -222,8 +203,8 @@ private class PsycheScrollEdgeHostContainerView: UIView {
     private var frameUpdateScheduled = false
     private var hasEngagedEffect = false
     private var lastSettledContentHeight: CGFloat = 0
-    /// Identifies the latest scheduled settle so deferred completions and their
-    /// fallback timers cannot settle a newer schedule or run twice.
+    /// Identifies the latest scheduled settle so deferred completions and their fallback timers cannot
+    /// settle a newer schedule or run twice.
     private var settleToken = 0
 
     override init(frame: CGRect) {
@@ -255,8 +236,8 @@ private class PsycheScrollEdgeHostContainerView: UIView {
 
     // MARK: Subclass hooks
 
-    /// Inserts the interaction host directly above `scrollView` in the scroll view's own
-    /// superview, which is where UIKit expects scroll-edge element containers to live.
+    /// Inserts the interaction host directly above `scrollView` in the scroll view's own superview, which
+    /// is where UIKit expects scroll-edge element containers to live.
     func installHost(above scrollView: UIScrollView, in superview: UIView) {
         superview.insertSubview(edgeHost, aboveSubview: scrollView)
     }
@@ -340,7 +321,6 @@ private class PsycheScrollEdgeHostContainerView: UIView {
                 Task { @MainActor [weak self] in self?.scheduleFrameUpdate() }
             },
             scrollView.observe(\.bounds, options: [.new, .old]) { [weak self] _, change in
-                // Ignore pure contentOffset changes; only size changes affect the host frame.
                 guard change.oldValue?.size != change.newValue?.size else { return }
                 Task { @MainActor [weak self] in self?.scheduleFrameUpdate() }
             },
@@ -351,8 +331,8 @@ private class PsycheScrollEdgeHostContainerView: UIView {
         updateHostFrame()
     }
 
-    /// Bounded retries for the first frames after window attach, when SwiftUI may not have
-    /// installed the ScrollView's platform view yet. Layout passes also retry indefinitely.
+    /// Bounded retries for the first frames after window attach, when SwiftUI may not have installed the
+    /// ScrollView's platform view yet.
     private func scheduleAttachRetry() {
         guard !retryScheduled, retryAttempt < 4, window != nil else { return }
         retryScheduled = true
@@ -383,8 +363,8 @@ private class PsycheScrollEdgeHostContainerView: UIView {
         }
     }
 
-    /// Re-applies geometry, keeps the system edge effect flagged on, and schedules a settle
-    /// when the host first becomes usable (or when content first appears).
+    /// Re-applies geometry, keeps the system edge effect flagged on, and schedules a settle when the host
+    /// first becomes usable (or when content first appears).
     func updateHostFrame() {
         guard let scrollView = boundScrollView,
               let superview = scrollView.superview,
@@ -422,12 +402,6 @@ private class PsycheScrollEdgeHostContainerView: UIView {
                     return
                 }
                 if let coordinator = self.activeTransitionCoordinator() {
-                    // The system drops a `.soft` edge effect when the page leaves
-                    // the window (Home returning from a pushed chat); the settle
-                    // nudge re-engages it. Wait for the navigation transition to
-                    // finish so the nudge does not visibly re-render the Liquid
-                    // Glass controls mid-pop, and keep a token-guarded fallback in
-                    // case UIKit never calls the completion.
                     _ = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
                         MainActor.assumeIsolated {
                             self?.finishScheduledSettle(token: token)
@@ -441,8 +415,8 @@ private class PsycheScrollEdgeHostContainerView: UIView {
         }
     }
 
-    /// Re-arms itself while an interactive transition is still on screen (a held
-    /// swipe-back can outlive the coordinator's nominal duration).
+    /// Re-arms itself while an interactive transition is still on screen (a held swipe-back can outlive the
+    /// coordinator's nominal duration).
     private func scheduleSettleFallback(token: Int, attempt: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             MainActor.assumeIsolated {
@@ -462,8 +436,6 @@ private class PsycheScrollEdgeHostContainerView: UIView {
             settleScheduled = false
             return
         }
-        // `settleScheduled` stays true while this runs so the nested `updateHostFrame`
-        // cannot queue a duplicate settle.
         updateHostFrame()
         settleScheduled = false
         guard !edgeHost.isHidden else { return }
@@ -530,8 +502,6 @@ private final class PsycheTopScrollEdgeHostContainerView: PsycheScrollEdgeHostCo
         if let navigationBar = visibleNavigationBar {
             barBottom = navigationBar.convert(navigationBar.bounds, to: nil).maxY
         } else {
-            // No visible navigation bar (e.g. Home): the top bar floats `minimumTopBarHeight`
-            // below the status bar's safe area.
             barBottom = window.safeAreaInsets.top + minimumTopBarHeight
         }
         let top = max(scrollRect.minY, 0)
@@ -611,9 +581,6 @@ private final class PsycheBottomScrollEdgeHostContainerView: PsycheScrollEdgeHos
         let scrollRect = scrollView.convert(scrollView.bounds, to: nil)
         let baseBottom: CGFloat
         if isKeyboardVisible || keyboardOverlapHeight > 0 {
-            // `keyboardOverlapHeight` is measured from the window's bottom edge; discount the
-            // portion already below the scroll view (when keyboard avoidance shrank it) so the
-            // fade sits the same distance above the keyboard-floating dock either way.
             let belowScrollView = max(0, window.bounds.maxY - scrollRect.maxY)
             let overlap = max(0, keyboardOverlapHeight - belowScrollView)
             baseBottom = overlap + dockHeight + 12
@@ -646,10 +613,7 @@ private extension UIView {
         return nil
     }
 
-    /// Searches outward from this overlay container for the page's vertical scroll view. The
-    /// nearest ancestor subtree that owns one wins, so navigation-bar / app-chrome scroll views
-    /// sharing the root hosting view (Home's case) are never picked ahead of the page's own
-    /// ScrollView.
+    /// Searches outward from this overlay container for the page's vertical scroll view.
     func findNearestVerticalScrollView() -> UIScrollView? {
         var ancestor = superview
         var depth = 0
@@ -666,9 +630,7 @@ private extension UIView {
         return nil
     }
 
-    /// Breadth-first search for a vertical scroll view in this view's subtree. Prefers a laid-out
-    /// candidate; falls back to the first not-yet-laid-out one so early window-attach passes can
-    /// bind before the first layout.
+    /// Breadth-first search for a vertical scroll view in this view's subtree.
     func findVerticalScrollView(skipping excluded: UIView?) -> UIScrollView? {
         var queue: [UIView] = subviews
         var idx = 0

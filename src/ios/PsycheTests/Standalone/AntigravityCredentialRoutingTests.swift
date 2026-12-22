@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-antigravity-credential-routing] A signed-in Antigravity instance was
-// invisible to routing.
-//
-// `ProviderInstance.computeHasAnyCredential()` returned false unconditionally
-// for `.antigravity`, and every routing layer filters on `hasAnyCredential`
-// (ModelGroupRouter, the default-group fallback, sub-task resolution in
-// AIChatViewModel+ProviderFactory). So OAuth login succeeded and the entry was
-// still skipped.
-//
-// Fix: the branch reads the SAME `AntigravityTokenStorage` that
-// `AntigravityOAuthManager.isAuthenticated` reads and applies one shared rule —
-// present, non-empty, and either unexpired or refreshable.
-//
-// Run: swift AntigravityCredentialRoutingTests.swift
 import Foundation
 
 var failures = 0

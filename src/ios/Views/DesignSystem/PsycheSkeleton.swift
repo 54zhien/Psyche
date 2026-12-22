@@ -89,7 +89,6 @@ private struct PsycheShimmerBand: View {
         let cosine = CGFloat(cos(tilt.radians))
         let tangent = CGFloat(tan(tilt.radians))
         let bandWidth = max(size.width * 0.42, PsycheSpacing.md)
-        // Move the rotated strip fully outside both edges before restarting the sweep.
         let overhang = (bandWidth / cosine + size.height * tangent) / 2
         let x = progress * (size.width + 2 * overhang) - overhang
 

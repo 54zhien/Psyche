@@ -33,7 +33,6 @@ enum BotRoomSettingsChecks {
             try body()
             expect(false, message)
         } catch {
-            // Expected.
         }
     }
 
@@ -148,7 +147,6 @@ enum BotRoomSettingsChecks {
         expect(decoded.threadClose?.byBotId == "a", "thread close round-trip")
         expect(decoded.latestActivity(botId: "a")?.activity == .working, "activity round-trip")
 
-        // Sanitization on decode/init.
         let messy = BotRoom(
             name: "Messy",
             contextSettings: BotRoomContextPreferences(roomCompactAt: -3),
@@ -560,7 +558,6 @@ enum BotRoomSettingsChecks {
         store.removeRoomPlan(roomId: roomId)
         expect(store.snapshot(roomId: roomId).isEmpty, "removeRoomPlan clears plan")
 
-        // Bathroom-sink checks for helper redaction/byte limits.
         expect(BotRoomPlanStore.isValidSlug("plan-2"), "valid slug accepted")
         expect(BotRoomPlanStore.looksSecret("sk-abc"), "secret heuristic detects sk-")
         expect(BotRoomPlanStore.clipBytes("abcdef", limit: 3) == "abc", "clipBytes clips")
@@ -611,7 +608,6 @@ enum BotRoomSettingsChecks {
     // MARK: - 9. Steering, pointed context, thread close, engine prompt
 
     private static func checkSteerPointedThreadCloseAndPrompt() {
-        // Steer addressee helpers.
         expect(BotRoomEngine.roomLeadId(defaultResponder: .member(botId: "lead")) == "lead", "member responder is lead")
         expect(BotRoomEngine.roomLeadId(defaultResponder: .auto(fallbackBotId: "fb")) == "fb", "auto fallback is lead")
         expect(BotRoomEngine.roomLeadId(defaultResponder: .all) == nil, "all has no single lead")
@@ -658,7 +654,6 @@ enum BotRoomSettingsChecks {
             "explicit steer addressee targets named bot"
         )
 
-        // Turn level tracker.
         let levels = BotRoomTurnLevelTracker()
         let releaseFirst = levels.dispatched(threadId: "t", botId: "a", level: "deep")
         expect(levels.activeLevel(threadId: "t", botId: "a") == "deep", "dispatched level active")
@@ -671,7 +666,6 @@ enum BotRoomSettingsChecks {
         expect(levels.level(threadId: "t", botId: "a", own: { "own" }) == "own", "own fallback used without stored level")
         levels.clearAll()
 
-        // Pointed pick.
         var pick = BotRoomPointed(
             refs: [
                 BotRoomPointedRef(id: "a", kind: "bot", title: "Ada"),
@@ -710,7 +704,6 @@ enum BotRoomSettingsChecks {
             "nil pointed pick yields no responders"
         )
 
-        // Pending thread close.
         let pending = BotRoomPendingThreadClose()
         pending.request(threadId: "t1", by: "a", name: "Ada", at: 100)
         expect(pending.pendingClose(threadId: "t1")?.byBotId == "a", "pending close stored")
@@ -721,7 +714,6 @@ enum BotRoomSettingsChecks {
         expect(pending.pendingClose(threadId: "t1") == nil, "take consumes pending close")
         pending.clearAll()
 
-        // Engine prompt includes the advanced context and preserves defaults.
         let transcript = BotRoomTranscriptMessage(
             senderId: "user",
             senderName: "User",

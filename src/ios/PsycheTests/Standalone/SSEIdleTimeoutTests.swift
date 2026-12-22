@@ -1,27 +1,4 @@
 #!/usr/bin/env swift
-// [T-sse-idle-timeout] Per-provider response idle timeout, and hidden
-// reasoning counting as stream activity.
-//
-// Report: an OpenAI-compatible local provider (a 27B model on a desktop
-// server) failed with "No response from the server for 120 seconds — the
-// stream stalled mid-generation" while it was prefilling a large context or
-// reasoning with the thinking level off. Two causes:
-//   * the stall watchdog only sees the events the provider's parser emits,
-//     and with thinking off the Chat Completions parser emitted nothing for
-//     reasoning chunks - a model reasoning for two minutes looked dead;
-//   * a server that is prefilling really does send nothing, and 120 s was
-//     not configurable.
-//
-//   [1] the shipping ResponseIdleTimeoutSetting (default 120, clamp, storage,
-//       transport timeout) against a private UserDefaults suite
-//   [2] the shipping deltaCarriesReasoning rule: what counts as activity
-//   [3] the shipping StreamStallWatchdog driven by mock SSE timelines with a
-//       scaled clock: silence up to the configured timeout, reasoning-only
-//       chunks, keepalive comments only, a stream that dies, the default
-//   [4] source guards: who reads the setting and who must not
-//   [5] localization
-//
-// Run: swift SSEIdleTimeoutTests.swift   (needs swiftc)
 import Foundation
 
 var failures = 0

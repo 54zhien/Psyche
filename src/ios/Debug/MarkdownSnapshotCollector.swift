@@ -2,34 +2,22 @@
 import Foundation
 import UIKit
 
-/// Debug-only in-memory collector that captures full markdown rendering
-/// snapshots (attributedString structure, attachment positions, view frames)
-/// each time SelectableMarkdownView completes a render pass.
-///
-/// Default OFF. Toggle via `debug.markdownSnapshot.setEnabled` RPC.
-/// Read out via `debug.markdownSnapshot.list` / `.get`.
-///
-/// IMPORTANT: Compiled only in DEBUG builds. Release builds get nothing.
-/// The 3 collection sites inside SelectableMarkdownView guard their calls
-/// with `MarkdownSnapshotCollector.isEnabled` so the off path is a single
-/// atomic-load + branch — no measurable overhead.
+/// Debug-only in-memory collector that captures full markdown rendering snapshots (attributedString
+/// structure, attachment positions, view frames) each time SelectableMarkdownView completes a render
+/// pass.
 final class MarkdownSnapshotCollector {
     static let shared = MarkdownSnapshotCollector()
 
-    // Atomic-ish flag. Reads are lock-free; writes use the lock.
     private var _isEnabled: Bool = false
     private let lock = NSLock()
 
-    /// Global on/off switch. Read frequently from the render hot path so we
-    /// avoid the lock on read and accept the small race: a write may take a
-    /// frame to be visible. Use a regular Bool with memory barrier on write.
+    /// Global on/off switch.
     static var isEnabled: Bool {
         get { shared.lock.lock(); defer { shared.lock.unlock() }; return shared._isEnabled }
         set {
             shared.lock.lock()
             shared._isEnabled = newValue
             if !newValue {
-                // Clear buffer when disabling so a later re-enable starts fresh.
                 shared.snapshots.removeAll(keepingCapacity: true)
             }
             shared.lock.unlock()
@@ -39,21 +27,21 @@ final class MarkdownSnapshotCollector {
     // MARK: - Snapshot model
 
     struct AttachmentInfo: Encodable {
-        let kind: String              // e.g. "TableAttachment", "VideoAttachment"
-        let charRange: ClosedIntRange // character range in storage
+        let kind: String
+        let charRange: ClosedIntRange
         let glyphRange: ClosedIntRange?
-        let boundingRect: RectDesc?   // layoutManager.boundingRect(forGlyphRange:)
+        let boundingRect: RectDesc?
         let lineFragmentRect: RectDesc?
-        let attachmentBoundsOwnQuery: RectDesc?  // direct attachment.attachmentBounds()
-        let glyphProperty: Int?       // NSLayoutManager.GlyphProperty rawValue
-        let attachmentViewFrame: RectDesc?  // actual UIView frame after render
+        let attachmentBoundsOwnQuery: RectDesc?
+        let glyphProperty: Int?
+        let attachmentViewFrame: RectDesc?
         let attachmentViewType: String?
     }
 
     struct TextRunInfo: Encodable {
         let charRange: ClosedIntRange
         let preview: String           // first 60 chars
-        let font: String?             // "name@size"
+        let font: String?
         let hasParagraphStyle: Bool
     }
 
@@ -61,7 +49,7 @@ final class MarkdownSnapshotCollector {
         let textContainerSize: SizeDesc
         let textContainerInset: EdgeInsetsDesc
         let lineFragmentPadding: Double
-        let usedRect: RectDesc        // layoutManager.usedRect(for:)
+        let usedRect: RectDesc
         let numberOfGlyphs: Int
         let numberOfLineFragments: Int
     }
@@ -69,28 +57,23 @@ final class MarkdownSnapshotCollector {
     struct Snapshot: Encodable {
         let id: String
         let timestamp: Double
-        let phase: String             // "afterUpdateUIView" | "afterSizeThatFits.mtv" | "afterLayoutSubviews"
+        let phase: String
         let messageId: String?
-        let textViewPointer: String   // for cross-correlation
+        let textViewPointer: String
         let textViewIsMeasureView: Bool
         let bounds: RectDesc
         let frame: RectDesc
         let intrinsicContentSize: SizeDesc?
         let contentSize: SizeDesc?
         let textStorageLen: Int
-        let markdownPreview: String   // first 200 chars of textStorage.string
-        let markdownTail: String      // last 100 chars
+        let markdownPreview: String
+        let markdownTail: String
         let container: ContainerInfo
         let attachments: [AttachmentInfo]
         let textRuns: [TextRunInfo]
         let inWindow: Bool
-        let sizeThatFitsResult: SizeDesc?   // size returned by sizeThatFits (mtv phase only)
-        // PNG of the textView rendered at this exact phase. nil if the view
-        // had zero bounds (e.g. off-screen measureTextView). Stored on the
-        // snapshot itself so a later RPC fetch returns view + metadata together.
-        // NOT encoded in the brief listing; only returned by `.get`.
+        let sizeThatFitsResult: SizeDesc?
         let imagePNGBase64: String?
-        // Compact bytes count so callers can size their UI before fetching.
         let imagePNGBytes: Int
     }
 
@@ -165,7 +148,6 @@ final class MarkdownSnapshotCollector {
         lock.lock()
         defer { lock.unlock() }
         guard let s = snapshots.first(where: { $0.id == id }) else { return nil }
-        // Encode to JSON then decode back to [String:Any] for the RPC envelope.
         guard let data = try? JSONEncoder().encode(s),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return obj
@@ -179,11 +161,7 @@ final class MarkdownSnapshotCollector {
 
     // MARK: - Capture helpers (called from SelectableMarkdownView)
 
-    /// Capture from a SelectableMarkdownTextView. Skips work entirely if disabled.
-    /// `phase` tags where in the lifecycle this snapshot was taken.
-    /// `messageId` is the renderer's message id if known.
-    /// `isMeasureView` flags whether this is the off-screen measureTextView vs. the live uiView.
-    /// `sizeThatFitsResult` is non-nil only when called right after a sizeThatFits result.
+    /// Capture from a SelectableMarkdownTextView.
     static func captureIfEnabled(textView: UITextView,
                                  phase: String,
                                  messageId: String?,
@@ -206,7 +184,6 @@ final class MarkdownSnapshotCollector {
         let tc = textView.textContainer
         guard let storage = textView.textStorage as NSTextStorage? else { return }
 
-        // ---- Container info
         var numLineFrags = 0
         if lm.numberOfGlyphs > 0 {
             lm.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: lm.numberOfGlyphs)) { _, _, _, _, _ in
@@ -222,14 +199,9 @@ final class MarkdownSnapshotCollector {
             numberOfLineFragments: numLineFrags
         )
 
-        // ---- Attachments: walk every NSTextAttachment
         let storageString = storage.string as NSString
         var attachments: [AttachmentInfo] = []
-        // Find any sibling UIViews on the textView (these are the attachment
-        // overlays added by updateAttachmentViews). Map them by frame for
-        // cross-ref against the layoutManager's boundingRect.
         let attachViews: [UIView] = textView.subviews.filter { sub in
-            // Skip TextKit's internal layout/canvas/scroll-indicator views.
             let t = String(describing: type(of: sub))
             if t.hasPrefix("_UI") { return false }
             return true
@@ -249,11 +221,8 @@ final class MarkdownSnapshotCollector {
                 guard glyphRange.length > 0, glyphRange.location < lm.numberOfGlyphs else { return nil }
                 return Int(lm.propertyForGlyph(at: glyphRange.location).rawValue)
             }()
-            // Direct query of attachment's own bounds (independent of layout).
             let proposedFrag = CGRect(x: 0, y: 0, width: tc.size.width, height: 1000)
             let ownBounds = attachment.attachmentBounds(for: tc, proposedLineFragment: proposedFrag, glyphPosition: .zero, characterIndex: range.location)
-            // Find the matching attachment subview (heuristic: closest y to br.origin.y).
-            // Cheap because the live textView usually has < 10 attachment subviews.
             let bestView: UIView? = attachViews.min(by: { a, b in
                 abs(a.frame.origin.y - br.origin.y) < abs(b.frame.origin.y - br.origin.y)
             })
@@ -270,17 +239,13 @@ final class MarkdownSnapshotCollector {
             ))
         }
 
-        // ---- Text runs: collect non-attachment text segments (preview only,
-        // to keep snapshot size bounded).
         var textRuns: [TextRunInfo] = []
         var cursor = 0
         while cursor < storage.length {
-            // Stop early if we've collected enough runs to bound memory.
             if textRuns.count >= 32 { break }
             let attrs = storage.attributes(at: cursor, effectiveRange: nil)
             var range = NSRange()
             _ = storage.attributedSubstring(from: NSRange(location: cursor, length: 1))
-            // Get the effective range of the font attribute as a coarse "run".
             _ = storage.attribute(.font, at: cursor, longestEffectiveRange: &range, in: NSRange(location: cursor, length: storage.length - cursor))
             guard range.length > 0 else { cursor += 1; continue }
             let nsStr = storageString.substring(with: range)
@@ -295,19 +260,13 @@ final class MarkdownSnapshotCollector {
             cursor = range.location + range.length
         }
 
-        // Render the textView itself to a PNG. Skip when bounds are zero
-        // (off-screen measureTextView during the very first sizeThatFits
-        // probe — drawHierarchy would emit nothing).
         var pngBase64: String?
         var pngBytes = 0
         if textView.bounds.width > 0 && textView.bounds.height > 0 {
             let fmt = UIGraphicsImageRendererFormat()
-            fmt.scale = 1.0   // 1x to keep RAM bounded
+            fmt.scale = 1.0
             let renderer = UIGraphicsImageRenderer(bounds: textView.bounds, format: fmt)
             let img = renderer.image { _ in
-                // afterScreenUpdates:false so we don't force another layout pass
-                // (we may be mid-render). For the measure view this will be a
-                // mostly-empty draw since it's not in the window, but that's OK.
                 textView.drawHierarchy(in: textView.bounds, afterScreenUpdates: false)
             }
             if let data = img.pngData() {
@@ -344,17 +303,7 @@ final class MarkdownSnapshotCollector {
 
 // MARK: - MessageListSnapshotCollector
 
-/// Debug-only in-memory collector for the entire CollectionView message-list
-/// hierarchy: collection-view geometry, every visible cell's frame, and inside
-/// each cell every NSTextAttachment's character range + boundingRect +
-/// matched attachment-subview frame. Distinguished from
-/// `MarkdownSnapshotCollector` (which scopes to a single textView): this one
-/// is for inter-cell / collection-level diagnosis — e.g. "after layoutSubviews
-/// finishes table container is at y=248, but 5 seconds later it has moved
-/// back to y=0 — who moved it?".
-///
-/// Default OFF. Toggle via `debug.messageListSnapshot.setEnabled`.
-/// Compiled only in DEBUG.
+/// Debug-only in-memory collector for the entire CollectionView message-list hierarchy.
 final class MessageListSnapshotCollector {
     static let shared = MessageListSnapshotCollector()
 
@@ -376,9 +325,8 @@ final class MessageListSnapshotCollector {
     struct AttachmentEntry: Encodable {
         let kind: String
         let charRange: MarkdownSnapshotCollector.ClosedIntRange
-        let boundingRect: MarkdownSnapshotCollector.RectDesc?  // from layoutManager.boundingRect
+        let boundingRect: MarkdownSnapshotCollector.RectDesc?
         let glyphProperty: Int?
-        // Matched subview (heuristic: closest-y subview inside textView).
         let subviewFrame: MarkdownSnapshotCollector.RectDesc?
         let subviewType: String?
         let subviewPointer: String?
@@ -389,7 +337,6 @@ final class MessageListSnapshotCollector {
         let cellPointer: String
         let cellFrame: MarkdownSnapshotCollector.RectDesc
         let indexPath: [Int]?
-        // Optional textView (only present for cells that host a SelectableMarkdownTextView)
         let textViewPointer: String?
         let textViewFrame: MarkdownSnapshotCollector.RectDesc?
         let textViewBounds: MarkdownSnapshotCollector.RectDesc?
@@ -403,15 +350,13 @@ final class MessageListSnapshotCollector {
     struct Snapshot: Encodable {
         let id: String
         let timestamp: Double
-        let trigger: String           // "manual" | "cell.PLAF" | "mtv.layoutSubviews" | "mtv.updateAttachmentViews" | "manual"
-        let triggerDetail: String?    // arbitrary context (e.g. ptr of view that triggered)
-        // Collection-view state
+        let trigger: String
+        let triggerDetail: String?
         let collectionViewPointer: String?
         let collectionViewBounds: MarkdownSnapshotCollector.RectDesc?
-        let collectionViewContentOffset: MarkdownSnapshotCollector.SizeDesc?  // x as w, y as h (reuse)
+        let collectionViewContentOffset: MarkdownSnapshotCollector.SizeDesc?
         let collectionViewContentSize: MarkdownSnapshotCollector.SizeDesc?
         let cells: [CellEntry]
-        // Optional screenshot of the collection view itself.
         let imagePNGBase64: String?
         let imagePNGBytes: Int
     }
@@ -466,8 +411,7 @@ final class MessageListSnapshotCollector {
 
     // MARK: - Capture entry point
 
-    /// Walk the chain UIView → first ancestor UICollectionView, then snapshot
-    /// every visible cell.  Skips work entirely if disabled.
+    /// Walk the chain UIView → first ancestor UICollectionView, then snapshot every visible cell.
     static func captureIfEnabled(from anyView: UIView?,
                                  trigger: String,
                                  triggerDetail: String? = nil) {
@@ -494,14 +438,12 @@ final class MessageListSnapshotCollector {
     private func captureInternal(collectionView cv: UICollectionView,
                                  trigger: String,
                                  triggerDetail: String?) {
-        // ---- Collect cell entries
         var cells: [CellEntry] = []
         for cell in cv.visibleCells {
             let ip = cv.indexPath(for: cell)
             let cellType = String(describing: type(of: cell))
             let cellPtr = String(format: "%p", Int(bitPattern: Unmanaged.passUnretained(cell).toOpaque()))
 
-            // Look for a SelectableMarkdownTextView anywhere inside the cell.
             var foundMtv: UITextView?
             func searchMtv(_ v: UIView) {
                 if foundMtv != nil { return }
@@ -532,7 +474,6 @@ final class MessageListSnapshotCollector {
                 usedRect = MarkdownSnapshotCollector.RectDesc(tv.layoutManager.usedRect(for: tv.textContainer))
                 markdownPreview = String(storage.string.prefix(120)).replacingOccurrences(of: "\n", with: "⏎")
 
-                // Candidate attachment subviews (skip TextKit internals).
                 let attachViews: [UIView] = tv.subviews.filter { sub in
                     let t = String(describing: type(of: sub))
                     return !t.hasPrefix("_UI")
@@ -547,7 +488,6 @@ final class MessageListSnapshotCollector {
                         guard glyphRange.length > 0, glyphRange.location < tv.layoutManager.numberOfGlyphs else { return nil }
                         return Int(tv.layoutManager.propertyForGlyph(at: glyphRange.location).rawValue)
                     }()
-                    // Pick the closest-y subview not yet claimed.
                     let bestView: UIView? = attachViews.min(by: { a, b in
                         abs(a.frame.origin.y - br.origin.y) < abs(b.frame.origin.y - br.origin.y)
                     })
@@ -579,9 +519,6 @@ final class MessageListSnapshotCollector {
             ))
         }
 
-        // ---- Capture a 1× PNG of the collection-view bounds region.
-        // The collection view itself doesn't render off-screen content; this
-        // is the same visual the user sees minus chrome.
         var pngBase64: String?
         var pngBytes = 0
         if cv.bounds.width > 0 && cv.bounds.height > 0 {

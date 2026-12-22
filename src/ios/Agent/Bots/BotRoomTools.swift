@@ -1,10 +1,6 @@
 //
 //  BotRoomTools.swift
-//  Psyche - Multi-Bot group room tools (Agent/Bots)
-//
-//  Implements `list_rooms`, `post_to_room`, and `create_room` on
-//  `AIChatViewModel`, strictly excluding Private Bots and enforcing
-//  anti-loop post budgets via `BotRoomOrchestrator`.
+//  Psyche
 //
 
 import Foundation
@@ -19,10 +15,9 @@ extension AIChatViewModel {
     nonisolated static let roomActivityToolName = "room_activity"
     nonisolated static let roomSettingsToolName = "room_settings"
 
-    /// Tool definitions exposed to non-Private Bot conversations.
-    /// - Private Bots see `[]`.
-    /// - Non-Private Peers see `list_rooms` + `post_to_room`.
-    /// - Main Bot (Chief of Staff) additionally sees `create_room`.
+    /// Tool definitions exposed to non-Private Bot conversations. - Private Bots see `[]`. - Non-Private
+    /// Peers see `list_rooms` + `post_to_room`. - Main Bot (Chief of Staff) additionally sees
+    /// `create_room`.
     nonisolated static func botRoomToolDefinitions(for bot: BotProfile) -> [AgentToolDefinition] {
         guard !bot.isPrivate else { return [] }
 
@@ -108,9 +103,7 @@ extension AIChatViewModel {
         return tools
     }
 
-    /// Advanced room tools (plan/goal/activity/settings). Kept separate from
-    /// `botRoomToolDefinitions(for:)` so existing tool-list contracts stay
-    /// unchanged; the tool registry can merge these when room features are on.
+    /// Advanced room tools (plan/goal/activity/settings).
     nonisolated static func botRoomAdvancedToolDefinitions(for bot: BotProfile) -> [AgentToolDefinition] {
         guard !bot.isPrivate else { return [] }
 

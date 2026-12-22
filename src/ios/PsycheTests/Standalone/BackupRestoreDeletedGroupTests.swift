@@ -1,20 +1,7 @@
-// [T-backup-restore-tombstone] "Delete a model group, restore the backup: the
-// group does not come back" (Telegram report 2026-09-24, re-reported 09-25).
 //
-// Root cause: ProviderConfigStore.removeGroup records the id in
-// `deletedModelGroups`, and CloudSyncEngine.mergeProviderConfigBody, which the
-// restore shares with iCloud sync, dropped every incoming group whose id was in
-// the local+package tombstone union. The package held the group intact; the
-// merge skipped it and the restore still reported success.
+//  BackupRestoreDeletedGroupTests.swift
+//  Psyche
 //
-//   A. The shipping rule (ProviderConfigTombstone.survivingRestore), compiled
-//      from ProviderConfigStore.swift itself, against the reported scenario
-//      and its edges.
-//   B. Wiring: the merger uses that rule for all three tombstone kinds on
-//      restore (and the sync union otherwise), the iOS 16 restore path clears
-//      the same tombstones, and the restore emits per-record v3 upserts.
-//
-// Standalone: `swift BackupRestoreDeletedGroupTests.swift` (needs swiftc).
 
 import Foundation
 
@@ -128,8 +115,6 @@ check("markRestoredRecordsDirty diffs through emitV3MarkDirty",
       store.contains("func markRestoredRecordsDirty(prior: ProviderConfig) async {\n        let current = config\n        await Self.emitV3MarkDirty(prior: prior, current: current)"))
 
 let importer = source("Agent/Backup/BackupImporter+Categories.swift")
-// [T-group-order-log] The call now also names its reason for the
-// `[GroupOrder]` log; the anchor follows it.
 let fallback = between(importer, "static func mergeProviderConfigFallback(", "store.applyConfig(local, orderReason: \"restore-merge\")") ?? ""
 check("iOS 16 path clears restored group tombstones",
       fallback.contains("local.deletedModelGroups = ProviderConfigTombstone.survivingRestore("))

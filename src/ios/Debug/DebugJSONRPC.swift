@@ -7,7 +7,6 @@ import AVFoundation
 import SQLite3
 
 /// In-memory ring buffer of screenshots for time-correlated debugging.
-/// Captures are tagged with timestamp and optional label. Max 20 entries (~2MB at 0.5x scale).
 final class DebugScreenshotBuffer: @unchecked Sendable {
     static let shared = DebugScreenshotBuffer()
 
@@ -182,16 +181,11 @@ final class DebugJSONRPC: @unchecked Sendable {
         case "debug.loadtest.getLimits":
             return await Self.loadTestLimits()
         case "debug.loadtest.setLimits":
-            // [T-loadtest-limits] Any subset; a value <= 0 or "default" restores
-            // the shipping limit. In memory only (a relaunch restores defaults).
             func pick(_ k: String) -> Int?? {
                 guard let v = params[k] else { return .none }
                 if let n = v as? Int, n > 0 { return .some(n) }
                 return .some(nil)
             }
-            // [T-limits-per-parent] `childJobs` / `queuedDelegations` keep their
-            // names for the existing load-test scripts but are now PER PARENT;
-            // the `...PerParent` spellings are accepted as aliases.
             if let v = pick("sessions") { LoadTestLimits.sessionSlots = v }
             if let v = pick("childJobs") ?? pick("childJobsPerParent") { LoadTestLimits.childJobs = v }
             if let v = pick("queuedDelegations") ?? pick("queuedDelegationsPerParent") { LoadTestLimits.queuedDelegations = v }
@@ -234,12 +228,8 @@ final class DebugJSONRPC: @unchecked Sendable {
             DebugAuthenticator.shared.setAuthRequired(required)
             return ["authRequired": required]
         case "debug.chatSearch":
-            // [T-in-chat-search] Drive / inspect "Search in Chat" on the chat on screen.
             return try await ChatSearchDebugRPC.handle(params)
         case "debug.scrollMetrics":
-            // [T-ios-scroll-metrics-ring] Recording is OFF by default; pass
-            // enabled=true/false to arm/disarm (disarming empties the ring).
-            // clear=true empties the ring after reading.
             if let enabled = params["enabled"] as? Bool {
                 ScrollMetricsRecorder.shared.setEnabled(enabled)
                 return ["enabled": enabled]
@@ -252,9 +242,6 @@ final class DebugJSONRPC: @unchecked Sendable {
         case "debug.browser.concurrentTest":
             return try await handleBrowserConcurrentTest(params: params)
         case "debug.browser.agentNav":
-            // One navigate through the agent path (singleTab:false) — lets tests
-            // exercise implicit-tab fan-out / idle-tab reuse exactly as the agent
-            // does. [T-browser-tab-reuse-silent-switch]
             let url = params["url"] as? String ?? "about:blank"
             let pool = try await getBrowserPool()
             guard let input = BrowserActionInput.parse(from: "{\"action\":\"navigate\",\"url\":\"\(url)\"}") else {
@@ -400,8 +387,6 @@ final class DebugJSONRPC: @unchecked Sendable {
             return try await DebugRPCProvider.thinkingRulesDelete(params: params)
         case "provider.thinkingRules.resolve":
             return try await DebugRPCProvider.thinkingRulesResolve(params: params)
-        // [T-config-debug-rpc] psyche-config, driven remotely through the same
-        // ConfigOffloadBridge entry points the in-guest CLI binary calls.
         case "config.get":
             return try await DebugRPCConfig.get(params: params)
         case "config.set":
@@ -485,12 +470,10 @@ final class DebugJSONRPC: @unchecked Sendable {
         case "debug.sessions.badge":
             return try await DebugRPCChat.sessionsBadge(params: params)
         case "debug.location.setAutoRetract":
-            // [T-bka-orphan-retract-exp] true = automatic orphan retracts run (the default).
             let enabled = (params["enabled"] as? Bool) ?? true
             UserDefaults.standard.set(!enabled, forKey: BackgroundKeepAliveManager.debugAutoRetractDisabledKey)
             return ["autoRetract": enabled]
         case "debug.bka.getProfile":
-            // [T-bka-debug-profile]
             return await BackgroundKeepAliveManager.shared.debugProfile()
         case "debug.bka.setProfile":
             do {
@@ -499,7 +482,6 @@ final class DebugJSONRPC: @unchecked Sendable {
                 throw DebugRPCErr(-32602, e.description)
             }
         case "debug.bka.setLocationMode":
-            // [T-bka-loc-pulse] continuous | off | default (clear override)
             let mode = (params["mode"] as? String) ?? "default"
             if mode == "default" {
                 UserDefaults.standard.removeObject(forKey: BackgroundKeepAliveManager.locationLAModeKey)
@@ -511,7 +493,6 @@ final class DebugJSONRPC: @unchecked Sendable {
             }
             return ["mode": BackgroundKeepAliveManager.locationLAMode.rawValue]
         case "debug.bka.setContinuedMode":
-            // [T-bka-continued-preferred-switch] preferred (default) | fallback | off
             let mode = (params["mode"] as? String) ?? "preferred"
             guard BackgroundKeepAliveManager.ContinuedMode(rawValue: mode) != nil else {
                 throw DebugRPCErr(-32602, "mode must be preferred / fallback / off")

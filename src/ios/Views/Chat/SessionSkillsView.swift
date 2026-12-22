@@ -1,28 +1,19 @@
 //
 //  SessionSkillsView.swift
-//  PsycheApp
-//
-//  Per-session skill toggle sheet: override which skills are active in a chat.
+//  Psyche
 //
 
 import SwiftUI
 
 struct SessionSkillsView: View {
-    /// The real session id, or nil for a draft chat that hasn't sent its first
-    /// message yet. Never coerced to "" — an empty-string key would write the
-    /// override to a phantom session and accumulate stale state across drafts
-    /// (T-ios-session-skill-override-init-timing).
+    /// The real session id, or nil for a draft chat that hasn't sent its first message yet.
     let sessionId: String?
     /// Materializes the draft into a real, persisted session and returns its id.
-    /// Called lazily on the first toggle so a pre-first-message override binds
-    /// to the session the chat will actually use. Mirrors SessionModelPicker.
     var ensureSessionId: (() async -> String)?
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SkillStore.shared
     @State private var searchQuery = ""
-    /// The id reads/writes resolve against. Seeded from `sessionId`; once a
-    /// draft is materialized on first toggle it holds the real id so the rest
-    /// of the sheet stays consistent without re-creating the session.
+    /// The id reads/writes resolve against.
     @State private var resolvedSessionId: String?
 
     init(sessionId: String?, ensureSessionId: (() async -> String)? = nil) {
@@ -31,9 +22,7 @@ struct SessionSkillsView: View {
         _resolvedSessionId = State(initialValue: sessionId)
     }
 
-    /// Whether `skill` is enabled for this session. With no resolved session
-    /// (draft, pre-first-message) this reads the skill's GLOBAL default so the
-    /// sheet shows the correct initial state.
+    /// Whether `skill` is enabled for this session.
     private func isEnabled(_ skill: Skill) -> Bool {
         if let sid = resolvedSessionId {
             return store.isEnabledForSession(skill.id, sessionId: sid)
@@ -41,8 +30,8 @@ struct SessionSkillsView: View {
         return skill.isEnabled
     }
 
-    /// Apply a toggle: materialize the draft session if needed, then write the
-    /// override against the real id. Runs async because session creation is.
+    /// Apply a toggle: materialize the draft session if needed, then write the override against the real
+    /// id.
     private func setOverride(_ skill: Skill, _ enabled: Bool) {
         if let sid = resolvedSessionId {
             store.setSessionOverride(skillId: skill.id, sessionId: sid, enabled: enabled)
@@ -57,8 +46,8 @@ struct SessionSkillsView: View {
         }
     }
 
-    /// Enable/Disable All: materialize the draft session ONCE (not per-skill, to
-    /// avoid racing N createSession calls), then write every override.
+    /// Enable/Disable All: materialize the draft session ONCE (not per-skill, to avoid racing N
+    /// createSession calls), then write every override.
     private func applyToAll(_ scope: [Skill], enabled: Bool) {
         if let sid = resolvedSessionId {
             for skill in scope {
@@ -86,7 +75,6 @@ struct SessionSkillsView: View {
     }
 
     var body: some View {
-        // Reference the version counter so SwiftUI refreshes on override changes.
         let _ = store.sessionOverrideVersion
 
         NavigationStack {
@@ -137,8 +125,6 @@ struct SessionSkillsView: View {
                                 .padding(.vertical, PsycheSpacing.xxs)
                             }
                             .psycheGroupedRow()
-                            // [T-skill-copy-source-url] Same long-press as the
-                            // Settings list; the success haptic is the feedback.
                             .modifier(SkillSourceURLContextMenu(url: skill.importSource.copyableURL) {})
                         }
                     } header: {

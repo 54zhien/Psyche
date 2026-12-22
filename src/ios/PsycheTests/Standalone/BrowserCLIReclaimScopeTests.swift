@@ -1,28 +1,7 @@
-// Tests for [T-browser-cli-timeout-reclaim] (commit dc42b6bc6, Psyche#245)
-// — the scope of `BrowserUseOffloadBridge.cancelAndReclaim`.
 //
-// The existing suite (BrowserCLITimeoutReclaimTests) proves that ONE abandoned
-// CLI invocation is cancelled and its wedged tab rebuilt. It does not cover two
-// CLI invocations in flight at once.
+//  BrowserCLIReclaimScopeTests.swift
+//  Psyche
 //
-// The bridge picks what to cancel by (sessionId, requested tab_id). But:
-//   * the session id is `ISHExecutionCoordinator.mountedSessionIdSnapshot`, a
-//     single process-wide value — every concurrent `psyche-browser-use` call
-//     (main agent, sub-agents, parallel tool calls) resolves to the SAME sid;
-//   * the tab id is the one the command ASKED for, and most commands name
-//     none, so it is nil for all of them.
-// So when one invocation hits the 90 s CLI timeout, `cancelAndReclaim` also
-// cancels every other implicit-tab invocation still running — and cancelling a
-// task that is inside `withDeadOnTimeout` fires its abort, which rebuilds that
-// OTHER (healthy) tab and throws its page away. The commit's own comment says
-// the cancel is scoped precisely so that "a blind abort could [not] kill an
-// agent action"; the scope key is too coarse to deliver that.
-//
-// Invariant pinned: a CLI timeout cancels exactly the invocation that timed
-// out. Proposed fix: `execute` returns its invocation token and the ObjC
-// handler passes that token to `cancelAndReclaim`.
-//
-// Standalone: `swift BrowserCLIReclaimScopeTests.swift`.
 
 import Foundation
 
@@ -69,12 +48,12 @@ struct Bridge {
     }
 }
 
-let sid = "global-mounted-sid"   // one value for the whole process
+let sid = "global-mounted-sid"
 
 print("\n▶️  two implicit-tab CLI calls in flight; the first one times out")
 var b = Bridge()
-let wedged = b.execute(sid: sid, tabId: nil)     // e.g. main agent, page hung
-let healthy = b.execute(sid: sid, tabId: nil)    // e.g. sub-agent, working fine on its own tab
+let wedged = b.execute(sid: sid, tabId: nil)
+let healthy = b.execute(sid: sid, tabId: nil)
 let cancelled = b.cancelAndReclaimShipped(tabId: -1, sessionId: sid)
 check("the shipped filter cancels the abandoned call", cancelled.contains(wedged))
 check("the shipped filter also cancels the healthy concurrent call (demonstrates the bug)",
@@ -90,7 +69,7 @@ check("…and leaves the concurrent call running", p.inFlight[h2] != nil)
 print("\n▶️  explicit tab ids are also not unique per invocation")
 var e = Bridge()
 let a1 = e.execute(sid: sid, tabId: 3)
-let a2 = e.execute(sid: sid, tabId: 3)   // queued behind a1 on the same tab
+let a2 = e.execute(sid: sid, tabId: 3)
 let ce = e.cancelAndReclaimShipped(tabId: 3, sessionId: sid)
 check("shipped: a queued follow-up on the same tab is cancelled with the wedged one",
       ce.contains(a1) && ce.contains(a2))
@@ -107,9 +86,6 @@ if !bridge.isEmpty {
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .contains("ISHExecutionCoordinator.mountedSessionIdSnapshot ?? Self.unmountedSentinel")
           && coord.contains("nonisolated static var mountedSessionIdSnapshot: String?"))
-    // [T-browser-cli-reclaim-scope] Fixed shape: execute hands back a
-    // per-invocation token and the ObjC timeout branch passes exactly that
-    // token back; nothing matches by (sid, tab) any more.
     check("the ObjC handler keeps the token execute returns",
           objc.contains("uint64_t invocation = [BrowserUseOffloadBridge executeWithJson:"))
     check("…and hands exactly that token to cancelAndReclaim",

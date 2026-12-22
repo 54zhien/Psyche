@@ -2,26 +2,11 @@ import Foundation
 
 // MARK: - Memory write revocation
 
-/// [T-ios-memory-write-revoke] Shared undo for a `memory_write` tool call:
-/// locates the daily-log entry whose body matches what the tool wrote and
-/// deletes the whole entry (its `<!-- timestamp -->` marker included).
-///
-/// Two call sites need this — the Memories-in-Session detail sheet
-/// (`MemoryWriteDetailView`) and the tool capsule's long-press menu in the chat
-/// transcript (`ToolCapsuleView`) — so the logic lives here once rather than
-/// being duplicated per entry point.
+/// Shared undo for a `memory_write` tool call: locates the daily-log entry whose body matches what the
+/// tool wrote and deletes the whole entry (its `<.-- timestamp -->` marker included).
 enum MemoryWriteRevoker {
 
     /// Remove the daily-log entry whose body equals `writtenContent`.
-    ///
-    /// Only today's and yesterday's logs are searched: a memory write is undone
-    /// from the conversation that produced it, so the entry is always recent,
-    /// and scanning the full archive to find a stale match would risk deleting
-    /// an older identical note.
-    ///
-    /// Returns a user-facing result string — `"Removed from <date>.md"` on
-    /// success, otherwise a not-found / write-error message. Callers surface it
-    /// directly in an alert or toast.
     static func revoke(writtenContent: String) -> String {
         let written = writtenContent.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else {
@@ -45,8 +30,6 @@ enum MemoryWriteRevoker {
                 continue
             }
 
-            // Entry format: "<!-- YYYY-MM-DD HH:mm:ss -->\n{content}\n\n".
-            // Each entry runs from its comment marker to the next marker (or EOF).
             let pattern = "<!-- \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} -->\n"
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
 
@@ -63,7 +46,6 @@ enum MemoryWriteRevoker {
 
                 guard body.trimmingCharacters(in: .whitespacesAndNewlines) == written else { continue }
 
-                // Drop the whole entry: marker + body + trailing blank lines.
                 let removeRange = NSRange(location: entryStart, length: entryEnd - entryStart)
                 let newFileContent = nsContent.replacingCharacters(in: removeRange, with: "")
                 do {
@@ -78,9 +60,8 @@ enum MemoryWriteRevoker {
         return AppLocalized("Entry not found in recent daily logs.")
     }
 
-    /// Pull the `content` argument out of a `memory_write` tool call's input
-    /// JSON — the text that landed in the daily log, and the key the revoke
-    /// matches on. Mirrors `SessionMemoryView.toolMemories`' parse.
+    /// Pull the `content` argument out of a `memory_write` tool call's input JSON - the text that landed in
+    /// the daily log, and the key the revoke matches on.
     static func writtenContent(fromToolInputArgs argsJson: String?) -> String? {
         guard let argsJson, !argsJson.isEmpty,
               let data = argsJson.data(using: .utf8),

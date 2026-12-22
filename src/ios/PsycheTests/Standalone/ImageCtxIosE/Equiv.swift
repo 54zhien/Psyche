@@ -1,17 +1,3 @@
-// [T-ctx-builder] iOS-E behaviour-unchanged evidence. The driver compiles this
-// file twice: once against the code BEFORE the extraction (the three files at
-// the pinned base commit) and once against the current code, each at -Onone
-// and -O. Both builds run the same fixed inputs through the production entry
-// points and print one sha256 per final message; the driver diffs them.
-//
-//   request  = vm.applyRequestImageBudget(vm.effectiveAgentHistory())
-//              (what AgentLoop sends; in the new code this is the builder)
-//   builder  = RequestContextBuilder.build(input) with explicit inputs (new only)
-//   stored   = vm.buildRawMessage(msg).parts, canonicalized (random media ids
-//              and dates removed)
-//
-// Guarded so PsycheTests compiles it to nothing; the driver passes
-// -D IMAGE_CTX_IOS_E_EQUIV (and -D NEW_BUILDER for the current code).
 #if IMAGE_CTX_IOS_E_EQUIV
 import Foundation
 import CryptoKit
@@ -118,7 +104,6 @@ func runEquiv(root: URL) async {
             print("E \(name) stored \(i) \(sha256(Data(canonParts(raw.parts).utf8)).prefix(16))")
         }
     }
-    // Missing media: persist a user image, delete its file, reload, request.
     let msg = AgentMessage(role: .user, parts: [.text("look"), .imageData(data: photo, mimeType: "image/jpeg", linuxPath: "/var/psyche/attachments/uploads/p.jpg")])
     let raw = await vm.buildRawMessage(msg)!
     for case .mediaRef(let ref) in raw.parts { try? FileManager.default.removeItem(at: await ChatStore.shared.mediaFileURL(for: ref)) }

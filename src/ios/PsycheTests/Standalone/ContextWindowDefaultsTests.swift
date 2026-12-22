@@ -1,23 +1,7 @@
-// Tests for [T-ios-grok-context-underestimate] + [T-anthropic-context-window]
-// (M10) — the context-window fallback heuristic, and the precedence chain around
-// it: user override > models.dev / provider API > id heuristic.
 //
-// Why a wrong default is expensive rather than cosmetic: ContextPolicy derives
-// compactThreshold = window - 20K, so an underestimate makes the agent loop
-// auto-compact constantly. Field report 2026-08-13 — `grok-4.6`, not yet in the
-// models.dev catalog, fell through to the generic 128K default, giving a 108K
-// threshold on a model with a 256K-2M window, and compacted 6 times in 47
-// minutes (33b028477, iOS parity). The Anthropic half is the mirror image: the
-// old "everything without `-1m` is 200K" rule capped Sonnet 4.6 / Sonnet 5 /
-// Opus 4.x / Fable 5 at a fifth of their real window (507105f09).
+//  ContextWindowDefaultsTests.swift
+//  Psyche
 //
-// The heuristic is a long if-ladder whose ORDER is load-bearing (an id can match
-// several branches), so this file walks it branch by branch and includes the
-// cross-family ids that could be captured by the wrong one. It is ported
-// verbatim from LLMModel.contextWindowTokens (src/ios/Providers/LLMTypes.swift
-// ~685-715); section [7] re-reads the shipping source so the copy cannot drift.
-//
-// Standalone (`swift ContextWindowDefaultsTests.swift`) like its neighbours.
 
 import Foundation
 
@@ -75,18 +59,14 @@ struct Entry {
     var window: Int { model.contextWindowTokens }
 }
 
-/// What ContextPolicy does with the answer — why an underestimate is expensive.
+/// What ContextPolicy does with the answer - why an underestimate is expensive.
 func compactThreshold(_ window: Int) -> Int { max(0, window - 20_000) }
 
 func w(_ id: String) -> Int { Model(id: id, contextWindow: nil).contextWindowTokens }
 
-// ---------------------------------------------------------------------------
 
 print("\n[1] Unknown Grok must NOT get the generic 128K default")
 
-// The reported id, and every modern Grok line. 256K is the conservative floor
-// for Grok 4+; the fast / 4.20 lines advertise 2M, so the floor is deliberately
-// below the truth rather than above it.
 for id in ["grok-4.6", "grok-4.5", "grok-4.3", "grok-4", "grok-4-fast",
            "grok-4.20-0309-reasoning", "grok-4.20-multi-agent-0309",
            "grok-code-fast-1", "grok-composer-2.5-fast", "grok-build-0.1",
@@ -95,11 +75,9 @@ for id in ["grok-4.6", "grok-4.5", "grok-4.3", "grok-4", "grok-4-fast",
 }
 check("…and none of them lands on the generic default",
       ["grok-4.6", "grok-4", "grok-4-fast"].allSatisfy { w($0) != 128_000 })
-// Grok 3 (and 2) really are the 131K generation, so they must NOT be inflated.
 for id in ["grok-3", "grok-3-mini", "grok-3-mini-fast", "grok-2", "grok-2-vision-1212"] {
     checkEq("\(id) → 131072 (the only 131K generation)", w(id), 131_072)
 }
-// The consequence the fix exists for.
 checkEq("the old 128K default gave a 108K compact threshold",
         compactThreshold(128_000), 108_000)
 checkEq("…where 256K gives 236K", compactThreshold(256_000), 236_000)
@@ -112,18 +90,13 @@ for id in ["claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus
            "claude-fable-5", "claude-mythos-5", "claude-sonnet-4", "claude-opus-4"] {
     checkEq("\(id) → 1M", w(id), 1_000_000)
 }
-// Haiku and the legacy generations stay at 200K — the fix must not inflate them.
 for id in ["claude-haiku-4-5", "claude-3-5-haiku-20241022", "claude-haiku-5"] {
     checkEq("\(id) → 200K (Haiku)", w(id), 200_000)
 }
 for id in ["claude-3-5-sonnet-20241022", "claude-3-opus-20240229", "claude-3-haiku", "claude-2.1"] {
     checkEq("\(id) → 200K (legacy generation)", w(id), 200_000)
 }
-// Ordering inside the Claude branch: `haiku` is tested BEFORE the generation
-// check, so claude-3-5-haiku matches once, on the Haiku rule.
 checkEq("a legacy Haiku resolves to 200K either way", w("claude-3-5-haiku"), 200_000)
-// A dated / namespaced / Bedrock-shaped id must resolve the same, since the
-// heuristic is a plain lowercased substring scan.
 for id in ["anthropic/claude-opus-5", "us.anthropic.claude-opus-4-5-20251101-v1:0",
            "CLAUDE-SONNET-5", "claude-sonnet-5@default", "claude-opus-5:free"] {
     checkEq("\(id) still resolves to 1M", w(id), 1_000_000)
@@ -150,37 +123,24 @@ checkEq("an empty id → the default", w(""), 128_000)
 
 print("\n[4] Order hazards — an id that could match two branches")
 
-// `gpt-4o` is checked before the bare `gpt-4` rule, or every 4o model would be
-// capped at 8K.
 check("gpt-4o is not captured by the bare gpt-4 rule", w("gpt-4o") != 8_000)
 checkEq("gpt-4o-mini → 128K", w("gpt-4o-mini"), 128_000)
-// `gpt-5` is checked before `gpt-4`, but they cannot collide; `gpt-4.1` can only
-// hit the gpt-4 rule.
 checkEq("gpt-4.1 → 8K (only the gpt-4 rule matches)", w("gpt-4.1"), 8_000)
-// `gpt-5-codex` hits the gpt-5 rule first, NOT the later codex rule.
 checkEq("gpt-5-codex → 400K (gpt-5 wins over codex)", w("gpt-5-codex"), 400_000)
 checkEq("gpt-5.3-codex-spark → 400K", w("gpt-5.3-codex-spark"), 400_000)
-// A Claude id that also contains "gemini"/"gpt" (a relay's compound id) resolves
-// on the FIRST branch, Claude.
 checkEq("a relay id naming both claude and gpt resolves as Claude",
         w("relay/claude-opus-5-via-gpt-proxy"), 1_000_000)
-// A deepseek id that also says grok resolves as deepseek (it is earlier).
 checkEq("deepseek is checked before grok", w("deepseek-grok-mix"), 128_000)
-// And `grok-4-fast` must not be caught by the grok-3 sub-rule.
 check("grok-4-fast is not captured by the grok-3 rule", w("grok-4-fast") != 131_072)
 
 print("\n[5] Precedence: models.dev / the provider API beats the heuristic")
 
-// The catalog value wins whenever there is one — that is what makes the
-// heuristic a FALLBACK and not a cap.
 checkEq("a catalogued grok wins over the 256K floor",
         Model(id: "grok-4-fast", contextWindow: 2_000_000).contextWindowTokens, 2_000_000)
 checkEq("a catalogued value LOWER than the heuristic also wins",
         Model(id: "grok-4.6", contextWindow: 131_072).contextWindowTokens, 131_072)
 checkEq("a catalogued Claude value wins over 1M",
         Model(id: "claude-opus-5", contextWindow: 200_000).contextWindowTokens, 200_000)
-// Zero and negative are treated as "no value", not as a real window: a provider
-// reporting 0 must not collapse the slider.
 checkEq("contextWindow = 0 falls back to the heuristic",
         Model(id: "grok-4.6", contextWindow: 0).contextWindowTokens, 256_000)
 checkEq("a negative contextWindow falls back too",
@@ -197,12 +157,9 @@ checkEq("…including a SMALLER one (the user may be working around a relay cap)
 checkEq("an override wins over the heuristic too",
         Entry(baseModel: Model(id: "claude-opus-5", contextWindow: nil),
               overrideContextWindow: 300_000).window, 300_000)
-// An override of 0 is not a window — it falls back through the same guard, so a
-// stray 0 cannot collapse the agent loop's threshold to nothing.
 checkEq("an override of 0 falls back to the heuristic",
         Entry(baseModel: Model(id: "claude-opus-5", contextWindow: nil),
               overrideContextWindow: 0).window, 1_000_000)
-// The full chain, in one assertion per layer.
 let chain = Model(id: "grok-4.6", contextWindow: nil)
 checkEq("layer 3 (heuristic)", Entry(baseModel: chain).window, 256_000)
 var withCatalog = chain; withCatalog.contextWindow = 2_000_000
@@ -255,14 +212,12 @@ check("the terminal default is 128_000, not 64K", {
     let body = String(src[r.upperBound...]).prefix(3000)
     guard let marker = body.range(of: "// Default: assume a modern long-context model rather than 64K")
     else { return false }
-    // The last statement of the function is the generic default.
     return body[marker.upperBound...].contains("return 128_000")
 }())
 check("the Grok rationale (models.dev still overrides) is still documented",
       src.contains("[T-ios-grok-context-underestimate]"))
 check("the Anthropic rationale is still documented",
       src.contains("The old \"everything non-`-1m` is 200K\" default wrongly capped"))
-// The override layer.
 let entrySrc = (try? String(contentsOf: root.appendingPathComponent("src/ios/Providers/ModelEntry.swift"),
                             encoding: .utf8)) ?? ""
 check("ModelEntry read", !entrySrc.isEmpty)

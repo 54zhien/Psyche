@@ -1,24 +1,4 @@
 #!/usr/bin/env swift
-// [T-rotate-scroll-jank] Scrolling up through "Psyche 内置 Tailscale 可行性评估"
-// jumped and stuttered. Device log 2026-10-06: the phone went portrait →
-// landscape → portrait (09:00:10 / 09:00:15, [WatchdogProbe][cv-bounds]
-// 402x840 → 750x382 → 402x840). Each settled width change ran
-// MessageListLayout's width purge, which cleared every cached / precalc /
-// estimated height and stopped there. Cell prefetch is disabled, so nothing
-// re-seeded the off-screen rows: all sat at the flat 200pt default, and
-// 13 rows were corrected mid-glide while scrolling up (+2225pt, +1778pt, …).
-//
-// Source guards (the path needs a live UICollectionView):
-//   [1] the purge still clears everything, then calls the re-seed hook,
-//       then invalidates - in that order
-//   [2] the coordinator wires the hook and re-runs the snapshot pass, or
-//       queues it for the resume flush while streaming UI is suspended
-//   [3] the snapshot pass seeds BEFORE its unchanged-items skip (so a
-//       re-seed with the same items still seeds) and consults the
-//       width-keyed memo before the estimates
-//   [4] diagnostics
-//
-// Run: swift RotateScrollJankTests.swift
 import Foundation
 
 var failures = 0

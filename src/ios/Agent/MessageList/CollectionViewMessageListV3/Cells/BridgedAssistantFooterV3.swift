@@ -1,13 +1,6 @@
 //
 //  BridgedAssistantFooterV3.swift
-//  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
-//
-//  Cell content for the assistant footer row: typing indicator (with the
-//  retry marker), error, resume banner, token usage, and its long-press menu.
-//  Its height shape is tracked by +BridgeUpdates / +FooterHeight. Hosted by
-//  AssistantFooterCellV3.
-//
-//  File map and split rules: CollectionViewMessageListV3.swift (this folder).
+//  Psyche
 //
 
 import SwiftUI
@@ -16,33 +9,27 @@ import Combine
 import UniformTypeIdentifiers
 
 /// Footer: typing indicator, error, resume banner, token usage.
-/// V3: No GeometryReader. Sheet moved to zero-size overlay to prevent
-/// inflated self-sizing from sheet-capable view modifiers.
 struct BridgedAssistantFooterV3: View {
     @ObservedObject var message: ChatMessage
     @ObservedObject var bridge: CellStateBridgeV2
     var maxWidth: CGFloat
-    /// [T-retry-log-sheet] Which conversation's retry log the marker reads.
+    /// Which conversation's retry log the marker reads.
     var retryLogKey: String
     var onBranch: (@MainActor () async -> Void)?
     @ObservedObject private var retryLog = RetryLogStore.shared
     @State private var showRetryLog = false
     @State private var isBranching = false
-    /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
+    /// Highlights for the error line; "Search in Chat".
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
-    // showUsage and usageContentVisible are on bridge, toggled by double-tap on block cells.
 
-    /// [T-ios-typing-indicator-scope] Single source of truth on `ChatMessage`
-    /// — see `shouldShowTypingIndicator` for the per-round semantics.
+    /// Single source of truth on `ChatMessage` - see `shouldShowTypingIndicator` for the per-round
+    /// semantics.
     private var showsTypingIndicator: Bool {
         bridge.isActiveMessage && message.shouldShowTypingIndicator
     }
 
-    /// True when any of the footer's conditional sections will actually
-    /// render. When false the footer should collapse to zero height so it
-    /// doesn't insert a phantom 4pt gap between the last assistant block
-    /// and the next user message.
+    /// True when any of the footer's conditional sections will actually render.
     private var hasFooterContent: Bool {
         let showTyping = showsTypingIndicator
         let showError = message.error != nil
@@ -55,13 +42,7 @@ struct BridgedAssistantFooterV3: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-            // Typing indicator — "request out, nothing back yet", evaluated per
-            // ROUND. See `ChatMessage.shouldShowTypingIndicator`.
             if showsTypingIndicator {
-                // [T-retry-log-sheet] A yellow retry marker in front of the
-                // indicator, only WHILE a retry is under way (see
-                // RetryLogStore.isRetrying). Same line, no extra height, so
-                // its appearing needs no footer re-measure.
                 HStack(spacing: 6) {
                     if retryLog.isRetrying(key: retryLogKey) {
                         RetryMarkerButton { showRetryLog = true }
@@ -70,7 +51,6 @@ struct BridgedAssistantFooterV3: View {
                 }
             }
 
-            // Inline error
             if let error = message.error {
                 inlineError(error)
             }
@@ -84,7 +64,6 @@ struct BridgedAssistantFooterV3: View {
                 replyActions
             }
 
-            // Token usage
             if bridge.showUsage {
                 HStack(spacing: 6) {
                     if let usage = message.usage {
@@ -93,17 +72,6 @@ struct BridgedAssistantFooterV3: View {
                             .accessibilityHidden(!bridge.usageContentVisible)
                     }
                     Spacer()
-                    // [T-usage-capsule-time] The completion clock sits at the
-                    // far RIGHT of the row, on its own — not inside the usage
-                    // capsule. It answers a different question ("when did this
-                    // land") from the capsule's ("what did it cost"), and the
-                    // capsule is a variable-width run of numbers, so a time
-                    // tacked onto its end drifted horizontally from reply to
-                    // reply. Anchored past the Spacer it lines up down the
-                    // whole conversation and stays readable as a column.
-                    //
-                    // Gated on showUsage too, so it reveals and hides with the
-                    // capsule rather than lingering on its own after a tap.
                     if bridge.showUsage, let completedAt = message.completedAt {
                         Text(Self.completedAtFormatter.string(from: completedAt))
                             .font(.system(size: 10, design: .monospaced))
@@ -122,12 +90,8 @@ struct BridgedAssistantFooterV3: View {
         .environment(\.chatSearchDimmed, message.isCompactedHistory)
         .opacity(message.isCompactedHistory ? 0.5 : 1.0)
         .accessibilityIdentifier("assistantFooter")
-        // Sheet + contextMenu on zero-size overlay so they don't inflate self-sizing.
-        // Both .sheet and .contextMenu wrap the view in interaction containers that
-        // report inflated heights to systemLayoutSizeFitting, causing height oscillation.
         .overlay {
             Color.clear.frame(width: 0, height: 0)
-                // [T-retry-log-sheet] The retry details, on the same zero-size view.
                 .sheet(isPresented: $showRetryLog) {
                     RetryLogSheet(key: retryLogKey)
                 }
@@ -144,8 +108,6 @@ struct BridgedAssistantFooterV3: View {
                         } label: {
                             PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
                         }
-                        // Greyed out while streaming so it can't clash with the
-                        // live streaming TTS of the same reply.
                         .disabled(bridge.isStreaming)
                     }
                     if let onShareMessages = bridge.onShareMessages {
@@ -155,7 +117,6 @@ struct BridgedAssistantFooterV3: View {
                             PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
                         }
                     }
-                    // [T-in-chat-search]
                     if let open = searchHighlights?.openSearch {
                         Button {
                             open(nil)
@@ -180,8 +141,6 @@ struct BridgedAssistantFooterV3: View {
                         }
                     }
                 } preview: {
-                    // [T-ios-longpress-menu-preview-background] Opaque preview
-                    // for the footer's zero-size Color.clear contextMenu overlay.
                     MessageContextMenuPreview(text: message.blocks
                         .filter { if case .text = $0.kind { return true }; return false }
                         .map(\.content).joined(separator: "\n\n"))
@@ -292,12 +251,7 @@ struct BridgedAssistantFooterV3: View {
         .background(Color.orange.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
-    /// [T-usage-capsule-time] 24-hour HH:mm, locale-pinned.
-    ///
-    /// `en_US_POSIX` is not cosmetic: a bare `dateFormat = "HH:mm"` is still
-    /// resolved against the device locale, and a region on a 12-hour clock
-    /// renders it as 12-hour. Static so the DateFormatter alloc is not paid
-    /// per message per render pass. Mirrors ChatMessageRow's formatter.
+    /// 24-hour HH:mm, locale-pinned.
     private static let completedAtFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

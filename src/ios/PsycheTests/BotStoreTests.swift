@@ -1,9 +1,6 @@
 //
 //  BotStoreTests.swift
-//  PsycheTests - WP-5 Bot persistence, segment and filesystem routing checks
-//
-//  Every test gets its own SQLite file under a temp directory and talks to
-//  that ChatStore directly; nothing here depends on the app's shared store.
+//  Psyche
 //
 
 import XCTest
@@ -68,7 +65,6 @@ final class BotStoreTests: XCTestCase {
             updatedAt: now.addingTimeInterval(-1)
         )
 
-        // Insert in the worst order; listBots re-sorts Main → Pinned → Updated.
         await store.upsertBot(regular)
         await store.upsertBot(pinned)
         await store.upsertBot(main)
@@ -80,7 +76,6 @@ final class BotStoreTests: XCTestCase {
         XCTAssertEqual(loadedMain?.name, "Psyche")
         XCTAssertEqual(loadedMain?.isMain, true)
 
-        // Main Bot is not deletable, even with deleteSessions.
         let mainSession = await store.createSession(
             modelId: "model",
             title: "Main chat",
@@ -93,7 +88,6 @@ final class BotStoreTests: XCTestCase {
         let mainSessionAfterDelete = await store.getSession(mainSession.id)
         XCTAssertNotNil(mainSessionAfterDelete)
 
-        // Normal Bot with deleteSessions removes the profile and its session.
         let regularSession = await store.createSession(
             modelId: "model",
             title: "Regular chat",
@@ -106,7 +100,6 @@ final class BotStoreTests: XCTestCase {
         let regularSessionAfterDelete = await store.getSession(regularSession.id)
         XCTAssertNil(regularSessionAfterDelete)
 
-        // Remove-only keeps the session but unbinds it from the Bot.
         let pinnedSegment = await store.createBotSegment(
             botId: pinned.id,
             modelId: "model",
@@ -166,8 +159,6 @@ final class BotStoreTests: XCTestCase {
         XCTAssertEqual(part1.effectiveSegmentIndex, 1)
         XCTAssertFalse(part1.isArchivedBotSegment)
 
-        // Point at a session id that does not exist: the open Part 1 wins and
-        // the Bot's pointer is repaired to it.
         await store.updateBotActiveSession(botId: botId, sessionId: "missing-session")
         let repairedDangling = await store.ensureActiveSession(
             forBot: botId,
@@ -178,7 +169,6 @@ final class BotStoreTests: XCTestCase {
         let botAfterDanglingRepair = await store.getBot(botId)
         XCTAssertEqual(botAfterDanglingRepair?.activeSessionId, part1.id)
 
-        // Point at the now-archived Part 1: the open Part 2 wins.
         let part2 = await store.createBotSegment(botId: botId, modelId: "model", title: "Ensure")
         await store.updateBotActiveSession(botId: botId, sessionId: part1.id)
         let repairedArchived = await store.ensureActiveSession(
@@ -190,7 +180,6 @@ final class BotStoreTests: XCTestCase {
         let botAfterArchivedRepair = await store.getBot(botId)
         XCTAssertEqual(botAfterArchivedRepair?.activeSessionId, part2.id)
 
-        // No segments at all + dangling pointer: creates Part 1.
         let emptyBotId = "bot-ensure-empty"
         await store.upsertBot(makeBot(id: emptyBotId, name: "Empty"))
         await store.updateBotActiveSession(botId: emptyBotId, sessionId: "also-missing")
@@ -237,7 +226,6 @@ final class BotStoreTests: XCTestCase {
         let sid = "sid-fs-\(UUID().uuidString)"
         router.registerBotBinding(sessionId: sid, botId: botId, isPrivate: false)
 
-        // workspace / memory / browser are isolated per Bot.
         let workspaceGuest = "\(AIChatViewModel.psycheWorkspaceLinuxDir)/notes/today.md"
         let workspaceHost = router.hostURL(forGuest: workspaceGuest, sid: sid)
         let expectedWorkspace = BotDirectoryLayout.workspaceDir(for: botId)
@@ -260,11 +248,9 @@ final class BotStoreTests: XCTestCase {
             .standardizedFileURL.path
         XCTAssertEqual(browserHost?.standardizedFileURL.path, expectedBrowser)
 
-        // /var/psyche/shared is NOT redirected for a non-private Bot.
         let sharedGuest = "\(AIChatViewModel.psycheSharedLinuxDir)/scope.md"
         XCTAssertNil(router.hostURL(forGuest: sharedGuest, sid: sid))
 
-        // Private Bot gets its own private_shared bucket.
         let privateSid = "sid-fs-private-\(UUID().uuidString)"
         router.registerBotBinding(sessionId: privateSid, botId: privateBotId, isPrivate: true)
         let privateHost = router.hostURL(forGuest: sharedGuest, sid: privateSid)
@@ -273,7 +259,6 @@ final class BotStoreTests: XCTestCase {
             .standardizedFileURL.path
         XCTAssertEqual(privateHost?.standardizedFileURL.path, expectedPrivate)
 
-        // No binding: the legacy per-session directories are untouched.
         let legacySid = "sid-legacy-\(UUID().uuidString)"
         let legacyGuest = "\(AIChatViewModel.psycheWorkspaceLinuxDir)/legacy.txt"
         let legacyHost = router.hostURL(forGuest: legacyGuest, sid: legacySid)
@@ -284,11 +269,9 @@ final class BotStoreTests: XCTestCase {
             .standardizedFileURL.path
         XCTAssertEqual(legacyHost?.standardizedFileURL.path, expectedLegacy)
 
-        // Reverse: Bot host path → guest path (workspace + private_shared).
         XCTAssertEqual(router.guestPath(forHostPath: expectedWorkspace), workspaceGuest)
         XCTAssertEqual(router.guestPath(forHostPath: expectedPrivate), sharedGuest)
 
-        // Reverse refuses a Bot directory whose id was never registered.
         let ghostHost = BotDirectoryLayout.botsRootURL
             .appendingPathComponent("ghost-\(UUID().uuidString.prefix(8))", isDirectory: true)
             .appendingPathComponent("workspace", isDirectory: true)
@@ -296,7 +279,6 @@ final class BotStoreTests: XCTestCase {
             .path
         XCTAssertNil(router.guestPath(forHostPath: ghostHost))
 
-        // Reverse for a legacy per-session path once its context exists.
         _ = router.context(for: legacySid)
         XCTAssertEqual(router.guestPath(forHostPath: expectedLegacy), legacyGuest)
     }
@@ -327,7 +309,6 @@ final class BotStoreTests: XCTestCase {
         XCTAssertEqual(loaded?.effectiveSegmentIndex, 2)
         XCTAssertEqual(loaded?.isArchivedBotSegment, false)
 
-        // Newer backup copy marks the segment archived; LWW updates it.
         session.isArchivedSegment = true
         session.updatedAt = t0.addingTimeInterval(30)
         let updated = await store.restoreSession(session, memoryEnabled: true, modelBinding: nil)

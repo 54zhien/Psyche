@@ -18,7 +18,7 @@ struct SyncLogEntry: Identifiable {
     let direction: Direction
     let recordType: String
     let recordName: String
-    let summary: String   // human-readable: session title, file name, skill name, etc.
+    let summary: String
     let detail: String
     let deviceName: String?
 
@@ -31,7 +31,6 @@ struct SyncLogEntry: Identifiable {
 }
 
 /// Observable store of recent sync events (max 1000, newest first).
-/// Persisted to disk in the Logs directory alongside app logs.
 @MainActor
 final class SyncLogStore: ObservableObject {
     static let shared = SyncLogStore()
@@ -49,13 +48,8 @@ final class SyncLogStore: ObservableObject {
         let deviceName: String?
     }
 
-    /// [T-ios27-scene-create-watchdog] Runs inside the `dispatch_once` for
-    /// `CloudSyncEngine.shared`, so anything slow here blocks every later
-    /// toucher of the singleton — including the main thread if it reaches this
-    /// during scene creation, which the system kills at 10 s. The body does
-    /// disk I/O (state read + JSON decode, legacy cache delete), so its logging
-    /// is buffered: on iOS 27 an NSLog from inside a once token can itself park
-    /// on a notification round trip. See AppLogger.withDeferredLogging.
+    /// Runs inside the `dispatch_once` for `CloudSyncEngine.shared`, so anything slow here blocks every
+    /// later toucher of the singleton - including the main thread if it reaches this during scene creation.
     private init() {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
         let logsDir = library.appendingPathComponent("Logs")
@@ -79,8 +73,6 @@ final class SyncLogStore: ObservableObject {
     }
 
     /// Export sync log as a sanitized plain-text report for sharing.
-    /// Strips sensitive data: session titles are omitted, UUIDs are truncated,
-    /// message content is never included. Safe for sharing with developers.
     func exportSanitizedReport() -> String {
         var lines: [String] = []
         lines.append("=== PsycheApp iCloud Sync Diagnostic Log ===")
@@ -97,12 +89,11 @@ final class SyncLogStore: ObservableObject {
         df.dateFormat = "yyyy-MM-dd HH:mm:ss"
         df.timeZone = .current
 
-        for entry in entries.reversed() {   // oldest first for readability
+        for entry in entries.reversed() {
             let dir = entry.direction.rawValue.uppercased().padding(toLength: 8, withPad: " ", startingAt: 0)
             let time = df.string(from: entry.timestamp)
             let type = entry.recordType
 
-            // Sanitize: truncate record IDs, redact session titles
             let safeId = sanitizeRecordName(entry.recordName)
             let safeSummary = sanitizeSummary(entry.summary, recordType: entry.recordType)
             let device = entry.deviceName ?? "-"
@@ -111,7 +102,6 @@ final class SyncLogStore: ObservableObject {
             if !safeSummary.isEmpty { line += " | \(safeSummary)" }
             line += " | device=\(device)"
 
-            // Include error/conflict details (these are CKError messages, not user data)
             if entry.direction == .error || entry.direction == .conflict {
                 line += " | \(entry.detail)"
             }
@@ -122,7 +112,6 @@ final class SyncLogStore: ObservableObject {
 
     /// Truncate UUIDs in record names to 8-char prefix.
     private func sanitizeRecordName(_ name: String) -> String {
-        // "Session:ABC12345-6789-..." → "Session:ABC12345..."
         guard let colonIdx = name.firstIndex(of: ":") else {
             return String(name.prefix(12)) + (name.count > 12 ? "..." : "")
         }
@@ -134,17 +123,17 @@ final class SyncLogStore: ObservableObject {
     private func sanitizeSummary(_ summary: String, recordType: String) -> String {
         switch recordType {
         case "Session":
-            return "(session)"            // session titles may contain private info
+            return "(session)"
         case "Message":
             return "(message)"
         case "CompactMarker":
             return "(compact)"
         case "Skill":
-            return summary                // skill names are not sensitive
+            return summary
         case "ProviderConfig", "EnvVar":
-            return summary                // "provider-config" / "env-vars" — safe labels
+            return summary
         case "SyncDevice":
-            return summary                // device names — needed for diagnosis
+            return summary
         default:
             if recordType.hasPrefix("Delete:") {
                 return sanitizeSummary(summary, recordType: String(recordType.dropFirst("Delete:".count)))
@@ -178,7 +167,8 @@ final class SyncLogStore: ObservableObject {
     }
 }
 
-/// Thread-safe container for pre-built CKRecords, shared between MainActor and nonisolated delegate callbacks.
+/// Thread-safe container for pre-built CKRecords, shared between MainActor and nonisolated delegate
+/// callbacks.
 @available(iOS 17.0, *)
 final class PendingRecordChanges: @unchecked Sendable {
     private let lock = NSLock()
@@ -198,7 +188,7 @@ final class PendingRecordChanges: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Returns the set of recordNames currently queued. Used to avoid building duplicates.
+    /// Returns the set of recordNames currently queued.
     func queuedRecordNames() -> Set<String> {
         lock.lock()
         let names = Set(records.map { $0.recordID.recordName })
@@ -206,10 +196,9 @@ final class PendingRecordChanges: @unchecked Sendable {
         return names
     }
 
-    /// Take all pending changes (deduplicated) and clear the buffer. Safe to call from any isolation context.
+    /// Take all pending changes (deduplicated) and clear the buffer.
     func takeAll() -> (records: [CKRecord], deleteIDs: [CKRecord.ID]) {
         lock.lock()
-        // Deduplicate by recordID — keep the last occurrence (most recent data)
         var seen = Set<CKRecord.ID>()
         var deduped: [CKRecord] = []
         for record in records.reversed() {

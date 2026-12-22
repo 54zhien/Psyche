@@ -1,25 +1,12 @@
-// [T-scheduled-task-detail] A scheduled task's card opens its own page:
-// parameters, a status derived from the task (never "Interrupted"), the run
-// count and next run, the clean prompt, and every run so far.
 //
-// Before: the card opened the generic agent sheet, which read the fire's
-// envelope `status="running"` as an interrupted agent run ("已中断") and showed
-// the raw envelope text as the "result".
+//  ScheduledTaskDetailTests.swift
+//  Psyche
 //
-//   A. The page's pure model, compiled out of ScheduledTaskDetailView.swift:
-//      status matrix, trigger parsing, prompt cleanup, coalesced count,
-//      history merge.
-//   B. Wiring: scheduled cards route to the page, other callbacks keep the
-//      agent sheet; the job keeps an in-memory fire log; the chat store finds
-//      a job's persisted fires; the page is in the Xcode target and localized.
-//
-// Standalone: `cd src/ios/PsycheTests/Standalone && swift ScheduledTaskDetailTests.swift`
 
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
+/// The chat page's sources, read as one text: AIChatView.swift (state and `body`) first, then every
+/// other file under Views/Chat/AIChatView/ - the old single AIChatView.swift was split into them.
 func chatViewSource() -> String {
     let ios = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -31,8 +18,8 @@ func chatViewSource() -> String {
     return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
-/// The sources that used to be the single file Agent/Chat/ChatStore.swift -
-/// the actor plus the files it was split into - read as one text.
+/// The sources that used to be the single file Agent/Chat/ChatStore.swift - the actor plus the files it
+/// was split into - read as one text.
 func chatStoreSource() -> String {
     let chat = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -196,9 +183,6 @@ for key in ["Waiting for next run", "Running now", "Run history", "Next run", "E
     check("localized: \(key)", catalog.contains("\"\(key)\" : {"))
 }
 
-// Card subtitle: "Task complete" only on the last fire. Device run showed
-// "Run 1 · 4 left · Task complete" on an old card whose next-fire time had
-// passed while the task kept firing.
 func isLastFire(next: String?, remaining: Int?) -> Bool { next?.isEmpty ?? true || remaining == 0 }
 check("card: past next-fire with runs left is NOT 'Task complete'", !isLastFire(next: "2026-09-27T15:12:14Z", remaining: 4))
 check("card: no next fire = last fire", isLastFire(next: nil, remaining: nil))

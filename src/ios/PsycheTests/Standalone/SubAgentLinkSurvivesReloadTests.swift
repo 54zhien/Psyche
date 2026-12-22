@@ -1,18 +1,4 @@
 #!/usr/bin/env swift
-// [T-subagent-link-survives-reload] The sub agent card keeps its link to the
-// child session across a reload of the parent conversation.
-//
-// Field log (TestFlight 1.15, 2026-09-26): the transcript button worked at
-// 03:12:38 and 03:12:54 (`child=133260BB`); an iCloud catch-up reloaded the
-// parent from the DB at 03:13:02; three taps after that logged `child=nil`
-// and did nothing ("子助理详情还经常点不开"). The link
-// (`helperChildSessionId`) lives only on the in-memory block, and the
-// progress mirror overwrites the reloaded block's content with a progress
-// line, so the stored JSON's `child_session_id` could not be parsed either.
-// Reproduced and verified on iPhone 11: reload → "re-attached child … after a
-// parent reload" within 1 s → tap logs `linked=true`, transcript opens.
-//
-// Run: swift SubAgentLinkSurvivesReloadTests.swift
 import Foundation
 
 var failures = 0
@@ -37,9 +23,9 @@ func tapResolves(_ b: Block) -> String? {
 }
 func run(reattach: Bool) -> String? {
     var b = Block(childLink: "133260BB", content: "{\"child_session_id\":\"133260BB\"}")
-    b = Block(childLink: nil, content: "{\"child_session_id\":\"133260BB\"}")   // parent reloaded from DB
+    b = Block(childLink: nil, content: "{\"child_session_id\":\"133260BB\"}")
     b.content = "Agent · running · shell 12s"                                // mirror tick
-    if reattach { b.childLink = "133260BB" }                                   // NEW: same tick re-attaches
+    if reattach { b.childLink = "133260BB" }
     return tapResolves(b)
 }
 print("══ [1] reload while the child runs ══")
