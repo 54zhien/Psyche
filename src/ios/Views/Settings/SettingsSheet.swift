@@ -465,7 +465,7 @@ extension View {
     /// Outlined rounded row for pages that still need SwiftUI's native List gestures.
     func settingsNovaListCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
         let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
-        self
+        return self
             .settingsNovaControlRow(minHeight: minHeight)
             .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
                                      bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))

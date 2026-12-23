@@ -84,7 +84,8 @@ struct RoomVoiceComposerView: View {
                         .buttonStyle(.plain)
                     } else if isRecording {
                         VoiceWaveformView(
-                            levels: Array(viewModel.waveformLevels.suffix(10)),
+                            state: viewModel.waveformState,
+                            visibleBarCount: 10,
                             tint: PsycheColors.textAccent,
                             height: PsycheSpacing.xl
                         )
@@ -155,7 +156,8 @@ struct RoomVoiceComposerView: View {
 
                 if isRecording {
                     VoiceWaveformView(
-                        levels: Array(viewModel.waveformLevels.suffix(7)),
+                        state: viewModel.waveformState,
+                        visibleBarCount: 7,
                         tint: viewModel.isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
                         height: 18
                     )

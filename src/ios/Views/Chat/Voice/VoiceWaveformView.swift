@@ -4,17 +4,18 @@ import SwiftUI
 
 struct VoiceWaveformView: View {
     @ObservedObject var state: VoiceWaveformState
+    var visibleBarCount: Int = 9
     var tint = PsycheColors.iconPrimary
     var height: CGFloat = PsycheSpacing.xxxl
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let visibleBarCount = 9
 
     var body: some View {
-        let start = max(0, state.levels.count - Self.visibleBarCount)
-        HStack(spacing: PsycheSpacing.xs) {
-            ForEach(0..<Self.visibleBarCount, id: \.self) { index in
-                let level = state.levels[min(state.levels.count - 1, start + index)]
+        let levels = state.levels
+        let start = levels.count - visibleBarCount
+        HStack(spacing: height <= 20 ? 2 : PsycheSpacing.xs) {
+            ForEach(0..<visibleBarCount, id: \.self) { index in
+                let level: Float = start + index >= 0 ? levels[start + index] : 0
                 Capsule()
                     .fill(tint)
                     .frame(width: PsycheSpacing.xxs + 1, height: max(PsycheSpacing.xs, CGFloat(level) * height))

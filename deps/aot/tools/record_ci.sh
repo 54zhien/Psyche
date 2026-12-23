@@ -111,6 +111,12 @@ ROOT_BASE="$WORK/rec-A"
 ROOT="$ROOT_BASE/alpine-rootfs"
 I="$REC/ish"
 
+# The pinned generator imports tqdm. Verify it before running guest workloads.
+python3 -m venv "$WORK/generator"
+GEN_PY="$WORK/generator/bin/python"
+"$GEN_PY" -m pip install --disable-pip-version-check -q 'tqdm==4.67.1'
+"$GEN_PY" "$ISH/tools/jit_aot/gen.py" --help >/dev/null
+
 bash "$REPO/deps/ish-patches/apply.sh" "$ISH"
 log "Building native CLI iSH recorder from deps/ish ($(git -C "$ISH" rev-parse --short HEAD 2>/dev/null || echo unknown))..."
 if [ ! -d "$REC" ]; then
@@ -271,7 +277,7 @@ record_one() {
 
     local sym_name
     sym_name=$(basename "$out_file" .S | sed 's/^aot_//' | tr '.-' '__')
-    if python3 "$ISH/tools/jit_aot/gen.py" "$rec" "$I" "$ROOT/data" "$WORK/$out_file" --name "$sym_name" > "$WORK/${label}_gen.log" 2>&1; then
+    if "$GEN_PY" "$ISH/tools/jit_aot/gen.py" "$rec" "$I" "$ROOT/data" "$WORK/$out_file" --name "$sym_name" > "$WORK/${label}_gen.log" 2>&1; then
         cp "$WORK/$out_file" "$AOT_DIR/$out_file"
         log "✅ $label: $count translations -> $out_file ($(du -h "$AOT_DIR/$out_file" | cut -f1))"
         RECORDED=$((RECORDED + 1))

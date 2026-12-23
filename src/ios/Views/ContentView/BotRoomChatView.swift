@@ -179,8 +179,7 @@ struct BotRoomChatView: View {
             && !voiceOwesText && !isSubmittingDraft
     }
 
-    var body: some View {
-        ZStack(alignment: .bottom) {
+    private var roomTimeline: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let room {
@@ -235,17 +234,19 @@ struct BotRoomChatView: View {
                 scrollToBottom(proxy: proxy, targetId: messages.last?.id, animated: false)
             }
         }
+    }
 
+    private var roomComposerHost: some View {
         // Groups have no shared model, so the pull-up sheet lists each member's
         // own default model read-only. The keyboard collapses as soon as a pull
         // begins; the sheet needs the full height behind the composer.
         ComposerPullUpSheetHost(
             configuration: .roomMemberModels,
-            sheetContentRevision: AnyHashable("room:\(roomId)"),
             // The attachment keyboard sheet owns the space under the composer
             // while it is open; hide the handle instead of letting a model
             // drag unfold behind that panel.
             isHandleVisible: room != nil && composerAttachmentPanel.keyboardReservation == 0,
+            sheetContentRevision: roomId,
             onPullBegan: {
                 isComposerFocused = false
             }
@@ -262,6 +263,12 @@ struct BotRoomChatView: View {
         }
         .padding(.bottom, composerAttachmentPanel.keyboardReservation)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            roomTimeline
+            roomComposerHost
         }
         // Same opt-out as AIChatView: while the attachment panel reserves
         // keyboard space (the keyboard is dismissing under it) or voice mode

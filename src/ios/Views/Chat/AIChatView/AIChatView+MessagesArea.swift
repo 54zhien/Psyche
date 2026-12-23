@@ -102,7 +102,7 @@ extension AIChatView {
                     ComposerPullUpSheetHost(
                         configuration: composerPullUpSheetConfiguration,
                         isHandleVisible: isComposerPullUpHandleVisible,
-                        sheetContentRevision: AnyHashable(vm.sessionId.map { "session:\($0)" } ?? "session:new"),
+                        sheetContentRevision: vm.sessionId ?? "",
                         onPullBegan: {
                             dismissChatKeyboard()
                             if vm.showSlashMenu { vm.dismissSlashMenu() }

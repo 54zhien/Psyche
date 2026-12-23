@@ -148,7 +148,6 @@ final class VoiceInputViewModel: ObservableObject {
     /// Kept outside this view model's publisher so audio-level samples redraw
     /// only the waveform, not the entire voice panel and its transcript/editor.
     let waveformState = VoiceWaveformState()
-    var waveformLevels: [Float] { waveformState.levels }
     @Published var rippleScale: [CGFloat] = [1.0, 1.0, 1.0]
     /// Inline mode: user double-tapped the transcript to correct it by keyboard.
     /// While editing, VAD is paused so new speech doesn't clobber manual edits.
