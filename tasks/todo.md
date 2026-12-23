@@ -448,14 +448,18 @@
 - [x] 设置按钮无响应：透明空导航栏仍是栈根页面的 UIKit chrome，`HomeNavigationBarPassthroughView` 只关闭了 `UINavigationBar` 自身且靠 responder chain 查导航控制器（容易失败），栏包装层/兄弟 chrome 仍截走顶栏触摸。
 
 ### 改动
-- [ ] `HomeBotListView.swift`：首页根忽略键盘安全区（`.ignoresSafeArea(.keyboard, edges: .bottom)`），dock 与底部渐隐改用实测 `homeKeyboardOverlap` 显式抬升（`overlap + keyboardClearance`），滚动底部 inset 沿用重叠高度
-- [ ] `HomeBotListView.swift`：保留系统 `.soft` host 的同时，叠加确定性的 `PsycheEdgeFadeBar` 顶/底渐隐（顶：`topSafeArea + topBarInsetHeight + topFadeExtraHeight`；底：`concentricEdgeInset + pillHeight + homeBottomFadeExtraHeight`，随键盘抬升并同步动画），位于顶栏/底栏之下、不拦触摸
-- [ ] `HomeBotListView.swift`：`HomeNavigationBarPassthroughView` 改为关闭导航栏及其包装/兄弟 chrome 的交互，并在 `window.rootViewController` 中递归定位所属导航控制器；push/离窗/切页恢复
-- [ ] `HomeBottomSearchDock.bottomInset`：键盘重叠 > 0 时返回 `overlap + clearance`，仅 `isKeyboardVisible` 时保持静止 inset，其余按窗口距离回退
+- [x] `HomeBotListView.swift`：首页根忽略键盘安全区（`.ignoresSafeArea(.keyboard, edges: .bottom)`），dock 与底部渐隐改用实测 `homeKeyboardOverlap` 显式抬升（`overlap + keyboardClearance`），滚动底部 inset 沿用重叠高度
+- [x] `HomeBotListView.swift`：保留系统 `.soft` host 的同时，叠加确定性的 `PsycheEdgeFadeBar` 顶/底渐隐（顶：`topSafeArea + topBarInsetHeight + topFadeExtraHeight`；底：`concentricEdgeInset + pillHeight + homeBottomFadeExtraHeight`，随键盘抬升并同步动画），位于顶栏/底栏之下、不拦触摸
+- [x] `HomeBotListView.swift`：`HomeNavigationBarPassthroughView` 改为关闭导航栏及其包装/兄弟 chrome 的交互，并在 `window.rootViewController` 中递归定位所属导航控制器；push/离窗/切页恢复
+- [x] `HomeBottomSearchDock.bottomInset`：键盘重叠 > 0 时返回 `overlap + clearance`，仅 `isKeyboardVisible` 时保持静止 inset，其余按窗口距离回退
 
 ### 验证
-- [ ] 括号/字符串平衡检查、`static_check.py`、`git diff --check`、standalone 源码断言复核
-- [ ] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA、清理旧包
+- [x] 括号/字符串平衡检查、`static_check.py`、`git diff --check`、standalone 源码断言复核
+- [x] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA、清理旧包
+- [x] 包校验：zip `unzip -t` 通过；Info.plist `0.1.0 (244)`；二进制含 `HomeNavigationBarPassthroughView`、`HomeBottomSearchDock`、`PsycheEdgeFadeBar` 符号
 - [ ] 真机待确认：搜索框随键盘上移；顶/底渐隐显示；顶栏设置按钮与新建按钮可点
 
-### 交付（待填）
+### 交付
+- 提交：`49824165` fix(ios): fix home keyboard dock lift, edge fades, and top-bar touches（2 文件）
+- CI：run `51255865918` success（`49824165`，全部 standalone 静态检查与 Xcode 26 Release 构建通过）
+- 新 IPA：`artifacts/ipa/Psyche-0.1.0-4982416-unsigned.ipa`（93,442,410 B，SHA-256 `cfc1786837f1a8f5dafbd740734b99f6b9276562b381d97a74575abd12fbfd9b`），旧 `deae1e4` 包已删除；保留 `0efe252` keyline 包

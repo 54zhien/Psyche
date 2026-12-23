@@ -39,3 +39,9 @@
 - SwiftUI `.task` 里需要改写 `@State` 时，把 `await` 与赋值包进一个 `@MainActor` 方法再调用，避免在 `@Sendable` 闭包里直接触碰隔离状态。
 - `scripts/add_localization.py` 在 Git Bash 的 GBK 控制台下写入成功后在打印 ✅ 时抛 `UnicodeEncodeError`；以 `git diff` 和 JSON 校验为准确认已写入，必要时设 `PYTHONIOENCODING=utf-8`。
 - 房间 Bot 的合成会话 id 形如 `room-\(roomId)-\(botId)`（见 `ChatStore+Rooms.swift`）；收件箱据此把房间审批/提问/出错归并到房间路由，并排除房间会话的持久化错误（由房间 no-signal 活动覆盖）。
+
+## 首页键盘、渐隐与顶栏点击回归（2026-12-23，第十一轮）
+- 根视图忽略容器安全区后，不要指望 SwiftUI keyboard safe area 去收缩 `.overlay` 里的 `GeometryReader`；真机上 dock 不会动。根无条件 `.ignoresSafeArea(.keyboard, edges: .bottom)`，用 `HomeKeyboardReading.overlapHeight` 实测重叠手动抬升 dock 与底部渐隐（`overlap + clearance`），滚动底部 inset 用同一读数；pushed chat 的键盘仍靠 `homeOwnsKeyboard` 读数门控隔离。
+- 首页是自绘悬浮顶栏/底栏 + 透明空导航栏，iOS 26 `.soft` scroll-edge host 在其上不可靠；保留 host 的同时叠加 `PsycheEdgeFadeBar`（`allowsHitTesting(false)`）作为确定性渐隐，层序在 ScrollView 之上、悬浮顶栏/底栏之下，高度按安全区 + 顶/底栏 + extra 计算，底部随键盘 lift 同曲线动画。
+- 栈根保留透明导航栏时，只关 `UINavigationBar.isUserInteractionEnabled` 或只走 responder chain 找导航控制器不够：栏包装层/兄弟 chrome 仍会截走顶栏按钮触摸，且 responder chain 可能拿不到栈的导航控制器。改为关闭 bar + 其到 `navigation.view` 的祖先包装 + 页面宿主之外的顶层兄弟视图交互，导航控制器先查 responder chain 再退回 `window.rootViewController` 递归 containment；push/离窗/换栏时恢复原值。
+- 跨分支参考别人未编译过的修复时要先查 CI 记录：keyline `5bbdb633` 虽写了同类修复，但 `topFadeHeight` 在 `topSafeArea` 声明前引用且该提交未跑过 CI；移植时调整顺位并补本地静态校验。
