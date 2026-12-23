@@ -36,7 +36,7 @@ struct PsycheSettingsSectionHeader: View {
                 .lineSpacing(max(0, lineHeight - UIFont.systemFont(ofSize: fontSize).lineHeight))
 
             if disclosure != nil {
-                PsycheIconView(systemName: "chevron.forward")
+                PsycheIconView(systemName: "chevron.forward", size: PsycheIconMetrics.compact)
                     .font(.system(size: disclosureSize, weight: .semibold))
                     .foregroundStyle(PsycheColors.iconDisclosure)
                     .accessibilityHidden(true)

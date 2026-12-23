@@ -276,13 +276,10 @@ private struct ChatExportHeaderView: View {
 
     private static let avatarSize: CGFloat = 28
 
-    /// The assistant's default letter avatar (solid circle + first character of
-    /// the SOUL name) drawn as a ringed circle.
+    let botName: String?
+
     private var avatar: some View {
-        let size = Self.avatarSize
-        let name = SoulStore.cachedMetadata.name
-        return BloubAvatar(name: name.isEmpty ? "Psyche" : name, size: size)
-            .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
+        BloubAvatar(name: botName ?? SoulStore.cachedMetadata.name, size: Self.avatarSize, live: false)
     }
 
     /// "model · date" on one line when it fits; otherwise one part per line, so a
@@ -554,7 +551,7 @@ final class ChatExportRenderer {
         // (an empty title names it "Chat <date>").
         let header = options.hideHeader ? nil
             : ChatExportHeaderView(title: title, subtitle: Self.subtitle(for: covered, model: vm.resolveCurrentEntry()?.model.displayName),
-                                   width: canvas)
+                                   width: canvas, botName: vm.activeBotProfile?.name)
         let fileTitle = options.hideHeader ? "" : title
         logger.info("[ChatExport] start format=\(options.format.rawValue) groups=\(groups.count) cells=\(groups.joined().count) canvas=\(Int(canvas)) wide=\(options.wideLayout) dark=\(options.dark) adaptiveTables=\(options.adaptiveTables) splitBlocks=\(chunks.count) header=\(!options.hideHeader)")
 

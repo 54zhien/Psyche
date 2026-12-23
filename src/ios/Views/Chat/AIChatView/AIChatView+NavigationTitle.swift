@@ -142,6 +142,7 @@ extension AIChatView {
             canEditTitle: titlePillSession != nil,
             soulName: soulName,
             botName: vm.activeBotProfile?.name,
+            botActivity: botPortraitActivity,
             botSegmentIndex: vm.activeBotSegmentIndex,
             modelName: modelName == AppLocalized("No model selected") ? AppLocalized("Select Model") : modelName,
             isGroupBound: display.isGroupBound(for: vm.sessionId),
@@ -158,6 +159,18 @@ extension AIChatView {
             modelInstanceId: currentEntry?.providerInstanceId,
             modelId: currentEntry?.baseModel.id
         )
+    }
+
+    private var botPortraitActivity: BloubActivity {
+        guard let bot = vm.activeBotProfile else { return .idle }
+        if bot.isPaused { return .sleep }
+        if voiceInputActive { return .wide }
+        if vm.isSpeaking { return .play }
+        guard vm.isProcessing else { return .idle }
+        if let last = vm.messages.last, last.role == .assistant, last.blocks.last?.kind == .text {
+            return .play
+        }
+        return .thinking
     }
 
     private var titleView: some View {
@@ -209,7 +222,7 @@ extension AIChatView {
     private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
         if let botName = key.botName, !botName.isEmpty {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                BloubAvatar(name: key.botName ?? "", size: 20)
+                BloubAvatar(name: botName, size: 24, activity: key.botActivity, live: true)
                     .accessibilityHidden(true)
 
                 Text(verbatim: botName)

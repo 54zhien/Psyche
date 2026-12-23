@@ -128,7 +128,7 @@ struct LogManagementView: View {
                     Button {
                         showShareSheet = true
                     } label: {
-                        PsycheIconView(.share, size: 22)
+                        PsycheIconView(.share, size: PsycheIconMetrics.action)
                             .foregroundStyle(PsycheColors.iconPrimary)
                             .accessibilityLabel(Text("Share Logs"))
                     }

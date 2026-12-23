@@ -24,7 +24,7 @@ enum HomeDockMetrics {
     static let starTileSpacing: CGFloat = 18
 
     static func avatarRingWidth(for size: CGFloat) -> CGFloat {
-        max(2, size * 0.04)
+        max(2, size * 0.047)
     }
 }
 
@@ -176,8 +176,7 @@ extension ContentView {
 
     private var homeProfileButton: some View {
         Button(action: presentSettings) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 19, weight: .medium))
+            PsycheIconView(systemName: "gearshape", size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
@@ -203,8 +202,7 @@ extension ContentView {
                 PsycheLabel("New Group Chat", icon: .chatBubbles)
             }
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 19, weight: .medium))
+            PsycheIconView(systemName: "plus", size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
@@ -639,8 +637,7 @@ private struct HomeBotListScrollBody: View {
     private func persistenceWarningBanner(_ message: String) -> some View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.card, style: .continuous)
         return HStack(spacing: PsycheSpacing.sm) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 15, weight: .semibold))
+            PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.compact)
                 .foregroundStyle(PsycheColors.statusWarningText)
                 .accessibilityHidden(true)
 
@@ -666,8 +663,7 @@ private struct HomeBotListScrollBody: View {
             Button {
                 botStore.clearPersistenceError()
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
+                PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.badge)
                     .foregroundStyle(PsycheColors.textTertiary)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
@@ -770,8 +766,7 @@ private struct HomeBottomSearchDock: View {
 
     private var inboxButton: some View {
         Button(action: onOpenInbox) {
-            Image(systemName: "tray")
-                .font(.system(size: 19, weight: .medium))
+            PsycheIconView(systemName: "tray", size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
                 .clipShape(Circle())
@@ -787,7 +782,7 @@ private struct HomeBottomSearchDock: View {
                 onSelectFilter(nil)
             } label: {
                 if activeFilter == nil {
-                    Label("All Statuses", systemImage: "checkmark")
+                    PsycheLabel("All Statuses", systemName: "checkmark")
                 } else {
                     Text("All Statuses")
                 }
@@ -798,15 +793,14 @@ private struct HomeBottomSearchDock: View {
                     onSelectFilter(kind)
                 } label: {
                     if activeFilter == kind {
-                        Label(kind.title, systemImage: "checkmark")
+                        PsycheLabel(kind.title, systemName: "checkmark")
                     } else {
                         Text(kind.title)
                     }
                 }
             }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 19, weight: .medium))
+            PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
                 .foregroundStyle(activeFilter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
                 .clipShape(Circle())
@@ -822,8 +816,7 @@ private struct HomeBottomSearchDock: View {
 
     private var searchCapsule: some View {
         HStack(spacing: PsycheSpacing.sm) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 20, weight: .semibold))
+            PsycheIconView(systemName: "magnifyingglass", size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
                 .onTapGesture {
@@ -855,8 +848,7 @@ private struct HomeBottomSearchDock: View {
 
             if isSearchExpanded || !searchText.isEmpty {
                 Button(action: clearSearch) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
+                    PsycheIconView(systemName: "xmark.circle.fill", size: PsycheIconMetrics.action)
                         .foregroundStyle(PsycheColors.iconSecondary)
                         .frame(width: 36, height: 44)
                         .contentShape(Rectangle())

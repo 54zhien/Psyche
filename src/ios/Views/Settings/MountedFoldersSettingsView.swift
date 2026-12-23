@@ -63,7 +63,7 @@ struct MountedFoldersSettingsView: View {
                 Button {
                     showingPicker = true
                 } label: {
-                    PsycheIconView(.plus, size: 24)
+                    PsycheIconView(.plus, size: PsycheIconMetrics.action)
                         .foregroundStyle(PsycheColors.iconPrimary)
                         .accessibilityLabel(Text("Mount External Folders"))
                 }

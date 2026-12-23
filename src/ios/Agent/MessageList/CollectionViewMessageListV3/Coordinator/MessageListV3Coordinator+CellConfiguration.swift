@@ -113,8 +113,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
                 cell.backgroundColor = .clear
+                let botName = vm.activeBotProfile?.name
                 let config = UIHostingConfiguration {
-                    BridgedAssistantHeaderV3(message: message, maxWidth: width,
+                    BridgedAssistantHeaderV3(message: message, maxWidth: width, botName: botName,
                                             onOpenSoulSettings: onOpenSoulSettings)
                         .transaction { $0.disablesAnimations = true }
                         .environmentObject(vm)

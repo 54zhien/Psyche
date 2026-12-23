@@ -1,66 +1,56 @@
 import Foundation
 
-/// Port of Bloub's engine/shapes, contour, face and expressions. Coordinates
-/// use a body radius of one. Shape tables are built once, independent of size.
+/// Native adaptation of meowsora/bloub at 83cfdbc8 (see Bloub-LICENSE.txt).
+/// The radial contour defines the curls. Eye spacing follows Bloub's facial projection.
 enum BloubProfile {
-    enum Kind: Int, CaseIterable { case butterfly, cloud, pebble, ghost, petal }
-    struct Identity: Equatable {
+    enum Kind: Int, CaseIterable { case psyche, apollo, artemis, athena, poseidon }
+    struct Identity: Hashable {
         let kind: Kind
-        let color: Int
-        let expression: Int
+        let variation: Int
     }
     struct Curve {
         let start, first, second, end: CGPoint
     }
-    struct Face {
-        let left, right: CGRect
-        let offset: CGPoint
-        let roll: Double
-    }
-
     static func identity(_ name: String) -> Identity {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping.lowercased()
-        if key.isEmpty || key == "psyche" || key == "普绪克" || key == "ψυχή" {
-            return Identity(kind: .butterfly, color: 0, expression: 0)
+        let kind: Kind
+        switch key {
+        case "", "psyche", "普绪克", "普赛克", "ψυχή": kind = .psyche
+        case "apollo", "阿波罗", "απόλλων": kind = .apollo
+        case "artemis", "阿耳忒弥斯", "阿尔忒弥斯", "άρτεμις": kind = .artemis
+        case "athena", "雅典娜", "αθηνά": kind = .athena
+        case "poseidon", "波塞冬", "波塞顿", "ποσειδών": kind = .poseidon
+        default:
+            let seed = key.utf8.reduce(UInt32(5381)) { ($0 &* 33) ^ UInt32($1) }
+            let mixed = (seed ^ (seed >> 16)) &* 0x9e3779b9
+            return Identity(kind: Kind.allCases[Int(mixed % UInt32(Kind.allCases.count))],
+                            variation: Int((mixed >> 8) % 8))
         }
-        let seed = key.utf8.reduce(UInt32(5381)) { ($0 &* 33) ^ UInt32($1) }
-        let mixed = (seed ^ (seed >> 16)) &* 0x9e3779b9
-        return Identity(kind: Kind.allCases[Int(mixed % UInt32(Kind.allCases.count))],
-                        color: Int((mixed >> 8) % 12), expression: Int((mixed >> 16) % 5))
+        return Identity(kind: kind, variation: 0)
     }
 
-    static func face(_ expression: Int) -> Face {
-        func eyes(_ split: Double, _ w: CGFloat, _ h: CGFloat, _ x: CGFloat, _ y: CGFloat,
-                  _ roll: Double, rightWidth: CGFloat? = nil, rightHeight: CGFloat? = nil) -> Face {
-            let dx = CGFloat(sin(split * .pi / 180))
-            let rw = rightWidth ?? w, rh = rightHeight ?? h
-            return Face(left: CGRect(x: -dx - w / 2, y: -h / 2, width: w, height: h),
-                        right: CGRect(x: dx - rw / 2, y: -rh / 2, width: rw, height: rh),
-                        offset: CGPoint(x: x, y: y), roll: roll)
-        }
-        switch expression {
-        case 1: return eyes(16.5, 0.24, 0.46, 0.1, -0.04, -12, rightWidth: 0.2, rightHeight: 0.38)
-        case 2: return eyes(15.46, 0.186, 0.412, -0.08, 0.02, 6)
-        case 3: return eyes(16, 0.21, 0.44, 0.04, 0.02, -4, rightWidth: 0.27, rightHeight: 0.11)
-        case 4: return eyes(17, 0.26, 0.26, 0, 0.02, 0)
-        default: return eyes(16, 0.21, 0.44, 0.02, 0, -4)
+    static func eyes(_ identity: Identity, _ activity: BloubActivity) -> [CGRect] {
+        let split = [16.0, 16.5, 15.46, 16, 17][identity.kind.rawValue]
+        let dx = CGFloat(sin(split * .pi / 180)) * 46
+        let gaze: CGFloat = activity == .thinking ? 2 : (activity == .comet ? -1.8 : 0)
+        let y: CGFloat = activity == .thinking ? 53 : 55
+        let wide = activity == .wide || activity == .exclaim || activity == .alert
+        return [-dx, dx].map { offset in
+            let closed = activity == .sleep || (offset > 0 && activity == .wink)
+            let w: CGFloat = closed ? 9 : (wide ? 8.8 : 7.4)
+            let h: CGFloat = closed ? 2.5 : (wide ? 13.4 : 10.8)
+            return CGRect(x: 50 + offset + gaze - w / 2, y: y - h / 2, width: w, height: h)
         }
     }
 
     static func curves(_ kind: Kind) -> [Curve] {
         typealias Disk = (x: CGFloat, y: CGFloat, r: CGFloat)
-        let disks: [Disk]
-        switch kind {
-        case .butterfly:
-            disks = [(-0.49, -0.34, 0.51), (0.49, -0.34, 0.51), (-0.38, 0.42, 0.41),
-                     (0.38, 0.42, 0.41), (0, 0, 0.54)]
-        case .cloud:
-            disks = [(-0.44, 0.2, 0.54), (0.46, 0.2, 0.5), (0.02, 0.3, 0.6),
-                     (-0.24, -0.3, 0.48), (0.3, -0.24, 0.44)]
-        case .ghost:
-            disks = [(0, -0.12, 0.8), (-0.54, 0.66, 0.27), (0, 0.66, 0.27), (0.54, 0.66, 0.27)]
-        case .pebble, .petal: disks = []
+        var disks: [Disk] = [(0, 0, 0.84)]
+        let waves = [10, 12, 7, 8, 11][kind.rawValue]
+        for i in 0..<waves {
+            let angle = CGFloat(i) * 2 * .pi / CGFloat(waves)
+            disks.append((0.71 * cos(angle), 0.71 * sin(angle), i.isMultiple(of: 2) ? 0.315 : 0.28))
         }
 
         let count = 64
@@ -73,14 +63,6 @@ enum BloubProfile {
                 let b = dx * disk.x + dy * disk.y
                 let disc = b * b - (disk.x * disk.x + disk.y * disk.y - disk.r * disk.r)
                 if disc >= 0 { radius = max(radius, b + sqrt(disc)) }
-            }
-            switch kind {
-            case .pebble: radius = 1 + 0.075 * cos(2 * a + 0.5) + 0.035 * cos(3 * a + 2.1)
-            case .petal: radius = 0.88 - 0.09 * sin(5 * a)
-            case .ghost:
-                let edge = dy < 0 ? -0.12 / dy : 0.62 / dy
-                radius = max(radius, min(0.8 / abs(dx), edge))
-            default: break
             }
             points.append(CGPoint(x: radius * dx, y: radius * dy))
         }
@@ -95,6 +77,27 @@ enum BloubProfile {
             return Curve(start: b,
                          first: CGPoint(x: b.x + (c.x - a.x) / 6, y: b.y + (c.y - a.y) / 6),
                          second: CGPoint(x: c.x - (d.x - b.x) / 6, y: c.y - (d.y - b.y) / 6), end: c)
+        }
+    }
+}
+
+/// Bloub state cycle with the upstream duration and entry timings in seconds.
+enum BloubActivity: Int, CaseIterable {
+    case idle, thinking, wink, wide, alert, notify, exclaim, sleep
+    case egg, hexagon, play, orbit, burst, comet, swirl
+
+    var duration: Double {
+        [2.4, 2.6, 1.6, 1.8, 2.4, 2.2, 2, 2.4, 1.8, 1.6, 2, 3.4, 2.6, 2.4, 1.3][rawValue]
+    }
+
+    var morph: Double {
+        [0.45, 0.4, 0.3, 0.55, 0.45, 0.5, 0.45, 0.5, 0.4, 0.4, 0.5, 0.6, 0.4, 0.45, 0.3][rawValue]
+    }
+
+    var blinkIn: Bool {
+        switch self {
+        case .idle, .alert, .exclaim, .sleep, .orbit, .burst, .comet: return false
+        default: return true
         }
     }
 }

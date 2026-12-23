@@ -165,13 +165,11 @@ struct SettingsSheet: View {
     @ViewBuilder
     private func toolbarIcon(_ systemName: String) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            Image(systemName: systemName)
-                .font(.system(size: 17, weight: .medium))
+            PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: systemName)
-                .font(.system(size: 17, weight: .medium))
+            PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: 44, height: 44)
                 .background(PsycheSettingsHairline.cardFill, in: Circle())
@@ -617,7 +615,7 @@ struct SettingsNovaRowMenu<Actions: View>: View {
 
     var body: some View {
         Menu(content: actions) {
-            PsycheIconView(.ellipsis, size: 23)
+            PsycheIconView(.ellipsis, size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .frame(width: PsycheControlHeight.standard, height: PsycheControlHeight.standard)
                 .contentShape(Rectangle())
@@ -635,7 +633,7 @@ struct SettingsIconLabel: View {
         Label {
             title
         } icon: {
-            PsycheIconView(systemName: systemImage, size: 24)
+            PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action)
                 .foregroundStyle(tint == .red ? PsycheColors.statusErrorText : PsycheColors.iconPrimary)
         }
     }

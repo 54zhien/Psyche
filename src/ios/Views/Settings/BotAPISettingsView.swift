@@ -226,7 +226,7 @@ struct BotAPISettingsView: View {
                         showCreateAlert = true
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "plus.circle")
+                            PsycheIconView(systemName: "plus.circle", size: PsycheIconMetrics.compact)
                             Text("Create Endpoint")
                             Spacer()
                         }
@@ -530,7 +530,7 @@ private struct BotAPIKeyRevealSheet: View {
                         copied = true
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            PsycheIconView(systemName: copied ? "checkmark" : "doc.on.doc", size: PsycheIconMetrics.compact)
                             Text(verbatim: copied ? AppLocalized("Copied") : AppLocalized("Copy Key"))
                             Spacer()
                         }

@@ -25,6 +25,7 @@ import UniformTypeIdentifiers
 struct BridgedAssistantHeaderV3: View {
     @ObservedObject var message: ChatMessage
     var maxWidth: CGFloat = 0
+    var botName: String?
     @State private var soulMeta: SoulMetadata = SoulStore.cachedMetadata
     /// [T-ios-assistant-header-open-soul] Injected, NOT read from the
     /// environment.
@@ -37,11 +38,16 @@ struct BridgedAssistantHeaderV3: View {
     /// navigation happened, and no deep-link log line appeared.) So the handler
     /// is threaded down the same way every other cell callback already is.
     var onOpenSoulSettings: (() -> Void)?
+    private var displayName: String {
+        if let botName, !botName.isEmpty { return botName }
+        return soulMeta.name.isEmpty ? "Psyche" : soulMeta.name
+    }
+
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            BloubAvatar(name: soulMeta.name.isEmpty ? "Psyche" : soulMeta.name, size: 22)
+            BloubAvatar(name: displayName, size: 22)
                 .accessibilityHidden(true)
-            Text(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
+            Text(displayName)
                 .font(PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
         }
@@ -70,7 +76,7 @@ struct BridgedAssistantHeaderV3: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(AppLocalized("Open Soul settings"))
-        .accessibilityValue(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
+        .accessibilityValue(displayName)
         .accessibilityHint(AppLocalized("Change the assistant's name and personality"))
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             soulMeta = SoulStore.cachedMetadata

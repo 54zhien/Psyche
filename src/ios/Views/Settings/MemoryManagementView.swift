@@ -71,7 +71,7 @@ struct MemoryManagementView: View {
                             PsycheLabel(AppLocalized("Force iCloud Sync"), icon: .cloudSync)
                         }
                     } label: {
-                        PsycheIconView(.ellipsisCircle, size: 22)
+                        PsycheIconView(.ellipsisCircle, size: PsycheIconMetrics.action)
                             .foregroundStyle(PsycheColors.iconPrimary)
                             .accessibilityLabel(Text("More options"))
                     }

@@ -122,7 +122,8 @@ private struct HomeStarMainAvatar: View {
             name: bot.name,
             size: size,
             ringColor: PsycheColors.bgCanvas,
-            ringWidth: HomeDockMetrics.avatarRingWidth(for: size)
+            ringWidth: HomeDockMetrics.avatarRingWidth(for: size),
+            activity: bot.isPaused ? .sleep : (isRunning ? .thinking : .idle)
         )
             .overlay(alignment: .bottomTrailing) {
                 HomeStarBadge()
@@ -138,17 +139,15 @@ private struct HomeStarMainAvatar: View {
 }
 
 private struct HomeStarBadge: View {
-    var size: CGFloat = 24
-
     var body: some View {
-        ZStack {
-            PsycheIconView(.starFilled, size: size * 0.72)
-                .foregroundStyle(PsycheColors.bgCanvas)
-            PsycheIconView(.starFilled, size: size * 0.52)
-                .foregroundStyle(.yellow)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        PsycheIconView(.starFilled, size: 16)
+            .foregroundStyle(.yellow)
+            .background {
+                PsycheKeylineIconView(assetName: "keyline_star_border", size: 24)
+                    .foregroundStyle(PsycheColors.bgCanvas)
+            }
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
     }
 }
 
@@ -223,7 +222,8 @@ struct HomeRoomAvatarView: View {
             name: bot.name,
             size: avatarSize,
             ringColor: PsycheColors.bgCanvas,
-            ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize)
+            ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize),
+            activity: bot.isPaused ? .sleep : .idle
         )
     }
 

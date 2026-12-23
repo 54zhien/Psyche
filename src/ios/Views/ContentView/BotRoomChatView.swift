@@ -569,7 +569,7 @@ struct BotRoomChatView: View {
     private var liveSpeakerBanner: some View {
         HStack(spacing: PsycheSpacing.sm) {
             if let speakerBot = activeSpeakerBot {
-                BloubAvatar(name: speakerBot.name, size: 22)
+                BloubAvatar(name: speakerBot.name, size: 24, activity: .play)
                     .frame(width: 24, height: 24)
             }
             ProgressView()

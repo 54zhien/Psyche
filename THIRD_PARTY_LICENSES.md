@@ -2,6 +2,13 @@
 
 Psyche bundles, links, or depends on the following third-party components. Versions reflect the current source tree; license types were verified against each project's repository (GitHub license metadata / LICENSE files).
 
+## Artwork and motion
+
+| Component | Version / Source | License | Notes |
+|---|---|---|---|
+| [Keyline Icons](https://github.com/keyline-icons/keyline-icons) | Psyche icon import at `a0a8c10a` | [MIT](src/ios/Views/DesignSystem/Keyline-LICENSE.txt) | Selected 24 × 24 SVG templates including filled controls |
+| [Bloub](https://github.com/meowsora/bloub) | `83cfdbc8d8df77d43145796a80608363c0780134` | [MIT](src/ios/Agent/Bots/Bloub-LICENSE.txt) | Native adaptation of contours, expressions and motion for Psyche portraits |
+
 ## Native C/C++ dependencies (`deps/`)
 
 | Component | Version / Source | License | Notes |

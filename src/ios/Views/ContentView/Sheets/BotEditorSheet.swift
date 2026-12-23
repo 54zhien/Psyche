@@ -231,8 +231,7 @@ struct BotEditorSheet: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheBotSetupCard("Identity") {
                 HStack(spacing: PsycheSpacing.md) {
-                    BloubAvatar(name: name, size: 48)
-                        .accessibilityHidden(true)
+                    BloubAvatarPreview(name: name, size: 56)
 
                     VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                         TextField("Name", text: $name)
@@ -877,8 +876,7 @@ struct BotEditorSheet: View {
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
                     .foregroundStyle(PsycheColors.textTertiary)
             }
             .contentShape(Rectangle())

@@ -262,7 +262,7 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-api-thread-store-checks"
           "$RUNNER_TEMP/psyche-bot-api-thread-store-checks"
 
-      - name: Verify Bot handoff tick, side questions & findings
+      - name: Verify Bot handoff tick and findings
         run: |
           set -euo pipefail
           xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
@@ -291,6 +291,16 @@ jobs:
           for check in ProgrammaticPromptComposerTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
             xcrun swift "$PWD/src/ios/PsycheTests/Standalone/$check.swift"
           done
+
+      - name: Verify portrait geometry and icon sizes
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/BloubProfile.swift \
+            src/ios/Agent/Bots/BloubPortrait.swift \
+            src/ios/Views/DesignSystem/PsycheIconMetrics.swift \
+            src/ios/PsycheTests/Standalone/PortraitAndIconChecks.swift \
+            -o "$RUNNER_TEMP/psyche-portrait-icon-checks"
+          "$RUNNER_TEMP/psyche-portrait-icon-checks"
 
       - name: Verify Pure Bot Mode
         run: |

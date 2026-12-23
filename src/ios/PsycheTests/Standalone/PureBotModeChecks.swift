@@ -82,7 +82,7 @@ enum PureBotModeChecks {
         expect(!homeBotList.contains(".navigationTitle(\"Psyche\")"), "HomeBotListView has no Psyche navigationTitle")
         expect(homeBotList.contains("ScrollView {"), "HomeBotListView uses ScrollView")
         expect(!homeBotList.contains("List {"), "HomeBotListView does not use List")
-        expect(homeBotList.contains("Image(systemName: \"gearshape\")"), "HomeBotListView uses SF Symbol gearshape for top-left settings button")
+        expect(homeBotList.contains("PsycheIconView(systemName: \"gearshape\", size: PsycheIconMetrics.action)"), "HomeBotListView uses the shared gearshape glyph for top-left settings button")
         expect(!homeBotList.contains("SoulIconView"), "HomeBotListView does not use SoulIconView in top-left settings button")
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
         expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
@@ -93,7 +93,7 @@ enum PureBotModeChecks {
                edgeFade.contains(".scrollEdgeEffectStyle(.soft, for: .bottom)"),
                "Shared bottom host uses the native soft edge")
 
-        expect(psycheIcons.contains("Image(systemName:"), "PsycheIcons renders SF Symbols")
+        expect(psycheIcons.contains("PsycheKeylineIcons.assetName") && psycheIcons.contains("Image(systemName:"), "Keyline glyphs have a system fallback")
         expect(psycheIcons.contains("struct PsycheFileTypeIconView"), "PsycheIcons keeps PsycheFileTypeIconView")
 
         expect(!settingsSheet.contains("Customize Psyche"), "SettingsSheet has no Customize Psyche section")

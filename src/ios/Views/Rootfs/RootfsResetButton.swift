@@ -69,7 +69,7 @@ struct RootfsResetButton: View {
                 }
             }
         } label: {
-            PsycheIconView(.arrowClockwiseCircle, size: 22)
+            PsycheIconView(.arrowClockwiseCircle, size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.statusErrorText)
         }
         .buttonStyle(PsychePressableButtonStyle())

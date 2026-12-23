@@ -96,6 +96,7 @@ struct NavTitleKey: Equatable {
     /// WP-5: identity shown instead of the plain session title when this chat
     /// belongs to a Bot. Nil for legacy standalone sessions.
     let botName: String?
+    let botActivity: BloubActivity
     let botSegmentIndex: Int?
     let modelName: String
     let isGroupBound: Bool
@@ -233,7 +234,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIButton {
         let button = HitPaddedButton(type: .system)
-        let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: 22) ?? UIImage()
+        let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: PsycheIconMetrics.action) ?? UIImage()
         button.setImage(ellipsisImage, for: .normal)
         button.tintColor = UIColor(ChatColors.primaryText)
         button.showsMenuAsPrimaryAction = true
@@ -265,7 +266,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         #endif
     }
 
-    private static let menuIconPointSize: CGFloat = 24
+    private static let menuIconPointSize = PsycheIconMetrics.action
 
     fileprivate static func buildMenu(key: Key, coordinator: Coordinator) -> UIMenu {
         var groups: [UIMenuElement] = []

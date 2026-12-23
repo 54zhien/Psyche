@@ -374,7 +374,7 @@ struct PsycheSettingsNovaToggleRow: View {
     var body: some View {
         HStack(spacing: 14) {
             if showsLeadingIcons, let systemImage {
-                PsycheIconView(systemName: systemImage, size: 25)
+                PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action)
                     .foregroundStyle(PsycheColors.iconPrimary)
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
@@ -437,8 +437,8 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
     }
 
     private var leadingIcon: PsycheIconView? {
-        if let icon { return PsycheIconView(icon, size: 25) }
-        return systemImage.map { PsycheIconView(systemName: $0, size: 25) }
+        if let icon { return PsycheIconView(icon, size: PsycheIconMetrics.action) }
+        return systemImage.map { PsycheIconView(systemName: $0, size: PsycheIconMetrics.action) }
     }
 
     var body: some View {

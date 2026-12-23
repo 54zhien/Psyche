@@ -72,7 +72,7 @@ struct EnvironmentVariablesView: View {
                 Button {
                     showingAddSheet = true
                 } label: {
-                    PsycheIconView(.plus, size: 24)
+                    PsycheIconView(.plus, size: PsycheIconMetrics.action)
                         .foregroundStyle(PsycheColors.iconPrimary)
                         .accessibilityLabel(Text("Add Environment Variable"))
                 }

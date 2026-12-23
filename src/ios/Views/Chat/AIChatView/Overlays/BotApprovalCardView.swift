@@ -100,7 +100,7 @@ struct BotApprovalCardView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: PsycheSpacing.smPlus) {
-            BloubAvatar(name: bot?.name ?? "", size: 30)
+            BloubAvatar(name: bot?.name ?? "", size: 32, activity: .alert)
                 .frame(width: 36, height: 36)
                 .background(
                     PsycheColors.bgListIcon,

@@ -133,7 +133,8 @@ struct HomeBotListRow: View {
             name: bot.name,
             size: HomeDockMetrics.botRowHeight,
             ringColor: PsycheColors.bgCanvas,
-            ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight)
+            ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight),
+            activity: bot.isPaused ? .sleep : (isActive ? .thinking : .idle)
         )
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
             .overlay(alignment: .bottomTrailing) {
