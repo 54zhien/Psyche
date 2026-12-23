@@ -31,13 +31,12 @@ extension ContentView {
     }
 
     var homeBotListRoot: some View {
-        // [T-home-dock-keyboard-ownership] Home follows the keyboard safe area
-        // ONLY while home itself owns the keyboard (stack empty AND the inline
-        // search is focused, or just lost focus within the hide beat). While a
-        // chat is pushed on top with its keyboard raised, the still-mounted
-        // home root ignores the keyboard edge — otherwise its dock lifts with
-        // the chat's keyboard and follows the finger during an interactive
-        // swipe-back.
+        // [T-home-dock-keyboard-ownership] The home root ignores the keyboard
+        // edge unconditionally and the dock lifts itself by the measured
+        // keyboard overlap. The ownership gate only controls whether keyboard
+        // readings are accepted: while a chat is pushed on top and owns the
+        // keyboard, home ignores those readings so its dock never rides the
+        // chat keyboard or the interactive swipe-back gesture.
         let homeOwnsKeyboard = navigationPath.isEmpty && (searchFocused || homeKeyboardLatch)
         // [T-home-pop-glass-stability] The keyboard observer lives in
         // `HomeKeyboardBridge` (a tiny background child), not on ContentView:
@@ -58,6 +57,18 @@ extension ContentView {
         // safe area — which now includes the bar — and insets its own floating
         // top bar by the status bar height.
         let topSafeArea = PsycheDisplayGeometry.topSafeAreaInset
+        // Home always lays out against the full screen (it ignores the keyboard
+        // edge too) and the dock/bottom fade lift themselves by the measured
+        // keyboard overlap. Relying on SwiftUI's keyboard safe area shrinking an
+        // `.overlay` GeometryReader did not move the dock on device, so the
+        // offset is explicit and driven by `homeKeyboardReading`.
+        let keyboardLift = homeKeyboardOverlap > 0
+            ? homeKeyboardOverlap + HomeBottomSearchDock.Layout.keyboardClearance
+            : 0
+        let topFadeHeight = topSafeArea + HomeDockMetrics.topBarInsetHeight
+            + PsycheMetrics.Conversation.topFadeExtraHeight
+        let bottomFadeHeight = concentricEdgeInset + HomeDockMetrics.pillHeight
+            + PsycheMetrics.Conversation.homeBottomFadeExtraHeight
 
         return HomeBotListScrollBody(
             didInitialLoad: didInitialLoad,
@@ -125,6 +136,22 @@ extension ContentView {
             isKeyboardVisible: homeKeyboardVisible,
             keyboardOverlapHeight: homeKeyboardOverlap
         ))
+        // Deterministic edge fades. The iOS 26 system `.soft` scroll-edge host
+        // is kept above, but on home its effect never reliably engages, so the
+        // opaque-to-clear canvas gradient always draws underneath the floating
+        // top bar and bottom dock.
+        .overlay(alignment: .top) {
+            PsycheEdgeFadeBar(direction: .top, height: topFadeHeight)
+                .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .overlay(alignment: .bottom) {
+            PsycheEdgeFadeBar(direction: .bottom, height: bottomFadeHeight)
+                .padding(.bottom, keyboardLift)
+                .animation(
+                    PsycheMotion.resolved(.easeOut(duration: reading.animationDuration), reduceMotion: reduceMotion),
+                    value: keyboardLift
+                )
+        }
         .overlay(alignment: .bottom) {
             HomeBottomSearchDock(
                 searchText: $searchText,
@@ -157,12 +184,11 @@ extension ContentView {
         })
         .background(HomeNavigationBarPassthrough(isActive: navigationPath.isEmpty))
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        // [T-home-dock-keyboard-ownership] Use the system keyboard safe area
-        // (SwiftUI's avoidance tracks the keyboard curve from the first frame)
-        // ONLY while home owns the keyboard; when a pushed chat has the
-        // keyboard up, ignore the keyboard edge so the home dock stays at rest
-        // and never rides the interactive pop gesture.
-        .ignoresSafeArea(.keyboard, edges: homeOwnsKeyboard ? Edge.Set() : .bottom)
+        // The dock and bottom fade lift by the measured keyboard overlap (see
+        // `HomeBottomSearchDock.bottomInset`), so the keyboard safe area is
+        // always ignored here. Keeping the safe area active only while home
+        // owned the keyboard never moved the overlay GeometryReader on device.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: searchFocused) { focused in
@@ -719,7 +745,7 @@ private struct HomeBotListScrollBody: View {
 // MARK: - Concentric Bottom Search Dock
 
 private struct HomeBottomSearchDock: View {
-    private enum Layout {
+    enum Layout {
         static let gap: CGFloat = 10
         static let keyboardClearance: CGFloat = 12
     }
@@ -774,15 +800,19 @@ private struct HomeBottomSearchDock: View {
         }
     }
 
-    /// Distance between the dock's bottom edge and its container bottom. With
-    /// the keyboard up, SwiftUI's keyboard safe area has already moved the
-    /// container bottom to the keyboard's top edge on every frame of the
-    /// system animation, so only a fixed clearance is added here (no manual
-    /// keyboard-frame math that would lag behind the keyboard). At rest the
-    /// dock keeps the concentric edge inset above the physical screen bottom.
+    /// Distance between the dock's bottom edge and its container bottom. The
+    /// home root ignores the keyboard edge, so the container bottom stays at
+    /// the physical screen bottom and the measured keyboard overlap is the
+    /// lift. At rest the dock keeps the concentric edge inset above the screen
+    /// bottom.
     private func bottomInset(containerBottom: CGFloat) -> CGFloat {
-        if isKeyboardVisible || keyboardOverlapHeight > 0 {
-            return Layout.keyboardClearance
+        if keyboardOverlapHeight > 0 {
+            return keyboardOverlapHeight + Layout.keyboardClearance
+        }
+        if isKeyboardVisible {
+            // Keyboard is animating in/out; keep the resting inset until its
+            // frame (and therefore the overlap) is known.
+            return concentricEdgeInset
         }
         if keyboardWindowHeight > 0 && containerBottom > 0 {
             let distanceToWindowBottom = max(0, keyboardWindowHeight - containerBottom)
@@ -976,9 +1006,10 @@ private struct HomeKeyboardBridge: View {
 /// The bar itself must stay present (not `.toolbar(.hidden)`): hiding it on the
 /// stack root while a pushed chat shows it makes iOS 26/27 animate the bar's
 /// contents leftward when the chat is swiped back. While Home is the top page
-/// this disables the bar's hit testing and restores the previous value as soon
-/// as a chat is pushed, the view leaves the window, or the bar belongs to
-/// another controller.
+/// this disables interaction on the bar, any wrapper around it, and sibling
+/// navigation chrome, restoring the previous values as soon as a chat is
+/// pushed, the view leaves the window, or the bar belongs to another
+/// controller.
 private struct HomeNavigationBarPassthrough: UIViewRepresentable {
     let isActive: Bool
 
@@ -995,7 +1026,7 @@ private struct HomeNavigationBarPassthrough: UIViewRepresentable {
 
 final class HomeNavigationBarPassthroughView: UIView {
     private weak var bar: UINavigationBar?
-    private var savedBarInteraction: Bool?
+    private var savedInteractions: [(view: UIView, enabled: Bool)] = []
     private var isHomeActive = false
 
     func setHomeActive(_ active: Bool) {
@@ -1038,29 +1069,94 @@ final class HomeNavigationBarPassthroughView: UIView {
             restoreBar()
             return
         }
-        if savedBarInteraction == nil {
-            savedBarInteraction = navigationBar.isUserInteractionEnabled
+        let targets = chromeTargets(navigation: navigation, bar: navigationBar)
+        // Drop targets that are no longer chrome (e.g. a rebuilt bar wrapper).
+        let stale = savedInteractions.filter { entry in
+            !targets.contains { $0 === entry.view }
         }
-        if navigationBar.isUserInteractionEnabled {
-            navigationBar.isUserInteractionEnabled = false
+        for entry in stale where entry.view.isUserInteractionEnabled != entry.enabled {
+            entry.view.isUserInteractionEnabled = entry.enabled
         }
+        savedInteractions.removeAll { entry in stale.contains { $0.view === entry.view } }
+        // On home the navigation bar is intentionally empty and transparent; it
+        // exists only so pushed chats keep a stable nav bar during the pop
+        // gesture. Its UIKit chrome (the bar, any wrapper container around it,
+        // and any sibling chrome view above the page) must not eat touches
+        // meant for the floating top bar's settings / new-bot buttons.
+        for view in targets {
+            if !savedInteractions.contains(where: { $0.view === view }) {
+                savedInteractions.append((view: view, enabled: view.isUserInteractionEnabled))
+            }
+            if view.isUserInteractionEnabled {
+                view.isUserInteractionEnabled = false
+            }
+        }
+    }
+
+    private func chromeTargets(navigation: UINavigationController, bar: UINavigationBar) -> [UIView] {
+        var targets: [UIView] = [bar]
+        var ancestor = bar.superview
+        while let view = ancestor, view !== navigation.view, view.isDescendant(of: navigation.view) {
+            targets.append(view)
+            ancestor = view.superview
+        }
+        if let pageHost = topLevelSubview(containing: self, in: navigation.view) {
+            for sibling in navigation.view.subviews where sibling !== pageHost {
+                if !targets.contains(where: { $0 === sibling }) {
+                    targets.append(sibling)
+                }
+            }
+        }
+        return targets
+    }
+
+    private func topLevelSubview(containing view: UIView, in root: UIView) -> UIView? {
+        guard view.isDescendant(of: root) else { return nil }
+        var current: UIView = view
+        while let parent = current.superview, parent !== root {
+            current = parent
+        }
+        return current.superview === root ? current : nil
     }
 
     private func restoreBar() {
-        if let savedBarInteraction, let bar,
-           bar.isUserInteractionEnabled != savedBarInteraction {
-            bar.isUserInteractionEnabled = savedBarInteraction
+        for entry in savedInteractions where entry.view.isUserInteractionEnabled != entry.enabled {
+            entry.view.isUserInteractionEnabled = entry.enabled
         }
-        savedBarInteraction = nil
+        savedInteractions.removeAll()
     }
 
     private func findNavigationController() -> UINavigationController? {
-        var responder: UIResponder? = self
-        while let next = responder?.next {
-            if let controller = next as? UIViewController, let navigation = controller.navigationController {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let navigation = current as? UINavigationController {
                 return navigation
             }
-            responder = next
+            if let controller = current as? UIViewController,
+               let navigation = controller.navigationController {
+                return navigation
+            }
+            responder = current.next
+        }
+        if let root = window?.rootViewController {
+            return findNavigation(containing: self, in: root)
+        }
+        return nil
+    }
+
+    private func findNavigation(containing view: UIView, in controller: UIViewController) -> UINavigationController? {
+        if let navigation = controller as? UINavigationController,
+           view.isDescendant(of: navigation.view) {
+            return navigation
+        }
+        for child in controller.children {
+            if let found = findNavigation(containing: view, in: child) {
+                return found
+            }
+        }
+        if let presented = controller.presentedViewController,
+           let found = findNavigation(containing: view, in: presented) {
+            return found
         }
         return nil
     }

@@ -437,3 +437,25 @@
 - 提交：`57ab13b` feat(ios): move new bot to top bar, add home inbox and filter menu（9 文件）
 - CI：run `50966194534` success（`57ab13b`，全部 standalone 静态检查与 Xcode 26 Release 构建通过；`a157e8d` 的并发 run `50963939180` 被自动取消）
 - 新 IPA：`artifacts/ipa/Psyche-0.1.0-57ab13b-unsigned.ipa`（93,237,336 B，SHA-256 `c211a44d77c474b49f55bc55955929d7249bb0d7d242a6d6e7a8a1380d552dc1`），旧 `ffb0405` 包已删除
+
+## 2026-12-23 — 第十一轮：修复 deae1e4a 首页三项回归（键盘不上移、渐隐不显示、设置按钮无响应）
+
+> 将调用：/write-swift（本会话已加载；改 SwiftUI 首页视图与 UIKit 导航栏透传）；zh-code-reviewer（改动复核，按需）
+
+### 根因
+- [x] 首页底部搜索框不随键盘上移：第九轮给根视图加 `.ignoresSafeArea(.container, edges: [.top, .bottom])`，并把系统键盘安全区只留给 `homeOwnsKeyboard`；真机上 overlay 里的 `GeometryReader` 没有随 SwiftUI 键盘安全区收缩，dock 停在底部。
+- [x] 首页顶/底渐隐层不显示：首页是自绘悬浮顶栏/底栏 + 透明空导航栏，iOS 26 `.soft` scroll-edge host 在首页上不稳定 engage；`PsycheEdgeFadeBar` 本身可用但没有画在首页上。
+- [x] 设置按钮无响应：透明空导航栏仍是栈根页面的 UIKit chrome，`HomeNavigationBarPassthroughView` 只关闭了 `UINavigationBar` 自身且靠 responder chain 查导航控制器（容易失败），栏包装层/兄弟 chrome 仍截走顶栏触摸。
+
+### 改动
+- [ ] `HomeBotListView.swift`：首页根忽略键盘安全区（`.ignoresSafeArea(.keyboard, edges: .bottom)`），dock 与底部渐隐改用实测 `homeKeyboardOverlap` 显式抬升（`overlap + keyboardClearance`），滚动底部 inset 沿用重叠高度
+- [ ] `HomeBotListView.swift`：保留系统 `.soft` host 的同时，叠加确定性的 `PsycheEdgeFadeBar` 顶/底渐隐（顶：`topSafeArea + topBarInsetHeight + topFadeExtraHeight`；底：`concentricEdgeInset + pillHeight + homeBottomFadeExtraHeight`，随键盘抬升并同步动画），位于顶栏/底栏之下、不拦触摸
+- [ ] `HomeBotListView.swift`：`HomeNavigationBarPassthroughView` 改为关闭导航栏及其包装/兄弟 chrome 的交互，并在 `window.rootViewController` 中递归定位所属导航控制器；push/离窗/切页恢复
+- [ ] `HomeBottomSearchDock.bottomInset`：键盘重叠 > 0 时返回 `overlap + clearance`，仅 `isKeyboardVisible` 时保持静止 inset，其余按窗口距离回退
+
+### 验证
+- [ ] 括号/字符串平衡检查、`static_check.py`、`git diff --check`、standalone 源码断言复核
+- [ ] 提交、推送、CI `ios-build.yml` 成功、下载新 IPA、清理旧包
+- [ ] 真机待确认：搜索框随键盘上移；顶/底渐隐显示；顶栏设置按钮与新建按钮可点
+
+### 交付（待填）
