@@ -175,19 +175,16 @@ extension ContentView {
     }
 
     private var homeProfileButton: some View {
-        Menu {
-            homeProfileMenu
-        } label: {
+        Button(action: presentSettings) {
             Image(systemName: "gearshape")
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
                 .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
-        } primaryAction: {
-            presentSettings()
         }
         .buttonStyle(PsychePressableButtonStyle())
+        .contextMenu { homeProfileMenu }
         .accessibilityLabel(Text("Settings"))
     }
 

@@ -64,7 +64,6 @@ enum ToolSheet: String, Identifiable {
     case settings
     case rootfsManagement
     case browser
-    case browserManagement
     case syncMigrationDetail
     var id: String { rawValue }
 }
@@ -555,10 +554,6 @@ struct ContentView: View {
                 }
             case .browser:
                 BrowserSheetView(pool: browserPool)
-            case .browserManagement:
-                NavigationStack {
-                    BrowserManagementView(pool: browserPool)
-                }
             case .syncMigrationDetail:
                 NavigationStack {
                     SyncMigrationDetailView()

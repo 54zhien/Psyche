@@ -176,7 +176,7 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
         // keeps the snap free of overshoot at both ends.
         let maxVelocity = omega * abs(distance)
         velocity = min(maxVelocity, max(-maxVelocity, v))
-        lastFrameTime = 0
+        lastFrameTime = CACurrentMediaTime()
         startDisplayLink()
     }
 
@@ -193,7 +193,7 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
 
     private func startDisplayLink() {
         guard displayLink == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(tick))
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         // Ask ProMotion displays for their full refresh rate during the short
         // settle. This is a preference, so 60Hz displays and system power or
         // thermal policy still select a supported rate.
@@ -207,16 +207,12 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
         displayLink = nil
     }
 
-    @objc private func tick() {
+    @objc private func tick(_ link: CADisplayLink) {
         guard !isDragging else {
             stopDisplayLink()
             return
         }
-        let now = CACurrentMediaTime()
-        if lastFrameTime == 0 {
-            lastFrameTime = now
-            return
-        }
+        let now = link.targetTimestamp
         let dt = min(1.0 / 30.0, max(0.001, now - lastFrameTime))
         lastFrameTime = now
 

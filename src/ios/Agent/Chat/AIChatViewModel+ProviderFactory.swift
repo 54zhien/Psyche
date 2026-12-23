@@ -41,7 +41,8 @@ extension AIChatViewModel {
         noteProviderIdentity(for: entry)  // [T-provider-live-check]
         let provider = await Self.makeAgentProvider(
             for: entry,
-            resolveSessionId: { box.value }
+            resolveSessionId: { box.value },
+            extendedCacheTTL: enhancedCacheEnabled
         )
         applyPendingThoughtSignatures(to: provider)
         return provider
@@ -87,7 +88,8 @@ extension AIChatViewModel {
     /// is resolved per request rather than captured at construction.
     static func makeAgentProvider(
         for entry: ModelEntry,
-        resolveSessionId: @escaping @Sendable () -> String?
+        resolveSessionId: @escaping @Sendable () -> String?,
+        extendedCacheTTL: Bool = false
     ) async -> AgentProvider {
         let store = ProviderConfigStore.shared
         guard let instance = store.instance(for: entry.providerInstanceId) else {
@@ -110,7 +112,7 @@ extension AIChatViewModel {
         }
         switch instance.providerType {
         case .anthropic:
-            return AnthropicAgentProvider(provider: LLMProviderFactory.makeAnthropicProvider(instance: instance, model: entry.model))
+            return AnthropicAgentProvider(provider: LLMProviderFactory.makeAnthropicProvider(instance: instance, model: entry.model), extendedCacheTTL: extendedCacheTTL)
         case .gemini:
             return GeminiAgentProvider(provider: await LLMProviderFactory.makeGeminiProvider(instance: instance, model: entry.model))
         case .openAI:
@@ -150,8 +152,7 @@ extension AIChatViewModel {
         let store = ProviderConfigStore.shared
         guard let instance = store.instance(for: entry.providerInstanceId),
               instance.providerType == .anthropic else { return nil }
-        RequestBodyPatcher.setExtendedCacheTTL(self.enhancedCacheEnabled)
-        return AnthropicAgentProvider(provider: LLMProviderFactory.makeAnthropicProvider(instance: instance, model: entry.model))
+        return AnthropicAgentProvider(provider: LLMProviderFactory.makeAnthropicProvider(instance: instance, model: entry.model), extendedCacheTTL: enhancedCacheEnabled)
     }
 
 
@@ -170,7 +171,8 @@ extension AIChatViewModel {
         let configRevision: UInt
         let authRevision: UInt
     }
-    private static var resolveCache: [ResolveCacheKey: String] = [:]  // key → entryId
+    private static var resolveCache: [ResolveCacheKey: String] = [:]
+    private static var resolveGeneration: (config: UInt, auth: UInt)?
     /// Negatives (no resolvable entry) are cached too, as the sentinel below —
     /// the no-config/no-credential path is itself moderately expensive to re-walk.
     private static let resolveNilSentinel = "\u{0}nil"
@@ -184,6 +186,10 @@ extension AIChatViewModel {
             configRevision: store.configRevision,
             authRevision: store.authRevision
         )
+        if Self.resolveGeneration?.config != key.configRevision || Self.resolveGeneration?.auth != key.authRevision {
+            Self.resolveCache.removeAll(keepingCapacity: true)
+            Self.resolveGeneration = (key.configRevision, key.authRevision)
+        }
         if let cachedId = Self.resolveCache[key] {
             if cachedId == Self.resolveNilSentinel { return nil }
             // The entry could have been deleted out from under a still-valid
@@ -192,6 +198,7 @@ extension AIChatViewModel {
             if let entry = store.entry(for: cachedId) { return entry }
         }
         let resolved = resolveCurrentEntryUncached()
+        if Self.resolveCache.count >= 256 { Self.resolveCache.removeAll(keepingCapacity: true) }
         Self.resolveCache[key] = resolved?.id ?? Self.resolveNilSentinel
         return resolved
     }

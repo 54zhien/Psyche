@@ -23,8 +23,6 @@ private enum SettingsDestination: Hashable {
     case tools
     case memory
     case storage
-    case rootfsManagement
-    case browserManagement
     case mountedFolders
     case sharedFolders
     case logs
@@ -96,10 +94,6 @@ struct SettingsSheet: View {
                         MemoryManagementView()
                     case .storage:
                         StorageManagementView()
-                    case .rootfsManagement:
-                        RootfsManagementView()
-                    case .browserManagement:
-                        BrowserManagementView(pool: browserPool)
                     case .mountedFolders:
                         MountedFoldersSettingsView()
                     case .sharedFolders:
@@ -203,7 +197,7 @@ struct SettingsSheet: View {
     private var customSection: some View {
         PsycheSettingsNovaSection {
             PsycheSettingsNovaNavRow("Custom", icon: .sliders) {
-                CustomSettingsView(browserPool: browserPool)
+                CustomSettingsView()
             }
         }
     }
@@ -244,6 +238,10 @@ struct SettingsSheet: View {
             PsycheSettingsNovaDivider()
             PsycheSettingsNovaNavRow("Rootfs Management", icon: .navStorage) {
                 RootfsManagementView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Browser Settings", icon: .navBrowser) {
+                BrowserManagementView(pool: browserPool)
             }
         }
     }
@@ -349,8 +347,6 @@ struct SettingsSheet: View {
 }
 
 private struct CustomSettingsView: View {
-    let browserPool: BrowserTabPool
-
     var body: some View {
         PsycheSettingsScrollPage {
             PsycheSettingsNovaSection("Plugins") {
@@ -364,10 +360,6 @@ private struct CustomSettingsView: View {
                 PsycheSettingsNovaDivider()
                 PsycheSettingsNovaNavRow("Agent Tools", icon: .navTools, tint: .blue) {
                     ToolsSettingsView()
-                }
-                PsycheSettingsNovaDivider()
-                PsycheSettingsNovaNavRow("Browser Settings", icon: .navBrowser, tint: .orange) {
-                    BrowserManagementView(pool: browserPool)
                 }
             }
 

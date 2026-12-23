@@ -5,9 +5,9 @@
 // Anthropic now has a callable "history -> final request body" entry:
 // `AnthropicAgentProvider.requestBody(messages:systemPrompt:tools:maxTokens:route:)`
 // (BEGIN/END AnthropicRequestBody, AnthropicAgentProvider.swift). It shares
-// conversion, cache breakpoints, `messageParameter` and `stageToolResultImages`
+// conversion, cache breakpoints, `messageParameter` and per-request image capture
 // with streamAgentMessageClamped, and the body patch chains
-// `RequestBodyPatcher.applyOAuthBodyPatches` / `applyKeyAuthBodyPatches`
+// `RequestBodyPatcher.applyBodyPatches`
 // (BEGIN/END AnthropicBodyPatchChains, OAuthHTTPClient.swift) with the
 // URLProtocols. Both blocks are compiled VERBATIM here; the rest of
 // AnthropicAgentProvider's conversion (convertMessages and the helpers it
@@ -144,16 +144,14 @@ let RB = "Agent/Chat/AIChatViewModel+RequestBudget.swift"
 
 print("Real entry points and wiring")
 let antSrc = source(ANT), oauthSrc = source(OAUTH)
-check("streamAgentMessageClamped stages tool images through stageToolResultImages",
-      antSrc.contains("let requestToken = stageToolResultImages()"))
+check("stream and warmup use request-local options",
+      antSrc.components(separatedBy: "RequestBodyPatcher.withOptions(options)").count - 1 == 2)
 check("streamAgentMessageClamped builds its parameter through messageParameter",
       antSrc.contains("let parameter = messageParameter(messages: cachedMessages, tools: anthropicTools,"))
-check("OAuthURLProtocol applies applyOAuthBodyPatches",
-      oauthSrc.contains("RequestBodyPatcher.applyOAuthBodyPatches(to: mutable)"))
-check("EagerStreaming and DualAuth URLProtocols apply applyKeyAuthBodyPatches",
-      oauthSrc.components(separatedBy: "RequestBodyPatcher.applyKeyAuthBodyPatches(to: mutable)").count - 1 == 2)
-check("no protocol runs its own patch list any more",
-      oauthSrc.components(separatedBy: "RequestBodyPatcher.patchToolResultsWithImages(into: mutable)").count - 1 == 2)
+check("all three URLProtocols apply one shared chain",
+      oauthSrc.components(separatedBy: "RequestBodyPatcher.applyBodyPatches(to: mutable)").count - 1 == 3)
+check("tool images use the request options",
+      oauthSrc.contains("patchToolResultsWithImages(into: mutable, options: options)"))
 let sdkEndpoint = (try? String(contentsOf: repoRoot.appendingPathComponent(
     "build/DerivedData/SourcePackages/checkouts/SwiftAnthropic/Sources/Anthropic/Private/Network/Endpoint.swift"), encoding: .utf8)) ?? ""
 let sdkService = (try? String(contentsOf: repoRoot.appendingPathComponent(
@@ -268,8 +266,7 @@ final class AnthropicAgentProvider {
     var model: LLMModel { provider.model }
     init(provider: AnthropicProvider) { self.provider = provider }
 """)
-emit(decl(ANT, "    private var pendingToolResultImages"))
-for a in ["    private func convertMessages(_ messages: [AgentMessage]) -> [MessageParameter.Message] {",
+for a in ["    private func convertMessages(_ messages: [AgentMessage], images: inout [String: (data: Data, mimeType: String)]) -> [MessageParameter.Message] {",
           "    private static func injectMissingToolResults(",
           "    private static func stripOrphanToolResults(",
           "    private static func mergeConsecutiveSameRole(",

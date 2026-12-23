@@ -414,8 +414,7 @@ func providers() -> String {
         var model: LLMModel { provider.model }
         init(provider: AnthropicProvider) { self.provider = provider }
     """)
-    emit(decl(ANT, "    private var pendingToolResultImages"))
-    for a in ["    private func convertMessages(_ messages: [AgentMessage]) -> [MessageParameter.Message] {",
+    for a in ["    private func convertMessages(_ messages: [AgentMessage], images: inout [String: (data: Data, mimeType: String)]) -> [MessageParameter.Message] {",
               "    private static func injectMissingToolResults(", "    private static func stripOrphanToolResults(",
               "    private static func mergeConsecutiveSameRole(", "    private static func reorderUserContent(",
               "    private static func reorderAssistantContent(", "    private static func concatContent(", "    private func convertToInput(",

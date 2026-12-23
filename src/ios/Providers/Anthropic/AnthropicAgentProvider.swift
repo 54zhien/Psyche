@@ -40,12 +40,11 @@ final class AnthropicAgentProvider: AgentProvider {
         }
     }
 
-    /// Images attached to tool results, keyed by tool_use_id.
-    /// Populated during `convertMessages()`, consumed by `RequestBodyPatcher`.
-    private var pendingToolResultImages: [String: (data: Data, mimeType: String)] = [:]
+    private let extendedCacheTTL: Bool
 
-    init(provider: AnthropicProvider) {
+    init(provider: AnthropicProvider, extendedCacheTTL: Bool = false) {
         self.provider = provider
+        self.extendedCacheTTL = extendedCacheTTL
     }
 
     func streamAgentMessageClamped(
@@ -55,29 +54,16 @@ final class AnthropicAgentProvider: AgentProvider {
         maxTokens: Int,
         thinkingLevel: ThinkingLevel
     ) async throws -> AsyncThrowingStream<AgentStreamEvent, Error> {
-        pendingToolResultImages.removeAll()
+        var options = RequestBodyPatcher.Options()
         #if DEBUG
         AgentRequestTrace.shared.step("anthropic.convertMessages", detail: "input messages=\(messages.count)")
         #endif
-        let anthropicMessages = convertMessages(messages)
+        let anthropicMessages = convertMessages(messages, images: &options.images)
         let anthropicTools = convertTools(tools)
         let cachedMessages = messagesWithCacheBreakpoints(anthropicMessages)
 
-        // [T-anthropic-toolimages-cross-request] Tool-result images travel to the
-        // URLProtocol patcher through process-global storage, so they must be
-        // addressed to THIS request. Without a token the patcher consumed
-        // whatever was set last, and with several sessions streaming at once
-        // that is routinely another conversation's payload — see
-        // RequestBodyPatcher.setToolResultImages.
-        //
-        // The token rides on a header that the protocol strips before the
-        // request leaves the device, the same mechanism X-Psyche-OAuth-UUID
-        // already uses.
-        let requestToken = stageToolResultImages()
-        // [T-agent-concurrency-probe] One line per outgoing Anthropic stream, so
-        // the interleaving of concurrent sessions is visible in a device log
-        // instead of being inferred from thread ids after a crash.
-        logger.info("[AgentConcurrency] stream START token=\(requestToken.prefix(8)) model=\(self.model.id) msgs=\(messages.count) images=\(self.pendingToolResultImages.count)")
+        options.extendedCacheTTL = extendedCacheTTL
+        options.modelId = model.id
 
         // Set thinking config for RequestBodyPatcher injection (SDK doesn't support thinking natively).
         //
@@ -104,10 +90,10 @@ final class AnthropicAgentProvider: AgentProvider {
         // generation, warmup, another session — can neither consume it nor
         // receive it by mistake.
         if let effort = thinkShape["effort"] as? String {
-            RequestBodyPatcher.setThinkingEffort(effort, requestToken: requestToken, modelId: model.id)
+            options.effort = effort
             logger.info("Thinking enabled (adaptive): effort=\(effort)")
         } else if let budget = thinkShape["budget_tokens"] as? Int {
-            RequestBodyPatcher.setThinkingBudget(budget, requestToken: requestToken, modelId: model.id)
+            options.budget = budget
             logger.info("Thinking enabled (budget): budget_tokens=\(budget)")
         } else if thinkShape["disabled"] != nil {
             // Adaptive-generation models (4.6+/5) think by DEFAULT when the
@@ -121,7 +107,7 @@ final class AnthropicAgentProvider: AgentProvider {
             // belongs to — the flag is process-global and another Anthropic
             // request (e.g. title generation, also `.off`, possibly a different
             // model) may reach the wire between this set and its take.
-            RequestBodyPatcher.setThinkingDisabled(modelId: model.id, requestToken: requestToken)
+            options.disabled = true
             logger.info("Thinking OFF intent (adaptive model, level=off) model=\(self.model.id) wire=\(AnthropicProvider.offThinking(for: self.model.id))")
         }
 
@@ -193,7 +179,8 @@ final class AnthropicAgentProvider: AgentProvider {
                 }
                 lastRole = msg.role
             }
-            RequestBodyPatcher.setReasoningHistory(history, injectPlaceholder: injectPlaceholder)
+            options.history = history
+            options.injectPlaceholder = injectPlaceholder
             logger.info("Compat-proxy thinking echo: queued \(history.compactMap { $0 }.count) reasoning block(s) across \(history.count) assistant turn(s), placeholder=\(injectPlaceholder)")
         }
 
@@ -225,7 +212,9 @@ final class AnthropicAgentProvider: AgentProvider {
         var establishAttempt = 0
         while true {
             do {
-                stream = try await provider.service.streamMessage(parameter)
+                stream = try await RequestBodyPatcher.withOptions(options) {
+                    try await provider.service.streamMessage(parameter)
+                }
                 if establishAttempt > 0 {
                     logger.info("streamMessage recovered after \(establishAttempt) network retry(ies)")
                 }
@@ -481,7 +470,7 @@ final class AnthropicAgentProvider: AgentProvider {
 
     // MARK: - Message Conversion
 
-    private func convertMessages(_ messages: [AgentMessage]) -> [MessageParameter.Message] {
+    private func convertMessages(_ messages: [AgentMessage], images: inout [String: (data: Data, mimeType: String)]) -> [MessageParameter.Message] {
         // Two complementary self-healing passes, both on a value-typed copy so
         // the caller's stored history is untouched:
         //   1. injectMissingToolResults — every tool_use must be followed by a
@@ -514,7 +503,7 @@ final class AnthropicAgentProvider: AgentProvider {
                         let downscaled = Self.downscaleForAnthropic(data)
                         let finalData = downscaled ?? data
                         let finalMime = downscaled != nil ? "image/jpeg" : (imageMimeType ?? "image/jpeg")
-                        self.pendingToolResultImages[safeId] = (data: finalData, mimeType: finalMime)
+                        images[safeId] = (data: finalData, mimeType: finalMime)
                     }
                     return .toolResult(safeId, content, isError: isError)
                 case .imageData(let data, let mimeType, _):
@@ -1028,18 +1017,12 @@ final class AnthropicAgentProvider: AgentProvider {
         systemPrompt: String?,
         tools: [AgentToolDefinition]
     ) async throws -> LLMUsage {
-        pendingToolResultImages.removeAll()
-        let anthropicMessages = convertMessages(messages)
+        var options = RequestBodyPatcher.Options()
+        let anthropicMessages = convertMessages(messages, images: &options.images)
         let anthropicTools = convertTools(tools)
         let cachedMessages = messagesWithCacheBreakpoints(anthropicMessages)
 
-        // [T-anthropic-toolimages-cross-request] Same per-request addressing as
-        // the streaming path; a warm-up must not consume another turn's images.
-        let warmupToken = UUID().uuidString
-        RequestBodyPatcher.setRequestToken(warmupToken)
-        if !pendingToolResultImages.isEmpty {
-            RequestBodyPatcher.setToolResultImages(pendingToolResultImages, requestToken: warmupToken)
-        }
+        options.extendedCacheTTL = extendedCacheTTL
 
         // Append a lightweight user message to form a valid request
         let warmupUserMsg = MessageParameter.Message(
@@ -1059,7 +1042,9 @@ final class AnthropicAgentProvider: AgentProvider {
             tools: anthropicTools
         )
 
-        let response = try await provider.service.createMessage(parameter)
+        let response = try await RequestBodyPatcher.withOptions(options) {
+            try await provider.service.createMessage(parameter)
+        }
         let usage = response.usage.toLLMUsage()
 
         let responseText = response.content.compactMap { block -> String? in
@@ -1196,36 +1181,13 @@ extension AnthropicAgentProvider {
         )
     }
 
-    /// Hand the tool-result images collected by convertMessages to the
-    /// RequestBodyPatcher under a fresh request token, and return the token.
-    /// See [T-anthropic-toolimages-cross-request] at the call in
-    /// streamAgentMessageClamped.
-    func stageToolResultImages() -> String {
-        let requestToken = UUID().uuidString
-        RequestBodyPatcher.setRequestToken(requestToken)
-        if !pendingToolResultImages.isEmpty {
-            RequestBodyPatcher.setToolResultImages(pendingToolResultImages, requestToken: requestToken)
-            #if DEBUG
-            AgentRequestTrace.shared.step("anthropic.setToolResultImages", detail: "ids=\(Array(pendingToolResultImages.keys)) token=\(requestToken.prefix(8))")
-            #endif
-        }
-        return requestToken
-    }
-
-    /// The JSON body this provider puts on the wire for `messages`, without
-    /// any network: the same conversion, cache breakpoints, parameter and image
-    /// staging as streamAgentMessageClamped; the SwiftAnthropic request encoding
-    /// (streamMessage sets stream = true; Endpoint encodes with snake_case keys);
-    /// then the body patches of the URLProtocol `route` names. Thinking flags are
-    /// per-request state set by streamAgentMessageClamped and are not staged here,
-    /// so their patches are no-ops unless something else set them.
+    /// Locally encode and patch the same request for wire-format tests.
     func requestBody(messages: [AgentMessage], systemPrompt: String?, tools: [AgentToolDefinition],
                      maxTokens: Int, route: AnthropicBodyRoute) throws -> Data? {
-        pendingToolResultImages.removeAll()
-        let anthropicMessages = convertMessages(messages)
+        var options = RequestBodyPatcher.Options()
+        let anthropicMessages = convertMessages(messages, images: &options.images)
         let anthropicTools = convertTools(tools)
         let cachedMessages = messagesWithCacheBreakpoints(anthropicMessages)
-        _ = stageToolResultImages()
         var parameter = messageParameter(messages: cachedMessages, tools: anthropicTools,
                                          systemPrompt: systemPrompt, maxTokens: maxTokens)
         parameter.stream = true
@@ -1234,10 +1196,10 @@ extension AnthropicAgentProvider {
         let request = NSMutableURLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
         request.httpBody = try encoder.encode(parameter)
-        switch route {
-        case .oauth: RequestBodyPatcher.applyOAuthBodyPatches(to: request)
-        case .keyAuth: RequestBodyPatcher.applyKeyAuthBodyPatches(to: request)
-        }
+        let token = RequestBodyPatcher.register(options)
+        defer { RequestBodyPatcher.remove(token) }
+        request.setValue(token, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
+        RequestBodyPatcher.applyBodyPatches(to: request)
         return request.httpBody
     }
 }

@@ -85,14 +85,16 @@ func runScenarios() {
     }
     var oauthDelivered = 0, keyDelivered = 0, tokenLeaked = false
     for i in 0..<20 {
-        RequestBodyPatcher.setToolResultImages(["toolu_cancel_\(i)": (small, "image/jpeg")], requestToken: String(format: "ffff-cancelled-%02d", i))
+        let cancelled = RequestBodyPatcher.register(.init(images: ["toolu_cancel_\(i)": (small, "image/jpeg")]))
+        RequestBodyPatcher.remove(cancelled)
         for (prefix, keyAuth) in [("8888-key", true), ("0000-oauth", false)] {
             let token = String(format: "\(prefix)-%02d", i)
-            RequestBodyPatcher.setRequestToken(token)
-            RequestBodyPatcher.setToolResultImages(["toolu_\(token)": (small, "image/jpeg")], requestToken: token)
+            let key = RequestBodyPatcher.register(.init(images: ["toolu_\(token)": (small, "image/jpeg")]))
+            defer { RequestBodyPatcher.remove(key) }
             let request = NSMutableURLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
             request.httpBody = toolResultBody("toolu_\(token)")
-            if keyAuth { RequestBodyPatcher.applyKeyAuthBodyPatches(to: request) } else { RequestBodyPatcher.applyOAuthBodyPatches(to: request) }
+            request.setValue(key, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
+            RequestBodyPatcher.applyBodyPatches(to: request)
             let n = wireImages(request.httpBody ?? Data()).count
             if keyAuth { keyDelivered += n } else { oauthDelivered += n }
             if request.value(forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader) != nil { tokenLeaked = true }

@@ -430,9 +430,9 @@ final class AnthropicAgentProvider {
     init(model: LLMModel) { self.model = model }
     private var pendingToolResultImages: [String: (data: Data, mimeType: String)] = [:]
     var harnessPendingToolResultImages: [String: (data: Data, mimeType: String)] { pendingToolResultImages }
-    func harnessConvert(_ m: [AgentMessage]) -> [MessageParameter.Message] { pendingToolResultImages.removeAll(); return convertMessages(m) }
+    func harnessConvert(_ m: [AgentMessage]) -> [MessageParameter.Message] { pendingToolResultImages.removeAll(); return convertMessages(m, images: &pendingToolResultImages) }
 """)
-for a in ["    private func convertMessages(_ messages: [AgentMessage]) -> [MessageParameter.Message] {",
+for a in ["    private func convertMessages(_ messages: [AgentMessage], images: inout [String: (data: Data, mimeType: String)]) -> [MessageParameter.Message] {",
           "    private static func injectMissingToolResults(",
           "    private static func stripOrphanToolResults(",
           "    private static func mergeConsecutiveSameRole(",
@@ -446,12 +446,7 @@ for a in ["    private func convertMessages(_ messages: [AgentMessage]) -> [Mess
 emit("}")
 emit(decl(ANT, "enum AnthropicToolInputConverter {"))
 emit("enum RequestBodyPatcher {")
-for a in ["    static let requestTokenHeader", "    private static let imageLock",
-          "    private static var _toolResultImagesByToken",
-          "    private static let maxPendingImageEntries",
-          "    static func setToolResultImages(",
-          "    private static func takeToolResultImages(",
-          "    static func patchToolResultsWithImages(into request: NSMutableURLRequest) {"] { emit(decl(OAUTH, a)) }
+for a in ["    struct Options: Sendable {", "    static func patchToolResultsWithImages("] { emit(decl(OAUTH, a)) }
 emit("}")
 
 // --- P-i9: the screenshot metadata line reports `image.size` (points)

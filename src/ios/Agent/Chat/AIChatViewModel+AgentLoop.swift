@@ -169,9 +169,6 @@ extension AIChatViewModel {
         }
         var provider = await makeAgentProvider(for: entry)
 
-        // Set extended cache TTL globally for Anthropic request patching
-        RequestBodyPatcher.setExtendedCacheTTL(self.enhancedCacheEnabled)
-
         // [T-gemini-signature-restore] Signatures are applied inside
         // `makeAgentProvider`, so every provider this loop builds (initial,
         // group fallback, mid-stream failover, model switch during a retry

@@ -1,9 +1,9 @@
 //
 //  ComposerPullUpSheet.swift
-//  Psyche - composer pull-up handle + floating glass sheet host
+//  Psyche - composer pull-up handle + floating sheet host
 //
 //  A reusable host that renders a small grey drag bar directly above the
-//  composer capsule and a floating glass sheet behind the composer. The sheet
+//  composer capsule and a floating sheet behind the composer. The sheet
 //  is layered BELOW the composer in the same ZStack, so the composer always
 //  stays visible and usable above it.
 //
@@ -49,7 +49,7 @@
 //    frame, but only the lightweight chrome layer and the handle observe it.
 //    The picker content is wrapped in an Equatable box keyed on a revision
 //    minted by the host, so its body is NOT re-evaluated on progress frames —
-//    only the glass frame/position and the content opacity change.
+//    only the panel frame/position and the content opacity change.
 //
 //  The picker and the read-only room member list are separate views supplied
 //  through `sheetContent`; this file knows nothing about models.
@@ -107,7 +107,7 @@ extension ComposerPullUpSheetConfiguration {
 enum ComposerPullUpSheetMetrics {
     static let handleHitSize = CGSize(width: 96, height: 28)
     /// Only the grey bar is drawn now (no outer capsule): thicker and wider
-    /// than the old inner grip so it stays easy to see on the glass.
+    /// than the old inner grip so it stays easy to see on the panel.
     static let handleBarSize = CGSize(width: 40, height: 5)
     static let handleBarDraggingWidth: CGFloat = 48
     /// Gap between the handle bar's bottom edge and the anchor's top edge (the
@@ -288,7 +288,7 @@ private enum ComposerPullUpSheetGeometry {
 // MARK: - Host
 
 /// Reusable pull-up sheet host. Wraps the caller's composer view and exposes a
-/// floating glass sheet behind it.
+/// floating sheet behind it.
 ///
 /// ```swift
 /// ComposerPullUpSheetHost(
@@ -563,7 +563,16 @@ private struct ComposerPullUpSheetLayer<Content: View>: View {
                 .accessibilityHidden(!layout.contentInteractive)
         }
         .frame(width: layout.panelWidth, height: layout.panelHeight, alignment: .top)
-        .psycheFloatingGlassSheet(in: shape, tint: nil, interactive: false, showsShadow: true)
+        .clipShape(shape)
+        .background {
+            shape.fill(PsycheColors.bgElevatedPrimary)
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        }
+        .overlay {
+            shape.strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
+                .allowsHitTesting(false)
+        }
+        .contentShape(shape)
         .opacity(layout.sheetOpacity)
         .position(x: layout.panelMidX, y: layout.panelMidY)
     }

@@ -207,16 +207,45 @@ final class ImageRealIosDXCTests: XCTestCase {
         XCTAssertEqual(b.anthropicKeyAuth.first?.mime, "image/jpeg")
     }
 
-    /// [T-anthropic-keyauth-toolimages] 20 rounds of: a request built but never
-    /// sent (cancelled), a key-auth request, an OAuth request - each staged
-    /// and patched through the real RequestBodyPatcher. Every OAuth request
-    /// must get its own image back.
-    ///
-    /// The OAuth tokens are chosen to sort FIRST and the cancelled ones LAST:
-    /// the old eviction dropped the lexicographically smallest tokens once the
-    /// table passed 16 entries, so it would evict the OAuth request's own entry
-    /// the moment it was written. Eviction by write order never drops the
-    /// newest entry.
+
+    func testRequestIsolationWithSharedToolIDAndRetry() async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in 0..<32 {
+                group.addTask {
+                    var options = RequestBodyPatcher.Options()
+                    let image = Data("image-\(index)".utf8)
+                    options.images = ["shared": (image, "image/jpeg")]
+                    options.history = ["note-\(index)-end"]
+                    options.extendedCacheTTL = index.isMultiple(of: 2)
+                    options.budget = 1024 + index
+                    let body = Data(#"{"model":"claude-3","system":[{"type":"text","text":"test","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"assistant","content":[{"type":"text","text":"ok"}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"shared","content":"shot"}]}]}"#.utf8)
+                    for _ in 0..<2 {
+                        let token = try await RequestBodyPatcher.withOptions(options) {
+                            await Task.yield()
+                            let token = try XCTUnwrap(RequestBodyPatcher.currentToken)
+                            let request = NSMutableURLRequest(url: URL(string: "https://example.invalid/")!)
+                            request.setValue(token, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
+                            request.httpBody = body
+                            RequestBodyPatcher.applyBodyPatches(to: request)
+                            XCTAssertNil(request.value(forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader))
+                            let result = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+                            XCTAssertTrue(result.contains(image.base64EncodedString()))
+                            XCTAssertTrue(result.contains("note-\(index)-end"))
+                            XCTAssertTrue(result.contains("\"budget_tokens\":\(1024 + index)"))
+                            XCTAssertEqual(result.contains("\"ttl\":\"1h\""), index.isMultiple(of: 2))
+                            return token
+                        }
+                        let stale = NSMutableURLRequest(url: URL(string: "https://example.invalid/")!)
+                        stale.setValue(token, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
+                        XCTAssertTrue(RequestBodyPatcher.options(for: stale).images.isEmpty)
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
+    /// Prepare both clients before either URLProtocol reads its request.
     func testInterleavedOAuthAndKeyAuthRequestsKeepEveryOAuthImage() throws {
         let image = page(320, 240)
         func body(_ toolUseId: String) -> Data {
@@ -228,24 +257,25 @@ final class ImageRealIosDXCTests: XCTestCase {
         func sentImageCount(_ request: NSMutableURLRequest) -> Int { wireImages(request.httpBody ?? Data()).count }
         var oauthDelivered = 0, keyDelivered = 0
         for i in 0..<20 {
-            RequestBodyPatcher.setToolResultImages(["toolu_cancel_\(i)": (image, "image/jpeg")],
-                                                   requestToken: String(format: "ffff-cancelled-%02d", i))
-
-            let keyToken = String(format: "8888-key-%02d", i)
-            RequestBodyPatcher.setRequestToken(keyToken)
-            RequestBodyPatcher.setToolResultImages(["toolu_key_\(i)": (image, "image/jpeg")], requestToken: keyToken)
+            let cancelled = RequestBodyPatcher.register(.init(images: ["toolu_cancel_\(i)": (image, "image/jpeg")]))
+            RequestBodyPatcher.remove(cancelled)
+            let oauthToken = RequestBodyPatcher.register(.init(images: ["toolu_oauth_\(i)": (image, "image/jpeg")]))
+            let keyToken = RequestBodyPatcher.register(.init(images: ["toolu_key_\(i)": (image, "image/jpeg")]))
+            defer {
+                RequestBodyPatcher.remove(oauthToken)
+                RequestBodyPatcher.remove(keyToken)
+            }
             let keyRequest = NSMutableURLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
             keyRequest.httpBody = body("toolu_key_\(i)")
-            RequestBodyPatcher.applyKeyAuthBodyPatches(to: keyRequest)
+            keyRequest.setValue(keyToken, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
+            RequestBodyPatcher.applyBodyPatches(to: keyRequest)
             keyDelivered += sentImageCount(keyRequest)
             XCTAssertNil(keyRequest.value(forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader), "token never leaves the device")
 
-            let oauthToken = String(format: "0000-oauth-%02d", i)
-            RequestBodyPatcher.setRequestToken(oauthToken)
-            RequestBodyPatcher.setToolResultImages(["toolu_oauth_\(i)": (image, "image/jpeg")], requestToken: oauthToken)
             let oauthRequest = NSMutableURLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
             oauthRequest.httpBody = body("toolu_oauth_\(i)")
-            RequestBodyPatcher.applyOAuthBodyPatches(to: oauthRequest)
+            oauthRequest.setValue(oauthToken, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
+            RequestBodyPatcher.applyBodyPatches(to: oauthRequest)
             oauthDelivered += sentImageCount(oauthRequest)
         }
         XCTAssertEqual(oauthDelivered, 20, "no OAuth request lost its image")

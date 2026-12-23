@@ -60,6 +60,37 @@ enum ClaudeCLIMimicry {
     }
 }
 
+/// SwiftAnthropic 2.2 keeps HTTPRequest headers internal. Carry the opaque
+/// token on an isolated outer session, before URLProtocol sees the request.
+/// The inner transport still owns the network connection and stream lifetime.
+private final class AnthropicRequestClient: HTTPClient {
+    private let configuration: URLSessionConfiguration
+    private let fallback: URLSessionHTTPClientAdapter
+
+    init(configuration: URLSessionConfiguration) {
+        self.configuration = configuration
+        fallback = URLSessionHTTPClientAdapter(urlSession: URLSession(configuration: configuration))
+    }
+
+    private func send<T>(_ perform: (URLSessionHTTPClientAdapter) async throws -> T) async throws -> T {
+        guard let token = RequestBodyPatcher.currentToken else { return try await perform(fallback) }
+        guard let config = configuration.copy() as? URLSessionConfiguration else { throw URLError(.unknown) }
+        config.httpAdditionalHeaders = (config.httpAdditionalHeaders ?? [:]).merging(
+            [RequestBodyPatcher.requestTokenHeader: token]) { _, new in new }
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        return try await perform(URLSessionHTTPClientAdapter(urlSession: session))
+    }
+
+    func data(for request: HTTPRequest) async throws -> (Data, HTTPResponse) {
+        try await send { try await $0.data(for: request) }
+    }
+
+    func bytes(for request: HTTPRequest) async throws -> (HTTPByteStream, HTTPResponse) {
+        try await send { try await $0.bytes(for: request) }
+    }
+}
+
 /// Replaces `x-api-key` with `Authorization: Bearer` via a custom URLProtocol.
 ///
 /// Since `HTTPRequest` properties are module-internal in SwiftAnthropic,
@@ -69,7 +100,7 @@ enum ClaudeCLIMimicry {
 /// auth headers before it hits the network.
 final class OAuthHTTPClient: HTTPClient {
 
-    private let underlying: URLSessionHTTPClientAdapter
+    private let underlying: AnthropicRequestClient
     private let registryId: String
 
     init(tokenProvider: @escaping @Sendable () async throws -> String, quotaInstanceId: String? = nil) {
@@ -85,8 +116,7 @@ final class OAuthHTTPClient: HTTPClient {
         config.protocolClasses = [OAuthURLProtocol.self]
         config.httpAdditionalHeaders = (config.httpAdditionalHeaders ?? [:]).merging(
             ["X-Psyche-OAuth-UUID": rid]) { _, new in new }
-        let session = URLSession(configuration: config)
-        self.underlying = URLSessionHTTPClientAdapter(urlSession: session)
+        self.underlying = AnthropicRequestClient(configuration: config)
     }
 
     deinit {
@@ -748,8 +778,8 @@ private final class OAuthURLProtocol: URLProtocol, URLSessionDataDelegate {
         AgentRequestTrace.shared.step("urlprotocol.afterMaterialize", detail: "httpBody=\(mutable.httpBody?.count ?? -1) httpBodyStream=\(mutable.httpBodyStream != nil)")
         #endif
 
-        // [T-image-real-seams] Body patches: RequestBodyPatcher.applyOAuthBodyPatches.
-        RequestBodyPatcher.applyOAuthBodyPatches(to: mutable)
+        // [T-image-real-seams] Body patches: RequestBodyPatcher.applyBodyPatches.
+        RequestBodyPatcher.applyBodyPatches(to: mutable)
         #if DEBUG
         AgentRequestTrace.shared.step("urlprotocol.afterPatchers", detail: "httpBody=\(mutable.httpBody?.count ?? -1)")
         #endif
@@ -979,7 +1009,7 @@ private final class EagerStreamingURLProtocol: URLProtocol, URLSessionDataDelega
         let mutable = (request as NSURLRequest).mutableCopy() as! NSMutableURLRequest
         URLProtocol.setProperty(true, forKey: "EagerHandled", in: mutable)
         RequestBodyPatcher.materializeBodyStream(mutable)
-        RequestBodyPatcher.applyKeyAuthBodyPatches(to: mutable)
+        RequestBodyPatcher.applyBodyPatches(to: mutable)
 
         // Remove stale Content-Length — URLSession will recalculate from httpBody
         mutable.setValue(nil, forHTTPHeaderField: "Content-Length")
@@ -1075,7 +1105,7 @@ private final class EagerStreamingURLProtocol: URLProtocol, URLSessionDataDelega
 /// HTTPClient wrapper that injects `eager_input_streaming` into tool definitions
 /// for the API key authentication path.
 final class EagerStreamingHTTPClient: HTTPClient {
-    private let underlying: URLSessionHTTPClientAdapter
+    private let underlying: AnthropicRequestClient
 
     /// - Parameter customUserAgent: when non-nil, overrides the default URLSession
     ///   `User-Agent` on every request through `httpAdditionalHeaders` (proxies that
@@ -1088,8 +1118,7 @@ final class EagerStreamingHTTPClient: HTTPClient {
             config.httpAdditionalHeaders = (config.httpAdditionalHeaders ?? [:]).merging(
                 ["User-Agent": ua]) { _, new in new }
         }
-        let session = URLSession(configuration: config)
-        self.underlying = URLSessionHTTPClientAdapter(urlSession: session)
+        self.underlying = AnthropicRequestClient(configuration: config)
     }
 
     func data(for request: HTTPRequest) async throws -> (Data, HTTPResponse) {
@@ -1104,7 +1133,7 @@ final class EagerStreamingHTTPClient: HTTPClient {
 /// HTTPClient that sends both `x-api-key` and `Authorization: Bearer` headers simultaneously.
 /// Used for manual OAuth tokens on Anthropic-compatible proxies that may expect either header.
 final class DualAuthHTTPClient: HTTPClient {
-    private let underlying: URLSessionHTTPClientAdapter
+    private let underlying: AnthropicRequestClient
 
     /// - Parameter customUserAgent: see `EagerStreamingHTTPClient.init`.
     init(customUserAgent: String? = nil) {
@@ -1115,8 +1144,7 @@ final class DualAuthHTTPClient: HTTPClient {
             config.httpAdditionalHeaders = (config.httpAdditionalHeaders ?? [:]).merging(
                 ["User-Agent": ua]) { _, new in new }
         }
-        let session = URLSession(configuration: config)
-        self.underlying = URLSessionHTTPClientAdapter(urlSession: session)
+        self.underlying = AnthropicRequestClient(configuration: config)
     }
 
     func data(for request: HTTPRequest) async throws -> (Data, HTTPResponse) {
@@ -1161,7 +1189,7 @@ private final class DualAuthURLProtocol: URLProtocol, URLSessionDataDelegate {
 
         // Apply same patching as EagerStreamingURLProtocol
         RequestBodyPatcher.materializeBodyStream(mutable)
-        RequestBodyPatcher.applyKeyAuthBodyPatches(to: mutable)
+        RequestBodyPatcher.applyBodyPatches(to: mutable)
         mutable.setValue(nil, forHTTPHeaderField: "Content-Length")
 
         #if DEBUG
@@ -1248,48 +1276,15 @@ private final class DualAuthURLProtocol: URLProtocol, URLSessionDataDelegate {
 
 // BEGIN AnthropicBodyPatchChains
 extension RequestBodyPatcher {
-    /// The body patches OAuthURLProtocol applies to every request, in order.
-    /// Callable on its own so the final request body can be produced without
-    /// sending it (`AnthropicAgentProvider.requestBody`).
-    static func applyOAuthBodyPatches(to mutable: NSMutableURLRequest) {
-        // Normalize key ordering first so all patchers produce deterministic output
-        // (critical for Anthropic prompt cache prefix matching)
-        // [T-anthropic-toolimages-cross-request] Claim this request's token
-        // BEFORE any patcher runs, so patchToolResultsWithImages below can
-        // look up the images that belong to it.
-        RequestBodyPatcher.stampRequestToken(onto: mutable)
-        RequestBodyPatcher.normalizeKeyOrder(in: mutable)
-        // Cache: mark last tool definition for caching (stable prefix)
-        RequestBodyPatcher.injectToolsCacheControl(into: mutable)
-        // Inject eager_input_streaming into tool definitions
-        RequestBodyPatcher.injectEagerInputStreaming(into: mutable)
-        // Rewrite tool results that have associated images
-        RequestBodyPatcher.patchToolResultsWithImages(into: mutable)
-        // Inject 1h TTL into cache_control objects when enhanced caching is enabled
-        RequestBodyPatcher.injectCacheTTL(into: mutable)
-        // Inject thinking config (budget_tokens + beta header) when enabled
-        RequestBodyPatcher.injectThinkingConfig(into: mutable)
-        RequestBodyPatcher.stripRequestToken(from: mutable)
-        RequestBodyPatcher.injectThinkingBlocksForCompatProxy(into: mutable)
-    }
-
-    /// The body patches EagerStreamingURLProtocol (API key) and
-    /// DualAuthURLProtocol (manual OAuth token on a proxy) apply, in order.
-    ///
-    /// [T-anthropic-keyauth-toolimages] Claims the request token first, like
-    /// the OAuth chain. Without it patchToolResultsWithImages found no images
-    /// for these requests: a screenshot / read_image result reached the model
-    /// as text only, and its staged entry was never taken.
-    static func applyKeyAuthBodyPatches(to mutable: NSMutableURLRequest) {
-        RequestBodyPatcher.stampRequestToken(onto: mutable)
-        RequestBodyPatcher.normalizeKeyOrder(in: mutable)
-        RequestBodyPatcher.injectToolsCacheControl(into: mutable)
-        RequestBodyPatcher.injectEagerInputStreaming(into: mutable)
-        RequestBodyPatcher.patchToolResultsWithImages(into: mutable)
-        RequestBodyPatcher.injectCacheTTL(into: mutable)
-        RequestBodyPatcher.injectThinkingConfig(into: mutable)
-        RequestBodyPatcher.stripRequestToken(from: mutable)
-        RequestBodyPatcher.injectThinkingBlocksForCompatProxy(into: mutable)
+    static func applyBodyPatches(to mutable: NSMutableURLRequest) {
+        let options = options(for: mutable)
+        normalizeKeyOrder(in: mutable)
+        injectToolsCacheControl(into: mutable)
+        injectEagerInputStreaming(into: mutable)
+        patchToolResultsWithImages(into: mutable, options: options)
+        injectCacheTTL(into: mutable, options: options)
+        injectThinkingConfig(into: mutable, options: options)
+        injectThinkingBlocksForCompatProxy(into: mutable, options: options)
     }
 }
 // END AnthropicBodyPatchChains

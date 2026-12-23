@@ -262,6 +262,10 @@ struct BackupSettingsView: View {
                 }
             }
             .settingsNovaFooter()
+            if selected.contains(.bots) {
+                Text("Bot backups include profiles and selected files. Group chat history, routines and findings are excluded.")
+                    .settingsNovaFooter()
+            }
         }
     }
 

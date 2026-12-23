@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Bot backups include profiles and selected files. Group chat history, routines and findings are excluded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot backups include profiles and selected files. Group chat history, routines and findings are excluded."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 备份包含配置和选定范围内的文件，不包含群聊记录、例行任务和发现记录。"
+          }
+        }
+      }
+    },
     "Plugins" : {
       "extractionState" : "manual",
       "localizations" : {

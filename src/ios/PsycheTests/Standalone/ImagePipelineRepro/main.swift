@@ -89,10 +89,8 @@ func wire(_ history: [AgentMessage], _ key: String) {
     let encoder = JSONEncoder()
     encoder.keyEncodingStrategy = .convertToSnakeCase
     req.httpBody = try! encoder.encode(param)
-    let token = UUID().uuidString
-    req.setValue(token, forHTTPHeaderField: RequestBodyPatcher.requestTokenHeader)
-    RequestBodyPatcher.setToolResultImages(ap.harnessPendingToolResultImages, requestToken: token)
-    RequestBodyPatcher.patchToolResultsWithImages(into: req)
+    let options = RequestBodyPatcher.Options(images: ap.harnessPendingToolResultImages)
+    RequestBodyPatcher.patchToolResultsWithImages(into: req, options: options)
     let anthropicJSON = try! JSONSerialization.jsonObject(with: req.httpBody!)
     bodies.append(("anthropic", anthropicJSON, ""))
 
