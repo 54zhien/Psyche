@@ -24,6 +24,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.imzhien.psyche.homeinteractions
         TEST_TARGET_NAME: HomeSmoke
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: HOME_FIXTURE
     dependencies:
       - target: HomeSmoke
 schemes:

@@ -87,7 +87,11 @@ extension AIChatViewModel {
         guard conversationInputs.hasNewInput || !promptQueue.isEmpty else { return }
         logger.info("📨[DRAIN] startDrainIfIdle(\(reason)) — \(self.promptQueue.count) prompt(s), no loop running")
         currentTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            // A compact-and-send or a new send may have taken ownership
+            // between scheduling this idle check and running it.
+            guard let self, !Task.isCancelled, !self.isProcessing, !self.isCompacting,
+                  !self.postCompactDrainPending, !self.isDrainingQueue,
+                  self.conversationInputs.hasNewInput || !self.promptQueue.isEmpty else { return }
             self.settlePendingStop(before: "startDrainIfIdle")
             self.userDidCancel = false
             self.canResume = false
@@ -330,7 +334,7 @@ extension AIChatViewModel {
 
         // Yield once to let any last-moment enqueuePrompt() calls execute
         await Task.yield()
-        if !Task.isCancelled && !self.userDidCancel && !self.promptQueue.isEmpty {
+        if !Task.isCancelled && !self.userDidCancel && (self.conversationInputs.hasNewInput || !self.promptQueue.isEmpty) {
             logger.info("📨[DRAIN] Late arrivals after yield: \(self.promptQueue.count)")
             // Recurse on the INNER worker (we already hold the reentrancy guard)
             // so late-arrival handling isn't skipped by our own guard.

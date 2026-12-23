@@ -32,6 +32,7 @@ private struct Fixture: View {
     @State private var activeToolSheet: Sheet?
     @State private var searchText = ""
     @State private var searchFocused = false
+    @State private var keyboardTop: CGFloat?
     @State private var homeDockClearance: CGFloat = 0
     @State private var activeHomeFilter: HomeFilterKind?
     let navigationPath: [String] = []
@@ -52,6 +53,21 @@ private struct Fixture: View {
             Color.blue.frame(height: 2000)
         }
         // OVERLAYS
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { note in
+            keyboardTop = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardTop = nil
+        }
+        .overlay {
+            if let keyboardTop {
+                Text(verbatim: String(Double(keyboardTop)))
+                    .font(.caption2)
+                    .foregroundStyle(Color.blue)
+                    .accessibilityIdentifier("keyboard.top")
+                    .allowsHitTesting(false)
+            }
+        }
         .fullScreenCover(isPresented: Binding(get: { activeToolSheet == .settings },
                                               set: { if !$0 { activeToolSheet = nil } })) {
             Button("Close") { activeToolSheet = nil }.accessibilityIdentifier("settings.close")

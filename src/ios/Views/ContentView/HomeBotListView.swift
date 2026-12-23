@@ -678,21 +678,22 @@ private struct HomeBottomSearchDock: View {
 
         return PsycheLiquidGlassContainer(spacing: Layout.gap) {
             ZStack(alignment: .leading) {
-                inboxButton
-                    .offset(x: isSearchExpanded ? -(sideSize + Layout.gap) : 0)
-                    .opacity(isSearchExpanded ? 0 : 1)
-                    .allowsHitTesting(!isSearchExpanded)
-                    .accessibilityHidden(isSearchExpanded)
+                // Removing the glass views also removes their material from
+                // the shared GlassEffectContainer. Opacity alone leaves
+                // slivers at the edges of the expanded field on iOS 26.
+                if !isSearchExpanded {
+                    inboxButton.transition(.move(edge: .leading).combined(with: .opacity))
+                }
 
                 searchCapsule
                     .frame(width: searchWidth, height: HomeDockMetrics.pillHeight)
                     .offset(x: isSearchExpanded ? 0 : sideSize + Layout.gap)
 
-                filterMenu
-                    .offset(x: isSearchExpanded ? rowWidth : rowWidth - sideSize)
-                    .opacity(isSearchExpanded ? 0 : 1)
-                    .allowsHitTesting(!isSearchExpanded)
-                    .accessibilityHidden(isSearchExpanded)
+                if !isSearchExpanded {
+                    filterMenu
+                        .offset(x: rowWidth - sideSize)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
             .frame(width: rowWidth, height: HomeDockMetrics.pillHeight, alignment: .leading)
             .animation(

@@ -15,19 +15,29 @@ final class HomeInteractionTests: XCTestCase {
         search.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Use the software keyboard")
-        let follows = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            search.frame.midY < resting - 60 && abs(keyboard.frame.minY - search.frame.midY - 28 - 12) < 3
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [follows], timeout: 4), .completed)
+        // UIKeyboard's accessibility frame can omit the suggestions row.
+        // Measure the whole software keyboard using UIKit's end-frame
+        // notification in the simulator host, independently of Auto Layout.
+        #if HOME_FIXTURE
+        let edge = app.staticTexts["keyboard.top"]
+        XCTAssertTrue(edge.waitForExistence(timeout: 10))
+        let keyboardTop = try XCTUnwrap(Double(edge.label))
+        #else
+        let keyboardTop = Double(keyboard.frame.minY)
+        #endif
+        let center = search.frame.midY
+        let gap = CGFloat(keyboardTop) - center - 28
+        print("Home geometry: resting=\(resting), raised=\(center), keyboard=\(keyboardTop), accessibility=\(keyboard.frame.minY), gap=\(gap)")
+        XCTAssertLessThan(center, resting - 60)
+        XCTAssertEqual(gap, 12, accuracy: 2, "Search must sit 12pt above the keyboard")
         let raised = XCTAttachment(screenshot: app.screenshot())
         raised.name = "Search above keyboard"
         raised.lifetime = .keepAlways
         add(raised)
         app.buttons["home.clear"].tap()
-        let returns = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            abs(search.frame.midY - resting) < 2
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [returns], timeout: 4), .completed)
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: keyboard)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed)
+        XCTAssertEqual(search.frame.midY, resting, accuracy: 2)
         for attempt in 0..<2 {
             if attempt == 1 {
                 search.tap()
@@ -36,6 +46,10 @@ final class HomeInteractionTests: XCTestCase {
             app.buttons["home.settings"].tap()
             let close = app.buttons["settings.close"]
             XCTAssertTrue(close.waitForExistence(timeout: 4))
+            let presented = XCTAttachment(screenshot: app.screenshot())
+            presented.name = "Opened settings \(attempt + 1)"
+            presented.lifetime = .keepAlways
+            add(presented)
             close.tap()
             XCTAssertTrue(search.waitForExistence(timeout: 4))
         }

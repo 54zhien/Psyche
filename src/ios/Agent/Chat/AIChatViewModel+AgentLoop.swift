@@ -2288,29 +2288,8 @@ extension AIChatViewModel {
                 break
             }
 
-            // [T-ios-queued-message-interrupt-on-toolclose] If the user queued a
-            // prompt while tools were running, interrupt as soon as the CURRENT
-            // tool call closes (its tool_result is now built + persisted) — don't
-            // keep grinding through the rest of the running plan. We break out of
-            // the tool loop here; the post-loop drainQueuedPrompts() then lands the
-            // queued prompt as a clean STANDALONE user turn and the model responds
-            // to it next.
-            //
-            // Why break instead of appending inline: appending the queued user
-            // message right after the tool_result lets mergeConsecutiveSameRole
-            // fold it into that tool_result as a trailing text block (Anthropic
-            // requires consecutive same-role messages merged), so the model read
-            // it as in-loop context for the previous turn and never gave it its
-            // own response (the #579 bug). Breaking → fresh turn avoids the merge
-            // entirely while still inserting/un-queuing the message immediately.
-            // [T-p2-gentle-job-injection] Only a USER follow-up earns the
-            // interrupt. Job results (`deferUntilIdle`) stay queued and ride
-            // the finish-branch injection once this turn's plan has converged
-            // — the parent's own long tool chain runs to completion first.
-            // [T-scheduled-preempt] …and a scheduled fire is let in here too, but
-            // only while the model is continuing (stop reason tool_use): one
-            // job per gap, its own turn behind a bridge, with a reminder to
-            // finish the task in progress (QueueDeliveryPlanner).
+            // A human follow-up takes precedence at the next request.
+            // Only automation may preempt a run as a scheduled job here.
             let gapTake = conversationInputs.hasNewInput ? nil : planQueueTake(at: .toolGap)
             if let gapTake, gapTake.scheduledJobId == nil || stopReason == .toolUse {
                 logger.info("📨[QueueInterrupt] \(self.promptQueue.count) queued prompt(s) — interrupting after current tool call to start a standalone turn (scheduled=\(gapTake.scheduledJobId?.prefix(8) ?? "-"))")
