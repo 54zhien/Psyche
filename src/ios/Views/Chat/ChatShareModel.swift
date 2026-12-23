@@ -145,7 +145,7 @@ enum ChatShareCells {
                         switch b.kind {
                         case .text: kind = .text
                         case .tool: kind = .tool
-                        case .thinking: kind = .thinking
+                        case .thinking: continue
                         case .hidden: continue
                         }
                         out.append(ChatShareCell(kind: kind, messageId: mid, blockId: b.id, unitId: unit.id))

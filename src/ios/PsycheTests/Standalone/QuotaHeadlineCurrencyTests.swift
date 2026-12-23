@@ -6,7 +6,7 @@
 // CN¥7.62 available next to US$0.00 exhausted - the account looked empty.
 //
 // Root cause: QuotaHeadline.pick (picker section header) and the member pill's
-// `tightest` (Model Group rows, composer quota page) both take the worst
+// `tightest` (Model rows, composer quota page) both take the worst
 // status first, so an exhausted currency pool always beat a funded one. The
 // account-level dot (QuotaLevelRules.level) already judges money balances
 // together, so one screen disagreed with itself.
@@ -154,7 +154,7 @@ t("picker header tone is not the exhausted red", QuotaToneRules.pillTone(picked.
 let view = QuotaModelResolver.view(instanceId: "i1", modelId: "deepseek-chat", subjectId: sub, pools: pools,
                                    bindings: ds.bindings, manualBindings: [], now: now)
 let pill = QuotaPickerHintRules.memberPill(view, pools: pools, locale: en)
-t("Model Group member pill shows the CNY balance (\(pill?.text ?? "nil"))", pill.map { $0.text.contains("7.62") } == true)
+t("Model quota pill shows the CNY balance (\(pill?.text ?? "nil"))", pill.map { $0.text.contains("7.62") } == true)
 t("member pill points at the CNY pool", pill?.poolKey.rawValue.hasSuffix(":CNY") == true)
 let seg = QuotaComposerHintRules.segment(view, pools: pools, now: now, locale: en)
 t("composer quota page shows the CNY balance (\(seg?.text ?? "nil"))", seg.map { $0.text.contains("7.62") } == true)
@@ -197,7 +197,7 @@ do {
         p.waitUntilExit()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
-    let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5"] + paths + [main.path, "-o", bin.path])
+    let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-swift-version", "5"] + paths + [main.path, "-o", bin.path])
     check("quota sources compile standalone", cc == 0)
     if cc != 0 { print(ccOut) }
     let (rc, out) = run(bin.path, [])

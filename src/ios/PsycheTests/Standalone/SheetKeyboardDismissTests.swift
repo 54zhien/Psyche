@@ -25,13 +25,10 @@ func src(_ p: String) -> String {
     return (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? ""
 }
 let detail = src("Views/Providers/ProviderInstanceDetailView.swift")
-let group = src("Views/Providers/ModelGroupDetailView.swift")
-check("sources readable", !detail.isEmpty && !group.isEmpty)
+check("sources readable", !detail.isEmpty)
 
 check("Model Details sheet dismisses the keyboard immediately on scroll",
       detail.contains(".scrollDismissesKeyboard(.immediately)\n            .toolbar {"))
-check("Model Group detail (inside the Settings sheet) too",
-      group.contains(".scrollDismissesKeyboard(.immediately)\n        .environment(\\.editMode, $editMode)"))
 check("Cancel / Save end editing before the sheet goes away",
       detail.contains("Self.endEditing()\n                        dismiss()")
       && detail.contains("Self.endEditing()\n                        save()"))

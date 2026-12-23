@@ -92,7 +92,7 @@ struct BackupRestoreView: View {
                 }
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .modifier(StandaloneTitle(title: AppLocalized("Restore"),
                                  active: !embedded))
         .fileImporter(isPresented: $showPicker,
@@ -154,7 +154,7 @@ struct BackupRestoreView: View {
     private var destinationsSection: some View {
         let folders = BackupDestinations.selectedFolders
         if !folders.isEmpty || !remotes.isEmpty {
-            PsycheSettingsNovaSection("Backup Destinations", footer: "Tap a destination to browse its folders and pick a backup.") {
+            PsycheSettingsNovaSection("Backup Destinations") {
                 ForEach(folders) { folder in
                     if folder.id != folders.first?.id { PsycheSettingsNovaDivider() }
                     NavigationLink {
@@ -213,7 +213,7 @@ struct BackupRestoreView: View {
     /// Servers…" leads to a sheet that can add one, and anything added there
     /// becomes a destination and moves up into the list above.
     private var otherSourcesSection: some View {
-        PsycheSettingsNovaSection("Other Sources", footer: "Pick a .psychebak file from Files, iCloud Drive, or any connected storage — or add a server your backups were saved to.") {
+        PsycheSettingsNovaSection("Other Sources") {
             PsycheSettingsNovaActionRow("Choose from Files…", systemImage: nil) {
                 showPicker = true
             }
@@ -435,7 +435,7 @@ struct BackupRestoreView: View {
     }
 
     private func categorySection(_ m: BackupManifest) -> some View {
-        PsycheSettingsNovaSection("Restore", footer: "Merge: items are matched by id. Existing items are only replaced when the backup's copy is newer. Nothing is deleted.") {
+        PsycheSettingsNovaSection("Restore", footer: "Only newer items replace existing ones. Nothing is deleted.") {
             let categories = availableCategories(m)
             ForEach(categories, id: \.self) { category in
                 if category != categories.first { PsycheSettingsNovaDivider() }

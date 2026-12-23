@@ -5,14 +5,15 @@ struct BubbleNeighbors: Equatable {
     var above = false
     var below = false
 
-    func shape(outgoing: Bool) -> UnevenRoundedRectangle {
-        let upper: CGFloat = above ? 4 : 20
-        let lower: CGFloat = below ? 4 : 20
-        return UnevenRoundedRectangle(
-            topLeadingRadius: outgoing ? 20 : upper, bottomLeadingRadius: outgoing ? 20 : lower,
-            bottomTrailingRadius: outgoing ? lower : 20, topTrailingRadius: outgoing ? upper : 20,
-            style: .continuous
-        )
+    func shape(outgoing: Bool) -> ChatBubbleShape { ChatBubbleShape() }
+}
+
+/// A single line has semicircular ends. Extra lines extend the straight
+/// sides instead of scaling the entire corner with the message height.
+struct ChatBubbleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = rect.height <= 48 ? rect.height * 0.5 : 17
+        return Path(roundedRect: rect, cornerRadius: min(rect.width/2, radius), style: .circular)
     }
 }
 
@@ -26,8 +27,8 @@ struct UserBubbleSurface: ViewModifier {
 }
 
 enum BotBubbleMetrics {
-    static let horizontal: CGFloat = 18
-    static let vertical: CGFloat = 14
+    static let horizontal: CGFloat = 14
+    static let vertical: CGFloat = 9
     // SelectableMarkdownView already contributes four points per edge.
     static let outerVertical = vertical - 4
     static let rowMargin: CGFloat = 12

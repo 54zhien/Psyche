@@ -63,6 +63,7 @@ extension AIChatViewModel {
             return PreparedConversationInput(raw: raw, message: message)
         }
         conversationInputs.accept(id: bubble.id, value: staging)
+        interruptUnansweredStream?()
         supersedePendingUserAsk()
         scrollToBottomSignal.send()
     }
@@ -101,9 +102,16 @@ extension AIChatViewModel {
         guard let old = messages.firstIndex(where: { $0.id == assistantID }),
               let user = messages.firstIndex(where: { $0.id == inputID }) else { return nil }
         let prior = messages[old]
-        if prior.blocks.isEmpty && prior.content.isEmpty && prior.error == nil {
+        if prior.isUnanswered {
+            prior.blocks.removeAll()
+            prior.isAwaitingModelResponse = true
             if old == user + 1 { return old }
-            messages.remove(at: old)
+            var reordered = messages
+            reordered.remove(at: old)
+            let next = old < user ? user : user + 1
+            reordered.insert(prior, at: next)
+            messages = reordered
+            return next
         } else {
             prior.isAwaitingModelResponse = false
             prior.completedAt = Date()

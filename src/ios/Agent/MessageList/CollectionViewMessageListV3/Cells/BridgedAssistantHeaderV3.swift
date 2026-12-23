@@ -46,7 +46,7 @@ struct BridgedAssistantHeaderV3: View {
 
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            BloubAvatar(name: displayName, size: 28, botID: botID)
+            BloubAvatar(name: displayName, size: 34, botID: botID)
                 .accessibilityHidden(true)
             Text(displayName)
                 .font(PsycheTypography.titleMedium)

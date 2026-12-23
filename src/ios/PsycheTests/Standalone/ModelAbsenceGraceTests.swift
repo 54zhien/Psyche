@@ -189,7 +189,7 @@ func read(_ p: String) -> String? {
     }
     return try? String(contentsOfFile: p, encoding: .utf8)
 }
-let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].compactMap { read("../../Providers/" + $0) }.joined(separator: "\n")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].compactMap { read("../../Providers/" + $0) }.joined(separator: "\n")
 guard !storeSrc.isEmpty,
       let entryS = read("../../Providers/ModelEntry.swift"),
       let picker = read("../../Views/Providers/UnifiedModelPicker.swift") else {

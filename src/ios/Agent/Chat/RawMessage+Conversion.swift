@@ -31,7 +31,7 @@ extension RawMessage {
 
     /// Convert to ChatMessage for UI display.
     /// Images render from file URL — no base64 loading needed.
-    func toChatMessage(mediaResolver: (MediaRef) -> URL, showThinking: Bool = true) -> ChatMessage {
+    func toChatMessage(mediaResolver: (MediaRef) -> URL) -> ChatMessage {
         let uiRole: ChatMessageRole = role == .user ? .user : .assistant
 
         // Build display content from parts
@@ -357,11 +357,6 @@ extension RawMessage {
                     textContent += ToolTitleReminder.stripForDisplay(tr.output)
                 }
             }
-        }
-
-        // Prepend thinking block if reasoning content was stored and thinking display is enabled
-        if showThinking, role == .assistant, let rc = reasoningContent, !rc.isEmpty {
-            blocks.insert(AssistantBlock(kind: .thinking, content: rc), at: 0)
         }
 
         let msg = ChatMessage(role: uiRole, content: textContent, blocks: blocks)

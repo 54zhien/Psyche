@@ -167,11 +167,7 @@ enum DebugRPCProvider {
         }
         let entriesBefore = store.entries(for: id).count
         let bindingsBefore = store.config.sessionBindings.values.filter { binding in
-            switch binding.primarySource {
-            case .directEntry(let entryId, _):
-                return store.entry(for: entryId)?.providerInstanceId == id
-            case .group: return false
-            }
+            store.entry(for: binding.primarySource.preferredReference)?.providerInstanceId == id
         }.count
         ProviderKeychainHelper.deleteAPIKey(instanceId: id)
         ProviderKeychainHelper.deleteOAuthString(instanceId: id, account: "manual-oauth-token")
@@ -294,10 +290,7 @@ enum DebugRPCProvider {
             throw DebugRPCErr(-32602, "built-in entries cannot be deleted; set isHidden=true instead")
         }
         let bindingsBefore = store.config.sessionBindings.values.filter { binding in
-            switch binding.primarySource {
-            case .directEntry(let id, _): return id == entryId
-            case .group(_, let resolved): return resolved == entryId
-            }
+            store.entry(for: binding.primarySource.preferredReference)?.id == entryId
         }.count
         store.removeEntry(entryId)
         return [
@@ -375,160 +368,6 @@ enum DebugRPCProvider {
         ]
     }
 
-    // MARK: - Group methods
-
-    static func groupsList(params: [String: Any]) -> [String: Any] {
-        let store = ProviderConfigStore.shared
-        let includeMembers = (params["includeMembers"] as? Bool) ?? true
-        let groups = store.modelGroups.map { groupDict($0, store: store, includeMembers: includeMembers) }
-        return [
-            "defaultGroupId": store.config.defaultPrimaryGroupId ?? NSNull(),
-            "count": groups.count,
-            "groups": groups,
-        ]
-    }
-
-    static func groupsCreate(params: [String: Any]) throws -> [String: Any] {
-        let name = try require(params["name"] as? String, "name").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { throw DebugRPCErr(-32602, "name must be non-empty") }
-        let store = ProviderConfigStore.shared
-        let memberIds = (params["memberEntryIds"] as? [String]) ?? []
-        let validMembers = memberIds.filter { store.entry(for: $0) != nil }
-        let strategy = parseRoutingStrategy(params["strategy"]) ?? .fallback
-        let fallbackStrategy = parseFallbackStrategy(params["fallbackStrategy"]) ?? .limited
-        let thinking = parseThinkingLevel(params["defaultThinkingLevel"])
-        let ctxLimit = params["contextLimitTokens"] as? Int
-        let group = ModelGroup(
-            name: name,
-            memberEntryIds: validMembers,
-            strategy: strategy,
-            fallbackStrategy: fallbackStrategy,
-            defaultThinkingLevel: thinking,
-            contextLimitTokens: ctxLimit
-        )
-        store.addGroup(group)
-        return ["group": groupDict(group, store: store, includeMembers: true)]
-    }
-
-    static func groupsUpdate(params: [String: Any]) throws -> [String: Any] {
-        let id = try require(params["groupId"] as? String, "groupId")
-        let store = ProviderConfigStore.shared
-        guard var group = store.group(for: id) else {
-            throw DebugRPCErr(-32602, "Unknown groupId: \(id)")
-        }
-        if let name = params["name"] as? String {
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { throw DebugRPCErr(-32602, "name must be non-empty") }
-            group.name = trimmed
-        }
-        if let memberIds = params["memberEntryIds"] as? [String] {
-            group.memberEntryIds = memberIds.filter { store.entry(for: $0) != nil }
-        }
-        if let s = parseRoutingStrategy(params["strategy"]) { group.strategy = s }
-        if let fs = parseFallbackStrategy(params["fallbackStrategy"]) { group.fallbackStrategy = fs }
-        if params.keys.contains("defaultThinkingLevel") {
-            group.defaultThinkingLevel = parseThinkingLevel(params["defaultThinkingLevel"])
-        }
-        if params.keys.contains("contextLimitTokens") {
-            group.contextLimitTokens = params["contextLimitTokens"] as? Int
-        }
-        store.updateGroup(group, orderReason: "debug-rpc")
-        return ["group": groupDict(group, store: store, includeMembers: true)]
-    }
-
-    static func groupsDelete(params: [String: Any]) throws -> [String: Any] {
-        let id = try require(params["groupId"] as? String, "groupId")
-        let confirm = (params["confirm"] as? Bool) ?? false
-        guard confirm else { throw DebugRPCErr(-32602, "confirm=true required") }
-        let store = ProviderConfigStore.shared
-        guard store.group(for: id) != nil else {
-            throw DebugRPCErr(-32602, "Unknown groupId: \(id)")
-        }
-        let wasDefault = store.config.defaultPrimaryGroupId == id
-        let affected = store.config.sessionBindings.values.filter { binding in
-            if case .group(let gid, _) = binding.primarySource { return gid == id }
-            return false
-        }.count
-        store.removeGroup(id)
-        return [
-            "groupId": id,
-            "deleted": true,
-            "wasDefault": wasDefault,
-            "affectedSessionBindings": affected,
-        ]
-    }
-
-    static func groupsSetDefault(params: [String: Any]) throws -> [String: Any] {
-        let store = ProviderConfigStore.shared
-        guard params.keys.contains("groupId") else {
-            throw DebugRPCErr(-32602, "Missing required param: groupId (pass null to clear)")
-        }
-        if let id = params["groupId"] as? String {
-            guard store.group(for: id) != nil else {
-                throw DebugRPCErr(-32602, "Unknown groupId: \(id)")
-            }
-            store.defaultPrimaryGroupId = id
-        } else {
-            // Explicit null → clear
-            store.defaultPrimaryGroupId = nil
-        }
-        return ["defaultGroupId": store.defaultPrimaryGroupId ?? NSNull()]
-    }
-
-    static func groupsSetAgentLoop(params: [String: Any]) throws -> [String: Any] {
-        let id = try require(params["groupId"] as? String, "groupId")
-        let inLoop = try require(params["inLoop"] as? Bool, "inLoop")
-        let store = ProviderConfigStore.shared
-        guard store.group(for: id) != nil else {
-            throw DebugRPCErr(-32602, "Unknown groupId: \(id)")
-        }
-        if inLoop {
-            store.addAgentLoopGroup(id)
-        } else {
-            store.removeAgentLoopGroup(id)
-        }
-        return [
-            "groupId": id,
-            "inLoop": store.config.agentLoopGroupIds.contains(id),
-        ]
-    }
-
-    private static func groupDict(_ group: ModelGroup, store: ProviderConfigStore, includeMembers: Bool) -> [String: Any] {
-        var dict: [String: Any] = [
-            "id": group.id,
-            "name": group.name,
-            "strategy": group.strategy.rawValue,
-            "fallbackStrategy": group.fallbackStrategy.rawValue,
-            "memberEntryIds": group.memberEntryIds,
-            "isDefault": store.config.defaultPrimaryGroupId == group.id,
-            "inAgentLoop": store.config.agentLoopGroupIds.contains(group.id),
-            "defaultThinkingLevel": group.defaultThinkingLevel?.rawValue ?? NSNull(),
-            "contextLimitTokens": group.contextLimitTokens ?? NSNull(),
-        ]
-        if includeMembers {
-            let members: [[String: Any]] = group.memberEntryIds.compactMap { eid in
-                guard let entry = store.entry(for: eid) else { return nil }
-                let inst = store.instance(for: entry.providerInstanceId)
-                return [
-                    "entryId": entry.id,
-                    "modelId": entry.model.id,
-                    "displayName": entry.model.displayName,
-                    "providerLabel": inst?.label ?? "",
-                ]
-            }
-            dict["members"] = members
-        }
-        return dict
-    }
-
-    private static func parseRoutingStrategy(_ raw: Any?) -> RoutingStrategy? {
-        guard let s = raw as? String else { return nil }
-        return RoutingStrategy(rawValue: s)
-    }
-    private static func parseFallbackStrategy(_ raw: Any?) -> FallbackStrategy? {
-        guard let s = raw as? String else { return nil }
-        return FallbackStrategy(rawValue: s)
-    }
     private static func parseThinkingLevel(_ raw: Any?) -> ThinkingLevel? {
         guard let s = raw as? String else { return nil }
         return ThinkingLevel(rawValue: s)

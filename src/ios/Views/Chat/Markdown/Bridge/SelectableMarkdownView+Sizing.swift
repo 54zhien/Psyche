@@ -60,7 +60,16 @@ extension SelectableMarkdownView {
             }
         }
         #endif
-        let width = proposal.width ?? UIScreen.main.bounds.width
+        var width = proposal.width ?? UIScreen.main.bounds.width
+        if fitBubbleWidth, width.isFinite, width > 1, markdown.utf8.count < 4096 {
+            let text = cachedAttributedString ?? uiView.textStorage
+            if text.length > 0, !text.string.contains("\u{fffc}"), !markdown.contains("```") {
+                let bounds = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                               options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+                // Keep the proposal as a limit, including for long links and code.
+                if bounds.width > 0 { width = min(width, ceil(bounds.width) + 1) }
+            }
+        }
         // [T-table-layout-true-width] With no proposed width this measures at the
         // screen width, and once the view is laid out a proposal that differs
         // from its bounds is SwiftUI's outer-width probe ([JitterFix]). Neither

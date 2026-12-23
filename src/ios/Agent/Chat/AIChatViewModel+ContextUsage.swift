@@ -183,7 +183,6 @@ extension AIChatViewModel {
             return checkBindingSupportsReasoning(binding, store: store)
         }
 
-        // No session yet — resolve from default group
         if let entry = resolveCurrentEntry() {
             return Self.entryAllowsReasoning(entry, store: store)
         }
@@ -247,34 +246,15 @@ extension AIChatViewModel {
     }
 
     private func checkBindingSupportsReasoning(_ binding: SessionModelBinding, store: ProviderConfigStore) -> Bool {
-        switch binding.primarySource {
-        case .directEntry(let id, _):
-            guard let entry = store.entry(for: id) else { return false }
-            return Self.entryAllowsReasoning(entry, store: store)
-        case .group(let groupId, let resolvedId):
-            // Check resolved model first
-            if let entry = store.entry(for: resolvedId),
-               Self.entryAllowsReasoning(entry, store: store) {
-                return true
-            }
-            // Check any model in the group
-            guard let group = store.group(for: groupId) else { return false }
-            return group.memberEntryIds.contains { memberId in
-                guard let entry = store.entry(for: memberId) else { return false }
-                return Self.entryAllowsReasoning(entry, store: store)
-            }
-        }
+        guard let entry = store.entry(for: binding.primarySource.preferredReference) else { return false }
+        return Self.entryAllowsReasoning(entry, store: store)
     }
 
     /// Max output tokens of the current model (from models.dev).
     var currentModelMaxOutputTokens: Int? {
         guard let sid = sessionId,
               let binding = ProviderConfigStore.shared.binding(for: sid) else { return nil }
-        let entryId: String? = switch binding.primarySource {
-        case .directEntry(let id, _): id
-        case .group(_, let resolvedId): resolvedId
-        }
-        guard let entryId, let entry = ProviderConfigStore.shared.entry(for: entryId) else { return nil }
+        guard let entry = ProviderConfigStore.shared.entry(for: binding.primarySource.preferredReference) else { return nil }
         return entry.model.maxOutputTokens
     }
 
@@ -282,24 +262,7 @@ extension AIChatViewModel {
     var currentModelThinkingInfo: (supported: Bool, enabled: Bool, level: String)? {
         guard let sid = sessionId,
               let binding = ProviderConfigStore.shared.binding(for: sid) else { return nil }
-        // Resolve entry: for groups, try resolved first, fallback to first member
-        let entryId: String? = switch binding.primarySource {
-        case .directEntry(let id, _): id
-        case .group(_, let resolvedId): resolvedId
-        }
-        guard let entryId else { return nil }
-        // If resolved entry is gone (stale UUID), try first group member
-        let entry: ModelEntry?
-        if let e = ProviderConfigStore.shared.entry(for: entryId) {
-            entry = e
-        } else if case .group(let gid, _) = binding.primarySource,
-                  let group = ProviderConfigStore.shared.group(for: gid),
-                  let firstId = group.memberEntryIds.first {
-            entry = ProviderConfigStore.shared.entry(for: firstId)
-        } else {
-            entry = nil
-        }
-        guard let entry,
+        guard let entry = ProviderConfigStore.shared.entry(for: binding.primarySource.preferredReference),
               let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId) else { return nil }
         let model = entry.model
         // Use the same allow-rule as `currentModelSupportsReasoning` so the

@@ -19,6 +19,16 @@ final class StreamingHangLogger {
 
     static let shared = StreamingHangLogger()
 
+    // Stack-based hang reports stay available in production. Capturing text
+    // and traversing all application windows are opt-in development tools.
+    private static let inspectContent: Bool = {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "debug.inspectStreamingContent")
+        #else
+        return false
+        #endif
+    }()
+
     private let logger = AppLogger(category: "HangDetector")
     private let queue = DispatchQueue(label: "com.psyche.app.StreamingHangLogger")
     private var refCount: Int = 0
@@ -157,7 +167,7 @@ final class StreamingHangLogger {
                 LoggingManager.shared.writeRawLine(category: "HangDetector", level: "INFO", message: "[StreamHang] start reason=\(reason) started=\(started) thresholdMs=\(HangDetector.thresholdMs)")
                 LoggingManager.shared.flush()
                 self.startFlushTimerLocked()
-                self.startInventoryTimerLocked()
+                if Self.inspectContent { self.startInventoryTimerLocked() }
             }
         }
     }
@@ -316,6 +326,7 @@ final class StreamingHangLogger {
         text: String,
         finalFlush: Bool
     ) {
+        guard Self.inspectContent else { return }
         // Snapshot the tail on the caller (main) so we don't retain the full
         // attributed text reference across the dispatch hop.
         let totalLen = text.count
@@ -355,6 +366,7 @@ final class StreamingHangLogger {
     /// fires we can reproduce it from the log. Bounded by `assignedBufferCap`
     /// entries so memory stays small even under stream bursts.
     func recordAssignedText(messageId: UUID?, markdown: String, attrLen: Int, path: String) {
+        guard Self.inspectContent else { return }
         let mShort = messageId.map { String($0.uuidString.prefix(8)) } ?? "—"
         let now = Date().timeIntervalSince1970
         queue.async {

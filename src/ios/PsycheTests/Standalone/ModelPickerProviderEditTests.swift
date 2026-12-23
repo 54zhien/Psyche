@@ -98,19 +98,11 @@ check("long provider names truncate to one line instead of squeezing the buttons
       && header.contains(".fixedSize()"))
 // [T-picker-provider-edit-text] A text "Edit" link styled like the Model
 // Groups header's, not an icon.
-let groupsEdit: String = {
-    guard let a = picker.range(of: "Text(\"Model Groups\")"),
-          let b = picker.range(of: "} footer: {", range: a.upperBound..<picker.endIndex) else { return "" }
-    return String(picker[a.lowerBound..<b.lowerBound])
-}()
 let providerEdit: String = {
     guard let a = header.range(of: "editingProvider = target"),
           let b = header.range(of: ".accessibilityLabel(", range: a.upperBound..<header.endIndex) else { return "" }
     return String(header[a.lowerBound..<b.lowerBound])
 }()
-check("the Model Groups edit link is still caption text, tint, plain",
-      groupsEdit.contains("Text(\"Edit\")\n                                .font(.caption)\n                                .textCase(nil)")
-      && groupsEdit.contains(".buttonStyle(.plain)\n                        .foregroundStyle(.tint)"))
 check("the provider edit entry uses the same text, font, case, style and tint",
       providerEdit.contains("Text(\"Edit\")\n                            .font(.caption)\n                            .textCase(nil)")
       && providerEdit.contains(".buttonStyle(.plain)\n                    .foregroundStyle(.tint)"))

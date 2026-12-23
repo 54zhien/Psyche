@@ -87,6 +87,7 @@ import UIKit
 /// SwiftUI wrapper for the UITextView-based selectable Markdown renderer.
 struct SelectableMarkdownView: UIViewRepresentable {
     let markdown: String
+    var fitBubbleWidth = false
     var cachedContent: MarkdownContent?
     var cachedAttributedString: NSAttributedString?
     /// Optional owning assistant message id. When set, inline image tap

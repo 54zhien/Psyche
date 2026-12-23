@@ -85,25 +85,23 @@ enum BotSQLitePersistenceChecks {
 
     @discardableResult
     static func upsertBot(_ bot: BotProfile, into db: OpaquePointer?) -> Bool {
-        let executionTargetJSON = encodeJSON(bot.executionTarget) ?? "{\"kind\":\"localIOS\"}"
         let toolPolicyJSON = encodeJSON(bot.toolPolicy)
             ?? "{\"shellEnabled\":true,\"browserEnabled\":true,\"memoryEnabled\":true,\"subAgentsEnabled\":true}"
         let sql = """
             INSERT INTO bots (
-                id, name, accent_hex, role_summary, is_main, is_private,
-                pinned_at, execution_target_json, model_group_id,
+                id, name, flat_color, role_summary, is_main, is_private,
+                pinned_at, flat_shape,
                 model_id_override, thinking_level_override, tool_policy_json,
                 active_session_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
-                accent_hex = excluded.accent_hex,
+                flat_color = excluded.flat_color,
                 role_summary = excluded.role_summary,
                 is_main = excluded.is_main,
                 is_private = excluded.is_private,
                 pinned_at = excluded.pinned_at,
-                execution_target_json = excluded.execution_target_json,
-                model_group_id = excluded.model_group_id,
+                flat_shape = excluded.flat_shape,
                 model_id_override = excluded.model_id_override,
                 thinking_level_override = excluded.thinking_level_override,
                 tool_policy_json = excluded.tool_policy_json,
@@ -115,7 +113,7 @@ enum BotSQLitePersistenceChecks {
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             bindText(stmt, index: 1, value: bot.id)
             bindText(stmt, index: 2, value: bot.name)
-            bindOptionalText(stmt, index: 3, value: bot.accentHex)
+            bindOptionalText(stmt, index: 3, value: bot.flatColor)
             bindText(stmt, index: 4, value: bot.roleSummary)
             sqlite3_bind_int(stmt, 5, bot.isMain ? 1 : 0)
             sqlite3_bind_int(stmt, 6, bot.isPrivate ? 1 : 0)
@@ -124,14 +122,13 @@ enum BotSQLitePersistenceChecks {
             } else {
                 sqlite3_bind_null(stmt, 7)
             }
-            bindText(stmt, index: 8, value: executionTargetJSON)
-            bindOptionalText(stmt, index: 9, value: bot.modelGroupId)
-            bindOptionalText(stmt, index: 10, value: bot.modelIdOverride)
-            bindOptionalText(stmt, index: 11, value: bot.thinkingLevelOverrideRaw)
-            bindText(stmt, index: 12, value: toolPolicyJSON)
-            bindOptionalText(stmt, index: 13, value: bot.activeSessionId)
-            sqlite3_bind_double(stmt, 14, bot.createdAt.timeIntervalSince1970)
-            sqlite3_bind_double(stmt, 15, bot.updatedAt.timeIntervalSince1970)
+            bindText(stmt, index: 8, value: bot.flatShape.rawValue)
+            bindOptionalText(stmt, index: 9, value: bot.modelIdOverride)
+            bindOptionalText(stmt, index: 10, value: bot.thinkingLevelOverrideRaw)
+            bindText(stmt, index: 11, value: toolPolicyJSON)
+            bindOptionalText(stmt, index: 12, value: bot.activeSessionId)
+            sqlite3_bind_double(stmt, 13, bot.createdAt.timeIntervalSince1970)
+            sqlite3_bind_double(stmt, 14, bot.updatedAt.timeIntervalSince1970)
             succeeded = sqlite3_step(stmt) == SQLITE_DONE
         }
         sqlite3_finalize(stmt)
@@ -140,8 +137,8 @@ enum BotSQLitePersistenceChecks {
 
     static func listBots(from db: OpaquePointer?) -> [BotProfile] {
         let sql = """
-            SELECT id, name, accent_hex, role_summary, is_main, is_private,
-                   pinned_at, execution_target_json, model_group_id,
+            SELECT id, name, flat_color, role_summary, is_main, is_private,
+                   pinned_at, flat_shape,
                    model_id_override, thinking_level_override, tool_policy_json,
                    active_session_id, created_at, updated_at
             FROM bots
@@ -153,26 +150,24 @@ enum BotSQLitePersistenceChecks {
             while sqlite3_step(stmt) == SQLITE_ROW {
                 let id = colText(stmt, 0)
                 guard !id.isEmpty else { continue }
-                let executionTarget = decodeJSON(BotExecutionTarget.self, from: colText(stmt, 7)) ?? .localIOS
-                let toolPolicy = decodeJSON(BotToolPolicy.self, from: colText(stmt, 11)) ?? .default
+                let toolPolicy = decodeJSON(BotToolPolicy.self, from: colText(stmt, 10)) ?? .default
                 let pinnedAt: Date? = sqlite3_column_type(stmt, 6) != SQLITE_NULL
                     ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)) : nil
                 bots.append(BotProfile(
                     id: id,
                     name: colText(stmt, 1),
-                    accentHex: colTextOpt(stmt, 2),
+                    flatColor: colTextOpt(stmt, 2),
                     roleSummary: colText(stmt, 3),
                     isMain: sqlite3_column_int(stmt, 4) != 0,
                     isPrivate: sqlite3_column_int(stmt, 5) != 0,
                     pinnedAt: pinnedAt,
-                    executionTarget: executionTarget,
-                    modelGroupId: colTextOpt(stmt, 8),
-                    modelIdOverride: colTextOpt(stmt, 9),
-                    thinkingLevelOverrideRaw: colTextOpt(stmt, 10),
+                    flatShape: BotAvatarShape(rawValue: colText(stmt, 7)) ?? .ghost,
+                    modelIdOverride: colTextOpt(stmt, 8),
+                    thinkingLevelOverrideRaw: colTextOpt(stmt, 9),
                     toolPolicy: toolPolicy,
-                    activeSessionId: colTextOpt(stmt, 12),
-                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13)),
-                    updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14))
+                    activeSessionId: colTextOpt(stmt, 11),
+                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 12)),
+                    updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13))
                 ))
             }
         } else {
@@ -197,13 +192,12 @@ enum BotSQLitePersistenceChecks {
             CREATE TABLE IF NOT EXISTS bots (
                 id                      TEXT PRIMARY KEY,
                 name                    TEXT NOT NULL,
-                accent_hex              TEXT,
+                flat_color              TEXT,
                 role_summary            TEXT NOT NULL DEFAULT '',
                 is_main                 INTEGER NOT NULL DEFAULT 0,
                 is_private              INTEGER NOT NULL DEFAULT 0,
                 pinned_at               REAL,
-                execution_target_json   TEXT NOT NULL,
-                model_group_id          TEXT,
+                flat_shape TEXT NOT NULL,
                 model_id_override       TEXT,
                 thinking_level_override TEXT,
                 tool_policy_json        TEXT NOT NULL,
@@ -222,7 +216,6 @@ enum BotSQLitePersistenceChecks {
             roleSummary: "Main assistant & coordinator",
             isMain: true,
             isPrivate: false,
-            executionTarget: .localIOS,
             toolPolicy: .default,
             createdAt: Date(timeIntervalSince1970: baseTime),
             updatedAt: Date(timeIntervalSince1970: baseTime + 10)
@@ -240,12 +233,12 @@ enum BotSQLitePersistenceChecks {
         let regularBot = BotProfile(
             id: regularId,
             name: "代码助手",
-            accentHex: "#7C5CFF",
+            flatColor: "#7C5CFF",
             roleSummary: "Swift & Rust coding helper",
             isMain: false,
             isPrivate: false,
-            executionTarget: .localIOS,
-            modelGroupId: "grp-\(UUID().uuidString.prefix(8))",
+            flatShape: .squircle,
+            modelIdOverride: "provider/model",
             thinkingLevelOverrideRaw: "high",
             toolPolicy: regularPolicy,
             createdAt: Date(timeIntervalSince1970: baseTime + 1),
@@ -260,14 +253,12 @@ enum BotSQLitePersistenceChecks {
             isMain: false,
             isPrivate: false,
             pinnedAt: Date(timeIntervalSince1970: baseTime + 50),
-            executionTarget: .localIOS,
             toolPolicy: .default,
             createdAt: Date(timeIntervalSince1970: baseTime + 2),
             updatedAt: Date(timeIntervalSince1970: baseTime + 20)
         )
 
         let privateId = UUID().uuidString
-        let privateTarget = BotExecutionTarget.remoteHost(hostId: "host-\(UUID().uuidString.prefix(8))", agentKind: "opencode")
         let privatePolicy = BotToolPolicy(
             shellEnabled: false,
             browserEnabled: false,
@@ -282,7 +273,7 @@ enum BotSQLitePersistenceChecks {
             roleSummary: "Isolated private bot",
             isMain: false,
             isPrivate: true,
-            executionTarget: privateTarget,
+            flatShape: .hexagon,
             modelIdOverride: "claude-sonnet",
             toolPolicy: privatePolicy,
             activeSessionId: "sess-\(UUID().uuidString.prefix(8))",
@@ -310,15 +301,17 @@ enum BotSQLitePersistenceChecks {
                    "Ordering is [Main, Pinned, newest non-pinned, oldest non-pinned]")
             expect(loaded[0].isMain && !loaded[0].isPrivate, "Main Bot flags round-tripped")
             expect(loaded[1].isPinned && loaded[1].id == pinnedId, "Pinned Bot round-tripped")
-            expect(loaded[2].isPrivate && loaded[2].executionTarget == privateTarget && loaded[2].toolPolicy == privatePolicy,
-                   "Private Bot isPrivate, executionTarget, and toolPolicy JSON round-tripped")
-            expect(loaded[3].name == "代码助手" && loaded[3].toolPolicy == regularPolicy && loaded[3].executionTarget == .localIOS,
-                   "Chinese name, emoji icon, and custom toolPolicy JSON round-tripped")
+            expect(loaded[2].isPrivate && loaded[2].flatShape == .hexagon && loaded[2].toolPolicy == privatePolicy,
+                   "Private Bot isPrivate, flatShape, and toolPolicy JSON round-tripped")
+            expect(loaded[3].name == "代码助手" && loaded[3].toolPolicy == regularPolicy &&
+                   loaded[3].flatShape == .squircle && loaded[3].flatColor == "#7C5CFF" &&
+                   loaded[3].modelIdOverride == "provider/model",
+                   "Chinese name, avatar, model, and custom toolPolicy round-tripped")
         }
 
         expect(exec(reopened, """
-            INSERT INTO bots (id, name, role_summary, is_main, is_private, execution_target_json, tool_policy_json, created_at, updated_at)
-            VALUES ('', 'broken-empty', '', 0, 0, '{"kind":"localIOS"}', '{}', 1, 1)
+            INSERT INTO bots (id, name, role_summary, is_main, is_private, flat_shape, tool_policy_json, created_at, updated_at)
+            VALUES ('', 'broken-empty', '', 0, 0, 'circle', '{}', 1, 1)
             """), "Inserted empty-id row for purge check")
         expect(exec(reopened, "DELETE FROM bots WHERE id IS NULL OR TRIM(id) = ''"),
                "purgeUnusableBotRows SQL succeeded")

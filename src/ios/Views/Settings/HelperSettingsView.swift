@@ -30,7 +30,7 @@ struct HelperSettingsView: View {
         PsycheSettingsScrollPage {
             if showsRunActivity { SubAgentRunActivitySection() }
             PsycheSettingsNovaSection(
-                footer: "Delegate self-contained sub-tasks to a sub agent that works in its own hidden session and reports back. The same tool also lets the assistant check on or stop what it started. Several agents can run at once, so a large fan-out uses correspondingly more of your quota. On by default; when off, it is not offered to the model at all."
+                footer: "Sub agents work independently and use additional quota."
             ) {
                 Toggle(isOn: $agentsEnabled) {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
@@ -64,7 +64,7 @@ struct HelperSettingsView: View {
     private var rosterSection: some View {
         PsycheSettingsNovaSection(
             "Sub Agents",
-            footer: "The assistant picks a sub agent by its description, so write the description as “when to use this”. Order is the order it sees them in."
+            footer: "Describe when the assistant should use each sub agent."
         ) {
             ForEach(roster) { definition in
                 if definition.id != roster.first?.id {
@@ -148,7 +148,7 @@ struct HelperSettingsView: View {
     }
 
     private func modelLabel(_ def: SubAgentDefinition) -> String {
-        if let gid = def.modelGroupId, let g = ProviderConfigStore.shared.group(for: gid) { return g.name }
+        if let entry = ProviderConfigStore.shared.availableEntry(def.modelEntryId) { return entry.model.displayName }
         return AppLocalized("Auto")
     }
 
@@ -207,15 +207,12 @@ struct SubAgentEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SubAgentStore.shared
-    /// [T-subagent-own-store] The model-group picker reads provider
-    /// configuration, which is a different store from the roster. Observed so
-    /// the picker refreshes when groups change.
     @ObservedObject private var providerStore = ProviderConfigStore.shared
 
     @State private var name = ""
     @State private var descriptionText = ""
     @State private var instructions = ""
-    @State private var modelGroupId: String?
+    @State private var modelEntryId: String?
     @State private var thinkingOverride: ThinkingLevel?
     @State private var didSeed = false
 
@@ -265,7 +262,7 @@ struct SubAgentEditorView: View {
                 }
 
                 if isBuiltIn {
-                    PsycheSettingsNovaSection("Description", footer: "The built-in sub agent's name and description are fixed. You can still change its model and instructions.") {
+                    PsycheSettingsNovaSection("Description") {
                         Text(existing?.displayDescription ?? descriptionText)
                             .foregroundStyle(PsycheColors.textSecondary)
                             .settingsNovaControlRow()
@@ -290,15 +287,15 @@ struct SubAgentEditorView: View {
                         .settingsNovaFooter()
                 }
 
-                PsycheSettingsNovaSection("Model", footer: "Auto lets the assistant choose per task: the same model as the conversation, your Default group for hard reasoning, or your light group for simple well-defined work. Pick a specific Model Group instead to run this sub agent on it every time.") {
+            PsycheSettingsNovaSection("Model", footer: "Auto lets the assistant choose a model for each task.") {
                     HStack {
                         Text(AppLocalized("Model"))
                             .foregroundStyle(PsycheColors.textPrimary)
                         Spacer(minLength: PsycheSpacing.sm)
-                        Picker(AppLocalized("Model"), selection: $modelGroupId) {
+                        Picker(AppLocalized("Model"), selection: $modelEntryId) {
                             Text(AppLocalized("Auto")).tag(String?.none)
-                            ForEach(providerStore.config.modelGroups) { group in
-                                Text(group.name).tag(String?.some(group.id))
+                        ForEach(providerStore.chatEntries) { entry in
+                            Text(entry.model.displayName).tag(String?.some(entry.id))
                             }
                         }
                         .labelsHidden()
@@ -308,10 +305,7 @@ struct SubAgentEditorView: View {
                     .settingsNovaControlRow()
                 }
 
-                // [T-subagent-thinking-override] Same shape as a Model Group's
-                // own Session Defaults section: a toggle for "set one at all",
-                // and an intensity picker once it is on.
-                PsycheSettingsNovaSection("Reasoning", footer: thinkingOverride == nil ? "Off: runs use the reasoning level of the Model Group above, or of the conversation that delegated when the model is Auto." : "Every run of this sub agent uses this level, overriding the Model Group's own default. Models that cannot reason this hard are clamped to their own ceiling.") {
+            PsycheSettingsNovaSection("Reasoning") {
                     Toggle(isOn: Binding(
                         get: { thinkingOverride != nil },
                         set: { thinkingOverride = $0 ? (thinkingOverride ?? .medium) : nil }
@@ -326,10 +320,6 @@ struct SubAgentEditorView: View {
                         let levels = overrideThinkingLevels
                         Picker(AppLocalized("Intensity"), selection: Binding(
                             get: {
-                                // Same snap-to-offered-tier rule the group
-                                // picker uses: a segmented picker whose
-                                // selection matches no tag renders with nothing
-                                // highlighted.
                                 let current = thinkingOverride ?? .medium
                                 if levels.contains(current) { return current }
                                 return levels.last(where: { $0 <= current })
@@ -350,34 +340,17 @@ struct SubAgentEditorView: View {
                     dismiss()
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle(existing == nil ? AppLocalized("New Sub Agent") : AppLocalized("Edit Sub Agent"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear(perform: seed)
         }
     }
 
-    /// [T-subagent-thinking-override] Tiers the intensity picker offers.
-    ///
-    /// With a group pinned these are the group's own — derived the same way
-    /// `ModelGroupDetailView` does, as the UNION of what its reasoning-capable
-    /// members support, so the list matches what the user sees there. On Auto
-    /// there is no group to ask (the model picks one per task), so every tier
-    /// is offered; the request path clamps per model anyway
-    /// (`min(level, model.catalogMaxThinkingLevel)`).
     private var overrideThinkingLevels: [ThinkingLevel] {
         let store = ProviderConfigStore.shared
-        guard let gid = modelGroupId, let group = store.group(for: gid) else {
-            return ThinkingLevel.allCases.filter { $0 != .off }
-        }
-        let entries = group.memberEntryIds.compactMap { store.entry(for: $0) }
-            .filter { $0.effectiveMaxThinkingLevel != .off }
-        let ceiling = entries.map(\.effectiveMaxThinkingLevel).max() ?? .xhigh
-        let union = Set(entries.flatMap { $0.selectableThinkingLevels })
-        guard !union.isEmpty else {
-            return ThinkingLevel.allCases.filter { $0 != .off && $0 <= ceiling }
-        }
-        return union.filter { $0 <= ceiling }.sorted()
+        return store.availableEntry(modelEntryId)?.selectableThinkingLevels
+            ?? ThinkingLevel.allCases.filter { $0 != .off }
     }
 
     private func counter(_ count: Int, _ limit: Int) -> some View {
@@ -398,7 +371,7 @@ struct SubAgentEditorView: View {
         name = existing.name
         descriptionText = existing.description
         instructions = existing.instructions
-        modelGroupId = existing.modelGroupId
+        modelEntryId = existing.modelEntryId
         thinkingOverride = existing.thinkingLevelOverride
     }
 
@@ -412,7 +385,7 @@ struct SubAgentEditorView: View {
                 .prefix(SubAgentLimits.descriptionMaxLength)),
             instructions: String(instructions.trimmingCharacters(in: .whitespacesAndNewlines)
                 .prefix(SubAgentLimits.instructionsMaxLength)),
-            modelGroupId: modelGroupId,
+            modelEntryId: modelEntryId,
             thinkingLevelOverride: thinkingOverride,
             isBuiltIn: isBuiltIn,
             sortOrder: existing?.sortOrder ?? 0

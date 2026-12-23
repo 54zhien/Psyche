@@ -3,20 +3,6 @@ import UIKit
 
 private let logger = AppLogger(category: "AIChatVM")
 
-// MARK: - Stream Stall Timeout
-//
-// [T-ios-stream-stall-no-retry] The stall watchdog used to throw a PRIVATE
-// `StreamStallError` struct here. That type was invisible to the agent loop's
-// `catch let streamError as LLMError where streamError.isRetryable` gate, so a
-// mid-stream stall skipped the entire existing recovery pipeline (uncommitted-
-// tail cleanup → immediate same-model re-dispatch → group fallback on a second
-// failure) and killed the loop outright. Field case 2026-08-18 22:11: upstream
-// emitted a tool_use header + 2 bytes of arguments, went silent for exactly
-// 120.0s, and the task died with no retry — while the request would almost
-// certainly have succeeded on a re-send (and hit the prompt cache doing it).
-// The watchdog now throws `LLMError.transientError`, which walks straight into
-// that pipeline. Net behavior: one immediate retry on the same model; a second
-// stall falls back to the next model in the group; turn budget untouched.
 
 private final class StreamIteratorBox<T: Sendable>: @unchecked Sendable {
     private var iterator: AsyncThrowingStream<T, Error>.AsyncIterator
@@ -205,8 +191,6 @@ extension AIChatViewModel {
         /// for in-memory multi-turn replay. See `ReasoningEcho` for cross-model
         /// isolation rules.
         var reasoningEcho: ReasoningEcho? = nil
-        /// Accumulated thinking text for UI display.
-        var thinkingText: String = ""
         /// True when the stream was cut short by an error (network drop, timeout, etc.).
         /// tool_use entries collected so far may have incomplete inputs (partialJson truncated).
         var isStreamInterrupted: Bool = false
@@ -358,23 +342,54 @@ extension AIChatViewModel {
         units.append(s)
     }
 
-    /// Process SSE stream events on a background thread, dispatching batched UI updates to MainActor.
-    /// This keeps CFNetwork HTTP/2 HPACK decoding and JSON parsing off the main thread.
-    nonisolated func processStreamEvents(
+    /// The stream iterator and its existing watchdog race in one task group.
+    /// Superseding an unanswered request also cancels a blocked iterator when
+    /// the provider has not sent a first byte. Never interrupt a tool or text.
+    private struct FollowUpReceived: Error {}
+
+    func receiveConversationStream(
         stream: AsyncThrowingStream<AgentStreamEvent, Error>,
         msgIdx: Int,
         provider: any AgentProvider
+    ) async throws -> StreamResult? {
+        let gate = StreamStallWatchdog()
+        let replaceable = messages.indices.contains(msgIdx) && messages[msgIdx].isUnanswered
+        if replaceable {
+            interruptUnansweredStream = { gate.fire(FollowUpReceived()) }
+            if conversationInputs.hasNewInput { interruptUnansweredStream?() }
+        }
+        defer { interruptUnansweredStream = nil }
+        do {
+            let result = try await processStreamEvents(stream: stream, msgIdx: msgIdx, provider: provider,
+                                                       stallWatchdog: gate, replaceable: replaceable)
+            try Task.checkCancellation()
+            if interruptUnansweredStream != nil && conversationInputs.hasNewInput { return nil }
+            return result
+        } catch {
+            try Task.checkCancellation()
+            if error is FollowUpReceived || (interruptUnansweredStream != nil && conversationInputs.hasNewInput) {
+                return nil
+            }
+            throw error
+        }
+    }
+
+    nonisolated private func processStreamEvents(
+        stream: AsyncThrowingStream<AgentStreamEvent, Error>,
+        msgIdx: Int,
+        provider: any AgentProvider,
+        stallWatchdog: StreamStallWatchdog,
+        replaceable: Bool
     ) async throws -> StreamResult {
+        var acceptingFollowUps = replaceable
         var result = StreamResult()
         var currentTextBlockIdx: Int? = nil
-        var currentThinkingBlockIdx: Int? = nil
         let speakEnabled = await MainActor.run { self.speakEnabled }
         await MainActor.run { VoiceLog.log("stream start: speakEnabled snapshot=\(self.speakEnabled)") }
 
         // Throttle timestamps (local to this stream processing call)
         var lastTextDeltaFlush: Date = .distantPast
         var lastTextDeltaFlushedLength: Int = 0
-        var lastThinkingDeltaFlush: Date = .distantPast
         var lastFileWriteStreamUpdate: Date = .distantPast
         var lastToolInputStreamUpdate: Date = .distantPast
         var lastToolInputScroll: Date = .distantPast
@@ -453,7 +468,6 @@ extension AIChatViewModel {
         // [T-stream-watchdog-single-timer] One watchdog per stream (see
         // StreamStallWatchdog): a 1s tick checks how long the loop has been
         // waiting for the next event and fires once that passes the timeout.
-        let stallWatchdog = StreamStallWatchdog()
         let stallTick = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -510,61 +524,37 @@ extension AIChatViewModel {
                 lastEventAt = now
             }
 
+            if acceptingFollowUps {
+                let startsOutput: Bool
+                switch event {
+                case .textDelta(let text): startsOutput = !text.isEmpty
+                case .contentBlockStart(.toolUse), .toolCallComplete: startsOutput = true
+                default: startsOutput = false
+                }
+                if startsOutput {
+                    try await MainActor.run {
+                        guard !conversationInputs.hasNewInput else { throw FollowUpReceived() }
+                        interruptUnansweredStream = nil
+                    }
+                    acceptingFollowUps = false
+                }
+            }
             switch event {
             case .contentBlockStart(let start):
-                // Model started producing output — clear the "thinking" indicator
-                await MainActor.run {
-                    guard msgIdx < messages.count else { return }
-                    if messages[msgIdx].isAwaitingModelResponse {
-                        messages[msgIdx].isAwaitingModelResponse = false
-                    }
-                }
                 switch start {
                 case .text:
-                    // Finalize thinking block content if it was streaming
-                    if let thinkIdx = currentThinkingBlockIdx, !result.thinkingText.isEmpty {
-                        await MainActor.run {
-                            guard msgIdx < messages.count,
-                                  thinkIdx < messages[msgIdx].blocks.count else { return }
-                            messages[msgIdx].blocks[thinkIdx].flushThinkingBuffer()
-                        }
-                        currentThinkingBlockIdx = nil
-                        result.thinkingText = ""
-                    }
-                    if currentTextBlockIdx == nil {
-                        let idx = await MainActor.run {
-                            guard msgIdx < messages.count else { return -1 }
-                            let blockCount = messages[msgIdx].blocks.count
-                            let prevBlockKind: String = blockCount > 0 ? "\(messages[msgIdx].blocks[blockCount - 1].kind)" : "none"
-                            messages[msgIdx].blocks.append(
-                                AssistantBlock(kind: .text, content: "")
-                            )
-                            logger.info("[TextDrift] New empty text block appended at idx=\(blockCount) prevBlockKind=\(prevBlockKind) totalBlocks=\(blockCount + 1)")
-                            if let sid = self.sessionId {
-                                SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "text", toolStatus: "streaming")
-                            }
-                            return messages[msgIdx].blocks.count - 1
-                        }
-                        guard idx >= 0 else { continue }
-                        currentTextBlockIdx = idx
-                    }
+                    // An empty content-block start is not a reply. Install the
+                    // first visible row and its first token in one update.
+                    continue
                 case .toolUse(let rawTuId, let name):
+                    await MainActor.run {
+                        if messages.indices.contains(msgIdx) { messages[msgIdx].isAwaitingModelResponse = false }
+                    }
                     // [T-dedupe-toolcallid] Rewrite duplicate id ASAP — the
                     // renamed value is what gets persisted to the
                     // AssistantBlock.toolUseId, which is the source of
                     // truth for the next request's tool_calls array.
                     let tuId = dedupeToolStartId(rawTuId)
-                    // Finalize any in-flight thinking block before the tool block appends,
-                    // so the next thinking segment (after this tool) opens its own block.
-                    if let thinkIdx = currentThinkingBlockIdx, !result.thinkingText.isEmpty {
-                        await MainActor.run {
-                            guard msgIdx < messages.count,
-                                  thinkIdx < messages[msgIdx].blocks.count else { return }
-                            messages[msgIdx].blocks[thinkIdx].flushThinkingBuffer()
-                        }
-                        currentThinkingBlockIdx = nil
-                        result.thinkingText = ""
-                    }
                     // Cache markdown on any preceding text block BEFORE appending the
                     // tool block. This prevents an expensive Markdown re-parse when
                     // the blocks array change triggers a full ForEach re-evaluation.
@@ -660,6 +650,18 @@ extension AIChatViewModel {
                 }
 
             case .textDelta(let text):
+                guard !text.isEmpty else { continue }
+                if currentTextBlockIdx == nil {
+                    currentTextBlockIdx = await MainActor.run { () -> Int? in
+                        guard messages.indices.contains(msgIdx) else { return nil }
+                        messages[msgIdx].isAwaitingModelResponse = false
+                        messages[msgIdx].blocks.append(AssistantBlock(kind: .text, content: text))
+                        if let sid = self.sessionId {
+                            SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "text", toolStatus: "streaming")
+                        }
+                        return messages[msgIdx].blocks.count - 1
+                    }
+                }
                 if let blockIdx = currentTextBlockIdx {
                     result.assistantText += text
 
@@ -1034,61 +1036,10 @@ extension AIChatViewModel {
                 result.assistantText = ""
                 result.spokenTextOffset = 0
 
-            case .thinkingDelta(let text):
-                // Each contiguous thinking segment becomes its own block, appended in
-                // arrival order so thinking interleaves naturally with text/tool blocks
-                // (matches how messages render after reload from RawMessage history).
-                if currentThinkingBlockIdx == nil {
-                    let idx = await MainActor.run { () -> Int in
-                        guard msgIdx < messages.count else { return -1 }
-                        messages[msgIdx].blocks.append(
-                            AssistantBlock(kind: .thinking, content: "")
-                        )
-                        // [T-bka-continued-card-status] So the Live Activity
-                        // and the continued-processing card say "thinking"
-                        // instead of the previous tool or reply.
-                        if let sid = self.sessionId {
-                            SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "thinking", toolStatus: "")
-                        }
-                        return messages[msgIdx].blocks.count - 1
-                    }
-                    guard idx >= 0 else { continue }
-                    currentThinkingBlockIdx = idx
-                    // Reset accumulator — each thinking block has its own text.
-                    result.thinkingText = ""
-                }
-                result.thinkingText += text
-                // Snapshot the block index once; both hops below are @Sendable
-                // closures and cannot read the local `var` directly.
-                let thinkingBlockIdxSnapshot = currentThinkingBlockIdx
-                // Append to the block's non-published buffer (O(1) for SwiftUI).
-                await MainActor.run {
-                    guard msgIdx < self.messages.count,
-                          let thinkIdx = thinkingBlockIdxSnapshot,
-                          thinkIdx < self.messages[msgIdx].blocks.count else { return }
-                    self.messages[msgIdx].blocks[thinkIdx].appendThinkingDelta(text)
-                }
-                // Throttled flush to @Published content — only fires
-                // objectWillChange when we actually push to `content`. The
-                // interval is ADAPTIVE [T-thinking-stream-jank]: it widens as
-                // the thinking grows (0.3s under 1K → 1.5s past 6K, see
-                // AssistantBlock.thinkingFlushTiers) so long thinking streams
-                // trigger proportionally fewer body re-evals + scrollTos in
-                // the expanded view. `.done` still force-flushes the tail.
-                let thinkNow = Date()
-                let flushInterval = AssistantBlock.thinkingFlushInterval(forLength: result.thinkingText.count)
-                if thinkNow.timeIntervalSince(lastThinkingDeltaFlush) >= flushInterval {
-                    lastThinkingDeltaFlush = thinkNow
-                    await MainActor.run {
-                        guard msgIdx < self.messages.count,
-                              let thinkIdx = thinkingBlockIdxSnapshot,
-                              thinkIdx < self.messages[msgIdx].blocks.count else { return }
-                        self.messages[msgIdx].blocks[thinkIdx].flushThinkingBuffer()
-                        // [T-ios-stream-publish-transition-gap]
-                        self.publishUnlessTransitioning()
-                        if self.isNearBottom { self.scrollToBottomSignal.send() }
-                    }
-                }
+            case .thinkingDelta:
+                // Private reasoning is not a transcript block. The provider's
+                // separate reasoningContent / reasoningEcho events still round-trip.
+                continue
 
             case .reasoningContent(let rc):
                 // Aggregate reasoning text for AgentMessage persistence /
@@ -1120,15 +1071,6 @@ extension AIChatViewModel {
                 await MainActor.run { self.noteResponseModel(reported) }
 
             case .done(let reason):
-                // Final flush of thinking block content
-                if let thinkIdx = currentThinkingBlockIdx, !result.thinkingText.isEmpty {
-                    let finalThinking = result.thinkingText
-                    await MainActor.run {
-                        guard msgIdx < messages.count,
-                              thinkIdx < messages[msgIdx].blocks.count else { return }
-                        messages[msgIdx].blocks[thinkIdx].content = finalThinking
-                    }
-                }
                 // [T-openai-done-overwrite] GH#263. First terminal reason wins
                 // over a later generic `.endTurn`. Providers emit `.done` once
                 // for the real finish reason and again at end-of-stream (OpenAI

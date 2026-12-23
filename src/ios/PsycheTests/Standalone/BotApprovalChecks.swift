@@ -1,12 +1,11 @@
 //
 //  BotApprovalChecks.swift
 //  Standalone Foundation-only checks for per-Bot approval policy, profile
-//  compatibility, and pause gates.
+//  compatibility.
 //
 //  Build/run alongside the model and policy files, for example:
 //  swiftc src/ios/Agent/Bots/BotModels.swift \
 //          src/ios/Agent/Bots/BotApprovalPolicy.swift \
-//          src/ios/Agent/Bots/BotPausePolicy.swift \
 //          src/ios/PsycheTests/Standalone/BotApprovalChecks.swift \
 //          -o /tmp/BotApprovalChecks && /tmp/BotApprovalChecks
 //
@@ -20,7 +19,6 @@ private struct LegacyBotProfileRecord: Encodable {
     let roleSummary: String
     let isMain: Bool
     let isPrivate: Bool
-    let executionTarget: BotExecutionTarget
     let toolPolicy: BotToolPolicy
     let createdAt: Date
     let updatedAt: Date
@@ -37,8 +35,7 @@ enum BotApprovalChecks {
             webSearch: true
         ),
         alwaysAllow: [String] = [],
-        toolsOff: [String] = [],
-        pausedAt: Date? = nil
+        toolsOff: [String] = []
     ) -> BotProfile {
         BotProfile(
             id: "check-bot",
@@ -47,8 +44,7 @@ enum BotApprovalChecks {
             approvalMode: mode,
             autoApproveRules: rules,
             alwaysAllow: alwaysAllow,
-            toolsOff: toolsOff,
-            pausedAt: pausedAt
+            toolsOff: toolsOff
         )
     }
 
@@ -64,7 +60,6 @@ enum BotApprovalChecks {
         do {
             try runProfileChecks(expect: expect)
             try runApprovalChecks(expect: expect)
-            runPauseChecks(expect: expect)
         } catch {
             print("FAIL: unexpected error \(error)")
             failures += 1
@@ -74,7 +69,7 @@ enum BotApprovalChecks {
             print("\(failures) Bot approval check(s) failed.")
             exit(1)
         }
-        print("Bot approval, profile, and pause checks passed.")
+        print("Bot approval and profile checks passed.")
     }
 
     // MARK: - Profile defaults and Codable compatibility
@@ -94,7 +89,6 @@ enum BotApprovalChecks {
         expect(defaults.autoApproveRules.webSearch, "web search safe rule is on by default")
         expect(defaults.alwaysAllow.isEmpty, "profile always-allow starts empty")
         expect(defaults.toolsOff.isEmpty, "profile tools-off starts empty")
-        expect(defaults.pausedAt == nil && !defaults.isPaused, "profile starts unpaused")
         expect(defaults.title.isEmpty, "profile title defaults empty")
         expect(defaults.description.isEmpty, "profile description defaults empty")
         expect(defaults.playbooks.isEmpty, "profile playbooks default empty")
@@ -110,7 +104,6 @@ enum BotApprovalChecks {
             roleSummary: "Old profile",
             isMain: false,
             isPrivate: true,
-            executionTarget: .localIOS,
             toolPolicy: .default,
             createdAt: Date(timeIntervalSince1970: 1_600_000_000),
             updatedAt: Date(timeIntervalSince1970: 1_600_000_100)
@@ -122,12 +115,10 @@ enum BotApprovalChecks {
         expect(decodedLegacy.autoApproveRules == .default, "legacy profile missing rules defaults safely")
         expect(decodedLegacy.alwaysAllow.isEmpty, "legacy profile missing alwaysAllow defaults empty")
         expect(decodedLegacy.toolsOff.isEmpty, "legacy profile missing toolsOff defaults empty")
-        expect(decodedLegacy.pausedAt == nil && !decodedLegacy.isPaused, "legacy profile missing pausedAt is unpaused")
         expect(decodedLegacy.title.isEmpty && decodedLegacy.description.isEmpty, "legacy profile missing metadata defaults empty")
         expect(decodedLegacy.playbooks.isEmpty && decodedLegacy.maxThreads == nil, "legacy profile missing metadata defaults nil/empty")
 
         // New fields survive an encode/decode round-trip and participate in equality.
-        let pauseDate = Date(timeIntervalSince1970: 1_700_000_000)
         let full = BotProfile(
             id: "roundtrip-bot",
             name: "Round Trip",
@@ -144,7 +135,6 @@ enum BotApprovalChecks {
             ),
             alwaysAllow: ["shell_execute", "mcp__*__read_*"],
             toolsOff: ["browser_use"],
-            pausedAt: pauseDate,
             title: "Subtitle",
             description: "Longer description",
             playbooks: ["Daily", "Ops"],
@@ -157,7 +147,6 @@ enum BotApprovalChecks {
         expect(roundTripped.autoApproveRules == full.autoApproveRules, "round-trip preserves autoApproveRules")
         expect(roundTripped.alwaysAllow == full.alwaysAllow, "round-trip preserves alwaysAllow")
         expect(roundTripped.toolsOff == full.toolsOff, "round-trip preserves toolsOff")
-        expect(roundTripped.pausedAt == pauseDate && roundTripped.isPaused, "round-trip preserves pause state")
         expect(roundTripped.title == "Subtitle" && roundTripped.description == "Longer description", "round-trip preserves metadata")
         expect(roundTripped.playbooks == ["Daily", "Ops"] && roundTripped.maxThreads == 3, "round-trip preserves playbooks/maxThreads")
 
@@ -520,64 +509,5 @@ enum BotApprovalChecks {
             BotApprovalPolicy.evaluate(toolName: "memory_get", args: [:], profile: askProfile) == .ask,
             "ask mode asks before memory_get"
         )
-    }
-
-    // MARK: - Pause policy
-
-    private static func runPauseChecks(expect: (Bool, String) -> Void) {
-        var profile = BotProfile(name: "Pause Check")
-        expect(!profile.isPaused && !BotPausePolicy.isPaused(profile), "new profile starts unpaused")
-        expect(BotPausePolicy.canAcceptMessage(profile) == .allowed, "unpaused accepts messages")
-        expect(BotPausePolicy.canFireRoutine(profile) == .allowed, "unpaused fires routines")
-        expect(BotPausePolicy.canStartHandoff(profile) == .allowed, "unpaused accepts handoffs")
-        expect(BotPausePolicy.canRunRoomMember(profile) == .allowed, "unpaused runs room member turns")
-        expect(BotPausePolicy.canServeAPI(profile) == .allowed, "unpaused serves API requests")
-        expect(BotPausePolicy.apiResponse(for: profile) == nil, "unpaused API has no held response")
-
-        let pauseDate = Date(timeIntervalSince1970: 1_700_000_000)
-        expect(BotPausePolicy.pause(&profile, at: pauseDate), "pause changes unpaused profile")
-        expect(profile.pausedAt == pauseDate && profile.isPaused, "pause stores timestamp")
-        expect(!BotPausePolicy.pause(&profile, at: pauseDate.addingTimeInterval(60)), "second pause is idempotent")
-        expect(profile.pausedAt == pauseDate, "second pause preserves original timestamp")
-
-        expect(BotPausePolicy.canFireRoutine(profile) == .skipped(.paused), "paused routine is skipped quietly")
-        expect(BotPausePolicy.canRunRoomMember(profile) == .skipped(.paused), "paused room member is skipped quietly")
-        expect(BotPausePolicy.canStartHandoff(profile) == .refused(.paused), "paused handoff is refused")
-        expect(BotPausePolicy.canAcceptMessage(profile) == .refused(.paused), "paused message is refused")
-        expect(BotPausePolicy.canServeAPI(profile) == .refused(.paused), "paused API request is refused")
-        expect(BotPausePolicy.canAcceptMessage(profile).reason == .paused, "refused message carries paused reason")
-        expect(
-            BotPausePolicy.refusalMessage(for: BotPausePolicy.canAcceptMessage(profile), gate: .message) == BotPausePolicy.pausedMessage,
-            "paused message includes guidance to resume"
-        )
-        expect(BotPausePolicy.pausedMessage.contains("paused") && BotPausePolicy.pausedMessage.contains("Resume"), "paused message explains state and resume")
-        expect(BotPausePolicy.refusalMessage(for: BotPausePolicy.canFireRoutine(profile), gate: .routine) == nil, "routine skip has no delivered refusal text")
-        expect(BotPausePolicy.refusalMessage(for: BotPausePolicy.canStartHandoff(profile), gate: .handoff) == BotPausePolicy.handoffRefusalMessage, "handoff refusal is told paused")
-
-        let apiResponse = BotPausePolicy.apiResponse(for: profile)
-        expect(apiResponse?.httpStatus == 409, "paused API returns 409")
-        expect(apiResponse?.code == "bot_held", "paused API returns bot_held code")
-        expect(apiResponse?.message == BotPausePolicy.pausedMessage, "paused API message explains pause")
-
-        expect(BotPausePolicy.shouldStopRunningWork(wasPaused: false, isPaused: true), "pausing stops running work immediately")
-        expect(!BotPausePolicy.shouldStopRunningWork(wasPaused: true, isPaused: true), "already-paused profile does not trigger another stop")
-        expect(!BotPausePolicy.shouldStopRunningWork(wasPaused: true, isPaused: false), "resuming does not stop work")
-        expect(
-            BotPausePolicy.pausedAt(afterSetting: true, existing: pauseDate, at: pauseDate.addingTimeInterval(5)) == pauseDate,
-            "pause toggle keeps existing pause date"
-        )
-        expect(
-            BotPausePolicy.pausedAt(afterSetting: true, existing: nil, at: pauseDate) == pauseDate,
-            "new pause uses supplied date"
-        )
-        expect(BotPausePolicy.pausedAt(afterSetting: false, existing: pauseDate) == nil, "resume toggle clears pause date")
-
-        expect(BotPausePolicy.resume(&profile), "resume changes paused profile")
-        expect(profile.pausedAt == nil && !profile.isPaused, "resume clears timestamp")
-        expect(!BotPausePolicy.resume(&profile), "second resume is idempotent")
-        expect(BotPausePolicy.canAcceptMessage(profile) == .allowed, "resumed profile accepts messages")
-        expect(BotPausePolicy.canFireRoutine(profile) == .allowed, "resumed profile fires routines")
-        expect(BotPausePolicy.canStartHandoff(profile) == .allowed, "resumed profile accepts handoffs")
-        expect(BotPausePolicy.apiResponse(for: profile) == nil, "resumed API is no longer held")
     }
 }

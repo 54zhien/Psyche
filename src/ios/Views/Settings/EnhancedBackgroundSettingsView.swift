@@ -20,7 +20,7 @@ struct EnhancedBackgroundSettingsView: View {
         PsycheSettingsScrollPage {
             SettingsKeepAwakeSection()
 
-            PsycheSettingsNovaSection(footer: "Keeps agent tasks running when the app is in the background. Shows progress via Live Activity on the Lock Screen and Dynamic Island. Also turns on Background Speak so text-to-speech narration keeps playing.") {
+            PsycheSettingsNovaSection(footer: "Keeps tasks running in the background and enables background speech.") {
                 Toggle("Enhanced Background Execution", isOn: $keepAlive.enhancedBackgroundEnabled)
                     .tint(.green)
                     .settingsNovaControlRow()
@@ -32,7 +32,7 @@ struct EnhancedBackgroundSettingsView: View {
             // fallback keep-alive exactly when that (or Background Speak) is
             // off, so the switch must be reachable then too.
             if #available(iOS 26.0, *) {
-                PsycheSettingsNovaSection(footer: "Shows a Psyche task status on screen so the task keeps processing in the background.") {
+                PsycheSettingsNovaSection(footer: "Shows task status to keep background work active.") {
                     Toggle("Prefer Continued Background Processing (iOS 26+)", isOn: $keepAlive.continuedProcessingPreferred)
                         .tint(.green)
                         .settingsNovaControlRow()
@@ -46,7 +46,7 @@ struct EnhancedBackgroundSettingsView: View {
             // GH#82 showed this device class is exactly where ActivityKit
             // must never be touched.
             if AgentLiveActivityManager.isLiveActivitySupported {
-                PsycheSettingsNovaSection(footer: "Show agent task progress on the Lock Screen and in the Dynamic Island. Turning this off also removes the currently displayed Live Activity. Tip: enable Location Tracking below so the Live Activity keeps refreshing while the app stays in the background — without it, updates pause about 30 seconds after you leave the app.") {
+                PsycheSettingsNovaSection(footer: "Shows task progress on the Lock Screen and Dynamic Island.") {
                     Toggle("Live Activity", isOn: $keepAlive.liveActivityEnabled)
                         .tint(.green)
                         .settingsNovaControlRow()
@@ -54,7 +54,7 @@ struct EnhancedBackgroundSettingsView: View {
                 }
             }
 
-            PsycheSettingsNovaSection(footer: "Show local notifications when agent tasks start and complete, including tasks triggered by Shortcuts.") {
+            PsycheSettingsNovaSection {
                 Toggle("Task Notifications", isOn: $keepAlive.backgroundNotificationsEnabled)
                     .tint(.green)
                     .settingsNovaControlRow()
@@ -63,7 +63,7 @@ struct EnhancedBackgroundSettingsView: View {
             // [T-ios-live-activity-privacy-mode] Sits right after the two
             // surfaces it governs (Live Activity above, Task Notifications
             // directly above), since it redacts both.
-            PsycheSettingsNovaSection(footer: "Hide session content on the Lock Screen, in the Dynamic Island and in notifications. Only the number of completed tasks and the elapsed time are shown — no session titles, tool status or reply content.") {
+            PsycheSettingsNovaSection(footer: "Hides chat content in notifications and Live Activities.") {
                 // Display name only — the persisted key stays
                 // `liveActivityPrivacyMode` so existing installs keep their setting.
                 Toggle("Task Status Privacy", isOn: $keepAlive.liveActivityPrivacyMode)
@@ -71,7 +71,7 @@ struct EnhancedBackgroundSettingsView: View {
                     .settingsNovaControlRow()
             }
 
-            PsycheSettingsNovaSection(footer: "Enables background audio playback for text-to-speech narration and music/audio playback while the app is in the background.") {
+            PsycheSettingsNovaSection {
                 Toggle("Background Speak", isOn: $keepAlive.backgroundSpeakEnabled)
                     .tint(.green)
                     .settingsNovaControlRow()
@@ -240,7 +240,7 @@ struct VoiceSettingsView: View {
                 .settingsNovaControlRow()
             }
 
-            PsycheSettingsNovaSection("Voice", footer: "Choose a specific voice for each language. Download more voices in Settings > Accessibility > Spoken Content > Voices.") {
+            PsycheSettingsNovaSection("Voice") {
                 voicePicker(label: "English Voice", language: "en", selection: $keepAlive.speechVoiceEn)
                     .settingsNovaControlRow()
                 PsycheSettingsNovaDivider()

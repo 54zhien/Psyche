@@ -1,36 +1,3 @@
-//
-//  QuotaStore.swift
-//  PsycheApp
-//
-//  [T-provider-quota] Owns upstream quota state: resolves provider instances
-//  to quota subjects, runs adapter fetches under the refresh / capability
-//  gates with per-subject single flight, merges snapshots, persists a
-//  secret-free cache locally, and schedules foreground refreshes.
-//
-//  Rate rules (product decisions §3):
-//  - [T-quota-attention-refresh] attention decides the interval. A provider
-//    is WATCHED while a view showing its quota is on screen: the chat's nav
-//    bar dot (the current model), a picker section header or Model Group
-//    member pill scrolled into view, the provider page, the quota sheet.
-//    Coming into view refreshes it if due, and while watched it keeps the
-//    normal interval below. Everything else is refreshed at most once an
-//    hour;
-//  - normal refresh: at most every 10 minutes per subject (one subject =
-//    one credential = one canonical pool set; every currency / window of it
-//    comes back from the same single request);
-//  - no automatic request for a subject is ever sooner than 5 minutes after
-//    the previous one, failures included (backoff starts at 5 min);
-//  - forced refresh (the user's button) bypasses the 10-minute cache but not
-//    Retry-After, the single-flight lock, or a 30 s debounce;
-//  - capability: a failed probe (404 / unreadable answer) blocks queries for
-//    that provider type + base URL for 24 h, unless the user re-checks;
-//  - foreground only: on becoming active (after a 3 s settle) and then on a
-//    60 s tick, every eligible subject that is due is refreshed — due by the
-//    watched interval or the unattended hour. Nothing runs in the background.
-//
-//  Never logs or persists a credential, an Authorization header or a raw
-//  response body.
-//
 
 import Combine
 import Foundation

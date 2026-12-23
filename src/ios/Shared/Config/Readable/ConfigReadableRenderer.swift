@@ -34,9 +34,6 @@ enum ConfigRefResolver {
                 return .line(ReadableLine("unknown model %@", [.text(model)]))
             }
             return .line(ReadableLine("unknown model %@", [.text(short(id))]))
-        case .group:
-            if let g = ProviderConfigStore.shared.group(for: id) { return .text(g.name) }
-            return .line(ReadableLine("unknown group %@", [.text(short(id))]))
         case .providerInstance:
             if let label = instanceLabel(id) { return .text(label) }
             return .line(ReadableLine("unknown provider %@", [.text(short(id))]))
@@ -51,9 +48,6 @@ enum ConfigRefResolver {
             return .line(ReadableLine("unknown rule %@", [.text(short(id))]))
         case .modelSource:
             if id.hasPrefix("entry:") { return name(.modelEntry, String(id.dropFirst("entry:".count))) }
-            if id.hasPrefix("group:") {
-                return .line(ReadableLine("group “%@”", [name(.group, String(id.dropFirst("group:".count)))]))
-            }
             return .text(id)
         }
     }
@@ -232,7 +226,6 @@ enum ConfigReadableRenderer {
 
     // MARK: Lists
 
-    /// First element of a model list = the group's primary model.
     static let primaryFirstKey = "primary is now %@"
     static let plainFirstKey = "first is now %@"
 

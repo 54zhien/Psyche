@@ -7,6 +7,14 @@ final class HomeInteractionTests: XCTestCase {
         app.launch()
         let search = app.textFields["home.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
+        for id in ["home.settings", "home.create"] {
+            let control = app.buttons[id]
+            XCTAssertTrue(control.waitForExistence(timeout: 4))
+            XCTAssertTrue(control.isHittable)
+            XCTAssertEqual(control.frame.width, 44, accuracy: 1)
+            XCTAssertEqual(control.frame.height, 44, accuracy: 1)
+        }
+        let restingWidth = search.frame.width
         let resting = search.frame.midY
         let before = XCTAttachment(screenshot: app.screenshot())
         before.name = "Resting search and fades"
@@ -38,7 +46,8 @@ final class HomeInteractionTests: XCTestCase {
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: keyboard)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed)
         XCTAssertEqual(search.frame.midY, resting, accuracy: 2)
-        for attempt in 0..<2 {
+        XCTAssertEqual(search.frame.width, restingWidth, accuracy: 2)
+        for attempt in 0..<3 {
             if attempt == 1 {
                 search.tap()
                 XCTAssertTrue(keyboard.waitForExistence(timeout: 5))

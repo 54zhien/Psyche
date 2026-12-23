@@ -40,7 +40,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
 
                         Spacer(minLength: 0)
 
-                        Text(verbatim: SessionRow.relativeDateImpl(timestamp))
+                        Text(verbatim: HomeMessageFormatting.relativeDateImpl(timestamp))
                             .font(.system(size: fontSettings.scaledApp(12.5)))
                             .foregroundStyle(PsycheColors.textTertiary)
                             .lineLimit(1)
@@ -76,7 +76,7 @@ private struct HomeHighlightedText: View {
     var body: some View {
         if let query, !query.isEmpty,
            SearchKeywords.firstHit(in: text, terms: SearchKeywords.terms(query)) != nil {
-            Text(SessionRow.highlightedAttributedString(text: text, query: query, baseColor: baseColor))
+            Text(HomeMessageFormatting.highlightedAttributedString(text: text, query: query, baseColor: baseColor))
                 .font(font)
         } else {
             Text(verbatim: text)
@@ -195,7 +195,7 @@ struct HomeRoomListRow: View {
 // MARK: - Context Menus
 
 /// Long-press menu for a Bot. Marker rows are informational (disabled) so
-/// Chief / Private / Pinned / remote target status stays available without
+/// Chief / Private / Pinned status stays available without
 /// adding visual chrome to the flat row.
 struct HomeBotContextMenu: View {
     let bot: BotProfile
@@ -203,10 +203,8 @@ struct HomeBotContextMenu: View {
     var onTogglePin: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
 
-    private var isRemote: Bool { !bot.executionTarget.isLocal }
-
     private var hasMarkers: Bool {
-        bot.isMain || bot.isPrivate || bot.isPinned || isRemote
+        bot.isMain || bot.isPrivate || bot.isPinned
     }
 
     var body: some View {
@@ -218,9 +216,6 @@ struct HomeBotContextMenu: View {
         }
         if bot.isPinned {
             infoItem("Pinned", icon: .pinFilled)
-        }
-        if isRemote {
-            infoItem("Remote Execution", icon: .monitor)
         }
 
         if hasMarkers {

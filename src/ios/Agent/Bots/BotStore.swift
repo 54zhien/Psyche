@@ -83,7 +83,6 @@ final class BotStore: ObservableObject {
                 roleSummary: "Main assistant & coordinator",
                 isMain: true,
                 isPrivate: false,
-                executionTarget: .localIOS,
                 toolPolicy: .default
             )
             seededMainBot = mainBot
@@ -144,7 +143,6 @@ final class BotStore: ObservableObject {
                 roleSummary: "Main assistant & coordinator",
                 isMain: true,
                 isPrivate: false,
-                executionTarget: .localIOS,
                 toolPolicy: .default
             )
             if persisted {
@@ -202,14 +200,17 @@ final class BotStore: ObservableObject {
     @discardableResult
     func createBot(
         name: String,
-        accentHex: String? = nil,
+        flatColor: String? = nil,
         roleSummary: String = "",
         isPrivate: Bool = false,
-        executionTarget: BotExecutionTarget = .localIOS,
-        modelGroupId: String? = nil,
+        flatShape: BotAvatarShape = .ghost,
+        flatExpression: BotAvatarExpression = .curious,
         modelIdOverride: String? = nil,
         thinkingLevelOverride: ThinkingLevel? = nil,
         toolPolicy: BotToolPolicy = .default,
+        approvalMode: BotApprovalMode = .defaultMode,
+        autoApproveRules: BotAutoApproveRules = .default,
+        alwaysAllow: [String] = [],
         soulStyle: String = "",
         soulLang: String = "auto",
         soulBody: String = ""
@@ -217,14 +218,17 @@ final class BotStore: ObservableObject {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let bot = BotProfile(
             name: trimmedName.isEmpty ? "Bot" : trimmedName,
-            accentHex: accentHex,
+            flatColor: flatColor,
             roleSummary: roleSummary,
             isPrivate: isPrivate,
-            executionTarget: executionTarget,
-            modelGroupId: modelGroupId,
+            flatShape: flatShape,
+            flatExpression: flatExpression,
             modelIdOverride: modelIdOverride,
             thinkingLevelOverrideRaw: thinkingLevelOverride?.rawValue,
-            toolPolicy: toolPolicy
+            toolPolicy: toolPolicy,
+            approvalMode: approvalMode,
+            autoApproveRules: autoApproveRules,
+            alwaysAllow: alwaysAllow
         )
 
         BotDirectoryLayout.ensureDirectories(for: bot.id)
@@ -323,31 +327,13 @@ final class BotStore: ObservableObject {
 
     // MARK: - Model resolution
 
-    /// The model id a new Bot session should be created with:
-    /// explicit per-Bot override → first usable member of the Bot's group →
-    /// first agent-loop entry → "unknown".
-    ///
-    /// Group membership is `ModelGroup.memberEntryIds`; an entry counts as
-    /// usable only when it exists, is visible, and its provider instance is
-    /// enabled with a credential — the same rule ModelGroupRouter applies.
+    /// Session rows use the wire model ID. Bindings retain the provider identity.
     func resolvedDefaultModelId(for bot: BotProfile) -> String {
-        if let override = bot.modelIdOverride?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !override.isEmpty {
-            return override
-        }
-
         let store = ProviderConfigStore.shared
-        if let groupId = bot.modelGroupId, let group = store.group(for: groupId) {
-            for entryId in group.memberEntryIds {
-                guard let entry = store.entry(for: entryId), !entry.isHidden else { continue }
-                guard let instance = store.instance(for: entry.providerInstanceId),
-                      instance.isEnabled,
-                      instance.hasAnyCredential else { continue }
-                return entry.model.id
-            }
+        if let id = bot.modelIdOverride, !id.isEmpty {
+            return store.entry(for: id)?.model.id ?? id
         }
-
-        return store.resolvedAgentLoopEntries.first?.model.id ?? "unknown"
+        return store.defaultPrimaryEntry?.model.id ?? "unknown"
     }
 
     // MARK: - Bot sessions

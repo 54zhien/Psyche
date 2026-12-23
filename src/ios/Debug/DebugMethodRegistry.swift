@@ -440,7 +440,7 @@ enum DebugMethodRegistry {
                 ParamSpec(name: "sinceID", type: "int", required: false, default: nil, description: "Only runs with id greater than this — poll for new runs without re-reading."),
                 ParamSpec(name: "includePrompt", type: "bool", required: false, default: false, description: "Include the full assembled prompt per run (~2.5k chars each; off by default so a listing stays readable)."),
             ],
-            returns: "{count, totalRetained, runs:[{id, at, trigger, locale, transcript, segmentedTokens, phoneticKeys, retrieval:{ms,cacheHit,candidateCount,candidates:[{token,phoneticKey,term,source,confidence,fusedScore,evidence}]}, contextMining:{scannedMessages,buildMs,digestChars,digestTerms:[{term,score,count,backgroundRank}],excerptChars,excerpts:[{role,newestIndex,kind,chars,text}]}, viewportContext:{available,centerY,viewportHeight,window,candidateRows,selectedRows:[{kind,messageId,blockId,distance,chars,cut}],viewportChars,viewportBudget,lines,latestReply,latestReplyDedup,latestReplyBlocksDropped,latestReplyChars,latestReplyBudget,latestReplyTruncated}, promptEvidence:{vocabTerms,confusionLines,blockChars}, verdict:{corrected,changed,appliedPairs,rejectedReason,modelGroup,totalMs}, prompt?}]}",
+            returns: "{count, totalRetained, runs:[{id, at, trigger, locale, transcript, segmentedTokens, phoneticKeys, retrieval:{ms,cacheHit,candidateCount,candidates:[{token,phoneticKey,term,source,confidence,fusedScore,evidence}]}, contextMining:{scannedMessages,buildMs,digestChars,digestTerms:[{term,score,count,backgroundRank}],excerptChars,excerpts:[{role,newestIndex,kind,chars,text}]}, viewportContext:{available,centerY,viewportHeight,window,candidateRows,selectedRows:[{kind,messageId,blockId,distance,chars,cut}],viewportChars,viewportBudget,lines,latestReply,latestReplyDedup,latestReplyBlocksDropped,latestReplyChars,latestReplyBudget,latestReplyTruncated}, promptEvidence:{vocabTerms,confusionLines,blockChars}, verdict:{corrected,changed,appliedPairs,rejectedReason,modelName,totalMs}, prompt?}]}",
             example: ["limit": 5, "includePrompt": false]
         ),
         MethodSpec(
@@ -853,7 +853,7 @@ enum DebugMethodRegistry {
             name: "debug.sync.providerV3.status",
             description: "Report Provider Sync v3 (per-record SQLite-backed) state: feature flag, migration completion, db open status, per-table row counts. Used to verify the v3 surface is the authoritative inbound path after a build upgrade.",
             params: [],
-            returns: "{enabled, migrationCompleted, dbOpen, counts:{instances, entries, groups}}",
+            returns: "{enabled, migrationCompleted, dbOpen, counts:{instances, entries}}",
             example: [:]
         ),
         MethodSpec(
@@ -1010,12 +1010,12 @@ enum DebugMethodRegistry {
         // MARK: Chat methods
         MethodSpec(
             name: "chat.models.list",
-            description: "List the candidate models and groups visible in the in-app picker.",
+            description: "List the candidate models visible in the in-app picker.",
             params: [
                 ParamSpec(name: "includeHidden", type: "bool", required: false, default: false, description: "Include entries the user has hidden."),
                 ParamSpec(name: "includeDisabled", type: "bool", required: false, default: false, description: "Include entries from disabled provider instances."),
             ],
-            returns: "{defaultGroupId, groupCount, entryCount, groups:[…], entries:[…]}",
+            returns: "{defaultEntryId, entryCount, entries:[…]}",
             example: [:]
         ),
         MethodSpec(
@@ -1059,8 +1059,7 @@ enum DebugMethodRegistry {
                 ParamSpec(name: "sessionId", type: "string", required: false, default: nil, description: "Existing session to continue. Omit to create a new session."),
                 ParamSpec(name: "attachments", type: "[object]", required: false, default: nil, description: "Array of {name, data, mime?} where data is base64."),
                 ParamSpec(name: "thinkingLevel", type: "string", required: false, default: nil, description: "off | low | medium | high | xhigh."),
-                ParamSpec(name: "modelEntryId", type: "string", required: false, default: nil, description: "Pin to a specific entry from chat.models.list. Mutually exclusive with modelGroupId."),
-                ParamSpec(name: "modelGroupId", type: "string", required: false, default: nil, description: "Pin to a specific group. Mutually exclusive with modelEntryId."),
+                ParamSpec(name: "modelEntryId", type: "string", required: false, default: nil, description: "Pin to a specific entry from chat.models.list."),
                 ParamSpec(name: "wait", type: "bool", required: false, default: false, description: "Block until completion."),
                 ParamSpec(name: "waitTimeout", type: "int", required: false, default: 600, description: "Seconds when wait=true. Clamped to [1, 1800]."),
                 ParamSpec(name: "pastedTexts", type: "[string]", required: false, default: nil, description: "Stash each string as a long-paste placeholder before sending; its [Pasted#N] literal replaces a {{PASTE<i>}} token in prompt, or is appended."),

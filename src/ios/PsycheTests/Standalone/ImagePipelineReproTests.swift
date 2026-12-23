@@ -216,7 +216,7 @@ let GEMP = "Providers/Gemini/GeminiProvider.swift"
 let AG = "Providers/Antigravity/AntigravityAgentProvider.swift"
 let ANT = "Providers/Anthropic/AnthropicAgentProvider.swift"
 let OAUTH = "Providers/Anthropic/OAuthHTTPClient.swift"
-let VGR = "Providers/VisionGroupResolver.swift"
+let VGR = "Providers/VisionModelResolver.swift"
 let BUM = "Agent/BrowserUse/BrowserUseManager+Navigation.swift"
 
 // MARK: - Generate Extracted.swift
@@ -370,8 +370,8 @@ emit(decl(RMC, "    private static func sniffImageMimeType(_ data: Data) -> Stri
 emit("}")
 emit(decl(CPC, "func parseJSONToDict(_ json: String) -> [String: Any] {"))
 
-// --- Vision Group text helpers used by the OpenAI serializers
-emit("enum VisionGroupResolver {")
+// --- vision model text helpers used by the OpenAI serializers
+emit("enum VisionModelResolver {")
 // Wording switch for text-only models; the harness models all have vision.
 emit("    nonisolated static var isConfiguredCached: Bool { false }")
 emit(decl(VGR, "nonisolated static func visionImagePathNote(linuxPath: String?) -> String? {"))

@@ -184,34 +184,6 @@ extension ProviderConfigStore {
         }
     }
 
-    /// For existing users who have providers but no model groups, silently create a "Default Models"
-    /// group using the past week's most-used model (or the first visible entry as fallback).
-    func createDefaultGroupIfNeeded() async {
-        guard !config.instances.isEmpty, config.modelGroups.isEmpty else { return }
-
-        let cutoff = Date().addingTimeInterval(-7 * 24 * 3600)
-        let topModelId = await ChatStore.shared.fetchMostUsedModelId(since: cutoff)
-
-        let entry: ModelEntry?
-        if let modelId = topModelId {
-            entry = config.modelEntries.first { !$0.isHidden && $0.model.id == modelId }
-        } else {
-            entry = config.modelEntries.first { !$0.isHidden }
-        }
-
-        guard let entry else { return }
-
-        let group = ModelGroup(
-            name: "Default Models",
-            memberEntryIds: [entry.id],
-            strategy: .fallback
-        )
-        config.modelGroups.append(group)
-        config.defaultPrimaryGroupId = group.id
-        save()
-        logger.info("Created default model group with \(entry.model.displayName)")
-    }
-
     /// [T-ios-refresh-models-empty-key] The API key to fetch `/models` with, or
     /// `nil` when the instance genuinely has no usable credential.
     ///

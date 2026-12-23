@@ -26,7 +26,7 @@ struct FaceIDProtectionSettingsView: View {
     var body: some View {
         PsycheSettingsScrollPage {
             // MARK: - App Lock
-            PsycheSettingsNovaSection(footer: "When enabled, \(BiometricAuth.biometryDisplayName) (or device passcode) is required every time you open the app.") {
+            PsycheSettingsNovaSection {
                 // [T-applock-toggle-intent] The user's tap is the only caller of
                 // `set`; programmatic writes to `appLockEnabled` (@AppStorage) or
                 // `store.appLockEnabled` never route through here. Nothing is
@@ -48,7 +48,7 @@ struct FaceIDProtectionSettingsView: View {
             }
 
             if appLockEnabled {
-                PsycheSettingsNovaSection("App Lock Timeout", footer: "How long after leaving the app before the lock re-engages.") {
+                PsycheSettingsNovaSection("App Lock Timeout") {
                     HStack {
                         Text(AppLocalized("Require unlock"))
                             .foregroundStyle(PsycheColors.textPrimary)
@@ -70,7 +70,7 @@ struct FaceIDProtectionSettingsView: View {
             }
 
             // MARK: - Per-Session Lock
-            PsycheSettingsNovaSection(footer: "When enabled, locked sessions require \(BiometricAuth.biometryDisplayName) (or device passcode) before their contents are revealed.") {
+            PsycheSettingsNovaSection {
                 Toggle(isOn: $enabled) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Lock Sessions")
@@ -94,7 +94,7 @@ struct FaceIDProtectionSettingsView: View {
             }
 
             if enabled {
-                PsycheSettingsNovaSection("Session Lock Timeout", footer: "After leaving an unlocked session, the lock re-engages once the idle window elapses.") {
+                PsycheSettingsNovaSection("Session Lock Timeout") {
                     HStack {
                         Text(AppLocalized("Re-lock after idle"))
                             .foregroundStyle(PsycheColors.textPrimary)

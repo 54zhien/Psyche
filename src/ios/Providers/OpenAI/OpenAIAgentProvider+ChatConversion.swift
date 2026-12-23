@@ -126,14 +126,14 @@ extension OpenAIAgentProvider {
                             // image lives, so file-level follow-ups are
                             // possible. The note says it is the SAME image
                             // shown above, not another one.
-                            if let note = VisionGroupResolver.visionImagePathNote(linuxPath: linuxPath) {
+                            if let note = VisionModelResolver.visionImagePathNote(linuxPath: linuxPath) {
                                 contentParts.append(["type": "text", "text": note])
                             }
                         } else {
-                            // [T-ios-vision-group-t264 #182] Points the model at
-                            // read_image (with the real path) when a Vision Group
+                            // [T-ios-vision-model-t264 #182] Points the model at
+                            // read_image (with the real path) when a vision model
                             // is configured; unchanged wording otherwise.
-                            contentParts.append(["type": "text", "text": VisionGroupResolver.attachmentPlaceholder(linuxPath: linuxPath)])
+                            contentParts.append(["type": "text", "text": VisionModelResolver.attachmentPlaceholder(linuxPath: linuxPath)])
                         }
                     default:
                         break
@@ -558,13 +558,13 @@ extension OpenAIAgentProvider {
                         // image lives, so file-level follow-ups are
                         // possible. The note says it is the SAME image
                         // shown above, not another one.
-                        if let note = VisionGroupResolver.visionImagePathNote(linuxPath: linuxPath) {
+                        if let note = VisionModelResolver.visionImagePathNote(linuxPath: linuxPath) {
                             contentParts.append(["type": "text", "text": note])
                         }
                     } else {
-                        // [T-ios-vision-group-t264 #182] See the sibling site in
+                        // [T-ios-vision-model-t264 #182] See the sibling site in
                         // convertMessagesChatCompletions.
-                        contentParts.append(["type": "text", "text": VisionGroupResolver.attachmentPlaceholder(linuxPath: linuxPath)])
+                        contentParts.append(["type": "text", "text": VisionModelResolver.attachmentPlaceholder(linuxPath: linuxPath)])
                     }
                 default:
                     break

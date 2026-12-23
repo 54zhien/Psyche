@@ -87,48 +87,6 @@ let fixed = simulate(order: [.resetFlag, .resolveEntry, .awaitProvider])
 check("[model, fixed order] reset before resolve → second request on the NEW model", fixed.second == "new")
 check("[model, fixed order] first request stays on the entry resolved at start", fixed.first == "old")
 
-// MARK: - Model: fallback success while a user switch is pending
-
-struct Session {
-    var binding: String          // what the picker / fallback wrote
-    var pendingModelSwitch = false
-    var activeEntry: String
-
-    /// Group fallback moved the in-flight request to `member`.
-    mutating func fallbackSucceeded(on member: String, guardPending: Bool) {
-        activeEntry = member
-        if guardPending && pendingModelSwitch { return }   // user's pick wins
-        binding = "group:" + member
-    }
-    mutating func loopHead() {
-        guard pendingModelSwitch else { return }
-        pendingModelSwitch = false
-        let resolved = binding.hasPrefix("group:") ? String(binding.dropFirst(6)) : binding
-        if resolved != activeEntry { activeEntry = resolved }
-    }
-}
-
-print("\n▶️  B. group fallback must not overwrite a pick the user made mid-request")
-var unguarded = Session(binding: "group:A", activeEntry: "A")
-unguarded.binding = "X"; unguarded.pendingModelSwitch = true      // user picks X
-unguarded.fallbackSucceeded(on: "B", guardPending: false)         // A 429 → B
-unguarded.loopHead()
-check("[model, shipping] user's pick X is erased from the binding", unguarded.binding == "group:B")
-check("[model, shipping] next request stays on fallback B, not X", unguarded.activeEntry == "B")
-
-var guarded = Session(binding: "group:A", activeEntry: "A")
-guarded.binding = "X"; guarded.pendingModelSwitch = true
-guarded.fallbackSucceeded(on: "B", guardPending: true)
-check("[model, fixed] this request is still served by B", guarded.activeEntry == "B")
-guarded.loopHead()
-check("[model, fixed] binding keeps the user's pick", guarded.binding == "X")
-check("[model, fixed] next request moves to X", guarded.activeEntry == "X")
-
-var noSwitch = Session(binding: "group:A", activeEntry: "A")
-noSwitch.fallbackSucceeded(on: "B", guardPending: true)
-check("[model, fixed] without a pending switch the fallback still persists (sticky fallback kept)",
-      noSwitch.binding == "group:B")
-
 // MARK: - Source
 
 let root = FileManager.default.currentDirectoryPath
@@ -161,7 +119,7 @@ func code(_ s: String) -> String {
 let vm = chatViewModelSource()
 let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
 let factory = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
-let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 let picker = source("Views/Providers/SessionModelPicker.swift")
 
 guard !vm.isEmpty, !fb.isEmpty, !factory.isEmpty, !store.isEmpty, !picker.isEmpty else {
@@ -179,29 +137,10 @@ if let core = body(of: "private func runAgentLoopCore(", in: vm).map(code) {
         check("reset precedes resolveCurrentEntry (else a switch during `await makeAgentProvider` is dropped)", z < r)
     }
 } else { check("runAgentLoopCore found", false) }
-
-print("\n▶️  B. source: every fallback binding rewrite yields to a pending user switch")
-let fbCode = code(fb)
-let bindingWrites = fbCode.components(separatedBy: "ProviderConfigStore.shared.setBinding(binding, for: sid)").count - 1
-check("fallback file still rewrites the binding (sticky fallback) — found \(bindingWrites) site(s)", bindingWrites >= 3)
-// Each write must be preceded, within its enclosing `if`, by a pendingModelSwitch check.
-var unguardedSites = 0
-var searchFrom = fbCode.startIndex
-while let hit = fbCode.range(of: "ProviderConfigStore.shared.setBinding(binding, for: sid)", range: searchFrom..<fbCode.endIndex) {
-    let windowStart = fbCode.index(hit.lowerBound, offsetBy: -900, limitedBy: fbCode.startIndex) ?? fbCode.startIndex
-    let window = fbCode[windowStart..<hit.lowerBound]
-    if !window.contains("pendingModelSwitch") { unguardedSites += 1 }
-    searchFrom = hit.upperBound
-}
-check("no fallback setBinding ignores pendingModelSwitch (unguarded: \(unguardedSites))", unguardedSites == 0)
-
-print("\n▶️  C. source: fallback prompt rebuild keys skills/MCP like setup does (helper → parent session)")
-if let apply = body(of: "func applyFallbackSwitch()", in: vm).map(code) {
+check("retries never overwrite a user selection", !code(fb).contains("setBinding("))
     check("setup keys skills on helperConfig?.parentSessionId ?? sessionId",
-          vm.contains("if let sid = helperConfig?.parentSessionId ?? sessionId,\n           let skillFragment = SkillStore.shared.skillPromptFragment(for: sid, allowedSkillIds: allowedSkills)"))
-    check("applyFallbackSwitch uses the same key for skills/MCP",
-          apply.contains("helperConfig?.parentSessionId ?? sessionId"))
-} else { check("applyFallbackSwitch found", false) }
+      vm.contains("if let sid = helperConfig?.parentSessionId ?? sessionId,") &&
+      vm.contains("let skillFragment = SkillStore.shared.skillPromptFragment(for: sid, allowedSkillIds: allowedSkills)"))
 
 print("\n▶️  D. invariants the next-request switch depends on")
 if let retry = body(of: "func streamWithAutoRetry(", in: fb).map(code) {
@@ -211,7 +150,7 @@ if let retry = body(of: "func streamWithAutoRetry(", in: fb).map(code) {
           openAt != nil && resetAt != nil && openAt! < resetAt!)
 } else { check("streamWithAutoRetry found", false) }
 
-for fn in ["private func bindToGroup(", "private func bindToEntry("] {
+for fn in ["private func bindToEntry("] {
     if let b = body(of: fn, in: picker) {
         let set = offset("store.setBinding(binding, for: sid)", in: b)
         let post = offset("name: .sessionModelBindingChanged", in: b)
@@ -228,8 +167,6 @@ check("resolve cache key includes configRevision",
 
 let prefixBuilders = [
     ("loop setup", vm, "var userSystemPrompt = baseSystemPrompt"),
-    ("applyFallbackSwitch", vm, "userSystemPrompt = baseSystemPrompt\n                if let capFragment = newEntry.model.capabilityPromptFragment"),
-    ("streamWithGroupFallback rebuild", fb, "var rebuiltPrompt = baseSystemPrompt\n                if let capFragment = nextEntry.model.capabilityPromptFragment"),
 ]
 for (name, text, marker) in prefixBuilders {
     check("\(name) starts the prompt with base + capability fragment", text.contains(marker))

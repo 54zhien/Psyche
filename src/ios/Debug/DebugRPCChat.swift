@@ -106,21 +106,9 @@ enum DebugRPCChat {
                 "hidden": entry.isHidden,
             ]
         }
-        let groups = store.modelGroups.map { group -> [String: Any] in
-            [
-                "id": group.id,
-                "name": group.name,
-                "strategy": group.strategy.rawValue,
-                "isDefault": group.id == store.config.defaultPrimaryGroupId,
-                "memberEntryIds": group.memberEntryIds,
-                "defaultThinkingLevel": group.defaultThinkingLevel?.rawValue ?? NSNull(),
-            ]
-        }
         return [
-            "defaultGroupId": store.config.defaultPrimaryGroupId ?? NSNull(),
-            "groupCount": groups.count,
+            "defaultEntryId": store.config.defaultPrimaryEntryId ?? NSNull(),
             "entryCount": entryDicts.count,
-            "groups": groups,
             "entries": entryDicts,
         ]
     }
@@ -240,16 +228,9 @@ enum DebugRPCChat {
     static func prompt(params: [String: Any]) async throws -> [String: Any] {
         let prompt = try require(params["prompt"] as? String, "prompt")
         let modelEntryId = params["modelEntryId"] as? String
-        let modelGroupId = params["modelGroupId"] as? String
-        if modelEntryId != nil && modelGroupId != nil {
-            throw DebugRPCErr(-32602, "modelEntryId and modelGroupId are mutually exclusive")
-        }
         let store = ProviderConfigStore.shared
         if let entryId = modelEntryId, store.entry(for: entryId) == nil {
             throw DebugRPCErr(-32602, "Unknown modelEntryId: \(entryId)")
-        }
-        if let groupId = modelGroupId, store.group(for: groupId) == nil {
-            throw DebugRPCErr(-32602, "Unknown modelGroupId: \(groupId)")
         }
         let attachments = (params["attachments"] as? [[String: Any]]) ?? []
         let waitFlag = (params["wait"] as? Bool) ?? false
@@ -278,13 +259,6 @@ enum DebugRPCChat {
                 store.setBinding(SessionModelBinding(
                     sessionId: sid,
                     primarySource: .directEntry(modelEntryId: entryId)
-                ), for: sid)
-            } else if let groupId = modelGroupId,
-                      let group = store.group(for: groupId),
-                      let firstMember = group.memberEntryIds.first {
-                store.setBinding(SessionModelBinding(
-                    sessionId: sid,
-                    primarySource: .group(groupId: groupId, resolvedEntryId: firstMember)
                 ), for: sid)
             }
         }
@@ -580,7 +554,6 @@ enum DebugRPCChat {
         for msg in vm.messages.reversed() {
             guard let block = msg.blocks.last(where: { $0.kind == .thinking }) else { continue }
             block.thinkingUserToggled = true
-            if expanded { block.flushThinkingBuffer() }
             block.isThinkingExpanded = expanded
             return ["sessionId": id,
                     "blockId": String(block.id.uuidString.prefix(8)),
@@ -1244,12 +1217,7 @@ enum DebugRPCChat {
     private static func resolveModelName(forSession sessionId: String, fallback: String) -> String {
         let store = ProviderConfigStore.shared
         guard let binding = store.binding(for: sessionId) else { return fallback }
-        switch binding.primarySource {
-        case .group(_, let resolvedEntryId):
-            return store.entry(for: resolvedEntryId)?.model.displayName ?? fallback
-        case .directEntry(let entryId, _):
-            return store.entry(for: entryId)?.model.displayName ?? fallback
-        }
+        return store.entry(for: binding.primarySource.preferredReference)?.model.displayName ?? fallback
     }
 }
 

@@ -1,44 +1,5 @@
 import SwiftUI
 
-/// [T-swipe-edit-white-screen] Programmatic push whose destination CANNOT
-/// collapse to a blank screen.
-///
-/// Background: swiping a provider / model-group row and tapping the pencil
-/// pushed a dead-white screen the user could not get out of. The old form was
-/// a hidden `NavigationLink(isActive:)` whose destination re-read the mutable
-/// selection `@State` *inside* the closure:
-///
-/// ```swift
-/// NavigationLink(isActive: Binding(get: { editingId != nil }, ...)) {
-///     if let id = editingId, store.contains(id) { DetailView(id) }   // else: nothing
-/// } label: { EmptyView() }
-/// ```
-///
-/// Root cause: `isActive` and the destination's content are two SEPARATE reads
-/// of the same state, and SwiftUI does not guarantee they observe the same
-/// value. The destination closure is re-evaluated for the pushed screen on
-/// every subsequent body pass, so it is not enough for `editingId` to be
-/// non-nil at the instant of the push — it has to STAY non-nil, and the row
-/// has to stay in the store, for as long as the screen is on the stack. A
-/// swipe-action button is the worst case for that: tapping it runs the action
-/// while UIKit is simultaneously retracting the swipe and asking SwiftUI to
-/// re-evaluate the row, so the selection can be read back as nil during the
-/// push animation. When the `if let` fails the closure yields NO content, and
-/// SwiftUI pushes a real, empty, opaque screen — a white dead end, still on
-/// the stack, with the back chevron often not yet drawn.
-///
-/// Fix: make the destination a pure function of a value captured ONCE, at push
-/// time. `item` is the single source of truth for both "is something pushed"
-/// and "what is pushed", so the two can no longer disagree, and `content`
-/// receives the payload directly instead of re-reading state that may have
-/// moved on. There is no `if` in the destination, so there is no branch that
-/// can produce an empty screen.
-///
-/// Deployment target is iOS 16, so this wraps the deprecated
-/// `NavigationLink(isActive:)` rather than `navigationDestination(item:)`
-/// (17+). The hazard fixed here is the *collapsing destination*, which is
-/// orthogonal to which push API is used — `navigationDestination(item:)` would
-/// be a tidier spelling of the same value-driven contract, not a different fix.
 extension View {
     /// Pushes `content(value)` whenever `item` is non-nil, binding the pushed
     /// screen to the value captured at push time.

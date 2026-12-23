@@ -243,12 +243,11 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-routine-checks"
           "$RUNNER_TEMP/psyche-bot-routine-checks"
 
-      - name: Verify Bot approval & pause policy
+      - name: Verify Bot approval policy
         run: |
           set -euo pipefail
           xcrun swiftc src/ios/Agent/Bots/BotModels.swift \
             src/ios/Agent/Bots/BotApprovalPolicy.swift \
-            src/ios/Agent/Bots/BotPausePolicy.swift \
             src/ios/PsycheTests/Standalone/BotApprovalChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-approval-checks"
           "$RUNNER_TEMP/psyche-bot-approval-checks"
@@ -326,7 +325,6 @@ jobs:
             src/ios/Agent/Bots/BotRoomEngine.swift \
             src/ios/Agent/Bots/BotRoomContext.swift \
             src/ios/Agent/Bots/BotRoomModels.swift \
-            src/ios/Agent/Bots/BotRoomPlanStore.swift \
             src/ios/PsycheTests/Standalone/BotRoomSettingsChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-room-settings-checks"
           "$RUNNER_TEMP/psyche-bot-room-settings-checks"
@@ -337,21 +335,22 @@ jobs:
           xcrun swiftc src/ios/Agent/Bots/ConversationInputs.swift \
             src/ios/PsycheTests/Standalone/ConversationInputChecks.swift -o "$RUNNER_TEMP/psyche-input-checks"
           "$RUNNER_TEMP/psyche-input-checks"
-          for check in ProgrammaticPromptComposerTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
+          for check in BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
             xcrun swift "$PWD/src/ios/PsycheTests/Standalone/$check.swift"
           done
 
       - name: Verify portrait geometry and icon sizes
         run: |
           set -euo pipefail
-          xcrun swiftc src/ios/Agent/Bots/BloubProfile.swift \
-            src/ios/Agent/Bots/BloubPortrait.swift \
+          xcrun swiftc src/ios/Agent/Bots/BotModels.swift \
+            src/ios/Agent/Bots/BloubFlatCore.swift \
             src/ios/Views/DesignSystem/PsycheIconMetrics.swift \
             src/ios/PsycheTests/Standalone/PortraitAndIconChecks.swift \
             -o "$RUNNER_TEMP/psyche-portrait-icon-checks"
           "$RUNNER_TEMP/psyche-portrait-icon-checks"
           xcrun --sdk iphoneos swiftc -typecheck -target arm64-apple-ios16.0 -swift-version 5 \
-            src/ios/Agent/Bots/BloubProfile.swift \
+            src/ios/Agent/Bots/BotModels.swift \
+            src/ios/Agent/Bots/BloubFlatCore.swift \
             src/ios/Agent/Bots/BloubPortrait.swift \
             src/ios/Agent/Bots/BloubStyle.swift \
             src/ios/Agent/Bots/BloubMotionView.swift \
@@ -563,6 +562,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            CLANG_ENABLE_CODE_COVERAGE=NO \
+            GCC_GENERATE_TEST_COVERAGE_FILES=NO \
+            GCC_INSTRUMENT_PROGRAM_FLOW_ARCS=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             MARKETING_VERSION="${{ steps.version.outputs.value }}" \
             2>&1 | tee build/xcodebuild.log
@@ -585,6 +587,11 @@ jobs:
           rm -rf build/ipa Payload
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/Psyche.app
+          if [[ "${{ steps.version.outputs.config }}" == Release ]]; then
+            BIN=build/ipa/Payload/Psyche.app/Psyche
+            xcrun strip -x "$BIN"
+            xcrun lipo -verify_arch arm64 "$BIN"
+          fi
           (cd build/ipa && zip -r -y "../$IPA_NAME" Payload >/dev/null)
           ls -lh "build/$IPA_NAME"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"

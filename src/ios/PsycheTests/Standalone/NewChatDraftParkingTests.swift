@@ -111,7 +111,7 @@ if let slotsBlock = between(cache, "// BEGIN ParkedDrafts", "// END ParkedDrafts
     defer { try? FileManager.default.removeItem(at: tmp) }
     let src = tmp.appendingPathComponent("main.swift"), bin = tmp.appendingPathComponent("h").path
     try? harness.write(to: src, atomically: true, encoding: .utf8)
-    let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", src.path, "-o", bin])
+    let (cc, ccOut) = run("/usr/bin/env", ["swiftc", src.path, "-o", bin])
     check("ParkedDrafts compiles standalone", cc == 0)
     if cc != 0 { print(ccOut) } else {
         let (status, out) = run(bin, [])
@@ -127,14 +127,14 @@ let park = between(cache, "func parkNewChatIfUnsent(", "func takeParkedNewChat("
 check("park only a never-sent, local, idle chat",
       park.contains("vm.sessionId == nil") && park.contains("vm.remoteDeviceId == nil") && park.contains("!vm.isProcessing"))
 check("park only when something was typed or attached", park.contains("if vm.hasUnsentDraft"))
-check("one slot per model group, stamped with the injected clock",
-      park.contains("let key = groupId ?? \"\"") && park.contains("let now = parkedDraftClock()")
+check("one draft slot, stamped with the injected clock",
+      park.contains("let key = \"\"") && park.contains("let now = parkedDraftClock()")
       && park.contains("parkedNewChats.park(vm, key: key, now: now)"))
 check("an emptied draft clears its own slot, never another chat's",
       park.contains("parkedNewChats.clear(key: key, ifHolding: vm, now: now)"))
 let take = between(cache, "func takeParkedNewChat(", "func unparkNewChat(") ?? ""
 check("take removes the VM (and drops an expired one) through the slots",
-      take.contains("parkedNewChats.take(key: groupId ?? \"\", now: parkedDraftClock())"))
+      take.contains("parkedNewChats.take(key: \"\", now: parkedDraftClock())"))
 check("unpark drops a VM that is back on screen",
       (between(cache, "func unparkNewChat(", "func cacheDraft(") ?? "").contains("parkedNewChats.remove(vm, now: parkedDraftClock())"))
 check("the clock is injectable and the lifetime is one constant",
@@ -150,23 +150,21 @@ check("non-blank text", has.contains("inputText.trimmingCharacters(in: .whitespa
 check("or an attachment", has.contains("!attachments.isEmpty"))
 
 print("[3] AIChatView wiring")
-let cvm = between(view, "init(sessionId: String?, initialGroupId: String? = nil) {", "// Forward VM's objectWillChange") ?? ""
-check("a new chat resumes the parked VM for its group before creating one",
-      { guard let t = cvm.range(of: "takeParkedNewChat(groupId: initialGroupId)"),
+let cvm = between(view, "init(sessionId: String?) {", "// Forward VM's objectWillChange") ?? ""
+check("a new chat resumes the parked VM before creating one",
+      { guard let t = cvm.range(of: "takeParkedNewChat()"),
               let c = cvm.range(of: "createDraft()") else { return false }
         return t.lowerBound < c.lowerBound }())
 check("existing sessions never consult the parking slot",
       { guard let g = cvm.range(of: "getOrCreate(for: sessionId)"),
               let t = cvm.range(of: "takeParkedNewChat") else { return false }
         return g.lowerBound < t.lowerBound && cvm.contains("} else if let parked") }())
-check("AIChatView passes its group to CachedViewModel",
-      view.contains("CachedViewModel(sessionId: sessionId, initialGroupId: initialGroupId)"))
 let disappear = between(view, ".onDisappear {\n            composerAttachmentPanel.cancel()\n            isChatViewVisible = false", "🔑DRAFT AIChatView.onDisappear") ?? ""
-check("leaving parks the chat", disappear.contains("ViewModelCache.shared.parkNewChatIfUnsent(vm, groupId: initialGroupId)"))
+check("leaving parks the chat", disappear.contains("ViewModelCache.shared.parkNewChatIfUnsent(vm)"))
 check("parking runs after the voice cleanup", { guard let v = disappear.range(of: "abandonFinishForSend"),
                                                       let p = disappear.range(of: "parkNewChatIfUnsent") else { return false }
                                                 return v.lowerBound < p.lowerBound }())
-let appear = between(view, ".onAppear {\n            wireComposerActions()", "AlwaysOnController.shared.chatAppeared") ?? ""
+let appear = between(view, "private func handleViewAppear() {\n        wireComposerActions()", "AlwaysOnController.shared.chatAppeared") ?? ""
 check("coming back on screen unparks it", appear.contains("ViewModelCache.shared.unparkNewChat(vm)"))
 
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")

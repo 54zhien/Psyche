@@ -3,12 +3,12 @@ import SwiftUI
 enum HomeNavRoute: Hashable {
     case room(String)
     case inbox
+    case settings
 }
 
 enum HomeFilterKind: String, CaseIterable, Identifiable {
     case working
     case needsReply
-    case paused
     case idle
     case failed
     case scheduled
@@ -19,7 +19,6 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
         switch self {
         case .working: .thinking
         case .needsReply: .notify
-        case .paused: .sleep
         case .failed: .alert
         case .idle, .scheduled: .idle
         }
@@ -29,7 +28,6 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
         switch self {
         case .working: "Working"
         case .needsReply: "Needs Reply"
-        case .paused: "Paused"
         case .idle: "Idle"
         case .failed: "Failed Status"
         case .scheduled: "Scheduled"
@@ -73,6 +71,10 @@ extension ContentView {
     @ViewBuilder
     private func homeNavDestination(_ route: HomeNavRoute) -> some View {
         switch route {
+        case .settings:
+            SettingsSheet(showTerminal: $showTerminal, browserPool: browserPool, navPath: $navigationPath) {
+                homeProfileMenu
+            }
         case .room(let roomId):
             BotRoomChatView(roomId: roomId)
         case .inbox:
@@ -101,19 +103,7 @@ extension ContentView {
             // the existing StateObject stays mounted. Pass the real ID so a
             // later appearance can recover the same VM from the cache.
             AIChatView(sessionId: persistedSessionId(for: id),
-                       draftId: Self.isNewSessionId(id) ? id : nil,
-                       initialGroupId: Self.extractGroupId(from: id))
+                       draftId: Self.isNewSessionId(id) ? id : nil)
         }
-    }
-}
-
-/// Adds top and bottom scroll-edge effects to Nova tool destinations.
-struct NovaBottomScrollEdgeHost: ViewModifier {
-    let clearance: CGFloat
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
-            .modifier(PsycheBottomScrollEdgeHost(clearance: clearance))
     }
 }

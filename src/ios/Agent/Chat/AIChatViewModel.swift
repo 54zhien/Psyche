@@ -320,8 +320,6 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     private var fontChangeObserver: Any?
     /// Observer for iCloud sync changes to reload messages.
     private var syncChangeObserver: Any?
-    /// Observer for group binding changes to update in-memory context limit.
-    /// Observer that releases the post-stop sync hold when the app backgrounds.
     private var backgroundSyncHoldObserver: Any?
     /// [T-tool-bg-suspended-hint] Observer firing on foreground return; stamps
     /// still-running browser tool blocks that have spanned a background period
@@ -1485,6 +1483,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// Prompts queued by the user while the agent loop is running.
     @Published var promptQueue: [QueuedPrompt] = []
     var draftSessionCreation: Task<String, Never>?
+    var interruptUnansweredStream: (() -> Void)?
     var conversationInputs = ConversationInputs<Task<PreparedConversationInput?, Never>>()
 
     // MARK: - Speech
@@ -1495,7 +1494,6 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     @Published var speechPaused = false
 
     /// Accumulates reasons for provider fallbacks within a single attempt, consumed by runAgentLoop to insert info blocks.
-    var fallbackReasons: [(model: String, instance: String, reason: String)] = []
 
     /// [T-provider-live-check] Model and provider each agent provider object
     /// of this conversation was built for, by entry id. Read before every
@@ -1593,8 +1591,6 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// session forever. Not persisted; each intent sets it fresh.
     var suppressGeneralCompletionNotification: Bool = false
 
-    /// Model group to bind when creating a new session (from long-press FAB).
-    var initialGroupId: String?
 
     /// Currently active session ID — accessible from anywhere for psyche:// URL resolution.
     /// Updated whenever a session is loaded.
@@ -2001,9 +1997,6 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// the tool list alone. Returns a reason when `toolName` is blocked.
     func botPolicyDenial(forTool toolName: String, args: [String: Any] = [:]) -> String? {
         if let profile = policyBotProfile {
-            if BotPausePolicy.isPaused(profile) {
-                return BotPausePolicy.pausedMessage
-            }
             if profile.toolsOff.contains(toolName) {
                 return "\"\(toolName)\" is turned off for this Bot"
             }
@@ -2033,8 +2026,6 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
         }
     }
 
-    /// In-memory thinking level for sessions not yet persisted (no sessionId yet).
-    /// nil = user hasn't explicitly set one; fall back to the default group's level.
     var pendingThinkingLevel: ThinkingLevel?
 
     /// Append an ephemeral system info message (not sent to LLM).

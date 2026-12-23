@@ -136,7 +136,7 @@ struct BackupSettingsView: View {
 
             if let result { resultSection(result) }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .modifier(StandaloneTitle(title: AppLocalized("Backup"),
                                  active: !embedded))
         .onAppear {
@@ -732,9 +732,7 @@ struct BackupSettingsView: View {
         let eligible = BackupDestinations.eligibleFolders
         return PsycheSettingsNovaSection(
             "Backup Destinations",
-            footer: eligible.isEmpty
-                ? "Add a folder to also copy each backup there — including a server connected in the Files app (SMB, WebDAV) or a cloud provider."
-                : "Each new backup is also copied to the selected folders — including servers connected in the Files app (SMB, WebDAV) and cloud providers. A folder that is offline is reported and skipped; the local copy is always kept."
+            footer: "Backups are also copied to these folders. Offline folders are skipped."
         ) {
             ForEach(remotes) { remote in
                 remoteDestinationRow(remote)

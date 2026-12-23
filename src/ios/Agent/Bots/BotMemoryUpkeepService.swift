@@ -482,7 +482,6 @@ final class BotMemoryUpkeepService {
         for bot in bots {
             guard !Task.isCancelled else { break }
             guard BotDirectoryLayout.isValidBotId(bot.id) else { continue }
-            guard !BotPausePolicy.isPaused(bot) else { continue }
             guard bot.toolPolicy.memoryEnabled else { continue }
             await maintain(bot: bot, now: now, today: today)
         }
@@ -933,19 +932,7 @@ final class BotMemoryUpkeepService {
             }
         }
 
-        if let groupId = bot.modelGroupId,
-           let group = store.group(for: groupId),
-           let entryId = ModelGroupRouter.resolve(
-               group: group,
-               sessionId: "bot-memory-upkeep-\(bot.id)",
-               store: store
-           ),
-           let entry = store.entry(for: entryId),
-           usable(entry) {
-            return entry
-        }
-
-        return store.resolvedAgentLoopEntries.first(where: usable)
+        return store.defaultPrimaryEntry.flatMap { usable($0) ? $0 : nil }
     }
 
     private func reserveModelCallSlot() -> Bool {

@@ -282,7 +282,7 @@ func source(_ rel: String) -> String {
 }
 let types = source("src/ios/Providers/ProviderTypes.swift")
 let inst = source("src/ios/Providers/ProviderInstance.swift")
-let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
 let detail = source("src/ios/Views/Providers/ProviderInstanceDetailView.swift")
 check("ProviderTypes read", !types.isEmpty)
 check("ProviderInstance read", !inst.isEmpty)

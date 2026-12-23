@@ -86,7 +86,7 @@ extension AIChatView {
     /// one: SpeedTierSettings.supportsUltrafast.
     var activeModelSupportsUltrafast: Bool {
         guard activeModelSupportsFastMode else { return false }
-        let display = SessionModelDisplay(store: configStore, draftGroupId: vm.initialGroupId)
+        let display = SessionModelDisplay(store: configStore)
         guard let (instance, modelId) = display.resolvedInstanceAndModel(for: vm.sessionId),
               instance.providerType != .xAI else { return false }
         return SpeedTierSettings.supportsUltrafast(modelId: modelId)
@@ -103,7 +103,7 @@ extension AIChatView {
     }
 
     var activeModelSupportsFastMode: Bool {
-        let display = SessionModelDisplay(store: configStore, draftGroupId: vm.initialGroupId)
+        let display = SessionModelDisplay(store: configStore)
         guard let (instance, modelId) = display.resolvedInstanceAndModel(for: vm.sessionId) else { return false }
         // [T-xai-priority-processing] xAI Priority Processing is the same
         // user-facing feature (pay more, go faster) reached through the same
@@ -128,7 +128,7 @@ extension AIChatView {
         #if DEBUG
         NavbarEvalStats.toolbarPass += 1
         #endif
-        let display = SessionModelDisplay(store: configStore, draftGroupId: vm.initialGroupId)
+        let display = SessionModelDisplay(store: configStore)
         let resolved = display.resolvedDetail(for: vm.sessionId)
         let selectionName = display.displayName(for: vm.sessionId)
         let modelName = resolved?.modelName ?? selectionName
@@ -145,7 +145,6 @@ extension AIChatView {
             botActivity: botPortraitActivity,
             botSegmentIndex: vm.activeBotSegmentIndex,
             modelName: modelName == AppLocalized("No model selected") ? AppLocalized("Select Model") : modelName,
-            isGroupBound: display.isGroupBound(for: vm.sessionId),
             speedBadge: displayedSpeedTier,
             resolvedText: resolved.map { "\($0.providerLabel) · \($0.modelName)" },
             hasBinding: hasBinding,
@@ -162,8 +161,7 @@ extension AIChatView {
     }
 
     private var botPortraitActivity: BloubActivity {
-        guard let bot = vm.activeBotProfile else { return .idle }
-        if bot.isPaused { return .sleep }
+        guard vm.activeBotProfile != nil else { return .idle }
         if voiceInputActive { return .wide }
         if vm.isSpeaking { return .play }
         guard vm.isProcessing else { return .idle }
@@ -222,7 +220,7 @@ extension AIChatView {
     private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
         if let botName = key.botName, !botName.isEmpty {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                BloubAvatar(name: botName, size: 32, botID: vm.activeBotProfile?.id, ringWidth: 0, activity: key.botActivity, live: true)
+                BloubAvatar(name: botName, size: 38, botID: vm.activeBotProfile?.id, ringWidth: 0, activity: key.botActivity, live: true)
                     .accessibilityHidden(true)
 
                 Text(verbatim: botName)

@@ -2,11 +2,7 @@
 // [T-antigravity-credential-routing] A signed-in Antigravity instance was
 // invisible to routing.
 //
-// `ProviderInstance.computeHasAnyCredential()` returned false unconditionally
-// for `.antigravity`, and every routing layer filters on `hasAnyCredential`
-// (ModelGroupRouter, the default-group fallback, sub-task resolution in
-// AIChatViewModel+ProviderFactory). So OAuth login succeeded and the entry was
-// still skipped.
+// Availability checks require a usable credential, including for OAuth providers.
 //
 // Fix: the branch reads the SAME `AntigravityTokenStorage` that
 // `AntigravityOAuthManager.isAuthenticated` reads and applies one shared rule —
@@ -65,12 +61,13 @@ check("isAuthenticated uses the same rule", oauth.contains("?.isUsable == true")
 check("one definition of usability lives on the storage type",
       oauth.contains("static func isUsable(accessToken: String?"))
 
-let router = readPsyche("src/ios/Providers/ModelGroupRouter.swift")
-check("group router still filters on hasAnyCredential", router.contains("guard instance.hasAnyCredential else"))
-
+let selections = readPsyche("src/ios/Providers/ProviderConfigStore+Selections.swift")
+check("model choices require credentials", selections.contains("$0.isEnabled && $0.hasAnyCredential"))
 let factory = readPsyche("src/ios/Agent/Chat/AIChatViewModel+ProviderFactory.swift")
-check("provider factory still filters on hasAnyCredential",
-      factory.contains("inst.isEnabled && inst.hasAnyCredential"))
+check("the current chat and title models use the credential-checked lookup",
+      selections.contains("instance.isEnabled, instance.hasAnyCredential else { return nil }")
+      && factory.contains("store.availableEntry(binding.primarySource.preferredReference)")
+      && factory.contains("store.availableEntry(binding?.primarySource.preferredReference)"))
 
 print("")
 if failures == 0 { print("✅ ALL PASSED") } else { print("❌ \(failures) FAILURE(S)") }

@@ -1,28 +1,3 @@
-//
-//  RoomMemberModelsSheet.swift
-//  Psyche - read-only room member models sheet content
-//
-//  Group rooms have no shared model: every member Bot runs its own default
-//  model (per-Bot override → its model group → Agent Loop default). This view
-//  is the `sheetContent` for `ComposerPullUpSheetHost` in room chat: it lists
-//  each member with the model that Bot currently resolves to, read-only, and
-//  explains why nothing here is selectable.
-//
-//  Drop it into the reusable host as shown below (see `ComposerPullUpSheetHost`
-//  docs for the composer anchor + reserved top height):
-//
-//  ```swift
-//  ComposerPullUpSheetHost(
-//      configuration: .roomMemberModels,
-//      isHandleVisible: isRoomHandleVisible,
-//      onPullBegan: { dismissKeyboard() }
-//  ) {
-//      roomComposerStack
-//  } sheetContent: { _ in
-//      RoomMemberModelsSheet(roomId: room.id)
-//  }
-//  ```
-//
 
 import SwiftUI
 
@@ -64,12 +39,12 @@ struct RoomMemberModelsSheet: View {
             header
             if room == nil {
                 messageState(
-                    icon: .navModelGroups,
+                    icon: .cpu,
                     title: AppLocalized("Room not found")
                 )
             } else if members.isEmpty {
                 messageState(
-                    icon: .navModelGroups,
+                    icon: .cpu,
                     title: AppLocalized("No members in this room yet.")
                 )
             } else {
@@ -219,36 +194,13 @@ struct RoomMemberModelsSheet: View {
         )
     }
 
-    /// Mirrors `BotStore.resolvedDefaultModelId(for:)`'s source order so the
-    /// displayed entry matches the model id the Bot will actually use:
-    /// explicit per-Bot override → its model group → Agent Loop pool.
     private func resolvedEntry(for bot: BotProfile, modelId: String) -> ModelEntry? {
         let override = bot.modelIdOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !override.isEmpty {
             if let exact = store.entry(for: override) { return exact }
             return bestEntry(matching: modelId, in: store.modelEntries)
         }
-        if let groupId = bot.modelGroupId, let group = store.group(for: groupId) {
-            // BotStore only takes the group path when a member is usable
-            // (visible, enabled instance, has a credential); otherwise it falls
-            // through to the Agent Loop pool. Mirror that gate so the displayed
-            // provider is the one that actually serves the Bot.
-            let usable = group.memberEntryIds.compactMap { store.entry(for: $0) }.filter { entry in
-                guard !entry.isHidden, let instance = store.instance(for: entry.providerInstanceId) else {
-                    return false
-                }
-                return instance.isEnabled && instance.hasAnyCredential
-            }
-            if let match = bestEntry(matching: modelId, in: usable) { return match }
-        }
-        // BotStore's final fallback is the first Agent Loop pool entry; prefer
-        // that exact entry so the provider label matches what actually serves
-        // the Bot instead of an arbitrary duplicate model id from another
-        // provider.
-        if let agentLoopDefault = store.resolvedAgentLoopEntries.first,
-           agentLoopDefault.model.id == modelId || agentLoopDefault.baseModel.id == modelId {
-            return agentLoopDefault
-        }
+        if let entry = store.defaultPrimaryEntry, entry.model.id == modelId { return entry }
         if let match = bestEntry(matching: modelId, in: store.modelEntries) { return match }
         return store.entry(for: modelId)
     }

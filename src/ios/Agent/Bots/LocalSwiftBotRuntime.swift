@@ -17,8 +17,6 @@ final class LocalSwiftBotRuntime: BotRuntime {
 
     private init() {}
 
-    var targetKindKey: String { "localIOS" }
-
     func isRunning(sessionId: String) -> Bool {
         (ViewModelCache.shared.get(for: sessionId)?.isProcessing ?? false)
             || SessionActivityTracker.shared.activeSessions.contains(sessionId)
@@ -56,7 +54,7 @@ final class LocalSwiftBotRuntime: BotRuntime {
             return
         }
         if let bot = BotStore.shared.bot(id: request.botId) {
-            guard !BotPausePolicy.isPaused(bot), session.source != "room" || !bot.isPrivate else {
+            guard session.source != "room" || !bot.isPrivate else {
                 continuation.yield(.failed("Bot unavailable"))
                 continuation.finish()
                 return

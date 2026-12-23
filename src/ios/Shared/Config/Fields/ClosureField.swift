@@ -1,13 +1,5 @@
 import Foundation
 
-/// Hand-rolled field. Use this when the storage backend is not a
-/// simple UserDefaults key — singletons with `didSet` persistence,
-/// SQLite rows, files, transient managers, etc. The closures run on
-/// the main actor so they can freely touch ObservableObject state.
-///
-/// Validation: pass `valueSchema` and the bridge runs schema.validate
-/// before invoking `writer`. The writer may still throw extra
-/// invariants (e.g. "the new primary group must already exist").
 struct ClosureField: ConfigField {
     let path: String
     let displayName: String

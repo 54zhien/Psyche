@@ -132,7 +132,7 @@ struct ToolsSettingsView: View {
     var body: some View {
         PsycheSettingsScrollPage {
             PsycheSettingsNovaSection(
-                footer: "Browse the web in the in-app browser: open pages, read them, click and type. Stable and on by default. When off, the tool is removed from every conversation — the model does not see it at all."
+                footer: "Lets the assistant open pages, tap links and type in the browser."
             ) {
                 toolRow(AppLocalized("Browser Use"), tool: "browser_use", isOn: $browserEnabled)
                     .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
@@ -152,7 +152,7 @@ struct ToolsSettingsView: View {
     private var userAskSections: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection(
-                footer: "Lets the assistant ask you to choose between options, or to confirm a risky action before doing it, on a card in the chat. Only in chats you are in — never for sub agents, Shortcuts or scheduled tasks. When off, the assistant decides for itself and does not take risky actions without your go-ahead."
+                footer: "Lets the assistant ask you to choose or confirm an action in chat."
             ) {
                 toolRow(AppLocalized("User Interaction"), tool: "user_ask", isOn: $userAskEnabled)
                     .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)

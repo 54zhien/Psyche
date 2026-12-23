@@ -222,7 +222,7 @@ for i in 0..<5000 { bloatedEntries.append(entryJSON("B", "speech-2.8-hd", absent
 bloatedEntries.append(entryJSON(nil, "legacy-no-uuid"))
 bloatedEntries.append(entryJSON(nil, "legacy-no-uuid"))
 bloatedEntries.append(entryJSON("B", "speech-2.8-hd", instance: "J"))
-let bloated: [String: Any] = ["instances": [["id": "I"]], "modelEntries": bloatedEntries, "defaultPrimaryGroupId": "G"]
+let bloated: [String: Any] = ["instances": [["id": "I"]], "modelEntries": bloatedEntries, "defaultPrimaryEntryId": "G"]
 let bloatedData = try! JSONSerialization.data(withJSONObject: bloated)
 if let healed = collapsingDuplicateModelEntries(in: bloatedData),
    let root = try? JSONSerialization.jsonObject(with: healed) as? [String: Any],
@@ -230,7 +230,7 @@ if let healed = collapsingDuplicateModelEntries(in: bloatedData),
     checkEq("5004 entries -> 5 (uuid-less never merged; same uuid in another instance kept)", entries.count, 5)
     checkEq("earliest absence stamp kept", entries[1]["absentSince"] as? Double, 813_203_694)
     checkEq("the other copy fields are untouched", (entries[1]["model"] as? [String: Any])?["displayName"] as? String, "D speech-2.8-hd")
-    check("other top-level keys survive", root["defaultPrimaryGroupId"] as? String == "G" && (root["instances"] as? [Any])?.count == 1)
+    check("other top-level keys survive", root["defaultPrimaryEntryId"] as? String == "G" && (root["instances"] as? [Any])?.count == 1)
     check("much smaller", healed.count * 100 < bloatedData.count)
 } else {
     check("collapse produced a config", false)
@@ -245,7 +245,7 @@ check("corrupt bytes -> nil", collapsingDuplicateModelEntries(in: Data("{\"model
 print("\n▶️  source invariants")
 let here = URL(fileURLWithPath: #filePath)
 let iosRoot = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Providers/" + $0), encoding: .utf8) }.joined(separator: "\n")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].compactMap { try? String(contentsOf: iosRoot.appendingPathComponent("Providers/" + $0), encoding: .utf8) }.joined(separator: "\n")
 guard !storeSrc.isEmpty else {
     print("  ❌ could not read ProviderConfigStore.swift"); exit(1)
 }

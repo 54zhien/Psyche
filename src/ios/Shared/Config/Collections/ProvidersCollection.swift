@@ -16,10 +16,6 @@ struct ProvidersCollection: ConfigCollection {
     let displayName = "LLM provider instances"
     let description = "Configured provider accounts (Anthropic, OpenAI, …). Credentials can be written but are never read back."
     let addable = true
-    // Removing a provider is intentionally still blocked: it orphans the
-    // instance's model entries / group memberships / session bindings and can
-    // break later tool calls mid-conversation. The user removes a provider in
-    // the Settings UI. (Spec left remove to our judgement — kept denied.)
     let removable = false
     let risk: ConfigRisk = .sensitive
     let addPayloadSchema: ConfigValueSchema = .json
@@ -132,7 +128,7 @@ struct ProvidersCollection: ConfigCollection {
 
     func remove(id: String) throws {
         throw ConfigError.permissionDenied(
-            reason: "Removing a provider may orphan its models/groups and break later tool calls — use the Settings UI"
+            reason: "Removing a provider may orphan its models and break later tool calls — use the Settings UI"
         )
     }
 

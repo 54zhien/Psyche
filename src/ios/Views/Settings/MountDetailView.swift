@@ -131,7 +131,7 @@ struct MountDetailView: View {
                 dismissEnvironment()
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle(context.canRename ? AppLocalized("Edit Mount") : AppLocalized("Folder Details"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingBrowser) {
@@ -215,7 +215,7 @@ struct MountDetailView: View {
     }
 
     private var allowWriteSection: some View {
-        PsycheSettingsNovaSection("Permissions", footer: "When off, the iSH shell and AI tools cannot create, edit, or delete files in this mount.") {
+        PsycheSettingsNovaSection("Permissions", footer: "Turn off to make this folder read-only for tools and the terminal.") {
             Toggle(isOn: $allowWrite) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Allow writes")

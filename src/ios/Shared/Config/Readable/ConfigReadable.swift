@@ -1,22 +1,5 @@
 import Foundation
 
-// [T-config-readable] Human-readable descriptions of psyche-config changes.
-//
-// The confirmation sheet and Logs → Config Changes used to show only the raw
-// path and JSON old/new values — for a model group's `entries` that is a list
-// of "<instanceUUID>/<modelId>" strings nobody can read. Every writable field
-// now declares, at registration, how its values read to a person
-// (`ConfigReadable`), and the bridge renders one sentence per change BEFORE the
-// confirmation sheet (names of things about to be removed are gone after the
-// write). The same rendering is persisted with the audit row.
-//
-// USER-FACING ONLY. The text is for the person approving the change and
-// reviewing the log. It never reaches the model: no CLI response, audit
-// list/get output or user_message carries it (see ConfigOffloadBridge
-// `auditEntryDict`).
-//
-// This file is Foundation-only on purpose: standalone tests compile it
-// together with ConfigField.swift (see PsycheTests/Standalone).
 
 // MARK: - Declaration (per field)
 
@@ -57,11 +40,10 @@ struct ConfigReadable {
 /// What kind of record an id refers to, for id → name resolution.
 enum ConfigRefKind {
     case modelEntry
-    case group
     case providerInstance
     case subAgent
     case thinkingRule(instanceId: String)
-    /// `entry:<id>` / `group:<id>` session model sources.
+    /// `entry:<id>` session model sources.
     case modelSource
 }
 
@@ -118,7 +100,7 @@ struct ReadableLine: Codable, Hashable {
 }
 
 indirect enum ReadableArg: Codable, Hashable {
-    /// Frozen literal: a group / model / provider name, a number, a URL.
+    /// Frozen literal: a model / provider name, a number, a URL.
     case text(String)
     /// Localization key, resolved at display time.
     case key(String)
@@ -139,7 +121,7 @@ struct ReadableSummary: Codable, Hashable {
     let text: String
     let lines: [ReadableLine]
     /// Groups rows about the same record in the batch summary, e.g.
-    /// "groups:<id>". nil = a global setting.
+    /// "models:<id>". nil = a global setting.
     let subject: String?
 
     func jsonString() -> String? {

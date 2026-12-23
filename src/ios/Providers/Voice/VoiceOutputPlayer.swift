@@ -154,41 +154,10 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     /// playing — drives the "…" loading animation on the speaker control so the
     /// user knows audio is being generated (not stuck).
     @Published private(set) var isSynthesizing = false
-    /// Display name of the model that LAST successfully synthesized — set when a
-    /// fail-over picks a different group member, so the speech control's capsule
-    /// can show the model that's actually producing audio. nil = use the resolved
-    /// default label.
     @Published private(set) var activeModelLabel: String?
-    /// Bumped each time a unit fully fails (all candidates exhausted) — the speech
+    /// Bumped when synthesis still fails after the retry budget is exhausted.
     /// control observes it to flash the speaker icon red for a few seconds.
     @Published private(set) var synthFailureTick = 0
-
-    /// One ordered fail-over candidate.
-    struct Candidate {
-        let key: String          // ModelEntry.id (stable identity for stickiness)
-        let modelId: String?
-        /// [T-ios-tts-voice-never-sent] The voice to synthesize with — the SAME
-        /// `ModelEntry.model.id` as `modelId`, because model entries double as
-        /// voices in this architecture (see the note in `VoiceProviderTemplate`:
-        /// the Azure catalog is a list of voice names, not models).
-        ///
-        /// Carried as its own field so it can be handed to `VoiceOutputRequest`
-        /// as `voice:`. It used to travel only as `model:`, which meant every
-        /// vendor that reads `request.voice` FIRST — Azure (`?? default`),
-        /// Xunfei, Gemini, and the base-class OpenAI-compatible body — saw nil
-        /// and silently fell back to its default voice. Azure's default is
-        /// `zh-CN-XiaoxiaoNeural`, a female voice: exactly the reported
-        /// "every voice tests fine but playback is always the default woman".
-        let voiceId: String?
-        let label: String
-        let provider: any VoiceOutputCapable
-        /// The entry's model, so providers can route by its catalog voice role.
-        /// [T-openrouter-voice-catalog]
-        var resolvedModel: LLMModel? = nil
-    }
-    /// STICKY cursor: the ModelEntry.id we're currently synthesizing with. Persists
-    /// across units (and the whole reply) until that model fails, then advances.
-    private var stickyCandidateKey: String?
 
     /// Recompute `isSynthesizing`: a unit is generating (task running, no audio
     /// yet) AND nothing is currently playing (so it reads as "loading", not as a
@@ -383,11 +352,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         }
     }
 
-    /// Clear the sticky fail-over cursor + active-model label. Call when the user
-    /// MANUALLY changes the voice output selection so the capsule reflects the new
-    /// choice instead of a stale failed-over model.
     func resetActiveModel() {
-        stickyCandidateKey = nil
         activeModelLabel = nil
     }
 
@@ -464,34 +429,9 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         var slots = Self.maxPrefetch - inFlight
         guard slots > 0 else { return }
 
-        // Ordered fail-over candidates from the configured output group (override
-        // first, then each usable group member). System voices are INCLUDED now —
-        // SystemVoiceProvider.synthesize() returns a valid WAV, so a System candidate
-        // plays through the same AVAudioPlayer path as any cloud model, which makes
-        // mixed groups (e.g. [Doubao, System]) fail over cloud→System correctly.
-        var candidates: [Candidate] =
-            VoiceProviderResolver.resolvedOutputCandidates().compactMap { entry in
-                guard let p = VoiceProviderResolver.outputProvider(for: entry) else { return nil }
-                return Candidate(key: entry.id, modelId: entry.model.id,
-                                 voiceId: entry.model.id,
-                                 label: entry.model.displayName, provider: p,
-                                 resolvedModel: entry.model)
-            }
-        guard !candidates.isEmpty else { return }
-        // STICKY fail-over (mirrors the agent loop): once we've moved to a model,
-        // keep using it for subsequent units — only advance when IT fails. We
-        // realize this by moving the currently-active candidate to the FRONT, so
-        // synthWithFailover tries it first and only walks forward on its failure.
-        if let active = stickyCandidateKey,
-           let i = candidates.firstIndex(where: { $0.key == active }), i > 0 {
-            let c = candidates.remove(at: i)
-            candidates.insert(c, at: 0)
-        }
-        // Drop a stale active label if the active model is no longer a candidate.
-        if let active = stickyCandidateKey, !candidates.contains(where: { $0.key == active }) {
-            stickyCandidateKey = nil
-            activeModelLabel = nil
-        }
+        guard let entry = VoiceProviderResolver.resolvedOutputEntry(),
+              let provider = VoiceProviderResolver.outputProvider(for: entry) else { return }
+        let model = entry.model
 
         for unit in queue where unit.task == nil && unit.audio == nil && !unit.failed {
             guard slots > 0 else { break }
@@ -502,20 +442,17 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
                 guard let self else { return }
                 let t0 = DispatchTime.now()
                 do {
-                    // Synthesize at 1× always; speed is applied at PLAYBACK via
-                    // AVAudioPlayer.rate. Fails over across group models: each model
-                    // gets same-text retries + a split fallback before the next.
-                    let (data, used) = try await Self.synthWithFailover(
-                        text: unit.text, candidates: candidates, seq: seq)
+                    // Some providers expose each voice as a model. Forward the
+                    // selected ID in both fields, including after a text split.
+                    let data = try await Self.synthWithRetry(
+                        text: unit.text, model: model.id, voice: model.id,
+                        resolvedModel: model, provider: provider, seq: seq)
                     if Task.isCancelled { return }
                     let synthTime = Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e9
                     await MainActor.run {
                         unit.audio = data
-                        // Stick to the model that just worked; surface it on the capsule.
-                        if self.stickyCandidateKey != used.key {
-                            self.stickyCandidateKey = used.key
-                            self.activeModelLabel = used.label
-                            VoiceLog.log("TTS active model → \(used.label)")
+                        if self.activeModelLabel != model.displayName {
+                            self.activeModelLabel = model.displayName
                         }
                         self.recordSynthMetrics(chars: charCount, synthTime: synthTime, wav: data)
                         VoiceLog.log("TTS synth done #\(seq): \(data.count) bytes in \(String(format: "%.2f", synthTime))s")
@@ -546,31 +483,6 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 
     // MARK: - Synthesis with retry / split fallback
 
-    /// Fail over across Model-Group TTS candidates: try each model's
-    /// `synthWithRetry` (same-text retries + split) in order; return the first
-    /// success. Throws only when EVERY candidate has been exhausted — that's the
-    /// only case the caller surfaces a failure toast to the user.
-    nonisolated private static func synthWithFailover(
-        text: String, candidates: [Candidate], seq: Int
-    ) async throws -> (Data, Candidate) {
-        var lastError: Error?
-        for (i, c) in candidates.enumerated() {
-            if Task.isCancelled { throw CancellationError() }
-            do {
-                let data = try await synthWithRetry(text: text, model: c.modelId, voice: c.voiceId, resolvedModel: c.resolvedModel, provider: c.provider, seq: seq)
-                if i > 0 { VoiceLog.log("TTS #\(seq): succeeded on fail-over model \(i + 1)/\(candidates.count) (\(c.label))") }
-                return (data, c)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastError = error
-                if i + 1 < candidates.count {
-                    VoiceLog.log("TTS #\(seq): model \(i + 1)/\(candidates.count) (\(c.label)) failed — failing over to next")
-                }
-            }
-        }
-        throw lastError ?? VoiceProviderError.parseError("All TTS candidates failed")
-    }
 
     /// Synthesize `text`, retrying the SAME text `synthRetriesSameText` times with
     /// backoff; if it still fails, SPLIT the text into smaller sentence chunks and

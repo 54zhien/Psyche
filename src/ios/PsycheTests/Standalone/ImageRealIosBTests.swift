@@ -140,7 +140,7 @@ let HELP = "Agent/Chat/ChatStore+Helpers.swift"
 let RMC = "Agent/Chat/RawMessage+Conversion.swift"
 let CPC = "Agent/Chat/ContentPart+ProviderConversion.swift"
 let ATT = "Agent/Chat/AIChatViewModel+Attachments.swift"
-let VGR = "Providers/VisionGroupResolver.swift"
+let VGR = "Providers/VisionModelResolver.swift"
 let OAI = "Providers/OpenAI/OpenAIAgentProvider.swift"
 let GEM = "Providers/Gemini/GeminiAgentProvider.swift"
 let GEMP = "Providers/Gemini/GeminiProvider.swift"
@@ -184,7 +184,7 @@ emit(decl(RMC, "    static func rebuiltImagePart(")); emit(decl(RMC, "    static
 emit(decl(CPC, "func parseJSONToDict(_ json: String) -> [String: Any] {"))
 emit(decl(ATT, "enum PastePlaceholder {"))
 // Serializers (wire check).
-emit("enum VisionGroupResolver {\n    nonisolated static var isConfiguredCached: Bool { false }")
+emit("enum VisionModelResolver {\n    nonisolated static var isConfiguredCached: Bool { false }")
 emit(decl(VGR, "nonisolated static func visionImagePathNote(linuxPath: String?) -> String? {"))
 emit(decl(VGR, "nonisolated static func attachmentPlaceholder(linuxPath: String?) -> String {")); emit("}")
 emit("final class OpenAIAgentProvider {\n    struct ProviderShim { var isMistral = false; var isCerebras = false; var customBaseURL: String? = nil }\n    let model: LLMModel\n    let provider = ProviderShim()\n    init(model: LLMModel) { self.model = model }")

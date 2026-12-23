@@ -361,7 +361,7 @@ do {
     // ~18,600 rank calls on the main thread, the first of which also paid for the
     // lazy catalog parse). `sortedByReleaseRank` now ranks each entry once; the
     // ordering is bit-for-bit unchanged — section 4 asserts the two forms agree.
-    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     if store.isEmpty { print("  ⏭  source not readable") } else {
         check("iOS ranks each entry once per sort, not once per comparison",
               store.contains("static func sortedByReleaseRank(") && store.contains("ModelReleaseIndex.rank("))
@@ -376,7 +376,7 @@ print("▶️  6. shipping sources still carry the pinned lines")
 do {
     let idx = source("Providers/ModelReleaseIndex.swift")
     let api = source("Providers/ModelsDevAPI.swift")
-    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     if idx.isEmpty || api.isEmpty || store.isEmpty { print("  ⏭  sources not readable") } else {
         check("undated sorts last", idx.contains("case (nil, _?): return false") && idx.contains("case (_?, nil): return true"))
         check("newest first", idx.contains("case let (l?, r?) where l != r: return l > r"))

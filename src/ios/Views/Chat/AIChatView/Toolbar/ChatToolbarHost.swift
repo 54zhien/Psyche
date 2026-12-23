@@ -99,7 +99,6 @@ struct NavTitleKey: Equatable {
     let botActivity: BloubActivity
     let botSegmentIndex: Int?
     let modelName: String
-    let isGroupBound: Bool
     /// [T-codex-fast-mode] Bolt badge before the model name while a faster tier
     /// applies. [T-codex-speed-tier] Tier, so Fast and Ultrafast differ.
     let speedBadge: SpeedTier

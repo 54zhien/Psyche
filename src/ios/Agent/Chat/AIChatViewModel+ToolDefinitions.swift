@@ -4,22 +4,6 @@ import Foundation
 
 extension AIChatViewModel {
 
-    /// [T-ios-vision-branch-mismatch #182] THE single source of truth for
-    /// "can the model that will actually receive this turn see images itself".
-    ///
-    /// Both the `read_image` registration (which picks the tool DESCRIPTION) and
-    /// its handler (which picks pixels-vs-Vision-Group) must agree, or the model
-    /// is told one thing and handed another. They previously each wrote
-    /// `selectedModel.capabilities.supportedModalities.contains(.imageInput)` —
-    /// textually identical, yet wrong: `selectedModel` is the @Published UI
-    /// property, while the REQUEST is built from `resolveCurrentEntry()` (see
-    /// `activeModel` in runAgentLoop). With group routing or a session binding
-    /// those are different models, so a text-only model could be registered with
-    /// the Vision Group tool description and then served by the native pixel
-    /// branch — returning metadata and no description at all.
-    ///
-    /// Resolve from the same entry the request uses, and fall back to
-    /// `selectedModel` only when that resolution fails.
     var activeModelHasNativeVision: Bool {
         let model = resolveCurrentEntry()?.model ?? selectedModel
         return model.capabilities.supportedModalities.contains(.imageInput)
@@ -157,23 +141,14 @@ extension AIChatViewModel {
             ))
         }
 
-        // [T-ios-vision-group #182] Expose read_image when the model can see
-        // images ITSELF, or when a Vision Group is configured to see them on its
-        // behalf. Previously a text-only model simply never got this tool, so an
-        // image on disk was invisible to it with no recourse. The handler picks
-        // the matching branch: native models get pixels, others get the Vision
-        // Group's description as text.
-        //
-        // `isConfigured` is strict (group must resolve AND hold a usable
-        // image-capable member), so we never advertise a tool whose non-native
-        // path has nothing behind it.
+        // Return pixels to a native vision model or text from the selected vision model.
         let nativeVision = activeModelHasNativeVision
         // Evaluate FIRST, not inside the `||` below: short-circuiting on
         // `nativeVision` would skip the call, and this read is also what keeps
         // `isConfiguredCached` — which the off-main T264 placeholder builder
         // relies on — up to date.
-        let visionGroupConfigured = VisionGroupResolver.isConfigured
-        if nativeVision || visionGroupConfigured {
+        let visionModelConfigured = VisionModelResolver.isConfigured
+        if nativeVision || visionModelConfigured {
             // Describe what this model will ACTUALLY receive. Promising "the
             // image is returned directly" to a text-only model would set up a
             // false expectation and invite it to re-call the tool when no pixels
@@ -181,7 +156,7 @@ extension AIChatViewModel {
             let readImageDescription = nativeVision
                 ? "Read an image file from the Linux filesystem and return it for visual analysis. Supports PNG, JPEG, GIF, WEBP, and other common image formats. Use this to inspect generated charts, downloaded images, screenshots, or any visual output. The image is returned directly for your analysis along with metadata (dimensions, file size)."
                 : "Read an image file from the Linux filesystem and return a written description of it. Supports PNG, JPEG, GIF, WEBP, and other common image formats. Use this to inspect generated charts, downloaded images, screenshots, user-attached photos, or any visual output. You cannot see images directly, so the image is analyzed by a separate vision model and you receive its detailed description plus a transcription of any visible text, along with metadata (dimensions, file size). Because you cannot look again yourself, use the optional 'prompt' argument to ask for exactly what you need from the image — that is your only way to follow up on specific details."
-            // [T-ios-vision-group-t264 #182] The `prompt` argument is what makes
+            // [T-ios-vision-model-t264 #182] The `prompt` argument is what makes
             // the non-native branch usable for anything but a generic caption:
             // the host model can't look at the image, so this is its only lever
             // for directing the describing model. On the native branch the model
@@ -237,7 +212,7 @@ extension AIChatViewModel {
                     // rename takes effect on the next request and the model
                     // cannot invent a name.
                     "agent": AgentToolParam(type: .string, description: "action=delegate only. Which sub agent runs this task. Pick the one whose description matches the work; omit it to use the general one.", enumValues: SubAgentStore.shared.subAgents.map(\.name)),
-                    "model_choice": AgentToolParam(type: .string, description: "action=delegate only, and only when the chosen sub agent is set to Auto — one the user pinned to a group ignores it. DEFAULT TO \"same_as_me\". The user picked the model this conversation runs on, and that choice covers the work you delegate from it: a sub agent on a different model can cost far more, or be far weaker, than what they chose, and they never see it happen. Only depart from it when the task itself gives you a specific reason, judged by what the task demands and not by how long it will take. \"same_as_me\" (default): this conversation's model — anything continuing the work at hand, and every case where you are unsure. \"default_model\": the user's strongest group — only when this task clearly needs more capability than the current model, e.g. multi-step reasoning, design judgment, ambiguous requirements where a wrong answer is expensive. \"sub_model\": the user's light group — only when the task is clearly mechanical and well-bounded, verifiable at a glance (collecting files against a list, format conversion, fixed commands, lookups).", enumValues: ["same_as_me", "default_model", "sub_model"]),
+                    "model_choice": AgentToolParam(type: .string, description: "action=delegate only, and only when the chosen sub agent is set to Auto — one the user pinned to a model ignores it. DEFAULT TO \"same_as_me\". The user picked the model this conversation runs on, and that choice covers the work you delegate from it: a sub agent on a different model can cost far more, or be far weaker, than what they chose, and they never see it happen. Only depart from it when the task itself gives you a specific reason, judged by what the task demands and not by how long it will take. \"same_as_me\" (default): this conversation's model — anything continuing the work at hand, and every case where you are unsure. \"default_model\": the user's primary model — only when this task clearly needs more capability than the current model, e.g. multi-step reasoning, design judgment, ambiguous requirements where a wrong answer is expensive. \"sub_model\": the user's secondary model — only when the task is clearly mechanical and well-bounded, verifiable at a glance (collecting files against a list, format conversion, fixed commands, lookups).", enumValues: ["same_as_me", "default_model", "sub_model"]),
                     "context": AgentToolParam(type: .string, description: "action=delegate only. Optional raw material to hand over verbatim (file excerpts, error output, a list of paths). Appended to the task."),
                     "max_minutes": AgentToolParam(type: .integer, description: "action=delegate only. Wall-clock budget in minutes (default 10, maximum 60). The sub agent is stopped when it runs out and whatever it produced so far is returned with status=timeout."),
                     "wait": AgentToolParam(type: .boolean, description: "action=delegate only. false (default): return at once with status=running; the result is posted here as a new message when done. true: block until it finishes and return the result here — only when the next step cannot proceed without it. If the user sends a message while you wait, the run moves to the background and the call returns status=running."),
@@ -322,9 +297,8 @@ extension AIChatViewModel {
             let desc = String(def.description.prefix(SubAgentLimits.descriptionMaxLength))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let model: String
-            if let gid = def.modelGroupId, let group = store.group(for: gid) {
-                // Pinned by the user: model_choice does not apply to this one.
-                model = "fixed — \(group.name)"
+            if let entry = store.availableEntry(def.modelEntryId) {
+                model = "fixed — \(entry.model.displayName)"
             } else {
                 model = "Auto — you choose with model_choice"
             }

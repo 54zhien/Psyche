@@ -92,49 +92,21 @@ struct ModelPickerConfig {
 
     var explicitPreferModality: [ModelModality]?
 
-    var groupScope: GroupScope = .all
-
     var candidateFilter: ((ModelEntry) -> Bool)?
     var isDisabled: ((ModelEntry) -> Bool)?
     var existingIds: (@MainActor () -> Set<String>)?
     var headerNote: String?
-    var showGroups: Bool = true
-    var showCreateGroup: Bool = false
-    var createGroupDirection: VoiceDirection?
     var dismissOnSelect: Bool = true
 
     var currentEntryId: (@MainActor () -> String?)?
-    var currentGroupId: (@MainActor () -> String?)?
 
     var onSelect: (@MainActor (ModelEntry) -> Void)?
-    var onSelectGroup: (@MainActor (ModelGroup) -> Void)?
-    /// Tap on a member row inside an expanded group. Receives the parent group so
-    /// the caller can keep the group binding (pin the entry within the group's
-    /// strategy) instead of downgrading to a direct-entry binding. Falls back to
-    /// `onSelect` when nil.
-    var onSelectInGroup: (@MainActor (ModelEntry, ModelGroup) -> Void)?
     var onAddMulti: (@MainActor (Set<String>) -> Void)?
 
     enum Mode { case single, multi }
     enum Chrome { case standard, settings }
-    enum GroupScope {
-        case all
-        case single(String?)
-        case none
-    }
-
-    @MainActor
     var effectivePreferModality: [ModelModality]? {
-        if let explicit = explicitPreferModality { return explicit }
-        guard case .single(let groupId) = groupScope, let gid = groupId else { return nil }
-        let store = ProviderConfigStore.shared
-        if gid == store.voiceInputGroupId  { return [.audioInput] }
-        if gid == store.voiceOutputGroupId { return [.audioOutput] }
-        // [T-ios-vision-group #182] Adding models to the Vision Group surfaces
-        // image-capable models first — a text-only member there would be dead
-        // weight the resolver silently filters out.
-        if gid == store.visionGroupId      { return [.imageInput] }
-        return nil
+        explicitPreferModality
     }
 
     // MARK: - Factory Methods
@@ -149,25 +121,15 @@ struct ModelPickerConfig {
 
     @MainActor
     static func voiceInput() -> ModelPickerConfig {
-        let store = ProviderConfigStore.shared
         let selection = VoiceSelectionStore.shared
         return ModelPickerConfig(
             title: "Voice Input",
             mode: .single,
             explicitPreferModality: [.audioInput],
-            groupScope: .single(store.voiceInputGroupId),
             isDisabled: { !canServe($0.model, direction: .input) },
-            showCreateGroup: true,
-            createGroupDirection: .input,
-            // Effective selection mirrors VoiceProviderResolver: explicit override
-            // first; with no override the configured group is the selection; with
-            // neither, the offline System engine is the effective default.
             currentEntryId: {
                 if let sel = selection.inputEntryId { return sel }
-                return store.voiceInputGroupId == nil ? VoiceProviderResolver.systemEntryId : nil
-            },
-            currentGroupId: {
-                selection.inputEntryId == nil ? store.voiceInputGroupId : nil
+                return VoiceProviderResolver.systemEntryId
             },
             onSelect: { entry in
                 if VoiceProviderResolver.isSystemEntry(entry.providerInstanceId) {
@@ -180,34 +142,21 @@ struct ModelPickerConfig {
                 } else {
                     selection.inputEntryId = entry.id
                 }
-            },
-            onSelectGroup: { group in
-                let entries = group.memberEntryIds.compactMap { store.entry(for: $0) }
-                if let e = entries.first(where: { canServe($0.model, direction: .input) }) ?? entries.first {
-                    selection.inputEntryId = e.id
-                }
             }
         )
     }
 
     @MainActor
     static func voiceOutput() -> ModelPickerConfig {
-        let store = ProviderConfigStore.shared
         let selection = VoiceSelectionStore.shared
         return ModelPickerConfig(
             title: "Voice Output",
             mode: .single,
             explicitPreferModality: [.audioOutput],
-            groupScope: .single(store.voiceOutputGroupId),
             isDisabled: { !canServe($0.model, direction: .output) },
-            showCreateGroup: true,
-            createGroupDirection: .output,
             currentEntryId: {
                 if let sel = selection.outputEntryId { return sel }
-                return store.voiceOutputGroupId == nil ? VoiceProviderResolver.systemEntryId : nil
-            },
-            currentGroupId: {
-                selection.outputEntryId == nil ? store.voiceOutputGroupId : nil
+                return VoiceProviderResolver.systemEntryId
             },
             onSelect: { entry in
                 if VoiceProviderResolver.isSystemEntry(entry.providerInstanceId) {
@@ -221,13 +170,6 @@ struct ModelPickerConfig {
                     selection.outputEntryId = entry.id
                 }
                 VoiceOutputPlayer.shared.resetActiveModel()
-            },
-            onSelectGroup: { group in
-                let entries = group.memberEntryIds.compactMap { store.entry(for: $0) }
-                if let e = entries.first(where: { canServe($0.model, direction: .output) }) ?? entries.first {
-                    selection.outputEntryId = e.id
-                }
-                VoiceOutputPlayer.shared.resetActiveModel()
             }
         )
     }
@@ -237,12 +179,7 @@ struct ModelPickerConfig {
         let store = ProviderConfigStore.shared
         return ModelPickerConfig(
             mode: .multi,
-            groupScope: .none,
-            existingIds: {
-                let entries = Set(store.agentLoopModelEntryIds)
-                let groupEntryIds = Set(store.agentLoopGroupIds.compactMap { store.group(for: $0) }.flatMap(\.memberEntryIds))
-                return entries.union(groupEntryIds)
-            },
+            existingIds: { Set(store.agentLoopModelEntryIds) },
             onAddMulti: { ids in for id in ids.sorted() { store.addAgentLoopEntry(id) } }
         )
     }
@@ -271,18 +208,8 @@ struct UnifiedModelPicker: View {
     @State private var debouncedSearch = ""
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var selectedEntryIds: Set<String> = []
-    @State private var expandedGroupIds: Set<String> = []
     @State private var collapsedInstanceIds: Set<String> = []
     @State private var collapseSeeded = false
-    @State private var showCreateGroupSheet = false
-    /// Presents the full Model Groups management page (Settings → Model Groups)
-    /// on top of the picker via the "Edit" affordance in the group section header,
-    /// so users can reconfigure groups without dismissing the picker and digging
-    /// through Settings.
-    @State private var showGroupsManager = false
-    /// The model row whose Quick Test sheet is open (nil = none). Set by the
-    /// per-row bolt button so any model — cloud, group member, or System voice —
-    /// can be smoke-tested (speak / text output) without leaving the picker.
     @State private var quickTestEntry: ModelEntry?
     /// [T-picker-provider-edit] The provider whose detail page is open from its
     /// section header's edit button (nil = none).
@@ -342,9 +269,6 @@ struct UnifiedModelPicker: View {
         }
     }
 
-    /// Distinguishes the pickers that share this view (session picker, group
-    /// builder, agent-loop add, voice pickers): each filters the pool
-    /// differently, so they cannot share a cache slot.
     private var cacheKey: String {
         let prefs = (config.effectivePreferModality ?? []).map { String(describing: $0) }.sorted().joined(separator: ",")
         let existing = config.existingIds?().sorted().joined(separator: ",") ?? ""
@@ -548,13 +472,6 @@ struct UnifiedModelPicker: View {
         let query = debouncedSearch.lowercased()
         guard !query.isEmpty else { return base }
         return base.compactMap { item in
-            // [T-picker-search-provider-name] A provider-name hit shows the
-            // instance's WHOLE model list, mirroring visibleGroups where a
-            // group-name hit shows the whole group. Self-hosted instances are
-            // the case that made this gap visible: their label is the only
-            // memorable name ("host.example.com"), while the model ids underneath
-            // are opaque gguf paths that share no substring with it — so
-            // searching the provider name found nothing at all.
             if matchScore(item.instance.label, query: query) > 0 { return item }
             // [T-picker-search-relevance] Score once per entry, then sort by it
             // (GH#272). Ties fall back to `releaseRankOrder`, which is the order
@@ -604,29 +521,6 @@ struct UnifiedModelPicker: View {
     /// Total matches before the cap — drives the "showing N of M" footer.
     private var totalSearchMatches: Int {
         filteredEntriesByInstance.reduce(0) { $0 + $1.entries.count }
-    }
-
-    // MARK: - Groups
-
-    private var visibleGroups: [ModelGroup] {
-        switch config.groupScope {
-        case .all:
-            let groups = store.modelGroups
-            let query = debouncedSearch.lowercased()
-            guard !query.isEmpty else { return groups }
-            return groups.filter { matchScore($0.name, query: query) > 0 }
-        case .single(let groupId):
-            guard let gid = groupId, let g = store.group(for: gid) else { return [] }
-            let query = debouncedSearch.lowercased()
-            guard !query.isEmpty else { return [g] }
-            if matchScore(g.name, query: query) > 0 { return [g] }
-            let memberMatch = g.memberEntryIds.contains { id in
-                store.entry(for: id).map { matchScore($0.model.displayName, query: query) > 0 } ?? false
-            }
-            return memberMatch ? [g] : []
-        case .none:
-            return []
-        }
     }
 
     // MARK: - Body
@@ -700,46 +594,6 @@ struct UnifiedModelPicker: View {
             // System now renders through the generic instanceSection loop below
             // (its synthetic instance leads entriesByInstance) — no parallel section.
 
-            if config.showGroups && !visibleGroups.isEmpty && capabilityFilter == .all {
-                Section {
-                    ForEach(visibleGroups) { group in
-                        let isExpanded = expandedGroupIds.contains(group.id)
-                        let hasMembers = !group.memberEntryIds.isEmpty
-                        groupRow(group)
-                            .modelPickerRow(settings: usesSettingsChrome,
-                                            position: isExpanded && hasMembers ? .first : .only)
-                        if isExpanded {
-                            groupMemberRows(group)
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("Model Groups")
-                            .modelPickerSectionHeader(settings: usesSettingsChrome)
-                        Spacer()
-                        Button {
-                            showGroupsManager = true
-                        } label: {
-                            Text("Edit")
-                                .font(.caption)
-                                .textCase(nil)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.tint)
-                    }
-                } footer: {
-                    if searchText.isEmpty {
-                        switch config.groupScope {
-                        case .all:
-                            Text("Bind this session to a group for automatic fallback or load balancing.")
-                        case .single:
-                            Text("Pick a group whose audio-capable models drive this direction.")
-                        case .none:
-                            EmptyView()
-                        }
-                    }
-                }
-            }
 
             // [T-picker-search-cap] Render the capped list; the footer below
             // says so when matches were truncated.
@@ -777,22 +631,10 @@ struct UnifiedModelPicker: View {
                     .padding(.vertical, PsycheSpacing.sm)
                     .modelPickerRow(settings: usesSettingsChrome)
                 }
-            } else if visibleGroups.isEmpty && cappedEntriesByInstance.isEmpty {
+            } else if cappedEntriesByInstance.isEmpty {
                 emptySection
             }
 
-            if config.showCreateGroup {
-                Section {
-                    Button {
-                        showCreateGroupSheet = true
-                    } label: {
-                        PsycheLabel("Create group from models…", icon: .folderPlus, iconSize: 16)
-                            .font(PsycheTypography.bodyMedium.weight(.medium))
-                            .foregroundStyle(PsycheColors.textAccent)
-                    }
-                    .modelPickerRow(settings: usesSettingsChrome)
-                }
-            }
         }
         .modifier(ModelPickerCanvasChrome(settings: usesSettingsChrome))
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
@@ -834,26 +676,7 @@ struct UnifiedModelPicker: View {
             loadSections()
         }
         .toolbar { toolbarContent }
-        .sheet(isPresented: $showCreateGroupSheet) {
-            NavigationStack {
-                UnifiedModelPicker(config: createGroupConfig())
-            }
-        }
-        .sheet(isPresented: $showGroupsManager) {
-            NavigationStack {
-                ModelGroupsView()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showGroupsManager = false }
-                        }
-                    }
-            }
-        }
         .sheet(item: $editingProvider) { target in
-            // [T-picker-provider-edit] The provider's own detail page, on top of
-            // the picker (same pattern as the Model Groups "Edit" sheet), so the
-            // user returns to the picker with their place kept. Edits land in the
-            // store and the picker rebuilds from `configRevision`.
             NavigationStack {
                 ProviderInstanceDetailView(instanceId: target.id)
                     .toolbar {
@@ -884,19 +707,10 @@ struct UnifiedModelPicker: View {
         }
     }
 
-    /// Green "Active" capsule for the model a group is currently using. Sits
-    /// inline after the model name rather than at the row's trailing edge,
-    /// where it took width from the "Provider · model-id" line and made long
-    /// ids wrap. `fixedSize` keeps the capsule whole, so a long name wraps
-    /// beside it exactly as it did before rather than squeezing it.
-    private var activeBadge: some View {
-        PsycheStatusPill("Active", tone: .success)
-    }
-
     /// Compact per-row Quick Test button — opens the SAME ModelQuickTestSheet used
     /// by the provider model list, for a consistent experience everywhere (the
     /// sheet auto-plays audio results, so a voice test speaks on its own). Reused
-    /// across cloud rows, group members, and System voices.
+    /// across cloud rows and System voices.
     private func quickTestButton(_ entry: ModelEntry) -> some View {
         Button {
             quickTestEntry = entry
@@ -909,57 +723,6 @@ struct UnifiedModelPicker: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(Text("Quick Test \(entry.model.displayName)"))
-    }
-
-    /// Nested multi-select picker for "Create group from models…". The voice
-    /// direction is carried via `explicitPreferModality` (no group exists yet,
-    /// so scope inference can't apply) — the System virtual entry unlocks
-    /// automatically for the matching direction.
-    @MainActor
-    private func createGroupConfig() -> ModelPickerConfig {
-        let dir = config.createGroupDirection
-        let parentConfig = config
-        let dismissPicker = dismiss
-        return ModelPickerConfig(
-            title: "Create Group",
-            mode: .multi,
-            explicitPreferModality: dir.map { $0 == .input ? [.audioInput] : [.audioOutput] },
-            groupScope: .none,
-            headerNote: dir?.filterNote,
-            onAddMulti: { ids in
-                guard !ids.isEmpty else { return }
-                let store = ProviderConfigStore.shared
-                let name = Self.uniqueGroupName(for: dir, store: store)
-                let group = ModelGroup(name: name, memberEntryIds: ids.sorted())
-                store.addGroup(group)
-                if let dir {
-                    if dir == .input { store.voiceInputGroupId = group.id }
-                    else { store.voiceOutputGroupId = group.id }
-                }
-                if let firstId = ids.sorted().first {
-                    if let entry = store.entry(for: firstId) {
-                        parentConfig.onSelect?(entry)
-                    } else if VoiceProviderResolver.isSystemEntry(firstId) {
-                        parentConfig.onSelect?(dir == .output ? .systemTTS : .systemASR)
-                    }
-                }
-                dismissPicker()
-            }
-        )
-    }
-
-    private static func uniqueGroupName(for dir: VoiceDirection?, store: ProviderConfigStore) -> String {
-        let base: String
-        switch dir {
-        case .input:  base = AppLocalized("Voice Input", comment: "Default voice input group name")
-        case .output: base = AppLocalized("Voice Output", comment: "Default voice output group name")
-        case nil:     base = AppLocalized("New Group", comment: "Default group name")
-        }
-        let existing = Set(store.modelGroups.map(\.name))
-        if !existing.contains(base) { return base }
-        var n = 2
-        while existing.contains("\(base) \(n)") { n += 1 }
-        return "\(base) \(n)"
     }
 
     // MARK: - Toolbar
@@ -996,187 +759,14 @@ struct UnifiedModelPicker: View {
         return ""   // bare sentinel / auto default
     }
 
-    // MARK: - Group Row
-
-    @ViewBuilder
-    private func groupRow(_ group: ModelGroup) -> some View {
-        let isSelected = isGroupSelected(group)
-
-        HStack(spacing: PsycheSpacing.smPlus) {
-            PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
-                .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
-                .accessibilityHidden(true)
-            PsycheIconView(.navModelGroups)
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheCategoryTint.blue.color)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                HStack(spacing: PsycheSpacing.xsPlus) {
-                    Text(group.name)
-                        .font(PsycheTypography.titleSmall)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                    strategyBadge(group.strategy)
-                }
-                groupSubtitle(group)
-            }
-
-            Spacer()
-
-            if case .all = config.groupScope,
-               store.defaultPrimaryGroupId == group.id {
-                // [T-default-badge-short] Own key, not the shared "Default":
-                // the capsule needs the shortest idiomatic form ("Predet.",
-                // "По умолч."), while the settings rows reusing "Default" keep
-                // the full word. One line, never squeezed: a long translation
-                // narrows the group name beside it instead of wrapping here.
-                Text("Default (badge)", comment: "Short tag on the default model group in the model picker; keep it as short as possible")
-                    .font(PsycheTypography.labelSmall.weight(.semibold))
-                    .foregroundStyle(PsycheColors.textAccent)
-                    .lineLimit(1)
-                    .padding(.horizontal, PsycheSpacing.xsPlus)
-                    .padding(.vertical, 1)
-                    .background(PsycheColors.bgSecondary)
-                    .clipShape(Capsule())
-                    .fixedSize()
-            }
-
-            Button {
-                withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
-                    if expandedGroupIds.contains(group.id) {
-                        _ = expandedGroupIds.remove(group.id)
-                    } else {
-                        expandedGroupIds.insert(group.id)
-                    }
-                }
-            } label: {
-                PsycheIconView(systemName: expandedGroupIds.contains(group.id) ? "chevron.up" : "chevron.down", size: 11, fallbackWeight: .semibold)
-                    .foregroundStyle(PsycheColors.iconSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(PsycheColors.bgSecondary)
-                    .clipShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expandedGroupIds.contains(group.id) ? AppLocalized("Hide") : AppLocalized("Show"))
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            config.onSelectGroup?(group)
-            dismissIfNeeded()
-        }
-        .contextMenu {
-            Button {
-                UIPasteboard.general.string = "group:\(group.id)"
-                PsycheToast.show(AppLocalized("Copied: \(group.name)"))
-            } label: {
-                PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
-            }
-        }
-    }
-
-    private func isGroupSelected(_ group: ModelGroup) -> Bool {
-        config.currentGroupId?() == group.id
-    }
-
-    @ViewBuilder
-    private func groupSubtitle(_ group: ModelGroup) -> some View {
-        if group.memberEntryIds.isEmpty {
-            Text(AppLocalized("No models"))
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textTertiary)
-        } else if isGroupSelected(group),
-                  let eid = config.currentEntryId?(),
-                  let entry = store.entry(for: eid) {
-            Text("→ \(entry.model.displayName)")
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-        } else {
-            let available = availableMemberEntryIds(group).count
-            let total = group.memberEntryIds.count
-            if available == total {
-                Text(AppLocalized("\(total) models"))
-                    .font(PsycheTypography.bodySmall.monospacedDigit())
-                    .foregroundStyle(PsycheColors.textTertiary)
-            } else if available == 0 {
-                Text(AppLocalized("\(total) models · all unavailable"))
-                    .font(PsycheTypography.bodySmall.monospacedDigit())
-                    .foregroundStyle(PsycheColors.statusErrorText)
-            } else {
-                Text(AppLocalized("\(available)/\(total) available"))
-                    .font(PsycheTypography.bodySmall.monospacedDigit())
-                    .foregroundStyle(PsycheColors.statusWarningText)
-            }
-        }
-    }
-
-    private func strategyBadge(_ strategy: RoutingStrategy) -> some View {
-        HStack(spacing: 2) {
-            PsycheIconView(systemName: strategy == .fallback ? "arrow.down.circle" : "arrow.triangle.branch", size: 8)
-                .accessibilityHidden(true)
-            Text(strategy == .fallback ? "FB" : "LB")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-        }
-        .foregroundStyle(PsycheColors.textSecondary)
-        .padding(.horizontal, PsycheSpacing.xsPlus)
-        .padding(.vertical, 1)
-        .background(PsycheColors.bgSecondary)
-        .clipShape(Capsule())
-    }
-
-    private func availableMemberEntryIds(_ group: ModelGroup) -> [String] {
-        group.memberEntryIds.filter { memberUnavailableReason($0) == nil }
-    }
-
-    private func memberUnavailableReason(_ entryId: String) -> String? {
-        // Resolve the entry — real store entry, or a virtual built-in (System)
-        // entry. A model that needs no credential (offline built-in) is always
-        // available, so it short-circuits BEFORE the instance/credential checks.
-        // This is property-driven: no "is this System?" branch here.
-        guard let entry = store.entry(for: entryId) ?? Self.systemEntry(for: entryId) else {
-            return AppLocalized("Model not found")
-        }
-        if !entry.displayTraits.requiresCredential { return nil }
-        if entry.isHidden { return AppLocalized("Hidden") }
-        // [T-model-absence-grace] The provider has stopped listing this model.
-        // The entry is retained (with its overrides) through the grace window,
-        // but routing must not pick it in the meantime — a request would go to a
-        // model the endpoint no longer serves. Reported like "Hidden" so group
-        // fallback skips it and the row explains itself, rather than the entry
-        // disappearing and taking the user's settings with it.
-        if entry.isUnavailableFromProvider { return AppLocalized("Not listed by provider") }
-        guard let instance = store.instance(for: entry.providerInstanceId) else {
-            return AppLocalized("Provider not found")
-        }
-        if !instance.isEnabled { return AppLocalized("Provider disabled") }
-        if !instance.hasAnyCredential { return AppLocalized("Not signed in") }
-        return nil
-    }
-
-    /// Maps an entry id that refers to the built-in System engine to the matching
-    /// virtual entry, nil for regular ids. Order matters:
-    ///   1. A SPECIFIC voice id ("…/com.apple.voice.…") → a real per-voice entry
-    ///      carrying that voice's localized display name (so a group lists e.g.
-    ///      "Samantha (English, Female voice)", NOT the generic "System Voice").
-    ///   2. The TTS auto default ("…/output" / "…/system-tts") → .systemTTS.
-    ///   3. The ASR Online/Offline variants ("…/system-asr-online|offline").
-    ///   4. Everything else (bare sentinel, "…/system-asr", "…/input") → .systemASR.
     @MainActor
     static func systemEntry(for id: String) -> ModelEntry? {
         guard VoiceProviderResolver.isSystemEntry(id) else { return nil }
         if let voiceId = VoiceProviderResolver.selectedSystemVoiceId(id) {
-            // The voice IS a TTS voice member. If it's currently installed, use its
-            // rich localized name; if NOT installed on this device (e.g. a synced
-            // group picked a voice this device doesn't have), still render it as a
-            // TTS entry with a name derived from the identifier — never fall through
-            // to the generic ASR row (which showed the wrong "System Speech
-            // Recognition" + mic icon for uninstalled voices).
             let name: String
             if let voice = AVSpeechSynthesisVoice(identifier: voiceId) {
                 name = SystemVoiceCatalog.displayName(for: voice)
             } else {
-                // Not installed on this device (e.g. a synced group named a voice
-                // this device lacks). Derive "Tingting (zh-CN) · not installed" from
-                // the identifier "com.apple.voice.super-compact.zh-CN.Tingting".
                 let parts = voiceId.split(separator: ".").map(String.init)
                 let leaf = parts.last ?? voiceId
                 let lang = parts.count >= 2 ? parts[parts.count - 2] : ""
@@ -1197,278 +787,6 @@ struct UnifiedModelPicker: View {
         if id.hasSuffix("/system-asr-offline") { return .systemASROffline }
         return .systemASR
     }
-
-    /// Instance variant that resolves a bare sentinel by the picker's own
-    /// modality preference (TTS context → System Voice).
-    private func systemVirtualEntry(forMemberId id: String) -> ModelEntry {
-        // A specific voice id → its real per-voice entry (localized voice name).
-        if VoiceProviderResolver.selectedSystemVoiceId(id) != nil,
-           let e = Self.systemEntry(for: id) { return e }
-        if id.hasSuffix("/output") || id.hasSuffix("/system-tts") { return .systemTTS }
-        if id.hasSuffix("/input") || id.hasSuffix("/system-asr") { return .systemASR }
-        // Bare sentinel — pick by the picker's modality preference.
-        if config.effectivePreferModality?.contains(where: { $0 == .audioOutput }) == true {
-            return .systemTTS
-        }
-        return .systemASR
-    }
-
-    @ViewBuilder
-    private func groupMemberRows(_ group: ModelGroup) -> some View {
-        if group.memberEntryIds.isEmpty {
-            Text("No models in this group")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 30)
-                .padding(.vertical, 4)
-                .modelPickerRow(settings: usesSettingsChrome, position: .only)
-        } else {
-            let memberIds = renderedGroupMemberIds(group)
-            ForEach(Array(memberIds.enumerated()), id: \.element) { index, entryId in
-                // System member ids never resolve via store.entry — in a voice
-                // context (audio preference active) render the virtual System
-                // entry (selectable) instead of "Model not found". In non-voice
-                // contexts (e.g. the session picker listing a voice group) fall
-                // through to the unavailable row so System can't be bound as a
-                // chat model.
-                Group {
-                    if VoiceProviderResolver.isSystemEntry(entryId), config.effectivePreferModality != nil {
-                        expandedEntryRow(systemVirtualEntry(forMemberId: entryId), parentGroup: group)
-                            .padding(.leading, 30)
-                    } else if let reason = memberUnavailableReason(entryId) {
-                        unavailableMemberRow(entryId: entryId, reason: reason, group: group)
-                            .padding(.leading, 30)
-                    } else if let entry = store.entry(for: entryId) {
-                        expandedEntryRow(entry, parentGroup: group)
-                            .padding(.leading, 30)
-                    }
-                }
-                .modelPickerRow(settings: usesSettingsChrome,
-                                position: settingsPosition(index, of: memberIds.count))
-            }
-        }
-    }
-
-    /// The member ids `groupMemberRows` will actually draw, so the last visible
-    /// row is the one that closes the card's outline.
-    private func renderedGroupMemberIds(_ group: ModelGroup) -> [String] {
-        group.memberEntryIds.filter { entryId in
-            if VoiceProviderResolver.isSystemEntry(entryId), config.effectivePreferModality != nil {
-                return true
-            }
-            if memberUnavailableReason(entryId) != nil { return true }
-            return store.entry(for: entryId) != nil
-        }
-    }
-
-    @ViewBuilder
-    private func expandedEntryRow(_ entry: ModelEntry, parentGroup: ModelGroup) -> some View {
-        let isSystem = VoiceProviderResolver.isSystemEntry(entry.providerInstanceId)
-        let isActive = (config.currentGroupId?() == parentGroup.id && config.currentEntryId?() == entry.id)
-            || (isSystem && VoiceProviderResolver.isSystemEntry(config.currentEntryId?()))
-        let disabled = config.isDisabled?(entry) ?? false
-
-        HStack(spacing: PsycheSpacing.smPlus) {
-            PsycheIconView(systemName: isActive ? "checkmark.circle.fill" : "circle", size: 17)
-                .foregroundStyle(isActive ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
-                .accessibilityHidden(true)
-
-            providerDot(entry.model.provider)
-                .opacity(disabled ? 0.4 : 1)
-
-            VStack(alignment: .leading, spacing: 1) {
-                // [T-model-row-premature-wrap] Name + tags on ONE line whenever
-                // they fit; otherwise the name keeps the full width and the tags
-                // move to their own line. A plain HStack instead wrapped the NAME
-                // to make room for the fixed-size tags ("Claude / Sonnet 5 [pill]
-                // [Active]"), and a wrapped text is only as wide as its longest
-                // line, which left the unused space on the right.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .quotaCapCenter, spacing: PsycheSpacing.xs) {
-                        memberRowName(entry, disabled: disabled)
-                            .fixedSize(horizontal: true, vertical: false)
-                        memberRowTags(entry, isSystem: isSystem, isActive: isActive, disabled: disabled)
-                    }
-                    VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                        memberRowName(entry, disabled: disabled)
-                        HStack(alignment: .center, spacing: PsycheSpacing.xs) {
-                            memberRowTags(entry, isSystem: isSystem, isActive: isActive, disabled: disabled)
-                        }
-                    }
-                }
-                HStack(spacing: PsycheSpacing.xs) {
-                    if let instanceLabel = store.instance(for: entry.providerInstanceId)?.label {
-                        Text(instanceLabel)
-                            .font(PsycheTypography.labelSmall.weight(.medium))
-                            .foregroundStyle(PsycheColors.textSecondary)
-                        Text("·")
-                            .font(PsycheTypography.labelSmall)
-                            .foregroundStyle(PsycheColors.textTertiary)
-                    }
-                    Text(entry.model.id)
-                        .font(PsycheTypography.labelSmall)
-                        .foregroundStyle(PsycheColors.textTertiary)
-                }
-            }
-            // [T-model-row-premature-wrap] The column takes the free width
-            // itself. A bare Spacer() here cost its minimum length plus one
-            // more 10 pt stack gap even with nothing to push apart, which
-            // wrapped the name and the provider · id line early.
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            quickTestButton(entry)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard !disabled else { return }
-            if let inGroup = config.onSelectInGroup {
-                inGroup(entry, parentGroup)
-            } else {
-                config.onSelect?(entry)
-            }
-            dismissIfNeeded()
-        }
-        .contextMenu {
-            Button {
-                UIPasteboard.general.string = "entry:\(entry.compositeKey)"
-                PsycheToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
-            } label: {
-                PsycheLabel(AppLocalized("Copy Shortcut Model ID"), icon: .link)
-            }
-        }
-    }
-
-    /// Model name on a group member row.
-    private func memberRowName(_ entry: ModelEntry, disabled: Bool) -> some View {
-        Text(entry.model.displayName)
-            .font(PsycheTypography.bodyMedium)
-            .foregroundStyle(disabled ? PsycheColors.textTertiary : PsycheColors.textPrimary)
-            .alignmentGuide(.quotaCapCenter) { $0.quotaCapCenter }
-    }
-
-    /// Tags after a group member's name: quota pill, Active badge, "unavailable".
-    @ViewBuilder
-    private func memberRowTags(_ entry: ModelEntry, isSystem: Bool, isActive: Bool, disabled: Bool) -> some View {
-        // [T-quota-group-member-pill] Group rows have no provider header, so the
-        // model's (or its account's) quota sits right after the name, before the
-        // Active badge; tap → quota sheet.
-        if !isSystem {
-            ModelQuotaMemberPill(instanceId: entry.providerInstanceId,
-                                 modelId: entry.baseModel.id) {
-                quotaDetailProvider = ProviderEditTarget(id: entry.providerInstanceId)
-            }
-        }
-        if isActive {
-            activeBadge
-        }
-        if disabled {
-            Text("unavailable", comment: "Modality-incompatible model tag")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(PsycheColors.statusWarningText)
-                .padding(.horizontal, PsycheSpacing.xs)
-                .padding(.vertical, 1)
-                .background(PsycheColors.statusWarningBg, in: Capsule())
-        }
-    }
-
-    /// [T-ios-picker-prune-dangling-member] True when this member refers to an
-    /// entry that no longer exists at all — the "Model not found" case, where
-    /// the row can only render the bare id because there is nothing to resolve.
-    ///
-    /// Deliberately narrower than "unavailable". The other reasons
-    /// (Hidden / Provider disabled / Not signed in / Provider not found) all
-    /// describe a member whose entry is still present and whose row will come
-    /// back the moment the user signs in or re-enables the provider; offering
-    /// to delete those would turn a transient state into permanent config loss.
-    /// Only a member with no entry behind it is safe to offer for removal.
-    private func isDanglingMember(_ entryId: String) -> Bool {
-        store.entry(for: entryId) == nil && Self.systemEntry(for: entryId) == nil
-    }
-
-    /// Drop one dangling member from a group.
-    ///
-    /// Routed through `store.updateGroup`, which diffs the prior member list
-    /// against the new one and stamps `removedMembers[id] = now`. That
-    /// tombstone is what makes the removal survive the inbound union-merge on
-    /// other devices — mutating `memberEntryIds` in place without it would let
-    /// the next sync from a peer resurrect the row.
-    private func removeDanglingMember(_ entryId: String, from group: ModelGroup) {
-        guard var fresh = store.group(for: group.id) else { return }
-        guard fresh.memberEntryIds.contains(entryId) else { return }
-        fresh.memberEntryIds.removeAll { $0 == entryId }
-        store.updateGroup(fresh, orderReason: "user-delete")
-        PsycheToast.show(AppLocalized("Removed from group"))
-    }
-
-    @ViewBuilder
-    private func unavailableMemberRow(entryId: String, reason: String, group: ModelGroup) -> some View {
-        let entry = store.entry(for: entryId)
-        HStack(spacing: PsycheSpacing.smPlus) {
-            PsycheIconView(.circle, size: 17)
-                .foregroundStyle(PsycheColors.iconTertiary.opacity(0.45))
-                .accessibilityHidden(true)
-
-            if let entry {
-                providerDot(entry.model.provider)
-                    .opacity(0.4)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.model.displayName)
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textTertiary)
-                    HStack(spacing: PsycheSpacing.xs) {
-                        if let instanceLabel = store.instance(for: entry.providerInstanceId)?.label {
-                            Text(instanceLabel)
-                                .font(PsycheTypography.labelSmall.weight(.medium))
-                                .foregroundStyle(PsycheColors.textTertiary)
-                        }
-                        Text("·")
-                            .font(PsycheTypography.labelSmall)
-                            .foregroundStyle(PsycheColors.textTertiary)
-                        Text(reason)
-                            .font(PsycheTypography.labelSmall)
-                            .foregroundStyle(PsycheColors.statusErrorText)
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entryId.components(separatedBy: "/").last ?? entryId)
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textTertiary)
-                    Text(reason)
-                        .font(PsycheTypography.labelSmall)
-                        .foregroundStyle(PsycheColors.statusErrorText)
-                }
-            }
-
-            Spacer()
-
-            // [T-ios-picker-prune-dangling-member] A one-tap prune for members
-            // whose entry is gone. The loader deliberately PRESERVES unresolved
-            // UUID members (a member missing from the store may just be a
-            // sync gap, not a stale id), so the app cannot prune these on its
-            // own — which leaves the user looking at rows of raw UUIDs with no
-            // way to clear them. This button is that way.
-            //
-            // Only for genuinely dangling members: see `isDanglingMember`.
-            if isDanglingMember(entryId) {
-                Button {
-                    removeDanglingMember(entryId, from: group)
-                } label: {
-                    PsycheIconView(systemName: "minus.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(PsycheColors.statusErrorText)
-                }
-                // The row sits inside a tappable list; without this the button's
-                // tap would also fall through to the row behind it.
-                .buttonStyle(.borderless)
-                .accessibilityLabel(AppLocalized("Remove from group"))
-            }
-        }
-    }
-
-    // MARK: - Instance Section
-
     @ViewBuilder
     private func instanceSection(_ item: (instance: ProviderInstance, entries: [ModelEntry])) -> some View {
         let isCollapsed = searchText.isEmpty && capabilityFilter == .all && collapsedInstanceIds.contains(item.instance.id)
@@ -1476,7 +794,7 @@ struct UnifiedModelPicker: View {
         // this section) rather than blindly the first — so the active model stays
         // visible with its checkmark even while the section is folded.
         let collapsedEntry: [ModelEntry] = {
-            if !isMulti, config.currentGroupId?() == nil, let eid = config.currentEntryId?() {
+            if !isMulti, let eid = config.currentEntryId?() {
                 // System selection may be the bare sentinel — match by row key.
                 if VoiceProviderResolver.isSystemEntry(item.instance.id),
                    let sel = item.entries.first(where: { Self.systemRowKey($0.id) == Self.systemRowKey(eid) }) {
@@ -1531,13 +849,6 @@ struct UnifiedModelPicker: View {
                 Spacer(minLength: 8)
                 if let target = Self.providerEditTarget(forSectionInstanceId: item.instance.id,
                                                         storedInstanceIds: store.instances.map(\.id)) {
-                    // [T-picker-provider-edit] Edit sits LEFT of the chevron and is
-                    // its own plain button, so a tap here never folds the section.
-                    // [T-picker-provider-edit-text] Styled exactly like the Model
-                    // Groups header's "Edit" link (caption text, tint, plain) so
-                    // the page has one edit idiom; the spoken label still names
-                    // the provider. One line and fixedSize, so a long provider
-                    // name truncates instead of wrapping or hiding it.
                     Button {
                         editingProvider = target
                     } label: {
@@ -1583,7 +894,7 @@ struct UnifiedModelPicker: View {
         let traits = entry.displayTraits
         let isSelected: Bool = {
             if isMulti { return selectedEntryIds.contains(entry.id) }
-            guard config.currentGroupId?() == nil, let eid = config.currentEntryId?() else { return false }
+            guard let eid = config.currentEntryId?() else { return false }
             // Built-in System entries select by their row key (voice / asr-online|
             // offline / auto), since the stored selection may be the bare sentinel;
             // regular entries match by exact id.
@@ -1616,17 +927,7 @@ struct UnifiedModelPicker: View {
                         Text(entry.model.displayName)
                             .font(PsycheTypography.bodyMedium)
                             .foregroundStyle(disabled ? PsycheColors.textTertiary : PsycheColors.textPrimary)
-                        if !isMulti, config.currentGroupId?() != nil,
-                           config.currentEntryId?() == entry.id {
-                            activeBadge
-                        }
                     }
-                    // [T-model-row-premature-wrap] The id line has the same trap as
-                    // the group rows' name line: in one HStack the fixed-width tags
-                    // keep their width and the id wraps into the rest, only as wide
-                    // as its longest line ("mimo-v2.6-" / "pro-ultraspeed" in 91 pt
-                    // of a 245 pt column). One line when it all fits; otherwise the
-                    // id keeps the full width and the tags drop below it.
                     let badges = traits.subtitle == nil ? modalityBadges(entry.model) : []
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 4) {
@@ -1649,8 +950,6 @@ struct UnifiedModelPicker: View {
                         }
                     }
                 }
-                // [T-model-row-premature-wrap] Same fix as the group rows: the
-                // column takes the free width instead of a Spacer.
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 quickTestButton(entry)
@@ -1801,14 +1100,6 @@ struct UnifiedModelPicker: View {
         // cold path this is re-run once the first build publishes.
         guard !collapseSeeded, sections != nil else { return }
         collapseSeeded = true
-        // Voice pickers (Voice Input / Output group binding, or an explicit audio
-        // modality preference) exist specifically to browse and add TTS/ASR voices.
-        // Dedicated voice providers carry many rows (Azure TTS ~39 voices, Doubao
-        // 8, MiMo 9), so the default ">1 model → collapse to one row + Show N"
-        // behavior hid every voice but the first behind a disclosure — users
-        // reported the voices as "missing" from the Add Models list. In a voice
-        // scenario, keep all sections expanded so every voice is immediately
-        // visible. Non-voice pickers are unaffected.
         let prefs = config.effectivePreferModality
         let isVoiceScenario = prefs?.contains { $0 == .audioInput || $0 == .audioOutput } == true
         guard !isVoiceScenario else {

@@ -413,6 +413,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // compare against).
             var lastSpeakerWasUser = true
             let lastAssistantId = messages.last(where: { $0.role == .assistant })?.id
+            var waitingID: UUID?
             for message in messages {
                 switch message.role {
                 case .user, .compactDivider, .systemInfo:
@@ -424,6 +425,10 @@ extension CollectionViewMessageListV3.Coordinator {
                         lastSpeakerWasUser = true
                     }
                 case .assistant:
+                    if message.isUnanswered {
+                        if vm.isProcessing && message.id == lastAssistantId { waitingID = message.id }
+                        continue
+                    }
                     if lastSpeakerWasUser {
                         newItems.append(.assistantHeader(message.id))
                     }
@@ -444,6 +449,10 @@ extension CollectionViewMessageListV3.Coordinator {
                     var bi = 0
                     let blocks = message.blocks
                     while bi < blocks.count {
+                        if blocks[bi].kind == .thinking {
+                            bi += 1
+                            continue
+                        }
                         if nextRun < runs.count, runs[nextRun].firstBlockId == blocks[bi].id {
                             let run = runs[nextRun]
                             nextRun += 1
@@ -481,6 +490,9 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                 }
             }
+            // One transient indicator follows all newly accepted human messages.
+            // The same assistant ID becomes the reply once visible output begins.
+            if let waitingID { newItems.append(.assistantFooter(waitingID)) }
 
             // [T-messagelist-snapshot-unique-ids] Diffable data sources abort
             // (NSInternalInconsistencyException, "identifiers are not unique")

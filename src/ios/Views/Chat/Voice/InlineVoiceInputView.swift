@@ -61,7 +61,6 @@ struct InlineVoiceInputView: View {
     /// Resolved currently-active engine + its group, refreshed when the user
     /// switches via the selector.
     @State private var activeModelLabel: String = ""
-    @State private var activeGroupName: String? = nil
     @State private var showModelSelector = false
 
     // [voice-correction] Manual AI correction. True while a user-requested correction is
@@ -621,7 +620,6 @@ struct InlineVoiceInputView: View {
         // The chip shows "Group · Model" — the group name is rendered separately,
         // so the model label omits the instance suffix to stay short.
         activeModelLabel = VoiceProviderResolver.inputModelLabel(includeInstance: false)
-        activeGroupName = VoiceProviderResolver.inputGroupName()
     }
 
     // MARK: - Compact mode (just the centered mic, no hints / no chip)
@@ -750,7 +748,7 @@ struct InlineVoiceInputView: View {
             // its right (only when there's text). ──
             ZStack {
                 micButtonWithSwitch
-                // [T-voice-asr-stall-skip] Delete and the Switch Model pill
+                // [T-voice-asr-stall-skip] Delete and the system speech pill
                 // share the right-hand side and are mutually exclusive: both
                 // key off the ONE flag `isASRStalled` (pill when true, delete
                 // when false), so they can never show together. The flag drops
@@ -931,17 +929,7 @@ struct InlineVoiceInputView: View {
         Button {
             showModelSelector = true
         } label: {
-            HStack(spacing: PsycheSpacing.xsPlus) {
-                PsycheIconView(systemName: "waveform", size: 12, fallbackWeight: .medium)
-                    .foregroundStyle(PsycheColors.iconSecondary)
-                    .accessibilityHidden(true)
-                if let g = activeGroupName {
-                    Text(g)
-                        .font(PsycheTypography.labelSmall)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .lineLimit(1)
-                    Text("·").font(PsycheTypography.labelSmall).foregroundStyle(PsycheColors.textTertiary)
-                }
+            HStack(spacing: 5) {
                 Text(activeModelLabel)
                     .font(PsycheTypography.labelMedium)
                     .foregroundStyle(PsycheColors.textPrimary)
@@ -1138,7 +1126,7 @@ struct InlineVoiceInputView: View {
     }
 
     /// The mic button plus, once a transcription has stalled, the
-    /// "Switch Model" pill just to its right. The pill is an overlay, so the
+    /// "Use System Speech" pill just to its right. The pill is an overlay, so the
     /// button stays exactly where it was (centered) whether or not it shows.
     private var micButtonWithSwitch: some View {
         micButton
@@ -1153,19 +1141,14 @@ struct InlineVoiceInputView: View {
             .animation(.easeInOut(duration: 0.2), value: viewModel.isASRStalled)
     }
 
-    /// [T-voice-asr-stall-skip] Offered once a transcription has had no result
-    /// for `VoiceInputViewModel.asrStallThreshold` and a next voice model
-    /// exists: abandons the hung attempt and continues the same audio on the
-    /// next model of the voice group (System recognition last). Only skips —
-    /// it does not pause a running capture: the skip re-points later segments
-    /// to the new model as well, so recording can simply continue.
     private var switchModelButton: some View {
         Button {
             viewModel.skipStalledTranscription()
+            activeModelLabel = AppLocalized("System speech recognition")
         } label: {
             HStack(spacing: 4) {
                 PsycheIconView(systemName: "forward.end.fill", size: 10, fallbackWeight: .semibold)
-                Text("Switch Model", comment: "Voice ASR stalled: short label of the button that retries on the next voice model")
+                Text("Use System Speech")
                     .font(PsycheTypography.labelMedium)
                     .lineLimit(1)
             }
@@ -1177,7 +1160,7 @@ struct InlineVoiceInputView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("Retry with the next voice model", comment: "Voice ASR: skip a stalled model button"))
+        .accessibilityLabel(Text("Use System Speech"))
     }
 
     private var micButton: some View {

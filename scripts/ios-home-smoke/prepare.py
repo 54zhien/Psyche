@@ -27,8 +27,10 @@ def section(start, end):
 source = Path(__file__).with_name("Fixture.swift.in").read_text()
 source = source.replace("// METRICS", section("enum HomeDockMetrics", "extension ContentView"))
 source = source.replace("// OVERLAYS", section(".overlay(alignment: .top)", ".task(id: botRoomStore.revision)"))
-source = source.replace("// SETTINGS", section("private var homeProfileButton", "private var homeNewBotButton").rstrip().removesuffix("@ViewBuilder"))
-source = source.replace("// PRESENT", section("private func presentSettings()", "private func botTimestamp"))
+source = source.replace("// SETTINGS", section("private var homeProfileButton", "private func presentNewBot").rstrip().removesuffix("@ViewBuilder"))
+source = source.replace("// PRESENT", section("func presentSettings()", "private func botTimestamp"))
+layout = (views / "ContentView/ContentView+Layout.swift").read_text()
+source += layout[layout.index("enum HomeNavRoute"):layout.index("enum HomeFilterKind")]
 source += home[home.index("private struct HomeBottomSearchDock"):]
 source += "\n" + surfaces[surfaces.index("struct PsycheLiquidGlassContainer"):]
 (app / "Fixture.swift").write_text(source)

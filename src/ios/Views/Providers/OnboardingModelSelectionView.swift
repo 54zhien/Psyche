@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// Onboarding step 2: pick one or more models from all configured providers and create a "Default Models" group.
 struct OnboardingModelSelectionView: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    @State private var selectedModelEntryIds: [String] = []
+    @State private var selectedModelEntryId: String?
     @State private var searchText: String = ""
 
     // [T-onboarding-model-fetch-fallback] Page-owned fetch state. The store's
@@ -130,7 +129,7 @@ struct OnboardingModelSelectionView: View {
         }
         .psycheGroupedListCanvas()
         .searchable(text: $searchText, prompt: "Filter models")
-        .navigationTitle("Select Models")
+        .navigationTitle("Select Model")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -141,14 +140,15 @@ struct OnboardingModelSelectionView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 Button {
-                    createGroupAndDismiss()
+                    store.defaultPrimaryEntryId = selectedModelEntryId
+                    dismiss()
                 } label: {
                     Text("Next")
                         .font(PsycheTypography.titleMedium)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
-                .disabled(selectedModelEntryIds.isEmpty)
+                .disabled(selectedModelEntryId == nil)
                 .padding(.horizontal, PsycheSpacing.lg)
                 .padding(.vertical, PsycheSpacing.md)
             }
@@ -261,15 +261,10 @@ struct OnboardingModelSelectionView: View {
 
     @ViewBuilder
     private func modelRow(entry: ModelEntry) -> some View {
-        let selectionIndex = selectedModelEntryIds.firstIndex(of: entry.id)
-        let isSelected = selectionIndex != nil
+        let isSelected = selectedModelEntryId == entry.id
 
         Button {
-            if let idx = selectionIndex {
-                selectedModelEntryIds.remove(at: idx)
-            } else {
-                selectedModelEntryIds.append(entry.id)
-            }
+            selectedModelEntryId = entry.id
         } label: {
             HStack(spacing: PsycheSpacing.md) {
                 Text(entry.model.displayName)
@@ -301,18 +296,6 @@ struct OnboardingModelSelectionView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func createGroupAndDismiss() {
-        let group = ModelGroup(
-            name: "Default Models",
-            memberEntryIds: selectedModelEntryIds,
-            strategy: .fallback
-        )
-        store.addGroup(group)
-        if store.defaultPrimaryGroupId == nil {
-            store.defaultPrimaryGroupId = group.id
-        }
-        dismiss()
-    }
 }
 
 // MARK: - Bounded fetch  [T-onboarding-model-fetch-fallback]

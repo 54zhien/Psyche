@@ -113,13 +113,18 @@ extension ContentView {
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: [.top, .bottom])
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) { homeProfileButton }
-            ToolbarItem(placement: .navigationBarTrailing) { homeNewBotButton }
+        .overlay(alignment: .top) {
+            HStack {
+                homeProfileButton
+                Spacer()
+                homeNewBotButton
+            }
+            .padding(.horizontal, 16)
+            .frame(height: HomeDockMetrics.topBarInsetHeight)
+            .padding(.top, topSafeArea)
         }
+        .ignoresSafeArea(.container, edges: .top)
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: botRoomStore.revision) {
             await refreshRoomLastMessagePreviews()
         }
@@ -135,13 +140,12 @@ extension ContentView {
                 .clipShape(Circle())
                 .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         .accessibilityIdentifier("home.settings")
-        .modifier(HomeProfileMenu(enabled: hasHomeProfileMenu) { homeProfileMenu })
         .accessibilityLabel(Text("Settings"))
     }
 
-    /// Default (untinted) circular glass button in the top-right. Tap creates
-    /// a new Bot directly; long-press offers New Bot / New Group Chat.
     private var homeNewBotButton: some View {
         Menu {
             Button {
@@ -159,11 +163,12 @@ extension ContentView {
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
-                .contentShape(Circle())
-        } primaryAction: {
-            presentNewBot()
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
-        .accessibilityLabel(Text("New Bot"))
+        .buttonStyle(PsychePressableButtonStyle())
+        .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
+        .accessibilityIdentifier("home.create")
+        .accessibilityLabel(Text("Create"))
     }
 
     private func presentNewBot() {
@@ -186,17 +191,8 @@ extension ContentView {
         navigationPath.append(HomeNavRoute.inbox)
     }
 
-    private var hasHomeProfileMenu: Bool {
-        #if DEBUG
-        return true
-        #else
-        if #available(iOS 17.0, *) { return SyncV2Bootstrap.isEnabled }
-        return false
-        #endif
-    }
-
     @ViewBuilder
-    private var homeProfileMenu: some View {
+    var homeProfileMenu: some View {
         if #available(iOS 17.0, *), SyncV2Bootstrap.isEnabled {
             Button { activeToolSheet = .syncMigrationDetail } label: {
                 PsycheLabel("Sync Status", icon: .cloudSync)
@@ -209,10 +205,11 @@ extension ContentView {
         #endif
     }
 
-    private func presentSettings() {
+    func presentSettings() {
         searchFocused = false
-        activeToolSheet = .settings
         dismissNovaKeyboard()
+        activeToolSheet = nil
+        navigationPath = NavigationPath([HomeNavRoute.settings])
     }
 
     private func botTimestamp(_ bot: BotProfile) -> Date {
@@ -361,7 +358,7 @@ private struct HomeBotListScrollBody: View {
             .padding(.bottom, bottomInset)
         }
         .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .overlay {
             if didInitialLoad, isSearching, !hasAnySearchMatches(snapshot: snapshot) {
                 Text("No matching bots or rooms")
@@ -644,10 +641,8 @@ private struct HomeBottomSearchDock: View {
     let onDismissSearch: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isEditingSearch = false
-
     private var isSearchExpanded: Bool {
-        fieldFocused || isEditingSearch
+        fieldFocused || !searchText.isEmpty
     }
 
     var body: some View {
@@ -658,17 +653,11 @@ private struct HomeBottomSearchDock: View {
         .frame(height: HomeDockMetrics.pillHeight)
         .onChange(of: fieldFocused) { focused in
             externalFocused = focused
-            isEditingSearch = focused || !searchText.isEmpty
         }
         .onChange(of: externalFocused) { focused in
             if fieldFocused != focused { fieldFocused = focused }
         }
     }
-
-    /// Inbox circle + search capsule + filter circle. Collapsed, the side
-    /// buttons flank the search capsule at a constant gap; when search expands
-    /// the side buttons slide off their edges (fading out) and the search
-    /// capsule fills the row, all under one animation.
     private func dockRow(availableWidth: CGFloat) -> some View {
         let horizontalInset = concentricEdgeInset
         let rowWidth = max(0, availableWidth - horizontalInset * 2)
@@ -676,32 +665,24 @@ private struct HomeBottomSearchDock: View {
         let collapsedSearchWidth = max(0, rowWidth - sideSize * 2 - Layout.gap * 2)
         let searchWidth = isSearchExpanded ? rowWidth : collapsedSearchWidth
 
-        return PsycheLiquidGlassContainer(spacing: Layout.gap) {
-            ZStack(alignment: .leading) {
-                // Removing the glass views also removes their material from
-                // the shared GlassEffectContainer. Opacity alone leaves
-                // slivers at the edges of the expanded field on iOS 26.
-                if !isSearchExpanded {
-                    inboxButton.transition(.move(edge: .leading).combined(with: .opacity))
-                }
-
-                searchCapsule
-                    .frame(width: searchWidth, height: HomeDockMetrics.pillHeight)
-                    .offset(x: isSearchExpanded ? 0 : sideSize + Layout.gap)
-
-                if !isSearchExpanded {
-                    filterMenu
-                        .offset(x: rowWidth - sideSize)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+        return ZStack {
+            HStack(spacing: 0) {
+                inboxButton
+                Spacer(minLength: 0)
+                filterMenu
             }
-            .frame(width: rowWidth, height: HomeDockMetrics.pillHeight, alignment: .leading)
-            .animation(
-                PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.86), reduceMotion: reduceMotion),
-                value: isSearchExpanded
-            )
+            .opacity(isSearchExpanded ? 0 : 1)
+            .allowsHitTesting(!isSearchExpanded)
+            .accessibilityHidden(isSearchExpanded)
+            .animation(PsycheMotion.resolved(.easeOut(duration: 0.12), reduceMotion: reduceMotion),
+                       value: isSearchExpanded)
+
+            searchCapsule
+                .frame(width: searchWidth, height: HomeDockMetrics.pillHeight)
+                .animation(PsycheMotion.resolved(.easeInOut(duration: 0.24), reduceMotion: reduceMotion),
+                           value: isSearchExpanded)
         }
-        .padding(.horizontal, horizontalInset)
+        .frame(width: rowWidth, height: HomeDockMetrics.pillHeight)
         .frame(maxWidth: .infinity)
     }
 
@@ -762,16 +743,9 @@ private struct HomeBottomSearchDock: View {
                 .accessibilityHidden(true)
                 .onTapGesture {
                     fieldFocused = true
-                    isEditingSearch = true
                 }
 
-            TextField("Search", text: $searchText, onEditingChanged: { editing in
-                if editing {
-                    isEditingSearch = true
-                } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !fieldFocused {
-                    isEditingSearch = false
-                }
-            })
+            TextField("Search", text: $searchText)
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(PsycheColors.textPrimary)
             .tint(PsycheColors.textAccent)
@@ -780,14 +754,9 @@ private struct HomeBottomSearchDock: View {
             .accessibilityIdentifier("home.search")
             .submitLabel(.search)
             .autocorrectionDisabled()
-            .onSubmit {
-                fieldFocused = false
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    isEditingSearch = false
-                }
-            }
+            .onSubmit { fieldFocused = false }
 
-            if isSearchExpanded || !searchText.isEmpty {
+            if isSearchExpanded {
                 Button(action: clearSearch) {
                     PsycheIconView(systemName: "xmark.circle.fill", size: PsycheIconMetrics.action)
                         .foregroundStyle(PsycheColors.iconSecondary)
@@ -801,7 +770,7 @@ private struct HomeBottomSearchDock: View {
             }
         }
         .padding(.leading, 16)
-        .padding(.trailing, (isSearchExpanded || !searchText.isEmpty) ? 8 : 14)
+        .padding(.trailing, isSearchExpanded ? 8 : 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(HomeDockGlassCapsule())
     }
@@ -809,19 +778,9 @@ private struct HomeBottomSearchDock: View {
     private func clearSearch() {
         onDismissSearch()
         fieldFocused = false
-        isEditingSearch = false
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
-    }
-}
-
-private struct HomeProfileMenu<Items: View>: ViewModifier {
-    let enabled: Bool
-    @ViewBuilder let items: () -> Items
-    @ViewBuilder func body(content: Content) -> some View {
-        if enabled { content.contextMenu(menuItems: items) }
-        else { content }
     }
 }

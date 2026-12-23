@@ -100,7 +100,7 @@ struct SoulSettingsView: View {
                 dismiss()
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle(AppLocalized("Soul"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)

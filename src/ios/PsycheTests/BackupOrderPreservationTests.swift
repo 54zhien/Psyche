@@ -1,29 +1,8 @@
 import XCTest
 @testable import Psyche
 
-/// [T-backup-restore-order] Reported 2026-08-19: "备份恢复还会把服务商、分组的排序全部打乱".
-///
-/// Provider instances and model groups are drag-reorderable, and the ARRAY
-/// ORDER in `ProviderConfig` is what carries that arrangement —
-/// `ProviderConfigDB` writes each element's index into `sort_order` and reads
-/// back `ORDER BY sort_order ASC`. So any merge that rebuilds those arrays
-/// from an unordered collection, or by a rule other than the user's, destroys
-/// user data that looks cosmetic but isn't.
-///
-/// Three sites did exactly that before this fix:
-///   * `CloudSyncEngine.mergeProviderConfigBody` re-sorted instances by
-///     `createdAt` (correct for SYNC convergence, wrong for restore);
-///   * the same function assigned `modelGroups` straight from
-///     `Dictionary.values`, which has NO defined order at all;
-///   * `mergeProviderConfigFallback` appended backup items to the end of the
-///     local list, preserving neither side's arrangement.
-///
-/// These tests pin the restore contract on the fallback path, which is
-/// synchronous and directly callable. The deliberately AWKWARD fixture — an
-/// arrangement that disagrees with creation order — is the point: a fixture
-/// where the two coincide cannot tell a correct implementation from the old
-/// `sorted(by: createdAt)` one, which is exactly what happened when this was
-/// first checked against real device data.
+/// Restoring an ordered provider list must preserve the user's order, even
+/// when it differs from creation order or the order on this device.
 @MainActor
 final class BackupOrderPreservationTests: XCTestCase {
 
@@ -39,9 +18,6 @@ final class BackupOrderPreservationTests: XCTestCase {
         )
     }
 
-    private func group(_ id: String, name: String) -> ModelGroup {
-        ModelGroup(id: id, name: name, memberEntryIds: [], strategy: .fallback)
-    }
 
     /// The core property: after a restore the instance order matches the
     /// PACKAGE, not creation time.
@@ -77,21 +53,6 @@ final class BackupOrderPreservationTests: XCTestCase {
 
         let restored = Self.orderedForRestore(remote: remote, local: local)
         XCTAssertEqual(restored.map { $0.id }, ["C", "A", "LOCAL1", "LOCAL2"])
-    }
-
-    /// Groups get the same treatment; the pre-fix code took them from
-    /// `Dictionary.values`, so this guards against re-introducing any
-    /// unordered container.
-    func testRestoreRebuildsGroupOrderFromTheBackup() {
-        let remote = [group("g3", name: "Third"),
-                      group("g1", name: "First"),
-                      group("g2", name: "Second")]
-        let local = [group("g1", name: "First"),
-                     group("gLocal", name: "Local Only"),
-                     group("g2", name: "Second")]
-
-        let restored = Self.orderedGroupsForRestore(remote: remote, local: local)
-        XCTAssertEqual(restored.map { $0.id }, ["g3", "g1", "g2", "gLocal"])
     }
 
     /// Backward compatibility: an empty package must not disturb what is
@@ -132,15 +93,4 @@ final class BackupOrderPreservationTests: XCTestCase {
         return out
     }
 
-    private static func orderedGroupsForRestore(remote: [ModelGroup],
-                                                local: [ModelGroup]) -> [ModelGroup] {
-        var out: [ModelGroup] = []
-        var placed = Set<String>()
-        for r in remote {
-            out.append(local.first(where: { $0.id == r.id }) ?? r)
-            placed.insert(r.id)
-        }
-        for l in local where !placed.contains(l.id) { out.append(l) }
-        return out
-    }
 }

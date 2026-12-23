@@ -9,10 +9,7 @@ private let logger = AppLogger(category: "ProviderConfigStore")
 extension ProviderConfigStore {
     // MARK: - Bulk Update (for migration)
 
-    /// - Parameter orderReason: [T-group-order-log] for the `[GroupOrder]`
-    ///   log only (`restore-merge` from a backup restore).
-    func applyConfig(_ newConfig: ProviderConfig, orderReason: String = "apply-config") {
-        GroupOrderLog.noteAll(reason: orderReason, before: config.modelGroups, after: newConfig.modelGroups)
+    func applyConfig(_ newConfig: ProviderConfig) {
         config = newConfig
         save()
     }
@@ -62,11 +59,6 @@ extension ProviderConfigStore {
         RunLoop.main.add(timer, forMode: .default)
     }
 
-    /// - Parameter source: [T-group-order-log] who produced `newConfig`, for
-    ///   the `[GroupOrder] reason=sync-apply` line only: `v3-db-refresh` (the
-    ///   row-level inbound merges, read back from the database),
-    ///   `legacy-merge`, `restore`, or `deferred` for an apply that was held
-    ///   back and is replayed.
     func applyMergedConfigFromSync(_ newConfig: ProviderConfig, source: String = "v3-db-refresh") {
         // Compute the set of instances that ended up with zero model
         // entries after the merge. The remote ProviderConfig snapshot
@@ -85,17 +77,6 @@ extension ProviderConfigStore {
                                             !config.modelEntries.contains { $0.providerInstanceId == inst.id })
         }
 
-        // [T-icloud-provider-sync-consistency] Collapse cross-device duplicate
-        // entries. Each device assigns a RANDOM uuid to a freshly-refreshed
-        // model, so two devices refreshing the same instance produce two
-        // ProviderModelEntryV3 records for the same (instanceId, modelId) —
-        // surfacing as the same model appearing 2-3× in the picker. Fold them
-        // to one deterministic representative (lexicographically smallest uuid,
-        // non-custom preferred) AND rewrite every group member reference from
-        // the pruned uuids to the representative, so a group that pointed at a
-        // now-removed duplicate doesn't become a dangling reference. Because
-        // the representative is chosen deterministically, every device
-        // converges to the SAME survivor and the SAME group references.
         let (deduped, prunedEntryIds) = Self.dedupeEntriesByModel(newConfig)
 
         // [T-ios-config-noop-publish-storm] No-op compensation short-circuit.
@@ -140,18 +121,7 @@ extension ProviderConfigStore {
             return
         }
 
-        // [T-group-order-log] The moment an inbound result replaces what the
-        // app is using. The sync paths log their own decision in detail; this
-        // line also catches anything they did not (and the dedupe above).
-        GroupOrderLog.noteAll(reason: "sync-apply", before: config.modelGroups,
-                              after: deduped.modelGroups, detail: "source=\(source)")
         config = deduped
-        // [T-icloud-fresh-restore-provider-groups] Summary of what this device
-        // holds after an inbound merge — the single most useful triage line for
-        // "fresh restore is missing providers/groups": shows instance / entry /
-        // group counts plus total group members actually present.
-        let groupMembers = deduped.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
-        logger.info("[v3sync] applyMergedConfigFromSync: instances=\(deduped.instances.count) entries=\(deduped.modelEntries.count) groups=\(deduped.modelGroups.count) groupMembers=\(groupMembers) prunedDup=\(prunedEntryIds.count)")
         // [T-icloud-provider-sync-apply-offmain] Persist to disk WITHOUT going
         // through `save()` (which would markDirty) — and do the encode + atomic
         // write OFF the main thread. Encoding the full provider config (hundreds
@@ -198,7 +168,7 @@ extension ProviderConfigStore {
             }
         }
         if !prunedEntryIds.isEmpty {
-            logger.info("[ModelList] applyMergedConfigFromSync: collapsed \(prunedEntryIds.count) cross-device duplicate entry/entries; rewrote group refs to representatives")
+            logger.info("[ModelList] applyMergedConfigFromSync: collapsed \(prunedEntryIds.count) cross-device duplicate entry/entries")
             // Tombstone the pruned uuids so the fold propagates to peers.
             for eid in prunedEntryIds {
                 Task { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete") }
@@ -217,17 +187,6 @@ extension ProviderConfigStore {
         }
     }
 
-    /// [T-icloud-provider-sync-consistency] Collapse duplicate model entries
-    /// that share the same (providerInstanceId, baseModel.id) — the cross-device
-    /// duplication caused by random per-device entry uuids — and rewrite all
-    /// group member references onto the surviving representative.
-    ///
-    /// Determinism (so every device converges identically):
-    ///   representative = among entries with the same composite key, prefer
-    ///   isCustom==false; tie-break by lexicographically smallest uuid.
-    ///
-    /// Returns the deduped config and the list of pruned (non-representative)
-    /// entry uuids so the caller can delete + tombstone them.
     static func dedupeEntriesByModel(_ input: ProviderConfig) -> (config: ProviderConfig, prunedEntryIds: [String]) {
         var config = input
         // Group entries by composite key.
@@ -270,28 +229,6 @@ extension ProviderConfigStore {
         }
         config.modelEntries = survivors
         if !uuidRewrite.isEmpty {
-            let groupsBeforeRewrite = config.modelGroups   // [T-group-order-log]
-            defer {
-                GroupOrderLog.noteAll(reason: "dedupe", before: groupsBeforeRewrite, after: config.modelGroups,
-                                      detail: "rewrittenEntries=\(uuidRewrite.count)")
-            }
-            // Rewrite group member references from pruned uuids → representative.
-            for i in config.modelGroups.indices {
-                var seen = Set<String>()
-                config.modelGroups[i].memberEntryIds = config.modelGroups[i].memberEntryIds.compactMap { mid in
-                    let mapped = uuidRewrite[mid] ?? mid
-                    return seen.insert(mapped).inserted ? mapped : nil  // de-dup after rewrite
-                }
-                // Carry add/remove tombstones across the rewrite too.
-                for (pruned, rep) in uuidRewrite {
-                    if let t = config.modelGroups[i].addedMembers.removeValue(forKey: pruned) {
-                        config.modelGroups[i].addedMembers[rep] = max(config.modelGroups[i].addedMembers[rep] ?? .distantPast, t)
-                    }
-                    if let t = config.modelGroups[i].removedMembers.removeValue(forKey: pruned) {
-                        config.modelGroups[i].removedMembers[rep] = max(config.modelGroups[i].removedMembers[rep] ?? .distantPast, t)
-                    }
-                }
-            }
             // Rewrite agent-loop entry references too.
             var seenAL = Set<String>()
             config.agentLoopModelEntryIds = config.agentLoopModelEntryIds.compactMap { id in
@@ -304,12 +241,6 @@ extension ProviderConfigStore {
 
     // MARK: - [T-provider-entry-composite-key] legacyUuid normalization
 
-    /// Rewrite every group / binding / agent-loop reference that matches a known
-    /// legacyUuid to its composite key, using `legacyUuidToCompositeKey`.
-    /// Idempotent. Returns true if anything changed (so caller can persist).
-    /// References that don't match any known legacyUuid are LEFT AS-IS — never
-    /// dropped — so an out-of-order arrival just normalizes later when the entry
-    /// record (and thus its legacyUuid mapping) shows up.
     @discardableResult
     func normalizeReferences() -> Bool {
         guard !legacyUuidToCompositeKey.isEmpty else { return false }
@@ -317,39 +248,6 @@ extension ProviderConfigStore {
         var changed = false
 
         func remap(_ ref: String) -> String { map[ref] ?? ref }
-
-        // Groups: memberEntryIds + added/removed member keys.
-        for i in config.modelGroups.indices {
-            let before = config.modelGroups[i].memberEntryIds
-            var seen = Set<String>()
-            let after = before.compactMap { mid -> String? in
-                let m = remap(mid)
-                return seen.insert(m).inserted ? m : nil
-            }
-            if after != before {
-                // [T-group-order-log] Ids are remapped here, so compare the
-                // remapped "before" with the result: what is left is a member
-                // dropped as a duplicate or one that changed places.
-                GroupOrderLog.note(reason: "normalize", groupId: config.modelGroups[i].id,
-                                   name: config.modelGroups[i].name,
-                                   before: before.map(remap), after: after, warnOnReorder: true,
-                                   detail: "stage=legacy-uuid-remap")
-                config.modelGroups[i].memberEntryIds = after; changed = true
-            }
-
-            for (oldKey, t) in config.modelGroups[i].addedMembers where map[oldKey] != nil {
-                let nk = map[oldKey]!
-                config.modelGroups[i].addedMembers.removeValue(forKey: oldKey)
-                config.modelGroups[i].addedMembers[nk] = Swift.max(config.modelGroups[i].addedMembers[nk] ?? .distantPast, t)
-                changed = true
-            }
-            for (oldKey, t) in config.modelGroups[i].removedMembers where map[oldKey] != nil {
-                let nk = map[oldKey]!
-                config.modelGroups[i].removedMembers.removeValue(forKey: oldKey)
-                config.modelGroups[i].removedMembers[nk] = Swift.max(config.modelGroups[i].removedMembers[nk] ?? .distantPast, t)
-                changed = true
-            }
-        }
 
         // Agent-loop entry ids.
         let alBefore = config.agentLoopModelEntryIds
@@ -359,7 +257,7 @@ extension ProviderConfigStore {
         }
         if alAfter != alBefore { config.agentLoopModelEntryIds = alAfter; changed = true }
 
-        // Session bindings: directEntry.compositeKey + group.resolvedEntryId.
+        // Keep legacy references readable alongside their composite keys.
         for (sid, var binding) in config.sessionBindings {
             var bChanged = false
             func fixSource(_ src: SessionModelSource) -> SessionModelSource {
@@ -371,10 +269,6 @@ extension ProviderConfigStore {
                         bChanged = true
                         return .directEntry(modelEntryId: mid, compositeKey: mapped)
                     }
-                    return src
-                case .group(let gid, let rid):
-                    let nr = remap(rid)
-                    if nr != rid { bChanged = true; return .group(groupId: gid, resolvedEntryId: nr) }
                     return src
                 }
             }

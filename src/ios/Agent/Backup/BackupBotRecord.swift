@@ -16,13 +16,13 @@ import Foundation
 struct BackupBotRecord: Codable, Equatable {
     var id: String
     var name: String
-    var accentHex: String?
+    var flatColor: String?
     var roleSummary: String
     var isMain: Bool
     var isPrivate: Bool
     var pinnedAt: Date?
-    var executionTarget: BotExecutionTarget
-    var modelGroupId: String?
+    var flatShape: BotAvatarShape
+    var flatExpression: BotAvatarExpression
     var modelIdOverride: String?
     /// `ThinkingLevel.rawValue`, kept as a string like `BotProfile` does.
     var thinkingLevelOverride: String?
@@ -34,7 +34,6 @@ struct BackupBotRecord: Codable, Equatable {
     var autoApproveRules: BotAutoApproveRules?
     var alwaysAllow: [String]?
     var toolsOff: [String]?
-    var pausedAt: Date?
     var title: String?
     var description: String?
     var playbooks: [String]?
@@ -43,13 +42,13 @@ struct BackupBotRecord: Codable, Equatable {
     init(_ bot: BotProfile) {
         id = bot.id
         name = bot.name
-        accentHex = bot.accentHex
+        flatColor = bot.flatColor
         roleSummary = bot.roleSummary
         isMain = bot.isMain
         isPrivate = bot.isPrivate
         pinnedAt = bot.pinnedAt
-        executionTarget = bot.executionTarget
-        modelGroupId = bot.modelGroupId
+        flatShape = bot.flatShape
+        flatExpression = bot.flatExpression
         modelIdOverride = bot.modelIdOverride
         thinkingLevelOverride = bot.thinkingLevelOverrideRaw
         toolPolicy = bot.toolPolicy
@@ -60,7 +59,6 @@ struct BackupBotRecord: Codable, Equatable {
         autoApproveRules = bot.autoApproveRules
         alwaysAllow = bot.alwaysAllow
         toolsOff = bot.toolsOff
-        pausedAt = bot.pausedAt
         title = bot.title
         description = bot.description
         playbooks = bot.playbooks
@@ -72,13 +70,13 @@ struct BackupBotRecord: Codable, Equatable {
         // Only the identity is required: a record with no id cannot be placed.
         id = try c.decode(String.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
-        accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex)
+        flatColor = try c.decodeIfPresent(String.self, forKey: .flatColor)
         roleSummary = try c.decodeIfPresent(String.self, forKey: .roleSummary) ?? ""
         isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
         isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         pinnedAt = try c.decodeIfPresent(Date.self, forKey: .pinnedAt)
-        executionTarget = (try? c.decodeIfPresent(BotExecutionTarget.self, forKey: .executionTarget)) ?? .localIOS
-        modelGroupId = try c.decodeIfPresent(String.self, forKey: .modelGroupId)
+        flatShape = (try? c.decode(BotAvatarShape.self, forKey: .flatShape)) ?? .ghost
+        flatExpression = (try? c.decode(BotAvatarExpression.self, forKey: .flatExpression)) ?? .curious
         modelIdOverride = try c.decodeIfPresent(String.self, forKey: .modelIdOverride)
         thinkingLevelOverride = try c.decodeIfPresent(String.self, forKey: .thinkingLevelOverride)
         toolPolicy = (try? c.decodeIfPresent(BotToolPolicy.self, forKey: .toolPolicy)) ?? .default
@@ -87,7 +85,6 @@ struct BackupBotRecord: Codable, Equatable {
         autoApproveRules = try c.decodeIfPresent(BotAutoApproveRules.self, forKey: .autoApproveRules)
         alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow)
         toolsOff = try c.decodeIfPresent([String].self, forKey: .toolsOff)
-        pausedAt = try c.decodeIfPresent(Date.self, forKey: .pausedAt)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         description = try c.decodeIfPresent(String.self, forKey: .description)
         playbooks = try c.decodeIfPresent([String].self, forKey: .playbooks)
@@ -108,13 +105,13 @@ struct BackupBotRecord: Codable, Equatable {
         return BotProfile(
             id: id,
             name: name,
-            accentHex: accentHex,
+            flatColor: flatColor,
             roleSummary: roleSummary,
             isMain: id == BotProfile.defaultMainId,
             isPrivate: isPrivate || (legacy && local?.isPrivate == true),
             pinnedAt: pinnedAt,
-            executionTarget: executionTarget,
-            modelGroupId: modelGroupId,
+            flatShape: flatShape,
+            flatExpression: flatExpression,
             modelIdOverride: modelIdOverride,
             thinkingLevelOverrideRaw: thinkingLevelOverride,
             toolPolicy: legacy ? (local?.toolPolicy ?? toolPolicy) : toolPolicy,
@@ -125,7 +122,6 @@ struct BackupBotRecord: Codable, Equatable {
             autoApproveRules: autoApproveRules ?? local?.autoApproveRules ?? .default,
             alwaysAllow: alwaysAllow ?? local?.alwaysAllow ?? [],
             toolsOff: toolsOff ?? local?.toolsOff ?? [],
-            pausedAt: legacy ? (pausedAt ?? local?.pausedAt) : pausedAt,
             title: title ?? local?.title ?? "",
             description: description ?? local?.description ?? "",
             playbooks: playbooks ?? local?.playbooks ?? [],

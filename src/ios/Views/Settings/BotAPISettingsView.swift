@@ -182,7 +182,7 @@ struct BotAPISettingsView: View {
         } header: {
             Text("Server")
         } footer: {
-            Text("Listens on all local network interfaces while Psyche is in the foreground. Turning the server off or sending the app to the background closes the listener; endpoint keys stay saved. Changing the port restarts the listener.")
+            Text("Accepts local network requests only while Psyche is in the foreground.")
                 .settingsSectionFooter()
         }
     }
@@ -387,9 +387,6 @@ struct BotAPISettingsView: View {
             }
         } header: {
             Text("Recent Attempts")
-        } footer: {
-            Text("Latest 20 requests for this Bot. Keys and request bodies are never logged.")
-                .settingsSectionFooter()
         }
     }
 

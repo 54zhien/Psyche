@@ -125,10 +125,6 @@ extension ProviderConfigStore {
     }
 
     func entry(for entryId: String) -> ModelEntry? {
-        // Built-in System engine members are virtual (synthetic, never stored). They
-        // must resolve here so a group with System members (e.g. a [Doubao, System]
-        // fallback list) doesn't silently drop System at the entry-lookup guard.
-        // Mirrors instance(for:)'s System branch.
         if entryId == SystemVoiceProvider.builtinProviderId
             || entryId.hasPrefix(SystemVoiceProvider.builtinProviderId + "/") {
             return SystemVoiceCatalog.entry(forCompositeId: entryId)
@@ -194,18 +190,7 @@ extension ProviderConfigStore {
 
     func removeEntry(_ entryId: String) {
         config.modelEntries.removeAll { $0.id == entryId }
-        // Also remove from groups — stamp a member-removal tombstone on each
-        // group so the removal survives the inbound union-merge on peers.
-        let now = Date()
-        let groupsBeforePrune = config.modelGroups   // [T-group-order-log]
-        for i in config.modelGroups.indices where config.modelGroups[i].memberEntryIds.contains(entryId) {
-            config.modelGroups[i].memberEntryIds.removeAll { $0 == entryId }
-            config.modelGroups[i].removedMembers[entryId] = now
-            config.modelGroups[i].addedMembers[entryId] = nil
-        }
-        GroupOrderLog.noteAll(reason: "entry-prune", before: groupsBeforePrune, after: config.modelGroups,
-                              detail: "cause=remove-entry entry=\(GroupOrderDiff.shortId(entryId))")
-        // Remove from agent loop list
+        clearSelections(for: [entryId])
         config.agentLoopModelEntryIds.removeAll { $0 == entryId }
         Self.recordTombstone(in: &config.deletedModelEntries, ids: [entryId])
         save()
@@ -215,16 +200,6 @@ extension ProviderConfigStore {
         Task { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: entryId, operation: "delete") }
     }
 
-    /// Replace model entries for an instance with fresh ones (e.g. after API fetch).
-    /// Reuses existing entry UUIDs by model ID so that group memberEntryIds remain valid.
-    /// Preserves user state across refreshes:
-    ///   - `overrides` (user edits like displayName / maxOutputTokens) carries forward
-    ///   - `isHidden` carries forward
-    /// When a built-in model matches a previously custom entry, the custom entry's UUID and
-    /// overrides are preserved and the entry is converted to non-custom (so the user's
-    /// selected model keeps working after refresh).
-    /// - Returns: [T-ios-model-refresh-visible] what this call did to the
-    ///   instance's list, for the Refresh row and the outcome log line.
     @discardableResult
     func replaceEntries(for instanceId: String, models rawModels: [LLMModel], caller: String = #function) -> ModelListDiff {
         // [T-icloud-provider-sync-consistency] Deduplicate the incoming model
@@ -244,8 +219,6 @@ extension ProviderConfigStore {
         // 2^n times; collapsing the copies here heals it on the next refresh.
         let existing = Self.collapsingRepeatedEntries(
             config.modelEntries.filter { $0.providerInstanceId == instanceId })
-        // Capture UUIDs that existed before the refresh. Any that are absent afterward
-        // must be pruned from groups / agent-loop list so stale references don't linger.
         let existingEntryIds = Set(existing.map(\.id))
         let beforeIds = existing.map { $0.baseModel.id }.sorted()
         let afterIds = models.map { $0.id }.sorted()
@@ -306,29 +279,6 @@ extension ProviderConfigStore {
         }
         config.modelEntries.append(contentsOf: newEntries)
 
-        // [T-model-absence-grace] Catalog entries the provider did NOT list this
-        // time are KEPT, marked unavailable, and only deleted once the absence
-        // has outlived `modelAbsenceGracePeriod`.
-        //
-        // Previously they were deleted on the spot, which conflated two
-        // different facts: "this response did not mention the model" and "this
-        // model is gone". Relay/aggregator endpoints drop a model from
-        // /v1/models transiently (upstream quota, backend rotation, a partial
-        // outage) and list it again minutes later — and the deletion took the
-        // user's `overrides` with it, permanently. That is the reported case:
-        // `gemini-3.8-flash-high` vanished from CPA-Mini2, and a context-window
-        // override "reverted" on a later refresh, which was the same deletion
-        // seen from the other side.
-        //
-        // `isCustom` entries already had this protection (they are kept
-        // unconditionally below); this extends the same courtesy to entries the
-        // provider itself gave us, which is where user overrides actually live.
-        //
-        // The two existing guards do not cover this: `fetchModelsWithFallback`
-        // only rescues an EMPTY list or an unreachable endpoint, and
-        // `suspiciousShrink` needs the list to roughly halve — losing one model
-        // out of twelve trips neither, and `suspiciousShrink` protects only
-        // group references, never the entry.
         let now = Date()
         let absentCatalog = existing.filter { !$0.isCustom && !refreshedModelIds.contains($0.baseModel.id) }
         var keptAbsent: [ModelEntry] = []
@@ -408,54 +358,15 @@ extension ProviderConfigStore {
             }
         }
 
-        // Prune dangling references: any entry UUID that was for this instance before the
-        // refresh but is no longer present (because the provider dropped the model from its
-        // list and it wasn't a custom entry) is a candidate for removal from groups and the
-        // agent-loop list.
-        //
-        // SAFETY GUARD against API degradation (e.g. provider returns a temporarily shrunk
-        // list during an outage): if the new list is less than half the size of the old one
-        // AND the old list had at least 4 models, we skip the group/agent-loop prune. The
-        // now-stale entries are still removed from `modelEntries` (API is authoritative for
-        // what the provider exposes), so the router won't try to use them; but group and
-        // agent-loop references are left dangling so the UI can surface them as
-        // `staleMemberRow` and the user can decide. If the next refresh confirms the drop,
-        // the references remain visible until the user clears them or the model returns.
-        //
-        // Why this is safe with iCloud sync:
-        //   - `replaceEntries` is a local-only side effect of a device's own refresh; iCloud
-        //     merge never calls into it. So the skip decision is per-device and the guard
-        //     can't create cross-device reverberation.
-        //   - `memberEntryIds` IS synced. When device A prunes on a healthy refresh, device B
-        //     will also prune on its next healthy refresh (both APIs agree) — they converge
-        //     without needing to coordinate. When device A skips-prune on a degraded refresh,
-        //     it uploads unchanged memberEntryIds; device B also uploads unchanged on its own
-        //     skip — no flip-flop. The merge's union-of-members semantics means a member
-        //     removal only fully propagates when both devices have done a healthy refresh and
-        //     pruned the same UUIDs in their own local state, which is exactly the convergent
-        //     outcome we want.
-        //   - We never "un-prune" a reference we already removed: skip happens before removal,
-        //     not after. So a genuine local removal, once uploaded, is final.
         let survivingEntryIds = Set(config.modelEntries.map(\.id))
         let prunedEntryIds = existingEntryIds.subtracting(survivingEntryIds)
         let suspiciousShrink = existing.count >= 4 && models.count * 2 < existing.count
         if !prunedEntryIds.isEmpty {
             if suspiciousShrink {
-                logger.warning("[ModelList] replaceEntries caller=\(caller) instance=\(instanceLabel)(\(instanceId.prefix(8))) SUSPICIOUS SHRINK before=\(existing.count) after=\(models.count) — stale entries removed from modelEntries but group/agent-loop references PRESERVED as stale (user will see them as unavailable)")
+                logger.warning("[ModelList] replaceEntries caller=\(caller) instance=\(instanceLabel)(\(instanceId.prefix(8))) SUSPICIOUS SHRINK before=\(existing.count) after=\(models.count) — stale entries removed from modelEntries but agent-loop references PRESERVED as stale (user will see them as unavailable)")
             } else {
-                var affectedGroups: [String] = []
-                let groupsBeforePrune = config.modelGroups   // [T-group-order-log]
-                for i in config.modelGroups.indices {
-                    let before = config.modelGroups[i].memberEntryIds.count
-                    config.modelGroups[i].memberEntryIds.removeAll { prunedEntryIds.contains($0) }
-                    if config.modelGroups[i].memberEntryIds.count != before {
-                        affectedGroups.append(config.modelGroups[i].name)
-                    }
-                }
-                GroupOrderLog.noteAll(reason: "entry-prune", before: groupsBeforePrune, after: config.modelGroups,
-                                      detail: "cause=replace-entries instance=\(instanceId.prefix(8)) caller=\(caller)")
+                clearSelections(for: prunedEntryIds)
                 config.agentLoopModelEntryIds.removeAll { prunedEntryIds.contains($0) }
-                logger.info("[ModelList] replaceEntries caller=\(caller) instance=\(instanceLabel)(\(instanceId.prefix(8))) pruned \(prunedEntryIds.count) stale entries from groups=[\(affectedGroups.joined(separator: ","))]")
             }
         }
 

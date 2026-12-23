@@ -1,17 +1,16 @@
 //
 //  BotRoomSettingsChecks.swift
-//  PsycheTests - standalone advanced Room/group-chat settings & planning checks
+//  PsycheTests - standalone advanced Room/group-chat settings checks
 //
 //  Runs with:
 //    xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
 //      src/ios/Agent/Bots/BotRoomEngine.swift \
 //      src/ios/Agent/Bots/BotRoomContext.swift \
 //      src/ios/Agent/Bots/BotRoomModels.swift \
-//      src/ios/Agent/Bots/BotRoomPlanStore.swift \
 //      src/ios/PsycheTests/Standalone/BotRoomSettingsChecks.swift \
 //      -o "$RUNNER_TEMP/psyche-bot-room-settings-checks"
 //
-//  Foundation only on purpose: the room model/context/planning sources must
+//  Foundation only on purpose: the room model and context sources must
 //  stay typecheckable without UIKit, SwiftUI, SQLite3, XCTest, or runtime types.
 //
 
@@ -42,9 +41,8 @@ enum BotRoomSettingsChecks {
         checkAdvancedRoomCodableRoundTrip()
         checkSettingsPayloadMigrationAndPolicies()
         checkContextSettingsAndCompaction()
-        checkContextTrackerPlanHandoff()
+        checkContextTrackerReset()
         checkTurnBudgetAndTimeoutCalculations()
-        checkPlanStoreAndPrompt()
         checkActivityLogAndRoomActivity()
         checkSteerPointedThreadCloseAndPrompt()
 
@@ -80,7 +78,6 @@ enum BotRoomSettingsChecks {
         expect(room.contextSettings.autoCompact, "legacy autoCompact defaults true")
         expect(room.contextSettings.roomCompactAt == 0.9, "legacy roomCompactAt defaults to 0.9")
         expect(!room.contextSettings.roomSessions, "legacy roomSessions defaults false")
-        expect(room.goal.isEmpty && room.planSummary.isEmpty && room.planRevision.isEmpty, "legacy plan fields default empty")
         expect(room.activities.isEmpty, "legacy activities default empty")
         expect(room.steerAddressee == nil && room.turnLevel == nil, "legacy optional steering defaults nil")
         expect(room.turnBudget == nil && room.turnTimeoutMinutes == nil, "legacy budget/timeout default nil")
@@ -94,7 +91,7 @@ enum BotRoomSettingsChecks {
             return
         }
         expect(payload.contextSettings.roomCompactAt == 0.9, "empty settings payload gets default compactAt")
-        expect(payload.goal.isEmpty && payload.activities.isEmpty && !payload.threadClosed, "empty settings payload gets defaults")
+        expect(payload.activities.isEmpty && !payload.threadClosed, "empty settings payload gets defaults")
     }
 
     // MARK: - 2. Advanced room Codable round-trip
@@ -109,9 +106,6 @@ enum BotRoomSettingsChecks {
                 roomCompactAt: 0.75,
                 roomSessions: true
             ),
-            goal: "Ship planning parity",
-            planSummary: "Halfway",
-            planRevision: "rev-1",
             steerAddressee: "a",
             turnLevel: "deep",
             turnBudget: 5,
@@ -188,9 +182,6 @@ enum BotRoomSettingsChecks {
                 roomCompactAt: 0.8,
                 roomSessions: true
             ),
-            goal: "Goal text",
-            planSummary: "Summary text",
-            planRevision: "rev",
             steerAddressee: "b",
             turnLevel: "fast",
             turnBudget: 3,
@@ -208,7 +199,6 @@ enum BotRoomSettingsChecks {
         var target = BotRoom(id: "room-settings", name: "Settings")
         payload.applying(to: &target)
         expect(target.contextSettings == source.contextSettings, "payload applies contextSettings")
-        expect(target.goal == "Goal text" && target.planSummary == "Summary text", "payload applies plan fields")
         expect(target.steerAddressee == "b" && target.turnLevel == "fast" && target.turnBudget == 3, "payload applies turn settings")
         expect(target.turnTimeoutMinutes == 7, "payload applies timeout")
         expect(target.threadClosed && target.threadClosedByBotId == "b", "payload applies thread close")
@@ -233,7 +223,7 @@ enum BotRoomSettingsChecks {
         }
         expect(BotRoomFeedSincePolicy.decodeSince(from: Data("bad".utf8)) == nil, "feedSince rejects malformed data")
 
-        expect(BotRoomCwdPolicy.groupTurnCwd(memberDefault: nil, pinRoomCwd: "/room") == nil, "off-host member never takes room cwd")
+        expect(BotRoomCwdPolicy.groupTurnCwd(memberDefault: nil, pinRoomCwd: "/room") == nil, "no member directory means no working directory override")
         expect(BotRoomCwdPolicy.groupTurnCwd(memberDefault: "/member", pinRoomCwd: nil) == "/member", "member default cwd used without pin")
         expect(BotRoomCwdPolicy.groupTurnCwd(memberDefault: "/member", pinRoomCwd: "/room") == "/room", "room cwd pins member cwd")
         expect(BotRoom(name: "R", workingDirectory: "/room").groupTurnCwd(memberDefault: "/member") == "/room", "room helper prefers workingDirectory")
@@ -274,7 +264,7 @@ enum BotRoomSettingsChecks {
 
     // MARK: - 5. Context tracker two-stage plan handoff
 
-    private static func checkContextTrackerPlanHandoff() {
+    private static func checkContextTrackerReset() {
         let tracker = BotRoomContextTracker(now: { 1_000 })
         let settings = BotRoomContextSettings(autoCompact: true, roomCompactAt: 0.5, roomSessions: true)
         tracker.record(threadId: "thread-1", botId: "a", tokens: 600, window: 1000)
@@ -282,25 +272,9 @@ enum BotRoomSettingsChecks {
         let first = tracker.dispatch(
             threadId: "thread-1",
             botId: "a",
-            engineId: "engine",
-            settings: settings,
-            waitForPlanHandoff: true
+            settings: settings
         )
-        expect(first.reset?.reason == .threshold, "threshold reset detected")
-        expect(first.reset?.planHandoff == true, "first reset asks for plan handoff")
-        expect(tracker.planHandoffPending(threadId: "thread-1", botId: "a"), "plan handoff pending after first dispatch")
-        expect(tracker.forThread("thread-1")?["a"] != nil, "reading retained for handoff turn")
-
-        let second = tracker.dispatch(
-            threadId: "thread-1",
-            botId: "a",
-            engineId: "engine",
-            settings: settings,
-            waitForPlanHandoff: true
-        )
-        expect(second.reset?.planHandoff == false, "second reset performs the actual reset")
-        expect(second.reset?.reason == .threshold, "second reset keeps reason")
-        expect(!tracker.planHandoffPending(threadId: "thread-1", botId: "a"), "plan handoff cleared after reset")
+        expect(first?.reason == .threshold, "threshold reset detected")
         expect(tracker.forThread("thread-1") == nil, "reading removed after reset")
 
         tracker.record(threadId: "thread-2", botId: "b", tokens: 100, window: 1000)
@@ -308,10 +282,9 @@ enum BotRoomSettingsChecks {
         let requested = tracker.takeReset(
             threadId: "thread-2",
             botId: "b",
-            settings: settings,
-            waitForPlanHandoff: false
+            settings: settings
         )
-        expect(requested?.reason == .requested && requested?.planHandoff == false, "requested reset bypasses handoff")
+        expect(requested?.reason == .requested, "requested reset is immediate")
     }
 
     // MARK: - 6. Turn budget, timeout parsing and deadline math
@@ -377,194 +350,6 @@ enum BotRoomSettingsChecks {
         toolDeadline.toolCompleted("tool-1", at: 21)
         expect(toolDeadline.quietLimitMs == 10_000, "completed tool restores limit")
         expect(toolDeadline.expireIfNeeded(at: 31) == true, "deadline expires after tool completes")
-    }
-
-    // MARK: - 7. Plan store, revisions, conflicts and prompt
-
-    private static func checkPlanStoreAndPrompt() {
-        let store = BotRoomPlanStore.inMemory()
-        let roomId = "room-plan-\(UUID().uuidString)"
-
-        expect(store.snapshot(roomId: roomId).isEmpty, "new room plan starts empty")
-        expectThrows("invalid slug rejected") {
-            try store.write(roomId: roomId, slug: "Bad Slug", content: "x")
-        }
-        expectThrows("secret slug rejected") {
-            try store.write(roomId: roomId, slug: "sk-secret123", content: "x")
-        }
-        expectThrows("empty content rejected") {
-            try store.write(roomId: roomId, slug: "plan", content: "   ")
-        }
-
-        guard let first = try? store.write(
-            roomId: roomId,
-            slug: "plan",
-            title: "Main Plan",
-            kind: "plan",
-            content: "Step 1 with sk-1234567890abcdef",
-            botId: "a",
-            botName: "Ada"
-        ) else {
-            expect(false, "plan write must succeed")
-            return
-        }
-        expect(first.kind == .plan && first.slug == "plan", "plan page created")
-        expect(!first.content.contains("sk-1234567890abcdef"), "secret redacted from page content")
-        expect(first.content.contains("[redacted]"), "redaction marker present")
-        expect(first.updatedBy?.botId == "a" && first.updatedBy?.name == "Ada", "editor recorded")
-
-        let staleError: String? = {
-            do {
-                _ = try store.write(
-                    roomId: roomId,
-                    slug: "plan",
-                    content: "stale overwrite",
-                    baseRevision: "stale-revision",
-                    botId: "a",
-                    botName: "Ada"
-                )
-                return nil
-            } catch let error as BotRoomPlanError {
-                if case .conflict(let current) = error {
-                    return current
-                }
-                return "wrong-error"
-            } catch {
-                return "other-error"
-            }
-        }()
-        expect(staleError?.contains("Step 1") == true, "conflict returns current content")
-
-        guard let appended = try? store.append(
-            roomId: roomId,
-            slug: "plan",
-            content: "Step 2",
-            botId: "b",
-            botName: "Bob"
-        ) else {
-            expect(false, "append must succeed")
-            return
-        }
-        expect(appended.content.contains("Step 1") && appended.content.contains("Step 2"), "append merges content")
-        expect(appended.revision != first.revision, "append bumps revision")
-
-        expectThrows("kind cannot change") {
-            try store.write(
-                roomId: roomId,
-                slug: "plan",
-                kind: "handoff",
-                content: "changed kind",
-                baseRevision: appended.revision
-            )
-        }
-        expectThrows("stale append rejected") {
-            try store.append(roomId: roomId, slug: "plan", content: "late", baseRevision: first.revision)
-        }
-        expectThrows("missing page rejected") {
-            try store.read(roomId: roomId, slug: "missing")
-        }
-
-        guard let handoff = try? store.write(
-            roomId: roomId,
-            slug: "handoff",
-            title: "Handoff",
-            kind: "handoff",
-            content: "Where we got to",
-            botId: "a",
-            continuesFrom: "plan"
-        ) else {
-            expect(false, "handoff write must succeed")
-            return
-        }
-        expect(handoff.kind == .handoff && handoff.continuesFrom == "plan", "handoff links previous page")
-        let updatedPlan = try? store.read(roomId: roomId, slug: "plan")
-        expect(updatedPlan?.continuedBy == "handoff", "previous page records continuedBy")
-
-        let crossRoomId = "room-plan-\(UUID().uuidString)"
-        _ = try? store.write(roomId: crossRoomId, slug: "plan", content: "x")
-        expectThrows("continues_from self cycle rejected") {
-            try store.write(
-                roomId: roomId,
-                slug: "loop",
-                content: "x",
-                continuesFrom: "loop"
-            )
-        }
-        expectThrows("handoff byte limit enforced") {
-            try store.write(
-                roomId: crossRoomId,
-                slug: "big-handoff",
-                kind: "handoff",
-                content: String(repeating: "a", count: BotRoomPlanStore.handoffLimit + 1)
-            )
-        }
-        expectThrows("title length enforced") {
-            try store.write(
-                roomId: crossRoomId,
-                slug: "bad-title",
-                title: String(repeating: "t", count: BotRoomPlanStore.maxTitleLength + 1),
-                content: "x"
-            )
-        }
-
-        guard let summary = try? store.writeSummary(
-            roomId: roomId,
-            summary: "Summary with token ghp_1234567890abcdef",
-            botId: "a",
-            botName: "Ada"
-        ) else {
-            expect(false, "summary write must succeed")
-            return
-        }
-        expect(!summary.summary.contains("ghp_1234567890abcdef"), "summary redacts secrets")
-        expectThrows("stale summary revision rejected") {
-            try store.writeSummary(roomId: roomId, summary: "new", baseRevision: "old")
-        }
-        guard let nextSummary = try? store.writeSummary(
-            roomId: roomId,
-            summary: "Fresh summary",
-            baseRevision: summary.revision,
-            botId: "b"
-        ) else {
-            expect(false, "summary update with current revision must succeed")
-            return
-        }
-        expect(nextSummary.summary == "Fresh summary", "summary updated")
-
-        let snapshot = store.snapshot(roomId: roomId)
-        expect(snapshot.pages.count == 2, "snapshot contains both pages")
-        expect(store.list(roomId: roomId).count == 2, "list contains both pages")
-
-        var room = BotRoom(id: roomId, name: "Planning")
-        expect(BotRoomPlanPrompt.prompt(room: room, snapshot: .empty) == "", "empty plan prompt is empty")
-        room.goal = "Ship the release"
-        let prompt = BotRoomPlanPrompt.prompt(
-            room: room,
-            snapshot: snapshot,
-            toolGuidance: true,
-            handoffReminder: true
-        )
-        expect(prompt.hasPrefix(BotRoomPlanPrompt.header), "prompt starts with plan header")
-        expect(prompt.contains("Goal: Ship the release"), "prompt includes goal")
-        expect(prompt.contains("Summary: Fresh summary"), "prompt includes summary")
-        expect(prompt.contains("handoff"), "prompt lists handoff page")
-        expect(prompt.contains(BotRoomPlanPrompt.toolGuidance), "prompt includes tool guidance")
-        expect(prompt.contains(BotRoomPlanPrompt.handoffReminder), "prompt includes handoff reminder")
-        expect(BotRoomPlanStore.utf8Bytes(prompt) <= BotRoomPlanStore.promptLimit, "prompt stays within byte limit")
-
-        let reminder = BotRoomPlanPrompt.reminder(room: room, snapshot: snapshot, nearReset: true)
-        expect(reminder.contains(BotRoomPlanPrompt.handoffReminder), "near-reset reminder asks for handoff")
-        expect(reminder.contains("Ship the release"), "near-reset reminder includes goal")
-        expect(BotRoomPlanPrompt.reminder(room: room, snapshot: snapshot, nearReset: false).isEmpty, "no reminder outside reset")
-
-        store.removeRoomPlan(roomId: roomId)
-        expect(store.snapshot(roomId: roomId).isEmpty, "removeRoomPlan clears plan")
-
-        // Bathroom-sink checks for helper redaction/byte limits.
-        expect(BotRoomPlanStore.isValidSlug("plan-2"), "valid slug accepted")
-        expect(BotRoomPlanStore.looksSecret("sk-abc"), "secret heuristic detects sk-")
-        expect(BotRoomPlanStore.clipBytes("abcdef", limit: 3) == "abc", "clipBytes clips")
-        expect(BotRoomPlanStore.utf8Bytes("é") == 2, "utf8Bytes counts bytes")
     }
 
     // MARK: - 8. Activity log + persisted room activity
@@ -739,7 +524,6 @@ enum BotRoomSettingsChecks {
             triggeringMessage: transcript
         )
         expect(basePrompt.contains("Current message:"), "base prompt includes trigger")
-        expect(!basePrompt.contains("Room goal:"), "default prompt has no goal section")
         expect(!basePrompt.contains("Room working folder:"), "default prompt has no folder section")
 
         let advancedPrompt = BotRoomEngine.formatRoomTurnPrompt(
@@ -751,14 +535,10 @@ enum BotRoomSettingsChecks {
             recentMessages: [],
             triggeringMessage: transcript,
             finalTurnNotice: "Final turn.",
-            roomGoal: "Ship it",
-            planContext: "\n\nRoom plan (shared by every bot in this group):\nGoal: Ship it",
             steerNotice: "Turn budget: up to 2 room posts from you in this round.",
             activityContext: "Activity: Bob is working.",
             workingDirectory: "/tmp/room"
         )
-        expect(advancedPrompt.contains("Room goal:\nShip it"), "advanced prompt includes goal")
-        expect(advancedPrompt.contains("Room plan (shared by every bot in this group)"), "advanced prompt includes plan context")
         expect(advancedPrompt.contains("Turn budget: up to 2 room posts"), "advanced prompt includes steer notice")
         expect(advancedPrompt.contains("Activity: Bob is working."), "advanced prompt includes activity context")
         expect(advancedPrompt.contains("Room working folder: /tmp/room"), "advanced prompt includes working folder")

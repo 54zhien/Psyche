@@ -20,15 +20,6 @@ struct ContextPolicy {
     /// Whether user-initiated manual compact is allowed.
     let manualCompactAllowed: Bool
 
-    /// [T-ctx-user-cap] A user-chosen group cap is NOT the same thing as a
-    /// model's native window, and the tier table below only makes sense for the
-    /// latter. The fixed 10K/20K/40K headroom subtractions — and the decision to
-    /// disable auto-compact entirely under 64K — exist because a genuinely small
-    /// model cannot afford a summary plus re-appended warm-up turns. When the
-    /// user caps a 1M model at 32K none of that holds: the model has room to run
-    /// the compaction call, and "I want this group to stay under 32K" is an
-    /// instruction to compact, not a reason to stop compacting. So a user cap
-    /// gets proportional thresholds and always keeps auto-compact available.
     init(contextWindow: Int, isUserCap: Bool = false) {
         if isUserCap {
             // Proportional: compact at 85%, offload at 70%, settle back to 55%.

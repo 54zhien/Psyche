@@ -428,18 +428,6 @@ final class DebugJSONRPC: @unchecked Sendable {
             return try await MainActor.run { try DebugRPCProvider.modelsSetAgentLoop(params: params) }
         case "provider.models.setModality":
             return try await MainActor.run { try DebugRPCProvider.modelsSetModality(params: params) }
-        case "provider.groups.list":
-            return await MainActor.run { DebugRPCProvider.groupsList(params: params) }
-        case "provider.groups.create":
-            return try await MainActor.run { try DebugRPCProvider.groupsCreate(params: params) }
-        case "provider.groups.update":
-            return try await MainActor.run { try DebugRPCProvider.groupsUpdate(params: params) }
-        case "provider.groups.delete":
-            return try await MainActor.run { try DebugRPCProvider.groupsDelete(params: params) }
-        case "provider.groups.setDefault":
-            return try await MainActor.run { try DebugRPCProvider.groupsSetDefault(params: params) }
-        case "provider.groups.setAgentLoop":
-            return try await MainActor.run { try DebugRPCProvider.groupsSetAgentLoop(params: params) }
         // MARK: MCP methods
         case "debug.mcp.list":
             return await MainActor.run { DebugRPCMCP.list() }

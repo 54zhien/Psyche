@@ -1,4 +1,4 @@
-// Tests for [T-ios-vision-branch-mismatch #182] + [T-ios-vision-group-gate-too-strict]
+// Tests for [T-ios-vision-branch-mismatch #182] + [T-ios-vision-model-gate-too-strict]
 // + [T-ios-image-path-metadata] — one source of truth for "can the model that
 // receives this turn see images".
 //
@@ -9,14 +9,14 @@
 //      read_image registration (which picks the tool description) and its
 //      handler (AIChatViewModel+ConcurrentTools.swift ~766, pixels vs Vision
 //      Group) read that one property. 5dd9fa3c0: reading `selectedModel` in
-//      one of them registered the Vision-Group description and then served
+//      one of them registered the vision model description and then served
 //      the native pixel branch under group routing.
-//   2. `VisionGroupResolver.candidates()` does NOT consult the Keychain
+//   2. `VisionModelResolver.candidates()` does NOT consult the Keychain
 //      (e97089526): a cold-launch credential probe returning false used to
 //      make read_image vanish from the tool schema entirely.
-//   3. `VisionGroupResolver.attachmentPlaceholder` (af0089217 / 982d9b335)
+//   3. `VisionModelResolver.attachmentPlaceholder` (af0089217 / 982d9b335)
 //      always hands a non-vision model the sandbox path, and names read_image
-//      only when a Vision Group is configured; the send is never blocked.
+//      only when a vision model is configured; the send is never blocked.
 //
 // Pure functions are ported; section [5] greps the sources. Standalone
 // (`swift VisionCapabilityTruthTests.swift`).
@@ -52,11 +52,10 @@ enum Modality { case text, imageInput }
 struct LLMModel { let id: String; let modalities: Set<Modality> }
 struct ModelEntry { let id: String; let model: LLMModel; let instanceId: String; var isHidden = false }
 struct ProviderInstance { let id: String; var isEnabled = true; var hasAnyCredential = true }
-struct Group { let memberEntryIds: [String] }
 struct Store {
     var entries: [String: ModelEntry] = [:]
     var instances: [String: ProviderInstance] = [:]
-    var visionGroup: Group? = nil
+    var visionEntryId: String?
 }
 
 let textOnly = LLMModel(id: "deepseek-v4", modalities: [.text])
@@ -69,27 +68,25 @@ func activeModelHasNativeVision(resolved: ModelEntry?, selected: LLMModel) -> Bo
     return model.modalities.contains(.imageInput)
 }
 
-// MARK: - Port: VisionGroupResolver.candidates / isConfigured
+// MARK: - Port: VisionModelResolver.candidates / isConfigured
 
 func candidates(_ store: Store) -> [ModelEntry] {
-    guard let group = store.visionGroup else { return [] }
-    return group.memberEntryIds.compactMap { entryId -> ModelEntry? in
+    guard let entryId = store.visionEntryId else { return [] }
         guard let entry = store.entries[entryId],
               !entry.isHidden,
               entry.model.modalities.contains(.imageInput),
               let instance = store.instances[entry.instanceId],
-              instance.isEnabled else { return nil }
+              instance.isEnabled else { return [] }
         // NOTE: no `instance.hasAnyCredential` — deliberately (e97089526).
-        return entry
-    }
+        return [entry]
 }
 func isConfigured(_ store: Store) -> Bool { !candidates(store).isEmpty }
 
 // MARK: - Port: makeAgentTools' read_image registration
 
 struct ToolDef { let name: String; let description: String }
-func registerReadImage(nativeVision: Bool, visionGroupConfigured: Bool) -> ToolDef? {
-    guard nativeVision || visionGroupConfigured else { return nil }
+func registerReadImage(nativeVision: Bool, visionModelConfigured: Bool) -> ToolDef? {
+    guard nativeVision || visionModelConfigured else { return nil }
     let description = nativeVision
         ? "Read an image file from the Linux filesystem and return it for visual analysis."
         : "Read an image file from the Linux filesystem and return a written description of it."
@@ -98,10 +95,10 @@ func registerReadImage(nativeVision: Bool, visionGroupConfigured: Bool) -> ToolD
 
 // MARK: - Port: the read_image handler's branch pick (ConcurrentTools ~766)
 
-enum Branch { case nativePixels, visionGroupDescription }
-func handlerBranch(nativeVision: Bool) -> Branch { nativeVision ? .nativePixels : .visionGroupDescription }
+enum Branch { case nativePixels, visionModelDescription }
+func handlerBranch(nativeVision: Bool) -> Branch { nativeVision ? .nativePixels : .visionModelDescription }
 
-// MARK: - Port: VisionGroupResolver.attachmentPlaceholder
+// MARK: - Port: VisionModelResolver.attachmentPlaceholder
 
 func attachmentPlaceholder(linuxPath: String?, configured: Bool) -> String {
     let path = (linuxPath?.isEmpty == false) ? linuxPath : nil
@@ -114,11 +111,11 @@ func attachmentPlaceholder(linuxPath: String?, configured: Bool) -> String {
     }
     guard let path else {
         return "[Image attached but this model does not support native vision input. "
-            + "A Vision Group is configured: call the read_image tool with the image's "
+            + "A vision model is configured: call the read_image tool with the image's "
             + "path to get a description of its content.]"
     }
     return "[Image attached: \(path). This model does not support native vision input, but a "
-        + "Vision Group is configured — call the read_image tool with this path to get a "
+        + "vision model is configured — call the read_image tool with this path to get a "
         + "description of the image content. You may pass a `prompt` argument to ask about "
         + "specific details instead of getting a generic description.]"
 }
@@ -131,7 +128,7 @@ do {
     let native = activeModelHasNativeVision(resolved: resolved, selected: textOnly)
     check("resolved vision entry wins over a text-only selectedModel", native)
     check("handler takes the native pixel branch", handlerBranch(nativeVision: native) == .nativePixels)
-    let tool = registerReadImage(nativeVision: native, visionGroupConfigured: false)
+    let tool = registerReadImage(nativeVision: native, visionModelConfigured: false)
     check("read_image registered with the NATIVE description",
           tool?.description.contains("return it for visual analysis") == true)
 
@@ -140,15 +137,15 @@ do {
     let resolvedText = ModelEntry(id: "e-text", model: textOnly, instanceId: "i1")
     let native2 = activeModelHasNativeVision(resolved: resolvedText, selected: vision)
     check("resolved text-only entry wins over a vision selectedModel", native2, false)
-    check("handler takes the Vision Group branch", handlerBranch(nativeVision: native2) == .visionGroupDescription)
-    let tool2 = registerReadImage(nativeVision: native2, visionGroupConfigured: true)
+    check("handler takes the vision model branch", handlerBranch(nativeVision: native2) == .visionModelDescription)
+    let tool2 = registerReadImage(nativeVision: native2, visionModelConfigured: true)
     check("read_image registered with the DESCRIPTION wording",
           tool2?.description.contains("written description") == true)
     // Registration description and handler branch are derived from the same
     // Bool, so they can never disagree.
     for (r, s) in [(resolved, textOnly), (resolvedText, vision), (nil, vision), (nil, textOnly)] {
         let n = activeModelHasNativeVision(resolved: r, selected: s)
-        let desc = registerReadImage(nativeVision: n, visionGroupConfigured: true)!.description
+        let desc = registerReadImage(nativeVision: n, visionModelConfigured: true)!.description
         let branch = handlerBranch(nativeVision: n)
         check("agreement: \(r?.model.id ?? "nil") / \(s.id)",
               (branch == .nativePixels) == desc.contains("visual analysis"))
@@ -160,15 +157,15 @@ do {
 
 // MARK: - [2] Keychain probe says no → read_image still registered
 
-print("\n[2] credential probe does not gate the Vision Group")
+print("\n[2] credential probe does not gate the vision model")
 do {
     var store = Store()
     store.entries["e-kimi"] = ModelEntry(id: "e-kimi", model: vision, instanceId: "kimi")
     store.instances["kimi"] = ProviderInstance(id: "kimi", isEnabled: true, hasAnyCredential: false)
-    store.visionGroup = Group(memberEntryIds: ["e-kimi"])
+    store.visionEntryId = "e-kimi"
     check("candidates ignore hasAnyCredential=false", candidates(store).count == 1)
     check("isConfigured is true", isConfigured(store))
-    let tool = registerReadImage(nativeVision: false, visionGroupConfigured: isConfigured(store))
+    let tool = registerReadImage(nativeVision: false, visionModelConfigured: isConfigured(store))
     check("read_image is in the tool schema for a text-only host", tool != nil)
 
     // What DOES gate: hidden entry, missing modality, disabled instance, dangling refs.
@@ -178,17 +175,17 @@ do {
     check("entry without imageInput is excluded", candidates(noMod).isEmpty)
     var disabled = store; disabled.instances["kimi"]!.isEnabled = false
     check("disabled instance is excluded", candidates(disabled).isEmpty)
-    var dangling = store; dangling.visionGroup = Group(memberEntryIds: ["e-deleted", "e-kimi"])
-    check("a dangling member is skipped, not fatal", candidates(dangling).map(\.id) == ["e-kimi"])
-    var noGroup = store; noGroup.visionGroup = nil
-    check("no group → not configured", !isConfigured(noGroup))
+    var dangling = store; dangling.visionEntryId = "e-deleted"
+    check("a dangling model is unavailable", candidates(dangling).isEmpty)
+    var unbound = store; unbound.visionEntryId = nil
+    check("no group → not configured", !isConfigured(unbound))
     check("no group + text-only host → read_image NOT registered",
-          registerReadImage(nativeVision: false, visionGroupConfigured: isConfigured(noGroup)) == nil)
+          registerReadImage(nativeVision: false, visionModelConfigured: isConfigured(unbound)) == nil)
 }
 
-// MARK: - [3] no vision + no Vision Group → placeholder carries the path
+// MARK: - [3] no vision + no vision model → placeholder carries the path
 
-print("\n[3] non-vision model, no Vision Group")
+print("\n[3] non-vision model, no vision model")
 do {
     let p = attachmentPlaceholder(linuxPath: "/var/psyche/attachments/uploads/photo.jpg", configured: false)
     check("placeholder contains the linux path", p.contains("/var/psyche/attachments/uploads/photo.jpg"))
@@ -202,9 +199,9 @@ do {
     check("placeholder is a non-empty text substitute (send proceeds)", !p.isEmpty)
 }
 
-// MARK: - [4] no vision + Vision Group → placeholder points at read_image
+// MARK: - [4] no vision + vision model → placeholder points at read_image
 
-print("\n[4] non-vision model, Vision Group configured")
+print("\n[4] non-vision model, vision model configured")
 do {
     let p = attachmentPlaceholder(linuxPath: "/var/psyche/attachments/uploads/photo.jpg", configured: true)
     check("placeholder names read_image", p.contains("read_image"))
@@ -228,13 +225,13 @@ func sourceOf(_ rel: String) -> String {
 }
 let toolDefs = sourceOf("Agent/Chat/AIChatViewModel+ToolDefinitions.swift")
 let concurrent = sourceOf("Agent/Chat/AIChatViewModel+ConcurrentTools.swift")
-let resolver = sourceOf("Providers/VisionGroupResolver.swift")
+let resolver = sourceOf("Providers/VisionModelResolver.swift")
 let vm = chatViewModelSource()
 let attachments = sourceOf("Agent/Chat/AIChatViewModel+Attachments.swift")
 let openai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { sourceOf("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 check("ToolDefinitions read", !toolDefs.isEmpty)
 check("ConcurrentTools read", !concurrent.isEmpty)
-check("VisionGroupResolver read", !resolver.isEmpty)
+check("VisionModelResolver read", !resolver.isEmpty)
 check("OpenAIAgentProvider read", !openai.isEmpty)
 
 // (1) single source of truth
@@ -243,7 +240,7 @@ check("activeModelHasNativeVision resolves from resolveCurrentEntry() with selec
 /// Code lines only — the doc comment on activeModelHasNativeVision quotes the
 /// old wrong expression on purpose.
 func codeLines(_ src: String) -> String {
-    src.split(separator: "\n", omittingEmptySubsequences: false)
+    src.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
         .joined(separator: "\n")
 }
@@ -256,30 +253,30 @@ check("handler uses the SAME property",
 check("handler never reads selectedModel.capabilities (outside comments)",
       codeLines(concurrent).contains("selectedModel.capabilities"), false)
 check("registration gate is native OR group",
-      toolDefs.contains("if nativeVision || visionGroupConfigured {"))
+      toolDefs.contains("if nativeVision || visionModelConfigured {"))
 check("isConfigured is evaluated before the || (keeps the mirror fresh)",
-      (toolDefs.range(of: "let visionGroupConfigured = VisionGroupResolver.isConfigured")?.lowerBound ?? toolDefs.endIndex)
-        < (toolDefs.range(of: "if nativeVision || visionGroupConfigured {")?.lowerBound ?? toolDefs.startIndex))
+      (toolDefs.range(of: "let visionModelConfigured = VisionModelResolver.isConfigured")?.lowerBound ?? toolDefs.endIndex)
+        < (toolDefs.range(of: "if nativeVision || visionModelConfigured {")?.lowerBound ?? toolDefs.startIndex))
 
 // (2) no keychain probe in candidates()
-check("candidates() ships", resolver.contains("static func candidates(seed: Int = 0) -> [ModelEntry] {"))
+check("candidates() ships", resolver.contains("private static var selectedEntry: ModelEntry? {"))
 check("candidates() does not consult hasAnyCredential", {
-    guard let start = resolver.range(of: "static func candidates(seed: Int = 0) -> [ModelEntry] {"),
-          let end = resolver.range(of: "static func groupName()") else { return false }
+    guard let start = resolver.range(of: "private static var selectedEntry: ModelEntry? {"),
+          let end = resolver.range(of: "enum VisionError") else { return false }
     return !resolver[start.lowerBound..<end.lowerBound].contains("hasAnyCredential")
 }())
 check("candidates() still checks modality + instance enabled",
       resolver.contains("entry.model.capabilities.supportedModalities.contains(.imageInput),")
-        && resolver.contains("instance.isEnabled else { return nil }"))
+        && resolver.contains("store.instance(for: entry.providerInstanceId)?.isEnabled == true else { return nil }"))
 
 // (3)/(4) placeholder tiers + send never blocked
 check("placeholder: no-group path tier mentions shell_execute and not read_image",
       resolver.contains("file is readable from the Linux sandbox — you can inspect or process it with")
         && resolver.contains("Deliberately does NOT mention read_image"))
 check("placeholder: group tier names read_image with the path",
-      resolver.contains("Vision Group is configured — call the read_image tool with this path"))
+      resolver.contains("vision model is configured — call the read_image tool with this path"))
 check("OpenAI serializers substitute the placeholder for non-vision models (never drop, never block)",
-      openai.components(separatedBy: "VisionGroupResolver.attachmentPlaceholder(linuxPath: linuxPath)").count - 1 >= 2)
+      openai.components(separatedBy: "VisionModelResolver.attachmentPlaceholder(linuxPath: linuxPath)").count - 1 >= 2)
 check("send() has no imageInput gate (no send-time modality check in the view model)",
       vm.contains(".imageInput") || attachments.contains(".imageInput"), false)
 

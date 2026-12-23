@@ -75,18 +75,13 @@ struct BotRoomChatView: View {
         room.map { Set($0.holds.keys) } ?? []
     }
 
-    private var activePausedCount: Int {
-        guard let room else { return 0 }
-        return room.memberBotIds.filter { room.holds[$0] != nil }.count
-    }
-
     private var memberSubtitle: String {
         guard let room else { return "" }
         let count = room.memberBotIds.count
         let base = count == 1 ? AppLocalized("1 bot") : AppLocalized("\(count) bots")
-        if !room.holds.isEmpty {
-            let paused = max(activePausedCount, room.holds.count)
-            return AppLocalized("\(base) · \(paused) paused")
+        let muted = room.memberBotIds.filter { room.holds[$0] != nil }.count
+        if muted > 0 {
+            return AppLocalized("\(base) · \(muted) muted")
         }
         return base
     }
@@ -209,7 +204,7 @@ struct BotRoomChatView: View {
                         .padding(.top, PsycheSpacing.xxxl)
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
             // The composer lives in the pull-up host overlay below the list. A
@@ -631,7 +626,7 @@ struct BotRoomChatView: View {
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
                             if isHeld {
-                                PsycheIconView(systemName: "pause.circle.fill", size: 12)
+                                Image(systemName: "speaker.slash.fill").font(.caption2)
                                     .foregroundStyle(PsycheColors.textTertiary)
                             }
                         }
@@ -1012,7 +1007,7 @@ private struct BotRoomMessageRow: View {
                         .modifier(UserBubbleSurface(neighbors: neighbors))
                 }
                 if !neighbors.below {
-                    Text(verbatim: SessionRow.relativeDateImpl(message.createdAt))
+                    Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
                         .font(PsycheTypography.labelSmall)
                         .foregroundStyle(PsycheColors.textTertiary)
                         .padding(.trailing, PsycheSpacing.xs)
@@ -1026,7 +1021,7 @@ private struct BotRoomMessageRow: View {
             if neighbors.below {
                 Color.clear.frame(width: 30, height: 1)
             } else {
-                BloubAvatar(name: bot?.name ?? message.senderName, size: 30, botID: bot?.id)
+                BloubAvatar(name: bot?.name ?? message.senderName, size: 36, botID: bot?.id)
             }
             VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                 if !neighbors.above {
@@ -1034,7 +1029,7 @@ private struct BotRoomMessageRow: View {
                         Text(verbatim: bot?.name ?? message.senderName)
                             .font(PsycheTypography.labelLarge)
                             .foregroundStyle(PsycheColors.textPrimary)
-                        Text(verbatim: SessionRow.relativeDateImpl(message.createdAt))
+                        Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
                             .font(PsycheTypography.labelSmall)
                             .foregroundStyle(PsycheColors.textTertiary)
                     }
@@ -1099,10 +1094,7 @@ struct BotRoomSettingsSheet: View {
 
     @State private var name: String
     @State private var topic: String
-    @State private var goal: String
-    @State private var planSummary: String
     @State private var selectedBotIds: Set<String>
-    @State private var holds: [String: BotRoomHold]
     @State private var responderChoice: DefaultResponderChoice
     @State private var turnsPerMember: Int
     @State private var initialAutoFallbackId: String?
@@ -1115,10 +1107,7 @@ struct BotRoomSettingsSheet: View {
         self.onDeleted = onDeleted
         _name = State(initialValue: room.name)
         _topic = State(initialValue: room.topic)
-        _goal = State(initialValue: room.goal)
-        _planSummary = State(initialValue: room.planSummary)
         _selectedBotIds = State(initialValue: Set(room.memberBotIds))
-        _holds = State(initialValue: room.holds)
         _turnsPerMember = State(initialValue: min(max(room.turnsPerMember, 1), 4))
 
         switch room.defaultResponder {
@@ -1171,108 +1160,50 @@ struct BotRoomSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Room Details") {
-                    TextField("Room name", text: $name)
-                    TextField("Topic (optional)", text: $topic, axis: .vertical)
-                        .lineLimit(1...4)
-                }
-
-                Section {
-                    TextField("Room goal (optional)", text: $goal, axis: .vertical)
-                        .lineLimit(1...4)
-                    TextField("Plan summary (optional)", text: $planSummary, axis: .vertical)
-                        .lineLimit(2...8)
-                } header: {
-                    Text("Room Goal & Plan")
-                } footer: {
-                    Text("The room goal and current plan are shared with members on every turn.")
-                }
-
-                Section {
-                    ForEach(eligibleBots) { bot in
-                        let isMember = selectedBotIds.contains(bot.id)
-                        let isHeld = holds[bot.id] != nil
-                        HStack(spacing: PsycheSpacing.smPlus) {
-                            Button {
-                                toggleMembership(botId: bot.id)
-                            } label: {
-                                HStack(spacing: PsycheSpacing.smPlus) {
-                                    BloubAvatar(name: bot.name, size: 24, botID: bot.id)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(verbatim: bot.name)
-                                            .foregroundStyle(PsycheColors.textPrimary)
-                                        if !bot.roleSummary.isEmpty {
-                                            Text(verbatim: bot.roleSummary)
-                                                .font(.caption)
-                                                .foregroundStyle(PsycheColors.textSecondary)
-                                                .lineLimit(1)
-                                        }
+            ScrollView {
+                VStack(spacing: 22) {
+                    memberStrip
+                    roomSection("Room Details") {
+                        TextField("Room name", text: $name)
+                            .frame(minHeight: 54)
+                        PsycheSettingsNovaDivider()
+                        TextField("Topic (optional)", text: $topic, axis: .vertical)
+                            .lineLimit(1...4)
+                            .frame(minHeight: 54)
+                    }
+                    roomSection("Conversation Behavior") {
+                            LabeledContent("Default Responder") {
+                                Picker("Default Responder", selection: $responderChoice) {
+                                    Text("Auto").tag(DefaultResponderChoice.auto)
+                                    Text("Everyone").tag(DefaultResponderChoice.everyone)
+                                    Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
+                                    ForEach(selectedMemberBots) { bot in
+                                        Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
                                     }
-                                    Spacer(minLength: 0)
-                                    PsycheIconView(systemName: isMember ? "checkmark.circle.fill" : "circle", size: 20)
-                                        .foregroundStyle(isMember ? roomPsycheViolet : PsycheColors.textTertiary)
-                                }
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-
-                            if isMember {
-                                Button {
-                                    toggleHold(botId: bot.id)
-                                } label: {
-                                    PsycheLabel(
-                                        LocalizedStringKey(isHeld ? "Paused" : "Pause"),
-                                        systemName: isHeld ? "pause.circle.fill" : "pause.circle",
-                                        iconSize: 13
-                                    )
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(isHeld ? PsycheColors.statusWarningText : PsycheColors.textSecondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        (isHeld ? PsycheColors.statusWarningBg : PsycheColors.bgTertiary),
-                                        in: Capsule()
-                                    )
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(isHeld ? Text("Resume \(bot.name)") : Text("Pause \(bot.name)"))
+                            .pickerStyle(.menu)
+                                .labelsHidden()
                             }
-                        }
+                        .frame(minHeight: 54)
+                        PsycheSettingsNovaDivider()
+                        Stepper("Turns per Member: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
+                            .frame(minHeight: 54)
                     }
-                } header: {
-                    Text("Members")
-                } footer: {
-                    Text("Private Bots are excluded because they remain isolated from group rooms.")
-                }
-
-                Section("Conversation Behavior") {
-                    Picker("Default Responder", selection: $responderChoice) {
-                        Text("Auto").tag(DefaultResponderChoice.auto)
-                        Text("Everyone").tag(DefaultResponderChoice.everyone)
-                        Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
-                        ForEach(selectedMemberBots) { bot in
-                            Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
-                        }
-                    }
-
-                    Stepper("Turns per Member: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
-                }
-
-                if let errorMessage {
-                    Section {
+                    if let errorMessage {
                         Text(verbatim: errorMessage)
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .font(.footnote)
                     }
-                }
-
-                Section {
                     Button("Delete Room", role: .destructive) {
                         showDeleteConfirm = true
                     }
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .psycheSettingsCapsulePill()
                 }
+                .padding(20)
             }
+            .background(PsycheColors.bgCanvas)
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Room Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1283,7 +1214,8 @@ struct BotRoomSettingsSheet: View {
                     Button("Save") {
                         Task { await saveRoom() }
                     }
-                    .disabled(isSaving)
+                    .disabled(isSaving || selectedMemberBots.isEmpty ||
+                              name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .alert("Delete Room?", isPresented: $showDeleteConfirm) {
@@ -1302,24 +1234,60 @@ struct BotRoomSettingsSheet: View {
         }
     }
 
+    private func roomSection<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) -> some View {
+        PsycheSettingsNovaSection(title) {
+            VStack(spacing: 0) { content() }
+                .padding(.horizontal, 18)
+                .psycheSettingsCapsulePill()
+        }
+    }
+
+    private var memberStrip: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: -14) {
+                    ForEach(Array(selectedMemberBots.enumerated()), id: \.element.id) { index, bot in
+                        BloubAvatar(name: bot.name, size: 64, botID: bot.id, ringColor: PsycheColors.bgCanvas, ringWidth: 3)
+                            .zIndex(Double(index))
+                    }
+                }
+            }
+            .defaultScrollAnchor(.center)
+            Menu {
+                ForEach(eligibleBots) { bot in
+                    Button { toggleMembership(botId: bot.id) } label: {
+                        if selectedBotIds.contains(bot.id) {
+                            Label(bot.name, systemImage: "checkmark")
+                        } else {
+                            Text(verbatim: bot.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Members")
+                    Text(selectedMemberBots.count, format: .number)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption)
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(PsycheColors.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .psycheSettingsCapsulePill()
+            }
+            .menuActionDismissBehavior(.disabled)
+        }
+    }
+
     private func toggleMembership(botId: String) {
         errorMessage = nil
         if selectedBotIds.contains(botId) {
             selectedBotIds.remove(botId)
-            holds.removeValue(forKey: botId)
             if case .member(let selectedId) = responderChoice, selectedId == botId {
                 responderChoice = .auto
             }
         } else {
             selectedBotIds.insert(botId)
-        }
-    }
-
-    private func toggleHold(botId: String) {
-        if holds[botId] != nil {
-            holds.removeValue(forKey: botId)
-        } else {
-            holds[botId] = BotRoomHold(at: Date().timeIntervalSince1970)
         }
     }
 
@@ -1332,12 +1300,10 @@ struct BotRoomSettingsSheet: View {
         var updated = botRoomStore.room(id: room.id) ?? room
         updated.name = name
         updated.topic = topic
-        updated.goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        updated.planSummary = planSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.memberBotIds = orderedSelectedIds
         updated.defaultResponder = resolvedDefaultResponder
         updated.turnsPerMember = turnsPerMember
-        updated.holds = holds.filter { selectedBotIds.contains($0.key) }
+        updated.holds = updated.holds.filter { selectedBotIds.contains($0.key) }
 
         let result = await botRoomStore.updateRoom(updated)
         switch result {

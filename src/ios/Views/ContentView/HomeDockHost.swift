@@ -136,9 +136,30 @@ final class HomeDockController<Dock: View>: UIViewController {
         let value = view.bounds.maxY - host.view.frame.minY
         guard value >= height, abs(value - lastClearance) > 0.5 else { return }
         lastClearance = value
-        DispatchQueue.main.async { [weak self] in
+        // The guide owns every animation frame. Publish list padding only once it settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             guard let self, self.lastClearance == value else { return }
             self.clearance?.wrappedValue = value
         }
+    }
+}
+
+/// Shared by the settings page and the lightweight simulator host.
+struct HomeSettingsChrome: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(Text("Close"))
+                        .accessibilityIdentifier("settings.close")
+                }
+            }
     }
 }

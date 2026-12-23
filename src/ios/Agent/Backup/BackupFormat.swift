@@ -456,7 +456,7 @@ struct BackupSubAgentRecord: Codable {
     var name: String
     var subAgentDescription: String
     var instructions: String
-    var modelGroupId: String?
+    var modelEntryId: String?
     /// [T-subagent-thinking-override] ThinkingLevel raw value, nil = not set.
     /// Optional so a package written before the field existed still decodes.
     var thinkingLevelOverride: String?

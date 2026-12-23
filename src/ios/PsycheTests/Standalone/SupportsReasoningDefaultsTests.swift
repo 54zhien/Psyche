@@ -322,7 +322,7 @@ func source(_ rel: String) -> String {
 let vm = chatViewModelSource()
 let openai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("src/ios/Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let anthropic = source("src/ios/Providers/Anthropic/AnthropicAgentProvider.swift")
-let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
 let entrySrc = source("src/ios/Providers/ModelEntry.swift")
 let detail = source("src/ios/Views/Providers/ProviderInstanceDetailView.swift")
 for (n, s) in [("AIChatViewModel", vm), ("OpenAIAgentProvider", openai),
@@ -342,8 +342,6 @@ check("the strict group includes Anthropic, Gemini, Antigravity, Copilot",
       vm.contains("case .anthropic, .gemini, .antigravity, .githubCopilot, .unsupported:\n            return false"))
 check("a custom OpenAI base is what rescues an explicit false",
       vm.contains("return instance.customBaseURL?.isEmpty == false"))
-check("a group binding shows the toggle when ANY member allows reasoning",
-      vm.contains("return group.memberEntryIds.contains { memberId in"))
 
 // The three request-side signals, with their signs.
 check("modelAlwaysReasons is `== true` (nil does not force)",

@@ -290,7 +290,7 @@ check("one-off id helper exists on the channel",
 let correction = sourceOf("Providers/Voice/CorrectionStrategy.swift")
 check("voice correction is its own one-off conversation",
       correction.contains("makeAgentProvider(for: resolved.entry, sessionId: OpenCodeChannel.oneOffSessionId())"))
-let vision = sourceOf("Providers/VisionGroupResolver.swift")
+let vision = sourceOf("Providers/VisionModelResolver.swift")
 check("Vision describe is its own one-off conversation",
       vision.contains("makeAgentProvider(for: entry, sessionId: OpenCodeChannel.oneOffSessionId())"))
 let titleGen = sourceOf("Agent/Chat/AIChatViewModel+TitleGeneration.swift")

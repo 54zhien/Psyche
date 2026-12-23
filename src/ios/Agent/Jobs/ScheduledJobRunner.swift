@@ -571,17 +571,6 @@ enum ScheduledJobRunner {
         }
     }
 
-    /// [T-scheduled-thinking-level] Apply the job's `--thinking` override to
-    /// the session it is about to fire into.
-    ///
-    /// nil means "leave it alone", which is what every pre-existing job has:
-    /// a `.followUp` keeps the conversation's own level, and a `.new` session
-    /// keeps whatever its group default gave it. Only an explicit flag writes.
-    ///
-    /// Clamped to the entry's `effectiveMaxThinkingLevel` for the same reason
-    /// the send path clamps ([T-fallback-thinking-preclamp]): asking a model
-    /// for a level above its ceiling is a 400, and a scheduled job would repeat
-    /// that failure on every fire with nobody watching.
     static func applyThinkingLevel(_ job: AgentJob, sessionId: String, entry: ModelEntry?) {
         guard let requested = job.thinkingLevel else { return }
         let store = ProviderConfigStore.shared
@@ -596,10 +585,7 @@ enum ScheduledJobRunner {
     private static func resolveModel(for job: AgentJob) -> ModelEntry? {
         let store = ProviderConfigStore.shared
         if let override = job.modelEntryId, let e = store.entry(for: override) { return e }
-        if let gid = store.defaultPrimaryGroupId, let group = store.group(for: gid),
-           let id = ModelGroupRouter.resolve(group: group, sessionId: job.id, store: store),
-           let e = store.entry(for: id) { return e }
-        return store.resolvedAgentLoopEntries.first
+        return store.defaultPrimaryEntry
     }
 
     /// Sleep until `date`. Returns false when cancelled.

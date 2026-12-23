@@ -128,7 +128,7 @@ enum ChatExportContent {
                 let kind: ChatShareBlockSource.Kind
                 switch b.kind {
                 case .text: kind = .text
-                case .thinking: kind = .thinking
+                case .thinking: kind = .hidden
                 case .info: kind = .hidden
                 default: kind = .tool
                 }
@@ -858,13 +858,12 @@ enum ChatExportDebugRPC {
             units = Array(unitIds.suffix(last))
         }
         let includeTools = params["includeToolCalls"] as? Bool ?? false
-        let includeThinking = params["includeThinking"] as? Bool ?? false
         let wanted = Set(units)
         let selected = Set(cells.filter { cell in
             guard wanted.contains(cell.unitId) else { return false }
             switch cell.kind {
             case .tool, .toolGroup: return includeTools
-            case .thinking: return includeThinking
+            case .thinking: return false
             default: return true
             }
         }.map(\.id))

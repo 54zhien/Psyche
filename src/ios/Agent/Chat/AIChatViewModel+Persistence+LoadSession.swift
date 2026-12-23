@@ -157,7 +157,6 @@ extension AIChatViewModel {
         var currentAssistant: ChatMessage? = nil
 
         // Determine whether thinking blocks should be shown based on session config
-        let showThinking = ProviderConfigStore.shared.inferenceConfig(for: sessionId)?.thinkingLevel.isEnabled ?? false
 
         for raw in rawMessages {
             // Always rebuild agent history (every message matters for API context).
@@ -195,7 +194,7 @@ extension AIChatViewModel {
                     // existing assistant message AND extend the source-sort
                     // range so compact-marker resolution can map raw[i] back
                     // to this merged UI row even when i is mid-stream.
-                    let continuation = raw.toChatMessage(mediaResolver: resolver, showThinking: showThinking)
+                    let continuation = raw.toChatMessage(mediaResolver: resolver)
                     let textParts = raw.parts.compactMap { if case .text(let s) = $0 { return s }; return nil }
                     let textBlockSummary = continuation.blocks.enumerated().compactMap { (i, b) -> String? in
                         guard b.kind == .text else { return nil }
@@ -250,7 +249,7 @@ extension AIChatViewModel {
                     assistant.lastSourceSortOrder = raw.sortOrder
                 } else {
                     // First assistant message in this turn
-                    let msg = raw.toChatMessage(mediaResolver: resolver, showThinking: showThinking)
+                    let msg = raw.toChatMessage(mediaResolver: resolver)
                     msg.sourceSortOrder = raw.sortOrder
                     msg.lastSourceSortOrder = raw.sortOrder
                     currentAssistant = msg
@@ -275,7 +274,7 @@ extension AIChatViewModel {
             // agent loop) is not `isToolResultOnly`, so it lands here, and its
             // results used to reach no card: every call it answered reloaded
             // as "cancelled" with no output.
-            let msg = raw.toChatMessage(mediaResolver: resolver, showThinking: showThinking)
+            let msg = raw.toChatMessage(mediaResolver: resolver)
             if msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                msg.attachments.isEmpty,
                msg.blocks.isEmpty {
@@ -767,13 +766,6 @@ extension AIChatViewModel {
         let mountElapsed = (CFAbsoluteTimeGetCurrent() - mountStart) * 1000
         logger.info("🔍MOUNT loadSession Phase4 done in \(String(format: "%.1f", mountElapsed))ms")
 
-        // If the session already has a title, skip further generation attempts.
-        // Also cache `session.modelId` so resolveCurrentEntry can fall back to
-        // the session's persisted model when no in-memory binding exists
-        // (e.g. iCloud-synced sessions where SessionModelBinding doesn't carry
-        // across devices). Without this, compact / title gen silently jumps
-        // to the global default group, running on a different model than the
-        // one the chat header is showing.
         if let session = await ChatStore.shared.getSession(sessionId) {
             if session.title != nil {
                 titleGenAttempts = 3 // max out so no more attempts
@@ -781,22 +773,7 @@ extension AIChatViewModel {
             cachedSessionModelId = session.modelId
         }
 
-        // iCloud-synced sessions never went through ensureSession() on this
-        // device, so createInitialBinding() was never called and the local
-        // store has no SessionModelBinding for them. Without a binding, the
-        // resolver falls into step 2 (cachedSessionModelId lookup), which can
-        // pick an entry that lives outside the default group — observed bug:
-        // synced session routes to Anthropic(account A) whose OAuth token is
-        // org-blocked, even though Default Model group's only sonnet-4-6
-        // member is Anthropic(53) (and that's what the UI subtitle showed).
-        //
-        // Build the binding the same way ensureSession does, so that loading
-        // a synced session converges to the exact same state as creating a
-        // local one: a group-bound binding pointing into the default primary
-        // group. If the cached modelId matches a specific member of the
-        // default group, route the binding to THAT member (so synced session
-        // sticks to the user-visible model). Otherwise fall back to the
-        // group's normal resolve (first available member).
+        // Only seed an unbound session from an explicitly configured model.
         ensureSessionBindingFromDefaults(sessionId: sessionId)
 
         // Detect interrupted agent loop:

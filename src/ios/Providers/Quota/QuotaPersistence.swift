@@ -231,15 +231,6 @@ enum QuotaPickerHintRules {
         return .modelSpecific(status: d.status.status, detail: detail(d.status), isManual: d.isManual)
     }
 
-    /// [T-quota-group-member-pill] Model Group member rows (picker group
-    /// rows and the Model Group settings page). These rows have no provider
-    /// header, and so no other way to reach the provider's quota. They show one
-    /// short figure after the model name, which opens the quota sheet:
-    /// - the model's OWN pool first (upstream-named or manually mapped), else
-    ///   the account's pool — the tightest of the chosen kind;
-    /// - remaining percent ("10%") when a reliable percent exists, else the
-    ///   remaining amount in its unit ("$1.12", "CN¥36.51");
-    /// - nothing without real, unexpired data.
     struct MemberPill: Equatable {
         var text: String
         var tone: QuotaTone
@@ -308,11 +299,6 @@ enum QuotaPickerHintRules {
 
 // MARK: - Composer placeholder quota segment  [T-quota-composer-hint]
 
-/// The short quota figure appended to the composer's context-usage line
-/// ("Context 62% used · 124k / 200k" · "Balance CN¥36.51"). It is shown only
-/// when that line is shown (same trigger, same lifetime) and follows the
-/// Model Group pill's choice exactly (`memberPill`): the model's own pool
-/// first, else its account's; nothing without real, unexpired data.
 enum QuotaComposerHintRules {
     struct Segment: Equatable {
         /// "Quota 14% used" / "Balance CN¥36.51" / "$4.20 left".

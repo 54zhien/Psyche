@@ -61,7 +61,6 @@ private let draftLog = AppLogger(category: "DraftSession")
 
 /// Sheets triggered from the toolbar menu, consolidated into a single `.sheet(item:)`.
 enum ToolSheet: String, Identifiable {
-    case settings
     case rootfsManagement
     case browser
     case syncMigrationDetail
@@ -83,19 +82,6 @@ struct ContentView: View {
         "\(newSessionPrefix)\(UUID().uuidString)"
     }
 
-    private static let groupSeparator = "__grp__"
-
-    /// Generate a draft session ID that also carries a model group selection.
-    static func makeNewSessionId(groupId: String) -> String {
-        "\(newSessionPrefix)\(UUID().uuidString)\(groupSeparator)\(groupId)"
-    }
-
-    /// Extract the group ID embedded in a draft session ID, if present.
-    static func extractGroupId(from id: String) -> String? {
-        guard let range = id.range(of: groupSeparator) else { return nil }
-        let groupId = String(id[range.upperBound...])
-        return groupId.isEmpty ? nil : groupId
-    }
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -126,7 +112,6 @@ struct ContentView: View {
     /// home rows. Held in @State so reading it costs nothing per frame.
     @State var sessionsByIdCache: [String: ChatSession] = [:]
     @State var remoteDeviceSessions: [(device: SyncDevice, sessions: [ChatSession])] = []
-    // showSettings consolidated into activeToolSheet (.settings)
     @State var showTerminal = false
     @State var showAlarmList = false
     @State var hasAlarms = false
@@ -277,28 +262,6 @@ struct ContentView: View {
     /// override where the user just chose to be.
     static let pendingBackgroundNavigationTTL: TimeInterval = 90
 
-    private var settingsPresentation: Binding<Bool> {
-        Binding(
-            get: { activeToolSheet == .settings },
-            set: { isPresented in
-                if !isPresented, activeToolSheet == .settings {
-                    activeToolSheet = nil
-                }
-            }
-        )
-    }
-
-    private var toolSheetPresentation: Binding<ToolSheet?> {
-        Binding(
-            get: { activeToolSheet == .settings ? nil : activeToolSheet },
-            set: { newValue in
-                if newValue != nil || activeToolSheet != .settings {
-                    activeToolSheet = newValue
-                }
-            }
-        )
-    }
-
     private var contentWithToolPresentations: some View {
         homeNavigationLayout
         .overlay(alignment: .top) {
@@ -363,7 +326,7 @@ struct ContentView: View {
             // own onAppear pushes the saved destination onto its navPath.
             if UserDefaults.standard.string(forKey: "pendingSettingsReopen") != nil {
                 DispatchQueue.main.async {
-                    activeToolSheet = .settings
+                    presentSettings()
                 }
             }
             // [T-ios-bg-nav-push-watchdog] Backstop for the scenePhase flush.
@@ -458,13 +421,8 @@ struct ContentView: View {
         .sheet(isPresented: $showAlarmList, onDismiss: { fetchAlarmsIfNeeded() }) {
             AlarmListView()
         }
-        .fullScreenCover(isPresented: settingsPresentation) {
-            SettingsSheet(showTerminal: $showTerminal, browserPool: browserPool)
-        }
-        .sheet(item: toolSheetPresentation) { sheet in
+        .sheet(item: $activeToolSheet) { sheet in
             switch sheet {
-            case .settings:
-                EmptyView()
             case .rootfsManagement:
                 NavigationStack {
                     RootfsManagementView()
@@ -658,12 +616,12 @@ struct ContentView: View {
         }
         .onChange(of: deepLink.showEnvironmentVariables) { show in
             if show {
-                activeToolSheet = .settings
+                presentSettings()
             }
         }
         .onChange(of: deepLink.showPermissions) { show in
             if show {
-                activeToolSheet = .settings
+                presentSettings()
             }
         }
         .onChange(of: deepLink.showAlarmList) { show in
@@ -677,9 +635,7 @@ struct ContentView: View {
         // in onAppear/onChange to push the right destination, then clears it.
         .onChange(of: deepLink.pendingSettingsTarget) { target in
             guard target != nil else { return }
-            if activeToolSheet != .settings {
-                activeToolSheet = .settings
-            }
+            presentSettings()
         }
         .onChange(of: deepLink.pendingRootfsManagement) { pending in
             if pending {

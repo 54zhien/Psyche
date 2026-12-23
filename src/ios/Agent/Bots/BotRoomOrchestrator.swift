@@ -4,7 +4,7 @@
 //
 //  Coordinates sequential multi-Bot turns inside group rooms using
 //  BotRoomEngine, BotRoomMemberLock, BotRoomContextTracker, and
-//  BotRuntimeRegistry. Strictly excludes Private Bots.
+//  LocalSwiftBotRuntime. Strictly excludes Private Bots.
 //
 
 import Combine
@@ -22,7 +22,6 @@ final class BotRoomOrchestrator: ObservableObject {
     let activityLog = BotRoomActivityLog()
     let turnLevels = BotRoomTurnLevelTracker()
     let pendingThreadCloses = BotRoomPendingThreadClose()
-    let planStore = BotRoomPlanStore.shared
 
     private var runningRounds: [String: Task<Void, Never>] = [:]
     /// Generation token of the round task that currently owns each room's
@@ -288,7 +287,6 @@ final class BotRoomOrchestrator: ObservableObject {
         text: String,
         triggerResponders: Bool = true
     ) async -> (ok: Bool, message: String, messageId: String?) {
-        if BotPausePolicy.isPaused(fromBot) { return (false, "Bot is paused.", nil) }
         if fromBot.isPrivate {
             return (false, "Private Bots cannot post to group rooms.", nil)
         }
@@ -389,9 +387,7 @@ final class BotRoomOrchestrator: ObservableObject {
         pendingMentionBatches.removeValue(forKey: roomId)
 
         if let speakerBotId = activeSpeakerByRoom[roomId] {
-            let bot = BotStore.shared.bot(id: speakerBotId)
-            let runtime = BotRuntimeRegistry.shared.runtime(for: bot?.executionTarget ?? .localIOS)
-                ?? LocalSwiftBotRuntime.shared
+            let runtime = LocalSwiftBotRuntime.shared
             runtime.cancel(sessionId: "room-\(roomId)-\(speakerBotId)")
         }
 
@@ -472,7 +468,7 @@ final class BotRoomOrchestrator: ObservableObject {
         fallbackTrigger: BotRoomMessage,
         enforcePostBudget: Bool = false
     ) async -> StepExecutionOutcome {
-        guard !bot.isPrivate, !BotPausePolicy.isPaused(bot) else {
+        guard !bot.isPrivate else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
         // A thread closed by a bot stays silent until a person or another bot
@@ -556,34 +552,16 @@ final class BotRoomOrchestrator: ObservableObject {
             .dropLast(recentMessages.isEmpty ? 0 : 1)
             .map { $0.asTranscriptMessage(attachmentPathResolver: resolveAttachmentPath) }
 
-        let runtime = BotRuntimeRegistry.shared.runtime(for: bot.executionTarget)
-            ?? LocalSwiftBotRuntime.shared
-        let dispatch = contextTracker.dispatch(
+        let runtime = LocalSwiftBotRuntime.shared
+        let pendingReset = contextTracker.dispatch(
             threadId: room.id,
             botId: bot.id,
-            engineId: runtime.targetKindKey,
-            settings: contextSettings(for: room),
-            waitForPlanHandoff: true
+            settings: contextSettings(for: room)
         )
-        let needsPlanHandoff = dispatch.reset?.planHandoff == true
         let resetNotice: String = {
-            guard let reset = dispatch.reset, !reset.planHandoff else { return "" }
+            guard let reset = pendingReset else { return "" }
             return "Your room context is being reset (\(reset.reason.rawValue), \(reset.percent)%)."
         }()
-
-        let planSnapshot = planStore.snapshot(roomId: room.id)
-        var planContext = BotRoomPlanPrompt.prompt(
-            room: room,
-            snapshot: planSnapshot,
-            toolGuidance: true,
-            handoffReminder: needsPlanHandoff
-        )
-        if !resetNotice.isEmpty {
-            planContext += "\n" + resetNotice
-        }
-        if needsPlanHandoff {
-            planContext += BotRoomPlanPrompt.reminder(room: room, snapshot: planSnapshot, nearReset: true)
-        }
 
         let pickText = await consumePointedContext(roomId: room.id, botId: bot.id)
         var steerNotice = ""
@@ -614,9 +592,7 @@ final class BotRoomOrchestrator: ObservableObject {
             recentMessages: historyTranscript,
             triggeringMessage: triggerMsg.asTranscriptMessage(attachmentPathResolver: resolveAttachmentPath),
             finalTurnNotice: finalNotice,
-            roomGoal: room.goal,
-            planContext: planContext,
-            steerNotice: steerNotice,
+            steerNotice: [resetNotice, steerNotice].filter { !$0.isEmpty }.joined(separator: "\n"),
             workingDirectory: room.workingDirectory ?? room.folder
         )
 

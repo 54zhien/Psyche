@@ -508,9 +508,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
 
     // Advanced settings (backward-compatible; decoded with defaults for old data).
     var contextSettings: BotRoomContextPreferences
-    var goal: String
-    var planSummary: String
-    var planRevision: String
     var activities: [BotRoomActivityEntry]
     var steerAddressee: String?
     var turnLevel: String?
@@ -545,9 +542,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         contextSettings: BotRoomContextPreferences = BotRoomContextPreferences(),
-        goal: String = "",
-        planSummary: String = "",
-        planRevision: String = "",
         activities: [BotRoomActivityEntry] = [],
         steerAddressee: String? = nil,
         turnLevel: String? = nil,
@@ -575,9 +569,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.contextSettings = contextSettings
-        self.goal = goal
-        self.planSummary = planSummary
-        self.planRevision = planRevision
         self.activities = Array(activities.suffix(BotRoom.maxActivityEntries))
         self.steerAddressee = BotRoom.normalizedOptional(steerAddressee)
         self.turnLevel = BotRoom.normalizedOptional(turnLevel)
@@ -596,7 +587,7 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, name, topic, icon, memberBotIds, defaultResponder, turnsPerMember
         case holds, postBudget, pinnedAt, createdAt, updatedAt
-        case contextSettings, goal, planSummary, planRevision, activities
+        case contextSettings, activities
         case steerAddressee, turnLevel, turnBudget, turnTimeoutMinutes
         case threadClosed, threadClosedAt, threadClosedByBotId, threadClosedByName
         case workingDirectory, folder, feedSince, pointed
@@ -624,9 +615,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
 
         contextSettings = (try? c.decodeIfPresent(BotRoomContextPreferences.self, forKey: .contextSettings))
             ?? BotRoomContextPreferences()
-        goal = try c.decodeIfPresent(String.self, forKey: .goal) ?? ""
-        planSummary = try c.decodeIfPresent(String.self, forKey: .planSummary) ?? ""
-        planRevision = try c.decodeIfPresent(String.self, forKey: .planRevision) ?? ""
         let decodedActivities = try c.decodeIfPresent([BotRoomActivityEntry].self, forKey: .activities) ?? []
         activities = Array(decodedActivities.suffix(BotRoom.maxActivityEntries))
         steerAddressee = BotRoom.normalizedOptional(
@@ -720,9 +708,6 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
 /// Keeps old databases readable: a missing/NULL column decodes to defaults.
 struct BotRoomSettingsPayload: Codable, Equatable, Sendable {
     var contextSettings: BotRoomContextPreferences
-    var goal: String
-    var planSummary: String
-    var planRevision: String
     var activities: [BotRoomActivityEntry]
     var steerAddressee: String?
     var turnLevel: String?
@@ -739,9 +724,6 @@ struct BotRoomSettingsPayload: Codable, Equatable, Sendable {
 
     init(room: BotRoom) {
         contextSettings = room.contextSettings
-        goal = room.goal
-        planSummary = room.planSummary
-        planRevision = room.planRevision
         activities = room.activities
         steerAddressee = room.steerAddressee
         turnLevel = room.turnLevel
@@ -762,7 +744,7 @@ struct BotRoomSettingsPayload: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case contextSettings, goal, planSummary, planRevision, activities
+        case contextSettings, activities
         case steerAddressee, turnLevel, turnBudget, turnTimeoutMinutes
         case threadClosed, threadClosedAt, threadClosedByBotId, threadClosedByName
         case workingDirectory, folder, feedSince, pointed
@@ -772,9 +754,6 @@ struct BotRoomSettingsPayload: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         contextSettings = (try? c.decodeIfPresent(BotRoomContextPreferences.self, forKey: .contextSettings))
             ?? BotRoomContextPreferences()
-        goal = try c.decodeIfPresent(String.self, forKey: .goal) ?? ""
-        planSummary = try c.decodeIfPresent(String.self, forKey: .planSummary) ?? ""
-        planRevision = try c.decodeIfPresent(String.self, forKey: .planRevision) ?? ""
         let decodedActivities = try c.decodeIfPresent([BotRoomActivityEntry].self, forKey: .activities) ?? []
         activities = Array(decodedActivities.suffix(BotRoom.maxActivityEntries))
         steerAddressee = BotRoom.normalizedOptional(try c.decodeIfPresent(String.self, forKey: .steerAddressee))
@@ -801,9 +780,6 @@ struct BotRoomSettingsPayload: Codable, Equatable, Sendable {
 
     func applying(to room: inout BotRoom) {
         room.contextSettings = contextSettings
-        room.goal = goal
-        room.planSummary = planSummary
-        room.planRevision = planRevision
         room.activities = Array(activities.suffix(BotRoom.maxActivityEntries))
         room.steerAddressee = steerAddressee
         room.turnLevel = turnLevel
@@ -856,8 +832,7 @@ enum BotRoomFeedSincePolicy {
 }
 
 enum BotRoomCwdPolicy {
-    /// Mirrors upstream `groupTurnCwd`: an undefined member default means the
-    /// engine runs off-host and never takes the room's host folder.
+    /// Apply a room directory only to members with an existing workspace.
     static func groupTurnCwd(memberDefault: String?, pinRoomCwd: String?) -> String? {
         guard let memberDefault else { return nil }
         return pinRoomCwd ?? memberDefault
@@ -1353,5 +1328,113 @@ enum BotRoomValidator {
             return nil
         }
         return trimmed
+    }
+}
+
+// MARK: - Activity Log Core (adapted from room-activities.ts)
+
+final class BotRoomActivityLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var store: [String: [String: [String: BotRoomActivity]]] = [:]
+    private let maxEntriesPerRoom: Int
+
+    init(maxEntriesPerRoom: Int = BotRoom.maxActivityEntries) {
+        self.maxEntriesPerRoom = max(1, maxEntriesPerRoom)
+    }
+
+    /// Records a bot's activity. Returns false when unchanged (default idle).
+    @discardableResult
+    func set(
+        roomId: String,
+        botId: String,
+        threadId: String = "",
+        activity: BotRoomActivity
+    ) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        var bots = store[roomId] ?? [:]
+        var threads = bots[botId] ?? [:]
+        let previous = threads[threadId] ?? .idle
+        guard previous != activity else { return false }
+        if activity == .idle {
+            threads.removeValue(forKey: threadId)
+        } else {
+            threads[threadId] = activity
+        }
+        if threads.isEmpty {
+            bots.removeValue(forKey: botId)
+        } else {
+            bots[botId] = threads
+        }
+        if bots.isEmpty {
+            store.removeValue(forKey: roomId)
+        } else {
+            store[roomId] = bots
+        }
+        return true
+    }
+
+    /// Activity for a bot on a thread (or the default idle state).
+    func of(roomId: String, botId: String, threadId: String = "") -> BotRoomActivityState {
+        lock.lock()
+        defer { lock.unlock() }
+        let activity = store[roomId]?[botId]?[threadId] ?? .idle
+        return BotRoomActivityState(activity: activity)
+    }
+
+    /// All thread activities for a bot.
+    func activities(roomId: String, botId: String) -> [String: BotRoomActivity] {
+        lock.lock()
+        defer { lock.unlock() }
+        return store[roomId]?[botId] ?? [:]
+    }
+
+    /// Threads where the bot is busy (non-idle activity).
+    func busyThreads(roomId: String, botId: String) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let threads = store[roomId]?[botId] else { return [] }
+        return threads.keys.filter { threads[$0]?.isBusy == true }.sorted()
+    }
+
+    func busyIn(roomId: String, botId: String, threadId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let threads = store[roomId]?[botId]
+        return threads?[threadId]?.isBusy == true || threads?[""]?.isBusy == true
+    }
+
+    func forget(roomId: String, botId: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        store[roomId]?.removeValue(forKey: botId)
+        if store[roomId]?.isEmpty == true {
+            store.removeValue(forKey: roomId)
+        }
+    }
+
+    func forgetRoom(_ roomId: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        store.removeValue(forKey: roomId)
+    }
+
+    /// Entries for the persisted room activity log, newest last.
+    func entries(roomId: String) -> [BotRoomActivityEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let bots = store[roomId] else { return [] }
+        var result: [BotRoomActivityEntry] = []
+        for (botId, threads) in bots {
+            for (threadId, activity) in threads {
+                result.append(BotRoomActivityEntry(
+                    botId: botId,
+                    threadId: threadId,
+                    activity: activity,
+                    at: 0
+                ))
+            }
+        }
+        return result.sorted { $0.botId < $1.botId || ($0.botId == $1.botId && $0.threadId < $1.threadId) }
     }
 }

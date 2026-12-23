@@ -4,8 +4,6 @@ import os.log
 
 private let logger = AppLogger(category: "ProviderMigration")
 
-/// Migrates existing provider configuration (AuthMode, API keys, OAuth state)
-/// into the new ProviderInstance / ModelEntry / ModelGroup system.
 @MainActor
 enum ProviderMigration {
 
@@ -103,7 +101,6 @@ enum ProviderMigration {
 
     private static func migrate(store: ProviderConfigStore) {
         var config = ProviderConfig.empty
-        var firstGroupEntryIds: [String] = []
 
         // MARK: - Anthropic
 
@@ -122,9 +119,6 @@ enum ProviderMigration {
             // Save key to new keychain location
             ProviderKeychainHelper.saveAPIKey(key, instanceId: instance.id)
 
-            if isLegacyActiveProvider("API Key") {
-                firstGroupEntryIds = entries.map(\.id)
-            }
         }
 
         // OAuth — check legacy singleton keychain directly
@@ -140,9 +134,6 @@ enum ProviderMigration {
             }
             config.modelEntries.append(contentsOf: entries)
 
-            if isLegacyActiveProvider("OAuth") {
-                firstGroupEntryIds = entries.map(\.id)
-            }
         }
 
         // MARK: - Gemini
@@ -161,9 +152,6 @@ enum ProviderMigration {
             config.modelEntries.append(contentsOf: entries)
             ProviderKeychainHelper.saveAPIKey(key, instanceId: instance.id)
 
-            if isLegacyActiveProvider("Gemini API Key") {
-                firstGroupEntryIds = entries.map(\.id)
-            }
         }
 
         // OAuth
@@ -179,9 +167,6 @@ enum ProviderMigration {
             }
             config.modelEntries.append(contentsOf: entries)
 
-            if isLegacyActiveProvider("Gemini OAuth") {
-                firstGroupEntryIds = entries.map(\.id)
-            }
         }
 
         // MARK: - OpenAI
@@ -200,9 +185,6 @@ enum ProviderMigration {
             config.modelEntries.append(contentsOf: entries)
             ProviderKeychainHelper.saveAPIKey(key, instanceId: instance.id)
 
-            if isLegacyActiveProvider("OpenAI API Key") {
-                firstGroupEntryIds = entries.map(\.id)
-            }
         }
 
         // Codex OAuth
@@ -218,55 +200,9 @@ enum ProviderMigration {
             }
             config.modelEntries.append(contentsOf: entries)
 
-            if isLegacyActiveProvider("Codex OAuth") {
-                firstGroupEntryIds = entries.map(\.id)
-            }
         }
-
-        // MARK: - Default Group
-
-        // If we found an active provider, narrow the group to the last selected model if possible
-        if !firstGroupEntryIds.isEmpty {
-            // Try to match legacy AgentModelSettings primary model IDs
-            let legacySettings = Self.loadLegacyAgentModelSettings()
-            let primaryIds = legacySettings.primaryModelIds
-
-            // Filter to just entries matching the legacy primary model IDs
-            let matchedEntries = firstGroupEntryIds.filter { entryId in
-                primaryIds.contains(where: { entryId.hasSuffix(":\($0)") })
-            }
-
-            let groupMembers = matchedEntries.isEmpty ? firstGroupEntryIds : matchedEntries
-
-            let defaultGroup = ModelGroup(
-                name: "Default",
-                memberEntryIds: groupMembers,
-                strategy: groupMembers.count > 1 ? .fallback : .fallback
-            )
-            config.modelGroups.append(defaultGroup)
-            config.defaultPrimaryGroupId = defaultGroup.id
-
-            // Sub-model group from legacy settings
-            let subIds = legacySettings.subModelIds.isEmpty ? legacySettings.primaryModelIds : legacySettings.subModelIds
-            if subIds != primaryIds {
-                let subEntries = firstGroupEntryIds.filter { entryId in
-                    subIds.contains(where: { entryId.hasSuffix(":\($0)") })
-                }
-                if !subEntries.isEmpty {
-                    let subGroup = ModelGroup(
-                        name: "Sub Tasks",
-                        memberEntryIds: subEntries,
-                        strategy: .fallback
-                    )
-                    config.modelGroups.append(subGroup)
-                    config.defaultSubGroupId = subGroup.id
-                }
-            }
-        }
-
         store.applyConfig(config)
 
-        logger.info("Migration created \(config.instances.count) instances, \(config.modelEntries.count) entries, \(config.modelGroups.count) groups")
     }
 
     // MARK: - Legacy Helpers

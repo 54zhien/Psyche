@@ -372,27 +372,6 @@ struct SyncedMCPServer: Syncable {
     }()
 }
 
-// MARK: - SyncedProviderInstanceV3 / EntryV3 / GroupV3 (per-record v3 sync)
-//
-// Replaces the file-level SyncedProviderConfig with one CKRecord per
-// ProviderInstance / ModelEntry / ModelGroup. Deletes propagate via the
-// CKRecord `op="delete"` path instead of application-layer tombstones
-// — a deleted row is gone for good and cannot be resurrected by a
-// peer's stale snapshot.
-//
-// Stale-field strategy: every record carries an `extrasJson` field
-// envelope so a v3.0 device round-tripping a record from a future
-// v3.x build doesn't silently strip unknown fields. This is the exact
-// failure mode that pinned v2 into the deletedInstances ping-pong loop
-// — solved here at the record-shape level, not application-layer.
-//
-// Secret storage: per the agreed design (decision #2), secrets are
-// inlined on the instance record as `secretBlob` (base64-wrapped
-// ciphertext). Changes to instance metadata (label, baseURL, etc.) and
-// secret rotation both touch the same record, but the cost of
-// re-uploading secret bytes on a label change is negligible at the
-// payload sizes involved (single-instance record is ~hundreds of
-// bytes vs the legacy whole-file 290KB).
 
 struct SyncedProviderInstanceV3: Syncable {
     var id: String                       // = ProviderInstance.id (UUID)
@@ -501,48 +480,6 @@ struct SyncedProviderModelEntryV3: Syncable {
     }()
 }
 
-struct SyncedProviderModelGroupV3: Syncable {
-    var id: String                       // = ModelGroup.id (UUID)
-    var name: String
-    var strategy: String                 // RoutingStrategy.rawValue
-    var fallbackStrategy: String         // FallbackStrategy.rawValue
-    var defaultThinkingLevel: String?    // ThinkingLevel.rawValue
-    var contextLimitTokens: Int?
-    var contextLimitRemembered: Int?     // = ModelGroup.lastContextLimitTokens
-    var memberEntryIdsJson: String       // JSON array, ordered
-    var sortOrder: Int
-    var updatedAt: Date
-    var extrasJson: String?
-    /// [T-icloud-provider-sync-consistency] JSON object {entryId: removedAtEpoch}.
-    /// Member-removal tombstones; travels with the record so every device can
-    /// honour a removal across the UNION merge. optionalString (defaults "{}"
-    /// for records from pre-v2 builds, which simply never removed members).
-    var removedMembersJson: String?
-
-    static let syncMetadata: SyncTypeMetadata<SyncedProviderModelGroupV3> = {
-        typealias F = FieldDescriptor<SyncedProviderModelGroupV3>
-        return SyncTypeMetadata<SyncedProviderModelGroupV3>(
-            recordType: "ProviderModelGroupV3",
-            idKeyPath: \SyncedProviderModelGroupV3.id,
-            scope: .global,
-            fields: [
-                F.string("name",                 \SyncedProviderModelGroupV3.name),
-                F.string("strategy",             \SyncedProviderModelGroupV3.strategy),
-                F.string("fallbackStrategy",     \SyncedProviderModelGroupV3.fallbackStrategy),
-                F.optionalString("defaultThinkingLevel", \SyncedProviderModelGroupV3.defaultThinkingLevel),
-                F.optionalInt("contextLimitTokens",      \SyncedProviderModelGroupV3.contextLimitTokens),
-                F.optionalInt("contextLimitRemembered",  \SyncedProviderModelGroupV3.contextLimitRemembered),
-                F.string("memberEntryIdsJson",   \SyncedProviderModelGroupV3.memberEntryIdsJson),
-                F.int("sortOrder",               \SyncedProviderModelGroupV3.sortOrder),
-                F.date("updatedAt",              \SyncedProviderModelGroupV3.updatedAt),
-                F.optionalString("extrasJson",   \SyncedProviderModelGroupV3.extrasJson),
-                F.optionalString("removedMembersJson", \SyncedProviderModelGroupV3.removedMembersJson),
-            ],
-            conflictPolicy: .lastWriteWinsByField(\SyncedProviderModelGroupV3.updatedAt),
-            version: 1
-        )
-    }()
-}
 
 /// [T-icloud-thinking-rules-sync] One USER-AUTHORED thinking rule.
 ///
@@ -604,7 +541,7 @@ struct SyncedProviderThinkingRuleV3: Syncable {
 /// roster the model reads, i.e. real content, and a single record cannot
 /// express "the list moved" — a reorder therefore pushes one upsert per id.
 ///
-/// `modelGroupId` is the one field pointing into provider-land. It is a plain
+/// `modelEntryId` is the one field pointing into provider-land. It is a plain
 /// foreign key and is synced verbatim; a group that does not exist on the
 /// receiving device resolves to "model chooses", which is the same fallback a
 /// locally-deleted group produces.
@@ -613,7 +550,7 @@ struct SyncedSubAgentV3: Syncable {
     var name: String
     var subAgentDescription: String // `description` is taken on Syncable conformers
     var instructions: String
-    var modelGroupId: String?
+    var modelEntryId: String?
     /// [T-subagent-thinking-override] ThinkingLevel raw value, nil = not set.
     /// `optionalString`, so a peer on an older build that sends no such key
     /// decodes as nil rather than throwing — no protocol version bump needed.
@@ -635,7 +572,7 @@ struct SyncedSubAgentV3: Syncable {
                 F.string("name",                 \SyncedSubAgentV3.name),
                 F.string("description",          \SyncedSubAgentV3.subAgentDescription),
                 F.string("instructions",         \SyncedSubAgentV3.instructions),
-                F.optionalString("modelGroupId", \SyncedSubAgentV3.modelGroupId),
+                F.optionalString("modelEntryId", \SyncedSubAgentV3.modelEntryId),
                 F.optionalString("thinkingLevelOverride", \SyncedSubAgentV3.thinkingLevelOverride),
                 F.int("isBuiltIn",               \SyncedSubAgentV3.isBuiltIn),
                 F.int("sortOrder",               \SyncedSubAgentV3.sortOrder),
@@ -951,7 +888,6 @@ enum SyncedTypesBootstrap {
         // (see ChatStoreSyncHydrators.mergeProviderConfig).
         r.register(SyncedProviderInstanceV3.self)
         r.register(SyncedProviderModelEntryV3.self)
-        r.register(SyncedProviderModelGroupV3.self)
         r.register(SyncedProviderThinkingRuleV3.self)
         // [T-subagent-own-store] Missing this line is a SILENT failure:
         // metadata(for: "SubAgentV3") returns nil, buildPortable is never

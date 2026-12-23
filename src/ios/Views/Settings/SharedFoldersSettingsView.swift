@@ -18,7 +18,7 @@ struct SharedFoldersSettingsView: View {
         PsycheSettingsScrollPage {
             PsycheSettingsNovaSection(
                 "Folders",
-                footer: "These directories appear in iOS Files under On My iPhone → Psyche. Tap a row to see details, browse, or toggle visibility."
+                footer: "Find these folders in Files under On My iPhone → Psyche."
             ) {
                 ForEach(model.entries) { entry in
                     if entry.id != model.entries.first?.id {

@@ -37,13 +37,13 @@ enum BackupBotRecordChecks {
         let bot = BotProfile(
             id: "bot-backup-1",
             name: "Researcher",
-            accentHex: "#7C5CFF",
+            flatColor: "#7C5CFF",
             roleSummary: "Reads papers",
             isMain: false,
             isPrivate: true,
             pinnedAt: pinned,
-            executionTarget: .remoteHost(hostId: "win-1", agentKind: "claude-code"),
-            modelGroupId: "grp-1",
+            flatShape: .capsule,
+            flatExpression: .wary,
             modelIdOverride: "model-x",
             thinkingLevelOverrideRaw: "high",
             toolPolicy: BotToolPolicy(
@@ -61,7 +61,6 @@ enum BackupBotRecordChecks {
             autoApproveRules: .init(ownFileReads: false, readOnlyShell: true, webSearch: false),
             alwaysAllow: ["read_file"],
             toolsOff: ["shell"],
-            pausedAt: updated,
             title: "Analyst",
             description: "Research only",
             playbooks: ["Review"],
@@ -87,15 +86,10 @@ enum BackupBotRecordChecks {
             legacy.id = bot.id
             let merged = legacy.makeProfile(preserving: bot)
             expect(merged.approvalMode == .custom && merged.toolsOff == bot.toolsOff &&
-                   merged.pausedAt == updated && merged.toolPolicy == bot.toolPolicy &&
+                   merged.toolPolicy == bot.toolPolicy &&
                    merged.autoApproveRules == bot.autoApproveRules && merged.isPrivate,
                    "legacy import preserves local restrictions")
-            var unpaused = bot
-            unpaused.pausedAt = nil
-            unpaused.maxThreads = nil
-            let resumed = try decoder.decode(BackupBotRecord.self, from: encoder.encode(BackupBotRecord(unpaused)))
-            expect(resumed.makeProfile(preserving: bot) == unpaused, "explicit resume clears optional limits")
-            expect(sparseRec.executionTarget == .localIOS, "missing executionTarget defaults to localIOS")
+            expect(sparseRec.flatShape == .ghost && sparseRec.flatColor == nil, "unset portraits start from Flat defaults")
             expect(sparseRec.toolPolicy == .default, "missing toolPolicy defaults")
             expect(!sparseRec.makeProfile().isMain, "sparse non-main id is not main")
 

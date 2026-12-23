@@ -208,8 +208,14 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// Earlier blocks from previous rounds deliberately do NOT suppress the
     /// indicator — content produced two rounds ago says nothing about whether
     /// THIS round has started producing.
+    var isUnanswered: Bool {
+        role == .assistant && content.isEmpty && error == nil && blocks.allSatisfy {
+            $0.kind == .thinking || ($0.kind == .text && $0.content.isEmpty)
+        }
+    }
+
     var shouldShowTypingIndicator: Bool {
-        if blocks.isEmpty { return true }
+        if isUnanswered { return true }
         guard isAwaitingModelResponse else { return false }
         return !blocks.contains { block in
             switch block.toolStatus {
@@ -519,70 +525,6 @@ final class AssistantBlock: Identifiable, ObservableObject {
     /// keys its scroll/redraw off `content` (flush-paced); this counter stays
     /// as a cheap diagnostic sequence.
     var contentUpdateSeq: Int = 0
-
-    /// Non-published buffer for thinking content. During streaming the SSE handler
-    /// appends here; `@Published content` is only flushed periodically or when the
-    /// user expands the block, so collapsed thinking blocks don't trigger per-token
-    /// SwiftUI recomposition.
-    var thinkingContentBuffer: String = ""
-
-    // [T-thinkperf-release-displaylink] The ThinkPerf delta-rate instrumentation
-    // that used to live here has been removed outright, in Debug as well as
-    // Release. It ran on the hottest path in the app — `appendThinkingDelta`
-    // fires once per streamed reasoning token, measured at 60-105/s — and paid
-    // a `Date()` allocation plus two counter updates on every single one, to
-    // emit one line per second.
-    //
-    // It was written to diagnose T-thinking-stream-jank; that investigation
-    // concluded (see 7573e28b8: the per-delta body re-eval it was hunting was
-    // found and fixed by moving the follow trigger to flush pace). Keeping a
-    // permanent per-token probe to answer a question already answered is a
-    // standing tax on the exact path we now want to be cheap.
-
-    func appendThinkingDelta(_ delta: String) {
-        thinkingContentBuffer += delta
-        contentUpdateSeq += 1
-    }
-
-    // [T-thinking-stream-jank] Adaptive flush throttle for streaming thinking
-    // content. Each flush costs a body re-eval + windowed Text re-layout + a
-    // nested animated scrollTo in the EXPANDED view, and that cost grows with
-    // rendered content while the user's need for per-word tracking shrinks —
-    // past a few K they only care that it's visibly moving. So the flush
-    // interval widens with the buffered length. Tiers are a table so they're
-    // easy to retune; lengths are characters of thinkingContentBuffer.
-    //   <1K  → 0.3s  (short content: responsiveness first, current behavior)
-    //   1-3K → 0.6s
-    //   ≥3K  → 1.0s  (cap: long content is about overall motion, not word
-    //                 tracking, but 1.0s keeps the tail visibly alive)
-    // Collapsed blocks are unaffected either way: deltas only append to the
-    // non-published buffer, and the flush this paces merely updates the pill's
-    // char counter when collapsed.
-    static let thinkingFlushTiers: [(maxLength: Int, interval: TimeInterval)] = [
-        (1_000, 0.3),
-        (3_000, 0.6),
-        (Int.max, 1.0),
-    ]
-
-    /// Flush interval for a thinking buffer of `length` chars (see tier table).
-    static func thinkingFlushInterval(forLength length: Int) -> TimeInterval {
-        for tier in thinkingFlushTiers where length < tier.maxLength {
-            return tier.interval
-        }
-        return thinkingFlushTiers[thinkingFlushTiers.count - 1].interval
-    }
-
-    func flushThinkingBuffer() {
-        guard kind == .thinking, thinkingContentBuffer.count > content.count else { return }
-        // [T-thinkperf-release-displaylink] Timing removed with the rest of the
-        // ThinkPerf probes. The comment it carried is worth keeping, because it
-        // records what was learned: the assign below is a string copy, but the
-        // real cost of a flush lands in the SwiftUI update it triggers, not
-        // here — so timing this line measured the cheap half and logged a line
-        // per flush to say so.
-        content = thinkingContentBuffer
-    }
-    /// Status for tool blocks (nil for text blocks).
     @Published var toolStatus: ToolBlockStatus?
     /// Local file path for an image (e.g. browser screenshot).
     @Published var imageFilePath: String?

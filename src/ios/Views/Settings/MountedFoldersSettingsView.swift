@@ -357,9 +357,7 @@ private struct AddMountSheet: View {
         NavigationStack {
             PsycheSettingsScrollPage {
                 if let url = sourceURL {
-                    PsycheSettingsNovaSection(
-                        footer: "The path above is how iOS exposes the folder you picked. Use it to confirm which app this data belongs to."
-                    ) {
+                    PsycheSettingsNovaSection {
                         VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                             Text("Source path")
                                 .font(.footnote)
@@ -383,10 +381,7 @@ private struct AddMountSheet: View {
                         .settingsNovaFooter()
                 }
 
-                PsycheSettingsNovaSection(
-                    "Permissions",
-                    footer: "You can change the write permission later from the mount details page."
-                ) {
+                PsycheSettingsNovaSection("Permissions") {
                     Toggle(isOn: $allowWrite) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Allow writes")

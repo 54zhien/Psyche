@@ -160,16 +160,8 @@ struct ModelEntry: Identifiable, Codable, Hashable {
     /// cross-version sync. New entries still get a uuid so downgrade keeps
     /// working.
     let uuid: String
-    /// Stable cross-device identity = "{providerInstanceId}/{baseModel.id}".
-    /// Same model under the same instance resolves to the SAME id on every
-    /// device, so sync de-dups naturally and group/binding references never go
-    /// dangling from a uuid mismatch. Separator is "/" (not the legacy ":")
-    /// so migration can tell new keys from the old ":" composite keys that
-    /// group membership used in a much earlier schema.
     var id: String { compositeKey }
     var compositeKey: String { "\(providerInstanceId)/\(baseModel.id)" }
-    /// The pre-composite-key legacy composite (":" separator). Kept ONLY for
-    /// reading data written by the very old group-membership scheme.
     var legacyColonCompositeKey: String { "\(providerInstanceId):\(baseModel.id)" }
     let providerInstanceId: String
     /// API-reported model metadata. Do not read from UI — read `model` instead.

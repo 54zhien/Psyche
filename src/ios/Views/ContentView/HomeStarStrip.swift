@@ -223,7 +223,7 @@ struct HomeRoomAvatarView: View {
             size: avatarSize, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize),
-            activity: bot.isPaused ? .sleep : .idle
+            activity: .idle
         )
     }
 

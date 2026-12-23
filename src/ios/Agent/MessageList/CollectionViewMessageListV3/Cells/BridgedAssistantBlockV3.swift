@@ -74,14 +74,14 @@ struct BridgedAssistantBlockV3: View {
         )
         .padding(.horizontal, showsBubble ? BotBubbleMetrics.horizontal : 0)
         .padding(.vertical, showsBubble ? BotBubbleMetrics.outerVertical - 2 : 0)
-        .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
         .background {
             if showsBubble {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                ChatBubbleShape()
                     .fill(PsycheColors.bgSecondary)
                     .allowsHitTesting(false)
             }
         }
+        .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: showsBubble ? .leading : .center)
         .padding(.horizontal, showsBubble ? BotBubbleMetrics.rowMargin : PsycheMetrics.Conversation.rowPaddingH)
         // [T-in-chat-search] The tool capsule / cards key their highlights by
@@ -154,18 +154,6 @@ struct BridgedAssistantBlockV3: View {
                             onForceSync()
                         } label: {
                             PsycheLabel(AppLocalized("Force Sync"), icon: .cloudSync)
-                        }
-                    }
-                    // [T-thinking-autoexpand-toggle-longpress] A thinking block's
-                    // long-press switches "Expand Thinking While Streaming".
-                    // Added to this cell's menu rather than a nested one inside
-                    // ThinkingBlockView, which would compete for the same press.
-                    if case .thinking = block.kind {
-                        Divider()
-                        Toggle(isOn: ThinkingAutoExpand.binding(liveBlock: { [bridge, message, block] in
-                            bridge.isActiveMessage && message.blocks.last?.id == block.id ? block : nil
-                        })) {
-                            PsycheLabel(AppLocalized("Expand Thinking While Streaming"), systemName: "brain")
                         }
                     }
                     if let onCompact = bridge.onCompact {

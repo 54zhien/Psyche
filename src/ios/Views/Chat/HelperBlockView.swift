@@ -716,12 +716,8 @@ struct HelperThumbnailView: View {
                     .lineLimit(1)
             }
             if let modelLine {
-                // [T-subagent-ui-honesty] A pinned group that could not be
-                // routed gets a glyph here: at 6 pt there is no room for words,
-                // and the model name alone made an ignored pin look like a
-                // working one. The detail sheet carries the sentence.
                 HStack(spacing: 2) {
-                    if info.model?.modelGroupUnavailable == true {
+                    if info.model?.modelUnavailable == true {
                         PsycheIconView(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 6, weight: .bold))
                             .foregroundStyle(.yellow.opacity(0.9))
@@ -734,8 +730,8 @@ struct HelperThumbnailView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(
-                    info.model?.modelGroupUnavailable == true
-                        ? "\(modelLine) — " + AppLocalized("Pinned group unavailable — ran on the conversation's model")
+                    info.model?.modelUnavailable == true
+                        ? "\(modelLine) — " + AppLocalized("Pinned model unavailable — ran on the conversation's model")
                         : modelLine
                 )
             }
@@ -1159,9 +1155,9 @@ struct HelperDetailCard: View {
         // rather than folded into "Resolved model", because the resolved model
         // IS the parent's — the surprising part is not which model ran but that
         // the user's choice was silently dropped.
-        if model.modelGroupUnavailable {
-            rows.append((AppLocalized("Model group"),
-                         AppLocalized("Pinned group unavailable — ran on the conversation's model"),
+        if model.modelUnavailable {
+            rows.append((AppLocalized("Model"),
+                         AppLocalized("Pinned model unavailable — ran on the conversation's model"),
                          mono: false, badge: nil))
         }
         return rows

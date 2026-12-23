@@ -89,8 +89,8 @@ private var chatBubbleShape: RoundedRectangle {
 }
 
 enum UserMessageBubbleMetrics {
-    static let horizontalPadding = PsycheSpacing.xl
-    static let verticalPadding = PsycheSpacing.mdPlus
+    static let horizontalPadding: CGFloat = 14
+    static let verticalPadding: CGFloat = 9
 }
 
 /// The preview is composited over an opaque floor, including queued bubbles.
@@ -234,7 +234,7 @@ struct ChatMessageRow: View {
                 // [T-user-ask] Copy the questions and the result, not the UI.
                 parts.append("Asked: \(UserAskCardModel.questionsSummary(block))\n\(block.content)")
             case .thinking:
-                if !block.content.isEmpty { parts.append("[Thinking]\n\(block.content)") }
+                continue
             case .info:
                 if !block.content.isEmpty { parts.append(block.content) }
             }

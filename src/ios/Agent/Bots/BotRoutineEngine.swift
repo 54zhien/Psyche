@@ -251,8 +251,6 @@ struct BotRoutineRoomPost: Sendable, Equatable {
     let roomId: String
     let text: String
     let mentions: [String]
-    /// True for a room-goal routine, false for a room-message routine.
-    let isGoal: Bool
 }
 
 struct BotRoutineFireResult: Sendable, Equatable {
@@ -497,7 +495,7 @@ actor BotRoutineEngine {
             guard !targetBot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw BotRoutineEngineError.invalidInput("Bot routines need a bot_id.")
             }
-        case .roomGoal, .roomMessage:
+        case .roomMessage:
             let roomId = routine.target.roomId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !roomId.isEmpty else {
                 throw BotRoutineEngineError.invalidInput("Room routines need a room_id.")
@@ -1022,7 +1020,7 @@ actor BotRoutineEngine {
                 switch routine.target.kind {
                 case .bot:
                     fireResult = try await fire(request)
-                case .roomGoal, .roomMessage:
+                case .roomMessage:
                     let roomId = routine.target.roomId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     guard !roomId.isEmpty else {
                         throw BotRoutineFireError.setup("Routine target is missing a room id.")
@@ -1036,8 +1034,7 @@ actor BotRoutineEngine {
                         botId: routine.botId,
                         roomId: roomId,
                         text: prompt,
-                        mentions: routine.target.mentions,
-                        isGoal: routine.target.kind == .roomGoal
+                        mentions: routine.target.mentions
                     )
                     fireResult = try await postRoom(post)
                 }

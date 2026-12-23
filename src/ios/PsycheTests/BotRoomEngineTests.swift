@@ -78,8 +78,7 @@ final class BotRoomEngineTests: XCTestCase {
 
         let turnMembers = BotRoomEngine.roomTurnMembers(
             [writer, coder, secret, hidden, held, dead],
-            heldInRoom: { $0.id == "held" },
-            botHeld: { _ in false }
+            heldInRoom: { $0.id == "held" }
         )
         XCTAssertEqual(turnMembers.availableMembers.map(\.id), ["writer", "coder", "held", "dead"])
         XCTAssertEqual(turnMembers.routableMembers.map(\.id), ["writer", "coder"])

@@ -142,7 +142,7 @@ print("\n[6] The budget is applied on the PRIMARY request, not just fallbacks")
 // the empty-response retry and the two group-fallback paths — all of which run
 // AFTER a request has already failed. The request carrying the conversation
 // went out unbudgeted and got request_too_large.
-let mainSend = vm.range(of: "let stream = try await streamWithGroupFallback")
+let mainSend = vm.range(of: "stream = try await streamWithAutoRetry")
 check("primary send site still exists", mainSend != nil)
 if let r = mainSend {
     // Look back from the send for the budget call in the same block.
@@ -152,7 +152,7 @@ if let r = mainSend {
 }
 // Every provider send must be budgeted; count call sites against send sites.
 let sends = vm.components(separatedBy: "messages: applyRequestImageBudget(").count - 1
-check("fallback/retry sites still budgeted (>= 3)", sends >= 3)
+check("retry requests use the image budget", sends == 1)
 
 
 // MARK: - [7] Call sites and the planner itself [T-image-budget-callsites]
@@ -166,9 +166,10 @@ check("fallback/retry sites still budgeted (>= 3)", sends >= 3)
 
 print("\n[7a] every provider send entry is budgeted")
 check("empty-response reminder retry is budgeted",
-      vm.contains("messages: applyRequestImageBudget(tailIsToolResult ? historyWithEmptyToolResultReminder() : historyWithEmptyCallbackReminder()),"))
-check("fallback / retry sends pass applyRequestImageBudget(effectiveAgentHistory()) — 3 sites (always-fallback, autoRetry, retries-exhausted)",
-      vm.components(separatedBy: "messages: applyRequestImageBudget(effectiveAgentHistory())").count - 1 >= 3)
+      vm.contains("let reminderHistory = applyRequestImageBudget(tailIsToolResult ? historyWithEmptyToolResultReminder() : historyWithEmptyCallbackReminder())") &&
+      vm.contains("messages: reminderHistory,"))
+check("mid-stream retries budget the effective history",
+      vm.contains("messages: applyRequestImageBudget(effectiveAgentHistory())"))
 checkEq("no send passes a raw effectiveAgentHistory() (unbudgeted)",
         vm.components(separatedBy: "messages: effectiveAgentHistory()").count - 1, 0)
 checkEq("no send passes a raw reminder history (unbudgeted)",

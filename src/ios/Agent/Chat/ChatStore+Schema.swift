@@ -356,23 +356,17 @@ extension ChatStore {
                 updated_at  REAL NOT NULL
             )
         """)
-        // WP-1: first-class Bots. `execution_target_json` and
-        // `tool_policy_json` store the Foundation-only Codable values
-        // (BotExecutionTarget / BotToolPolicy) as UTF-8 JSON so the schema
-        // never has to know about their fields. Rows are ordered by
-        // is_main → pinned → updated, served by idx_bots_updated_at for the
-        // common "no main, no pins" case.
         exec("""
             CREATE TABLE IF NOT EXISTS bots (
                 id                      TEXT PRIMARY KEY,
                 name                    TEXT NOT NULL,
-                accent_hex              TEXT,
+                flat_color              TEXT,
                 role_summary            TEXT NOT NULL DEFAULT '',
                 is_main                 INTEGER NOT NULL DEFAULT 0,
                 is_private              INTEGER NOT NULL DEFAULT 0,
                 pinned_at               REAL,
-                execution_target_json   TEXT NOT NULL,
-                model_group_id          TEXT,
+                flat_shape              TEXT NOT NULL DEFAULT 'ghost',
+                flat_expression         TEXT NOT NULL DEFAULT 'curious',
                 model_id_override       TEXT,
                 thinking_level_override TEXT,
                 tool_policy_json        TEXT NOT NULL,
@@ -385,7 +379,6 @@ extension ChatStore {
                 auto_approve_rules_json TEXT,
                 always_allow_json       TEXT,
                 tools_off_json          TEXT,
-                paused_at               REAL,
                 playbooks_json          TEXT,
                 max_threads             INTEGER
             )
@@ -396,7 +389,15 @@ extension ChatStore {
         addColumnIfMissing(table: "bots", column: "auto_approve_rules_json", definition: "TEXT")
         addColumnIfMissing(table: "bots", column: "always_allow_json", definition: "TEXT")
         addColumnIfMissing(table: "bots", column: "tools_off_json", definition: "TEXT")
-        addColumnIfMissing(table: "bots", column: "paused_at", definition: "REAL")
+        addColumnIfMissing(table: "bots", column: "flat_color", definition: "TEXT")
+        addColumnIfMissing(table: "bots", column: "flat_shape", definition: "TEXT NOT NULL DEFAULT 'ghost'")
+        addColumnIfMissing(table: "bots", column: "flat_expression", definition: "TEXT NOT NULL DEFAULT 'curious'")
+        // Older databases have a required column without a default. Drop retired
+        // columns before the first insert using the new profile schema.
+        for column in ["execution_target_json", "model_group_id", "paused_at", "avatar_shape", "accent_hex"]
+            where columnExists(table: "bots", column: column) {
+            exec("ALTER TABLE bots DROP COLUMN \(column)")
+        }
         addColumnIfMissing(table: "bots", column: "playbooks_json", definition: "TEXT")
         addColumnIfMissing(table: "bots", column: "max_threads", definition: "INTEGER")
         exec("CREATE INDEX IF NOT EXISTS idx_bots_updated_at ON bots(updated_at DESC)")

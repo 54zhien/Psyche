@@ -1,45 +1,181 @@
-import Foundation
-#if canImport(CoreGraphics)
-import CoreGraphics
-#endif
+import UIKit
+import JavaScriptCore
 
-/// Coordinates are in a 100-point portrait. The eyes and mouth are separate moving layers.
-struct BloubPortrait {
-    enum Segment {
-        case move(CGFloat, CGFloat), line(CGFloat, CGFloat)
-        case quad(CGFloat, CGFloat, CGFloat, CGFloat)
-        case cubic(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)
-        case oval(CGRect)
+/// All JS values stay on the same serial queue. Each live portrait owns its
+/// own engine clock and transition history. Web views and network are unused.
+final class BloubEngine: @unchecked Sendable {
+    static let queue = DispatchQueue(label: "psyche.bloub.frames", qos: .userInitiated)
+    private static let factory: JSValue = {
+        let context = JSContext()!
+        context.evaluateScript(BloubFlatCore.script)
+        return context.objectForKeyedSubscript("PsycheFlat").objectForKeyedSubscript("create")
+    }()
+    private var sample: JSValue?
+    private let decoder = JSONDecoder()
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func still(_ style: BloubStyle, _ face: BloubActivity) -> UIImage {
+        let key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        let image = queue.sync { BloubEngine().render(style, face, time: -1) }
+        cache.countLimit = 128
+        cache.setObject(image, forKey: key)
+        return image
     }
-    struct Shape {
-        let color: Int
-        let segments: [Segment]
-    }
-    private(set) var shapes: [Shape] = []
 
-    private static let outlines: [[Segment]] = BloubProfile.Kind.allCases.map(makeOutline)
-
-    private static func makeOutline(_ kind: BloubProfile.Kind) -> [Segment] {
-        func project(_ point: CGPoint) -> CGPoint {
-            let x: CGFloat = point.x * 49 + 50
-            let y: CGFloat = point.y * 49 + 50
-            return CGPoint(x: x, y: y)
+    func render(_ style: BloubStyle, _ face: BloubActivity, time: Double) -> UIImage {
+        let args = [style.shape.rawValue, style.expression.rawValue, face.rawValue]
+        if sample == nil { sample = Self.factory.call(withArguments: args) }
+        guard let json = sample?.call(withArguments: [time, args[0], args[1], args[2]])?.toString(),
+              let frame = try? decoder.decode(BloubFrame.self, from: Data(json.utf8)) else {
+            assertionFailure("Invalid Bloub Flat frame")
+            return UIImage()
         }
-        let curves = BloubProfile.curves(kind)
-        let start = project(curves[0].start)
-        var segments: [Segment] = [.move(start.x, start.y)]
-        for curve in curves {
-            let a = project(curve.first)
-            let b = project(curve.second)
-            let p = project(curve.end)
-            segments.append(.cubic(a.x, a.y, b.x, b.y, p.x, p.y))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = style.scale
+        return UIGraphicsImageRenderer(size: CGSize(width: style.size, height: style.size), format: format)
+            .image { frame.draw(in: $0.cgContext, style: style) }
+    }
+}
+
+struct BloubFrame: Decodable {
+    struct Circle: Decodable {
+        let x, y, r: CGFloat
+        var rect: CGRect { CGRect(x: x-r, y: y-r, width: r*2, height: r*2) }
+    }
+    struct Eye: Decodable {
+        let coefficients: [CGFloat]
+        let w, h, alpha: CGFloat
+    }
+    struct Dot: Decodable {
+        let x, y, r, opacity: CGFloat
+        let depth, rot: CGFloat?
+        let polygon: [CGFloat]?
+        let color: String?
+    }
+    struct Arc: Decodable {
+        struct Gradient: Decodable {
+            let x1, y1, x2, y2: CGFloat
+            let stops: [String]
         }
-        return segments
+        let front, back: [[CGFloat]]
+        let width, opacity: CGFloat
+        let grad: Gradient
     }
 
-    init(_ identity: BloubProfile.Identity) {
-        let colors = [0x7561EE, 0x449BEE, 0x17B49A, 0xFFA32B, 0xF46179,
-                      0x8B5CF6, 0x2FBFA0, 0xF08A24, 0x3ECF8E, 0x3B93F0]
-        shapes = [Shape(color: colors[identity.variation], segments: Self.outlines[identity.kind.rawValue])]
+    let body: [CGFloat]
+    let bodyAlpha: CGFloat
+    let eyes: [Eye]
+    let dots: [Dot]
+    let dotsBehind: Bool
+    let notch, notif: Circle?
+    let arcs: [Arc]
+
+    private func path(_ coords: [CGFloat], curved: Bool) -> CGPath {
+        let path = CGMutablePath()
+        guard coords.count >= 2 else { return path }
+        path.move(to: CGPoint(x: coords[0], y: coords[1]))
+        let n = curved ? 6 : 2
+        for i in stride(from: 2, through: coords.count-n, by: n) {
+            let end = CGPoint(x: coords[i+n-2], y: coords[i+n-1])
+            if curved {
+                path.addCurve(to: end, control1: CGPoint(x: coords[i], y: coords[i+1]),
+                              control2: CGPoint(x: coords[i+2], y: coords[i+3]))
+            } else { path.addLine(to: end) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    func draw(in c: CGContext, style: BloubStyle) {
+        let scale = style.size / 316
+        c.translateBy(x: style.size/2, y: style.size/2)
+        c.scaleBy(x: scale, y: scale)
+        c.setLineJoin(.round)
+        c.setLineCap(.round)
+        func drawArcs(front: Bool) {
+            for arc in arcs {
+                let g = arc.grad
+                let segments = front ? arc.front : arc.back
+                guard !segments.isEmpty, arc.width > 0, let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                    colors: g.stops.map { BloubStyle.color($0).cgColor } as CFArray, locations: nil) else { continue }
+                c.saveGState()
+                c.setAlpha(arc.opacity)
+                c.setLineWidth(arc.width)
+                for a in segments {
+                    if a.count == 2 { c.move(to: CGPoint(x: a[0], y: a[1])) }
+                    if a.count == 6 {
+                        c.addCurve(to: CGPoint(x: a[4], y: a[5]), control1: CGPoint(x: a[0], y: a[1]),
+                                   control2: CGPoint(x: a[2], y: a[3]))
+                    }
+                }
+                c.replacePathWithStrokedPath()
+                c.clip()
+                c.drawLinearGradient(gradient, start: CGPoint(x: g.x1, y: g.y1), end: CGPoint(x: g.x2, y: g.y2),
+                                     options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                c.restoreGState()
+            }
+        }
+        func drawDots() {
+            for dot in dots {
+                c.saveGState()
+                c.setAlpha(dot.opacity)
+                c.translateBy(x: dot.x, y: dot.y)
+                if let depth = dot.depth {
+                    c.setFillColor(style.paper.cgColor)
+                    c.fillEllipse(in: CGRect(x: -dot.r, y: -dot.r, width: dot.r*2, height: dot.r*2))
+                    c.setAlpha(dot.opacity * depth)
+                }
+                c.setFillColor((dot.color.map(BloubStyle.color) ?? style.ink).cgColor)
+                if let polygon = dot.polygon {
+                    c.rotate(by: (dot.rot ?? 0) * .pi / 180)
+                    c.scaleBy(x: 100, y: 100)
+                    c.addPath(path(polygon, curved: false))
+                    c.fillPath()
+                } else {
+                    c.fillEllipse(in: CGRect(x: -dot.r, y: -dot.r, width: dot.r*2, height: dot.r*2))
+                }
+                c.restoreGState()
+            }
+        }
+        drawArcs(front: false)
+        if dotsBehind { drawDots() }
+        if bodyAlpha > 0 {
+            let outline = path(body, curved: true)
+            c.saveGState()
+            c.setAlpha(bodyAlpha)
+            c.beginTransparencyLayer(auxiliaryInfo: nil)
+            if style.width > 0 {
+                c.setStrokeColor(style.border.cgColor)
+                c.setLineWidth(style.width * 2 / scale)
+                c.addPath(outline)
+                c.strokePath()
+            }
+            c.addPath(outline)
+            c.clip()
+            c.setFillColor(style.ink.cgColor)
+            c.fill(CGRect(x: -158, y: -158, width: 316, height: 316))
+            c.setFillColor(style.paper.cgColor)
+            for eye in eyes where eye.alpha > 0 {
+                let a = eye.coefficients
+                c.saveGState()
+                c.setAlpha(eye.alpha)
+                c.concatenate(CGAffineTransform(a: a[0], b: a[1], c: a[2], d: a[3], tx: a[4], ty: a[5]))
+                let rect = CGRect(x: -eye.w/2, y: -eye.h/2, width: eye.w, height: eye.h)
+                let radius = min(eye.w, eye.h)/2
+                c.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+                c.fillPath()
+                c.restoreGState()
+            }
+            if let notch { c.fillEllipse(in: notch.rect) }
+            c.endTransparencyLayer()
+            c.restoreGState()
+        }
+        if !dotsBehind { drawDots() }
+        if let notif {
+            c.setFillColor(BloubStyle.color("#2496E8").cgColor)
+            c.fillEllipse(in: notif.rect)
+        }
+        drawArcs(front: true)
     }
 }

@@ -1,38 +1,5 @@
 import Foundation
 
-// [T-agent-model-identity] Which model an agent (helper / child session) is
-// running on, kept as THREE distinct facts that must never be conflated:
-//
-//   1. origin    — [T-sub-agents-v1] "pinned" (the sub agent definition names a
-//                  Model Group) or "inherited" (it runs on the parent
-//                  conversation's binding). Replaces the old requested/used
-//                  tier pair: the delegating model no longer picks a tier, so
-//                  there is nothing to compare a request against.
-//   1b. legacy tier — `tierRequested`/`tierUsed` are what the delegating model asked for
-//                  (`model_tier: primary|sub`); `tierUsed` is what actually
-//                  ran (a `sub` request degrades to `primary` when no Sub
-//                  group is usable — ModelTierResolver).
-//   2. resolved  — the configured entry ModelTierResolver picked for the
-//                  child's binding: provider instance label + user-readable
-//                  model name (e.g. "Anthropic (53) · Claude Sonnet 5").
-//                  Known the moment the child is created.
-//   3. effective — what the child's requests REALLY ran on. Two sources,
-//                  both from the live run, never copied from `resolved`:
-//                    · request side: the entry the send loop's
-//                      `activeEntryId` pointed at when a turn was served
-//                      (group fallback moves it) → `effectiveEntryId`,
-//                      `effectiveModelId` (the id written into the body);
-//                    · response side: the model name the API REPORTED
-//                      (`message.model`, chunk `model`, `modelVersion`) →
-//                      `responseModel`.
-//                  `effectiveSource` says which of the two the displayed
-//                  effective value comes from; nil = nothing confirmed yet.
-//
-// One value type travels everywhere: the AgentJob (live), the parent's
-// delegate_task block (UI), the tool_result JSON payload (persisted, what a
-// reload / app restart reads back), the `<agent_callback>` attributes (what
-// a background completion or a scheduled child hands the parent), and the
-// debug / agent_status projections.
 struct HelperModelIdentity: Equatable, Codable {
     // 1. tier
     /// [T-sub-agents-v1] Legacy: only ever set on payloads written before sub
@@ -58,21 +25,7 @@ struct HelperModelIdentity: Equatable, Codable {
     var responseModel: String?
     /// "response" | "request" | nil (not confirmed yet / never reported).
     var effectiveSource: String?
-    // 4. honesty
-    /// [T-subagent-ui-honesty] True when the sub agent PINNED a model group
-    /// that could not be routed, so the run fell back to inheriting the
-    /// parent's model. The resolver has always computed this and the result
-    /// JSON has always carried it as `model_group_unavailable`; it stops here
-    /// so the card can say the pin did not apply. Without it the card printed
-    /// only the model name, and an ignored pin was indistinguishable from a
-    /// working one.
-    var modelGroupUnavailable: Bool = false
-    /// [T-subagent-model-strategy] Name of the Model Group the strategy chose
-    /// (a pinned group, or the user's Default / Sub group). nil when the child
-    /// simply inherited the conversation's model, which names no group. Shown
-    /// so "Default 分组" reads as the group the user actually configured
-    /// rather than an opaque internal label.
-    var modelGroupName: String?
+    var modelUnavailable: Bool = false
 
     init(tierRequested: String? = nil, tierUsed: String? = nil, modelOrigin: String? = nil) {
         self.tierRequested = tierRequested
@@ -108,8 +61,6 @@ struct HelperModelIdentity: Equatable, Codable {
         return r != u
     }
 
-    /// True when the run served turns on a different configured entry than
-    /// the resolver picked (group fallback / provider fallback).
     var entryFellBack: Bool {
         guard let r = resolvedEntryId, let e = effectiveEntryId else { return false }
         return r != e
@@ -154,7 +105,7 @@ struct HelperModelIdentity: Equatable, Codable {
         "model_resolved_id", "model_resolved_name",
         "model_effective", "model_effective_entry_id", "model_effective_provider", "model_effective_provider_type",
         "model_effective_id", "model_effective_name", "model_effective_source", "model_response",
-        "model_group_unavailable",
+        "model_unavailable",
     ]
 
     /// Snake_case keys, nil fields omitted. `model_resolved` / `model_effective`
@@ -182,8 +133,7 @@ struct HelperModelIdentity: Equatable, Codable {
         put("model_response", responseModel)
         // Emitted only when true, matching HelperRunner's envelope: an
         // ordinary result stays byte-identical to before this feature.
-        if modelGroupUnavailable { d["model_group_unavailable"] = true }
-        put("model_group_name", modelGroupName)
+        if modelUnavailable { d["model_unavailable"] = true }
         return d
     }
 
@@ -196,13 +146,12 @@ struct HelperModelIdentity: Equatable, Codable {
         tierRequested = s("tier_requested")
         tierUsed = s("tier_used")
         modelOrigin = s("model_origin")
-        modelGroupName = s("model_group_name")
-        if let b = obj["model_group_unavailable"] as? Bool {
-            modelGroupUnavailable = b
-        } else if let n = obj["model_group_unavailable"] as? NSNumber {
-            modelGroupUnavailable = n.boolValue
+        if let b = obj["model_unavailable"] as? Bool {
+            modelUnavailable = b
+        } else if let n = obj["model_unavailable"] as? NSNumber {
+            modelUnavailable = n.boolValue
         } else {
-            modelGroupUnavailable = (s("model_group_unavailable")?.lowercased() == "true")
+            modelUnavailable = (s("model_unavailable")?.lowercased() == "true")
         }
         resolvedEntryId = s("model_resolved_entry_id")
         resolvedProviderLabel = s("model_resolved_provider")
@@ -271,41 +220,22 @@ struct HelperModelIdentity: Equatable, Codable {
         return t.filter { $0.isLetter || $0.isNumber }
     }
 
-    /// [T-subagent-model-strategy] "Which model was this sub agent told to
-    /// use" in the user's terms — the first of the card's two model lines.
-    ///
-    /// The strategy is a USER-LEVEL choice (Auto and its three intents, or a
-    /// group the user pinned), so it is named that way rather than by the wire
-    /// value the tool schema carries. A group-backed strategy appends the
-    /// group's own name, since that is what the user configured and recognises.
     var strategyLabel: String? {
         guard let origin = modelOrigin else { return nil }
-        let named: (String) -> String = { base in
-            guard let g = self.modelGroupName, !g.isEmpty else { return base }
-            return "\(base) · \(g)"
-        }
         switch origin {
         case "pinned":
-            return named(AppLocalized("Pinned group"))
+            return AppLocalized("Pinned model")
         case "inherited":
             return AppLocalized("Auto · same as this conversation")
-        case "default_group":
-            return named(AppLocalized("Auto · default group"))
-        case "sub_group":
-            return named(AppLocalized("Auto · light group"))
+        case "default_model":
+            return AppLocalized("Default Primary")
+        case "sub_model":
+            return AppLocalized("Default Sub")
         default:
             return origin
         }
     }
 
-    /// The concrete model this sub agent actually ran on, as
-    /// "Gemini 3.8 Flash (Google Gemini API)" — model first, because that is
-    /// what the user is looking for; provider in parentheses to disambiguate
-    /// the same model served by two different accounts.
-    ///
-    /// Prefers the entry that ACTUALLY served a turn (which group fallback may
-    /// have moved) over the one the strategy resolved, so the line never claims
-    /// a model that did not run.
     var actualModelLabel: String? {
         let name = effectiveModelName ?? resolvedModelName ?? effectiveModelId ?? resolvedModelId
         guard let name, !name.isEmpty else { return nil }
@@ -359,12 +289,7 @@ extension HelperModelIdentity {
         // context. Resolve it here, inside the @MainActor body.
         let store = store ?? .shared
         var id = HelperModelIdentity(modelOrigin: resolution.origin.rawValue)
-        id.modelGroupUnavailable = resolution.modelGroupUnavailable
-        // The group behind the strategy, when there is one. `.group` is the
-        // only source that names one; `.directEntry` is the inherited case.
-        if case .group(let gid, _) = resolution.source {
-            id.modelGroupName = store.group(for: gid)?.name
-        }
+        id.modelUnavailable = resolution.modelUnavailable
         let entry = resolution.entry
         id.resolvedEntryId = entry.id
         id.resolvedModelId = entry.model.id
@@ -404,10 +329,6 @@ extension EffectiveModelRecord {
 // MARK: - Recording on the vm
 
 extension AIChatViewModel {
-    /// The send loop is about to serve (or has just served) a turn on
-    /// `entryId` — after group fallback moved it, this is the backup entry.
-    /// A change of entry drops the previously reported response model: it
-    /// named a different provider's answer.
     func noteEffectiveEntry(_ entryId: String?) {
         guard let entryId, !entryId.isEmpty else { return }
         if lastEffectiveModel?.entryId == entryId { return }

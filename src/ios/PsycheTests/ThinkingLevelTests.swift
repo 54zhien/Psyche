@@ -27,33 +27,23 @@ final class ThinkingLevelTests: XCTestCase {
         XCTAssertTrue(ThinkingLevel.max < .ultra)
         XCTAssertFalse(ThinkingLevel.ultra < .off)
     }
-
-    func testModelGroupDecodeWithUltraThinkingLevel() throws {
-        let json = """
-        {
-            "id": "test-group",
-            "name": "Test",
-            "memberEntryIds": [],
-            "strategy": "fallback",
-            "defaultThinkingLevel": "ultra"
-        }
-        """.data(using: .utf8)!
-        let group = try JSONDecoder().decode(ModelGroup.self, from: json)
-        XCTAssertEqual(group.defaultThinkingLevel, .ultra)
-    }
-
-    func testModelGroupDecodeWithUnknownThinkingLevel() throws {
-        let json = """
-        {
-            "id": "test-group",
-            "name": "Test",
-            "memberEntryIds": [],
-            "strategy": "fallback",
-            "defaultThinkingLevel": "some-future-level"
-        }
-        """.data(using: .utf8)!
-        let group = try JSONDecoder().decode(ModelGroup.self, from: json)
-        XCTAssertEqual(group.defaultThinkingLevel, .xhigh)
+    func testDirectSelectionsSurviveRetiredBindings() throws {
+        let json = Data(#"""
+        {"instances":[],"modelEntries":[],"defaultPrimaryGroupId":"legacy","defaultSubGroupId":"legacy",
+         "visionGroupId":"legacy","agentLoopModelEntryIds":["provider/chat"],"sessionBindings":{
+          "direct":{"sessionId":"direct","primarySource":{"directEntry":{"modelEntryId":"entry","compositeKey":"provider/chat"}},
+                    "subModelSource":{"group":{"groupId":"legacy"}}},
+          "old":{"sessionId":"old","primarySource":{"group":{"groupId":"legacy","resolvedEntryId":"old-entry"}}}
+        }}
+        """#.utf8)
+        let config = try JSONDecoder().decode(ProviderConfig.self, from: json)
+        XCTAssertNil(config.defaultPrimaryEntryId)
+        XCTAssertNil(config.defaultSubEntryId)
+        XCTAssertNil(config.visionEntryId)
+        XCTAssertEqual(config.agentLoopModelEntryIds, ["provider/chat"])
+        XCTAssertNil(config.sessionBindings["direct"]?.subModelSource)
+        XCTAssertNil(config.sessionBindings["old"])
+        XCTAssertEqual(config.sessionBindings["direct"]?.primarySource.preferredReference, "provider/chat")
     }
 
     func testSessionInferenceConfigDecodeWithUnknownLevel() throws {

@@ -671,7 +671,7 @@ t("model-specific pool is the tightest → hint '5h 92%' on the model row",
   QuotaPickerHintRules.modelRow(sparkView) == .modelSpecific(status: .low, detail: "5h 92%", isManual: false))
 let otherView = QuotaModelResolver.view(instanceId: "c", modelId: "gpt-5.5", subjectId: hsub, pools: hp, bindings: hb, manualBindings: [], now: now)
 t("only the shared pool is tight → nothing on the provider-section row (header shows it)", QuotaPickerHintRules.modelRow(otherView) == nil)
-// Member pill (Model Group rows): own pool first, else account; remaining % or amount.
+// Member pill (Model rows): own pool first, else account; remaining % or amount.
 let sparkPill = QuotaPickerHintRules.memberPill(sparkView, pools: hp)
 t("member pill prefers the model's own pool: '92% used', orange",
   sparkPill?.text == "92% used" && sparkPill?.isPercent == true && sparkPill?.isModelSpecific == true && sparkPill?.tone == .caution && sparkPill?.poolKey == spark.id)
@@ -784,7 +784,7 @@ do {
         p.waitUntilExit()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
-    let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5"] + paths + [main.path, "-o", bin.path])
+    let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-swift-version", "5"] + paths + [main.path, "-o", bin.path])
     check("quota sources compile standalone", cc == 0)
     if cc != 0 { print(ccOut) }
     let (rc, out) = run(bin.path, [])
@@ -859,27 +859,12 @@ check("picker section header carries the account badge after the provider name",
       picker.contains("QuotaSectionHeaderBadge(instanceId: item.instance.id) {") && (picker.range(of: "QuotaSectionHeaderBadge(instanceId: item.instance.id)")!.lowerBound < picker.range(of: "Spacer(minLength: 8)")!.lowerBound))
 check("provider-section model rows use the providerSection hint rule",
       picker.contains("ModelQuotaHintView(instanceId: entry.providerInstanceId,\n                               modelId: entry.baseModel.id)"))
-let groupPage = source("Views/Providers/ModelGroupDetailView.swift")
-check("picker group rows: member pill right after the name and BEFORE the Active badge",
-      { guard let expanded = picker.range(of: "private func expandedEntryRow("),
-              let pillR = picker.range(of: "ModelQuotaMemberPill(instanceId: entry.providerInstanceId,", range: expanded.upperBound..<picker.endIndex),
-              let nameR = picker.range(of: "Text(entry.model.displayName)", range: expanded.upperBound..<picker.endIndex),
-              let badgeR = picker.range(of: "activeBadge", range: pillR.upperBound..<picker.endIndex) else { return false }
-        return nameR.lowerBound < pillR.lowerBound && pillR.lowerBound < badgeR.lowerBound }())
-check("picker group-row pill opens the provider's quota sheet",
-      picker.contains("quotaDetailProvider = ProviderEditTarget(id: entry.providerInstanceId)"))
-check("Model Group settings page shows the member pill after the name and hosts the sheet",
-      groupPage.contains("ModelQuotaMemberPill(instanceId: entry.providerInstanceId,") && groupPage.contains(".sheet(item: $quotaDetailProviderId)")
-      && groupPage.contains("QuotaDetailSheet(instanceId: target.id)"))
-check("provider-section rows do NOT get the member pill (they have the header pill)",
-      picker.components(separatedBy: "ModelQuotaMemberPill(").count - 1 == 1)
-check("member pill tap is borderless (only the capsule takes the tap)", hints.contains(".buttonStyle(.borderless)"))
 check("hints sit on the SECOND line, not as trailing controls",
       !picker.contains("quickTestButton(entry)\n                QuotaSection") && !picker.contains("ModelQuotaHintView(instanceId: entry.providerInstanceId,\n                                           modelId: entry.baseModel.id, context: .providerSection)\n\n                Spacer()"))
 check("picker appearance refreshes only when due (no Keychain read for a current subject)",
       store.contains("func refreshIfDue(instanceId: String, reason: String)") && hints.contains(".quotaWatch(instanceId: instanceId, reason: \"pickerAppeared\")"))
-check("attention: header badge, member pill, nav dot, quota sheet and provider page all watch while on screen",
-      hints.contains("reason: \"groupMemberAppeared\")") && hints.contains(".quotaWatch(instanceId: instanceId, reason: \"chatNavBar\")")
+check("header, nav dot, quota sheet and provider page watch while on screen",
+      hints.contains(".quotaWatch(instanceId: instanceId, reason: \"chatNavBar\")")
       && source("Views/Providers/QuotaDetailSheet.swift").contains(".quotaWatch(instanceId: instanceId, reason: \"detailSheet\")")
       && section.contains(".quotaWatch(instanceId: instance.id, reason: \"detailAppeared\")")
       && !hints.contains(".onAppear { quota.refreshIfDue"))
@@ -914,9 +899,6 @@ check("relay detection shown in the section footer and the quota sheet",
 check("header summary pill: 1 pt vertical padding, drawn 2 pt lower (top level with the name's capitals)",
       hints.contains(".padding(.vertical, 1)\n                    .background(QuotaTagStyle.background(level), in: Capsule())")
       && hints.contains(".offset(y: 2)") && picker.contains("            HStack(spacing: 8) {\n                // [T-picker-provider-edit]"))
-check("group-row member pills stay centred on the name's capitals",
-      picker.components(separatedBy: ".alignmentGuide(.quotaCapCenter) { $0.quotaCapCenter }").count - 1 == 1
-      && groupPage.contains(".alignmentGuide(.quotaCapCenter) { $0.quotaCapCenter }"))
 let chatView = chatViewSource()
 check("chat nav bar dot: ModelQuotaStatusDot for the current entry (orange / yellow / green)",
       chatView.contains("ModelQuotaStatusDot(isAuthed: isAuthed,") && chatView.contains("let currentEntry = vm.resolveCurrentEntry()")

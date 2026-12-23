@@ -287,14 +287,11 @@ ck("title gen defines a superseded() check", titleGen.contains("func superseded(
 ck("title gen re-checks before EVERY candidate",
    titleGen.contains("abandoned at candidate"))
 
-// Both switch paths must carry the session id, or the observer's filter
-// silently drops the event and the bug returns for that path.
+// The switch event needs the session id so the observer accepts it.
 let posts = picker.components(separatedBy: "name: .sessionModelBindingChanged").count - 1
-ckEq("both picker paths post the notification", posts, 2)
-ck("the group path carries sessionId",
-   picker.contains("userInfo: [\"groupId\": group.id, \"sessionId\": sid]"))
+ckEq("the picker posts one notification per selection", posts, 1)
 ck("the entry path carries sessionId",
-   picker.contains("var info: [String: Any] = [\"sessionId\": sid]"))
+   picker.contains("let info: [String: Any] = [\"sessionId\": sid]"))
 
 print("\n" + String(repeating: "─", count: 60))
 if failures == 0 {

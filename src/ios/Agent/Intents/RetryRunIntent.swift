@@ -173,15 +173,9 @@ struct RetryRunIntent: AppIntent {
         var modelName = vm.selectedModel.displayName
         let store = ProviderConfigStore.shared
         if let binding = store.binding(for: sid) {
-            switch binding.primarySource {
-            case .group(_, let resolvedEntryId):
-                if let entry = store.entry(for: resolvedEntryId) {
-                    modelName = entry.model.displayName
-                }
-            case .directEntry(let modelEntryId, _):
-                if let entry = store.entry(for: modelEntryId) {
-                    modelName = entry.model.displayName
-                }
+            let modelEntryId = binding.primarySource.preferredReference
+            if let entry = store.entry(for: modelEntryId) {
+                modelName = entry.model.displayName
             }
         }
 

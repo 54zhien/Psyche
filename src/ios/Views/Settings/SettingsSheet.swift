@@ -15,8 +15,7 @@ import SwiftUI
 private enum SettingsDestination: Hashable {
     case providers
     case providerDetail(instanceId: String)
-    case modelGroups
-    case modelGroupDetail(groupId: String)
+    case models
     case usage
     case skills
     // [T-tools-master-switch]
@@ -36,128 +35,120 @@ private enum SettingsDestination: Hashable {
     case mcpServerDetail(serverId: String)
 }
 
-struct SettingsSheet: View {
+struct SettingsSheet<Actions: View>: View {
     @Binding var showTerminal: Bool
     @ObservedObject var browserPool: BrowserTabPool
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @ObservedObject private var providers = ProviderConfigStore.shared
-    @State private var navPath = NavigationPath()
+    @Binding var navPath: NavigationPath
+    @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        NavigationStack(path: $navPath) {
-            PsycheSettingsScrollPage {
-                accountSection
-                customSection
-                everydaySection
-                storageSection
-                dataSection
-                diagnosticsSection
+        PsycheSettingsScrollPage {
+            accountSection
+            customSection
+            everydaySection
+            storageSection
+            dataSection
+            diagnosticsSection
+        }
+        .environment(\.psycheSettingsShowsLeadingIcons, true)
+        .modifier(HomeSettingsChrome())
+        .modifier(SettingsNavBarChromeModifier())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("About Psyche") { navPath.append(SettingsDestination.about) }
+                    actions()
+                } label: {
+                    toolbarIcon("ellipsis")
+                }
+                .accessibilityLabel(Text("More"))
             }
-            .environment(\.psycheSettingsShowsLeadingIcons, true)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(SettingsNavBarChromeModifier())
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: {
-                        toolbarIcon("xmark")
-                    }
-                    .accessibilityLabel(Text("Close"))
-                    .accessibilityIdentifier("settings.close")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { navPath.append(SettingsDestination.about) } label: {
-                        toolbarIcon("info.circle")
-                    }
-                    .accessibilityLabel(Text("About Psyche"))
-                }
-            }
-            .navigationDestination(for: SettingsDestination.self) { dest in
-                Group {
-                    switch dest {
-                    case .providers:
-                        ProviderInstancesView()
-                    case .providerDetail(let id):
-                        ProviderInstanceDetailView(instanceId: id)
-                    case .modelGroups:
-                        ModelGroupsView()
-                    case .modelGroupDetail(let id):
-                        ModelGroupDetailView(groupId: id)
-                    case .usage:
-                        UsageStatsView()
-                    case .skills:
-                        SkillsManagementView()
-                    case .tools:
-                        ToolsSettingsView()
-                    case .memory:
-                        MemoryManagementView()
-                    case .storage:
-                        StorageManagementView()
-                    case .mountedFolders:
-                        MountedFoldersSettingsView()
-                    case .sharedFolders:
-                        SharedFoldersSettingsView()
-                    case .logs:
-                        // Pull a one-shot tab hint from the deep link router
-                        // (e.g. `?tab=config-audit`). LogManagementView clears
-                        // its local state independently; the published value
-                        // here is consumed once and reset to nil.
-                        LogManagementView(initialTab: deepLink.pendingLogsTab ?? "logs")
-                            .onAppear { deepLink.pendingLogsTab = nil }
-                    case .appearance:
-                        AppearanceSettingsView()
-                    case .background:
-                        EnhancedBackgroundSettingsView()
-                    case .about:
-                        AboutView()
-                    case .environments:
-                        EnvironmentVariablesView()
-                    case .permissions:
-                        OffloadPermissionSettingsView()
-                    // [T-mcp-oauth-deeplink] Detail = the list view told to open
-                    // the server's edit sheet on appear; a deleted/unknown server
-                    // just lands on the list (no crash, sensible fallback).
-                    case .mcpIntegrations:
-                        MCPIntegrationsView()
-                    case .mcpServerDetail(let serverId):
-                        MCPIntegrationsView(initialEditServerId: serverId)
-                    }
-                }
-                .environment(\.psycheSettingsShowsLeadingIcons, false)
-            }
-            .onAppear {
-                applyPendingDeepLink()
-                // Legacy flags — kept so older call sites keep working.
-                if deepLink.showEnvironmentVariables {
-                    navPath.append(SettingsDestination.environments)
-                    deepLink.showEnvironmentVariables = false
-                }
-                if deepLink.showPermissions {
-                    navPath.append(SettingsDestination.permissions)
-                    deepLink.showPermissions = false
-                }
-                // Restore the user's location after a language-change rebuild.
-                // AppearanceSettingsView's language picker writes this flag
-                // right before flipping `appLanguage`, knowing the root
-                // `.id(appLanguage)` will tear the whole tree down. ContentView
-                // re-opens the sheet on re-mount; here we push back to the
-                // destination so the user lands where they were, now rendered
-                // in the new language.
-                if let dest = UserDefaults.standard.string(forKey: "pendingSettingsReopen") {
-                    UserDefaults.standard.removeObject(forKey: "pendingSettingsReopen")
-                    switch dest {
-                    case "appearance":
-                        navPath.append(SettingsDestination.appearance)
-                    default:
-                        break
-                    }
+        }
+        .navigationDestination(for: SettingsDestination.self) { dest in
+            Group {
+                switch dest {
+                case .providers:
+                    ProviderInstancesView()
+                case .providerDetail(let id):
+                    ProviderInstanceDetailView(instanceId: id)
+                case .models:
+                    ModelSettingsView()
+                case .usage:
+                    UsageStatsView()
+                case .skills:
+                    SkillsManagementView()
+                case .tools:
+                    ToolsSettingsView()
+                case .memory:
+                    MemoryManagementView()
+                case .storage:
+                    StorageManagementView()
+                case .mountedFolders:
+                    MountedFoldersSettingsView()
+                case .sharedFolders:
+                    SharedFoldersSettingsView()
+                case .logs:
+                    // Pull a one-shot tab hint from the deep link router
+                    // (e.g. `?tab=config-audit`). LogManagementView clears
+                    // its local state independently; the published value
+                    // here is consumed once and reset to nil.
+                    LogManagementView(initialTab: deepLink.pendingLogsTab ?? "logs")
+                        .onAppear { deepLink.pendingLogsTab = nil }
+                case .appearance:
+                    AppearanceSettingsView()
+                case .background:
+                    EnhancedBackgroundSettingsView()
+                case .about:
+                    AboutView()
+                case .environments:
+                    EnvironmentVariablesView()
+                case .permissions:
+                    OffloadPermissionSettingsView()
+                // [T-mcp-oauth-deeplink] Detail = the list view told to open
+                // the server's edit sheet on appear; a deleted/unknown server
+                // just lands on the list (no crash, sensible fallback).
+                case .mcpIntegrations:
+                    MCPIntegrationsView()
+                case .mcpServerDetail(let serverId):
+                    MCPIntegrationsView(initialEditServerId: serverId)
                 }
             }
-            .onChange(of: deepLink.pendingSettingsTarget) { _ in
-                applyPendingDeepLink()
+            .environment(\.psycheSettingsShowsLeadingIcons, false)
+        }
+        .onAppear {
+            applyPendingDeepLink()
+            // Legacy flags — kept so older call sites keep working.
+            if deepLink.showEnvironmentVariables {
+                navPath.append(SettingsDestination.environments)
+                deepLink.showEnvironmentVariables = false
             }
+            if deepLink.showPermissions {
+                navPath.append(SettingsDestination.permissions)
+                deepLink.showPermissions = false
+            }
+            // Restore the user's location after a language-change rebuild.
+            // AppearanceSettingsView's language picker writes this flag
+            // right before flipping `appLanguage`, knowing the root
+            // `.id(appLanguage)` will tear the whole tree down. ContentView
+            // re-opens the sheet on re-mount; here we push back to the
+            // destination so the user lands where they were, now rendered
+            // in the new language.
+            if let dest = UserDefaults.standard.string(forKey: "pendingSettingsReopen") {
+                UserDefaults.standard.removeObject(forKey: "pendingSettingsReopen")
+                switch dest {
+                case "appearance":
+                    navPath.append(SettingsDestination.appearance)
+                default:
+                    break
+                }
+            }
+        }
+        .onChange(of: deepLink.pendingSettingsTarget) { _ in
+            applyPendingDeepLink()
         }
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
@@ -188,6 +179,10 @@ struct SettingsSheet: View {
                     .accessibilityLabel(Text("\(providers.instances.count) providers"))
             } destination: {
                 ProviderInstancesView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Models", icon: .cpu) {
+                ModelSettingsView()
             }
         }
     }
@@ -294,7 +289,7 @@ struct SettingsSheet: View {
         // Reset path so deep links are predictable: a deep link always
         // lands on the requested destination as the only stack entry,
         // not on top of whatever the user was browsing earlier.
-        navPath = NavigationPath()
+        navPath = NavigationPath([HomeNavRoute.settings])
         switch target {
         case .home:
             break // already at Settings root
@@ -303,11 +298,8 @@ struct SettingsSheet: View {
         case .providerDetail(let id):
             navPath.append(SettingsDestination.providers)
             navPath.append(SettingsDestination.providerDetail(instanceId: id))
-        case .modelGroups:
-            navPath.append(SettingsDestination.modelGroups)
-        case .modelGroupDetail(let id):
-            navPath.append(SettingsDestination.modelGroups)
-            navPath.append(SettingsDestination.modelGroupDetail(groupId: id))
+        case .models:
+            navPath.append(SettingsDestination.models)
         case .usage:
             navPath.append(SettingsDestination.usage)
         case .skills:
@@ -369,10 +361,6 @@ private struct CustomSettingsView: View {
             }
 
             PsycheSettingsNovaSection("Bot Setup") {
-                PsycheSettingsNovaNavRow("Model Groups", icon: .navModelGroups, tint: .purple) {
-                    ModelGroupsView()
-                }
-                PsycheSettingsNovaDivider()
                 PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents, tint: .blue) {
                     HelperSettingsView()
                 }

@@ -97,7 +97,7 @@ final class CachedViewModel: ObservableObject {
     /// observes all @Published changes through the @StateObject.
     private var cancellable: AnyCancellable?
 
-    init(sessionId: String?, initialGroupId: String? = nil) {
+    init(sessionId: String?) {
         if let sessionId {
             let (cached, isNew) = ViewModelCache.shared.getOrCreate(for: sessionId)
             self.vm = cached
@@ -115,7 +115,7 @@ final class CachedViewModel: ObservableObject {
                 }
             }
             psycheLogger.info("🔑DRAFT CachedViewModel.init sessionId=\(sessionId) vm=\(cached.vmInstanceId) isNew=\(isNew)")
-        } else if let parked = ViewModelCache.shared.takeParkedNewChat(groupId: initialGroupId) {
+        } else if let parked = ViewModelCache.shared.takeParkedNewChat() {
             // [Psyche#433] The new chat the user left with unsent text: pick
             // it up again, text, pasted-text buffer and attachments included.
             self.vm = parked
@@ -152,8 +152,6 @@ struct AIChatView: View {
     var draftId: String? = nil
     /// If non-nil, this is a read-only view of a remote device's session.
     var remoteDeviceId: String? = nil
-    /// Model group to bind when creating a new session (from long-press FAB).
-    var initialGroupId: String? = nil
     @EnvironmentObject var shareCoordinator: ShareCoordinator
     @StateObject var cached: CachedViewModel
     /// [T-ios-crash-objectdestroy-composer-uaf] Relay for the composer's key
@@ -183,11 +181,10 @@ struct AIChatView: View {
         )
     }
 
-    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil, initialGroupId: String? = nil) {
+    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
-        self.initialGroupId = initialGroupId
         // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
         // StateObject autoclosure so SwiftUI only constructs it the first time
         // this view's StateObject is created — NOT on every struct re-init.
@@ -204,7 +201,7 @@ struct AIChatView: View {
         // re-init a no-op when the StateObject already exists. CachedViewModel.init
         // logs its own creation (🔑DRAFT), so the redundant per-init [SessionLoad]
         // line is dropped.
-        _cached = StateObject(wrappedValue: CachedViewModel(sessionId: sessionId, initialGroupId: initialGroupId))
+        _cached = StateObject(wrappedValue: CachedViewModel(sessionId: sessionId))
         AIChatViewModel.onAppearTimestamp = CFAbsoluteTimeGetCurrent()
     }
     @StateObject private var oauth = ClaudeOAuthManager.shared
@@ -595,7 +592,6 @@ struct AIChatView: View {
         vm.sessionId = sessionId
         vm.draftId = draftId
         vm.remoteDeviceId = remoteDeviceId
-        vm.initialGroupId = initialGroupId
         // [T-psycheurl-wrong-active-session] This view (plus the onChange
         // below) is the ONLY writer of activeSessionId: the global means
         // "session whose chat UI is frontmost", and relative psyche://
@@ -1476,7 +1472,7 @@ struct AIChatView: View {
             // an existing session does: the next new chat for the same group
             // resumes this VM. No-op once the chat has a session id. Runs after
             // the voice cleanup above so a transcript kept there counts.
-            ViewModelCache.shared.parkNewChatIfUnsent(vm, groupId: initialGroupId)
+            ViewModelCache.shared.parkNewChatIfUnsent(vm)
             // Capsule auto-shows whenever audio is loaded — no manual activation needed.
             psycheLogger.info("🔑DRAFT AIChatView.onDisappear vm=\(vm.vmInstanceId) sessionId=\(sessionId ?? "nil") draftId=\(draftId ?? "nil") vm.sessionId=\(vm.sessionId ?? "nil") vm.isProcessing=\(vm.isProcessing)")
         }

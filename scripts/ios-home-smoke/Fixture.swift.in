@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct FixtureApp: App {
     var body: some Scene {
-        WindowGroup { NavigationStack { Fixture() } }
+        WindowGroup { Fixture() }
     }
 }
 
@@ -16,7 +16,10 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
     var title: LocalizedStringKey { "Working" }
 }
 enum MacOS27GlassWorkaround { static let isActive = false }
-enum PsycheSpacing { static let px: CGFloat = 1; static let sm: CGFloat = 8 }
+enum PsycheSpacing {
+    static let px: CGFloat = 1
+    static let sm: CGFloat = 8
+}
 typealias PsychePressableButtonStyle = PlainButtonStyle
 struct PsycheIconView: View {
     let systemName: String
@@ -28,26 +31,32 @@ func PsycheLabel(_ title: LocalizedStringKey, systemName: String) -> some View {
 }
 
 private struct Fixture: View {
-    enum Sheet { case settings }
-    @State private var activeToolSheet: Sheet?
+    @State private var activeToolSheet: String?
+    @State private var navigationPath = NavigationPath()
     @State private var searchText = ""
     @State private var searchFocused = false
     @State private var keyboardTop: CGFloat?
     @State private var homeDockClearance: CGFloat = 0
     @State private var activeHomeFilter: HomeFilterKind?
-    let navigationPath: [String] = []
     let concentricEdgeInset: CGFloat = 24
     let restingInset: CGFloat = 24
     let reduceMotion = false
-    let hasHomeProfileMenu = true
-    var homeProfileMenu: some View { Button("Sync Status") {} }
-    var homeNewBotButton: some View { Button("New") {} }
+    func presentNewBot() {}
+    func presentNewRoom() {}
     func openInbox() {}
     func dismissSearch() { searchFocused = false; searchText = "" }
     func dismissNovaKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     var body: some View {
+        NavigationStack(path: $navigationPath) {
+            home.navigationDestination(for: HomeNavRoute.self) { _ in
+                List { Text("Models") }.modifier(HomeSettingsChrome())
+            }
+        }
+    }
+    var home: some View {
+        let topSafeArea: CGFloat = 59
         let topHeight: CGFloat = 115
         ScrollView {
             Color.blue.frame(height: 2000)
@@ -68,11 +77,12 @@ private struct Fixture: View {
                     .allowsHitTesting(false)
             }
         }
-        .fullScreenCover(isPresented: Binding(get: { activeToolSheet == .settings },
-                                              set: { if !$0 { activeToolSheet = nil } })) {
-            Button("Close") { activeToolSheet = nil }.accessibilityIdentifier("settings.close")
-        }
     }
     // PRESENT
     // SETTINGS
+}
+
+enum FixtureIcon { case bot, chatBubbles }
+func PsycheLabel(_ title: LocalizedStringKey, icon: FixtureIcon) -> some View {
+    Label(title, systemImage: "plus")
 }
