@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Coordinates are in a 100-point portrait. The eyes and mouth are separate moving layers.
 struct BloubPortrait {

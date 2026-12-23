@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Native adaptation of meowsora/bloub at 83cfdbc8 (see Bloub-LICENSE.txt).
 /// The radial contour defines the curls. Eye spacing follows Bloub's facial projection.

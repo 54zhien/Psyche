@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Normalize the design size before Dynamic Type scaling. Hit areas stay independent.
 enum PsycheIconMetrics {
