@@ -58,7 +58,7 @@ private struct Fixture: View {
     var home: some View {
         let topSafeArea: CGFloat = 59
         let topHeight: CGFloat = 115
-        ScrollView {
+        return ScrollView {
             Color.blue.frame(height: 2000)
         }
         // OVERLAYS
