@@ -31,17 +31,23 @@ enum BloubProfile {
     }
 
     static func eyes(_ identity: Identity, _ activity: BloubActivity) -> [CGRect] {
-        let split = [16.0, 16.5, 15.46, 16, 17][identity.kind.rawValue]
-        let dx = CGFloat(sin(split * .pi / 180)) * 46
-        let gaze: CGFloat = activity == .thinking ? 2 : (activity == .comet ? -1.8 : 0)
-        let y: CGFloat = activity == .thinking ? 53 : 55
+        let split: Double = [16.0, 16.5, 15.46, 16.0, 17.0][identity.kind.rawValue]
+        let dx: CGFloat = CGFloat(sin(split * Double.pi / 180)) * 46
+        let centerX: CGFloat = activity == .thinking ? 52 : (activity == .comet ? 48.2 : 50)
+        let centerY: CGFloat = activity == .thinking ? 53 : 55
         let wide = activity == .wide || activity == .exclaim || activity == .alert
-        return [-dx, dx].map { offset in
-            let closed = activity == .sleep || (offset > 0 && activity == .wink)
-            let w: CGFloat = closed ? 9 : (wide ? 8.8 : 7.4)
-            let h: CGFloat = closed ? 2.5 : (wide ? 13.4 : 10.8)
-            return CGRect(x: 50 + offset + gaze - w / 2, y: y - h / 2, width: w, height: h)
+        let open = wide ? CGSize(width: 8.8, height: 13.4) : CGSize(width: 7.4, height: 10.8)
+        let closed = CGSize(width: 9, height: 2.5)
+        func eye(at x: CGFloat, shut: Bool) -> CGRect {
+            let size = shut ? closed : open
+            let left: CGFloat = x - size.width * 0.5
+            let top: CGFloat = centerY - size.height * 0.5
+            return CGRect(origin: CGPoint(x: left, y: top), size: size)
         }
+        return [
+            eye(at: centerX - dx, shut: activity == .sleep),
+            eye(at: centerX + dx, shut: activity == .sleep || activity == .wink)
+        ]
     }
 
     static func curves(_ kind: Kind) -> [Curve] {
