@@ -210,10 +210,13 @@ final class MessageListLayout: UICollectionViewLayout {
     /// stored Set directly (which would bypass the lock).
     private var _turnSpacingAfterIndices: Set<Int> = []
 
-    func resetTurnSpacingAfterIndices() {
+    private var joinedBubbleIndices: Set<Int> = []
+
+    func resetTurnSpacingAfterIndices(joinedAfter: Set<Int> = []) {
         assertMainThreadWriter()
         withLayoutCacheLock {
             _turnSpacingAfterIndices.removeAll(keepingCapacity: true)
+            joinedBubbleIndices = joinedAfter
         }
     }
 
@@ -342,7 +345,10 @@ final class MessageListLayout: UICollectionViewLayout {
             // bubble) touched the reply. The rule is MessageRowGap.
             y += MessageRowGap.after(height: h, isLast: isLast, nextIsHuggingFooter: nextIsFooter,
                                      gapWithheldBefore: gapWithheld, spacing: itemSpacing)
-            if h > 0 && withLayoutCacheLock({ _turnSpacingAfterIndices.contains(i) }) {
+            let spacing = withLayoutCacheLock { (joinedBubbleIndices.contains(i), _turnSpacingAfterIndices.contains(i)) }
+            if h > 0 && spacing.0 {
+                y -= itemSpacing
+            } else if h > 0 && spacing.1 {
                 y += PsycheMetrics.Conversation.compactGroupSpacing - itemSpacing
             }
             gapWithheld = nextIsFooter && h > 0
@@ -1264,6 +1270,7 @@ final class MessageListLayout: UICollectionViewLayout {
             contentKeyByIndex.removeAll()
             footerHugByIndex.removeAll()
             _turnSpacingAfterIndices.removeAll()
+            joinedBubbleIndices.removeAll()
             stableHeightKeyByContentKey.removeAll()
         }
     }

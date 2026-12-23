@@ -302,8 +302,8 @@ extension AIChatViewModel {
     /// The bubble TEXT keeps the `[Pasted#N]` literal verbatim (user
     /// requirement: the marker shows where the pasted content sits); the
     /// card carries the content reference in composer-chip style.
-    func planPastedCards(for draft: String) -> (plan: [Int: String], metas: [AttachmentMeta]) {
-        guard !pastedTexts.isEmpty, draft.contains("[Pasted#") else { return ([:], []) }
+    func planPastedCards(for draft: String, fromComposer: Bool = true) -> (plan: [Int: String], metas: [AttachmentMeta]) {
+        guard fromComposer, !pastedTexts.isEmpty, draft.contains("[Pasted#") else { return ([:], []) }
         let ns = draft as NSString
         let matches = PastePlaceholder.regex.matches(
             in: draft, range: NSRange(location: 0, length: ns.length))
@@ -569,6 +569,36 @@ extension AIChatViewModel {
     /// photos from Shortcuts variables), the data's magic bytes are inspected
     /// to determine the real file type and a correct extension is appended.
     func addDataAttachment(data: Data, fileName: String) {
+        if let item = cacheDataAttachment(data: data, fileName: fileName) {
+            attachments.append(item)
+        }
+    }
+
+    func cacheSubmittedAttachments(urls: [URL] = [], files: [(data: Data, name: String)] = []) -> [InputAttachment]? {
+        var items: [InputAttachment] = []
+        items.reserveCapacity(urls.count + files.count)
+        for url in urls {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                  let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  let item = cacheDataAttachment(data: data, fileName: url.lastPathComponent) else {
+                Self.cleanupAttachmentFiles(items)
+                return nil
+            }
+            items.append(item)
+        }
+        for file in files {
+            guard let item = cacheDataAttachment(data: file.data, fileName: file.name) else {
+                Self.cleanupAttachmentFiles(items)
+                return nil
+            }
+            items.append(item)
+        }
+        return items
+    }
+
+    private func cacheDataAttachment(data: Data, fileName: String) -> InputAttachment? {
+        let fileName = (fileName as NSString).lastPathComponent
+        guard !data.isEmpty, !fileName.isEmpty else { return nil }
         let fm = FileManager.default
         let dir = attachmentCacheDir
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -600,9 +630,10 @@ extension AIChatViewModel {
         let url = dir.appendingPathComponent(safeName)
         do {
             try data.write(to: url)
-            attachments.append(InputAttachment(fileName: resolvedName, cacheURL: url, kind: kind))
+            return InputAttachment(fileName: resolvedName, cacheURL: url, kind: kind)
         } catch {
             logger.error("Failed to cache data attachment: \(error.localizedDescription)")
+            return nil
         }
     }
 

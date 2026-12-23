@@ -20,7 +20,7 @@
 //   * send()'s attachment loop around the real per-image step
 //   * the loadSession loop: toAgentMessage + dbMessageId per stored row
 //   * edit: the attachment restore of editMessage + the history cut
-//   * fork: SessionForkManager.duplicateSession's verbatim parts copy
+//   * fork: SessionForkManager.forkSession's verbatim parts copy
 //
 // Guarded like Kit.swift.
 #if IMAGE_CTX_IOS_E

@@ -18,6 +18,68 @@ import os.log
 private let logger = AppLogger(category: "ChatStore")
 
 extension ChatStore {
+    private struct MainBotSeed: Codable {
+        let bot: BotProfile
+        let introId: String
+        let soulModifiedAt: Date
+    }
+
+    private static let mainSeedKey = "psyche.bootstrap.mainBotSeed"
+
+    private func soulModificationDate(_ id: String) -> Date? {
+        try? SoulStore.fileURL(for: id).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
+    func markInitialMainBot(sessionId: String, introId: String) {
+        guard let bot = getBot(BotProfile.defaultMainId), bot.activeSessionId == sessionId,
+              let modified = soulModificationDate(bot.id) else { return }
+        let seed = MainBotSeed(bot: bot, introId: introId, soulModifiedAt: modified)
+        UserDefaults.standard.set(try? JSONEncoder().encode(seed), forKey: Self.mainSeedKey)
+    }
+
+    private func isUntouchedSeed(_ bot: BotProfile) -> Bool {
+        guard bot.id == BotProfile.defaultMainId, let id = bot.activeSessionId,
+              let data = UserDefaults.standard.data(forKey: Self.mainSeedKey),
+              let seed = try? JSONDecoder().decode(MainBotSeed.self, from: data),
+              seed.bot == bot, seed.soulModifiedAt == soulModificationDate(bot.id),
+              let session = getSession(id), session.source == "bot", session.botId == bot.id,
+              session.title == bot.name, !session.isArchivedBotSegment else { return false }
+        let sql = "SELECT id FROM messages WHERE session_id = ? LIMIT 2"
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        bindText(stmt, index: 1, value: id)
+        return sqlite3_step(stmt) == SQLITE_ROW && Self.colText(stmt, 0) == seed.introId &&
+            sqlite3_step(stmt) == SQLITE_DONE
+    }
+
+    enum BotRestoreResult { case imported, updated, skipped, failed }
+
+    // Compare and write on the store actor without a suspension between them.
+    func restoreBot(_ record: BackupBotRecord) -> BotRestoreResult {
+        let local = getBot(record.id)
+        if let id = local?.activeSessionId, isSessionRunning(id) { return .skipped }
+        let isSeed = local.map { isUntouchedSeed($0) } ?? false
+        if let local, !isSeed, record.updatedAt <= local.updatedAt { return .skipped }
+        let incoming = record.makeProfile(preserving: isSeed ? nil : local)
+        guard upsertBot(incoming) else { return .failed }
+        if isSeed {
+            UserDefaults.standard.removeObject(forKey: Self.mainSeedKey)
+            if let id = local?.activeSessionId, id != incoming.activeSessionId, incoming.activeSessionId != nil {
+                var stmt: OpaquePointer?
+                let sql = "UPDATE sessions SET is_archived_segment = 1 WHERE id = ? AND bot_id = ? AND source = 'bot'"
+                if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                    bindText(stmt, index: 1, value: id)
+                    bindText(stmt, index: 2, value: record.id)
+                    sqlite3_step(stmt)
+                }
+                sqlite3_finalize(stmt)
+                invalidateSessionListCache()
+            }
+        }
+        return local == nil ? .imported : .updated
+    }
+
     // MARK: - Bot profile reads
 
     /// Every Bot: Main Bot first, then pinned (newest pin first), then most
@@ -373,10 +435,17 @@ extension ChatStore {
     /// and re-point the Bot's active session at it. One savepoint so a Bot
     /// never ends up with zero open segments because a later step failed.
     @discardableResult
-    func createBotSegment(botId: String, modelId: String, title: String? = nil) -> ChatSession {
-        exec("SAVEPOINT create_bot_segment")
-        let nextIndex = nextBotSegmentIndex(botId: botId)
-        archiveOpenBotSegments(botId: botId)
+    func createBotSegment(botId: String, modelId: String, title: String? = nil) -> ChatSession? {
+        guard sqlite3_exec(db, "SAVEPOINT create_bot_segment", nil, nil, nil) == SQLITE_OK else { return nil }
+        var committed = false
+        defer {
+            if !committed {
+                exec("ROLLBACK TO create_bot_segment")
+                exec("RELEASE create_bot_segment")
+            }
+        }
+        guard let nextIndex = nextBotSegmentIndex(botId: botId),
+              archiveOpenBotSegments(botId: botId) else { return nil }
         let newSession = createSession(
             modelId: modelId,
             title: title,
@@ -385,92 +454,26 @@ extension ChatStore {
             segmentIndex: nextIndex,
             isArchivedSegment: false
         )
+        guard getSession(newSession.id)?.botId == botId else { return nil }
         updateBotActiveSession(botId: botId, sessionId: newSession.id, updatedAt: newSession.updatedAt)
-        // FULL: the archive UPDATE above changed rows the sidebar may show.
+        guard getBot(botId)?.activeSessionId == newSession.id,
+              sqlite3_exec(db, "RELEASE create_bot_segment", nil, nil, nil) == SQLITE_OK else { return nil }
+        committed = true
         invalidateSessionListCache()
-        exec("RELEASE create_bot_segment")
         return newSession
-    }
-
-    /// Create a parallel open side thread under `botId` without archiving any
-    /// existing thread or overwriting `bots.active_session_id` (Main stays put).
-    @discardableResult
-    func createBotSideThread(
-        botId: String,
-        modelId: String,
-        title: String? = nil,
-        openedByBot: Bool = false
-    ) -> ChatSession {
-        let nextIndex = nextBotSegmentIndex(botId: botId)
-        let newSession = createSession(
-            modelId: modelId,
-            title: title,
-            source: openedByBot ? "bot-self-thread" : "bot-side",
-            botId: botId,
-            segmentIndex: nextIndex,
-            isArchivedSegment: false
-        )
-        touchBot(botId, at: newSession.updatedAt)
-        return newSession
-    }
-
-    /// All threads (Main + Side Threads) belonging to `botId`.
-    func listBotThreads(botId: String, includeArchived: Bool = true) -> [ChatSession] {
-        let all = listBotSegments(botId: botId)
-        return includeArchived ? all : all.filter { !$0.isArchivedBotSegment }
-    }
-
-    /// Archive a side thread under `botId`. Refuses to archive the Bot's
-    /// resolved Main thread (`BotThreadGuard.closeThreadDenial`).
-    @discardableResult
-    func archiveBotThread(sessionId: String, botId: String) -> Bool {
-        let segments = listBotSegments(botId: botId)
-        guard segments.contains(where: { $0.id == sessionId }) else { return false }
-
-        let candidates = segments.map { s in
-            BotThreadCandidate(
-                threadId: s.id,
-                createdAt: s.createdAt.timeIntervalSince1970,
-                archivedAt: s.isArchivedBotSegment ? s.updatedAt.timeIntervalSince1970 : nil,
-                routineRunId: (s.source == "scheduled" || s.source == "room") ? s.id : nil,
-                askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil,
-                openedByBot: s.source == "bot-self-thread"
-            )
-        }
-        let mainId = BotMainThread.mainThread(candidates, chosenId: getBot(botId)?.activeSessionId)
-        if BotThreadGuard.closeThreadDenial(targetThreadId: sessionId, mainThreadId: mainId) != nil {
-            return false
-        }
-
-        let sql = "UPDATE sessions SET is_archived_segment = 1 WHERE id = ? AND bot_id = ?"
-        var stmt: OpaquePointer?
-        var changed = false
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            bindText(stmt, index: 1, value: sessionId)
-            bindText(stmt, index: 2, value: botId)
-            if sqlite3_step(stmt) == SQLITE_DONE {
-                changed = sqlite3_changes(db) > 0
-            }
-        }
-        sqlite3_finalize(stmt)
-        if changed {
-            invalidateSessionListCache()
-            touchBot(botId)
-        }
-        return changed
     }
 
     /// The session a Bot's next message should land in, creating Part 1 when
     /// the Bot has none. Repairs a dangling / archived `active_session_id`
     /// from the most recent non-archived segment before creating a new one.
-    func ensureActiveSession(forBot botId: String, defaultModelId: String, title: String? = nil) -> ChatSession {
+    func ensureActiveSession(forBot botId: String, defaultModelId: String, title: String? = nil) -> ChatSession? {
         if let bot = getBot(botId),
            let activeId = bot.activeSessionId,
-           let session = getSession(activeId),
+           let session = getSession(activeId), session.botId == botId, session.source == "bot",
            !session.isArchivedBotSegment {
             return session
         }
-        if let open = listBotSegments(botId: botId).first(where: { !$0.isArchivedBotSegment }) {
+        if let open = listBotSegments(botId: botId).first(where: { $0.source == "bot" && !$0.isArchivedBotSegment }) {
             updateBotActiveSession(botId: botId, sessionId: open.id, updatedAt: open.updatedAt)
             return open
         }
@@ -486,8 +489,8 @@ extension ChatStore {
             UPDATE sessions
             SET bot_id = ?,
                 is_archived_segment = 1,
-                source = COALESCE(NULLIF(source, ''), 'bot-side')
-            WHERE parent_session_id IS NULL
+                source = COALESCE(NULLIF(source, ''), 'legacy')
+            WHERE parent_session_id IS NULL AND remote_origin_device_id IS NULL
               AND (bot_id IS NULL OR bot_id = '')
             """
         var stmt: OpaquePointer?
@@ -535,27 +538,25 @@ extension ChatStore {
 
     /// `MAX(segment_index) + 1`, floored at 1 so a Bot with no segments (or a
     /// legacy row with a NULL/0 index) starts at Part 1.
-    private func nextBotSegmentIndex(botId: String) -> Int {
+    private func nextBotSegmentIndex(botId: String) -> Int? {
+        let sql = "SELECT COALESCE(MAX(segment_index), 0) FROM sessions WHERE bot_id = ? AND source = 'bot'"
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_prepare_v2(
-            db,
-            "SELECT COALESCE(MAX(segment_index), 0) FROM sessions WHERE bot_id = ?",
-            -1, &stmt, nil
-        ) == SQLITE_OK else { return 1 }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         bindText(stmt, index: 1, value: botId)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return 1 }
-        return max(1, Int(sqlite3_column_int64(stmt, 0)) + 1)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        let last = sqlite3_column_int64(stmt, 0)
+        guard last < Int32.max else { return nil }
+        return max(1, Int(last) + 1)
     }
 
-    private func archiveOpenBotSegments(botId: String) {
-        let sql = "UPDATE sessions SET is_archived_segment = 1 WHERE bot_id = ? AND is_archived_segment = 0"
+    private func archiveOpenBotSegments(botId: String) -> Bool {
+        let sql = "UPDATE sessions SET is_archived_segment = 1 WHERE bot_id = ? AND source = 'bot' AND is_archived_segment = 0"
         var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            bindText(stmt, index: 1, value: botId)
-            sqlite3_step(stmt)
-        }
-        sqlite3_finalize(stmt)
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        bindText(stmt, index: 1, value: botId)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     /// JSON codecs for the two Bot value columns. Kept generic and local so

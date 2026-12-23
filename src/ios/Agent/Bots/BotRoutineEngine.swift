@@ -331,6 +331,8 @@ struct BotRoutineTickResult: Equatable, Sendable {
 
 actor BotRoutineEngine {
     private let store: BotRoutineStore
+    private var claimedRuns = Set<String>()
+    private var ticking = false
     private let fire: BotRoutineFireHandler
     private let postRoom: BotRoutineRoomPoster?
     private let checkRunner: BotRoutineCheckRunner?
@@ -713,6 +715,9 @@ actor BotRoutineEngine {
     // MARK: Tick
 
     func tick(now: Date = Date()) async throws -> BotRoutineTickResult {
+        guard !ticking else { return BotRoutineTickResult(now: now) }
+        ticking = true
+        defer { ticking = false }
         var result = BotRoutineTickResult(now: now)
         result.recoveredRuns = try await recoverInterruptedRuns(now: now)
         result.endedWaits = try await processWaits(now: now)
@@ -885,14 +890,15 @@ actor BotRoutineEngine {
     // MARK: Pending drain
 
     private func drainPendingRuns(now: Date) async throws -> [BotRoutineRun] {
-        let pending = await store.runs(routineId: nil, limit: 2000).filter { run in
-            run.status == .pending && run.scheduledFor <= now
-        }.sorted { lhs, rhs in
+        let pending = await store.activeRuns(status: .pending, dueBy: now).sorted { lhs, rhs in
             if lhs.scheduledFor != rhs.scheduledFor { return lhs.scheduledFor < rhs.scheduledFor }
             return lhs.createdAt < rhs.createdAt
         }
         var processed: [BotRoutineRun] = []
         for candidate in pending {
+            // An actor may re-enter here while another drain is awaiting I/O.
+            guard claimedRuns.insert(candidate.id).inserted else { continue }
+            defer { claimedRuns.remove(candidate.id) }
             guard let fresh = await store.run(id: candidate.id),
                   fresh.status == .pending,
                   fresh.scheduledFor <= now else { continue }
@@ -1214,9 +1220,12 @@ actor BotRoutineEngine {
     /// Recovers runs left `.running` past their limit (stalled): marks them failed with the
     /// stalled cause and schedules the routine's single automatic retry when available.
     func recoverInterruptedRuns(now: Date = Date()) async throws -> [BotRoutineRun] {
-        let running = await store.runs(routineId: nil, limit: 2000).filter { $0.status == .running }
+        let running = await store.activeRuns(status: .running)
         var recovered: [BotRoutineRun] = []
         for var run in running {
+            guard claimedRuns.insert(run.id).inserted else { continue }
+            defer { claimedRuns.remove(run.id) }
+            guard await store.run(id: run.id)?.status == .running else { continue }
             let started = run.startedAt ?? run.createdAt
             let routine = await store.routine(id: run.routineId)
             guard let routine = routine else {

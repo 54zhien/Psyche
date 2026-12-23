@@ -35,11 +35,11 @@ final class PureBotModeTests: XCTestCase {
         )
         await store.upsertBot(mainBot)
 
-        let mainSession = await store.ensureActiveSession(
+        guard let mainSession = await store.ensureActiveSession(
             forBot: mainBot.id,
             defaultModelId: "test-model",
             title: "Psyche"
-        )
+        ) else { return XCTFail("Failed to persist Bot segment") }
         let orphan1 = await store.createSession(modelId: "test-model", title: "Old Chat 1")
         let orphan2 = await store.createSession(modelId: "test-model", title: "Old Chat 2")
         let childSubAgent = await store.createSession(

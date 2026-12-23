@@ -1,11 +1,3 @@
-//
-//  BotThreadToolsTests.swift
-//  PsycheTests - WP-6D Bot side-thread persistence & guard tests
-//
-//  1:1 port of OpenMausBot/server/self-threads.e2e.test.ts guard rules +
-//  ChatStore parallel side-thread CRUD and Main-thread protection.
-//
-
 import XCTest
 @testable import Psyche
 
@@ -38,148 +30,45 @@ final class BotThreadToolsTests: XCTestCase {
         )
     }
 
-    // MARK: - Parallel Side Threads Preserve Main Thread
-
-    func testCreateBotSideThreadIsParallelAndPreservesMainActiveSession() async {
+    func testRolloverAndRepairAffectOnlyMainConversation() async {
         let bot = makeBot()
-        await store.upsertBot(bot)
-
-        let mainSession = await store.ensureActiveSession(
-            forBot: bot.id,
-            defaultModelId: "model",
-            title: bot.name
-        )
-        XCTAssertFalse(mainSession.isArchivedBotSegment)
-
-        let userSide = await store.createBotSideThread(
-            botId: bot.id,
-            modelId: "model",
-            title: "Ledger A",
-            openedByBot: false
-        )
-        XCTAssertEqual(userSide.botId, bot.id)
-        XCTAssertEqual(userSide.source, "bot-side")
-        XCTAssertFalse(userSide.isArchivedBotSegment)
-        XCTAssertEqual(userSide.effectiveSegmentIndex, 2)
-
-        let botSelfSide = await store.createBotSideThread(
-            botId: bot.id,
-            modelId: "model",
-            title: "Ledger B",
-            openedByBot: true
-        )
-        XCTAssertEqual(botSelfSide.source, "bot-self-thread")
-        XCTAssertFalse(botSelfSide.isArchivedBotSegment)
-        XCTAssertEqual(botSelfSide.effectiveSegmentIndex, 3)
-
-        // Main thread remains open and bots.active_session_id stays pointed at Main.
-        let reloadedMain = await store.getSession(mainSession.id)
-        XCTAssertEqual(reloadedMain?.isArchivedBotSegment, false)
-        let reloadedBot = await store.getBot(bot.id)
-        XCTAssertEqual(reloadedBot?.activeSessionId, mainSession.id)
-
-        let allOpen = await store.listBotThreads(botId: bot.id, includeArchived: false)
-        XCTAssertEqual(Set(allOpen.map(\.id)), [mainSession.id, userSide.id, botSelfSide.id])
+        _ = await store.upsertBot(bot)
+        let room = await store.createSession(modelId: "m", source: "room", botId: bot.id, segmentIndex: 99)
+        let other = await store.createSession(modelId: "m", source: "legacy", botId: bot.id, segmentIndex: 50)
+        await store.updateBotActiveSession(botId: bot.id, sessionId: room.id)
+        guard let first = await store.ensureActiveSession(forBot: bot.id, defaultModelId: "m"),
+              let next = await store.createBotSegment(botId: bot.id, modelId: "m") else {
+            return XCTFail("Failed to create main segments")
+        }
+        XCTAssertEqual(first.source, "bot")
+        XCTAssertEqual(first.segmentIndex, 1)
+        XCTAssertEqual(next.segmentIndex, 2)
+        let segments = await store.listBotSegments(botId: bot.id)
+        XCTAssertEqual(segments.filter { $0.isArchivedBotSegment }.map { $0.id }, [first.id])
+        XCTAssertTrue(segments.contains { $0.id == other.id })
+        XCTAssertTrue(segments.contains { $0.id == room.id })
     }
 
-    // MARK: - Archive Side Thread & Protect Main Thread
-
-    func testArchiveBotThreadRefusesMainThreadAndSucceedsOnSideThread() async {
-        let bot = makeBot()
-        await store.upsertBot(bot)
-
-        let mainSession = await store.ensureActiveSession(
-            forBot: bot.id,
-            defaultModelId: "model",
-            title: bot.name
-        )
-        let sideSession = await store.createBotSideThread(
-            botId: bot.id,
-            modelId: "model",
-            title: "Side task",
-            openedByBot: true
-        )
-
-        // Closing Main must be refused.
-        let mainArchived = await store.archiveBotThread(sessionId: mainSession.id, botId: bot.id)
-        XCTAssertFalse(mainArchived)
-        let mainAfterRefusal = await store.getSession(mainSession.id)
-        XCTAssertEqual(mainAfterRefusal?.isArchivedBotSegment, false)
-
-        // Closing Side Thread succeeds and filters out of open threads.
-        let sideArchived = await store.archiveBotThread(sessionId: sideSession.id, botId: bot.id)
-        XCTAssertTrue(sideArchived)
-        let sideAfterArchive = await store.getSession(sideSession.id)
-        XCTAssertEqual(sideAfterArchive?.isArchivedBotSegment, true)
-
-        let openOnly = await store.listBotThreads(botId: bot.id, includeArchived: false)
-        XCTAssertEqual(openOnly.map(\.id), [mainSession.id])
-
-        let withArchived = await store.listBotThreads(botId: bot.id, includeArchived: true)
-        XCTAssertEqual(Set(withArchived.map(\.id)), [mainSession.id, sideSession.id])
-    }
-
-    // MARK: - Self-Thread Anti-Recursion Guard (self-threads.e2e.test.ts)
-
-    func testBotThreadGuardMatchesOpenMausBotRules() {
-        XCTAssertNil(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "bot")
-        )
-        XCTAssertNil(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "bot-side")
-        )
-        XCTAssertEqual(
-            BotThreadGuard.startThreadDenial(isBotSession: false, isHelper: false, sessionSource: nil),
-            "start_thread is only available in a Bot conversation."
-        )
-        XCTAssertEqual(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: true, sessionSource: "bot"),
-            BotThreadGuard.selfThreadOnlyPersonError
-        )
-        XCTAssertEqual(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "bot-self-thread"),
-            BotThreadGuard.selfThreadOnlyPersonError
-        )
-        XCTAssertEqual(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "scheduled"),
-            BotThreadGuard.selfThreadOnlyPersonError
-        )
-        XCTAssertEqual(
-            BotThreadGuard.startThreadDenial(isBotSession: true, isHelper: false, sessionSource: "shortcut"),
-            BotThreadGuard.selfThreadOnlyPersonError
-        )
-
-        XCTAssertEqual(
-            BotThreadGuard.closeThreadDenial(targetThreadId: "main-1", mainThreadId: "main-1"),
-            BotThreadGuard.mainThreadProtectedError
-        )
-        XCTAssertNil(
-            BotThreadGuard.closeThreadDenial(targetThreadId: "side-1", mainThreadId: "main-1")
-        )
-    }
-
-    // MARK: - MainThread Ignores Bot-Opened Side Threads
-
-    func testMainThreadIgnoresBotOpenedSideThreadWhileUserMainIsOpen() {
-        let botOpenedEarly = BotThreadCandidate(
-            threadId: "bot-side-early",
-            createdAt: 1,
-            openedByBot: true
-        )
-        let userMain = BotThreadCandidate(
-            threadId: "user-main",
-            createdAt: 2,
-            openedByBot: false
-        )
-        let userSide = BotThreadCandidate(
-            threadId: "user-side",
-            createdAt: 3,
-            openedByBot: false
-        )
-
-        XCTAssertEqual(
-            BotMainThread.mainThread([userSide, userMain, botOpenedEarly]),
-            "user-main"
-        )
+    func testRemoteSessionPreservesBotAndCannotBeAdoptedByMain() async {
+        var remote = ChatSession(id: "remote", title: nil, category: nil, modelId: "m",
+                                 createdAt: Date(), updatedAt: Date())
+        remote.botId = "other"
+        remote.source = "bot"
+        remote.segmentIndex = 4
+        remote.isArchivedSegment = true
+        await store.mergeRemoteSession(remote, fromDeviceId: "peer")
+        var legacy = remote
+        legacy.updatedAt = remote.updatedAt.addingTimeInterval(30)
+        legacy.botId = nil
+        legacy.source = nil
+        legacy.segmentIndex = nil
+        legacy.isArchivedSegment = nil
+        await store.mergeRemoteSession(legacy, fromDeviceId: "peer")
+        _ = await store.adoptOrphanSessionsIntoMainBot()
+        let merged = await store.getSession(remote.id)
+        XCTAssertEqual(merged?.botId, "other")
+        XCTAssertEqual(merged?.source, "bot")
+        XCTAssertEqual(merged?.segmentIndex, 4)
+        XCTAssertEqual(merged?.isArchivedSegment, true)
     }
 }

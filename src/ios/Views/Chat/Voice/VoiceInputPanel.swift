@@ -115,6 +115,16 @@ struct VoiceASRSkippedError: LocalizedError {
 }
 
 @MainActor
+final class VoiceWaveformState: ObservableObject {
+    @Published private(set) var levels: [Float] = Array(repeating: 0.1, count: 20)
+
+    func update(_ levels: [Float]) {
+        guard self.levels != levels else { return }
+        self.levels = levels
+    }
+}
+
+@MainActor
 final class VoiceInputViewModel: ObservableObject {
 
     enum State: Equatable {
@@ -135,7 +145,10 @@ final class VoiceInputViewModel: ObservableObject {
         }
     }
     @Published var transcript: String = ""
-    @Published var waveformLevels: [Float] = Array(repeating: 0.1, count: 20)
+    /// Kept outside this view model's publisher so audio-level samples redraw
+    /// only the waveform, not the entire voice panel and its transcript/editor.
+    let waveformState = VoiceWaveformState()
+    var waveformLevels: [Float] { waveformState.levels }
     @Published var rippleScale: [CGFloat] = [1.0, 1.0, 1.0]
     /// Inline mode: user double-tapped the transcript to correct it by keyboard.
     /// While editing, VAD is paused so new speech doesn't clobber manual edits.
@@ -1435,7 +1448,7 @@ extension VoiceInputViewModel: @preconcurrency VoiceActivityDelegate {
     }
 
     func voiceActivityDidUpdate(pcmData: Data) {
-        waveformLevels = Self.computeWaveformLevels(from: pcmData)
+        waveformState.update(Self.computeWaveformLevels(from: pcmData))
     }
 
     /// Capture was interrupted (call/Siri/route) and couldn't auto-resume — reset

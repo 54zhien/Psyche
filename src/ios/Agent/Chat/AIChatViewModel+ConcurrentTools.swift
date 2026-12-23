@@ -1072,30 +1072,6 @@ extension AIChatViewModel {
             toolOutput = memResult.output
             toolSuccess = memResult.success
 
-        case Self.startThreadToolName:
-            let threadResult = await executeStartThread(args: toolArgs)
-            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
-                messages[msgIdx].blocks[blockIdx].content = threadResult.output
-            }
-            toolOutput = threadResult.output
-            toolSuccess = threadResult.success
-
-        case Self.listThreadsToolName:
-            let threadResult = await executeListThreads(args: toolArgs)
-            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
-                messages[msgIdx].blocks[blockIdx].content = threadResult.output
-            }
-            toolOutput = threadResult.output
-            toolSuccess = threadResult.success
-
-        case Self.closeThreadToolName:
-            let threadResult = await executeCloseThread(args: toolArgs)
-            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
-                messages[msgIdx].blocks[blockIdx].content = threadResult.output
-            }
-            toolOutput = threadResult.output
-            toolSuccess = threadResult.success
-
         case Self.readOwnChatToolName:
             let threadResult = await executeReadOwnChat(args: toolArgs)
             if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {

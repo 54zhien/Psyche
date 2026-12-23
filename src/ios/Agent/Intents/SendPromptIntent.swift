@@ -162,20 +162,10 @@ struct SendPromptIntent: AppIntent {
             }
         }
 
-        // Add file attachments if provided
-        if let intentFiles = files {
-            for file in intentFiles {
-                let name = Self.resolvedFileName(for: file)
-                vm.addDataAttachment(data: file.data, fileName: name)
-            }
-        }
-
-        // Send the prompt through the programmatic channel. [T-p0-programmatic-prompt]
-        // A Shortcut aimed at a session that is mid-turn used to hit send()'s
-        // isProcessing guard and report "Running" for a prompt that never
-        // went anywhere; now it is queued as the next turn, and a genuine
-        // refusal is surfaced instead of faked.
-        let submitOutcome = vm.submitProgrammaticPrompt(prompt, origin: .shortcut, silent: true)
+        let submitOutcome = vm.submitProgrammaticPrompt(
+            prompt, origin: .shortcut, silent: true,
+            attachmentFiles: (files ?? []).map { ($0.data, SendPromptIntent.resolvedFileName(for: $0)) }
+        )
 
         let sid = vm.sessionId ?? "unknown"
         // [T-shortcut-wait-queued-turn] Captured right here, before any await:

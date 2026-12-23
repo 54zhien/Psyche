@@ -542,7 +542,7 @@ extension AIChatViewModel {
         // [T-paste-live-bubble-card] Same birth-time plan as send()/enqueue:
         // literal stays in the bubble text, cards are born with the row, the
         // drain writes files to the planned ids.
-        let pastePlanned = planPastedCards(for: text)
+        let pastePlanned = planPastedCards(for: text, fromComposer: fromComposer)
         let queuedPrompt = QueuedPrompt(text: text, attachments: atts,
                                         pastePlan: pastePlanned.plan)
         promptQueue.append(queuedPrompt)
@@ -561,16 +561,16 @@ extension AIChatViewModel {
             // Not enough to compact — send the queued message directly
             promptQueue.removeAll { $0.id == queuedPrompt.id }
             messages.removeAll { $0.queuedPromptId == queuedPrompt.id }
-            attachments = atts
             skipCompactCheck = true
             // A composer-sourced text is sent the composer way (it is still the
             // draft being committed, and send() clears it); a programmatic one
             // rides the argument and leaves the composer alone.
             if fromComposer {
+                attachments = atts
                 inputText = text
                 send()
             } else {
-                send(overrideText: text)
+                send(overrideText: text, submittedAttachments: atts)
             }
             return
         }

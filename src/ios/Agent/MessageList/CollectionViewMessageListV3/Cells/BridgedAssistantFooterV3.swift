@@ -24,10 +24,8 @@ struct BridgedAssistantFooterV3: View {
     var maxWidth: CGFloat
     /// [T-retry-log-sheet] Which conversation's retry log the marker reads.
     var retryLogKey: String
-    var onBranch: (@MainActor () async -> Void)?
     @ObservedObject private var retryLog = RetryLogStore.shared
     @State private var showRetryLog = false
-    @State private var isBranching = false
     /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
@@ -197,16 +195,6 @@ struct BridgedAssistantFooterV3: View {
             }
             if let onReadAloud = bridge.onReadAloud {
                 replyAction("Read aloud", icon: "speaker.wave.2", action: onReadAloud)
-            }
-            if let onBranch, bridge.onRetry != nil, !bridge.canResume {
-                replyAction("Branch Chat", icon: "arrow.branch") {
-                    isBranching = true
-                    Task {
-                        await onBranch()
-                        isBranching = false
-                    }
-                }
-                .disabled(isBranching)
             }
         }
     }

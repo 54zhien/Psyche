@@ -39,10 +39,7 @@ struct BridgedAssistantHeaderV3: View {
     var onOpenSoulSettings: (() -> Void)?
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            // Default letter avatar (solid circle + first character of the
-            // Soul name). At 22pt the avatar exceeds the .body cap-height
-            // beside it, so it — not the text — sets the row height.
-            BotAvatarView(name: soulMeta.name.isEmpty ? "Psyche" : soulMeta.name, size: 22)
+            BloubAvatar(name: soulMeta.name.isEmpty ? "Psyche" : soulMeta.name, size: 22)
                 .accessibilityHidden(true)
             Text(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
                 .font(PsycheTypography.titleMedium)

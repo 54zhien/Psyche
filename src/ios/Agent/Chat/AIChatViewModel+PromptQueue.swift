@@ -61,14 +61,7 @@ extension AIChatViewModel {
                 return
             }
 
-            if let sid = self.sessionId {
-                let dbMessages = await ChatStore.shared.loadMessages(sessionId: sid)
-                self.lastKnownDbSortOrder = dbMessages.last?.sortOrder ?? self.lastKnownDbSortOrder
-                self.lastKnownDbCount = dbMessages.count
-                // T-baseline-hash-drift: see send DONE path for why hash
-                // must be refreshed alongside count/sortOrder.
-                self.lastKnownDbOrderHash = Self.computeOrderHash(of: dbMessages)
-            }
+            await self.refreshDbBaselineFromStore()
             self.isProcessing = false
             self.endBackgroundProcessing()
         }
@@ -111,12 +104,7 @@ extension AIChatViewModel {
                 logger.info("📨[DRAIN] idle-drain epilogue skipped (task cancelled) session=\(self.sessionId ?? "nil")")
                 return
             }
-            if let sid = self.sessionId {
-                let dbMessages = await ChatStore.shared.loadMessages(sessionId: sid)
-                self.lastKnownDbSortOrder = dbMessages.last?.sortOrder ?? self.lastKnownDbSortOrder
-                self.lastKnownDbCount = dbMessages.count
-                self.lastKnownDbOrderHash = Self.computeOrderHash(of: dbMessages)
-            }
+            await self.refreshDbBaselineFromStore()
             logger.info("📨[DRAIN] idle-drain DONE session=\(self.sessionId ?? "nil")")
             self.playCompletionHaptic()
             self.isProcessing = false
@@ -242,7 +230,7 @@ extension AIChatViewModel {
                     // literals at the same boundary send() does; files land on
                     // the ids planned at enqueue so the born-with cards stay
                     // valid ([T-paste-live-bubble-card]).
-                    if let consumed = await self.consumePastedDraft(prompt.text, sessionId: sid,
+                    if !prompt.pastePlan.isEmpty, let consumed = await self.consumePastedDraft(prompt.text, sessionId: sid,
                                                                    plannedFileIds: prompt.pastePlan) {
                         combinedParts.append(.text(consumed.modelText))
                         drainPastedParts[consumed.modelText] = consumed.storedParts
@@ -412,7 +400,7 @@ extension AIChatViewModel {
             if !prompt.text.isEmpty {
                 // [T-paste-single-split] Same boundary consumption as send();
                 // files land on the enqueue-planned ids ([T-paste-live-bubble-card]).
-                if let consumed = await consumePastedDraft(prompt.text, sessionId: qSid,
+                if !prompt.pastePlan.isEmpty, let consumed = await consumePastedDraft(prompt.text, sessionId: qSid,
                                                            plannedFileIds: prompt.pastePlan) {
                     qCombinedParts.append(.text(consumed.modelText))
                     qPastedParts[consumed.modelText] = consumed.storedParts

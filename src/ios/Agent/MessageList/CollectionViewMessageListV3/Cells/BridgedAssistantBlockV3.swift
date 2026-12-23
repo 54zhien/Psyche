@@ -72,6 +72,15 @@ struct BridgedAssistantBlockV3: View {
         )
         .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
         .frame(maxWidth: .infinity)
+        .background(alignment: .leading) {
+            if case .text = block.kind, !block.content.isEmpty {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(PsycheColors.bgSecondary)
+                    .padding(.horizontal, -10)
+                    .padding(.vertical, -2)
+                    .allowsHitTesting(false)
+            }
+        }
         .padding(.horizontal, 16)
         // [T-in-chat-search] The tool capsule / cards key their highlights by
         // this message; compacted rows use stronger highlight colours.

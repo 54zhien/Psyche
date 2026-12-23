@@ -104,11 +104,15 @@ final class BotStore: ObservableObject {
 
             // Seed Part 1 and a single non-duplicating intro assistant message
             // on first-time Main Bot creation (mirrors OpenMausBot default-bot.ts).
-            let mainSession = await ChatStore.shared.ensureActiveSession(
+            guard persisted, let mainSession = await ChatStore.shared.ensureActiveSession(
                 forBot: mainBot.id,
                 defaultModelId: resolvedDefaultModelId(for: mainBot),
                 title: mainBot.name
-            )
+            ) else {
+                lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+                await reload()
+                return
+            }
             PsycheFsRouter.shared.registerBotBinding(
                 sessionId: mainSession.id,
                 botId: mainBot.id,
@@ -124,6 +128,9 @@ final class BotStore: ObservableObject {
                     createdAt: Date()
                 )
                 await ChatStore.shared.appendMessage(introMessage)
+                if legacySoul?.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    await ChatStore.shared.markInitialMainBot(sessionId: mainSession.id, introId: introMessage.id)
+                }
             }
         }
 
@@ -262,9 +269,14 @@ final class BotStore: ObservableObject {
         var updated = bot
         updated.updatedAt = Date()
 
-        await ChatStore.shared.upsertBot(updated)
+        guard await ChatStore.shared.upsertBot(updated) else {
+            lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+            return
+        }
+        var soulError: String?
         if let soulFile {
-            try? SoulStore.save(soulFile, botId: updated.id)
+            do { try SoulStore.save(soulFile, botId: updated.id) }
+            catch { soulError = error.localizedDescription }
         }
         if let activeSid = updated.activeSessionId {
             PsycheFsRouter.shared.registerBotBinding(
@@ -278,6 +290,7 @@ final class BotStore: ObservableObject {
             await BotRoomStore.shared.reload()
         }
         await reload()
+        if let soulError { lastPersistenceError = soulError }
     }
 
     func togglePin(botId: String) async {
@@ -339,21 +352,6 @@ final class BotStore: ObservableObject {
 
     // MARK: - Bot sessions
 
-    /// Resolve a Bot's deterministic main thread ID from its stored segments.
-    func resolvedMainThreadId(for botId: String, segments: [ChatSession]) -> String? {
-        let candidates = segments.map { s in
-            BotThreadCandidate(
-                threadId: s.id,
-                createdAt: s.createdAt.timeIntervalSince1970,
-                archivedAt: s.isArchivedBotSegment ? s.updatedAt.timeIntervalSince1970 : nil,
-                routineRunId: (s.source == "scheduled" || s.source == "room") ? s.id : nil,
-                askedAt: s.lastMessage != nil ? s.updatedAt.timeIntervalSince1970 : nil,
-                openedByBot: s.source == "bot-self-thread"
-            )
-        }
-        return BotMainThread.mainThread(candidates, chosenId: bot(id: botId)?.activeSessionId)
-    }
-
     /// Return the Bot's current open segment, creating Part 1 when it has none.
     func openOrCreateActiveSession(for botId: String) async -> ChatSession? {
         if bot(id: botId) == nil {
@@ -362,38 +360,21 @@ final class BotStore: ObservableObject {
         guard let profile = bot(id: botId) else { return nil }
 
         BotDirectoryLayout.ensureDirectories(for: profile.id)
-        let segments = await ChatStore.shared.listBotSegments(botId: profile.id)
-        if let resolvedId = resolvedMainThreadId(for: profile.id, segments: segments),
-           let target = segments.first(where: { $0.id == resolvedId }),
-           !target.isArchivedBotSegment {
-            if profile.activeSessionId != target.id {
-                await ChatStore.shared.updateBotActiveSession(
-                    botId: profile.id,
-                    sessionId: target.id,
-                    updatedAt: target.updatedAt
-                )
-                await reload()
-            }
-            PsycheFsRouter.shared.registerBotBinding(
-                sessionId: target.id,
-                botId: profile.id,
-                isPrivate: profile.isPrivate
-            )
-            return target
-        }
-
-        let session = await ChatStore.shared.ensureActiveSession(
+        guard let session = await ChatStore.shared.ensureActiveSession(
             forBot: profile.id,
             defaultModelId: resolvedDefaultModelId(for: profile),
             title: profile.name
-        )
+        ) else {
+            lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+            return nil
+        }
         PsycheFsRouter.shared.registerBotBinding(
             sessionId: session.id,
             botId: profile.id,
             isPrivate: profile.isPrivate
         )
         // Pick up the activeSessionId ChatStore just wrote.
-        await reload()
+        if profile.activeSessionId != session.id { await reload() }
         return session
     }
 
@@ -401,11 +382,14 @@ final class BotStore: ObservableObject {
     func startNewSegment(for botId: String) async -> ChatSession? {
         guard let profile = bot(id: botId) else { return nil }
 
-        let session = await ChatStore.shared.createBotSegment(
+        guard let session = await ChatStore.shared.createBotSegment(
             botId: profile.id,
             modelId: resolvedDefaultModelId(for: profile),
             title: profile.name
-        )
+        ) else {
+            lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+            return nil
+        }
         PsycheFsRouter.shared.registerBotBinding(
             sessionId: session.id,
             botId: profile.id,
@@ -416,54 +400,6 @@ final class BotStore: ObservableObject {
     }
 
     func listSegments(for botId: String) async -> [ChatSession] {
-        await ChatStore.shared.listBotSegments(botId: botId)
-    }
-
-    // MARK: - Side Threads (WP-6D)
-
-    /// Create a parallel open side thread under `botId` without archiving Main
-    /// or overwriting `activeSessionId`.
-    func createSideThread(
-        for botId: String,
-        title: String? = nil,
-        openedByBot: Bool = false
-    ) async -> ChatSession? {
-        if bot(id: botId) == nil {
-            await reload()
-        }
-        guard let profile = bot(id: botId) else { return nil }
-
-        BotDirectoryLayout.ensureDirectories(for: profile.id)
-        let session = await ChatStore.shared.createBotSideThread(
-            botId: profile.id,
-            modelId: resolvedDefaultModelId(for: profile),
-            title: title,
-            openedByBot: openedByBot
-        )
-        PsycheFsRouter.shared.registerBotBinding(
-            sessionId: session.id,
-            botId: profile.id,
-            isPrivate: profile.isPrivate
-        )
-        await reload()
-        return session
-    }
-
-    func listThreads(for botId: String, includeArchived: Bool = true) async -> [ChatSession] {
-        await ChatStore.shared.listBotThreads(botId: botId, includeArchived: includeArchived)
-    }
-
-    @discardableResult
-    func archiveThread(sessionId: String, botId: String) async -> Bool {
-        let archived = await ChatStore.shared.archiveBotThread(sessionId: sessionId, botId: botId)
-        if archived {
-            await reload()
-        }
-        return archived
-    }
-
-    func renameThread(sessionId: String, title: String) async {
-        await ChatStore.shared.updateSessionTitle(sessionId, title: title, category: nil)
-        await reload()
+        await ChatStore.shared.listBotSegments(botId: botId).filter { $0.source == "bot" }
     }
 }

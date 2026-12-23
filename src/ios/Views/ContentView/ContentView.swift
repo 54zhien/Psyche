@@ -24,7 +24,7 @@
 //        SessionActions     delete-elsewhere & teardown helpers
 //    ContentView/Sidebar/   shared home surfaces & modifiers: BotSheetsModifier,
 //        SessionRow, SidebarSurfaces, SyncStatusIndicators
-//    ContentView/Sheets/    BotEditorSheet, BotSegmentsSheet, SessionEditSheet
+//    ContentView/Sheets/    BotEditorSheet, SessionEditSheet
 //    ContentView/Support/   MacOS27GlassWorkaround (also used by AIChatView)
 //    Settings/SettingsSheet.swift, Settings/AppearanceSettingsView.swift
 //                           the settings screen opened from the toolbar
@@ -172,7 +172,6 @@ struct ContentView: View {
     @State var showBotEditor = false
     @State var editingBot: BotProfile? = nil
     @State var newBotInitiallyPrivate: Bool = false
-    @State var segmentsSheetBot: BotProfile? = nil
     @State var deletingBot: BotProfile? = nil
     @State var activeHomeFilter: HomeFilterKind? = nil
     @State var showNewRoomSheet: Bool = false
@@ -262,8 +261,6 @@ struct ContentView: View {
     /// interactive swipe-back.
     @State var homeKeyboardLatch = false
     @State var homeKeyboardLatchRevision = 0
-    /// Floating side-thread panel state, hosted above the Bot conversation page.
-    @StateObject var sideThreadPanel = SideThreadPanelCoordinator()
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
     /// The visible compact conversation, either the Nova root or a pushed chat.
@@ -541,7 +538,7 @@ struct ContentView: View {
             AlarmListView()
         }
         .fullScreenCover(isPresented: settingsPresentation) {
-            SettingsSheet(showTerminal: $showTerminal)
+            SettingsSheet(showTerminal: $showTerminal, browserPool: browserPool)
         }
         .sheet(item: toolSheetPresentation) { sheet in
             switch sheet {

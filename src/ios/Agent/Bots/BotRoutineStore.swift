@@ -105,7 +105,6 @@ actor BotRoutineStore {
                 withIntermediateDirectories: true
             )
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .secondsSince1970
             let data = try encoder.encode(snapshot)
             try data.write(to: fileURL, options: [.atomic])
@@ -216,15 +215,30 @@ actor BotRoutineStore {
         return filtered
     }
 
-    /// Trims the run history to the newest `keepPerRoutine` runs for each routine.
+    /// Work queues are independent of the display history and its page limit.
+    func activeRuns(status: BotRoutineRunStatus, dueBy: Date? = nil) -> [BotRoutineRun] {
+        ensureLoaded()
+        return database.runs.filter { run in
+            guard run.status == status else { return false }
+            if let dueBy { return run.scheduledFor <= dueBy }
+            return true
+        }
+    }
+
+    /// Retention applies only to completed history, never outstanding work.
     func pruneRuns(keepPerRoutine: Int = 100) throws {
         ensureLoaded()
         guard keepPerRoutine >= 0 else { return }
         var grouped: [String: [BotRoutineRun]] = [:]
-        for run in database.runs {
-            grouped[run.routineId, default: []].append(run)
-        }
         var keptIds = Set<String>()
+        for run in database.runs {
+            switch run.status {
+            case .pending, .running, .paused, .needsAttention:
+                keptIds.insert(run.id)
+            default:
+                grouped[run.routineId, default: []].append(run)
+            }
+        }
         for (_, runs) in grouped {
             let sorted = runs.sorted { lhs, rhs in
                 if lhs.createdAt != rhs.createdAt { return lhs.createdAt > rhs.createdAt }

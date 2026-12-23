@@ -74,13 +74,15 @@ extension CollectionViewMessageListV3.Coordinator {
             case .wholeMessage(let msgId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
+                let neighbors = bubbleGroups[msgId] ?? BubbleNeighbors()
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
                 let config = UIHostingConfiguration {
                     BridgedWholeMessageV3(
                         message: message,
                         bridge: bridge,
-                        maxWidth: width
+                        maxWidth: width,
+                        bubbleNeighbors: neighbors
                     )
                     // Suppress SwiftUI async display-link geometry observation
                     // to prevent use-after-free in ViewGraphGeometryObservers
@@ -176,16 +178,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         message: message,
                         bridge: bridge,
                         maxWidth: width,
-                        retryLogKey: vm.retryLogKey,
-                        onBranch: { [weak vm] in
-                            guard let vm, let sid = vm.sessionId, vm.remoteDeviceId == nil,
-                                  vm.messages.last?.id == msgId,
-                                  !vm.isProcessing, !vm.isCompacting, !vm.canResume,
-                                  let branch = await SessionForkManager.shared.duplicateSession(sessionId: sid)
-                            else { return }
-                            NotificationCenter.default.post(name: .openSessionFromIntent, object: nil,
-                                                            userInfo: ["sessionId": branch.id])
-                        }
+                        retryLogKey: vm.retryLogKey
                     )
                     .transaction { $0.disablesAnimations = true }
                     .environmentObject(vm)

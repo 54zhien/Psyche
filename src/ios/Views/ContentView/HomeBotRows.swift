@@ -129,7 +129,12 @@ struct HomeBotListRow: View {
     }
 
     private var avatar: some View {
-        BotAvatarView(name: bot.name, size: HomeDockMetrics.botRowHeight)
+        BloubAvatar(
+            name: bot.name,
+            size: HomeDockMetrics.botRowHeight,
+            ringColor: PsycheColors.bgCanvas,
+            ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight)
+        )
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
             .overlay(alignment: .bottomTrailing) {
                 if isActive {

@@ -281,7 +281,7 @@ private struct ChatExportHeaderView: View {
     private var avatar: some View {
         let size = Self.avatarSize
         let name = SoulStore.cachedMetadata.name
-        return BotAvatarView(name: name.isEmpty ? "Psyche" : name, size: size)
+        return BloubAvatar(name: name.isEmpty ? "Psyche" : name, size: size)
             .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
     }
 

@@ -18,7 +18,7 @@ extension AIChatViewModel {
         }
         let model = selectedModel
         let resolvedBotId = activeBotId ?? BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
-        let resolvedSource = sessionSource ?? "bot-side"
+        let resolvedSource = sessionSource ?? "external"
         let session = await ChatStore.shared.createSession(
             modelId: model.id,
             source: resolvedSource,

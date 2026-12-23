@@ -15,44 +15,19 @@ extension Notification.Name {
     /// `["sessionId": <new ChatSession id>]`. ContentView listens here so the
     /// swap happens on iPhone and iPad alike.
     static let openBotSegmentSession = Notification.Name("PsycheOpenBotSegmentSession")
-    /// Open the Main + Side Threads panel for a Bot (`userInfo: ["botId": botId]`).
-    static let openBotThreadsSheet = Notification.Name("PsycheOpenBotThreadsSheet")
-    /// Create and open a new parallel side thread for a Bot (`userInfo: ["botId": botId]`).
-    static let createBotSideThread = Notification.Name("PsycheCreateBotSideThread")
 }
 
 struct BotSheetsModifier: ViewModifier {
     @Binding var isPresentingBotEditor: Bool
     @Binding var editingBot: BotProfile?
     @Binding var newBotInitiallyPrivate: Bool
-    @Binding var segmentsSheetBot: BotProfile?
     @Binding var deletingBot: BotProfile?
-    @ObservedObject var sideThreadPanel: SideThreadPanelCoordinator
-    let sideThreadPage: SideThreadPanelPage?
     let onOpenSession: (String) -> Void
     var onSessionsChanged: () -> Void = {}
     var onBotDeleted: (BotProfile, Bool) -> Void = { _, _ in }
 
     func body(content: Content) -> some View {
         content
-            // While the floating panel is open the main conversation is behind
-            // an inert scrim; keep VoiceOver out of it as well.
-            .accessibilityHidden(sideThreadPanel.isPanelVisible)
-            // The side-thread host is attached straight to the app window by
-            // this invisible anchor (see SideThreadPanelWindowAnchor), so it is
-            // always above the NavigationStack and never depends on an overlay
-            // inside this modifier tree being rendered.
-            .background(
-                SideThreadPanelWindowAnchor(coordinator: sideThreadPanel)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            )
-            // ContentView owns the derived page context; push it into the
-            // coordinator on every change (appear included) so the capsule and
-            // the panel work without any host-side onChange timing.
-            .task(id: sideThreadPage) {
-                sideThreadPanel.syncPageContext(sideThreadPage)
-            }
             .sheet(isPresented: $isPresentingBotEditor, onDismiss: {
                 editingBot = nil
                 newBotInitiallyPrivate = false
@@ -61,30 +36,6 @@ struct BotSheetsModifier: ViewModifier {
                     editingBot = nil
                     newBotInitiallyPrivate = false
                 }
-            }
-            .sheet(item: $segmentsSheetBot) { bot in
-                BotSegmentsSheet(
-                    bot: bot,
-                    onOpenSegment: { segment in
-                        // Main Thread / segment navigation keeps pushing as before.
-                        segmentsSheetBot = nil
-                        onOpenSession(segment.id)
-                    },
-                    onOpenSideThread: { thread in
-                        segmentsSheetBot = nil
-                        Task { @MainActor in
-                            await sideThreadPanel.openSideThread(threadId: thread.id, botId: bot.id)
-                        }
-                    },
-                    onCreateSideThread: {
-                        segmentsSheetBot = nil
-                        Task { @MainActor in
-                            if await sideThreadPanel.createAndOpenSideThread(botId: bot.id) {
-                                onSessionsChanged()
-                            }
-                        }
-                    }
-                )
             }
             .confirmationDialog(
                 "Delete Bot?",
@@ -112,19 +63,6 @@ struct BotSheetsModifier: ViewModifier {
                 guard let sessionId = note.userInfo?["sessionId"] as? String else { return }
                 onOpenSession(sessionId)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .openBotThreadsSheet)) { note in
-                guard let botId = note.userInfo?["botId"] as? String,
-                      let bot = BotStore.shared.bot(id: botId) else { return }
-                segmentsSheetBot = bot
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .createBotSideThread)) { note in
-                guard let botId = note.userInfo?["botId"] as? String else { return }
-                Task { @MainActor in
-                    if await sideThreadPanel.createAndOpenSideThread(botId: botId) {
-                        onSessionsChanged()
-                    }
-                }
-            }
     }
 
     private func delete(_ bot: BotProfile, deleteSessions: Bool) {
@@ -144,10 +82,7 @@ extension ContentView {
             isPresentingBotEditor: $showBotEditor,
             editingBot: $editingBot,
             newBotInitiallyPrivate: $newBotInitiallyPrivate,
-            segmentsSheetBot: $segmentsSheetBot,
             deletingBot: $deletingBot,
-            sideThreadPanel: sideThreadPanel,
-            sideThreadPage: sideThreadPanelPage,
             onOpenSession: { sessionId in
                 switchToSession(sessionId, animated: false)
                 refreshSessionList()
@@ -166,22 +101,5 @@ extension ContentView {
                 }
             }
         )
-    }
-
-    /// The Bot conversation page currently on top of the stack, or nil for
-    /// Home, rooms, remote sessions, unsaved drafts, or non-Bot chats.
-    /// Reads only the in-memory session cache (no cross-actor store call from
-    /// a view body); a not-yet-persisted draft route resolves to nil, and a
-    /// persisted draft (`__new__…` → `newSessionRealId`) resolves like any
-    /// other session.
-    var sideThreadPanelPage: SideThreadPanelPage? {
-        guard !navigationPath.isEmpty,
-              let route = currentStackSessionId,
-              Self.remoteSessionRoute(route) == nil,
-              let sid = persistedSessionId(for: route),
-              !sid.isEmpty else { return nil }
-        let session = sessionsByIdCache[sid] ?? sessions.first(where: { $0.id == sid })
-        guard let session, !session.isChild, let botId = session.botId, !botId.isEmpty else { return nil }
-        return SideThreadPanelPage(botId: botId, hostSessionId: sid)
     }
 }

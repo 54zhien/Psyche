@@ -31,7 +31,7 @@ extension AIChatViewModel {
     ///   means "take the draft", and is the only case that clears it. Passing
     ///   the text here keeps a background turn from reading, overwriting, or
     ///   emptying whatever the user is typing at that moment.
-    func send(overrideText: String? = nil) {
+    func send(overrideText: String? = nil, submittedAttachments: [InputAttachment] = []) {
         settlePendingStop(before: "send")  // [T-stop-cleanup-before-new-turn]
         // Read-only mode — cannot send messages
         guard remoteDeviceId == nil else { return }
@@ -48,7 +48,7 @@ extension AIChatViewModel {
         // photo loads, or a stray still-loading placeholder) so only fully-loaded
         // files are sent. `canSend` already blocks sending while anything loads,
         // so in practice this just prunes failed chips the user left in place.
-        attachments.removeAll { $0.loadState != .ready }
+        if usingComposer { attachments.removeAll { $0.loadState != .ready } }
 
         // [T-paste-mediaref] The draft's `[Pasted#N]` literals are NO LONGER
         // expanded here. They now survive into agentHistory and the stored
@@ -62,16 +62,13 @@ extension AIChatViewModel {
         // and 1M-char paste-preview watchdog kills. The model still sees the
         // text inline at the same position; only the local storage differs.
         let text = (overrideText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        let pendingAttachments = attachments
-        #if DEBUG
-        logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] send() text=\(text.count)ch attachments=\(pendingAttachments.count) isProcessing=\(self.isProcessing) sessionId=\(self.sessionId ?? "nil") draftId=\(self.draftId ?? "nil") inputText='\(String(self.inputText.prefix(30)))'")
-        #else
+        let pendingAttachments = usingComposer ? attachments : submittedAttachments
         logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] send() text=\(text.count)ch attachments=\(pendingAttachments.count) isProcessing=\(self.isProcessing) sessionId=\(self.sessionId ?? "nil") draftId=\(self.draftId ?? "nil")")
-        #endif
         // [WP-6C] A Bot main-thread rollover is creating the next part. Hold
         // this send instead of racing a second rollover / dropping it, and
         // deliver it to the new part once its handoff has been seeded.
         if isRollingOverBotPart {
+            guard usingComposer else { return }
             if !text.isEmpty || !pendingAttachments.isEmpty {
                 deferredRolloverSends.append((
                     text: text,
@@ -80,8 +77,8 @@ extension AIChatViewModel {
                 ))
                 if usingComposer {
                     inputText = ""
+                    attachments = []
                 }
-                attachments = []
                 logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] send() deferred while Bot part rollover is in flight")
             } else {
                 logger.warning("🔑DRAFT [vm=\(self.vmInstanceId)] send() ignored while Bot part rollover is in flight (empty)")
@@ -111,7 +108,7 @@ extension AIChatViewModel {
         // send with no voice session records "text". Attachment-only sends say
         // nothing about typing. (text is also written eagerly on switch-to-text
         // in the composer; saveInputModePreference no-ops when unchanged.)
-        if !text.isEmpty {
+        if usingComposer, !text.isEmpty {
             SpeechRecognitionManager.saveInputModePreference(voiceUsedInComposition ? "voice" : "text")
         }
 
@@ -121,13 +118,22 @@ extension AIChatViewModel {
         // itself (1h min interval + batch threshold) and the write layer is
         // consent-gated (VoiceCorrectionCollectionConsent, default OFF), so
         // without opt-in this is a cheap early return.
-        if !text.isEmpty {
+        if usingComposer, !text.isEmpty {
             Task.detached(priority: .background) {
                 await TypedVocabularyBuilder.shared.buildIfNeeded()
             }
         }
 
         // Check if context is near capacity
+        func stageForCompaction() {
+            pendingSendText = text
+            pendingSendAttachments = pendingAttachments
+            pendingSendIsFromComposer = usingComposer
+            if usingComposer {
+                inputText = ""
+                attachments = []
+            }
+        }
         if skipCompactCheck {
             skipCompactCheck = false
         } else {
@@ -139,15 +145,18 @@ extension AIChatViewModel {
             case .ok:
                 break
             case .needsCompact:
+                // A background turn cannot park behind a composer alert or change
+                // the session id its caller is awaiting. Compact in the same VM.
+                if !usingComposer {
+                    stageForCompaction()
+                    compactAndSend()
+                    return
+                }
                 if !isHelper, let botId = activeBotId, sessionSource == "bot" {
                     // DS-Bot parity: a Bot main thread switches to a fresh part
                     // with a handoff package instead of compacting in place.
                     logger.info("[Context] Near capacity on Bot main thread — rolling over to next part")
-                    pendingSendText = text
-                    pendingSendAttachments = pendingAttachments
-                    pendingSendIsFromComposer = usingComposer
-                    if usingComposer { inputText = "" }
-                    attachments = []
+                    stageForCompaction()
                     rolloverBotSegmentOnExhaustedAndSend(botId: botId)
                     return
                 }
@@ -159,23 +168,16 @@ extension AIChatViewModel {
                         ? "shortcut session"
                         : (autoCompactEnabled ? "autoCompactEnabled" : "bot infinite-chat")
                     logger.info("[Context] Near capacity — auto-compacting (\(reason))")
-                    pendingSendText = text
-                    pendingSendAttachments = pendingAttachments
-                    pendingSendIsFromComposer = usingComposer
-                    if usingComposer { inputText = "" }
-                    attachments = []
+                    stageForCompaction()
                     compactAndSend()
                     return
                 }
-                pendingSendText = text
-                pendingSendAttachments = pendingAttachments
-                pendingSendIsFromComposer = usingComposer
-                if usingComposer { inputText = "" }
-                attachments = []
+                stageForCompaction()
                 showCompactBeforeSendPrompt = true
                 logger.info("[Context] Near capacity — prompting user to compact before send")
                 return
             case .exhausted:
+                guard usingComposer else { return }
                 if sessionSource == "shortcut" {
                     // Shortcut sessions can't show UI — set inline error
                     logger.info("[Context] Exhausted — shortcut session cannot continue")
@@ -185,21 +187,13 @@ extension AIChatViewModel {
                     return
                 }
                 if !isHelper, let botId = activeBotId, sessionSource == "bot" {
-                    pendingSendText = text
-                    pendingSendAttachments = pendingAttachments
-                    pendingSendIsFromComposer = usingComposer
-                    if usingComposer { inputText = "" }
-                    attachments = []
+                    stageForCompaction()
                     logger.info("[Context] Exhausted on Bot main thread — rolling over to next part")
                     rolloverBotSegmentOnExhaustedAndSend(botId: botId)
                     return
                 }
                 if !isHelper, let botId = activeBotId {
-                    pendingSendText = text
-                    pendingSendAttachments = pendingAttachments
-                    pendingSendIsFromComposer = usingComposer
-                    if usingComposer { inputText = "" }
-                    attachments = []
+                    stageForCompaction()
                     let hasCompactableTurns = messages.filter {
                         $0.role != .compactDivider && $0.role != .systemInfo && !$0.isCompactedHistory && !$0.isQueued
                     }.count > 1
@@ -212,11 +206,7 @@ extension AIChatViewModel {
                     }
                     return
                 }
-                pendingSendText = text
-                pendingSendAttachments = pendingAttachments
-                pendingSendIsFromComposer = usingComposer
-                if usingComposer { inputText = "" }
-                attachments = []
+                stageForCompaction()
                 showContextExhaustedPrompt = true
                 logger.info("[Context] Exhausted — prompting user to start new session or clear chat")
                 return
@@ -242,7 +232,7 @@ extension AIChatViewModel {
         // entry with the locator retry and delete use, then fall through and
         // send the new text as a new message. The edited row is never
         // rewritten in place, so the DB and sync see a plain delete + insert.
-        if editingMessageIndex != nil {
+        if usingComposer, editingMessageIndex != nil {
             let editIdx = resolveEditedBubbleIndex()
             clearEditingState()
             if let editIdx {
@@ -285,7 +275,7 @@ extension AIChatViewModel {
         // planned here synchronously, files written to the planned ids by
         // consumePastedDraft below. Attaching cards after the first render
         // never showed them on device.
-        let pastePlanned = planPastedCards(for: text)
+        let pastePlanned = planPastedCards(for: text, fromComposer: usingComposer)
         let displayText = text.isEmpty && pendingAttachments.isEmpty ? "" : text
         let userMsg = ChatMessage(role: .user, content: displayText)
         userMsg.awaitingHistoryEntry = true  // [T-edit-anchor-link] cleared when the entry lands
@@ -316,7 +306,7 @@ extension AIChatViewModel {
         messages.append(userMsg)
 
         // Snapshot and clear attachments synchronously so the UI clears immediately
-        clearAttachments()
+        if usingComposer { clearAttachments() }
         scrollToBottomSignal.send()
 
         isProcessing = true
@@ -532,7 +522,7 @@ extension AIChatViewModel {
             // retry path is correct without a request-time expansion step.
             var pastedStoredParts: [String: [ContentPart]] = [:]
             if !text.isEmpty {
-                if let consumed = await self.consumePastedDraft(text, sessionId: sid,
+                if usingComposer, let consumed = await self.consumePastedDraft(text, sessionId: sid,
                                                                plannedFileIds: pastePlanned.plan) {
                     userParts.append(.text(consumed.modelText))
                     pastedStoredParts[consumed.modelText] = consumed.storedParts
@@ -653,17 +643,7 @@ extension AIChatViewModel {
             // Refresh lastKnownDbSortOrder from the actual DB so iCloud sync
             // doesn't mistake our own persisted messages for remote ones.
             // The in-memory += 1 tracking can drift if messages are batched or retried.
-            if let sid = self.sessionId {
-                let dbMessages = await ChatStore.shared.loadMessages(sessionId: sid)
-                self.lastKnownDbSortOrder = dbMessages.last?.sortOrder ?? self.lastKnownDbSortOrder
-                self.lastKnownDbCount = dbMessages.count
-                // T-baseline-hash-drift: also refresh lastKnownDbOrderHash —
-                // otherwise reloadMessagesFromDB's hasReorderedMessages check
-                // sees the old (pre-INSERT) hash vs the new (post-INSERT)
-                // row set, flags a fake reorder, and fires loadSession()
-                // (spinner ON ~460ms) on the next iCloud fetch notification.
-                self.lastKnownDbOrderHash = Self.computeOrderHash(of: dbMessages)
-            }
+            await self.refreshDbBaselineFromStore()
 
             logger.info("🔄SESSION [vm=\(self.vmInstanceId)] send DONE session=\(self.sessionId ?? "nil")")
             self.playCompletionHaptic()
@@ -1320,8 +1300,6 @@ extension AIChatViewModel {
             guard let self else { return }
             defer { self.isRollingOverBotPart = false }
             let existing = await BotStore.shared.listSegments(for: botId)
-            // Parts are main segments only; side threads use "bot-side" /
-            // "bot-self-thread" and must never be listed as earlier parts.
             let mainSegments = existing.filter { $0.source == "bot" }
             let matchedPrevious = previousSessionId.flatMap { id in
                 mainSegments.first { $0.id == id }
@@ -1395,13 +1373,13 @@ extension AIChatViewModel {
 
             let trimmed = (sendText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty || !atts.isEmpty {
-                newVM.attachments = atts
                 newVM.skipCompactCheck = true
                 if fromComposer {
+                    newVM.attachments = atts
                     newVM.inputText = trimmed
                     newVM.send()
                 } else {
-                    newVM.send(overrideText: trimmed)
+                    newVM.send(overrideText: trimmed, submittedAttachments: atts)
                 }
             }
 
@@ -1414,16 +1392,15 @@ extension AIChatViewModel {
                 let deferredText = deferred.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !deferredText.isEmpty || !deferred.attachments.isEmpty else { continue }
                 if newVM.isProcessing {
-                    newVM.attachments = deferred.attachments
-                    newVM.enqueuePrompt(overrideText: deferredText)
+                    newVM.enqueuePrompt(overrideText: deferredText, submittedAttachments: deferred.attachments)
                 } else {
-                    newVM.attachments = deferred.attachments
                     newVM.skipCompactCheck = true
                     if deferred.fromComposer {
+                        newVM.attachments = deferred.attachments
                         newVM.inputText = deferredText
                         newVM.send()
                     } else {
-                        newVM.send(overrideText: deferredText)
+                        newVM.send(overrideText: deferredText, submittedAttachments: deferred.attachments)
                     }
                 }
             }

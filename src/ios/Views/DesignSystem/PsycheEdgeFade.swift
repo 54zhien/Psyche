@@ -122,45 +122,6 @@ struct PsycheTopScrollEdgeHostModifier: ViewModifier {
         }
     }
 }
-
-/// Extends Apple's native iOS 26 `.soft` bottom scroll-edge effect on Home above the floating
-/// bottom dock (respecting the live keyboard frame when visible).
-///
-/// Self-sufficient: the embedded UIKit host resolves the scroll view itself, pins the interaction
-/// host to the scroll view's bottom edge (measured in window coordinates) offset by the dock and
-/// the live keyboard overlap, and re-asserts/settles the system effect as content appears.
-struct PsycheHomeBottomScrollEdgeHostModifier: ViewModifier {
-    var dockHeight: CGFloat = 56
-    var extraHeight: CGFloat = PsycheMetrics.Conversation.homeBottomFadeExtraHeight
-    var isKeyboardVisible: Bool = false
-    var keyboardOverlapHeight: CGFloat = 0
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            content
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .overlay {
-                    PsycheBottomScrollEdgeHostOverlay(
-                        dockHeight: dockHeight,
-                        extraHeight: extraHeight,
-                        isKeyboardVisible: isKeyboardVisible,
-                        keyboardOverlapHeight: keyboardOverlapHeight
-                    )
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-        } else {
-            content
-                .overlay(alignment: .bottom) {
-                    PsycheEdgeFadeBar(direction: .bottom, height: PsycheMetrics.Conversation.bottomFadeHeight)
-                        .ignoresSafeArea(.container, edges: .bottom)
-                }
-        }
-    }
-}
-
 @available(iOS 26.0, *)
 private struct PsycheTopScrollEdgeHostOverlay: UIViewRepresentable {
     let extraHeight: CGFloat
@@ -176,30 +137,6 @@ private struct PsycheTopScrollEdgeHostOverlay: UIViewRepresentable {
     func updateUIView(_ uiView: PsycheTopScrollEdgeHostContainerView, context: Context) {
         uiView.extraHeight = extraHeight
         uiView.minimumTopBarHeight = minimumTopBarHeight
-    }
-}
-
-@available(iOS 26.0, *)
-private struct PsycheBottomScrollEdgeHostOverlay: UIViewRepresentable {
-    let dockHeight: CGFloat
-    let extraHeight: CGFloat
-    let isKeyboardVisible: Bool
-    let keyboardOverlapHeight: CGFloat
-
-    func makeUIView(context: Context) -> PsycheBottomScrollEdgeHostContainerView {
-        PsycheBottomScrollEdgeHostContainerView(
-            dockHeight: dockHeight,
-            extraHeight: extraHeight,
-            isKeyboardVisible: isKeyboardVisible,
-            keyboardOverlapHeight: keyboardOverlapHeight
-        )
-    }
-
-    func updateUIView(_ uiView: PsycheBottomScrollEdgeHostContainerView, context: Context) {
-        uiView.dockHeight = dockHeight
-        uiView.extraHeight = extraHeight
-        uiView.isKeyboardVisible = isKeyboardVisible
-        uiView.keyboardOverlapHeight = keyboardOverlapHeight
     }
 }
 
@@ -547,90 +484,6 @@ private final class PsycheTopScrollEdgeHostContainerView: PsycheScrollEdgeHostCo
               navigation.navigationBar.window != nil,
               navigation.navigationBar.bounds.height > 1 else { return nil }
         return navigation.navigationBar
-    }
-}
-
-@available(iOS 26.0, *)
-private final class PsycheBottomScrollEdgeHostContainerView: PsycheScrollEdgeHostContainerView {
-    var dockHeight: CGFloat {
-        didSet {
-            guard abs(oldValue - dockHeight) > 0.5 else { return }
-            updateHostFrame()
-        }
-    }
-
-    var extraHeight: CGFloat {
-        didSet {
-            guard abs(oldValue - extraHeight) > 0.5 else { return }
-            updateHostFrame()
-        }
-    }
-
-    var isKeyboardVisible: Bool {
-        didSet {
-            guard oldValue != isKeyboardVisible else { return }
-            updateHostFrame()
-        }
-    }
-
-    var keyboardOverlapHeight: CGFloat {
-        didSet {
-            guard abs(oldValue - keyboardOverlapHeight) > 0.5 else { return }
-            updateHostFrame()
-        }
-    }
-
-    private var bottomHost: UIView { edgeHost }
-
-    init(dockHeight: CGFloat, extraHeight: CGFloat, isKeyboardVisible: Bool, keyboardOverlapHeight: CGFloat) {
-        self.dockHeight = dockHeight
-        self.extraHeight = extraHeight
-        self.isKeyboardVisible = isKeyboardVisible
-        self.keyboardOverlapHeight = keyboardOverlapHeight
-        super.init(frame: .zero)
-        interaction.edge = .bottom
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Use init(dockHeight:extraHeight:isKeyboardVisible:keyboardOverlapHeight:)")
-    }
-
-    override func installHost(above scrollView: UIScrollView, in superview: UIView) {
-        superview.insertSubview(bottomHost, aboveSubview: scrollView)
-    }
-
-    override func claimEdgeEffect(on scrollView: UIScrollView) {
-        scrollView.bottomEdgeEffect.style = .soft
-        if scrollView.bottomEdgeEffect.isHidden {
-            scrollView.bottomEdgeEffect.isHidden = false
-        }
-    }
-
-    override func hostFrame(in superview: UIView, scrollView: UIScrollView, window: UIWindow) -> CGRect {
-        let scrollRect = scrollView.convert(scrollView.bounds, to: nil)
-        let baseBottom: CGFloat
-        if isKeyboardVisible || keyboardOverlapHeight > 0 {
-            // `keyboardOverlapHeight` is measured from the window's bottom edge; discount the
-            // portion already below the scroll view (when keyboard avoidance shrank it) so the
-            // fade sits the same distance above the keyboard-floating dock either way.
-            let belowScrollView = max(0, window.bounds.maxY - scrollRect.maxY)
-            let overlap = max(0, keyboardOverlapHeight - belowScrollView)
-            baseBottom = overlap + dockHeight + 12
-        } else {
-            baseBottom = max(
-                window.safeAreaInsets.bottom + dockHeight,
-                scrollView.adjustedContentInset.bottom
-            )
-        }
-        let height = min(scrollRect.height, max(0, baseBottom + extraHeight))
-        let frameInWindow = CGRect(
-            x: scrollRect.minX,
-            y: scrollRect.maxY - height,
-            width: scrollRect.width,
-            height: height
-        )
-        return superview.convert(frameInWindow, from: nil)
     }
 }
 

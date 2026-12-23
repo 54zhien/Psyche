@@ -64,35 +64,8 @@ enum ProgrammaticSubmitOutcome: Equatable {
 
 extension AIChatViewModel {
 
-    /// Inject `text` (plus any attachments already staged on `attachments`)
-    /// into this session as a user turn, atomically choosing between starting
-    /// a loop and queueing behind the running one.
-    ///
-    /// Must be called on the main actor and must not be preceded by an
-    /// `await` that read `isProcessing` — the whole point is that the check
-    /// and the hand-off happen in the same synchronous step.
-    ///
-    /// - Parameters:
-    ///   - text: the prompt. Trimmed; an empty prompt with no ready
-    ///     attachment is rejected rather than silently dropped.
-    ///   - origin: who is asking (logs only in P0).
-    ///   - silent: suppress the send/enqueue haptic and, for a `.sent` turn,
-    ///     the completion haptic. A `.queued` prompt drains inside the user's
-    ///     own loop, whose completion haptic is theirs and is kept.
-    ///   - presetToolCall: [T-scheduled-preset-tool] a scheduled fire's preset
-    ///     first step. Kept on the vm until the request that answers this
-    ///     fire's envelope, which it then replaces (see `takePresetToolStream`).
-    ///   - bypassContextPrompt: [T-user-ask-deferred-delivery] start the turn
-    ///     even when the context is near capacity, instead of parking the text
-    ///     behind the "Context Near Capacity" alert. A parked programmatic
-    ///     prompt is dropped when that alert is cancelled (or never seen and
-    ///     cleared by the next loadSession). The agent loop's in-loop guard
-    ///     compacts on its own, so nothing is lost by skipping the alert.
-    ///   - attachmentURLs: local files to attach to this turn (e.g. Bot API
-    ///     images staged by `BotAPIImageStaging`). Read into the attachment
-    ///     cache before the empty-prompt guard; an unreadable URL rejects the
-    ///     prompt with `attachments_not_ready` instead of sending the text
-    ///     alone. The source files are left untouched for the caller to clean up.
+    /// Takes ownership of this turn's files only. No composer mutation, even
+    /// when the prompt is queued, declined or compacted before delivery.
     @MainActor
     @discardableResult
     func submitProgrammaticPrompt(_ text: String,
@@ -100,83 +73,28 @@ extension AIChatViewModel {
                                   silent: Bool = true,
                                   presetToolCall: ScheduledPresetToolCallRequest? = nil,
                                   bypassContextPrompt: Bool = false,
-                                  attachmentURLs: [URL] = []) -> ProgrammaticSubmitOutcome {
+                                  attachmentURLs: [URL] = [],
+                                  attachmentFiles: [(data: Data, name: String)] = []) -> ProgrammaticSubmitOutcome {
         let tag = "📨[Programmatic] origin=\(origin.logLabel) vm=\(vmInstanceId) sid=\(sessionId?.prefix(8) ?? "nil")"
 
         guard remoteDeviceId == nil else {
             logger.warning("\(tag) REJECTED — read-only remote session")
             return .rejected(reason: "read_only_remote_session")
         }
-        // Stage caller-supplied file URLs into the shared attachment cache
-        // BEFORE the empty-prompt guard, so a prompt with only an attachment
-        // passes the ready-attachment check. Loading is synchronous (reads the
-        // file into the caches directory as a `.ready` InputAttachment), which
-        // keeps this method's atomic check-and-hand-off contract intact.
-        if !attachmentURLs.isEmpty {
-            var loaded: [(data: Data, name: String)] = []
-            loaded.reserveCapacity(attachmentURLs.count)
-            for url in attachmentURLs {
-                guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
-                      values.isRegularFile == true,
-                      let data = try? Data(contentsOf: url),
-                      !data.isEmpty else {
-                    logger.warning("\(tag) REJECTED — attachment URL not loadable: \(url.lastPathComponent)")
-                    return .rejected(reason: "attachments_not_ready")
-                }
-                loaded.append((data: data, name: url.lastPathComponent))
-            }
-            let before = attachments.count
-            for item in loaded {
-                addDataAttachment(data: item.data, fileName: item.name)
-            }
-            let added = Array(attachments.dropFirst(before))
-            guard added.count == loaded.count, added.allSatisfy({ $0.loadState == .ready }) else {
-                // Roll back any partly cached files so a failed load never leaves
-                // orphan chips on the shared draft.
-                for attachment in added { removeAttachment(attachment) }
-                logger.warning("\(tag) REJECTED — failed to cache \(loaded.count) attachment(s)")
-                return .rejected(reason: "attachments_not_ready")
-            }
-            logger.info("\(tag) staged \(added.count) attachment URL(s) for this turn")
-        }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // send() prunes non-ready attachments before its own guard, so a
-        // pure-attachment prompt whose files never loaded would pass a naive
-        // check here and still vanish inside send(). Mirror that pruning.
-        let readyAttachments = attachments.filter { $0.loadState == .ready }
-        guard !trimmed.isEmpty || !readyAttachments.isEmpty else {
-            logger.warning("\(tag) REJECTED — empty prompt and no ready attachment (staged=\(self.attachments.count))")
-            return .rejected(reason: attachments.isEmpty ? "empty_prompt" : "attachments_not_ready")
-        }
-        if isCompacting {
-            // compactAndSend has its own queue + post-compact drain; a foreign
-            // prompt landing mid-compaction would be rolled back or double
-            // drained. Refuse rather than guess.
-            logger.warning("\(tag) REJECTED — session is compacting")
+        guard !isCompacting, pendingSendText == nil, !isRollingOverBotPart else {
             return .rejected(reason: "session_compacting")
         }
-
-        // [T-programmatic-prompt-no-composer] The prompt travels as an
-        // argument, NOT through `inputText`.
-        //
-        // This used to be `inputText = text`, which made the composer — a
-        // two-way binding to whatever the user is typing right now — the
-        // transport for a prompt nobody typed. Any background turn landing
-        // mid-sentence (a helper reporting back, a scheduled job firing, the
-        // CLI) overwrote the draft and then send()/enqueuePrompt() cleared it
-        // to "", destroying it with no way back. Android never had this: its
-        // headless path carries the text in a local and leaves `_inputText`
-        // to the composer.
-        //
-        // Restoring the draft afterwards would not do: `inputText` is
-        // @Published with a didSet that drives the slash and mention menus and
-        // resets `voiceUsedInComposition`, so a write/restore pair would
-        // shut an open mention popup and disturb the caret mid-typing.
-        //
-        // `attachments` stays shared on purpose — the CLI and the Shortcut
-        // intent both stage files onto it before calling (see
-        // SessionsOffloadBridge.stageAttachments / SendPromptIntent), and the
-        // doc comment above promises they are included.
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                !attachmentURLs.isEmpty || !attachmentFiles.isEmpty else {
+            return .rejected(reason: "empty_prompt")
+        }
+        guard let submitted = cacheSubmittedAttachments(urls: attachmentURLs, files: attachmentFiles) else {
+            return .rejected(reason: "attachments_not_ready")
+        }
+        var accepted = false
+        defer {
+            if !accepted { Self.cleanupAttachmentFiles(submitted) }
+        }
 
         // Registered before the hand-off: once send()/enqueuePrompt() accept
         // the prompt, the turn that carries it may be requested at any later
@@ -202,7 +120,7 @@ extension AIChatViewModel {
             // device run 15:53 showed a helper result abandoning the parent's
             // remaining plan at the next tool boundary).
             let gentle: Bool = { if case .job = origin { return true } else { return false } }()
-            enqueuePrompt(silent: silent, deferUntilIdle: gentle, overrideText: text)
+            enqueuePrompt(silent: silent, deferUntilIdle: gentle, overrideText: text, submittedAttachments: submitted)
             guard promptQueue.count == before + 1 else {
                 logger.warning("\(tag) REJECTED — enqueuePrompt did not accept the prompt (queue \(before) → \(self.promptQueue.count))")
                 undoPresetRegistration()
@@ -215,6 +133,7 @@ extension AIChatViewModel {
             // Defensive: if the loop flipped idle in the same runloop turn
             // (it cannot have, we hold the main actor, but the guard is free).
             startDrainIfIdle(reason: "programmatic-enqueue")
+            accepted = true
             return .queued
         }
 
@@ -230,10 +149,18 @@ extension AIChatViewModel {
             toolLoopDetector.exemptNextCallForScheduledFire()
         }
         if bypassContextPrompt { skipCompactCheck = true }
-        send(overrideText: text)
+        let queueCount = promptQueue.count
+        send(overrideText: text, submittedAttachments: submitted)
         // send() consumes the flag at its context check; an earlier return
         // must not leave it armed for the user's next message.
         if bypassContextPrompt { skipCompactCheck = false }
+        if promptQueue.count > queueCount, let id = promptQueue.last?.id {
+            if silent { silentQueuedPromptIds.insert(id) }
+            programmaticSilentTurn = false
+            programmaticTurnOrigin = nil
+            accepted = true
+            return .queued
+        }
         guard isProcessing else {
             programmaticSilentTurn = false
             programmaticTurnOrigin = nil
@@ -243,6 +170,7 @@ extension AIChatViewModel {
             return .rejected(reason: reason)
         }
         logger.info("\(tag) SENT — new loop started silent=\(silent)")
+        accepted = true
         return .sent
     }
 }

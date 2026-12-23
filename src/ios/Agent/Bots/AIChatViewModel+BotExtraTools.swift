@@ -1,7 +1,7 @@
 //
 //  AIChatViewModel+BotExtraTools.swift
 //  Psyche - Host wiring for OpenBot-parity tools (routines, proactivity,
-//  findings, recall, side questions). Kept in Agent/Bots (synchronized group).
+//  findings, recall). Kept in Agent/Bots (synchronized group).
 //
 
 import Foundation
@@ -111,34 +111,6 @@ extension AIChatViewModel {
             }
         }
 
-        // ask_side_question
-        if !bot.toolsOff.contains(BotSideQuestionTool.name) {
-            tools.append(AgentToolDefinition(
-                name: BotSideQuestionTool.name,
-                description: "Ask a focused side question beside this conversation without derailing the main task. The answer is kept in a separate side conversation.",
-                parameters: [
-                    "tool_title": AgentToolParam(
-                        type: .string,
-                        description: "A concise 5-10 word summary of what this tool call does, shown to the user."
-                    ),
-                    "question": AgentToolParam(
-                        type: .string,
-                        description: "The question to ask beside this conversation."
-                    ),
-                    "side_id": AgentToolParam(
-                        type: .string,
-                        description: "Optional existing side conversation id for a follow-up."
-                    ),
-                    "anchor_id": AgentToolParam(
-                        type: .string,
-                        description: "Optional main-transcript message id this side conversation reads up to."
-                    ),
-                ],
-                required: ["tool_title", "question"],
-                propertyOrdering: ["tool_title", "question", "side_id", "anchor_id"]
-            ))
-        }
-
         return tools
     }
 
@@ -214,12 +186,6 @@ extension AIChatViewModel {
         case Self.roomSettingsToolName:
             return await executeRoomSettingsTool(args: args)
 
-        case BotSideQuestionTool.name:
-            let result = BotSideQuestionToolResult.failure(
-                code: BotSideQuestionTool.unavailableCode,
-                message: "Side questions are not available from this surface."
-            )
-            return (BotSideQuestionTool.encode(result), false)
 
         default:
             return nil

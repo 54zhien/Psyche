@@ -6,7 +6,7 @@
 //  `xcrun swiftc src/ios/Agent/Bots/BotChatSearch.swift ...` without UIKit,
 //  SwiftUI, SQLite3, or LLMTypes.
 //
-//  DS-Bot parity: a Bot can search its own earlier parts, side threads, and
+//  DS-Bot parity: a Bot can search its own earlier parts and
 //  condensed messages through `read_own_chat`.
 //
 

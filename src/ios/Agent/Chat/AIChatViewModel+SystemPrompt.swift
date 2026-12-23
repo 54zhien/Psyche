@@ -108,7 +108,7 @@ extension AIChatViewModel {
                    + "- memory_get: Recall memories with keyword search. Check memory at the start of new topics to leverage past knowledge.\n"
                : "")
             + (activeBotId != nil && !isHelper
-               ? "- start_thread / list_threads / close_thread / read_own_chat: " + BotPromptBuilder.threadsPrompt + "\n"
+               ? "- read_own_chat: " + BotPromptBuilder.threadsPrompt + "\n"
                : "")
             + botManagementPromptBullets
             // [T-user-ask-prompt-consolidated] The only user_ask text in the
@@ -399,7 +399,6 @@ extension AIChatViewModel {
         - Keep `update_plan` steps short and mark exactly one step in progress; leave finished work marked done.
         - `read_bot_findings` reads what other Bots found — use it before asking a Bot again.
         - `recall_earlier_results` searches earlier (compacted) conversation history when you need a detail that fell out of context.
-        - `ask_side_question` is for a focused aside; it must not replace the main task.
         """ + "\n"
     }
 }

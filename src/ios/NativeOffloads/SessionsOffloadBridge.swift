@@ -250,23 +250,6 @@ private let logger = AppLogger(category: "SessionsOffload")
         }
     }
 
-    /// Load attachment files from disk and stage them on the VM.
-    /// Returns the number of attachments successfully added.
-    @MainActor
-    private static func stageAttachments(paths: [String], on vm: AIChatViewModel) -> Int {
-        var added = 0
-        for path in paths {
-            guard let data = FileManager.default.contents(atPath: path), !data.isEmpty else {
-                logger.info("attachment file unreadable or empty: \(path)")
-                continue
-            }
-            let name = (path as NSString).lastPathComponent
-            vm.addDataAttachment(data: data, fileName: name)
-            added += 1
-        }
-        return added
-    }
-
     // MARK: - Send Prompt
 
     /// Send a prompt to a new or existing session.
@@ -346,11 +329,10 @@ private let logger = AppLogger(category: "SessionsOffload")
                 store.setBinding(binding, for: sid)
             }
 
-            // Attachments.
-            _ = stageAttachments(paths: attachmentPaths, on: vm)
-
-            // Send through the one programmatic channel.
-            let outcome = vm.submitProgrammaticPrompt(prompt, origin: .cli, silent: true)
+            let outcome = vm.submitProgrammaticPrompt(
+                prompt, origin: .cli, silent: true,
+                attachmentURLs: attachmentPaths.map { URL(fileURLWithPath: $0) }
+            )
 
             // Resolve model name for the response.
             var modelName = vm.selectedModel.displayName
@@ -443,12 +425,12 @@ private let logger = AppLogger(category: "SessionsOffload")
             // Build replacement attachments (mirror RetryRunIntent's stage-then-detach pattern).
             var replacementAttachments: [InputAttachment]? = nil
             if !attachmentPaths.isEmpty {
-                let countBefore = vm.attachments.count
-                _ = stageAttachments(paths: attachmentPaths, on: vm)
-                if vm.attachments.count > countBefore {
-                    replacementAttachments = Array(vm.attachments.dropFirst(countBefore))
-                    vm.attachments.removeSubrange(countBefore...)
+                guard let items = vm.cacheSubmittedAttachments(urls: attachmentPaths.map({ URL(fileURLWithPath: $0) })) else {
+                    output = ["ok": false, "error": "attachments_not_ready", "session_id": sessionId]
+                    sem.signal()
+                    return
                 }
+                replacementAttachments = items
             }
 
             vm.retryFromMessage(targetMessage.id, replacementAttachments: replacementAttachments)

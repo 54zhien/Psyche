@@ -30,6 +30,15 @@ struct BackupBotRecord: Codable, Equatable {
     var activeSessionId: String?
     var createdAt: Date
     var updatedAt: Date
+    var approvalMode: BotApprovalMode?
+    var autoApproveRules: BotAutoApproveRules?
+    var alwaysAllow: [String]?
+    var toolsOff: [String]?
+    var pausedAt: Date?
+    var title: String?
+    var description: String?
+    var playbooks: [String]?
+    var maxThreads: Int?
 
     init(_ bot: BotProfile) {
         id = bot.id
@@ -47,6 +56,15 @@ struct BackupBotRecord: Codable, Equatable {
         activeSessionId = bot.activeSessionId
         createdAt = bot.createdAt
         updatedAt = bot.updatedAt
+        approvalMode = bot.approvalMode
+        autoApproveRules = bot.autoApproveRules
+        alwaysAllow = bot.alwaysAllow
+        toolsOff = bot.toolsOff
+        pausedAt = bot.pausedAt
+        title = bot.title
+        description = bot.description
+        playbooks = bot.playbooks
+        maxThreads = bot.maxThreads
     }
 
     init(from decoder: Decoder) throws {
@@ -65,6 +83,15 @@ struct BackupBotRecord: Codable, Equatable {
         thinkingLevelOverride = try c.decodeIfPresent(String.self, forKey: .thinkingLevelOverride)
         toolPolicy = (try? c.decodeIfPresent(BotToolPolicy.self, forKey: .toolPolicy)) ?? .default
         activeSessionId = try c.decodeIfPresent(String.self, forKey: .activeSessionId)
+        approvalMode = try c.decodeIfPresent(BotApprovalMode.self, forKey: .approvalMode)
+        autoApproveRules = try c.decodeIfPresent(BotAutoApproveRules.self, forKey: .autoApproveRules)
+        alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow)
+        toolsOff = try c.decodeIfPresent([String].self, forKey: .toolsOff)
+        pausedAt = try c.decodeIfPresent(Date.self, forKey: .pausedAt)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        playbooks = try c.decodeIfPresent([String].self, forKey: .playbooks)
+        maxThreads = try c.decodeIfPresent(Int.self, forKey: .maxThreads)
         let created = try c.decodeIfPresent(Date.self, forKey: .createdAt)
         let updated = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
         createdAt = created ?? updated ?? Date(timeIntervalSince1970: 0)
@@ -76,23 +103,33 @@ struct BackupBotRecord: Codable, Equatable {
     /// `isMain` is only honoured for the stable Main Bot id: the Main Bot is
     /// permanent and unique, so a package must not be able to mint a second
     /// one (or demote the real one) by carrying a different flag.
-    func makeProfile() -> BotProfile {
-        BotProfile(
+    func makeProfile(preserving local: BotProfile? = nil) -> BotProfile {
+        let legacy = approvalMode == nil
+        return BotProfile(
             id: id,
             name: name,
             accentHex: accentHex,
             roleSummary: roleSummary,
             isMain: id == BotProfile.defaultMainId,
-            isPrivate: isPrivate,
+            isPrivate: isPrivate || (legacy && local?.isPrivate == true),
             pinnedAt: pinnedAt,
             executionTarget: executionTarget,
             modelGroupId: modelGroupId,
             modelIdOverride: modelIdOverride,
             thinkingLevelOverrideRaw: thinkingLevelOverride,
-            toolPolicy: toolPolicy,
+            toolPolicy: legacy ? (local?.toolPolicy ?? toolPolicy) : toolPolicy,
             activeSessionId: activeSessionId,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            approvalMode: approvalMode ?? local?.approvalMode ?? .ask,
+            autoApproveRules: autoApproveRules ?? local?.autoApproveRules ?? .default,
+            alwaysAllow: alwaysAllow ?? local?.alwaysAllow ?? [],
+            toolsOff: toolsOff ?? local?.toolsOff ?? [],
+            pausedAt: legacy ? (pausedAt ?? local?.pausedAt) : pausedAt,
+            title: title ?? local?.title ?? "",
+            description: description ?? local?.description ?? "",
+            playbooks: playbooks ?? local?.playbooks ?? [],
+            maxThreads: legacy ? (maxThreads ?? local?.maxThreads) : maxThreads
         )
     }
 }

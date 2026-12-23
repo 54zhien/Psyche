@@ -155,18 +155,15 @@ struct QuickTaskIntent: AppIntent {
             }
         }
 
-        // Add file attachments if provided
-        if let intentFiles = files {
-            for file in intentFiles {
-                let name = SendPromptIntent.resolvedFileName(for: file)
-                vm.addDataAttachment(data: file.data, fileName: name)
-            }
+        let submitOutcome = vm.submitProgrammaticPrompt(
+            task.prompt, origin: .shortcut, silent: true,
+            attachmentFiles: (files ?? []).map { ($0.data, SendPromptIntent.resolvedFileName(for: $0)) }
+        )
+        if case .rejected(let reason) = submitOutcome {
+            throw NSError(domain: "Psyche.Shortcut", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: AppLocalized("Psyche could not accept the prompt (\(reason)).")
+            ])
         }
-
-        // [T-programmatic-prompt-no-composer] Always a fresh draft session
-        // here, so there is no draft to lose — but keep the composer out of
-        // the send path anyway, so it stays true for every caller.
-        vm.send(overrideText: task.prompt)
 
         let sid = vm.sessionId ?? "unknown"
 

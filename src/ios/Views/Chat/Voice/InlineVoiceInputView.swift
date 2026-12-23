@@ -660,6 +660,10 @@ struct InlineVoiceInputView: View {
 
             // ── Status line (with Exit chip while editing). ──
             HStack(spacing: 8) {
+                Circle()
+                    .fill(voiceStatusColor)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
                 statusLineText
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
@@ -927,7 +931,10 @@ struct InlineVoiceInputView: View {
         Button {
             showModelSelector = true
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: PsycheSpacing.xsPlus) {
+                PsycheIconView(systemName: "waveform", size: 12, fallbackWeight: .medium)
+                    .foregroundStyle(PsycheColors.iconSecondary)
+                    .accessibilityHidden(true)
                 if let g = activeGroupName {
                     Text(g)
                         .font(PsycheTypography.labelSmall)
@@ -944,10 +951,10 @@ struct InlineVoiceInputView: View {
                     .foregroundStyle(PsycheColors.iconDisclosure)
             }
             .padding(.horizontal, PsycheSpacing.smPlus)
-            .padding(.vertical, PsycheSpacing.xs)
-            .background(Capsule().fill(PsycheColors.bgTertiary))
+            .frame(minHeight: PsycheControlHeight.compact)
+            .background(Capsule(style: .continuous).fill(PsycheColors.bgUserBubble))
             .overlay {
-                Capsule().strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                Capsule(style: .continuous).strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
                     .allowsHitTesting(false)
             }
             .contentShape(Capsule())
@@ -1196,7 +1203,7 @@ struct InlineVoiceInputView: View {
                 switch viewModel.state {
                 case .recording:
                     VoiceWaveformView(
-                        levels: Array(viewModel.waveformLevels.suffix(7)),
+                        state: viewModel.waveformState,
                         tint: viewModel.isTranscribing ? .black : PsycheColors.interactivePrimaryLabel,
                         height: expanded ? PsycheSpacing.xxl : 18
                     )
@@ -1356,6 +1363,20 @@ struct InlineVoiceInputView: View {
                 AppLocalized("Hold ⌫ to clear all", comment: "Voice tip: long press delete to clear"),
             ]
             return tips[viewModel.resultTipIndex % tips.count]
+        }
+    }
+
+    /// Quiet state marker paired with the existing status line. It uses the
+    /// app's status palette and does not alter the copy or VoiceOver reading.
+    private var voiceStatusColor: Color {
+        if viewModel.permissionDenied || viewModel.startError != nil || viewModel.transcribeError != nil {
+            return PsycheColors.statusWarningText
+        }
+        switch viewModel.state {
+        case .waiting: return PsycheColors.iconTertiary
+        case .recording: return PsycheColors.connectionReady
+        case .processing: return PsycheColors.textSecondary
+        case .result: return PsycheColors.statusSuccessText
         }
     }
 }

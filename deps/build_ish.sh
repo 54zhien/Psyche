@@ -491,6 +491,7 @@ main() {
 
     check_prerequisites
     init_submodules
+    bash "$SCRIPT_DIR/ish-patches/apply.sh" "$ISH_DIR"
     for platform in $PLATFORMS; do
         select_platform "$platform"
         setup_cross_compile

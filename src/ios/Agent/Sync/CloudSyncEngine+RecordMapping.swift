@@ -38,6 +38,10 @@ extension CloudSyncEngine {
         case "Session":
             guard let session = await ChatStore.shared.getSession(id) else { return nil }
             record["sessionId"] = session.id
+            record["botId"] = session.botId
+            record["source"] = session.source
+            record["segmentIndex"] = session.segmentIndex.map { NSNumber(value: $0) }
+            record["isArchivedSegment"] = session.isArchivedSegment.map { NSNumber(value: $0 ? 1 : 0) }
             record["title"] = session.title
             record["category"] = session.category
             record["modelId"] = session.modelId

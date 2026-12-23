@@ -199,6 +199,10 @@ enum ChatStoreSyncHydrators {
             createdAt: createdAt, updatedAt: updatedAt
         )
         session.pinnedAt = pinnedAt
+        session.botId = optionalStringField(record, "botId")
+        session.source = optionalStringField(record, "source")
+        session.segmentIndex = intField(record, "segmentIndex")
+        session.isArchivedSegment = intField(record, "isArchivedSegment").map { $0 != 0 }
         // v2 doesn't currently track per-device origin in PortableRecord;
         // pass an empty string as a sentinel ("unknown remote device").
         await ChatStore.shared.mergeRemoteSession(

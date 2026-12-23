@@ -224,12 +224,8 @@ enum BotPromptBuilderChecks {
         let blankName = BotPromptBuilder.botPersona(name: "  \n ")
         expect(blankName.contains("You are Psyche, a personal bot in Psyche"),
                "blank name falls back to Psyche")
-        expect(main.contains("start_thread") && main.contains("list_threads"),
-               "continuity mentions side threads")
-        expect(BotPromptBuilder.threadsPrompt.contains("start_thread opens a side thread on yourself"),
-               "threadsPrompt describes start_thread")
-        expect(BotPromptBuilder.threadsPrompt.contains("never the Main thread"),
-               "threadsPrompt protects Main thread")
+        expect(main.contains("read_own_chat") && BotPromptBuilder.threadsPrompt.contains("read_own_chat"),
+               "continuity offers history search")
     }
 
     // MARK: - BotPromptGuidance

@@ -22,6 +22,10 @@ enum HomeDockMetrics {
     static let starAvatarSize: CGFloat = 84
     static let starTileWidth: CGFloat = 96
     static let starTileSpacing: CGFloat = 18
+
+    static func avatarRingWidth(for size: CGFloat) -> CGFloat {
+        max(2, size * 0.04)
+    }
 }
 
 extension ContentView {
@@ -31,25 +35,10 @@ extension ContentView {
     }
 
     var homeBotListRoot: some View {
-        // [T-home-dock-keyboard-ownership] The home root ignores the keyboard
-        // edge unconditionally and the dock lifts itself by the measured
-        // keyboard overlap. The ownership gate only controls whether keyboard
-        // readings are accepted: while a chat is pushed on top and owns the
-        // keyboard, home ignores those readings so its dock never rides the
-        // chat keyboard or the interactive swipe-back gesture.
+        // Home lets the system keyboard safe area move the dock while its own
+        // search field is focused. A pushed chat still owns keyboard avoidance,
+        // so the mounted Home root ignores that keyboard during navigation.
         let homeOwnsKeyboard = navigationPath.isEmpty && (searchFocused || homeKeyboardLatch)
-        // [T-home-pop-glass-stability] The keyboard observer lives in
-        // `HomeKeyboardBridge` (a tiny background child), not on ContentView:
-        // while a chat owns the keyboard its hide burst must not re-render
-        // home's Liquid Glass controls mid-pop. Only readings taken while home
-        // itself owns the keyboard are stored, so a pushed chat's keyboard
-        // never perturbs the dock's parameters.
-        let reading = homeOwnsKeyboard ? homeKeyboardReading : .inactive
-        let homeKeyboardVisible = reading.isVisible
-        let homeKeyboardOverlap = reading.overlapHeight
-        let scrollBottomInset = homeKeyboardVisible
-            ? (homeKeyboardOverlap + HomeDockMetrics.pillHeight + 24)
-            : (HomeDockMetrics.pillHeight + concentricEdgeInset + 20)
         // Home keeps the system navigation bar present but empty/transparent so
         // popping back from a chat never toggles the bar between visible and
         // hidden (that toggle shifted the chat toolbar buttons during the
@@ -57,18 +46,6 @@ extension ContentView {
         // safe area — which now includes the bar — and insets its own floating
         // top bar by the status bar height.
         let topSafeArea = PsycheDisplayGeometry.topSafeAreaInset
-        // Home always lays out against the full screen (it ignores the keyboard
-        // edge too) and the dock/bottom fade lift themselves by the measured
-        // keyboard overlap. Relying on SwiftUI's keyboard safe area shrinking an
-        // `.overlay` GeometryReader did not move the dock on device, so the
-        // offset is explicit and driven by `homeKeyboardReading`.
-        let keyboardLift = homeKeyboardOverlap > 0
-            ? homeKeyboardOverlap + HomeBottomSearchDock.Layout.keyboardClearance
-            : 0
-        let topFadeHeight = topSafeArea + HomeDockMetrics.topBarInsetHeight
-            + PsycheMetrics.Conversation.topFadeExtraHeight
-        let bottomFadeHeight = concentricEdgeInset + HomeDockMetrics.pillHeight
-            + PsycheMetrics.Conversation.homeBottomFadeExtraHeight
 
         return HomeBotListScrollBody(
             didInitialLoad: didInitialLoad,
@@ -78,7 +55,6 @@ extension ContentView {
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
             topInset: topSafeArea + HomeDockMetrics.topBarInsetHeight + 4,
-            bottomInset: scrollBottomInset,
             botIsRunning: { botIsRunning($0) },
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
@@ -130,37 +106,12 @@ extension ContentView {
             extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight,
             minimumTopBarHeight: HomeDockMetrics.topBarInsetHeight
         ))
-        .modifier(PsycheHomeBottomScrollEdgeHostModifier(
-            dockHeight: HomeDockMetrics.pillHeight,
-            extraHeight: PsycheMetrics.Conversation.homeBottomFadeExtraHeight,
-            isKeyboardVisible: homeKeyboardVisible,
-            keyboardOverlapHeight: homeKeyboardOverlap
-        ))
-        // Deterministic edge fades. The iOS 26 system `.soft` scroll-edge host
-        // is kept above, but on home its effect never reliably engages, so the
-        // opaque-to-clear canvas gradient always draws underneath the floating
-        // top bar and bottom dock.
-        .overlay(alignment: .top) {
-            PsycheEdgeFadeBar(direction: .top, height: topFadeHeight)
-                .frame(maxWidth: .infinity, alignment: .top)
-        }
-        .overlay(alignment: .bottom) {
-            PsycheEdgeFadeBar(direction: .bottom, height: bottomFadeHeight)
-                .padding(.bottom, keyboardLift)
-                .animation(
-                    PsycheMotion.resolved(.easeOut(duration: reading.animationDuration), reduceMotion: reduceMotion),
-                    value: keyboardLift
-                )
-        }
-        .overlay(alignment: .bottom) {
+        .modifier(PsycheBottomScrollEdgeHost(clearance: PsycheMetrics.Conversation.bottomFadeHeight))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             HomeBottomSearchDock(
                 searchText: $searchText,
                 externalFocused: $searchFocused,
                 concentricEdgeInset: concentricEdgeInset,
-                isKeyboardVisible: homeKeyboardVisible,
-                keyboardOverlapHeight: homeKeyboardOverlap,
-                keyboardWindowHeight: reading.windowHeight,
-                keyboardAnimationDuration: reading.animationDuration,
                 activeFilter: activeHomeFilter,
                 onSelectFilter: { filter in
                     withAnimation(PsycheMotion.resolved(.spring(response: 0.3, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
@@ -171,24 +122,16 @@ extension ContentView {
                 onScheduleSearch: { scheduleSearch() },
                 onDismissSearch: { dismissSearch() }
             )
+            .padding(.bottom, concentricEdgeInset)
         }
         .overlay(alignment: .top) {
             homeTopBar
                 .padding(.top, topSafeArea)
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
-        .background(HomeKeyboardBridge(isActive: homeOwnsKeyboard) { reading in
-            if homeKeyboardReading != reading {
-                homeKeyboardReading = reading
-            }
-        })
         .background(HomeNavigationBarPassthrough(isActive: navigationPath.isEmpty))
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        // The dock and bottom fade lift by the measured keyboard overlap (see
-        // `HomeBottomSearchDock.bottomInset`), so the keyboard safe area is
-        // always ignored here. Keeping the safe area active only while home
-        // owned the keyboard never moved the overlay GeometryReader on device.
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .ignoresSafeArea(.keyboard, edges: homeOwnsKeyboard ? Edge.Set() : .bottom)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: searchFocused) { focused in
@@ -232,10 +175,8 @@ extension ContentView {
     }
 
     private var homeProfileButton: some View {
-        Button {
-            searchFocused = false
-            dismissNovaKeyboard()
-            activeToolSheet = .settings
+        Menu {
+            homeProfileMenu
         } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 19, weight: .medium))
@@ -243,9 +184,10 @@ extension ContentView {
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
                 .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+        } primaryAction: {
+            presentSettings()
         }
         .buttonStyle(PsychePressableButtonStyle())
-        .contextMenu { homeProfileMenu }
         .accessibilityLabel(Text("Settings"))
     }
 
@@ -304,12 +246,6 @@ extension ContentView {
                 PsycheLabel("Sync Status", icon: .cloudSync)
             }
         }
-        Button { activeToolSheet = .rootfsManagement } label: {
-            PsycheLabel("Rootfs Management", icon: .navStorage)
-        }
-        Button { activeToolSheet = .browserManagement } label: {
-            PsycheLabel("Browser Settings", icon: .navBrowser)
-        }
         #if DEBUG
         Button(action: toggleDebugScreenAwake) {
             PsycheLabel("Keep Screen Awake", icon: keepScreenAwake ? .checkCircleFilled : .sun)
@@ -317,9 +253,14 @@ extension ContentView {
         #endif
     }
 
+    private func presentSettings() {
+        searchFocused = false
+        activeToolSheet = .settings
+        dismissNovaKeyboard()
+    }
+
     private func botTimestamp(_ bot: BotProfile) -> Date {
-        if let sid = bot.activeSessionId,
-           let session = sessionsByIdCache[sid] ?? sessions.first(where: { $0.id == sid }) {
+        if let session = activeBotSession(bot) {
             return session.updatedAt
         }
         return bot.updatedAt
@@ -354,19 +295,30 @@ extension ContentView {
     // MARK: - Bot Roster Helpers
 
     func botIsRunning(_ bot: BotProfile) -> Bool {
-        if let sessionId = bot.activeSessionId, sessionIsRunning(sessionId) {
+        if let session = activeBotSession(bot), sessionIsRunning(session.id) {
             return true
         }
         return sessions.contains {
-            $0.botId == bot.id && !$0.isArchivedBotSegment && sessionIsRunning($0.id)
+            $0.source == "bot"
+                && $0.botId == bot.id
+                && !$0.isArchivedBotSegment
+                && sessionIsRunning($0.id)
         }
     }
 
     func botPreviewText(_ bot: BotProfile) -> String? {
-        guard let sessionId = bot.activeSessionId else { return nil }
-        let session = sessionsByIdCache[sessionId] ?? sessions.first { $0.id == sessionId }
-        guard let preview = session?.lastMessage, !preview.isEmpty else { return nil }
+        guard let session = activeBotSession(bot) else { return nil }
+        guard let preview = session.lastMessage, !preview.isEmpty else { return nil }
         return preview
+    }
+
+    private func activeBotSession(_ bot: BotProfile) -> ChatSession? {
+        guard let sessionId = bot.activeSessionId,
+              let session = sessionsByIdCache[sessionId] ?? sessions.first(where: { $0.id == sessionId }),
+              session.source == "bot",
+              session.botId == bot.id,
+              !session.isArchivedBotSegment else { return nil }
+        return session
     }
 
     /// Open the Bot's current segment, creating Part 1 on first tap.
@@ -396,8 +348,6 @@ private struct HomeBotListScrollBody: View {
     let roomLastMessagePreviews: [String: String]
     let sessions: [ChatSession]
     let topInset: CGFloat
-    let bottomInset: CGFloat
-
     let botIsRunning: (BotProfile) -> Bool
     let botPreviewText: (BotProfile) -> String?
     let botTimestamp: (BotProfile) -> Date
@@ -471,7 +421,6 @@ private struct HomeBotListScrollBody: View {
                 }
             }
             .padding(.top, topInset)
-            .padding(.bottom, bottomInset)
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -747,16 +696,11 @@ private struct HomeBotListScrollBody: View {
 private struct HomeBottomSearchDock: View {
     enum Layout {
         static let gap: CGFloat = 10
-        static let keyboardClearance: CGFloat = 12
     }
 
     @Binding var searchText: String
     var externalFocused: FocusState<Bool>.Binding
     let concentricEdgeInset: CGFloat
-    let isKeyboardVisible: Bool
-    let keyboardOverlapHeight: CGFloat
-    let keyboardWindowHeight: CGFloat
-    let keyboardAnimationDuration: Double
     let activeFilter: HomeFilterKind?
     let onSelectFilter: (HomeFilterKind?) -> Void
     let onOpenInbox: () -> Void
@@ -772,16 +716,10 @@ private struct HomeBottomSearchDock: View {
 
     var body: some View {
         GeometryReader { geo in
-            let containerBottom = geo.frame(in: .global).maxY
-            let inset = bottomInset(containerBottom: containerBottom)
             dockRow(availableWidth: geo.size.width)
-                .padding(.bottom, inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .animation(
-                    PsycheMotion.resolved(.easeOut(duration: keyboardAnimationDuration), reduceMotion: reduceMotion),
-                    value: inset
-                )
         }
+        .frame(height: HomeDockMetrics.pillHeight)
         // The TextField binds the parent's FocusState directly (no mirror
         // @FocusState here): mirroring a child FocusState into a FocusState
         // binding never updates the parent value or fires its onChange, so the
@@ -792,33 +730,6 @@ private struct HomeBottomSearchDock: View {
                 isEditingSearch = true
             }
         }
-        .onChange(of: isKeyboardVisible) { visible in
-            if !visible && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                externalFocused.wrappedValue = false
-                isEditingSearch = false
-            }
-        }
-    }
-
-    /// Distance between the dock's bottom edge and its container bottom. The
-    /// home root ignores the keyboard edge, so the container bottom stays at
-    /// the physical screen bottom and the measured keyboard overlap is the
-    /// lift. At rest the dock keeps the concentric edge inset above the screen
-    /// bottom.
-    private func bottomInset(containerBottom: CGFloat) -> CGFloat {
-        if keyboardOverlapHeight > 0 {
-            return keyboardOverlapHeight + Layout.keyboardClearance
-        }
-        if isKeyboardVisible {
-            // Keyboard is animating in/out; keep the resting inset until its
-            // frame (and therefore the overlap) is known.
-            return concentricEdgeInset
-        }
-        if keyboardWindowHeight > 0 && containerBottom > 0 {
-            let distanceToWindowBottom = max(0, keyboardWindowHeight - containerBottom)
-            return max(0, concentricEdgeInset - distanceToWindowBottom)
-        }
-        return concentricEdgeInset
     }
 
     /// Inbox circle + search capsule + filter circle. Collapsed, the side
@@ -975,29 +886,6 @@ private struct HomeBottomSearchDock: View {
     }
 }
 
-// MARK: - Home Keyboard Bridge
-
-/// Observes the software keyboard off to the side so home's Liquid Glass
-/// controls never re-render on keyboard frame bursts (a pushed chat's keyboard
-/// includes). Reports a new reading only while home itself owns the keyboard;
-/// otherwise it keeps reporting `.inactive` and never mutates home state.
-private struct HomeKeyboardBridge: View {
-    let isActive: Bool
-    let onUpdate: (HomeKeyboardReading) -> Void
-    @StateObject private var keyboard = PsycheKeyboardObserver()
-
-    var body: some View {
-        let reading = isActive ? keyboard.reading : HomeKeyboardReading.inactive
-        Color.clear
-            .frame(width: 0, height: 0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onChange(of: reading) { newValue in
-                onUpdate(newValue)
-            }
-    }
-}
-
 // MARK: - Home Navigation Bar Passthrough
 
 /// Keeps Home's transparent, item-less navigation bar from swallowing touches
@@ -1006,10 +894,10 @@ private struct HomeKeyboardBridge: View {
 /// The bar itself must stay present (not `.toolbar(.hidden)`): hiding it on the
 /// stack root while a pushed chat shows it makes iOS 26/27 animate the bar's
 /// contents leftward when the chat is swiped back. While Home is the top page
-/// this disables interaction on the bar, any wrapper around it, and sibling
-/// navigation chrome, restoring the previous values as soon as a chat is
-/// pushed, the view leaves the window, or the bar belongs to another
-/// controller.
+/// this disables interaction on the empty bar only, restoring its prior value
+/// as soon as a chat is pushed, the view leaves the window, or the bar belongs
+/// to another controller. Its ancestors and the page host stay interactive so
+/// they can continue routing taps to Home's floating controls.
 private struct HomeNavigationBarPassthrough: UIViewRepresentable {
     let isActive: Bool
 
@@ -1069,54 +957,16 @@ final class HomeNavigationBarPassthroughView: UIView {
             restoreBar()
             return
         }
-        let targets = chromeTargets(navigation: navigation, bar: navigationBar)
-        // Drop targets that are no longer chrome (e.g. a rebuilt bar wrapper).
-        let stale = savedInteractions.filter { entry in
-            !targets.contains { $0 === entry.view }
+        // The navigation bar is an empty, transparent placeholder used to keep
+        // the bar stable across chat push/pop transitions. Disabling it lets
+        // hit testing continue into the page underneath without disabling any
+        // ancestor container that also owns Home's buttons.
+        if !savedInteractions.contains(where: { $0.view === navigationBar }) {
+            savedInteractions.append((view: navigationBar, enabled: navigationBar.isUserInteractionEnabled))
         }
-        for entry in stale where entry.view.isUserInteractionEnabled != entry.enabled {
-            entry.view.isUserInteractionEnabled = entry.enabled
+        if navigationBar.isUserInteractionEnabled {
+            navigationBar.isUserInteractionEnabled = false
         }
-        savedInteractions.removeAll { entry in stale.contains { $0.view === entry.view } }
-        // On home the navigation bar is intentionally empty and transparent; it
-        // exists only so pushed chats keep a stable nav bar during the pop
-        // gesture. Its UIKit chrome (the bar, any wrapper container around it,
-        // and any sibling chrome view above the page) must not eat touches
-        // meant for the floating top bar's settings / new-bot buttons.
-        for view in targets {
-            if !savedInteractions.contains(where: { $0.view === view }) {
-                savedInteractions.append((view: view, enabled: view.isUserInteractionEnabled))
-            }
-            if view.isUserInteractionEnabled {
-                view.isUserInteractionEnabled = false
-            }
-        }
-    }
-
-    private func chromeTargets(navigation: UINavigationController, bar: UINavigationBar) -> [UIView] {
-        var targets: [UIView] = [bar]
-        var ancestor = bar.superview
-        while let view = ancestor, view !== navigation.view, view.isDescendant(of: navigation.view) {
-            targets.append(view)
-            ancestor = view.superview
-        }
-        if let pageHost = topLevelSubview(containing: self, in: navigation.view) {
-            for sibling in navigation.view.subviews where sibling !== pageHost {
-                if !targets.contains(where: { $0 === sibling }) {
-                    targets.append(sibling)
-                }
-            }
-        }
-        return targets
-    }
-
-    private func topLevelSubview(containing view: UIView, in root: UIView) -> UIView? {
-        guard view.isDescendant(of: root) else { return nil }
-        var current: UIView = view
-        while let parent = current.superview, parent !== root {
-            current = parent
-        }
-        return current.superview === root ? current : nil
     }
 
     private func restoreBar() {

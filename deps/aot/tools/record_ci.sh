@@ -111,6 +111,7 @@ ROOT_BASE="$WORK/rec-A"
 ROOT="$ROOT_BASE/alpine-rootfs"
 I="$REC/ish"
 
+bash "$REPO/deps/ish-patches/apply.sh" "$ISH"
 log "Building native CLI iSH recorder from deps/ish ($(git -C "$ISH" rev-parse --short HEAD 2>/dev/null || echo unknown))..."
 if [ ! -d "$REC" ]; then
     if ! meson setup "$REC" "$ISH" \

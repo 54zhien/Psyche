@@ -20,6 +20,7 @@ struct BridgedWholeMessageV3: View {
     @ObservedObject var message: ChatMessage
     @ObservedObject var bridge: CellStateBridgeV2
     var maxWidth: CGFloat
+    var bubbleNeighbors = BubbleNeighbors()
 
     var body: some View {
         ChatMessageRow(
@@ -39,7 +40,8 @@ struct BridgedWholeMessageV3: View {
             onShareMessages: bridge.onShareMessages,
             onShowCompactSummary: bridge.onShowCompactSummary,
             browserPool: nil,
-            toolSnapshots: []
+            toolSnapshots: [],
+            bubbleNeighbors: bubbleNeighbors
         )
         // [T-ios-wholemessage-leading] `alignment: .leading`, like every other
         // bridged wrapper (header :291, block :344, footer :517). Without it the

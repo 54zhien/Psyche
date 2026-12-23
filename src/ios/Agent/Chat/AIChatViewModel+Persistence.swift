@@ -58,11 +58,12 @@ extension AIChatViewModel {
     /// next reloadMessagesFromDB does not mistake them for another writer's.
     /// The send / queue-drain epilogues do the same inline.
     func refreshDbBaselineFromStore() async {
-        guard let sid = sessionId else { return }
-        let dbMessages = await ChatStore.shared.loadMessages(sessionId: sid)
-        lastKnownDbSortOrder = dbMessages.last?.sortOrder ?? lastKnownDbSortOrder
-        lastKnownDbCount = dbMessages.count
-        lastKnownDbOrderHash = Self.computeOrderHash(of: dbMessages)
+        guard let sid = sessionId,
+              let baseline = await ChatStore.shared.messageOrderBaseline(sessionId: sid),
+              sessionId == sid else { return }
+        lastKnownDbSortOrder = baseline.last ?? lastKnownDbSortOrder
+        lastKnownDbCount = baseline.count
+        lastKnownDbOrderHash = baseline.hash
     }
 
     func reloadMessagesFromDB(reason: String = "unspecified") async {

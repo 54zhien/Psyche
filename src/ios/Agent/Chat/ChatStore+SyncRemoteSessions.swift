@@ -56,6 +56,30 @@ extension ChatStore {
         // FULL: a remote session may be one this device has never seen, so it
         // can ADD a row to the set — the incremental patch cannot express that.
         invalidateSessionListCache()
+        var localUpdatedAt: Double?
+        var localPinnedAt: Double?
+        var localFolderId: String?
+        var localBotId: String?
+        let checkSql = "SELECT updated_at, pinned_at, folder_id, bot_id FROM sessions WHERE id = ?"
+        var checkStmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, checkSql, -1, &checkStmt, nil) == SQLITE_OK {
+            sqlite3_bind_text(checkStmt, 1, (session.id as NSString).utf8String, -1, nil)
+            if sqlite3_step(checkStmt) == SQLITE_ROW {
+                localUpdatedAt = sqlite3_column_double(checkStmt, 0)
+                if sqlite3_column_type(checkStmt, 1) != SQLITE_NULL {
+                    localPinnedAt = sqlite3_column_double(checkStmt, 1)
+                }
+                localBotId = Self.colTextOpt(checkStmt, 3)
+                localFolderId = sqlite3_column_text(checkStmt, 2).map { String(cString: $0) }
+            }
+        }
+        sqlite3_finalize(checkStmt)
+
+        // Never reparent an existing transcript. Legacy peers omit these
+        // fields, so their updates may not clear a local Bot association.
+        if let id = session.botId {
+            guard BotDirectoryLayout.isValidBotId(id), localBotId == nil || localBotId == id else { return }
+        }
         // [T-p1-delegate-task] Parent linkage is immutable for the life of a
         // child (only a future "promote" clears it), so the merge rule is
         // simple: adopt the peer's value whenever the peer's record carries
@@ -74,24 +98,17 @@ extension ChatStore {
             }
         }
         // Check if local session exists and its updated_at + pinned_at
-        var localUpdatedAt: Double?
-        var localPinnedAt: Double?
-        var localFolderId: String?
-        let checkSql = "SELECT updated_at, pinned_at, folder_id FROM sessions WHERE id = ?"
-        var checkStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, checkSql, -1, &checkStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(checkStmt, 1, (session.id as NSString).utf8String, -1, nil)
-            if sqlite3_step(checkStmt) == SQLITE_ROW {
-                localUpdatedAt = sqlite3_column_double(checkStmt, 0)
-                if sqlite3_column_type(checkStmt, 1) != SQLITE_NULL {
-                    localPinnedAt = sqlite3_column_double(checkStmt, 1)
-                }
-                localFolderId = sqlite3_column_text(checkStmt, 2).map { String(cString: $0) }
-            }
-        }
-        sqlite3_finalize(checkStmt)
-
         let remoteUpdated = session.updatedAt.timeIntervalSince1970
+        func bindOwnership(_ stmt: OpaquePointer?, start: Int32) {
+            bindOptionalText(stmt, index: start, value: session.botId)
+            bindOptionalText(stmt, index: start + 1, value: session.botId == nil && localBotId != nil ? nil : session.source)
+            if session.botId != nil, let index = session.segmentIndex {
+                sqlite3_bind_int(stmt, start + 2, Int32(clamping: max(1, index)))
+            } else { sqlite3_bind_null(stmt, start + 2) }
+            if session.botId != nil, let archived = session.isArchivedSegment {
+                sqlite3_bind_int(stmt, start + 3, archived ? 1 : 0)
+            } else { sqlite3_bind_null(stmt, start + 3) }
+        }
 
         // Resolve pinned_at merge:
         // - remotePinnedAtRaw == nil → old device, don't touch local pin state
@@ -131,9 +148,12 @@ extension ChatStore {
                 // folder_id is written ONLY when the peer's record carried
                 // the field — an old build's record omitting it must not wipe
                 // a local folder assignment (same tolerance pinnedAt got).
-                let sql = remoteHasFolderField
-                    ? "UPDATE sessions SET title = ?, category = ?, updated_at = ?, memory_enabled = ?, model_binding = ?, pinned_at = ?, folder_id = ? WHERE id = ?"
-                    : "UPDATE sessions SET title = ?, category = ?, updated_at = ?, memory_enabled = ?, model_binding = ?, pinned_at = ? WHERE id = ?"
+                let sql = """
+                    UPDATE sessions SET title = ?, category = ?, updated_at = ?, memory_enabled = ?,
+                      model_binding = ?, pinned_at = ?, bot_id = COALESCE(?, bot_id), source = COALESCE(?, source),
+                      segment_index = COALESCE(?, segment_index), is_archived_segment = COALESCE(?, is_archived_segment)
+                      \(remoteHasFolderField ? ", folder_id = ?" : "") WHERE id = ?
+                    """
                 var stmt: OpaquePointer?
                 if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
                     bindOptionalText(stmt, index: 1, value: session.title)
@@ -146,12 +166,9 @@ extension ChatStore {
                     } else {
                         sqlite3_bind_null(stmt, 6)
                     }
-                    if remoteHasFolderField {
-                        bindOptionalText(stmt, index: 7, value: remoteFolderId)
-                        sqlite3_bind_text(stmt, 8, (session.id as NSString).utf8String, -1, nil)
-                    } else {
-                        sqlite3_bind_text(stmt, 7, (session.id as NSString).utf8String, -1, nil)
-                    }
+                    bindOwnership(stmt, start: 7)
+                    if remoteHasFolderField { bindOptionalText(stmt, index: 11, value: remoteFolderId) }
+                    bindText(stmt, index: remoteHasFolderField ? 12 : 11, value: session.id)
                     sqlite3_step(stmt)
                 }
                 sqlite3_finalize(stmt)
@@ -227,7 +244,7 @@ extension ChatStore {
             }
             // Local doesn't have this session — insert
             iCloudLogger.info("[iCloud] mergeRemoteSession INSERT: id=\(session.id) title=\(session.title ?? "nil") from=\(fromDeviceId)")
-            let sql = "INSERT INTO sessions (id, title, category, model_id, created_at, updated_at, remote_origin_device_id, memory_enabled, model_binding, pinned_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            let sql = "INSERT INTO sessions (id, title, category, model_id, created_at, updated_at, remote_origin_device_id, memory_enabled, model_binding, pinned_at, folder_id, bot_id, source, segment_index, is_archived_segment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 1), COALESCE(?, 0))"
             var stmt: OpaquePointer?
             if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
                 sqlite3_bind_text(stmt, 1, (session.id as NSString).utf8String, -1, nil)
@@ -248,6 +265,7 @@ extension ChatStore {
                 // the list renders it as ungrouped until FolderV2 arrives
                 // (fetchRecentV2 ordering gives no cross-type guarantees).
                 bindOptionalText(stmt, index: 11, value: remoteHasFolderField ? remoteFolderId : nil)
+                bindOwnership(stmt, start: 12)
                 sqlite3_step(stmt)
             }
             sqlite3_finalize(stmt)

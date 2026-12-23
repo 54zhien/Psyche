@@ -281,8 +281,9 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
         let thread: ChatSession
         if let requestedThreadId = dispatch.threadId, !requestedThreadId.isEmpty {
-            let threads = await BotStore.shared.listThreads(for: profile.id, includeArchived: true)
-            guard let existing = threads.first(where: { $0.id == requestedThreadId }) else {
+            guard let existing = await ChatStore.shared.getSession(requestedThreadId),
+                  existing.botId == profile.id, existing.source == "bot", !existing.isArchivedBotSegment,
+                  profile.activeSessionId == existing.id else {
                 _ = waiter.resolveReady(.failed(reason: "Unknown thread"), willComplete: false)
                 return
             }
@@ -430,8 +431,10 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
     /// verifies any persisted active records left over from a previous launch.
     @MainActor
     private func warmSessionCache() async {
-        let sessions = await ChatStore.shared.listSessions()
-        for session in sessions where session.botId != nil {
+        let sessions = await ChatStore.shared.listSessions().filter {
+            $0.botId != nil && $0.source == "bot" && !$0.isArchivedBotSegment
+        }
+        for session in sessions {
             await applySessionSnapshot(session)
         }
 
@@ -476,11 +479,10 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         lock.unlock()
 
         let session = await ChatStore.shared.getSession(key.threadId)
-        let matchingSession: ChatSession? = (session?.botId == key.botId) ? session : nil
+        let matchingSession: ChatSession? = (session?.botId == key.botId && session?.source == "bot" && session?.isArchivedBotSegment == false) ? session : nil
         let reply: String?
         if let matchingSession {
-            let messages = await ChatStore.shared.loadMessages(sessionId: matchingSession.id)
-            reply = Self.lastAssistantReply(in: messages)
+            reply = await ChatStore.shared.latestBotReply(sessionId: matchingSession.id)
         } else {
             reply = nil
         }
@@ -584,15 +586,14 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
 
     @MainActor
     private func applySessionSnapshot(_ session: ChatSession) async {
-        guard let botId = session.botId, !botId.isEmpty else {
+        guard let botId = session.botId, !botId.isEmpty, session.source == "bot", !session.isArchivedBotSegment else {
             forgetThread(threadId: session.id)
             return
         }
         let key = ThreadKey(botId: botId, threadId: session.id)
         let snapshotStartedAt = now()
         let running = isSessionRunningOnMain(botId: botId, threadId: session.id)
-        let messages = await ChatStore.shared.loadMessages(sessionId: session.id)
-        let reply = Self.lastAssistantReply(in: messages)
+        let reply = await ChatStore.shared.latestBotReply(sessionId: session.id)
         let fetchedAt = now()
 
         lock.lock()
@@ -676,18 +677,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             runtime = LocalSwiftBotRuntime.shared
         }
         return runtime.isRunning(sessionId: threadId)
-    }
-
-    private static func lastAssistantReply(in messages: [RawMessage]) -> String? {
-        guard let last = messages.last(where: { $0.role == .assistant && !$0.isInternalBridge }) else {
-            return nil
-        }
-        let text = last.parts.compactMap { part -> String? in
-            if case .text(let value) = part { return value }
-            return nil
-        }.joined()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : text
     }
 
     // MARK: - Thread records

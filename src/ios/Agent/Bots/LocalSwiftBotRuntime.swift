@@ -48,7 +48,19 @@ final class LocalSwiftBotRuntime: BotRuntime {
         // Keep the filesystem router pointed at the Bot whose turn this is, so
         // psyche:// and shell paths resolve inside the Bot's own workspace even
         // when the session was opened by another surface first.
+        guard let session = await ChatStore.shared.getSession(request.sessionId),
+              session.botId == request.botId,
+              session.source == "room" || (session.source == "bot" && !session.isArchivedBotSegment) else {
+            continuation.yield(.failed("Conversation unavailable"))
+            continuation.finish()
+            return
+        }
         if let bot = BotStore.shared.bot(id: request.botId) {
+            guard !BotPausePolicy.isPaused(bot), session.source != "room" || !bot.isPrivate else {
+                continuation.yield(.failed("Bot unavailable"))
+                continuation.finish()
+                return
+            }
             PsycheFsRouter.shared.registerBotBinding(
                 sessionId: request.sessionId,
                 botId: bot.id,
@@ -108,10 +120,10 @@ final class LocalSwiftBotRuntime: BotRuntime {
             .map(\.content)
             .joined()
 
-        let errorText = (vm.errorMessage ?? "")
+        let errorText = (lastAssistant?.error ?? vm.errorMessage ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !errorText.isEmpty,
-           finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !errorText.isEmpty && (lastAssistant?.error != nil ||
+            finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             continuation.yield(.failed(errorText))
         } else {
             continuation.yield(.completed(finalText: finalText))

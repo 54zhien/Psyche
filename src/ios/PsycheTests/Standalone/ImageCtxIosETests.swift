@@ -193,7 +193,7 @@ check("tool mirror: browser_use / read_image snapshots store the model image (Se
 check("takeover mirror: the takeover message is stored (Session.takeover)",
       source(BG).contains("let msg = Self.takeoverScreenshotMessage(data, sessionId: sessionId, timestamp: timestamp)")
       && source(BG).contains("if let pid = await persistAgentMessage(msg), idx < agentHistory.count {"))
-check("fork mirror: duplicateSession copies parts verbatim", source("Agent/Session/SessionForkManager.swift").contains("parts: msg.parts,"))
+check("fork mirror: forkSession copies parts verbatim", source("Agent/Session/SessionForkManager.swift").contains("parts: msg.parts,"))
 check("RequestContextBuilder reads no globals (ChatStore.shared, UserDefaults, Date(), UUID(), UIApplication)",
       !["ChatStore.shared", "UserDefaults", "Date()", "UUID()", "UIApplication"].contains { builderText.contains($0) })
 

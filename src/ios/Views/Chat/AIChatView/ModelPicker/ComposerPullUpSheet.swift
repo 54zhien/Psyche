@@ -156,6 +156,12 @@ private struct ComposerPullUpSheetLayout {
 /// exact same finger-to-progress travel.
 @MainActor
 private enum ComposerPullUpSheetGeometry {
+    /// The physical corner radius does not change while this app process is
+    /// running. Resolve UIKit's scene/screen lookup once instead of repeating
+    /// the private selector probe from both sheet and handle on every drag
+    /// sample.
+    private static let displayCornerRadius = PsycheDisplayGeometry.displayCornerRadius
+
     static func windowHeight(fallback: CGFloat) -> CGFloat {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
@@ -181,7 +187,7 @@ private enum ComposerPullUpSheetGeometry {
     ) -> CGFloat {
         let base: CGFloat
         if configuration.anchorsToScreenBottom {
-            let screenRadius = PsycheDisplayGeometry.displayCornerRadius
+            let screenRadius = displayCornerRadius
             base = screenRadius > 0 ? max(16, screenRadius - configuration.panelMargin) : 34
         } else {
             base = 34
@@ -301,12 +307,17 @@ private enum ComposerPullUpSheetGeometry {
 struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
     let configuration: ComposerPullUpSheetConfiguration
     let isHandleVisible: Bool
+    /// Changes only when the semantic identity of the supplied sheet content
+    /// changes (for example, a different session or room). Geometry and
+    /// keyboard-driven host updates must not invalidate the content subtree.
+    let sheetContentRevision: AnyHashable?
     let onPullBegan: () -> Void
     let onExpansionChanged: (Bool) -> Void
     private let composer: () -> Composer
     private let sheetContent: (ComposerPullUpSheetDismissAction) -> SheetContent
 
     @StateObject private var state: ComposerPullUpSheetHostState
+    @State private var fallbackContentRevision = UUID()
     @State private var capsuleFrame: CGRect = .zero
     @State private var composerTopY: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -314,6 +325,7 @@ struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
     init(
         configuration: ComposerPullUpSheetConfiguration = .init(),
         isHandleVisible: Bool = true,
+        sheetContentRevision: AnyHashable? = nil,
         onPullBegan: @escaping () -> Void = {},
         onExpansionChanged: @escaping (Bool) -> Void = { _ in },
         @ViewBuilder composer: @escaping () -> Composer,
@@ -321,6 +333,7 @@ struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
     ) {
         self.configuration = configuration
         self.isHandleVisible = isHandleVisible
+        self.sheetContentRevision = sheetContentRevision
         self.onPullBegan = onPullBegan
         self.onExpansionChanged = onExpansionChanged
         self.composer = composer
@@ -340,10 +353,10 @@ struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
             let hostBottomGap = configuration.anchorsToScreenBottom
                 ? max(0, windowHeight - hostFrame.maxY)
                 : 0
-            // Minted per HOST render (the host does not observe controller
-            // progress, so this is stable across drag/spring frames). The
-            // Equatable box only re-evaluates its content when it changes.
-            let contentRevision = UUID()
+            // Stable across host renders caused by anchor movement (notably
+            // keyboard dismissal). Callers supply a semantic revision when
+            // their content input changes; progress and geometry never do.
+            let contentRevision = sheetContentRevision ?? AnyHashable(fallbackContentRevision)
             let dismissAction = ComposerPullUpSheetDismissAction { [controller] in
                 controller.collapse(reduceMotion: reduceMotion)
             }
@@ -493,7 +506,7 @@ extension View {
 /// re-renders; SwiftUI then skips re-evaluating the picker's (heavy) body.
 private struct PullUpSheetContentBox<Content: View>: View, Equatable {
     let content: Content
-    let revision: UUID
+    let revision: AnyHashable
 
     static func == (lhs: PullUpSheetContentBox<Content>, rhs: PullUpSheetContentBox<Content>) -> Bool {
         lhs.revision == rhs.revision

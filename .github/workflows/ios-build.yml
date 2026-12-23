@@ -268,7 +268,6 @@ jobs:
           xcrun swiftc src/ios/Agent/Bots/BotPeerRoster.swift \
             src/ios/Agent/Bots/BotHandoffLedger.swift \
             src/ios/Agent/Bots/BotHandoffTickRunner.swift \
-            src/ios/Agent/Bots/BotSideQuestions.swift \
             src/ios/Agent/Bots/BotFindings.swift \
             src/ios/PsycheTests/Standalone/BotHandoffTickChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-handoff-tick-checks"
@@ -285,6 +284,9 @@ jobs:
             src/ios/PsycheTests/Standalone/BotRoomSettingsChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-room-settings-checks"
           "$RUNNER_TEMP/psyche-bot-room-settings-checks"
+
+      - name: Verify programmatic prompts preserve composer state
+        run: xcrun swift "$PWD/src/ios/PsycheTests/Standalone/ProgrammaticPromptComposerTests.swift"
 
       - name: Verify Pure Bot Mode
         run: |
@@ -340,7 +342,7 @@ jobs:
             deps/resources
             deps/frameworks
             deps/lame-build
-          key: ios-native-deps-v1-xcode${{ steps.xcode.outputs.version }}-${{ env.ISH_ARM64_SHA }}-${{ hashFiles('deps/build_*.sh', 'deps/prepare_alpine_rootfs.sh', 'deps/rclone-mobile/go.sum', 'deps/ffmpeg-patch/**') }}
+          key: ios-native-deps-v1-xcode${{ steps.xcode.outputs.version }}-${{ env.ISH_ARM64_SHA }}-${{ hashFiles('deps/build_*.sh', 'deps/prepare_alpine_rootfs.sh', 'deps/rclone-mobile/go.sum', 'deps/rclone-mobile/go.mod', 'deps/rclone-mobile/**/*.go', 'deps/lame-3.100/**', 'deps/ish-patches/**', 'deps/ffmpeg-patch/**') }}
 
       - name: Install native build tools (on cache miss)
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -398,7 +400,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: deps/aot-cache/libish_aot.a
-          key: ios-aojit-v1-xcode${{ steps.xcode.outputs.version }}-${{ env.ISH_ARM64_SHA }}-${{ inputs.aojit_mode || 'core' }}-${{ hashFiles('deps/prepare_alpine_rootfs.sh', 'deps/build_aot.sh', 'deps/aot/tools/**') }}
+          key: ios-aojit-v1-xcode${{ steps.xcode.outputs.version }}-${{ env.ISH_ARM64_SHA }}-${{ inputs.aojit_mode || 'core' }}-${{ hashFiles('deps/prepare_alpine_rootfs.sh', 'deps/build_aot.sh', 'deps/aot/tools/**', 'deps/aot/workloads/**', 'deps/ish-patches/**') }}
 
       - name: Build or fetch AOJIT native ARM64 images (on AOJIT cache miss)
         if: (inputs.aojit_mode || 'core') != 'off' && steps.aojit-cache.outputs.cache-hit != 'true'

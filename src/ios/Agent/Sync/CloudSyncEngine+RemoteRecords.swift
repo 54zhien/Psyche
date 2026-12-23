@@ -52,6 +52,10 @@ extension CloudSyncEngine {
                 updatedAt: record["updatedAt"] as? Date ?? Date()
             )
             session.pinnedAt = remotePinnedAt
+            session.botId = record["botId"] as? String
+            session.source = record["source"] as? String
+            session.segmentIndex = record["segmentIndex"] as? Int
+            session.isArchivedSegment = (record["isArchivedSegment"] as? Int).map { $0 != 0 }
             let memoryEnabled = (record["memoryEnabled"] as? Int ?? 1) == 1
             let modelBinding = record["modelBinding"] as? String
             // remotePinnedAtRaw distinguishes "old device / field absent" (nil) from "explicitly unpinned" (0)

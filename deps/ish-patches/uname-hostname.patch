@@ -1,0 +1,19 @@
+--- a/kernel/uname.c
++++ b/kernel/uname.c
+@@ -17,5 +17,5 @@
+ void do_uname(struct uname *uts) {
+-    struct utsname real_uname;
++    struct utsname real_uname = {0};
+     uname(&real_uname);
+     const char *hostname = real_uname.nodename;
+     if (uname_hostname_override)
+@@ -24,6 +24,8 @@
+     memset(uts, 0, sizeof(struct uname));
+     strcpy(uts->system, "Linux");
+-    strcpy(uts->hostname, hostname);
++    // Darwin hostnames can be longer than Linux's 64-byte nodename.
++    snprintf(uts->hostname, sizeof(uts->hostname), "%.*s",
++            (int) sizeof(uts->hostname) - 1, hostname);
+     strcpy(uts->release, "4.20.69-ish");
+     snprintf(uts->version, sizeof(uts->version), "%s %s %s", uname_version, __DATE__, __TIME__);
+ #if defined(GUEST_ARM64)

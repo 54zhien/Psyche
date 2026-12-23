@@ -139,7 +139,7 @@ struct SoulSettingsView: View {
 
     private var profileHeader: some View {
         VStack(spacing: PsycheSpacing.sm) {
-            BotAvatarView(name: name.isEmpty ? "Psyche" : name, size: 72)
+            BloubAvatar(name: name.isEmpty ? "Psyche" : name, size: 72)
                 .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
             Text(verbatim: name.isEmpty ? "Psyche" : name)
                 .font(PsycheTypography.titleLarge.weight(.bold))

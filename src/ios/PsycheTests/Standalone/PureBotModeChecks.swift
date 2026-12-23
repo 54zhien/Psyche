@@ -86,10 +86,12 @@ enum PureBotModeChecks {
         expect(!homeBotList.contains("SoulIconView"), "HomeBotListView does not use SoulIconView in top-left settings button")
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
         expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
-        expect(homeBotList.contains("PsycheHomeBottomScrollEdgeHostModifier"), "HomeBotListView uses PsycheHomeBottomScrollEdgeHostModifier")
+        expect(homeBotList.contains("PsycheBottomScrollEdgeHost(clearance: PsycheMetrics.Conversation.bottomFadeHeight)"), "Home shares the conversation bottom fade")
 
         expect(edgeFade.contains("superview.insertSubview(topHost, aboveSubview: scrollView)"), "PsycheEdgeFade inserts topHost into scrollView.superview")
-        expect(edgeFade.contains("superview.insertSubview(bottomHost, aboveSubview: scrollView)"), "PsycheEdgeFade inserts bottomHost into scrollView.superview")
+        expect(edgeFade.contains("struct PsycheBottomScrollEdgeHost: ViewModifier") &&
+               edgeFade.contains(".scrollEdgeEffectStyle(.soft, for: .bottom)"),
+               "Shared bottom host uses the native soft edge")
 
         expect(psycheIcons.contains("Image(systemName:"), "PsycheIcons renders SF Symbols")
         expect(psycheIcons.contains("struct PsycheFileTypeIconView"), "PsycheIcons keeps PsycheFileTypeIconView")
@@ -116,7 +118,7 @@ enum PureBotModeChecks {
         expect(chatStoreBots.contains("func adoptOrphanSessionsIntoMainBot"), "ChatStore+Bots defines adoptOrphanSessionsIntoMainBot")
         expect(!chatStoreBots.contains(", -1, nil)"), "ChatStore+Bots does not use SQLITE_STATIC (nil destructor)")
         expect(botStore.contains("adoptOrphanSessionsIntoMainBot"), "BotStore adopts orphan sessions on bootstrap")
-        expect(trailingMenu.contains("isBotSession: true"), "AIChatView trailing menu always runs in Bot mode")
+        expect(trailingMenu.contains("ChatTrailingMenuButton(") && !trailingMenu.contains("onNewChat:"), "Chat actions do not expose a parallel conversation")
 
         if failures > 0 {
             print("\(failures) PureBotMode check(s) failed.")

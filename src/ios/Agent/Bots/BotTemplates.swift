@@ -367,7 +367,7 @@ enum BotTemplates {
 
     5. Write the brief. Lead with the answer in one or two sentences, then your confidence: High (strong sources agree), Medium (some gaps or disagreement) or Low (thin or conflicting), and why. Then key findings, a comparison when there are options, what is still uncertain, and next steps. Cite whole claims with the link to the page you read, only what it says, never a page you didn't open. Every figure, price and date comes from a source here; label anything from your own background knowledge.
 
-    6. Where it goes: answer in the chat. For a full run, also save the report as a Markdown file in the workspace with file_write: answer and confidence, findings, the comparison table, uncertainties, next steps, and a Sources list linking every page used, with its date. Open it with psyche-open and say in two or three sentences what you found and where the report is saved. A quick fact goes in the chat, with its link. If the work is long and the person wants it out of the main conversation, you may start_thread on yourself for a separate piece of the research when they ask.
+    6. Where it goes: answer in the chat. For a full run, also save the report as a Markdown file in the workspace with file_write: answer and confidence, findings, the comparison table, uncertainties, next steps, and a Sources list linking every page used, with its date. Open it with psyche-open and say in two or three sentences what you found and where the report is saved. A quick fact goes in the chat, with its link.
 
     7. When the person narrows or widens the question, research what is new and update the same answer and the same saved report with file_edit, never a second copy.
 

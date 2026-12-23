@@ -157,6 +157,7 @@ extension ChatStore {
         // so the indicator survives session reload / app restart. NULL = no error.
         // Not synced via iCloud (errors are device-local; absent from the CKRecord).
         addColumnIfMissing(table: "messages", column: "error_info", definition: "TEXT")
+        exec("CREATE INDEX IF NOT EXISTS idx_messages_errors_recent ON messages(created_at DESC) WHERE error_info IS NOT NULL AND TRIM(error_info) != ''")
         // [T-ios-listsessions-part-flags] Device-local bitmask of which
         // ContentPart types a row's parts_json contains — bit0=hasText,
         // bit1=hasToolUse. Lets listSessions() replace 4 un-indexable

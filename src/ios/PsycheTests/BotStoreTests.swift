@@ -107,11 +107,11 @@ final class BotStoreTests: XCTestCase {
         XCTAssertNil(regularSessionAfterDelete)
 
         // Remove-only keeps the session but unbinds it from the Bot.
-        let pinnedSegment = await store.createBotSegment(
+        guard let pinnedSegment = await store.createBotSegment(
             botId: pinned.id,
             modelId: "model",
             title: "Pinned"
-        )
+        ) else { return XCTFail("Failed to persist Bot segment") }
         await store.deleteBot(pinned.id, deleteSessions: false)
         let pinnedAfterDelete = await store.getBot(pinned.id)
         XCTAssertNil(pinnedAfterDelete)
@@ -126,7 +126,7 @@ final class BotStoreTests: XCTestCase {
         let botId = "bot-segments"
         await store.upsertBot(makeBot(id: botId, name: "Segments"))
 
-        let part1 = await store.createBotSegment(botId: botId, modelId: "model", title: "Segments")
+        guard let part1 = await store.createBotSegment(botId: botId, modelId: "model", title: "Segments") else { return XCTFail("Failed to persist Bot segment") }
         XCTAssertEqual(part1.effectiveSegmentIndex, 1)
         XCTAssertEqual(part1.botId, botId)
         XCTAssertFalse(part1.isArchivedBotSegment)
@@ -134,7 +134,7 @@ final class BotStoreTests: XCTestCase {
         let botAfterPart1 = await store.getBot(botId)
         XCTAssertEqual(botAfterPart1?.activeSessionId, part1.id)
 
-        let part2 = await store.createBotSegment(botId: botId, modelId: "model", title: "Segments")
+        guard let part2 = await store.createBotSegment(botId: botId, modelId: "model", title: "Segments") else { return XCTFail("Failed to persist Bot segment") }
         XCTAssertEqual(part2.effectiveSegmentIndex, 2)
         XCTAssertEqual(part2.botId, botId)
         XCTAssertFalse(part2.isArchivedBotSegment)
@@ -158,34 +158,34 @@ final class BotStoreTests: XCTestCase {
         let botId = "bot-ensure"
         await store.upsertBot(makeBot(id: botId, name: "Ensure"))
 
-        let part1 = await store.ensureActiveSession(
+        guard let part1 = await store.ensureActiveSession(
             forBot: botId,
             defaultModelId: "model",
             title: "Ensure"
-        )
+        ) else { return XCTFail("Failed to persist Bot segment") }
         XCTAssertEqual(part1.effectiveSegmentIndex, 1)
         XCTAssertFalse(part1.isArchivedBotSegment)
 
         // Point at a session id that does not exist: the open Part 1 wins and
         // the Bot's pointer is repaired to it.
         await store.updateBotActiveSession(botId: botId, sessionId: "missing-session")
-        let repairedDangling = await store.ensureActiveSession(
+        guard let repairedDangling = await store.ensureActiveSession(
             forBot: botId,
             defaultModelId: "model",
             title: "Ensure"
-        )
+        ) else { return XCTFail("Failed to persist Bot segment") }
         XCTAssertEqual(repairedDangling.id, part1.id)
         let botAfterDanglingRepair = await store.getBot(botId)
         XCTAssertEqual(botAfterDanglingRepair?.activeSessionId, part1.id)
 
         // Point at the now-archived Part 1: the open Part 2 wins.
-        let part2 = await store.createBotSegment(botId: botId, modelId: "model", title: "Ensure")
+        guard let part2 = await store.createBotSegment(botId: botId, modelId: "model", title: "Ensure") else { return XCTFail("Failed to persist Bot segment") }
         await store.updateBotActiveSession(botId: botId, sessionId: part1.id)
-        let repairedArchived = await store.ensureActiveSession(
+        guard let repairedArchived = await store.ensureActiveSession(
             forBot: botId,
             defaultModelId: "model",
             title: "Ensure"
-        )
+        ) else { return XCTFail("Failed to persist Bot segment") }
         XCTAssertEqual(repairedArchived.id, part2.id)
         let botAfterArchivedRepair = await store.getBot(botId)
         XCTAssertEqual(botAfterArchivedRepair?.activeSessionId, part2.id)
@@ -194,11 +194,11 @@ final class BotStoreTests: XCTestCase {
         let emptyBotId = "bot-ensure-empty"
         await store.upsertBot(makeBot(id: emptyBotId, name: "Empty"))
         await store.updateBotActiveSession(botId: emptyBotId, sessionId: "also-missing")
-        let created = await store.ensureActiveSession(
+        guard let created = await store.ensureActiveSession(
             forBot: emptyBotId,
             defaultModelId: "model",
             title: "Empty"
-        )
+        ) else { return XCTFail("Failed to persist Bot segment") }
         XCTAssertEqual(created.effectiveSegmentIndex, 1)
         XCTAssertFalse(created.isArchivedBotSegment)
         let emptyBot = await store.getBot(emptyBotId)

@@ -56,7 +56,16 @@ enum BackupBotRecordChecks {
             ),
             activeSessionId: "seg-2",
             createdAt: created,
-            updatedAt: updated
+            updatedAt: updated,
+            approvalMode: .custom,
+            autoApproveRules: .init(ownFileReads: false, readOnlyShell: true, webSearch: false),
+            alwaysAllow: ["read_file"],
+            toolsOff: ["shell"],
+            pausedAt: updated,
+            title: "Analyst",
+            description: "Research only",
+            playbooks: ["Review"],
+            maxThreads: 3
         )
 
         do {
@@ -73,6 +82,19 @@ enum BackupBotRecordChecks {
             let sparseRec = try decoder.decode(BackupBotRecord.self, from: sparse)
             expect(sparseRec.id == "bot-sparse", "sparse id decodes")
             expect(sparseRec.name == "Bot", "missing name defaults")
+            expect(sparseRec.makeProfile().approvalMode == .ask, "legacy import on a new device asks")
+            var legacy = sparseRec
+            legacy.id = bot.id
+            let merged = legacy.makeProfile(preserving: bot)
+            expect(merged.approvalMode == .custom && merged.toolsOff == bot.toolsOff &&
+                   merged.pausedAt == updated && merged.toolPolicy == bot.toolPolicy &&
+                   merged.autoApproveRules == bot.autoApproveRules && merged.isPrivate,
+                   "legacy import preserves local restrictions")
+            var unpaused = bot
+            unpaused.pausedAt = nil
+            unpaused.maxThreads = nil
+            let resumed = try decoder.decode(BackupBotRecord.self, from: encoder.encode(BackupBotRecord(unpaused)))
+            expect(resumed.makeProfile(preserving: bot) == unpaused, "explicit resume clears optional limits")
             expect(sparseRec.executionTarget == .localIOS, "missing executionTarget defaults to localIOS")
             expect(sparseRec.toolPolicy == .default, "missing toolPolicy defaults")
             expect(!sparseRec.makeProfile().isMain, "sparse non-main id is not main")

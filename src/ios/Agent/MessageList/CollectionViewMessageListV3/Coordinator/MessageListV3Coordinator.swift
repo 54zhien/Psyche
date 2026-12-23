@@ -98,6 +98,7 @@ extension CollectionViewMessageListV3 {
 
         // === Snapshot State ===
         var previousSnapshotIds: [MessageListItem] = []
+        var bubbleGroups: [UUID: BubbleNeighbors] = [:]
 
         /// [T-ios-first-block-footer-gap] Per-message block count as of the last
         /// applied snapshot, used to detect the 0 -> >=1 edge that collapses the

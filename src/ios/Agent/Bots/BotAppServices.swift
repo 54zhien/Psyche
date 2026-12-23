@@ -94,6 +94,9 @@ final class BotAppServices {
         }
         let runtime = BotRuntimeRegistry.shared.runtime(for: profile.executionTarget)
             ?? LocalSwiftBotRuntime.shared
+        // A routine launched by the current turn cannot wait behind itself.
+        // The engine persists busy retries and resumes them on a later tick.
+        guard !runtime.isRunning(sessionId: session.id) else { throw BotRoutineFireError.busy }
         let stream = runtime.sendTurn(BotTurnRequest(
             botId: botId,
             sessionId: session.id,

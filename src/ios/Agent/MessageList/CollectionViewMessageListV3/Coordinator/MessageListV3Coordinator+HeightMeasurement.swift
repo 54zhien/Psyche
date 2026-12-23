@@ -181,54 +181,9 @@ extension CollectionViewMessageListV3.Coordinator {
             )
             let textH = ceil(bounds.height)
             // [T-ios-decel-inv-estimate-calibration → superseded] There used to
-            // be a CJK-gated flat +7 here, calibrated from CJK samples that
-            // measured +6.3–7.0 taller than this estimate and attributed to
-            // "SwiftUI Text gives PingFang-fallback lines a taller box". The
-            // row-chrome measurement below shows that reading was wrong: those
-            // bubbles were short by the script-independent row constant, and
-            // gating the correction on CJK is precisely what left Latin bubbles
-            // 7pt short. Superseded by `rowChrome`, applied unconditionally.
-            //
-            // [T-ios-user-bubble-row-chrome] The row wrapper costs a CONSTANT
-            // 7pt that this estimator never accounted for, so a Latin user
-            // bubble was seeded 7pt SHORT — the harmful direction (the cell
-            // lays out short, so SwiftUI Text truncates / the layout
-            // under-reserves, and the correction on re-measure is the blank
-            // strip around the message the user reported).
-            //
-            // Measured on device (iPhone 11), estimate vs the height the cell
-            // actually needs, via [BottomGapDiag][user-bubble-estimate] paired
-            // with [BottomGapDiag][seed-drift]:
-            //
-            //   Latin   18ch  1 line : est   42.0 → cell   49.0  (-7.0)
-            //   Latin  500ch 20 lines: est  439.0 → cell  445.5  (-6.5)
-            //   Latin 1135ch 49 lines: est 1065.0 → cell 1072.0  (-7.0)
-            //
-            // CONSTANT, not per-line. A throwaway probe isolated where it comes
-            // from: boundingRect == UILabel (engineDelta +0.0) and the isolated
-            // SwiftUI bubble == textH + 20 exactly (chromeMiss +0.0), while the
-            // REAL ChatMessageRow measured textH + 20 + 7 (rowVsEst +7.0). The
-            // text engine and the bubble padding were already correct; the miss
-            // is entirely the row structure around them.
-            //
-            // This also explains — and replaces — the old "CJK correction". That
-            // was a flat +7 gated on CJK presence, calibrated from a handful of
-            // CJK samples that landed +7 taller than the estimate. It was never
-            // about the script: those bubbles were short by the SAME row chrome
-            // every bubble is short by, and gating it on CJK is exactly why
-            // Latin bubbles kept the -7 and produced this report. Proven by
-            // adding the row constant while the CJK term was still in: a CJK
-            // bubble then over-reserved by precisely 7pt
-            // (est 870 → cell 863, `dir=RESERVED-TOO-MUCH`), i.e. the two terms
-            // were double-counting one 7pt. So the CJK special case is dropped
-            // and the correction becomes unconditional.
-            //
-            // Why the report says "long messages": the shortfall is the same 7pt
-            // at every length, but on a screen-filling bubble the re-measure
-            // relayouts a full-height row (visible blank strip), while on a 42pt
-            // bubble it is absorbed silently.
-            let rowChrome: CGFloat = 7
-            // bubble vertical padding (10*2) + row chrome + attachment block + 1pt safety.
+            // User rows reserve one point above and below. One point of
+            // pixel rounding is already included in the measurement below.
+            let rowChrome: CGFloat = 1
             let total = textH + 2 * UserMessageBubbleMetrics.verticalPadding + rowChrome + attachH + 1
             cache[key] = total
             #if DEBUG

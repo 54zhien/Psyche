@@ -492,6 +492,30 @@ extension CollectionViewMessageListV3.Coordinator {
             // duplicate row instead of a crash.
             newItems = Self.uniqueItems(newItems, caller: caller)
 
+            var groups: [UUID: BubbleNeighbors] = [:]
+            var joinedAfter: Set<Int> = []
+            var prior: UUID?
+            for (i, item) in newItems.enumerated() {
+                guard case .wholeMessage(let id) = item,
+                      let idx = messageIndex[id], messages.indices.contains(idx),
+                      messages[idx].role == .user, messages[idx].agentCallback == nil,
+                      messages[idx].botHandoffEnvelope == nil, !messages[idx].isCompactedHistory,
+                      messages[idx].attachments.isEmpty, messages[idx].inputAttachments.isEmpty else {
+                    prior = nil
+                    continue
+                }
+                if let prior {
+                    groups[prior, default: BubbleNeighbors()].below = true
+                    groups[id, default: BubbleNeighbors()].above = true
+                    joinedAfter.insert(i - 1)
+                }
+                prior = id
+            }
+            let changedBubbles = Set(groups.keys).union(bubbleGroups.keys).compactMap { id -> MessageListItem? in
+                groups[id] != bubbleGroups[id] ? .wholeMessage(id) : nil
+            }
+            bubbleGroups = groups
+
             // Remap height cache + set accurate estimates for ALL item types
             if let layout = viewController?.messageListLayout {
                 #if DEBUG
@@ -619,7 +643,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // height known now is outgrown by the next chunk, and precalc is
                 // only rewritten when a snapshot applies.
                 let growingIds = Self.liveAssistantMessageIds(messages: messages, isProcessing: vm.isProcessing)
-                layout.resetTurnSpacingAfterIndices()
+                layout.resetTurnSpacingAfterIndices(joinedAfter: joinedAfter)
                 for (i, item) in newItems.enumerated() {
                     // [T-ios-scroll-decel-height-drift] Register the stable
                     // content key for this index so a later self-size writes the
@@ -1053,9 +1077,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 // [T-fold-tool-notes] Same items, but a run's count or time may
                 // have changed under its row. Group rows have a fixed height,
                 // so a plain reconfigure is enough — no height invalidation.
-                if !changedToolGroupItems.isEmpty, let ds = dataSource {
+                if !changedToolGroupItems.isEmpty || !changedBubbles.isEmpty, let ds = dataSource {
                     var snap = ds.snapshot()
-                    snap.reconfigureItems(changedToolGroupItems.filter { snap.indexOfItem($0) != nil })
+                    snap.reconfigureItems((changedToolGroupItems + changedBubbles).filter { snap.indexOfItem($0) != nil })
                     changedToolGroupItems = []
                     ds.apply(snap, animatingDifferences: false)
                 }
@@ -1145,7 +1169,7 @@ extension CollectionViewMessageListV3.Coordinator {
             snapshot.appendSections([.main])
             snapshot.appendItems(newItems, toSection: .main)
             // [T-fold-tool-notes] Rows kept across this apply whose run changed.
-            let regroupedRows = changedToolGroupItems.filter { oldSet.contains($0) && snapshot.indexOfItem($0) != nil }
+            let regroupedRows = (changedToolGroupItems + changedBubbles).filter { oldSet.contains($0) && snapshot.indexOfItem($0) != nil }
             if !regroupedRows.isEmpty { snapshot.reconfigureItems(regroupedRows) }
             changedToolGroupItems = []
             // Suppress contentOffsetAdjustment during snapshot application so that

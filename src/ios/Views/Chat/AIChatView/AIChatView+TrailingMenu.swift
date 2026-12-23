@@ -35,18 +35,11 @@ extension AIChatView {
     /// `body` pushed it past the timeout).
     @ToolbarContentBuilder
     var chatInlineToolbar: some ToolbarContent {
-        let key = chatToolbarKey
         ToolbarItem(placement: .principal) {
-            EquatableByValue(key: key.navTitle) {
+            EquatableByValue(key: navTitleKey) {
                 chatNavPrincipalContent
             }
             .equatable()
-        }
-        if key.showsNovaNewChat {
-            ToolbarItem(placement: .topBarTrailing) {
-                ChatNovaNewChatButton(activeBotId: key.activeBotId,
-                                      fallback: { requestNewChatFromMenu() })
-            }
         }
         ToolbarItem(placement: .topBarTrailing) {
             trailingMenu
@@ -83,8 +76,6 @@ extension AIChatView {
             showUltrafast: activeModelSupportsUltrafast,
             keepAwakeEnabled: keepAwakeThisChat,
             screenSaverNowEnabled: screenSaverNowThisChat,
-            isBotSession: true,
-            onNewChat: { requestNewChatFromMenu() },
             // [T-chat-menu-compact-entry] Same effect as the /compact slash
             // command (AIChatViewModel+SlashCommands case "compact").
             onCompact: { vm.compactAll() },
@@ -183,29 +174,6 @@ extension AIChatView {
             initialSelection: ChatShareCells.roundSelection(unit: unit, in: startsFolded ? folded : cells),
             title: (title?.isEmpty == false ? title : nil) ?? AppLocalized("New Chat"),
             vm: vm)
-    }
-
-    // MARK: - New Chat (menu entry)
-
-    /// [T-new-chat-menu-entry] "New Chat" from the "…" menu. Streaming sessions
-    /// get a confirm first (stopping the task is destructive); idle sessions go
-    /// straight to the shared `.newChatRequested` path, which replaces the
-    /// current chat with a fresh draft. Drafts aren't persisted until the first
-    /// message, so leaving an empty/draft session this way leaves no residue,
-    /// and a double-tap just re-mints the draft instead of creating two rows.
-    func requestNewChatFromMenu() {
-        // Bot sessions show "New Side Thread": create a parallel thread under
-        // the owning Bot. Plain chats keep the regular New Chat route.
-        let sessionBotId = vm.sessionId.flatMap { ChatStore.shared.getSession($0)?.botId }
-        if let botId = vm.activeBotId ?? sessionBotId, BotStore.shared.bot(id: botId) != nil {
-            NotificationCenter.default.post(
-                name: .createBotSideThread,
-                object: nil,
-                userInfo: ["botId": botId]
-            )
-        } else {
-            openNewChat()
-        }
     }
 
     func openNewChat() {

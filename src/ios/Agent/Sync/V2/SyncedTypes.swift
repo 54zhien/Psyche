@@ -27,6 +27,10 @@ struct SyncedSession: Syncable {
     // normal session titled "Agent · …" — accepted build-skew.
     var parentSessionId: String?
     var parentToolUseId: String?
+    var botId: String? = nil
+    var source: String? = nil
+    var segmentIndex: Int? = nil
+    var isArchivedSegment: Int? = nil
 
     static let syncMetadata: SyncTypeMetadata<SyncedSession> = {
         typealias F = FieldDescriptor<SyncedSession>
@@ -50,6 +54,10 @@ struct SyncedSession: Syncable {
                 F.optionalString("folderId", \SyncedSession.folderId),
                 F.optionalString("parentSessionId", \SyncedSession.parentSessionId),
                 F.optionalString("parentToolUseId", \SyncedSession.parentToolUseId),
+                F.optionalString("botId", \SyncedSession.botId),
+                F.optionalString("source", \SyncedSession.source),
+                F.optionalInt("segmentIndex", \SyncedSession.segmentIndex),
+                F.optionalInt("isArchivedSegment", \SyncedSession.isArchivedSegment),
             ],
             conflictPolicy: .lastWriteWinsByField(\SyncedSession.updatedAt),
             version: 1
@@ -69,7 +77,11 @@ struct SyncedSession: Syncable {
             pinnedAt: s.pinnedAt,
             folderId: s.folderId,
             parentSessionId: s.parentSessionId,
-            parentToolUseId: s.parentToolUseId
+            parentToolUseId: s.parentToolUseId,
+            botId: s.botId,
+            source: s.source,
+            segmentIndex: s.segmentIndex,
+            isArchivedSegment: s.isArchivedSegment.map { $0 ? 1 : 0 }
         )
     }
 }

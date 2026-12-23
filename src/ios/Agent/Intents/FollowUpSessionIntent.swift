@@ -95,24 +95,15 @@ struct FollowUpSessionIntent: AppIntent {
             }
         }
 
-        // Add file attachments if provided
-        logger.info("📎 FollowUp files param: \(files == nil ? "nil" : "\(files!.count) files")")
-        if let intentFiles = files {
-            for (i, file) in intentFiles.enumerated() {
-                let name = SendPromptIntent.resolvedFileName(for: file)
-                let dataSize = file.data.count
-                logger.info("📎 FollowUp file[\(i)]: name=\(name) dataSize=\(dataSize) type=\(file.type?.identifier ?? "nil")")
-                vm.addDataAttachment(data: file.data, fileName: name)
-            }
+        let submitOutcome = vm.submitProgrammaticPrompt(
+            prompt, origin: .shortcut, silent: true,
+            attachmentFiles: (files ?? []).map { ($0.data, SendPromptIntent.resolvedFileName(for: $0)) }
+        )
+        if case .rejected(let reason) = submitOutcome {
+            throw NSError(domain: "Psyche.Shortcut", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: AppLocalized("Psyche could not accept the prompt (\(reason)).")
+            ])
         }
-        logger.info("📎 FollowUp vm.attachments after add: \(vm.attachments.count)")
-
-        // [T-programmatic-prompt-no-composer] Carry the prompt as an
-        // argument: this is the user's live session vm, and assigning
-        // `inputText` would overwrite (then clear) a draft they are in the
-        // middle of typing.
-        vm.send(overrideText: prompt)
-        logger.info("📎 FollowUp send() called, isProcessing=\(vm.isProcessing)")
 
         let sid = vm.sessionId ?? session.id
 

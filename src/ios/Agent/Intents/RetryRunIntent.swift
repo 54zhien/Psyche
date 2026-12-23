@@ -158,14 +158,10 @@ struct RetryRunIntent: AppIntent {
         // Convert intent files to InputAttachments for replacement (if provided)
         var replacementAttachments: [InputAttachment]? = nil
         if let intentFiles = files, !intentFiles.isEmpty {
-            // Stage files via the VM's cache, then detach them for retryFromMessage
-            let countBefore = vm.attachments.count
-            for file in intentFiles {
-                let name = SendPromptIntent.resolvedFileName(for: file)
-                vm.addDataAttachment(data: file.data, fileName: name)
-            }
-            replacementAttachments = Array(vm.attachments.dropFirst(countBefore))
-            vm.attachments.removeSubrange(countBefore...)
+            guard let items = vm.cacheSubmittedAttachments(files: intentFiles.map({
+                ($0.data, SendPromptIntent.resolvedFileName(for: $0))
+            })) else { throw CocoaError(.fileReadUnknown) }
+            replacementAttachments = items
         }
 
         // Retry from that message (replacement attachments override the original ones)

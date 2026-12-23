@@ -194,9 +194,10 @@ final class ComposerPullUpSheetController: NSObject, ObservableObject {
     private func startDisplayLink() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(tick))
-        // Smooth at 30, fluid on 120Hz ProMotion, preferring 60 so a short
-        // snap does not force the display to its highest refresh rate.
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
+        // Ask ProMotion displays for their full refresh rate during the short
+        // settle. This is a preference, so 60Hz displays and system power or
+        // thermal policy still select a supported rate.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }

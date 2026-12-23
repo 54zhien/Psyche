@@ -3,7 +3,7 @@ import UIKit
 
 /// Crisp visible hairline stroke and pure surface fills matching the outlined-capsule Settings design:
 /// - Light mode: pure white canvas (#FFFFFF) + pure white capsule surface (#FFFFFF) + 1pt crisp hairline stroke
-/// - Dark mode: pure black canvas (#000000) + elevated dark capsule surface (#181818) + 1pt crisp hairline stroke
+/// - Dark mode: pure black canvas (#000000) + elevated dark capsule surface (#1F1F1F) + 1pt crisp hairline stroke
 enum PsycheSettingsHairline {
     static let strokeColor = Color(
         uiColor: PsycheUIColors.dynamic(
@@ -26,7 +26,7 @@ enum PsycheSettingsHairline {
     static let cardFill = Color(
         uiColor: PsycheUIColors.dynamic(
             light: 0xFFFFFF,
-            dark: 0x181818
+            dark: 0x1F1F1F
         )
     )
 
@@ -99,8 +99,17 @@ struct PsycheSettingsNovaSection<Content: View>: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
+            let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
             VStack(spacing: 0) {
                 content()
+            }
+            .padding(.horizontal, PsycheSpacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(PsycheSettingsHairline.cardFill))
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
+                    .allowsHitTesting(false)
             }
 
             if let footer {
@@ -150,6 +159,7 @@ struct PsycheSettingsCapsuleGroup<Content: View>: View {
                     .padding(.top, PsycheSpacing.sm)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -176,15 +186,16 @@ extension View {
 }
 
 /// Delicate 0.5pt hairline divider inside a multi-row outlined capsule section.
-/// Pass `leadingInset: 54` when rows have leading monochrome icons, or `18` when rows are text-only.
+/// The default inset is 40pt when the current Settings page shows leading icons, and 0pt for text-first rows.
 struct PsycheSettingsNovaDivider: View {
-    var leadingInset: CGFloat = 0
+    var leadingInset: CGFloat? = nil
+    @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
 
     var body: some View {
         Rectangle()
             .fill(PsycheSettingsHairline.dividerColor)
             .frame(height: 0.5)
-            .padding(.leading, leadingInset)
+            .padding(.leading, leadingInset ?? (showsLeadingIcons ? 40 : 0))
             .accessibilityHidden(true)
     }
 }
@@ -434,7 +445,11 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
         HStack(spacing: 14) {
             if showsLeadingIcons, let leadingIcon {
                 leadingIcon
-                    .foregroundStyle(titleColor == PsycheColors.statusErrorText ? PsycheColors.statusErrorText : PsycheColors.iconPrimary)
+                    .foregroundStyle(
+                        titleColor == PsycheColors.statusErrorText
+                            ? PsycheColors.statusErrorText
+                            : (tint?.color ?? PsycheColors.iconPrimary)
+                    )
                     .frame(width: 26, height: 26, alignment: .center)
                     .accessibilityHidden(true)
             }

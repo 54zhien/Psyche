@@ -492,7 +492,7 @@ final class BotMemoryUpkeepService {
 
     private func maintain(bot: BotProfile, now: Date, today: String) async {
         let botId = bot.id
-        let allThreads = await ChatStore.shared.listBotThreads(botId: botId, includeArchived: false)
+        let allThreads = await ChatStore.shared.listBotSegments(botId: botId)
         let userThreads = allThreads.filter { Self.isUserFacingThread($0) && $0.lastMessage != nil }
 
         let botState = state.bots[botId] ?? BotMemoryUpkeepBotState()
@@ -1017,15 +1017,6 @@ final class BotMemoryUpkeepService {
     // MARK: - Helpers
 
     private static func isUserFacingThread(_ session: ChatSession) -> Bool {
-        if session.isChild || session.isArchivedBotSegment { return false }
-        if let source = session.source {
-            switch source {
-            case "scheduled", "room", "bot-self-thread":
-                return false
-            default:
-                break
-            }
-        }
-        return true
+        session.source == "bot" && !session.isChild && !session.isArchivedBotSegment
     }
 }

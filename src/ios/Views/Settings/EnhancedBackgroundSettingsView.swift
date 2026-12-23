@@ -5,11 +5,6 @@ struct EnhancedBackgroundSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var keepAlive = BackgroundKeepAliveManager.shared
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
-    // Owns the preview synthesizer and routes its audio-session intent through
-    // AudioSessionCoordinator (a SwiftUI struct can't be an AVSpeechSynthesizer
-    // delegate, so the lifecycle lives in this reference-type helper).
-    // [T-audio-session-preview]
-    @StateObject private var previewPlayer = SpeechPreviewPlayer()
     /// [T-settings-focus-highlight] Focus directives consumed once from the
     /// deep-link coordinator (parsing lives in DeepLinkCoordinator). Each row
     /// asks `DeepLinkCoordinator.shouldFocus(_:current:in:)` whether to show its
@@ -83,8 +78,118 @@ struct EnhancedBackgroundSettingsView: View {
                     .focusHighlight(shouldFocus("backgroundSpeakEnabled", current: keepAlive.backgroundSpeakEnabled), reduceMotion: reduceMotion)
             }
 
-            // MARK: - Speech Settings
+            PsycheSettingsNovaSection(footer: "Lets the agent keep working in the background and keeps the task Live Activity refreshing in real time. Uses coarse, low-accuracy location only as a background heartbeat — it does not track or store your precise location.") {
+                Toggle("Location Tracking", isOn: $keepAlive.locationTrackingEnabled)
+                    .tint(.green)
+                    .onChange(of: keepAlive.locationTrackingEnabled) { enabled in
+                        if enabled && keepAlive.locationAuthStatus == .notDetermined {
+                            keepAlive.requestLocationPermission()
+                        }
+                    }
+                    .settingsNovaControlRow()
+                    .focusHighlight(shouldFocus("locationTrackingEnabled", current: keepAlive.locationTrackingEnabled), reduceMotion: reduceMotion)
+            }
 
+            PsycheSettingsNovaSection("Status", footer: "How long the app can keep working after moving to the background. Without any keep-alive mechanism, iOS suspends apps after roughly 30 seconds; enabling Location Tracking (and granting location permission) or Background Speak extends this for the duration of a task.") {
+                // [T-keepalive-survival-tier] Shows the app's background
+                // SURVIVAL CAPABILITY tier, not whether a task is running:
+                // ~30s system grace by default, long-lived when the location
+                // heartbeat and/or background audio leg is enabled.
+                HStack {
+                    Text("Keep-Alive")
+                    Spacer()
+                    switch keepAlive.survivalTier {
+                    case .short:
+                        Text("Short-Lived (~30s)")
+                            .foregroundColor(.secondary)
+                    case .extended(let location, let audio):
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(PsycheColors.connectionReady)
+                                .frame(width: PsycheSpacing.sm, height: PsycheSpacing.sm)
+                                .accessibilityHidden(true)
+                            Text(extendedTierLabel(location: location, audio: audio))
+                                .foregroundColor(PsycheColors.connectionReady)
+                        }
+                    }
+                }
+                .settingsNovaControlRow()
+
+                PsycheSettingsNovaDivider()
+                HStack {
+                    Text("Location Permission")
+                    Spacer()
+                    Text(locationStatusText)
+                        .foregroundColor(locationStatusColor)
+                }
+                .settingsNovaControlRow()
+            }
+        }
+        .navigationTitle("Background & Awake")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // [T-settings-focus-highlight] One-shot consume of the parsed focus
+            // directives (parsing + decision live in DeepLinkCoordinator). Held
+            // locally so a later plain navigation doesn't re-arm the borders.
+            let consumed = deepLink.consumeFocus()
+            if !consumed.isEmpty { focus = consumed }
+            // [T-ios-scene-create-watchdog-corelocation] This screen shows the
+            // location-permission row, and the status is no longer read in the
+            // manager's init (that IPC is what tripped the scene-create
+            // watchdog). Refresh it here so the row is accurate even if this
+            // view is somehow reached before setup() ran, and so it reflects a
+            // permission the user changed in Settings.app while we were away.
+            keepAlive.refreshLocationAuthStatus()
+        }
+    }
+
+    // MARK: - Location Status
+
+    /// [T-keepalive-survival-tier] Label for the extended tier naming the
+    /// enabled keep-alive legs.
+    private func extendedTierLabel(location: Bool, audio: Bool) -> String {
+        switch (location, audio) {
+        case (true, true): return AppLocalized("Extended (Location + Audio)", comment: "Keep-alive tier")
+        case (true, false): return AppLocalized("Extended (Location)", comment: "Keep-alive tier")
+        default: return AppLocalized("Extended (Audio)", comment: "Keep-alive tier")
+        }
+    }
+
+    /// Localized location-permission status. These are consumed as
+    /// `Text(locationStatusText)` — a String variable, which selects SwiftUI's
+    /// VERBATIM initializer and performs no catalog lookup. So the localization
+    /// has to happen here via `String(localized:)`; returning bare literals kept
+    /// this row English in every language.
+    private var locationStatusText: String {
+        switch keepAlive.locationAuthStatus {
+        case .notDetermined: return AppLocalized("Not Requested", comment: "Location permission status")
+        case .restricted: return AppLocalized("Restricted", comment: "Location permission status")
+        case .denied: return AppLocalized("Denied", comment: "Location permission status")
+        case .authorizedWhenInUse: return AppLocalized("When In Use", comment: "Location permission status")
+        case .authorizedAlways: return AppLocalized("Always", comment: "Location permission status")
+        @unknown default: return AppLocalized("Unknown", comment: "Location permission status")
+        }
+    }
+
+    private var locationStatusColor: Color {
+        switch keepAlive.locationAuthStatus {
+        case .authorizedAlways: return PsycheColors.connectionReady
+        case .authorizedWhenInUse: return PsycheColors.statusWarningText
+        case .denied, .restricted: return PsycheColors.statusErrorText
+        default: return PsycheColors.textSecondary
+        }
+    }
+}
+
+/// Speech controls and voice selection, split into its own Settings destination
+/// while sharing the existing keep-alive preferences and preview audio lifecycle.
+struct VoiceSettingsView: View {
+    @ObservedObject private var keepAlive = BackgroundKeepAliveManager.shared
+    // [T-audio-session-preview]
+    @StateObject private var previewPlayer = SpeechPreviewPlayer()
+
+    var body: some View {
+        PsycheSettingsScrollPage {
             PsycheSettingsNovaSection("Speech") {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -152,75 +257,10 @@ struct EnhancedBackgroundSettingsView: View {
                     previewSpeech()
                 }
             }
-
-            // MARK: - Other Settings
-
-            PsycheSettingsNovaSection(footer: "Lets the agent keep working in the background and keeps the task Live Activity refreshing in real time. Uses coarse, low-accuracy location only as a background heartbeat — it does not track or store your precise location.") {
-                Toggle("Location Tracking", isOn: $keepAlive.locationTrackingEnabled)
-                    .tint(.green)
-                    .onChange(of: keepAlive.locationTrackingEnabled) { enabled in
-                        if enabled && keepAlive.locationAuthStatus == .notDetermined {
-                            keepAlive.requestLocationPermission()
-                        }
-                    }
-                    .settingsNovaControlRow()
-                    .focusHighlight(shouldFocus("locationTrackingEnabled", current: keepAlive.locationTrackingEnabled), reduceMotion: reduceMotion)
-            }
-
-            PsycheSettingsNovaSection("Status", footer: "How long the app can keep working after moving to the background. Without any keep-alive mechanism, iOS suspends apps after roughly 30 seconds; enabling Location Tracking (and granting location permission) or Background Speak extends this for the duration of a task.") {
-                // [T-keepalive-survival-tier] Shows the app's background
-                // SURVIVAL CAPABILITY tier, not whether a task is running:
-                // ~30s system grace by default, long-lived when the location
-                // heartbeat and/or background audio leg is enabled.
-                HStack {
-                    Text("Keep-Alive")
-                    Spacer()
-                    switch keepAlive.survivalTier {
-                    case .short:
-                        Text("Short-Lived (~30s)")
-                            .foregroundColor(.secondary)
-                    case .extended(let location, let audio):
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(PsycheColors.connectionReady)
-                                .frame(width: PsycheSpacing.sm, height: PsycheSpacing.sm)
-                                .accessibilityHidden(true)
-                            Text(extendedTierLabel(location: location, audio: audio))
-                                .foregroundColor(PsycheColors.connectionReady)
-                        }
-                    }
-                }
-                .settingsNovaControlRow()
-
-                PsycheSettingsNovaDivider()
-                HStack {
-                    Text("Location Permission")
-                    Spacer()
-                    Text(locationStatusText)
-                        .foregroundColor(locationStatusColor)
-                }
-                .settingsNovaControlRow()
-            }
         }
-        .navigationTitle("Background & Awake")
+        .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            // [T-settings-focus-highlight] One-shot consume of the parsed focus
-            // directives (parsing + decision live in DeepLinkCoordinator). Held
-            // locally so a later plain navigation doesn't re-arm the borders.
-            let consumed = deepLink.consumeFocus()
-            if !consumed.isEmpty { focus = consumed }
-            // [T-ios-scene-create-watchdog-corelocation] This screen shows the
-            // location-permission row, and the status is no longer read in the
-            // manager's init (that IPC is what tripped the scene-create
-            // watchdog). Refresh it here so the row is accurate even if this
-            // view is somehow reached before setup() ran, and so it reflects a
-            // permission the user changed in Settings.app while we were away.
-            keepAlive.refreshLocationAuthStatus()
-        }
     }
-
-    // MARK: - Voice Picker
 
     @ViewBuilder
     private func voicePicker(label: String, language: String, selection: Binding<String>) -> some View {
@@ -245,8 +285,6 @@ struct EnhancedBackgroundSettingsView: View {
     }
 
     private func voiceDisplayName(_ voice: AVSpeechSynthesisVoice) -> String {
-        // Same verbatim-Text caveat as locationStatusText: this is interpolated
-        // into a String, so localize here rather than relying on Text lookup.
         let quality: String
         switch voice.quality {
         case .enhanced: quality = AppLocalized("Enhanced", comment: "Speech voice quality")
@@ -257,13 +295,10 @@ struct EnhancedBackgroundSettingsView: View {
         return "\(voice.name)\(suffix)"
     }
 
-    // MARK: - Preview
-
     private func previewSpeech() {
         let text = keepAlive.speechVoiceZh.isEmpty && keepAlive.speechVoiceEn.isEmpty
             ? "Hello, this is a speech preview."
             : {
-                // If a Chinese voice is set but not English, preview in Chinese
                 if !keepAlive.speechVoiceZh.isEmpty && keepAlive.speechVoiceEn.isEmpty {
                     return "你好，这是语音预览。"
                 }
@@ -275,47 +310,7 @@ struct EnhancedBackgroundSettingsView: View {
         utterance.rate = keepAlive.speechRate
         utterance.pitchMultiplier = keepAlive.speechPitch
         utterance.volume = keepAlive.speechVolume
-        // Audio-session intent is declared through AudioSessionCoordinator inside
-        // the player (begin on speak, end on didFinish/didCancel), matching the
-        // real read-replies path instead of poking AVAudioSession directly.
         previewPlayer.speak(utterance)
-    }
-
-    // MARK: - Location Status
-
-    /// [T-keepalive-survival-tier] Label for the extended tier naming the
-    /// enabled keep-alive legs.
-    private func extendedTierLabel(location: Bool, audio: Bool) -> String {
-        switch (location, audio) {
-        case (true, true): return AppLocalized("Extended (Location + Audio)", comment: "Keep-alive tier")
-        case (true, false): return AppLocalized("Extended (Location)", comment: "Keep-alive tier")
-        default: return AppLocalized("Extended (Audio)", comment: "Keep-alive tier")
-        }
-    }
-
-    /// Localized location-permission status. These are consumed as
-    /// `Text(locationStatusText)` — a String variable, which selects SwiftUI's
-    /// VERBATIM initializer and performs no catalog lookup. So the localization
-    /// has to happen here via `String(localized:)`; returning bare literals kept
-    /// this row English in every language.
-    private var locationStatusText: String {
-        switch keepAlive.locationAuthStatus {
-        case .notDetermined: return AppLocalized("Not Requested", comment: "Location permission status")
-        case .restricted: return AppLocalized("Restricted", comment: "Location permission status")
-        case .denied: return AppLocalized("Denied", comment: "Location permission status")
-        case .authorizedWhenInUse: return AppLocalized("When In Use", comment: "Location permission status")
-        case .authorizedAlways: return AppLocalized("Always", comment: "Location permission status")
-        @unknown default: return AppLocalized("Unknown", comment: "Location permission status")
-        }
-    }
-
-    private var locationStatusColor: Color {
-        switch keepAlive.locationAuthStatus {
-        case .authorizedAlways: return PsycheColors.connectionReady
-        case .authorizedWhenInUse: return PsycheColors.statusWarningText
-        case .denied, .restricted: return PsycheColors.statusErrorText
-        default: return PsycheColors.textSecondary
-        }
     }
 }
 

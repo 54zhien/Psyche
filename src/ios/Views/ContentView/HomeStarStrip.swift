@@ -118,7 +118,12 @@ private struct HomeStarMainAvatar: View {
     let size: CGFloat
 
     var body: some View {
-        BotAvatarView(name: bot.name, size: size)
+        BloubAvatar(
+            name: bot.name,
+            size: size,
+            ringColor: PsycheColors.bgCanvas,
+            ringWidth: HomeDockMetrics.avatarRingWidth(for: size)
+        )
             .overlay(alignment: .bottomTrailing) {
                 HomeStarBadge()
             }
@@ -137,13 +142,10 @@ private struct HomeStarBadge: View {
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(PsycheColors.bgElevatedPrimary)
-            Circle()
-                .strokeBorder(PsycheColors.borderDefault, lineWidth: 1)
-                .allowsHitTesting(false)
-            PsycheIconView(.starFilled, size: size * 0.55)
-                .foregroundStyle(PsycheColors.iconPrimary)
+            PsycheIconView(.starFilled, size: size * 0.72)
+                .foregroundStyle(PsycheColors.bgCanvas)
+            PsycheIconView(.starFilled, size: size * 0.52)
+                .foregroundStyle(.yellow)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -217,11 +219,11 @@ struct HomeRoomAvatarView: View {
     }
 
     private func memberAvatar(_ bot: BotProfile, avatarSize: CGFloat) -> some View {
-        BotAvatarView(
+        BloubAvatar(
             name: bot.name,
             size: avatarSize,
             ringColor: PsycheColors.bgCanvas,
-            ringWidth: max(1.5, size * 0.022)
+            ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize)
         )
     }
 

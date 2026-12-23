@@ -411,7 +411,6 @@ final class BotHandoffCoordinator: ObservableObject {
         let consult: Bool
         let rework: Bool
         let reply: BotHandoffReply
-        let threadMode: String
         let doneWhen: String?
         let title: String?
         let reason: String?
@@ -427,7 +426,6 @@ final class BotHandoffCoordinator: ObservableObject {
             consult: Bool = false,
             rework: Bool = false,
             reply: BotHandoffReply = .resume,
-            threadMode: String = "standing",
             doneWhen: String? = nil,
             title: String? = nil,
             reason: String? = nil,
@@ -442,7 +440,6 @@ final class BotHandoffCoordinator: ObservableObject {
             self.consult = consult
             self.rework = rework
             self.reply = reply
-            self.threadMode = threadMode
             self.doneWhen = doneWhen
             self.title = title
             self.reason = reason
@@ -588,67 +585,26 @@ final class BotHandoffCoordinator: ObservableObject {
             ? .consult
             : (req.reply == .none ? .notify : .work)
         let fanOutId: String? = resolvedTargets.count > 1 ? UUID().uuidString : nil
-        let normalizedThreadMode = req.threadMode.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lowerThreadMode = normalizedThreadMode.lowercased()
-
-        enum PlannedTargetThread {
-            case existing(threadId: String, destinationKind: BotHandoffDestinationKind)
-            case createSideThread(title: String)
-        }
-
-        var planned: [(
-            target: BotProfile,
-            decision: BotHandoffEnqueueDecision,
-            threadPlan: PlannedTargetThread
-        )] = []
-
+        var planned: [(target: BotProfile, decision: BotHandoffEnqueueDecision)] = []
         for (targetProfile, targetMember) in resolvedTargets {
-            let candidateThreadId: String
-            let destinationKind: BotHandoffDestinationKind
-            let threadPlan: PlannedTargetThread
-
-            if lowerThreadMode == "new" {
-                candidateThreadId = UUID().uuidString
-                destinationKind = .workThread
-                let sideTitle = req.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? req.title!
-                    : "Handoff from \(req.requesterBot.name)"
-                threadPlan = .createSideThread(title: sideTitle)
-            } else if lowerThreadMode.isEmpty || lowerThreadMode == "standing" || lowerThreadMode == "main" {
-                guard let mainSession = await BotStore.shared.openOrCreateActiveSession(for: targetProfile.id) else {
-                    return .error("Could not open conversation for @\(targetProfile.name).")
-                }
-                let runtime = BotRuntimeRegistry.shared.runtime(for: targetProfile.executionTarget)
-                    ?? LocalSwiftBotRuntime.shared
-                if runtime.isRunning(sessionId: mainSession.id) {
-                    candidateThreadId = UUID().uuidString
-                    destinationKind = .workThread
-                    let sideTitle = req.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                        ? req.title!
-                        : "Handoff from \(req.requesterBot.name)"
-                    threadPlan = .createSideThread(title: sideTitle)
-                } else {
-                    candidateThreadId = mainSession.id
-                    destinationKind = .standingThread
-                    threadPlan = .existing(threadId: mainSession.id, destinationKind: .standingThread)
-                }
-            } else {
-                let threads = await BotStore.shared.listThreads(for: targetProfile.id, includeArchived: false)
-                guard threads.contains(where: { $0.id == normalizedThreadMode }) else {
-                    return .error("Open thread \"\(normalizedThreadMode)\" was not found for @\(targetProfile.name).")
-                }
-                let mainId = BotStore.shared.resolvedMainThreadId(for: targetProfile.id, segments: threads)
-                destinationKind = (normalizedThreadMode == mainId) ? .standingThread : .workThread
-                candidateThreadId = normalizedThreadMode
-                threadPlan = .existing(threadId: normalizedThreadMode, destinationKind: destinationKind)
+            guard !BotPausePolicy.isPaused(targetProfile) else {
+                return .error("@\(targetProfile.name) is paused.")
             }
-
+            guard let mainSession = await BotStore.shared.openOrCreateActiveSession(for: targetProfile.id) else {
+                return .error("Could not open conversation for @\(targetProfile.name).")
+            }
+            let runtime = BotRuntimeRegistry.shared.runtime(for: targetProfile.executionTarget)
+                ?? LocalSwiftBotRuntime.shared
+            guard !runtime.isRunning(sessionId: mainSession.id),
+                  activeHandoffIdBySession[mainSession.id] == nil else {
+                return .error("@\(targetProfile.name) is busy. Retry after the current turn finishes.")
+            }
             let decision = BotHandoffLedger.admit(
                 parent: parentRecord,
                 requesterBot: selfMember,
                 targetBot: targetMember,
-                targetThreadId: candidateThreadId,
-                destinationKind: destinationKind,
+                targetThreadId: mainSession.id,
+                destinationKind: .standingThread,
                 roomId: nil,
                 brief: req.message,
                 mode: mode,
@@ -666,13 +622,13 @@ final class BotHandoffCoordinator: ObservableObject {
                 return .error(reason)
             case .admit(let rec):
                 existingRecords.append(rec)
-                planned.append((targetProfile, decision, threadPlan))
+                planned.append((targetProfile, decision))
             case .duplicate:
-                planned.append((targetProfile, decision, threadPlan))
+                planned.append((targetProfile, decision))
             }
         }
 
-        // 9. Materialize threads, persist records, update parent state, and dispatch.
+        // 9. Persist records, update parent state, and dispatch.
         var receipts: [CoordinateReceipt] = []
         var toDispatch: [(record: BotHandoffRecord, target: BotProfile)] = []
         var anyAwaited = false
@@ -691,23 +647,7 @@ final class BotHandoffCoordinator: ObservableObject {
                     duplicate: true,
                     status: existing.status.rawValue
                 ))
-            case .admit(var rec):
-                switch item.threadPlan {
-                case .existing(let threadId, let kind):
-                    rec.assigneeThreadId = threadId
-                    rec.destinationKind = kind
-                case .createSideThread(let title):
-                    guard let sideSession = await BotStore.shared.createSideThread(
-                        for: item.target.id,
-                        title: title,
-                        openedByBot: true
-                    ) else {
-                        return .error("Failed to create side thread for @\(item.target.name).")
-                    }
-                    rec.assigneeThreadId = sideSession.id
-                    rec.destinationKind = .workThread
-                }
-
+            case .admit(let rec):
                 await persistHandoff(rec)
                 if rec.reply == .resume {
                     anyAwaited = true

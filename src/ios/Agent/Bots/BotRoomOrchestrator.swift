@@ -288,6 +288,7 @@ final class BotRoomOrchestrator: ObservableObject {
         text: String,
         triggerResponders: Bool = true
     ) async -> (ok: Bool, message: String, messageId: String?) {
+        if BotPausePolicy.isPaused(fromBot) { return (false, "Bot is paused.", nil) }
         if fromBot.isPrivate {
             return (false, "Private Bots cannot post to group rooms.", nil)
         }
@@ -471,7 +472,7 @@ final class BotRoomOrchestrator: ObservableObject {
         fallbackTrigger: BotRoomMessage,
         enforcePostBudget: Bool = false
     ) async -> StepExecutionOutcome {
-        guard !bot.isPrivate else {
+        guard !bot.isPrivate, !BotPausePolicy.isPaused(bot) else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
         // A thread closed by a bot stays silent until a person or another bot
@@ -493,6 +494,7 @@ final class BotRoomOrchestrator: ObservableObject {
             botId: bot.id,
             level: room.turnLevel ?? "default"
         )
+        var preserveFailure = false
         await recordActivity(roomId: room.id, botId: bot.id, activity: .working)
         defer {
             releaseTurnLevel()
@@ -506,8 +508,12 @@ final class BotRoomOrchestrator: ObservableObject {
                     activeSpeakerByRoom.removeValue(forKey: room.id)
                 }
             }
-            Task { @MainActor [weak self] in
-                await self?.recordActivity(roomId: room.id, botId: bot.id, activity: .idle)
+            if !preserveFailure {
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeSpeakerByRoom[room.id] != bot.id,
+                          self.activityLog.of(roomId: room.id, botId: bot.id).activity == .working else { return }
+                    await self.recordActivity(roomId: room.id, botId: bot.id, activity: .idle)
+                }
             }
         }
 
@@ -664,7 +670,11 @@ final class BotRoomOrchestrator: ObservableObject {
         }
         timeoutTask?.cancel()
 
+        guard activeTurnTokens[room.id] == turnToken else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+        }
         if timeoutFlag.fired {
+            preserveFailure = true
             await recordActivity(
                 roomId: room.id,
                 botId: bot.id,
@@ -676,7 +686,9 @@ final class BotRoomOrchestrator: ObservableObject {
         if wasCancelled || Task.isCancelled {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
-        guard failureReason == nil else {
+        if let failureReason {
+            preserveFailure = true
+            await recordActivity(roomId: room.id, botId: bot.id, activity: .noSignal, note: failureReason)
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
 

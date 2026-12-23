@@ -59,7 +59,7 @@ struct MessageContextMenuPreview: View {
             // which starts at the cap and shrinks to the measured content.
             Text(shown)
                 .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
-                .foregroundStyle(isQueued ? PsycheColors.textSecondary : PsycheColors.textPrimary)
+                .foregroundStyle(isUserMessage ? Color.white : PsycheColors.textPrimary)
                 .multilineTextAlignment(.leading)
                 .padding(PsycheSpacing.lg)
                 .background(
@@ -128,28 +128,6 @@ extension EnvironmentValues {
     }
 }
 
-private struct UserBubbleSurface: ViewModifier {
-    let isQueued: Bool
-    @Environment(\.chatSnapshotRendering) private var snapshotRendering
-
-    func body(content: Content) -> some View {
-        let shape = chatBubbleShape
-        content
-            .background(shape.fill(isQueued ? Color.clear : PsycheColors.bgUserBubble))
-            .background {
-                if snapshotRendering && !isQueued {
-                    shape.fill(PsycheColors.bgCanvas)
-                }
-            }
-            .overlay {
-                if isQueued {
-                    shape.strokeBorder(PsycheColors.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                        .allowsHitTesting(false)
-                }
-            }
-    }
-}
-
 private struct PreviewContentSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
@@ -190,6 +168,7 @@ struct ChatMessageRow: View {
     var onRevertCompact: (() -> Void)?
     var browserPool: BrowserTabPool?
     var toolSnapshots: [ToolSnapshotItem] = []
+    var bubbleNeighbors = BubbleNeighbors()
     @State private var showUsage = false
     @State private var showCompactSummary = false
     /// [T-ios-delete-from-message] Confirmation gate for the suffix delete.
@@ -404,10 +383,10 @@ struct ChatMessageRow: View {
                     HStack(spacing: 6) {
                         SearchHighlightText(userDisplayText, key: searchKey())
                             .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
-                            .foregroundStyle(message.isQueued ? PsycheColors.textSecondary : PsycheColors.textPrimary)
+                            .foregroundStyle(.white)
                             .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                             .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
-                            .modifier(UserBubbleSurface(isQueued: message.isQueued))
+                            .modifier(UserBubbleSurface(isQueued: message.isQueued, neighbors: bubbleNeighbors))
 
                         if message.isQueued {
                             if let onWithdraw {
@@ -426,7 +405,7 @@ struct ChatMessageRow: View {
             .modifier(PsycheOpenURLHandler())
             .contentShape(Rectangle())
             // The hit area stays rectangular. The lift follows the bubble's shape.
-            .contentShape(.contextMenuPreview, chatBubbleShape)
+            .contentShape(.contextMenuPreview, bubbleNeighbors.shape(outgoing: true))
             .contextMenu {
                 Button {
                     UIPasteboard.general.string = message.content
@@ -490,7 +469,7 @@ struct ChatMessageRow: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, PsycheSpacing.xs)
+        .padding(.vertical, 1)
         // [T-ios-delete-from-message] Suffix deletion is irreversible and takes
         // the following replies with it, so it gets an explicit confirmation
         // rather than firing straight off the menu.
@@ -510,7 +489,7 @@ struct ChatMessageRow: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             // Assistant label
             HStack(spacing: PsycheSpacing.xsPlus) {
-                BotAvatarView(
+                BloubAvatar(
                     name: SoulStore.cachedMetadata.name.isEmpty ? "Psyche" : SoulStore.cachedMetadata.name,
                     size: 18
                 )

@@ -1244,6 +1244,20 @@ enum BotRoutineChecks {
         expectEqual(await reopened.routines(forBot: "bot_persist").count, 1, "routines(forBot:)")
         expectEqual(await reopened.routines(forRoom: "room_x").count, 0, "routines(forRoom:)")
 
+        guard let completed = runs.first else { return }
+        for status in [BotRoutineRunStatus.pending, .running, .paused, .needsAttention] {
+            var outstanding = completed
+            outstanding.id = "outstanding-\(status.rawValue)"
+            outstanding.status = status
+            outstanding.createdAt = base.addingTimeInterval(-3600)
+            try await reopened.recordRun(outstanding)
+        }
+        try await reopened.pruneRuns(keepPerRoutine: 0)
+        let remaining = await reopened.runs(routineId: created.id)
+        expectEqual(remaining.count, 4, "pruning preserves outstanding runs")
+        expectEqual((await reopened.activeRuns(status: .pending)).count, 1, "pending work remains discoverable")
+        expectEqual((await reopened.activeRuns(status: .running)).count, 1, "interrupted work remains recoverable")
+
         // Corrupt archive: store becomes read-only and refuses writes.
         let corruptDir = fixture.dir.appendingPathComponent("corrupt", isDirectory: true)
         try FileManager.default.createDirectory(at: corruptDir, withIntermediateDirectories: true)

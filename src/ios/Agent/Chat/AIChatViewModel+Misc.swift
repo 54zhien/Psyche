@@ -67,10 +67,11 @@ extension AIChatViewModel {
     ///   it. A programmatic caller passes its text here so the user's in-flight
     ///   draft is never read, written, or cleared.
     func enqueuePrompt(silent: Bool = false, deferUntilIdle: Bool = false,
-                       overrideText: String? = nil) {
+                       overrideText: String? = nil, submittedAttachments: [InputAttachment] = []) {
         let usingComposer = overrideText == nil
         let text = (overrideText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !attachments.isEmpty, isProcessing else { return }
+        let pendingAttachments = usingComposer ? attachments : submittedAttachments
+        guard !text.isEmpty || !pendingAttachments.isEmpty, isProcessing else { return }
         if !silent {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
@@ -81,12 +82,11 @@ extension AIChatViewModel {
         if !silent && !deferUntilIdle {
             supersedePendingUserAsk()
         }
-        let pendingAttachments = attachments
         // [T-paste-live-bubble-card] Same birth-time card plan as send(): the
         // queued bubble keeps the [Pasted#N] literal in its text and is born
         // with the chip-style cards; the drain writes the files to the
         // planned ids.
-        let pastePlanned = planPastedCards(for: text)
+        let pastePlanned = planPastedCards(for: text, fromComposer: usingComposer)
         var prompt = QueuedPrompt(text: text, attachments: pendingAttachments,
                                   pastePlan: pastePlanned.plan)
         prompt.deferUntilIdle = deferUntilIdle
@@ -101,13 +101,11 @@ extension AIChatViewModel {
         // Only the composer's own send empties the composer. A programmatic
         // prompt carried its text in `overrideText` and must leave the user's
         // draft exactly as they left it.
-        if usingComposer { inputText = "" }
-        attachments = []
+        if usingComposer {
+            inputText = ""
+            attachments = []
+        }
         logger.info("Enqueued prompt (\(text.count)ch, \(pendingAttachments.count) attachments), queue size=\(self.promptQueue.count)")
-        // [T-ios-queued-candidate-not-onscreen] Log the queued candidate text
-        // (prefix 100) + a queue/messages snapshot so we can later correlate a
-        // queued send against whether it ever rendered.
-        logger.info("📋[QueueDiag] ENQUEUE candidate id=\(prompt.id.uuidString.prefix(8)) text(prefix100)=\"\(text.prefix(100))\"")
         dumpQueueSnapshot("after-enqueue")
     }
 

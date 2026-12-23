@@ -23,6 +23,8 @@ private enum SettingsDestination: Hashable {
     case tools
     case memory
     case storage
+    case rootfsManagement
+    case browserManagement
     case mountedFolders
     case sharedFolders
     case logs
@@ -38,6 +40,7 @@ private enum SettingsDestination: Hashable {
 
 struct SettingsSheet: View {
     @Binding var showTerminal: Bool
+    @ObservedObject var browserPool: BrowserTabPool
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
@@ -47,15 +50,12 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             PsycheSettingsScrollPage {
-                PsycheSettingsNovaSection {
-                    accountSection
-                    PsycheSettingsNovaDivider()
-                    capabilitiesSection
-                    PsycheSettingsNovaDivider()
-                    dataSection
-                    PsycheSettingsNovaDivider()
-                    diagnosticsSection
-                }
+                accountSection
+                customSection
+                everydaySection
+                storageSection
+                dataSection
+                diagnosticsSection
             }
             .environment(\.psycheSettingsShowsLeadingIcons, true)
             .navigationTitle("Settings")
@@ -96,6 +96,10 @@ struct SettingsSheet: View {
                         MemoryManagementView()
                     case .storage:
                         StorageManagementView()
+                    case .rootfsManagement:
+                        RootfsManagementView()
+                    case .browserManagement:
+                        BrowserManagementView(pool: browserPool)
                     case .mountedFolders:
                         MountedFoldersSettingsView()
                     case .sharedFolders:
@@ -185,105 +189,82 @@ struct SettingsSheet: View {
 
     @ViewBuilder
     private var accountSection: some View {
-        PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
-            value(Text(providers.instances.count, format: .number))
-                .accessibilityLabel(Text("\(providers.instances.count) providers"))
-        } destination: {
-            ProviderInstancesView()
+        PsycheSettingsNovaSection {
+            PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
+                value(Text(providers.instances.count, format: .number))
+                    .accessibilityLabel(Text("\(providers.instances.count) providers"))
+            } destination: {
+                ProviderInstancesView()
+            }
         }
     }
 
     @ViewBuilder
-    private var capabilitiesSection: some View {
-        PsycheSettingsNovaNavRow("Appearance", icon: .navAppearance) {
-            value(Text(appearanceLabel))
-        } destination: {
-            AppearanceSettingsView()
+    private var customSection: some View {
+        PsycheSettingsNovaSection {
+            PsycheSettingsNovaNavRow("Custom", icon: .sliders) {
+                CustomSettingsView(browserPool: browserPool)
+            }
         }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Model Groups", icon: .navModelGroups) {
-            ModelGroupsView()
+    }
+
+    @ViewBuilder
+    private var everydaySection: some View {
+        PsycheSettingsNovaSection {
+            PsycheSettingsNovaNavRow("General", icon: .navAppearance) {
+                value(Text(appearanceLabel))
+            } destination: {
+                AppearanceSettingsView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Voice", systemImage: "waveform") {
+                VoiceSettingsView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
+                EnhancedBackgroundSettingsView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Face ID Protection", icon: .lock) {
+                FaceIDProtectionSettingsView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Permissions", icon: .lock) {
+                OffloadPermissionSettingsView()
+            }
         }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Token Usage", icon: .navUsage) {
-            UsageStatsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Agent Tools", icon: .navTools) {
-            ToolsSettingsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents) {
-            HelperSettingsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Skills", icon: .navSkills) {
-            SkillsManagementView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Global Shared Memory", icon: .navMemory) {
-            MemoryManagementView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("MCP Integrations", icon: .navMcp) {
-            MCPIntegrationsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Environment Variables", icon: .navEnvironment) {
-            EnvironmentVariablesView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Bot API", icon: .globe) {
-            BotAPISettingsView()
+    }
+
+    @ViewBuilder
+    private var storageSection: some View {
+        PsycheSettingsNovaSection {
+            PsycheSettingsNovaNavRow("Storage", icon: .navStorage) {
+                StorageManagementView()
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Rootfs Management", icon: .navStorage) {
+                RootfsManagementView()
+            }
         }
     }
 
     @ViewBuilder
     private var dataSection: some View {
-        if #available(iOS 17.0, *) {
-            PsycheSettingsNovaNavRow("iCloud Sync", icon: .navCloudSync) {
-                CloudSyncSettingsV2View()
+        PsycheSettingsNovaSection {
+            PsycheSettingsNovaNavRow("Data Management", icon: .navBackup) {
+                DataManagementSettingsView()
             }
-            PsycheSettingsNovaDivider()
-        }
-        PsycheSettingsNovaNavRow("Backup & Restore", icon: .navBackup) {
-            BackupAndRestoreView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Storage", icon: .navStorage) {
-            StorageManagementView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Shared Folders", icon: .navFiles) {
-            SharedFoldersSettingsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Mount External Folders", icon: .navStorage) {
-            MountedFoldersSettingsView()
         }
     }
 
     @ViewBuilder
     private var diagnosticsSection: some View {
-        PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
-            EnhancedBackgroundSettingsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Permissions", icon: .lock) {
-            OffloadPermissionSettingsView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Diagnostic Logs", icon: .textAlignLeft) {
-            LogManagementView()
-        }
-        PsycheSettingsNovaDivider()
-        PsycheSettingsNovaActionRow(
-            "Linux Terminal",
-            icon: .navTerminal
-        ) {
-            dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                showTerminal = true
+        PsycheSettingsNovaSection {
+            PsycheSettingsNovaActionRow("Linux Terminal", icon: .navTerminal) {
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    showTerminal = true
+                }
             }
         }
     }
@@ -367,6 +348,102 @@ struct SettingsSheet: View {
     }
 }
 
+private struct CustomSettingsView: View {
+    let browserPool: BrowserTabPool
+
+    var body: some View {
+        PsycheSettingsScrollPage {
+            PsycheSettingsNovaSection("Plugins") {
+                PsycheSettingsNovaNavRow("MCP Integrations", icon: .navMcp, tint: .green) {
+                    MCPIntegrationsView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Skills", icon: .navSkills, tint: .purple) {
+                    SkillsManagementView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Agent Tools", icon: .navTools, tint: .blue) {
+                    ToolsSettingsView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Browser Settings", icon: .navBrowser, tint: .orange) {
+                    BrowserManagementView(pool: browserPool)
+                }
+            }
+
+            PsycheSettingsNovaSection("Memory") {
+                PsycheSettingsNovaNavRow("Global Shared Memory", icon: .navMemory, tint: .orange) {
+                    MemoryManagementView()
+                }
+            }
+
+            PsycheSettingsNovaSection("Bot Setup") {
+                PsycheSettingsNovaNavRow("Model Groups", icon: .navModelGroups, tint: .purple) {
+                    ModelGroupsView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents, tint: .blue) {
+                    HelperSettingsView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Bot API", icon: .globe, tint: .green) {
+                    BotAPISettingsView()
+                }
+            }
+
+            PsycheSettingsNovaSection("Advanced") {
+                PsycheSettingsNovaNavRow("Token Usage", icon: .navUsage, tint: .blue) {
+                    UsageStatsView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Environment Variables", icon: .navEnvironment, tint: .purple) {
+                    EnvironmentVariablesView()
+                }
+            }
+        }
+        .environment(\.psycheSettingsShowsLeadingIcons, true)
+        .navigationTitle("Custom")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct DataManagementSettingsView: View {
+    var body: some View {
+        PsycheSettingsScrollPage {
+            PsycheSettingsNovaSection {
+                if #available(iOS 17.0, *) {
+                    PsycheSettingsNovaNavRow("iCloud Sync", icon: .navCloudSync, tint: .blue) {
+                        CloudSyncSettingsV2View()
+                    }
+                    PsycheSettingsNovaDivider()
+                }
+                PsycheSettingsNovaNavRow("Backup & Restore", icon: .navBackup, tint: .green) {
+                    BackupAndRestoreView()
+                }
+            }
+
+            PsycheSettingsNovaSection {
+                PsycheSettingsNovaNavRow("Shared Folders", icon: .navFiles, tint: .orange) {
+                    SharedFoldersSettingsView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Mount External Folders", icon: .navStorage, tint: .purple) {
+                    MountedFoldersSettingsView()
+                }
+            }
+
+            PsycheSettingsNovaSection {
+                PsycheSettingsNovaNavRow("Diagnostic Logs", icon: .textAlignLeft, tint: .neutral) {
+                    LogManagementView()
+                }
+            }
+        }
+        .environment(\.psycheSettingsShowsLeadingIcons, true)
+        .navigationTitle("Data Management")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 extension View {
     /// Inset a native control or custom label inside a flat Nova settings section.
     func settingsNovaControlRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
@@ -393,15 +470,22 @@ extension View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Flat edge-to-edge row for pages that still need SwiftUI's native List gestures.
+    /// Outlined rounded row for pages that still need SwiftUI's native List gestures.
     func settingsNovaListCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
         self
             .settingsNovaControlRow(minHeight: minHeight)
-            .listRowInsets(EdgeInsets(top: 0, leading: PsycheSpacing.lg,
-                                     bottom: 0, trailing: PsycheSpacing.lg))
-            .listRowSeparator(.visible)
-            .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
-            .listRowBackground(PsycheColors.bgCanvas)
+            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
+                                     bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
+            .listRowSeparator(.hidden)
+            .listRowBackground(
+                shape
+                    .fill(PsycheSettingsHairline.cardFill)
+                    .overlay {
+                        shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
+                    }
+                    .padding(.horizontal, PsycheSpacing.lg)
+            )
     }
 
     func settingsNovaFooter() -> some View {
@@ -411,7 +495,7 @@ extension View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Plain, full-bleed canvas for Settings-owned List pages (no grouped card capsules).
+    /// Canvas for Settings-owned List pages; row capsules come from `settingsNovaListCardRow()`.
     func psycheSettingsFlatListCanvas() -> some View {
         self
             .listStyle(.plain)

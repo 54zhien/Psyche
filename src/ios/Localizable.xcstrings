@@ -1,6 +1,57 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Plugins" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plugins"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件"
+          }
+        }
+      }
+    },
+    "Bot Setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot Setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 设置"
+          }
+        }
+      }
+    },
+    "Data Management" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data Management"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据管理"
+          }
+        }
+      }
+    },
     "%@ returned HTTP %d." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13568,23 +13619,6 @@
         }
       }
     },
-    "+ New Side Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+ New Side Thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+ 新建侧边对话"
-          }
-        }
-      }
-    },
     "+%d merged" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22980,23 +23014,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "活躍天數"
-          }
-        }
-      }
-    },
-    "Active Side Threads" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Active Side Threads"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活跃侧边对话"
           }
         }
       }
@@ -34928,40 +34945,6 @@
         }
       }
     },
-    "Archive Side Thread?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archive Side Thread?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "归档侧边对话？"
-          }
-        }
-      }
-    },
-    "Archive Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archive Thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "归档侧边对话"
-          }
-        }
-      }
-    },
     "Archived" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44557,23 +44540,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要回复、需要授权或出错的 Bot 会显示在这里。"
-          }
-        }
-      }
-    },
-    "Branch Chat" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Branch Chat"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分支对话"
           }
         }
       }
@@ -58312,23 +58278,6 @@
         }
       }
     },
-    "Close side thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close side thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭侧边对话"
-          }
-        }
-      }
-    },
     "Closed finding" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65387,29 +65336,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製"
-          }
-        }
-      }
-    },
-    "Copy (session duplicate suffix)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "副本"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "副本"
           }
         }
       }
@@ -93739,23 +93665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入新模型分組的名稱。"
-          }
-        }
-      }
-    },
-    "Enter a new title for this side thread." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter a new title for this side thread."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为此侧边对话输入新标题。"
           }
         }
       }
@@ -145442,23 +145351,6 @@
         }
       }
     },
-    "New Side Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New Side Thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建侧边对话"
-          }
-        }
-      }
-    },
     "New Sub Agent" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -161491,23 +161383,6 @@
         }
       }
     },
-    "Open a side thread to run a separate topic or parallel task while keeping Main clean." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open a side thread to run a separate topic or parallel task while keeping Main clean."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启侧边对话以独立处理支线话题或并行任务，保持主对话清爽专注。"
-          }
-        }
-      }
-    },
     "Open agent transcript" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -161909,23 +161784,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开侧边栏"
-          }
-        }
-      }
-    },
-    "Open threads" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open threads"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开对话列表"
           }
         }
       }
@@ -162936,23 +162794,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟模型選擇器"
-          }
-        }
-      }
-    },
-    "Opens the most recent side thread." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the most recent side thread."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开最近的侧边对话。"
           }
         }
       }
@@ -190878,23 +190719,6 @@
         }
       }
     },
-    "Rename Side Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rename Side Thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重命名侧边对话"
-          }
-        }
-      }
-    },
     "Rename to something else, or tap to use it" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -218367,23 +218191,6 @@
         }
       }
     },
-    "Show side thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show side thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示侧边对话"
-          }
-        }
-      }
-    },
     "Showing .psychebak files in this folder on the server." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -219376,108 +219183,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "展示已完成和未完成的事项，并把未完成事项排入明天。"
-          }
-        }
-      }
-    },
-    "Side Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Side Thread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "侧边对话"
-          }
-        }
-      }
-    },
-    "Side Thread Title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Side Thread Title"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "侧边对话标题"
-          }
-        }
-      }
-    },
-    "Side Thread · Part %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Side Thread · Part %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "侧边对话 · 第 %lld 段"
-          }
-        }
-      }
-    },
-    "Side Threads" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Side Threads"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "侧边对话"
-          }
-        }
-      }
-    },
-    "Side Threads (%lld)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Side Threads (%lld)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "侧边对话（%lld）"
-          }
-        }
-      }
-    },
-    "Side thread options" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Side thread options"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "侧边对话选项"
           }
         }
       }
@@ -249644,23 +249349,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個工作階段已鎖定"
-          }
-        }
-      }
-    },
-    "This side thread is still running. Archiving it will stop the current task." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This side thread is still running. Archiving it will stop the current task."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此侧边对话仍在运行。归档将停止当前任务。"
           }
         }
       }

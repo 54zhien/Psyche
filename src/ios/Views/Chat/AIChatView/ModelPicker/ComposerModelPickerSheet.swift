@@ -26,7 +26,7 @@
 import SwiftUI
 
 struct ComposerModelPickerSheet: View {
-    @ObservedObject var vm: AIChatViewModel
+    let vm: AIChatViewModel
     let sessionId: String?
     let ensureSessionId: () async -> String
     let onDismiss: () -> Void
@@ -66,6 +66,27 @@ struct ComposerModelPickerSheet: View {
     private struct BaseSnapshot {
         let sections: [ProviderSection]
         let groups: [ModelGroup]
+        let entriesById: [String: ModelEntry]
+        let enabledInstanceIds: Set<String>
+    }
+
+    /// The provider roster is shared between chat sessions. Keep one immutable
+    /// snapshot for the current provider revision so reopening this sheet does
+    /// not re-sort the entire model catalog on the first pull frame.
+    @MainActor
+    private enum BaseSnapshotCache {
+        private(set) static var revision: UInt?
+        private(set) static var snapshot: BaseSnapshot?
+
+        static func read(revision current: UInt) -> BaseSnapshot? {
+            guard revision == current else { return nil }
+            return snapshot
+        }
+
+        static func write(_ value: BaseSnapshot, revision current: UInt) {
+            snapshot = value
+            revision = current
+        }
     }
 
     private struct DisplaySnapshot {
@@ -109,9 +130,12 @@ struct ComposerModelPickerSheet: View {
         return nil
     }
 
-    private var showsThinkingSection: Bool {
-        !vm.availableThinkingLevels.isEmpty
-            && (vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning)
+    private var currentSelectionSummary: String? {
+        guard let currentEntryId, let entry = store.entry(for: currentEntryId) else { return nil }
+        if let currentGroupId, let group = store.group(for: currentGroupId) {
+            return "\(group.name) · \(entry.model.displayName)"
+        }
+        return entry.model.displayName
     }
 
     private var trimmedQuery: String {
@@ -127,11 +151,7 @@ struct ComposerModelPickerSheet: View {
                 .padding(.horizontal, PsycheSpacing.lg)
                 .padding(.top, PsycheSpacing.sm)
 
-            if showsThinkingSection {
-                thinkingSection
-                    .padding(.horizontal, PsycheSpacing.lg)
-                    .padding(.top, PsycheSpacing.smPlus)
-            }
+            ComposerThinkingSection(vm: vm)
 
             Divider()
                 .overlay(PsycheColors.separator.opacity(0.7))
@@ -183,11 +203,29 @@ struct ComposerModelPickerSheet: View {
     // MARK: - Header & Search
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PsycheSpacing.sm) {
-            Text("Models")
-                .font(PsycheTypography.titleLarge)
-                .foregroundStyle(PsycheColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        HStack(spacing: PsycheSpacing.smPlus) {
+            ZStack {
+                RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
+                    .fill(PsycheColors.bgUserBubble)
+                PsycheIconView(.cpu, size: 17)
+                    .foregroundStyle(PsycheColors.iconSecondary)
+            }
+            .frame(width: PsycheControlHeight.standard, height: PsycheControlHeight.standard)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                Text("Models")
+                    .font(PsycheTypography.titleLarge)
+                    .foregroundStyle(PsycheColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if let currentSelectionSummary {
+                    Text(verbatim: currentSelectionSummary)
+                        .font(PsycheTypography.labelSmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
             Spacer(minLength: PsycheSpacing.sm)
             if isBinding {
                 ProgressView()
@@ -241,64 +279,6 @@ struct ComposerModelPickerSheet: View {
                 .allowsHitTesting(false)
         }
         .contentShape(Capsule(style: .continuous))
-    }
-
-    // MARK: - Thinking Intensity
-
-    private var thinkingSection: some View {
-        let levels: [ThinkingLevel] = [.off] + vm.availableThinkingLevels
-        let current = vm.currentThinkingLevel
-        return VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
-            HStack(spacing: PsycheSpacing.xsPlus) {
-                PsycheIconView(.thinking, size: 15)
-                    .foregroundStyle(current.isEnabled ? PsycheColors.iconPrimary : PsycheColors.iconTertiary)
-                    .accessibilityHidden(true)
-                Text("Thinking Intensity")
-                    .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                Spacer(minLength: PsycheSpacing.sm)
-                Text(verbatim: current.displayName)
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PsycheSpacing.xsPlus) {
-                    ForEach(levels, id: \.self) { level in
-                        let isSelected = (level == .off) ? !current.isEnabled : (current == level)
-                        Button {
-                            guard !isSelected else { return }
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
-                                vm.setThinkingLevel(level)
-                            }
-                        } label: {
-                            Text(verbatim: level.displayName)
-                                .font(PsycheTypography.labelMedium)
-                                .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textPrimary)
-                                .padding(.horizontal, PsycheSpacing.md)
-                                .frame(minHeight: 32)
-                                .background {
-                                    Capsule(style: .continuous)
-                                        .fill(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.bgUserBubble)
-                                }
-                                .overlay {
-                                    if !isSelected {
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
-                                            .allowsHitTesting(false)
-                                    }
-                                }
-                                .contentShape(Capsule(style: .continuous))
-                        }
-                        .buttonStyle(PsychePressableButtonStyle())
-                        .accessibilityLabel(Text(verbatim: level.displayName))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, PsycheSpacing.xxs)
-            }
-        }
     }
 
     // MARK: - List
@@ -631,9 +611,15 @@ struct ComposerModelPickerSheet: View {
     }
 
     private func visibleMemberEntries(for group: ModelGroup) -> [ModelEntry] {
-        group.memberEntryIds.compactMap { entryId in
-            guard let entry = store.entry(for: entryId), !entry.isHidden else { return nil }
-            guard store.instance(for: entry.providerInstanceId)?.isEnabled == true else { return nil }
+        guard let base else { return [] }
+        return group.memberEntryIds.compactMap { entryId in
+            // The fast map covers the normal visible roster. Fall back for
+            // virtual System entries and stale/disabled references, matching
+            // ProviderConfigStore's legacy lookup behavior.
+            guard let entry = base.entriesById[entryId] ?? store.entry(for: entryId), !entry.isHidden else { return nil }
+            let isEnabled = base.enabledInstanceIds.contains(entry.providerInstanceId)
+                || store.instance(for: entry.providerInstanceId)?.isEnabled == true
+            guard isEnabled else { return nil }
             return entry
         }
     }
@@ -657,7 +643,14 @@ struct ComposerModelPickerSheet: View {
     }
 
     private func refreshBase() {
+        let revision = store.configRevision
+        if let cached = BaseSnapshotCache.read(revision: revision) {
+            base = cached
+            applyFilter(query: trimmedQuery, base: cached)
+            return
+        }
         let base = buildBase()
+        BaseSnapshotCache.write(base, revision: revision)
         self.base = base
         applyFilter(query: trimmedQuery, base: base)
     }
@@ -720,9 +713,9 @@ struct ComposerModelPickerSheet: View {
     }
 
     private func buildBase() -> BaseSnapshot {
+        let enabledInstanceIds = Set(store.instances.lazy.filter(\.isEnabled).map(\.id))
         let enabledEntries = store.modelEntries.filter { entry in
-            guard !entry.isHidden else { return false }
-            return store.instance(for: entry.providerInstanceId)?.isEnabled == true
+            !entry.isHidden && enabledInstanceIds.contains(entry.providerInstanceId)
         }
         let grouped = Dictionary(grouping: enabledEntries, by: { $0.providerInstanceId })
         var sections: [ProviderSection] = []
@@ -739,7 +732,17 @@ struct ComposerModelPickerSheet: View {
                 }
             }
         }
-        return BaseSnapshot(sections: sections, groups: store.modelGroups)
+        var entriesById: [String: ModelEntry] = [:]
+        entriesById.reserveCapacity(enabledEntries.count)
+        for entry in enabledEntries where entriesById[entry.id] == nil {
+            entriesById[entry.id] = entry
+        }
+        return BaseSnapshot(
+            sections: sections,
+            groups: store.modelGroups,
+            entriesById: entriesById,
+            enabledInstanceIds: enabledInstanceIds
+        )
     }
 
     // MARK: - Non-text output guard (mirrors SessionModelPicker)
@@ -857,6 +860,76 @@ struct ComposerModelPickerSheet: View {
             )
             await ChatStore.shared.updateSessionModelId(sid, modelId: entry.model.id)
             onDismiss()
+        }
+    }
+}
+
+/// Keeps the rapidly changing chat view model out of the provider list's
+/// observation graph. Streaming and voice state updates should refresh this
+/// small controls strip without rebuilding or diffing every model row.
+private struct ComposerThinkingSection: View {
+    @ObservedObject var vm: AIChatViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ViewBuilder
+    var body: some View {
+        if !vm.availableThinkingLevels.isEmpty,
+           vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning {
+            let levels: [ThinkingLevel] = [.off] + vm.availableThinkingLevels
+            let current = vm.currentThinkingLevel
+            VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
+                HStack(spacing: PsycheSpacing.xsPlus) {
+                    PsycheIconView(.thinking, size: 15)
+                        .foregroundStyle(current.isEnabled ? PsycheColors.iconPrimary : PsycheColors.iconTertiary)
+                        .accessibilityHidden(true)
+                    Text("Thinking Intensity")
+                        .font(PsycheTypography.labelLarge)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                    Spacer(minLength: PsycheSpacing.sm)
+                    Text(verbatim: current.displayName)
+                        .font(PsycheTypography.bodySmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: PsycheSpacing.xsPlus) {
+                        ForEach(levels, id: \.self) { level in
+                            let isSelected = (level == .off) ? !current.isEnabled : (current == level)
+                            Button {
+                                guard !isSelected else { return }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
+                                    vm.setThinkingLevel(level)
+                                }
+                            } label: {
+                                Text(verbatim: level.displayName)
+                                    .font(PsycheTypography.labelMedium)
+                                    .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textPrimary)
+                                    .padding(.horizontal, PsycheSpacing.md)
+                                    .frame(minHeight: 32)
+                                    .background {
+                                        Capsule(style: .continuous)
+                                            .fill(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.bgUserBubble)
+                                    }
+                                    .overlay {
+                                        if !isSelected {
+                                            Capsule(style: .continuous)
+                                                .strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
+                                                .allowsHitTesting(false)
+                                        }
+                                    }
+                                    .contentShape(Capsule(style: .continuous))
+                            }
+                            .buttonStyle(PsychePressableButtonStyle())
+                            .accessibilityLabel(Text(verbatim: level.displayName))
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, PsycheSpacing.xxs)
+                }
+            }
+            .padding(.horizontal, PsycheSpacing.lg)
+            .padding(.top, PsycheSpacing.smPlus)
         }
     }
 }

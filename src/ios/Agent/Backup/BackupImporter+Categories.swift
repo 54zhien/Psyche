@@ -163,17 +163,12 @@ extension BackupImporter {
             let modelBinding: String?
         }
         for rec in readJSONL(dataDir, base: "sessions", as: SessionRecord.self) {
-            var session = rec.session
+            // The Bot profile may be restored later or on another device.
+            let session = rec.session
             let sid = session.id
-            // A Bot conversation segment only makes sense next to its Bot. When
-            // that Bot is not on this device (the `bots` category was not
-            // selected, or not in the package) restoring the bot fields would
-            // leave an orphan segment that no Bot row ever shows — so it comes
-            // back as an ordinary chat instead of vanishing.
-            if let botId = session.botId, await store.getBot(botId) == nil {
-                session.botId = nil
-                session.segmentIndex = nil
-                session.isArchivedSegment = nil
+            if let botId = session.botId, !BotDirectoryLayout.isValidBotId(botId) {
+                report.unreadable += 1
+                continue
             }
             // Refuse rather than silently skip: a running agent loop owns its
             // message list, and writing under it would scramble sort_order.
@@ -279,31 +274,15 @@ extension BackupImporter {
                 report.unreadable += 1
                 continue
             }
-            let incoming = rec.makeProfile()
-
-            if let local = await store.getBot(rec.id) {
-                // Same refusal as a running chat: files are about to be
-                // rewritten under an agent loop that owns them.
-                if let active = local.activeSessionId, await store.isSessionRunning(active) {
-                    report.skipped += 1
-                    continue
-                }
-                // A Bot this device created on first launch and never touched is
-                // a placeholder, not user data: its timestamp is the install
-                // time, which is always newer than the backup, so plain LWW
-                // would refuse to restore the user's real Main Bot onto a fresh
-                // device.
-                let isPlaceholder = local.activeSessionId == nil
-                    && abs(local.updatedAt.timeIntervalSince(local.createdAt)) < 1
-                guard isPlaceholder || incoming.updatedAt > local.updatedAt else {
-                    report.skipped += 1
-                    continue
-                }
-                await store.upsertBot(incoming)
-                report.updated += 1
-            } else {
-                await store.upsertBot(incoming)
-                report.imported += 1
+            switch await store.restoreBot(rec) {
+            case .imported: report.imported += 1
+            case .updated: report.updated += 1
+            case .skipped:
+                report.skipped += 1
+                continue
+            case .failed:
+                report.unreadable += 1
+                continue
             }
             restoredIds.insert(rec.id)
         }

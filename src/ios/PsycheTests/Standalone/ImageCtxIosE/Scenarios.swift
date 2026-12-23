@@ -709,7 +709,7 @@ let scenarios: [Scenario] = [
         for p in c.all { c.current("(a) \(p): image survives the rename (it is served from the media copy)", c.inv("restart", p).imageCount == 1) }
         c.current("(a) the [attached image: ...] text still names the old path",
                   c.texts("restart", .chat).contains("[attached image: /var/psyche/attachments/uploads/IMG_9.jpg]"))
-        // (b) SessionForkManager.duplicateSession copies parts verbatim: the
+        // (b) SessionForkManager.forkSession copies parts verbatim: the
         // mediaRef keeps the SOURCE session's relativePath.
         let fork = c.newSession("-fork")
         fork.rows = s.rows.map { RawMessage(id: $0.id, sessionId: fork.sid, role: $0.role, parts: $0.parts, createdAt: $0.createdAt) }

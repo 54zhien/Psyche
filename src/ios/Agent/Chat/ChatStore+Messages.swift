@@ -266,6 +266,57 @@ extension ChatStore {
         return results
     }
 
+    /// The API cache only needs the latest non-bridge answer. Step backwards
+    /// on the role index, skipping protocol messages without loading history.
+    func latestBotReply(sessionId: String) -> String? {
+        let sql = """
+            SELECT parts_json FROM messages WHERE session_id = ? AND role = 'assistant'
+            ORDER BY sort_order DESC, created_at DESC, id DESC
+            """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: sessionId)
+        let decoder = JSONDecoder()
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let parts = try? decoder.decode([ContentPart].self, from: Data(Self.colText(stmt, 0).utf8)) else { return nil }
+            if parts.count == 1, case .text(let text) = parts[0],
+               RawMessage.isInternalBridgeText(text) || RawMessage.isBotHandoffAckText(text) { continue }
+            let text = parts.compactMap { part -> String? in
+                if case .text(let value) = part { return value }
+                return nil
+            }.joined()
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        }
+        return nil
+    }
+
+    /// Mirrors loadMessages ordering without materializing message bodies or attachments.
+    func messageOrderBaseline(sessionId: String) -> (count: Int, last: Int?, hash: Int)? {
+        let sql = "SELECT id, sort_order FROM messages WHERE session_id = ? ORDER BY sort_order ASC, created_at ASC, id ASC"
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: sessionId)
+        var hasher = Hasher()
+        var count = 0
+        var last: Int?
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                let order = Int(sqlite3_column_int64(stmt, 1))
+                hasher.combine(Self.colText(stmt, 0))
+                hasher.combine(order)
+                count += 1
+                last = order
+            case SQLITE_DONE:
+                return (count, last, hasher.finalize())
+            default:
+                return nil
+            }
+        }
+    }
+
     func loadMessages(sessionId: String) -> [RawMessage] {
         let totalStart = CFAbsoluteTimeGetCurrent()
         let sql = """
