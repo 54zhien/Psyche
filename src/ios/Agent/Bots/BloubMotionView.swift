@@ -76,7 +76,7 @@ final class BloubMotionView: UIView {
             eye.position = CGPoint(x: box.midX, y: box.midY)
             eye.path = BloubStyle.eye(box)
             highlights[i].isHidden = box.height <= 3
-            let glint = CGRect(x: box.minX + 1.4, y: box.minY + 1.6, width: 2.6, height: 2.6)
+            let glint = BloubStyle.highlight(box)
             highlights[i].bounds = glint
             highlights[i].position = CGPoint(x: glint.midX, y: glint.midY)
             highlights[i].path = CGPath(ellipseIn: glint, transform: nil)
@@ -167,7 +167,9 @@ final class BloubMotionView: UIView {
             let path = CGMutablePath()
             for i in 0..<6 {
                 let t = CGFloat(i) * .pi / 3
-                let point = CGPoint(x: 50 + 50 * sin(t), y: 50 - 50 * cos(t))
+                let x: CGFloat = 50 + 50 * sin(t)
+                let y: CGFloat = 50 - 50 * cos(t)
+                let point = CGPoint(x: x, y: y)
                 if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
             path.closeSubpath()
@@ -222,7 +224,7 @@ final class BloubMotionView: UIView {
     }
 
     private func circle(x: CGFloat, y: CGFloat, r: CGFloat, color: Int) -> CAShapeLayer {
-        let box = CGRect(x: x - r, y: y - r, width: r*2, height: r*2)
+        let box = BloubStyle.circleBounds(x: x, y: y, radius: r)
         return shape(CGPath(ellipseIn: box, transform: nil), color: color)
     }
 

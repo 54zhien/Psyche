@@ -19,17 +19,29 @@ struct BloubPortrait {
     }
 
     private mutating func oval(_ ink: Int, _ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat) {
-        add(ink, .oval(CGRect(x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry)))
+        let origin = CGPoint(x: x - rx, y: y - ry)
+        let size = CGSize(width: rx + rx, height: ry + ry)
+        add(ink, .oval(CGRect(origin: origin, size: size)))
     }
 
-    private static let curls = BloubProfile.Kind.allCases.map { kind -> [Segment] in
-        let curves = BloubProfile.curves(kind)
-        let start = curves[0].start
-        return [.move(50 + 44 * start.x, 49 + 40 * start.y)] + curves.map {
-            .cubic(50 + 44 * $0.first.x, 49 + 40 * $0.first.y,
-                   50 + 44 * $0.second.x, 49 + 40 * $0.second.y,
-                   50 + 44 * $0.end.x, 49 + 40 * $0.end.y)
+    private static let curls: [[Segment]] = BloubProfile.Kind.allCases.map(makeCurls)
+
+    private static func makeCurls(_ kind: BloubProfile.Kind) -> [Segment] {
+        func project(_ point: CGPoint) -> CGPoint {
+            let x: CGFloat = point.x * 44 + 50
+            let y: CGFloat = point.y * 40 + 49
+            return CGPoint(x: x, y: y)
         }
+        let curves = BloubProfile.curves(kind)
+        let start = project(curves[0].start)
+        var segments: [Segment] = [.move(start.x, start.y)]
+        for curve in curves {
+            let a = project(curve.first)
+            let b = project(curve.second)
+            let p = project(curve.end)
+            segments.append(.cubic(a.x, a.y, b.x, b.y, p.x, p.y))
+        }
+        return segments
     }
 
     init(_ identity: BloubProfile.Identity) {
@@ -61,9 +73,12 @@ struct BloubPortrait {
             }
         case .apollo:
             for i in -3...3 {
-                let t = CGFloat(i) * 0.39, x = sin(t), y = -cos(t)
-                add(gold, .move(50 + 37*x + 7*y, 52 + 37*y - 7*x), .line(50 + 50*x, 52 + 50*y),
-                    .line(50 + 37*x - 7*y, 52 + 37*y + 7*x))
+                let t = CGFloat(i) * 0.39
+                let x: CGFloat = sin(t), y: CGFloat = -cos(t)
+                let cx: CGFloat = 50 + 37 * x, cy: CGFloat = 52 + 37 * y
+                let dx: CGFloat = 7 * y, dy: CGFloat = 7 * x
+                let tip = Segment.line(50 + 50 * x, 52 + 50 * y)
+                add(gold, .move(cx + dx, cy - dy), tip, .line(cx - dx, cy + dy))
             }
         case .artemis:
             oval(dark, 50, 16, 22, 16)
@@ -110,10 +125,12 @@ struct BloubPortrait {
             if kind == .psyche {
                 for sign: CGFloat in [-1, 1] {
                     for i in 0..<3 {
-                        let x = 50 + sign * (35 - CGFloat(i) * 5), y = 44 - CGFloat(i) * 8
-                        add(i == 1 ? glint : gold, .move(x,y), .quad(x+sign*2,y-11,x+sign*11,y-14),
-                            .quad(x+sign*10,y-4,x,y))
-                        add(gold, .move(x,y), .quad(x-sign*8,y-1,x-sign*10,y-8), .quad(x,y-7,x,y))
+                        let x: CGFloat = 50 + sign * (35 - CGFloat(i) * 5)
+                        let y: CGFloat = 44 - CGFloat(i) * 8
+                        let outer = Segment.quad(x + sign * 2, y - 11, x + sign * 11, y - 14)
+                        let inner = Segment.quad(x - sign * 8, y - 1, x - sign * 10, y - 8)
+                        add(i == 1 ? glint : gold, .move(x, y), outer, .quad(x + sign * 10, y - 4, x, y))
+                        add(gold, .move(x, y), inner, .quad(x, y - 7, x, y))
                     }
                 }
                 add(gold, .move(50, 14), .line(58, 24), .line(50, 36), .line(42, 24))
