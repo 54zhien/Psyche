@@ -261,7 +261,7 @@ extension AIChatViewModel {
     /// path as a thinking block toggle.
     func notifyUserAskHeightChanged(msgIdx: Int, blockIdx: Int) {
         guard msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count else { return }
-        NotificationCenter.default.post(name: .thinkingBlockToggled, object: messages[msgIdx].blocks[blockIdx].id)
+        NotificationCenter.default.post(name: .answerCardToggled, object: messages[msgIdx].blocks[blockIdx].id)
     }
 
     // MARK: - Ending a wait early

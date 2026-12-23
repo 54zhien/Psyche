@@ -1,65 +1,23 @@
 import XCTest
 @testable import Psyche
 
-/// [T-gemini-thinking-persist] Gemini/Antigravity streamed thoughts as
-/// `.thinkingDelta` only. That paints the live UI block but never reaches the
-/// `reasoning_content` column, which is the ONLY thing `RawMessage.toChatMessage`
-/// rebuilds a thinking block from on reload — so thinking was visible during the
-/// turn and gone after an app restart.
-///
-/// These tests pin the persistence round-trip and, just as importantly, the
-/// FORMAT-CONVERSION paths that a newly-populated `reasoningContent` now flows
-/// through, so this fix cannot regress the historical thinking-echo bugs:
-///   - Anthropic-compat proxies (unsigned interleaved thinking echo),
-///   - Mistral (`reasoning_content` is categorically forbidden → 422),
-///   - the Responses-API encrypted-summary marker (must not be fed back).
+/// Reasoning may be required for a provider continuation. It never becomes
+/// visible transcript text on reload, even for an older saved session.
 final class GeminiThinkingPersistTests: XCTestCase {
 
     private let thoughts = "Let me work through this step by step."
 
-    // MARK: - Persistence round-trip (the reported bug)
-
-    /// The restore path: `reasoning_content` present → the reloaded message
-    /// carries a thinking block again. This is what was broken for Gemini.
-    func testStoredReasoningRebuildsTheThinkingBlockOnReload() {
-        let raw = RawMessage(
-            id: "m1", sessionId: "s1", role: .assistant,
-            parts: [.text("Here is the answer.")],
-            createdAt: Date(),
-            reasoningContent: thoughts
-        )
-        let msg = raw.toChatMessage(mediaResolver: { _ in URL(fileURLWithPath: "/dev/null") })
-        let thinking = msg.blocks.filter { if case .thinking = $0.kind { return true }; return false }
-        XCTAssertEqual(thinking.count, 1, "a stored reasoning string must restore exactly one thinking block")
-        XCTAssertEqual(thinking.first?.content, thoughts)
-    }
-
-    /// The pre-fix Gemini shape: thoughts shown live, nothing persisted. Pins
-    /// WHY the bug looked the way it did — and that an empty/absent value must
-    /// not fabricate an empty thinking block.
-    func testMissingReasoningRestoresNoThinkingBlock() {
-        for value in [nil, ""] as [String?] {
+    func testReasoningIsPrivateOnReload() {
+        for value in [nil, "", thoughts] as [String?] {
             let raw = RawMessage(
-                id: "m2", sessionId: "s1", role: .assistant,
+                id: "m1", sessionId: "s1", role: .assistant,
                 parts: [.text("Answer.")], createdAt: Date(),
                 reasoningContent: value
             )
             let msg = raw.toChatMessage(mediaResolver: { _ in URL(fileURLWithPath: "/dev/null") })
-            let thinking = msg.blocks.filter { if case .thinking = $0.kind { return true }; return false }
-            XCTAssertTrue(thinking.isEmpty, "reasoningContent=\(String(describing: value)) must not create a block")
+            XCTAssertEqual(msg.blocks.map(\.content), ["Answer."])
+            XCTAssertEqual(raw.reasoningContent, value)
         }
-    }
-
-    /// The user's per-conversation "show thinking" toggle still wins on reload.
-    func testShowThinkingFalseSuppressesTheRestoredBlock() {
-        let raw = RawMessage(
-            id: "m3", sessionId: "s1", role: .assistant,
-            parts: [.text("Answer.")], createdAt: Date(),
-            reasoningContent: thoughts
-        )
-        let msg = raw.toChatMessage(mediaResolver: { _ in URL(fileURLWithPath: "/dev/null") },
-                                    showThinking: false)
-        XCTAssertTrue(msg.blocks.allSatisfy { if case .thinking = $0.kind { return false }; return true })
     }
 
     /// A user turn must never grow a thinking block, whatever the column holds.

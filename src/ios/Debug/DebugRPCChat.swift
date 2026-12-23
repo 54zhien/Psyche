@@ -443,7 +443,6 @@ enum DebugRPCChat {
             }
         }
 
-        let showThinking = ProviderConfigStore.shared.inferenceConfig(for: id)?.thinkingLevel.isEnabled ?? false
         let vmMsgCount = cachedVM?.messages.count ?? -1
         let vmAssistantCount = cachedVM?.messages.filter({ $0.role == .assistant }).count ?? -1
         var vmAllBlocks: [[String: Any]] = []
@@ -461,7 +460,6 @@ enum DebugRPCChat {
             "dbTextBlocks": dbBlocks,
             "vmTextBlocks": vmBlocks,
             "vmCached": cachedVM != nil,
-            "showThinking": showThinking,
             "vmMsgCount": vmMsgCount,
             "vmAssistantCount": vmAssistantCount,
             "vmLastAssistantAllBlocks": vmAllBlocks,
@@ -538,29 +536,6 @@ enum DebugRPCChat {
         // user tap does ([T-subagent-stop-from-own-page]).
         cachedVM?.stopByUser()
         return ["sessionId": id, "wasRunning": wasRunning, "cancelled": wasRunning]
-    }
-
-    /// [T-thinking-stream-jank] Set the last thinking block's expansion state on
-    /// the session's cached VM. Synthetic taps (debug.tap) cannot reach the
-    /// thinking pill's SwiftUI onTapGesture, so the expanded-vs-collapsed perf
-    /// A/B experiment drives the toggle through this RPC instead. Marks the
-    /// block user-toggled so stream-end auto-collapse won't stomp the state.
-    static func thinkingSetExpanded(params: [String: Any]) throws -> [String: Any] {
-        let id = try require(params["sessionId"] as? String, "sessionId")
-        let expanded = (params["expanded"] as? Bool) ?? true
-        guard let vm = ViewModelCache.shared.get(for: id) else {
-            throw DebugRPCErr(-32602, "No cached VM for session \(id) — open it in the UI first")
-        }
-        for msg in vm.messages.reversed() {
-            guard let block = msg.blocks.last(where: { $0.kind == .thinking }) else { continue }
-            block.thinkingUserToggled = true
-            block.isThinkingExpanded = expanded
-            return ["sessionId": id,
-                    "blockId": String(block.id.uuidString.prefix(8)),
-                    "contentLen": block.content.count,
-                    "expanded": expanded]
-        }
-        throw DebugRPCErr(-32602, "No thinking block found in session \(id)")
     }
 
     static func sessionDelete(params: [String: Any]) async throws -> [String: Any] {

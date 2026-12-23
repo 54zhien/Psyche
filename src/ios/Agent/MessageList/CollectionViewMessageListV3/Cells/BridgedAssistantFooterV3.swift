@@ -24,6 +24,7 @@ struct BridgedAssistantFooterV3: View {
     var maxWidth: CGFloat
     /// [T-retry-log-sheet] Which conversation's retry log the marker reads.
     var retryLogKey: String
+    var botID: String?
     @ObservedObject private var retryLog = RetryLogStore.shared
     @State private var showRetryLog = false
     /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
@@ -64,7 +65,7 @@ struct BridgedAssistantFooterV3: View {
                     if retryLog.isRetrying(key: retryLogKey) {
                         RetryMarkerButton { showRetryLog = true }
                     }
-                    TypingIndicator()
+                    TypingIndicator(botID: botID)
                 }
             }
 

@@ -1,5 +1,5 @@
 // Only the platform-independent Flat engine is linked. Times are seconds.
-import { BotEngine, BODY_RADIUS, HALF_VIEWBOX, SHAPES, EXPRESSIONS, STATES, POSES } from 'bloub-core'
+import { BotEngine, BODY_RADIUS, HALF_VIEWBOX, SHAPES, EXPRESSIONS, STATES, POSES, type StateId } from 'bloub-core'
 
 export const catalog = {
   shapes: SHAPES.map(s => s.id), expressions: EXPRESSIONS.map(e => e.id),
@@ -40,11 +40,11 @@ function points(path:string) {
   return path.slice(1, -1).split(/[CL ]/).map(Number)
 }
 
-export function create(shape:string, expression:string, state:string) {
+export function create(shape:string, expression:string, state:StateId) {
   const radii = (key:string) => SHAPES.find(s => s.id === key)!.radii
   const face = (key:string) => EXPRESSIONS.find(e => e.id === key)!
   const engine = new BotEngine(BODY_RADIUS, state, radii(shape), face(expression))
-  return (now:number, nextShape:string, nextFace:string, nextState:string) => {
+  return (now:number, nextShape:string, nextFace:string, nextState:StateId) => {
     if (now < 0) now = POSES[nextState]
     if (state !== nextState) engine.setState(state=nextState, now)
     if (shape !== nextShape) engine.setShape(radii(shape=nextShape), now)

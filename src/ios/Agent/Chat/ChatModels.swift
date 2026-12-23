@@ -515,16 +515,6 @@ final class AssistantBlock: Identifiable, ObservableObject {
     @Published var kind: AssistantBlockKind
     @Published var content: String
 
-    // MARK: Thinking block performance (T-thinking-render-perf-ios)
-
-    /// O(1) change counter — incremented on every thinking delta. Deliberately
-    /// NOT @Published [T-thinking-stream-jank]: as a published property every
-    /// token fired objectWillChange, so an EXPANDED thinking block re-ran its
-    /// SwiftUI body + animated scrollTo per delta (~60-105/s measured on
-    /// iPhone 11) even though `content` only flushes every 0.3s. The view now
-    /// keys its scroll/redraw off `content` (flush-paced); this counter stays
-    /// as a cheap diagnostic sequence.
-    var contentUpdateSeq: Int = 0
     @Published var toolStatus: ToolBlockStatus?
     /// Local file path for an image (e.g. browser screenshot).
     @Published var imageFilePath: String?
@@ -575,14 +565,8 @@ final class AssistantBlock: Identifiable, ObservableObject {
     var toolInputArgs: String?
     /// Streaming file content for file_write tool (live content as it arrives).
     @Published var streamingFileContent: String?
-    /// Whether a thinking block is expanded (persisted across cell reuse).
-    @Published var isThinkingExpanded: Bool = false
-    /// True once the user has manually tapped this thinking block's header.
-    /// While this is false the view is allowed to auto-expand on stream start
-    /// and auto-collapse on stream end; once the user takes control we leave
-    /// `isThinkingExpanded` alone so a tap on an earlier (frozen) block can't
-    /// be silently undone by a streaming sibling's recomposition.
-    @Published var thinkingUserToggled: Bool = false
+    /// Preserve the resolved user-question card across collection view reuse.
+    @Published var isAnswerExpanded: Bool = false
 
     init(kind: AssistantBlockKind, content: String, toolStatus: ToolBlockStatus? = nil, toolUseId: String? = nil) {
         self.kind = kind

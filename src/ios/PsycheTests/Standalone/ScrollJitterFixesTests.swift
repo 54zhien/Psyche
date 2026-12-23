@@ -130,7 +130,7 @@ check("the card seeds its @State from the cache for the question it shows",
 check("a changed body height is cached BEFORE the re-measure post; an unchanged one posts nothing",
       ordered(card, ["guard abs(h - bodyHeight) > 0.5 else { return }", "bodyHeight = h",
                      "UserAskPendingLayoutCache.setBodyHeight(h, layoutKey)",
-                     "NotificationCenter.default.post(name: .thinkingBlockToggled, object: blockId)"]))
+                     "NotificationCenter.default.post(name: .answerCardToggled, object: blockId)"]))
 check("Show more/less is remembered per question",
       ordered(card, ["questionExpanded.toggle()", "UserAskPendingLayoutCache.setExpanded(questionExpanded, layoutKey)"])
       && card.contains("questionExpanded = UserAskPendingLayoutCache.isExpanded(layoutKey)"))

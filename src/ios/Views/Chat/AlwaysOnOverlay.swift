@@ -174,7 +174,7 @@ struct AlwaysOnOverlayView: View {
                     .stroke(dim.opacity(calm ? 0.2 : (controller.tick.isMultiple(of: 2) ? 0.12 : 0.35)), lineWidth: 2)
                     .frame(width: 84, height: 84)
                     .animation(calm ? nil : .easeInOut(duration: 1), value: controller.tick)
-                BloubAvatar(name: soul.name, size: 56, activity: calm ? .sleep : .idle, live: false)
+                BloubAvatar(name: soul.name, size: 56, botID: BotProfile.defaultMainId, activity: calm ? .sleep : .idle, live: false)
                     .opacity(0.8)
             }
             // [T-always-on-step-icon] What kind of step this is, in front of its

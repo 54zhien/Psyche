@@ -658,7 +658,7 @@ private struct UserAskPendingCard: View {
                 guard abs(h - bodyHeight) > 0.5 else { return }
                 bodyHeight = h
                 UserAskPendingLayoutCache.setBodyHeight(h, layoutKey)
-                NotificationCenter.default.post(name: .thinkingBlockToggled, object: blockId)
+                NotificationCenter.default.post(name: .answerCardToggled, object: blockId)
             }
             actionBar
         }
@@ -668,7 +668,7 @@ private struct UserAskPendingCard: View {
             // The new question starts from its own remembered state (collapsed
             // unless the user opened it earlier in this card).
             questionExpanded = UserAskPendingLayoutCache.isExpanded(layoutKey)
-            NotificationCenter.default.post(name: .thinkingBlockToggled, object: blockId)
+            NotificationCenter.default.post(name: .answerCardToggled, object: blockId)
         }
     }
 
@@ -1129,8 +1129,8 @@ private struct UserAskResolvedCard: View {
                 // (ToggleAnchorMath) and applies the toggle itself, in the same
                 // animated pass that resizes the cell - flipping the state here
                 // drew the new content a frame before the cell was resized.
-                let request = ToggleRequest { [block] in block.isThinkingExpanded.toggle() }
-                NotificationCenter.default.post(name: .thinkingBlockToggled, object: block.id,
+                let request = ToggleRequest { [block] in block.isAnswerExpanded.toggle() }
+                NotificationCenter.default.post(name: .answerCardToggled, object: block.id,
                                                 userInfo: [ToggleAnchorMath.anchorTopKey: true,
                                                            ToggleAnchorMath.toggleRequestKey: request])
                 // No list showing this card (nothing ran it): toggle anyway.
@@ -1180,13 +1180,13 @@ private struct UserAskResolvedCard: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    PsycheIconView(systemName: block.isThinkingExpanded ? "chevron.up" : "chevron.down", size: 11, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: block.isAnswerExpanded ? "chevron.up" : "chevron.down", size: 11, fallbackWeight: .semibold)
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if block.isThinkingExpanded {
+            if block.isAnswerExpanded {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(questions.enumerated()), id: \.offset) { i, q in
                         VStack(alignment: .leading, spacing: 2) {
@@ -1212,7 +1212,7 @@ private struct UserAskResolvedCard: View {
         }
         .padding(.horizontal, PsycheSpacing.mdPlus)
         .padding(.vertical, PsycheSpacing.md)
-        .modifier(UserAskSurface(radius: block.isThinkingExpanded ? PsycheRadius.card : PsycheRadius.surface))
+        .modifier(UserAskSurface(radius: block.isAnswerExpanded ? PsycheRadius.card : PsycheRadius.surface))
         .opacity(dismissReason == .supersededByUserMessage ? 0.6 : 1)
         // [T-user-ask-expand-anim] While the height animates, the cell and
         // the card are briefly different heights; pin the card to the top of

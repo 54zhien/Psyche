@@ -252,7 +252,7 @@ enum ChatSearchUnitBuilder {
         let bid = block.id
         add(messageId, bid, .title, ChatSearchDisplayText.userAskTopic(questions))
         add(messageId, bid, .activity, ChatSearchDisplayText.userAskDigest(results, dismissed: dismissed))
-        if block.isThinkingExpanded {
+        if block.isAnswerExpanded {
             for (i, q) in questions.enumerated() { add(messageId, bid, .question(i), q.question) }
         }
     }

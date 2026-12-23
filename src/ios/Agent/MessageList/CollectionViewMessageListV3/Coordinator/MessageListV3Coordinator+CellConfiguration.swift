@@ -180,7 +180,8 @@ extension CollectionViewMessageListV3.Coordinator {
                         message: message,
                         bridge: bridge,
                         maxWidth: width,
-                        retryLogKey: vm.retryLogKey
+                        retryLogKey: vm.retryLogKey,
+                        botID: vm.activeBotProfile?.id
                     )
                     .transaction { $0.disablesAnimations = true }
                     .environmentObject(vm)

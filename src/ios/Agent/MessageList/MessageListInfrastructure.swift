@@ -521,7 +521,7 @@ class SelfSizingCell: UICollectionViewCell {
         // cell actually renders" — the shape behind every reported blank strip
         // so far, whatever the trigger.
         //
-        // Established for the thinking pill: `[ThinkingCollapse] auto-collapse`
+        // Established for the thinking pill: `[AnswerCardLayout] auto-collapse`
         // fired 6 times while `post` (the height-invalidation notification)
         // fired 0 times, so the collection view kept the EXPANDED height after
         // the pill collapsed and the difference showed as dead space. The tool

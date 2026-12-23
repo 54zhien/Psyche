@@ -156,8 +156,6 @@ extension AIChatViewModel {
         // The current merged assistant ChatMessage (accumulates blocks across loop iterations)
         var currentAssistant: ChatMessage? = nil
 
-        // Determine whether thinking blocks should be shown based on session config
-
         for raw in rawMessages {
             // Always rebuild agent history (every message matters for API context).
             // Phase B: stamp the DB row id into dbMessageId so compact can resolve

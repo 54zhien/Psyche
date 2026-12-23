@@ -245,7 +245,7 @@ if let r0 = v3.range(of: "func remeasureKeepingTop("),
 }
 let card = source("Views/Chat/UserAskCardView.swift")
 check("card: the resolved card's tap hands a one-shot request to the list (no direct toggle)",
-      card.contains("let request = ToggleRequest { [block] in block.isThinkingExpanded.toggle() }")
+      card.contains("let request = ToggleRequest { [block] in block.isAnswerExpanded.toggle() }")
       && card.contains("userInfo: [ToggleAnchorMath.anchorTopKey: true,")
       && card.contains("ToggleAnchorMath.toggleRequestKey: request])")
       && card.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { request.run() }"))

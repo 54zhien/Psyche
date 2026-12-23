@@ -4,8 +4,6 @@ import UIKit
 struct BubbleNeighbors: Equatable {
     var above = false
     var below = false
-
-    func shape(outgoing: Bool) -> ChatBubbleShape { ChatBubbleShape() }
 }
 
 /// A single line has semicircular ends. Extra lines extend the straight
@@ -18,11 +16,10 @@ struct ChatBubbleShape: Shape {
 }
 
 struct UserBubbleSurface: ViewModifier {
-    var neighbors = BubbleNeighbors()
     private static let fill = Color(uiColor: PsycheUIColors.dynamic(light: 0x000000, dark: 0x3A3A3C))
 
     func body(content: Content) -> some View {
-        content.background(neighbors.shape(outgoing: true).fill(Self.fill))
+        content.background(ChatBubbleShape().fill(Self.fill))
     }
 }
 

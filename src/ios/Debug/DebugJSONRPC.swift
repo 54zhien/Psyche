@@ -454,8 +454,6 @@ final class DebugJSONRPC: @unchecked Sendable {
             return try await DebugRPCChat.measureCompare(params: params)
         case "chat.session.cancel":
             return try await MainActor.run { try DebugRPCChat.sessionCancel(params: params) }
-        case "chat.thinking.setExpanded":
-            return try await MainActor.run { try DebugRPCChat.thinkingSetExpanded(params: params) }
         case "chat.session.delete":
             return try await DebugRPCChat.sessionDelete(params: params)
         case "debug.folders.list":

@@ -178,7 +178,7 @@ extension CollectionViewMessageListV3 {
         var streamGeneration: Int = 0
 
         // === Thinking Block Toggle ===
-        var thinkingToggleSub: AnyCancellable?
+        var answerToggleSub: AnyCancellable?
 
         /// The runs folded in the last applied snapshot, per message.
         var toolFoldRunsByMessage: [UUID: [ToolFoldRun]] = [:]

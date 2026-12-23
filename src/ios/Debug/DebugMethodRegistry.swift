@@ -1095,16 +1095,6 @@ enum DebugMethodRegistry {
             example: ["sessionId": "6D0F…"]
         ),
         MethodSpec(
-            name: "chat.thinking.setExpanded",
-            description: "Set the last thinking block's expanded state on the session's cached VM (perf A/B; synthetic taps can't hit the pill).",
-            params: [
-                ParamSpec(name: "sessionId", type: "string", required: true, default: nil, description: "Target session ID (must be open in the UI)."),
-                ParamSpec(name: "expanded", type: "bool", required: false, default: true, description: "true=expand, false=collapse."),
-            ],
-            returns: "{sessionId, blockId, contentLen, expanded}",
-            example: ["sessionId": "6D0F…", "expanded": true]
-        ),
-        MethodSpec(
             name: "chat.session.cancel",
             description: "Abort an in-progress agent run. No-op if the session isn't running.",
             params: [

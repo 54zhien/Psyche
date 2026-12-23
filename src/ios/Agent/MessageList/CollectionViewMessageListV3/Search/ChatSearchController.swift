@@ -284,7 +284,7 @@ final class ChatSearchController: ObservableObject {
                 h.combine(b.id)
                 h.combine(b.content.utf16.count)
                 h.combine(b.toolSummary?.utf16.count ?? -1)
-                h.combine(b.isThinkingExpanded)
+                h.combine(b.isAnswerExpanded)
                 h.combine(b.cachedMarkdown != nil || b.cachedAttributedString != nil)
             }
         }

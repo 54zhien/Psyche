@@ -213,7 +213,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// (an answered user_ask card) changes height in place: its top stays
         /// where it was on screen and only its bottom moves.
         ///
-        /// The plain `.thinkingBlockToggled` path re-measures through the
+        /// The plain `.answerCardToggled` path re-measures through the
         /// estimate - the collapse to it lands in prepare() with no offset
         /// change (top fixed), the growth back to the real height goes through
         /// the layout's visible-cell compensation (bottom fixed). An expand
@@ -233,7 +233,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 request?.run()
                 return
             }
-            let log = AppLogger(category: "ThinkingCollapse")
+            let log = AppLogger(category: "AnswerCardLayout")
             let ip = IndexPath(item: i, section: 0)
             let oldFrame = cv.layoutAttributesForItem(at: ip)?.frame
             let anchorY = (oldFrame?.minY ?? cv.contentOffset.y) - cv.contentOffset.y
@@ -349,7 +349,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 changes()
                 finish()
             }
-            log.info("[ThinkingCollapse] ANCHORED block=\(blockId.uuidString.prefix(8)) idx=\(i) h=\(String(format: "%.1f→%.1f", oldHeight, newFrame?.height ?? -1)) anchorY=\(String(format: "%.1f", anchorY)) offset→\(String(format: "%.1f", cv.contentOffset.y)) reveal=\(String(format: "%.1f", reveal)) animated=\(duration != nil) request=\(request != nil)")
+            log.info("[AnswerCardLayout] ANCHORED block=\(blockId.uuidString.prefix(8)) idx=\(i) h=\(String(format: "%.1f→%.1f", oldHeight, newFrame?.height ?? -1)) anchorY=\(String(format: "%.1f", anchorY)) offset→\(String(format: "%.1f", cv.contentOffset.y)) reveal=\(String(format: "%.1f", reveal)) animated=\(duration != nil) request=\(request != nil)")
             // [T-crash-breadcrumbs] Numbers only. A user toggle / end-of-stream
             // collapse, not a per-frame path.
             CrashBreadcrumbs.record("think.toggle",

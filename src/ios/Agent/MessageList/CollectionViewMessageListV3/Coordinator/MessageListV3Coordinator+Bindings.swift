@@ -574,7 +574,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
 
                     // [T-ios-empty-block-fill-cell-cache] Clear on BOTH sides of
-                    // the apply — same shape as the `.thinkingBlockToggled`
+                    // the apply — same shape as the `.answerCardToggled`
                     // handler below (see the `DispatchQueue.main.async` re-clear
                     // there). Before, so no layout pass between the
                     // `invalidateHeight` above and the provider re-run can answer
@@ -641,7 +641,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // Before b4268586 the 50ms bound on that cache healed this within a
             // frame or two; with the bound gone it is permanent. So invalidate
             // the footer cells explicitly here, mirroring the
-            // `.thinkingBlockToggled` handler below.
+            // `.answerCardToggled` handler below.
             NotificationCenter.default.publisher(for: .messageListNeedsResnapshot)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in

@@ -188,7 +188,7 @@ final class ScrollMetricsRecorder {
 /// kept the top fixed, so every expand/collapse pair moved the whole list up
 /// by the cell's height change.
 enum ToggleAnchorMath {
-    /// Notification userInfo key: set to `true` on a `.thinkingBlockToggled`
+    /// Notification userInfo key: set to `true` on a `.answerCardToggled`
     /// post that comes from the user tapping the cell.
     static let anchorTopKey = "anchorTop"
 

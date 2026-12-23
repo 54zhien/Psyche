@@ -617,7 +617,7 @@ struct ToolGroupRowView: View {
 }
 
 extension Notification.Name {
-    static let thinkingBlockToggled = Notification.Name("thinkingBlockToggled")
+    static let answerCardToggled = Notification.Name("answerCardToggled")
     /// [T-fold-consecutive-tools] Posted by `ToolGroupRowView` on tap.
     /// `object` is the group's first folded block id (UUID); the message list
     /// flips that group's expanded state and re-lays it out.
@@ -714,21 +714,14 @@ struct ChatInputAppendListener: ViewModifier {
 // MARK: - Typing Indicator
 
 struct TypingIndicator: View {
-    /// Live Soul name so the indicator reads "<custom name> is thinking…" when
-    /// the user has renamed the assistant in Soul settings. Updates via
-    /// `.soulMdChanged` Notification — same wiring used by `AssistantSoulName`.
-    @State private var soulName: String = {
-        let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? "Psyche" : n
-    }()
+    var botID: String? = nil
 
     var body: some View {
-        PsycheShimmeringText(Text("\(soulName) is thinking"))
-        .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
-            let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            soulName = n.isEmpty ? "Psyche" : n
-        }
-        .font(.system(size: 15, weight: .medium))
+        BloubAvatar(name: "", size: 48, botID: botID, activity: .thinking, live: true)
+            .frame(width: 36, height: 20)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(false)
+            .accessibilityLabel(Text("Waiting for reply"))
     }
 }
 

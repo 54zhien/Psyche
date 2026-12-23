@@ -1004,7 +1004,7 @@ private struct BotRoomMessageRow: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                         .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
-                        .modifier(UserBubbleSurface(neighbors: neighbors))
+                        .modifier(UserBubbleSurface())
                 }
                 if !neighbors.below {
                     Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
@@ -1041,7 +1041,7 @@ private struct BotRoomMessageRow: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, BotBubbleMetrics.horizontal)
                         .padding(.vertical, BotBubbleMetrics.vertical)
-                        .background(PsycheColors.bgSecondary, in: neighbors.shape(outgoing: false))
+                        .background(PsycheColors.bgSecondary, in: ChatBubbleShape())
                 }
                 if !message.attachments.isEmpty {
                     RoomMessageAttachmentsView(attachments: message.attachments, alignment: .leading)

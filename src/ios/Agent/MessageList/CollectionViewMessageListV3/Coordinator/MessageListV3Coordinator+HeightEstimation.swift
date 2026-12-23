@@ -203,15 +203,10 @@ extension CollectionViewMessageListV3.Coordinator {
                 build = { "w|\(queued ? "q|" : "")\(handoffExpanded ? "h|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
             case .assistantBlock(let mid, let bid):
                 guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
-                let expanded: Bool
-                switch b.kind {
-                case .text: expanded = false
-                case .thinking: expanded = b.isThinkingExpanded
-                default: return nil
-                }
-                let content = b.content, kind = b.kind == .text ? "t" : "k"
-                signature = content.utf8.count &* 2 &+ (expanded ? 1 : 0)
-                build = { "b|\(kind)|\(expanded ? 1 : 0)|\(content.utf8.count)|\(content.hashValue)" }
+                guard b.kind == .text else { return nil }
+                let content = b.content
+                signature = content.utf8.count
+                build = { "b|t|\(content.utf8.count)|\(content.hashValue)" }
             default:
                 return nil
             }
@@ -300,27 +295,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         return textH + 2 * BotBubbleMetrics.vertical
                     }
                     return Self.estimateTextBlockHeight(block.content, width: width, scale: scale, lineHeight: lineHeight)
-                case .thinking:
-                    // Header (icon 14pt or label 13pt) + vPad 10·2 + capsule border ≈ 36pt,
-                    // + 4pt block-wrapper vertical padding = 40 (same calibration as tool
-                    // capsules, [T-ios-decel-inv-estimate-calibration]).
-                    // When expanded, content area adds up to 300pt of inner text + 10pt bottom pad.
-                    let headerH: CGFloat = 40
-                    guard block.isThinkingExpanded, !block.content.isEmpty else {
-                        return headerH
-                    }
-                    let innerWidth = max(width - 24, 100)         // 12pt horizontal pad each side
-                    let innerLineHeight: CGFloat = 13 * 1.4 + 3   // .lineSpacing(3) on 13pt font
-                    let lines = block.content.split(separator: "\n", omittingEmptySubsequences: false)
-                    var textH: CGFloat = 0
-                    let cpl = max(1, innerWidth / 7)              // ~7pt per CJK/wide glyph at 13pt
-                    for line in lines {
-                        let wrapped = max(1, ceil(CGFloat(line.count) / cpl))
-                        textH += wrapped * innerLineHeight
-                    }
-                    let contentH = min(textH + 10, 300)            // ScrollView capped at 300pt
-                    let total = headerH + contentH
-                    return total
+                case .thinking: return 0
                 // [T-ios-decel-inv-estimate-calibration] Tool capsules measure exactly
                 // 36pt: ToolCapsuleView has NO vertical padding (unlike .text/.thinking,
                 // which add .padding(.vertical, 2) → +4). The debug.scrollMetrics ring

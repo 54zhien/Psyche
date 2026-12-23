@@ -385,7 +385,7 @@ struct ChatMessageRow: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                             .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
-                            .modifier(UserBubbleSurface(neighbors: bubbleNeighbors))
+                            .modifier(UserBubbleSurface())
 
                         if message.isQueued {
                             if let onWithdraw {
@@ -404,7 +404,7 @@ struct ChatMessageRow: View {
             .modifier(PsycheOpenURLHandler())
             .contentShape(Rectangle())
             // The hit area stays rectangular. The lift follows the bubble's shape.
-            .contentShape(.contextMenuPreview, bubbleNeighbors.shape(outgoing: true))
+            .contentShape(.contextMenuPreview, ChatBubbleShape())
             .contextMenu {
                 Button {
                     UIPasteboard.general.string = message.content
@@ -490,7 +490,7 @@ struct ChatMessageRow: View {
             HStack(spacing: PsycheSpacing.xsPlus) {
                 BloubAvatar(
                     name: SoulStore.cachedMetadata.name.isEmpty ? "Psyche" : SoulStore.cachedMetadata.name,
-                    size: 28
+                    size: 34, botID: BotProfile.defaultMainId
                 )
                 .accessibilityHidden(true)
                 AssistantSoulName()

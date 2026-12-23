@@ -196,7 +196,7 @@ extension CollectionViewMessageListV3.Coordinator {
                               let layout = self.viewController?.messageListLayout,
                               let ds = self.dataSource else { return }
                         // Targeted, O(1): only the mounted message's own cell.
-                        // Mirrors the .thinkingBlockToggled handler — clear BOTH
+                        // Mirrors the .answerCardToggled handler — clear BOTH
                         // height layers (the layout's index cache, so the next
                         // seed's corrected precalc can land past the
                         // occupied-slot guard, and the cell's width-matched
@@ -255,23 +255,23 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
             }
 
-            if thinkingToggleSub == nil {
-                thinkingToggleSub = NotificationCenter.default.publisher(for: .thinkingBlockToggled)
+            if answerToggleSub == nil {
+                answerToggleSub = NotificationCenter.default.publisher(for: .answerCardToggled)
                     .receive(on: DispatchQueue.main)
                     .sink { [weak self] notification in
-                        let tlog = AppLogger(category: "ThinkingCollapse")
+                        let tlog = AppLogger(category: "AnswerCardLayout")
                         guard let self else {
-                            tlog.warning("[ThinkingCollapse] sink fired but self gone")
+                            tlog.warning("[AnswerCardLayout] sink fired but self gone")
                             return
                         }
                         guard let blockId = notification.object as? UUID else {
-                            tlog.warning("[ThinkingCollapse] notif object not UUID: \(String(describing: notification.object))")
+                            tlog.warning("[AnswerCardLayout] notif object not UUID: \(String(describing: notification.object))")
                             return
                         }
                         guard let cv = self.viewController?.collectionView,
                               let layout = cv.collectionViewLayout as? MessageListLayout,
                               let snapshot = self.dataSource?.snapshot() else {
-                            tlog.warning("[ThinkingCollapse] block=\(blockId.uuidString.prefix(8)) infra missing: cv=\(self.viewController?.collectionView != nil) ds=\(self.dataSource != nil)")
+                            tlog.warning("[AnswerCardLayout] block=\(blockId.uuidString.prefix(8)) infra missing: cv=\(self.viewController?.collectionView != nil) ds=\(self.dataSource != nil)")
                             return
                         }
                         // [T-thinking-collapse-blank] The layout-side
@@ -311,7 +311,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                 snap.reconfigureItems([item])
                                 self.dataSource?.apply(snap, animatingDifferences: false)
                                 layout.invalidateLayout()
-                                tlog.info("[ThinkingCollapse] HIT block=\(blockId.uuidString.prefix(8)) idx=\(i) cellFound=\(cellOpt != nil) frameH=\(String(format: "%.1f", frameH)) beforeLayout=\(beforeLayout.map { String(format: "%.1f", $0) } ?? "nil") beforePrecalc=\(beforePrecalc.map { String(format: "%.1f", $0) } ?? "nil")")
+                                tlog.info("[AnswerCardLayout] HIT block=\(blockId.uuidString.prefix(8)) idx=\(i) cellFound=\(cellOpt != nil) frameH=\(String(format: "%.1f", frameH)) beforeLayout=\(beforeLayout.map { String(format: "%.1f", $0) } ?? "nil") beforePrecalc=\(beforePrecalc.map { String(format: "%.1f", $0) } ?? "nil")")
                                 // Defer one runloop tick to capture the
                                 // post-reconfigure measurement and confirm
                                 // the cell actually shrank/grew. If the
@@ -322,13 +322,13 @@ extension CollectionViewMessageListV3.Coordinator {
                                     let layout = layout
                                     let after = cv?.cellForItem(at: ip)?.frame.size.height ?? -1
                                     let afterLayout = layout?.cachedHeight(at: i)
-                                    tlog.info("[ThinkingCollapse] POST block=\(blockId.uuidString.prefix(8)) idx=\(i) frameH=\(String(format: "%.1f", after)) layoutCache=\(afterLayout.map { String(format: "%.1f", $0) } ?? "nil") delta=\(String(format: "%.1f", after - frameH))")
+                                    tlog.info("[AnswerCardLayout] POST block=\(blockId.uuidString.prefix(8)) idx=\(i) frameH=\(String(format: "%.1f", after)) layoutCache=\(afterLayout.map { String(format: "%.1f", $0) } ?? "nil") delta=\(String(format: "%.1f", after - frameH))")
                                 }
                                 break
                             }
                         }
                         if !matched {
-                            tlog.warning("[ThinkingCollapse] MISS block=\(blockId.uuidString.prefix(8)) not in snapshot (items=\(snapshot.itemIdentifiers.count))")
+                            tlog.warning("[AnswerCardLayout] MISS block=\(blockId.uuidString.prefix(8)) not in snapshot (items=\(snapshot.itemIdentifiers.count))")
                         }
                     }
             }

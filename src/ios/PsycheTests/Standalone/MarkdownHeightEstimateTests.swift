@@ -192,9 +192,9 @@ check("…and never for a row of a message that is still growing",
       && listSrc.contains("if isGrowing { layout.clearPrecalcHeight(at: i) }")
       && listSrc.contains("if !isGrowing, let memo = layout.measuredHeight(forKey: contentKey, width: cvWidth) {")
       && listSrc.contains("if !isGrowing, let attrStr = block.cachedAttributedString {"))
-check("only content-determined rows get a content-hash key (user messages, text, thinking)",
+check("only content-determined rows get a content-hash key (user messages and visible text)",
       listSrc.contains("guard let m = msg(id), m.role == .user else { return nil }")
-      && listSrc.contains("case .text: expanded = false") && listSrc.contains("case .thinking: expanded = b.isThinkingExpanded"))
+      && listSrc.contains("guard b.kind == .text else { return nil }"))
 check("memo key carries width and message font size; bounded; dropped on memory warning",
       layoutSrc.contains("|w\\(Int(width.rounded()))|f\\(")
       && layoutSrc.contains("static let capacity = 20_000")

@@ -72,7 +72,7 @@ check("each is followed by the targeted row invalidation",
 
 print("[3] The handler re-measures the row")
 let handler = between(snap, "attachMountSub = NotificationCenter.default.publisher(for: .psycheUserAttachmentsMounted)",
-                      "if thinkingToggleSub == nil {") ?? ""
+                      "if answerToggleSub == nil {") ?? ""
 check("handler hops to main (runs after the flip)", handler.contains(".receive(on: DispatchQueue.main)"))
 check("clears the cell cache, invalidates the layout height, reconfigures, re-lays out",
       ordered(handler, ["clearCachedHeight()", "layout.invalidateHeight(at: idx)", "snap.reconfigureItems([item])",

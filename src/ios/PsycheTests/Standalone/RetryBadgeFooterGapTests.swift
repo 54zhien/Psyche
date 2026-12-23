@@ -71,7 +71,7 @@ check("FooterHeightShape no longer carries the badge field",
       !shape.isEmpty && !shape.contains("showsInterruptBadge"))
 check("the badge's subscription and re-measure helper are gone",
       !list.contains("lastMessageInterruptBadgeSub") && !list.contains("func remeasureFooter("))
-let typingRow = between(list, "if showsTypingIndicator {", "TypingIndicator()") ?? ""
+let typingRow = between(list, "if showsTypingIndicator {", "TypingIndicator(botID:") ?? ""
 check("the marker is in the typing row, in front of the indicator",
       typingRow.contains("HStack(spacing: 6)") && typingRow.contains("RetryMarkerButton"))
 check("…shown only while a retry is under way",
